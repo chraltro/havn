@@ -597,3 +597,70 @@ def test_init_with_dir_prints_that_directory_in_the_cd_line(workdir):
     assert result.exit_code == 0
     assert f"cd {Path('somewhere/else')}" in result.output
     assert "cd demo" not in result.output
+
+
+# ---------------------------------------------------------------------------
+# 10. Smaller things
+# ---------------------------------------------------------------------------
+
+
+def test_transform_header_is_not_printed_for_a_run_that_selects_nothing(project):
+    result = run("transform", "nope.model", "--project", str(project))
+
+    assert result.exit_code == 1
+    assert "Selector 'nope.model' matched no models." in flat(result)
+    assert "Transform (" not in result.output
+
+
+def test_transform_header_is_still_printed_for_a_run_that_starts(project):
+    result = run("transform", "silver.orders", "--project", str(project))
+
+    assert result.exit_code == 0
+    assert "Transform (parallel):" in result.output
+
+
+@pytest.mark.parametrize("command", ["ls", "transform"])
+def test_a_mistyped_model_name_gets_close_matches(project, command):
+    result = run(command, "silver.ordres", "--project", str(project))
+
+    assert result.exit_code == 1
+    assert "Did you mean: silver.orders?" in flat(result)
+
+
+def test_a_schemaless_name_is_matched_against_the_model_name_too(project):
+    out = flat(run("ls", "orderz", "--project", str(project)))
+
+    assert "Did you mean: silver.orders?" in out
+
+
+@pytest.mark.parametrize("selector", ["nope", "tag:nope", "silver.zzz*"])
+def test_no_close_match_adds_no_suggestion(project, selector):
+    out = flat(run("ls", selector, "--project", str(project)))
+
+    assert "Did you mean" not in out
+
+
+def test_suggestions_are_capped_in_a_large_project(project):
+    for i in range(40):
+        (project / "transform" / "silver" / f"orders_{i:02d}.sql").write_text(MODEL, encoding="utf-8")
+
+    out = flat(run("ls", "silver.orders_0", "--project", str(project)))
+
+    suggested = out.split("Did you mean:")[1].split("?")[0]
+    assert len(suggested.split(",")) <= 3
+
+
+def test_schedule_history_refuses_an_unknown_status(project):
+    result = run("schedule", "--history", "--status", "bogus", "--project", str(project))
+
+    assert result.exit_code == 1
+    assert "Unknown status 'bogus'" in flat(result)
+    assert "skipped_overlap" in flat(result)
+
+
+def test_schedule_history_accepts_every_status_the_scheduler_writes(project):
+    from havn.engine.schedule_history import STATUSES
+
+    for status in STATUSES:
+        result = run("schedule", "--history", "--status", status, "--project", str(project))
+        assert "Unknown status" not in result.output

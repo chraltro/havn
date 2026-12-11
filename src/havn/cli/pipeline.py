@@ -207,7 +207,36 @@ def seed(
         conn.close()
 
 
-def _report_selection(selection: SelectionResult, *, verbose: bool) -> None:
+def _print_suggestions(selection: SelectionResult, models) -> None:
+    """Name the models closest to each plain selector that matched nothing.
+
+    Only a model name can be a typo: wildcards, ``tag:`` style methods and
+    comma intersections are left alone, and so is a selector with no close
+    match, so a large project does not get a list of every model.
+    """
+    import difflib
+
+    from havn.engine.selectors import strip_graph_operators
+
+    # A selector may be typed without its schema, so tails are candidates too.
+    candidates: dict[str, str] = {}
+    for m in models:
+        candidates[m.full_name] = m.full_name
+        candidates.setdefault(m.full_name.split(".")[-1], m.full_name)
+
+    for selector, matched in selection.matched.items():
+        if matched:
+            continue
+        name = strip_graph_operators(selector)[2].lower()
+        if not name or any(c in name for c in "*?[:,"):
+            continue
+        close = difflib.get_close_matches(name, list(candidates), n=3, cutoff=0.7)
+        full_names = list(dict.fromkeys(candidates[c] for c in close))
+        if full_names:
+            console.print(f"[dim]Did you mean: {', '.join(full_names)}?[/dim]")
+
+
+def _report_selection(selection: SelectionResult, *, verbose: bool, models=()) -> None:
     """Print what a set of selectors resolved to.
 
     Always loud about a selector that matched nothing, since a typo in a
@@ -216,6 +245,7 @@ def _report_selection(selection: SelectionResult, *, verbose: bool) -> None:
     """
     for warning in selection.warnings:
         console.print(f"[yellow]warning: {warning}[/yellow]")
+    _print_suggestions(selection, models)
 
     if not verbose:
         return
@@ -305,6 +335,7 @@ def ls(
     unchanged = _nothing_changed(selection, selectors)
     for warning in selection.warnings:
         console.print(f"[yellow]warning: {warning}[/yellow]")
+    _print_suggestions(selection, models)
 
     if not selection.selected:
         if unchanged:
@@ -433,7 +464,6 @@ def transform(
 
     parallel = not sequential
     mode = "parallel" if parallel else "sequential"
-    console.print(f"[bold]Transform[/bold] [dim]({mode})[/dim]:")
 
     conn = open_warehouse(config, project_dir)
 
@@ -453,7 +483,7 @@ def transform(
             exclude=exclusions or None,
         )
         unchanged = _nothing_changed(selection, selectors)
-        _report_selection(selection, verbose=verbose)
+        _report_selection(selection, verbose=verbose, models=all_models)
         if not selection.selected:
             conn.close()
             if unchanged:
@@ -462,6 +492,9 @@ def transform(
             console.print("[red]Nothing selected; nothing to build.[/red]")
             raise typer.Exit(1)
         resolved = selection.selected
+
+    # After the selection is resolved: a run that selects nothing never starts.
+    console.print(f"[bold]Transform[/bold] [dim]({mode})[/dim]:")
 
     # Register Python SQL macros (macros/ directory) so they're available in transforms
     macros_dir = project_dir / "macros"
@@ -822,6 +855,12 @@ def schedule(
     project_dir = _resolve_project(project_dir)
     config = _load_config(project_dir, env)
     if history:
+        from havn.engine.schedule_history import STATUSES
+
+        if status and status not in STATUSES:
+            console.print(f"[red]Unknown status '{escape(status)}'.[/red]")
+            console.print(f"[dim]Statuses: {', '.join(STATUSES)}[/dim]")
+            raise typer.Exit(1)
         _print_schedule_history(project_dir, config, name=name, status=status, limit=limit)
         return
 
