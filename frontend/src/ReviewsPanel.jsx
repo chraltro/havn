@@ -382,7 +382,7 @@ function CreatePrRow({ onCancel, onCreated, onError }) {
 
   return (
     <div style={s.createCard}>
-      <div style={s.createTitle}>New Pull Request</div>
+      <div style={s.createTitle}>New pull request</div>
       <div style={s.formGrid}>
         <label style={s.label}>
           Title
@@ -649,7 +649,7 @@ function PrDetail({ prId, onBack, showConfirm }) {
                   {action === "building" ? "Building…" : "Build & Diff"}
                 </button>
                 <button style={s.btn} onClick={handleAiReview}>AI Review</button>
-                <button style={s.btn} onClick={() => setShowChangeRequestForm((v) => !v)} disabled={action != null}>Request Changes</button>
+                <button style={s.btn} onClick={() => setShowChangeRequestForm((v) => !v)} disabled={action != null}>Request changes</button>
                 <button style={s.btn} onClick={handleApprove} disabled={action != null}>Approve</button>
                 <button style={s.btnPrimary} onClick={handleMerge} disabled={!canMerge || action != null}>
                   {action === "merging" ? "Merging…" : "Merge"}
@@ -688,7 +688,7 @@ function PrDetail({ prId, onBack, showConfirm }) {
                 Cancel
               </button>
               <button style={s.btnPrimary} onClick={handleRequestChanges} disabled={action != null}>
-                {action === "requesting" ? "Submitting…" : "Request Changes"}
+                {action === "requesting" ? "Submitting…" : "Request changes"}
               </button>
             </div>
           </div>

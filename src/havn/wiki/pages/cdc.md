@@ -13,7 +13,7 @@ CDC enables incremental data extraction from external sources. Instead of re-fet
    - Current watermark value
    - Last sync timestamp
    - Rows synced in the last run
-4. **Reset Watermark** -- Click to reset a table's watermark and force a full re-sync on the next run
+4. **Reset watermark** -- Click to reset a table's watermark and force a full re-sync on the next run
 
 ### CDC Status via API
 

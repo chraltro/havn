@@ -482,7 +482,7 @@ export default function MaskingPanel({ showConfirm }) {
             <span style={s.countBadge}>{policies.length}</span>
           )}
         </div>
-        {canManage && <button style={s.btnPrimary} onClick={handleOpenNew} disabled={formMode === 'new'} title={formMode === 'new' ? 'Finish the open form first' : 'Add a masking policy'}>+ Add Policy</button>}
+        {canManage && <button style={s.btnPrimary} onClick={handleOpenNew} disabled={formMode === 'new'} title={formMode === 'new' ? 'Finish the open form first' : 'Add a masking policy'}>+ Add policy</button>}
       </div>
 
       {/* Filter bar */}
@@ -530,7 +530,7 @@ export default function MaskingPanel({ showConfirm }) {
             <div style={s.emptyIcon}>--</div>
             <div style={s.emptyTitle}>No masking policies configured</div>
             <div style={s.emptyText}>Add a policy to protect sensitive data in query results.</div>
-            {canManage && <button style={{ ...s.btnPrimary, marginTop: 12 }} onClick={handleOpenNew}>+ Add Policy</button>}
+            {canManage && <button style={{ ...s.btnPrimary, marginTop: 12 }} onClick={handleOpenNew}>+ Add policy</button>}
           </div>
         ) : (
           <table style={s.table}>

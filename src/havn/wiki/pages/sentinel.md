@@ -14,7 +14,7 @@ Sentinel lives in the **Observe** section of the web UI. It has three views:
 
 Run an on-demand schema check:
 
-1. Click **Run Schema Check** to scan all configured sources
+1. Click **Run schema check** to scan all configured sources
 2. The system compares each source's current schema against its last recorded snapshot
 3. Changes are displayed as a list of diffs by source, with severity badges
 
@@ -157,7 +157,7 @@ sentinel:
 ### Detect a Breaking Change
 
 1. Go to **Observe** → **Sentinel** → **Check** tab
-2. Click **Run Schema Check**
+2. Click **Run schema check**
 3. If breaking changes are found, they show with red BREAKING badges
 4. Review the impact analysis to see which models are affected
 5. Go to **Develop** section and fix each impacted model

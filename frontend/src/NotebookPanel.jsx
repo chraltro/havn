@@ -890,7 +890,7 @@ export default function NotebookPanel({ openPath }) {
           <button onClick={() => addCell("markdown")} style={s.btn}>+ Markdown</button>
           <button onClick={saveNotebook} disabled={saveState === "saving"} style={s.btn}>Save</button>
           <button onClick={runAll} disabled={runningAll} style={s.runAllBtn}>
-            {runningAll ? "Running..." : "Run All"}
+            {runningAll ? "Running..." : "Run all"}
           </button>
         </div>
       </div>

@@ -77,7 +77,7 @@ export default function LoginPage({ onLogin, needsSetup }) {
           />
         </div>
         <button type="submit" disabled={loading || !username || !password} style={st.btn} aria-label={needsSetup ? "Create account" : "Sign in"}>
-          {loading ? "..." : needsSetup ? "Create Account" : "Sign In"}
+          {loading ? "..." : needsSetup ? "Create account" : "Sign in"}
         </button>
       </form>
     </div>

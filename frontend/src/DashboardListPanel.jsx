@@ -223,7 +223,7 @@ export default function DashboardListPanel({ onOpenDashboard, showConfirm }) {
             onChange={handleImport}
           />
           <button style={st.primaryBtn} onClick={() => setShowCreate(true)}>
-            + New Dashboard
+            + New dashboard
           </button>
         </div>
       </div>
@@ -297,7 +297,7 @@ export default function DashboardListPanel({ onOpenDashboard, showConfirm }) {
             style={{ ...st.primaryBtn, marginTop: 16 }}
             onClick={() => setShowCreate(true)}
           >
-            + Create Dashboard
+            + Create dashboard
           </button>
         </div>
       ) : (() => {

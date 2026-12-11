@@ -1719,7 +1719,7 @@ function PlanJobsTab({ onSwitchToResults, showConfirm }) {
     <div style={s.content}>
       <div style={s.toolbar}>
         <button style={s.btnPrimary} onClick={openCreate} disabled={formMode != null}>
-          + New Job
+          + New job
         </button>
         <button style={s.btn} onClick={loadJobs} disabled={loading}>
           {loading ? "Loading..." : "Refresh"}
@@ -1755,7 +1755,7 @@ function PlanJobsTab({ onSwitchToResults, showConfirm }) {
         <div style={s.emptyState}>
           <div style={s.emptyTitle}>No orchestration jobs yet</div>
           <div style={s.emptyText}>
-            Click <strong>+ New Job</strong> to define a pipeline, or create YAML files
+            Click <strong>+ New job</strong> to define a pipeline, or create YAML files
             in <code style={s.emptyCode}>orchestration/</code>.
           </div>
         </div>

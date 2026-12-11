@@ -171,4 +171,24 @@ describe("AgentSidebar", () => {
     expect(activeTab).toBeTruthy();
     expect(activeTab.textContent).toBe("Claude Code");
   });
+
+  it("opens the files and tables an answer names from the keyboard", async () => {
+    const onOpenFile = vi.fn();
+    const onSelectTable = vi.fn();
+    render(<AgentSidebar isOpen={true} onToggle={() => {}} onOpenFile={onOpenFile} onSelectTable={onSelectTable} />);
+    await new Promise((r) => setTimeout(r, 10));
+    const ws = MockWebSocket.instances[0];
+    act(() => ws._receive({ type: "ready" }));
+    fireEvent.change(screen.getByPlaceholderText("Ask the agent…"), { target: { value: "where" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    act(() => ws._receive({ type: "chunk", content: "Edit `transform/silver/orders.sql` and read `gold.orders`." }));
+
+    const file = screen.getByRole("button", { name: "Open transform/silver/orders.sql" });
+    fireEvent.keyDown(file, { key: "Enter" });
+    expect(onOpenFile).toHaveBeenCalledWith("transform/silver/orders.sql");
+
+    const table = screen.getByRole("button", { name: "Show table gold.orders" });
+    fireEvent.keyDown(table, { key: " " });
+    expect(onSelectTable).toHaveBeenCalledWith("gold", "orders");
+  });
 });

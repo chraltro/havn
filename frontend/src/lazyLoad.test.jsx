@@ -179,7 +179,7 @@ describe("ErrorBoundary and a chunk that cannot be fetched", () => {
     render(<ErrorBoundary name="Docs" reload={reload}><Broken /></ErrorBoundary>);
 
     expect(screen.getByText("Docs crashed")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Try Again" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(reload).not.toHaveBeenCalled();
   });
 });

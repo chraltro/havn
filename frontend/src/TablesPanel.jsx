@@ -75,7 +75,7 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
       hasTriggeredRef.current = true;
       setHintTrigger("firstTableSelected", true);
     }
-    // Reset docs visibility to the default per table, so a "Hide Docs" choice
+    // Reset docs visibility to the default per table, so a "Hide docs" choice
     // on one table doesn't silently carry over to the next.
     setShowDocs(true);
   }, [selectedTable]);
@@ -306,14 +306,14 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
             <button onClick={handleQueryTable} style={st.actionBtnPrimary}>Query this table</button>
           )}
           <button onClick={loadStats} disabled={statsLoading} style={st.actionBtn}>
-            {statsLoading ? "Loading..." : stats ? "Refresh Stats" : "Show Stats"}
+            {statsLoading ? "Loading..." : stats ? "Refresh stats" : "Show stats"}
           </button>
           {stats && (
-            <button onClick={() => setStats(null)} style={st.actionBtn}>Hide Stats</button>
+            <button onClick={() => setStats(null)} style={st.actionBtn}>Hide stats</button>
           )}
           {docsMap[selectedTable] && (docsMap[selectedTable].description || Object.keys(docsMap[selectedTable].columns || {}).length > 0) && (
             <button onClick={() => setShowDocs(s => !s)} style={st.actionBtn}>
-              {showDocs ? "Hide Docs" : "Show Docs"}
+              {showDocs ? "Hide docs" : "Show docs"}
             </button>
           )}
         </div>

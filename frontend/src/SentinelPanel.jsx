@@ -160,7 +160,7 @@ export default function SentinelPanel() {
         <div style={st.body}>
           <div style={st.actionBar}>
             <button onClick={runCheck} disabled={loading} style={st.btn}>
-              {loading ? "Checking..." : "Run Schema Check"}
+              {loading ? "Checking..." : "Run schema check"}
             </button>
             {checkResult && (
               <span style={st.dim}>

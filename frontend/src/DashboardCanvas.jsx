@@ -758,7 +758,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
             {editMode ? (
               <>
                 <div style={{ fontSize: 15, fontWeight: 500, color: "var(--havn-text)" }}>
-                  Click <strong>+ Add Widget</strong> to create your first visualization
+                  Click <strong>+ Add widget</strong> to create your first visualization
                 </div>
                 <div style={{ fontSize: 12, color: "var(--havn-text-secondary)" }}>
                   Pick a table, select columns, and choose a chart type
@@ -930,7 +930,7 @@ function AddWidgetMenu({ onAdd }) {
   return (
     <div ref={ref} style={{ position: "relative" }}>
       <button style={st.addBtn} onClick={() => setOpen(!open)}>
-        + Add Widget
+        + Add widget
       </button>
       {open && (
         <div style={st.addMenu}>

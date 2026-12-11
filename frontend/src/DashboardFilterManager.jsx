@@ -182,13 +182,13 @@ export default function DashboardFilterManager({ onClose }) {
             </div>
           ))}
 
-          <button style={st.addBtn} onClick={addFilter}>+ Add Filter</button>
+          <button style={st.addBtn} onClick={addFilter}>+ Add filter</button>
         </div>
 
         <div style={st.footer}>
           {saveError && <span role="alert" style={st.error}>{saveError}</span>}
           <button style={st.cancelBtn} onClick={onClose}>Cancel</button>
-          <button style={st.saveBtn} onClick={handleSave} disabled={saving}>{saving ? "Saving..." : "Save Filters"}</button>
+          <button style={st.saveBtn} onClick={handleSave} disabled={saving}>{saving ? "Saving..." : "Save filters"}</button>
         </div>
       </div>
     </FocusTrap>

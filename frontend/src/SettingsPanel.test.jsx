@@ -63,11 +63,11 @@ describe("SettingsPanel", () => {
     expect(showConfirm).not.toHaveBeenCalled();
   });
 
-  it("shows why a scheduler Run Now failed", async () => {
+  it("shows why a scheduler Run now failed", async () => {
     runStream.mockRejectedValue(new Error("a pipeline is already running"));
     render(<SettingsPanel showConfirm={vi.fn()} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Run Now" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Run now" }));
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("nightly");

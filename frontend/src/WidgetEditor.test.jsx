@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React from "react";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 
 vi.mock("./api", () => ({
   api: {
@@ -33,10 +33,10 @@ let onClose;
 let onSave;
 
 // Settles the editor's mount-time table list load inside act().
-async function renderEditor(widget) {
+async function renderEditor(widget, props = {}) {
   const result = render(
     <DashboardContext.Provider value={ctx}>
-      <WidgetEditor widget={widget} onClose={onClose} onSave={onSave} />
+      <WidgetEditor widget={widget} onClose={onClose} onSave={onSave} {...props} />
     </DashboardContext.Provider>,
   );
   await act(async () => {});
@@ -92,7 +92,7 @@ describe("WidgetEditor", () => {  it("stays open with the settings intact when t
     await renderEditor(EXISTING);
     fireEvent.change(screen.getByPlaceholderText("Widget title"), { target: { value: "Orders by day" } });
 
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Changes not saved");
     expect(onClose).not.toHaveBeenCalled();
@@ -104,7 +104,7 @@ describe("WidgetEditor", () => {  it("stays open with the settings intact when t
     let resolveAdd;
     ctx.addWidget.mockImplementation(() => new Promise(r => { resolveAdd = r; }));
     await renderEditor(NEW_TEXT);
-    const button = screen.getByRole("button", { name: "Add to Dashboard" });
+    const button = screen.getByRole("button", { name: "Add to dashboard" });
 
     fireEvent.click(button);
     fireEvent.click(button);

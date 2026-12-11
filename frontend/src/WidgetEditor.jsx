@@ -386,7 +386,7 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
   }
 
   async function handleSave() {
-    // One save at a time: a double click on "Add to Dashboard" added two.
+    // One save at a time: a double click on "Add to dashboard" added two.
     if (saving) return;
     autoTitle();
     const finalSQL = getFinalSQL();
@@ -655,7 +655,7 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
               {saveError && <span role="alert" style={st.saveError}>{saveError}</span>}
               <button style={st.cancelBtn} onClick={requestClose}>Cancel</button>
               <button style={{ ...st.saveBtn, ...(saving ? { opacity: 0.6, cursor: "default" } : {}) }} onClick={handleSave} disabled={saving}>
-                {saving ? (isNew ? "Adding..." : "Saving...") : (isNew ? "Add to Dashboard" : "Save Changes")}
+                {saving ? (isNew ? "Adding..." : "Saving...") : (isNew ? "Add to dashboard" : "Save changes")}
               </button>
             </div>
           </div>
@@ -1123,7 +1123,7 @@ function SQLBuilder({
           }}
         />
         <button style={st.runPreviewBtn} onClick={runPreview} disabled={previewing}>
-          {previewing ? "Running..." : "Run Preview"} <span style={{ fontSize: 10, opacity: 0.5 }}>Ctrl+Enter</span>
+          {previewing ? "Running..." : "Run preview"} <span style={{ fontSize: 10, opacity: 0.5 }}>Ctrl+Enter</span>
         </button>
       </div>
 

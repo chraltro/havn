@@ -4,6 +4,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 const listReports = vi.fn();
 const sendReport = vi.fn();
+const deleteReport = vi.fn();
 const reportCapabilities = vi.fn();
 let currentUser = { username: "eve", role: "editor" };
 
@@ -11,6 +12,7 @@ vi.mock("./api", () => ({
   api: {
     listReports: (...a) => listReports(...a),
     sendReport: (...a) => sendReport(...a),
+    deleteReport: (...a) => deleteReport(...a),
     reportCapabilities: (...a) => reportCapabilities(...a),
     listDashboards: vi.fn(async () => []),
     getDashboard: vi.fn(),

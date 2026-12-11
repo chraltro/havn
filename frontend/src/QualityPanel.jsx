@@ -566,10 +566,10 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
               <>
                 <div style={s.toolbar}>
                   <button style={s.btnPrimary} onClick={handleRunContracts} disabled={runningContracts}>
-                    {runningContracts ? 'Running...' : 'Run Contracts'}
+                    {runningContracts ? 'Running...' : 'Run contracts'}
                   </button>
                   <button style={s.btn} onClick={() => { setShowHistory(!showHistory); setExpandedContract(null); }}>
-                    {showHistory ? 'Show Current' : 'Show Run History'}
+                    {showHistory ? 'Show current' : 'Show run history'}
                   </button>
                   <input style={s.filterInput} placeholder="Filter by model or name..." aria-label="Filter contracts by model or name" value={contractFilter} onChange={e => setContractFilter(e.target.value)} />
                   <select style={s.filterSelect} value={contractStatus} aria-label="Filter by contract status" onChange={e => setContractStatus(e.target.value)}>
@@ -595,7 +595,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                         <tr><td colSpan={6} style={s.emptyCell}><div style={s.emptyState}>
                           <div style={s.emptyTitle}>No contract runs yet</div>
                           <div style={s.emptyText}>Run contracts to validate data quality rules against your models.</div>
-                          <button style={{ ...s.btnPrimary, marginTop: 12 }} onClick={handleRunContracts} disabled={runningContracts}>{runningContracts ? 'Running...' : 'Run Contracts'}</button>
+                          <button style={{ ...s.btnPrimary, marginTop: 12 }} onClick={handleRunContracts} disabled={runningContracts}>{runningContracts ? 'Running...' : 'Run contracts'}</button>
                         </div></td></tr>
                       ) : filteredContracts.map((c, i) => {
                         const detail = (() => { try { return typeof c.detail === 'string' ? JSON.parse(c.detail) : (c.detail || []); } catch { return []; } })();

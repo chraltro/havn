@@ -118,7 +118,7 @@ export default class ErrorBoundary extends React.Component {
             style={styles.button}
             onClick={() => this.setState({ hasError: false, error: null })}
           >
-            Try Again
+            Try again
           </button>
         </div>
       );

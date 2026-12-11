@@ -1776,7 +1776,7 @@ function AppContent() {
                 </div>
                 <div style={dcStyles.footer}>
                   <button onClick={() => resolveDeleteConfirm("cancel")} style={dcStyles.btnCancel}>Cancel</button>
-                  <button onClick={() => resolveDeleteConfirm("keep")} style={dcStyles.btnSecondary}>Delete File Only</button>
+                  <button onClick={() => resolveDeleteConfirm("keep")} style={dcStyles.btnSecondary}>Delete file only</button>
                   <button onClick={() => resolveDeleteConfirm("drop")} style={dcStyles.btnDanger}>Delete & Drop</button>
                 </div>
               </>

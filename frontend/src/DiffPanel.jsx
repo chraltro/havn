@@ -5,9 +5,9 @@ import { useWarehouse } from "./WarehouseContext";
 import { clickable } from "./a11y";
 
 const MODES = [
-  { id: "changed", label: "Changed Only" },
-  { id: "single", label: "Single Model" },
-  { id: "full", label: "Full Database" },
+  { id: "changed", label: "Changed only" },
+  { id: "single", label: "Single model" },
+  { id: "full", label: "Full database" },
 ];
 
 export default function DiffPanel({ api, addOutput }) {
@@ -165,7 +165,7 @@ export default function DiffPanel({ api, addOutput }) {
             opacity: (mode === "single" && !selectedModel) ? 0.5 : 1,
           }}
         >
-          {loading ? "Running..." : "Run Diff"}
+          {loading ? "Running..." : "Run diff"}
         </button>
       </div>
 

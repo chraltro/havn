@@ -9,7 +9,7 @@ const { default: DashboardContext } = await import("./DashboardContext");
 const { default: DashboardFilterBar } = await import("./DashboardFilterBar");
 
 let ctx;
-function renderBar(filters, extra = {}) {
+function renderBar(filters, extra = {}, barProps = {}) {
   ctx = {
     dashboard: { id: "d1", filters, settings: {} },
     globalFilters: {},
@@ -26,7 +26,7 @@ function renderBar(filters, extra = {}) {
   };
   return render(
     <DashboardContext.Provider value={ctx}>
-      <DashboardFilterBar />
+      <DashboardFilterBar {...barProps} />
     </DashboardContext.Provider>,
   );
 }

@@ -98,10 +98,10 @@ export default function RunSummary({ summary, onNavigate, onDismiss }) {
 
       <div style={st.actions}>
         <button onClick={() => onNavigate("Tables")} style={st.actionBtn}>
-          View Tables
+          View tables
         </button>
         <button onClick={() => onNavigate("Query")} style={st.actionBtn}>
-          Query Data
+          Query data
         </button>
         <button onClick={() => onNavigate("DAG")} style={st.actionBtn}>
           See DAG

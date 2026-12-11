@@ -13,7 +13,7 @@ havn includes a custom notebook format (`.dpnb`) for interactive data exploratio
    - **SQL cells** -- SQL editor with DuckDB syntax highlighting and a Run button
    - **Ingest cells** -- Special code cells for data loading operations
 3. **Run a single cell** -- Click the play button on any cell to execute it
-4. **Run all cells** -- Click the "Run All" button in the toolbar to execute the entire notebook top-to-bottom
+4. **Run all cells** -- Click the "Run all" button in the toolbar to execute the entire notebook top-to-bottom
 5. **SQL results** -- SQL cell results display as formatted tables with row counts
 6. **Code output** -- Python cell output (print statements, errors) displays below the cell
 7. **Add cells** -- Click the "+" button between cells to insert a new markdown, code, or SQL cell

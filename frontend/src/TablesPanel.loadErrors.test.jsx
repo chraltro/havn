@@ -44,7 +44,7 @@ describe("TablesPanel load errors", () => {
 
     expect((await screen.findByRole("alert")).textContent).toContain("Could not load sorted rows: sort failed in the server");
     expect(screen.getByText("ada")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Query this table|Show Stats/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Query this table|Show stats/ })).toBeInTheDocument();
 
     fireEvent.click(screen.getByTitle("Sort by id"));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
@@ -64,7 +64,7 @@ describe("TablesPanel load errors", () => {
     await screen.findByText("ada");
 
     runQuery.mockRejectedValueOnce(new Error("stats timed out"));
-    fireEvent.click(screen.getByRole("button", { name: "Show Stats" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show stats" }));
 
     expect((await screen.findByRole("alert")).textContent).toContain("Could not load stats: stats timed out");
     expect(screen.queryByText(/No numeric columns/)).toBeNull();
@@ -76,7 +76,7 @@ describe("TablesPanel load errors", () => {
     await screen.findByText("ada");
 
     runQuery.mockImplementationOnce(() => slow.promise);
-    fireEvent.click(screen.getByRole("button", { name: "Show Stats" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show stats" }));
     rerender(<TablesPanel selectedTable="silver.other" tables={[]} />);
     await waitFor(() => expect(describeTable).toHaveBeenCalledWith("silver", "other"));
     await screen.findByText("ada");
@@ -84,6 +84,6 @@ describe("TablesPanel load errors", () => {
     slow.resolve({ columns: ["id_min", "id_max", "id_nulls"], rows: [[1, 99, 0]] });
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByText("Stats — numeric columns")).toBeNull();
-    expect(screen.getByRole("button", { name: "Show Stats" })).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "Show stats" })).not.toBeDisabled();
   });
 });

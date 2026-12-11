@@ -50,7 +50,7 @@ export default function OverviewPanel({ onNavigate, onSelectTable, onOpenFile, o
     load();
     loadGitStatus();
     // The parent bumps refreshKey when a run completes / data changes, so clear
-    // the demo-run flag here — otherwise the "Run Sample Pipeline" button stays
+    // the demo-run flag here — otherwise the "Run sample pipeline" button stays
     // stuck on "Running..." forever (onRunStream is fire-and-forget).
     setRunningDemo(false);
   }, [refreshKey]);
@@ -146,7 +146,7 @@ export default function OverviewPanel({ onNavigate, onSelectTable, onOpenFile, o
             </div>
             <div style={st.heroBtns}>
               <button onClick={() => onNavigate("Data Sources")} style={st.heroCta}>
-                Connect Your Data
+                Connect your data
               </button>
               {streams && Object.keys(streams).length > 0 && onRunStream && (
                 <button
@@ -157,7 +157,7 @@ export default function OverviewPanel({ onNavigate, onSelectTable, onOpenFile, o
                   disabled={runningDemo}
                   style={st.heroSecondary}
                 >
-                  {runningDemo ? "Running..." : "Run Sample Pipeline"}
+                  {runningDemo ? "Running..." : "Run sample pipeline"}
                 </button>
               )}
             </div>
@@ -172,9 +172,9 @@ export default function OverviewPanel({ onNavigate, onSelectTable, onOpenFile, o
               onClick={async () => {
                 if (!showConfirm) { onClearSample(); return; }
                 const ok = await showConfirm(
-                  "Start Fresh",
+                  "Start fresh",
                   "This will delete all sample files and the warehouse database. Your config files, .env, and .gitignore will be kept.",
-                  "Clear Sample Data",
+                  "Clear sample data",
                   true
                 );
                 if (ok) {
@@ -410,15 +410,15 @@ export default function OverviewPanel({ onNavigate, onSelectTable, onOpenFile, o
               <div style={st.quickActions}>
                 <button onClick={() => onNavigate("Data Sources")} style={st.quickAction}>
                   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><line x1="8" y1="3" x2="8" y2="13" /><line x1="3" y1="8" x2="13" y2="8" /></svg>
-                  <span>Add Data Source</span>
+                  <span>Add data source</span>
                 </button>
                 <button onClick={() => onNavigate("Query")} style={st.quickAction}>
                   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="5,3 11,8 5,13" /></svg>
-                  <span>Run a Query</span>
+                  <span>Run a query</span>
                 </button>
                 <button onClick={() => onNavigate("Editor")} style={st.quickAction}>
                   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M11.5,2.5 L13.5,4.5 L5.5,12.5 L2.5,13.5 L3.5,10.5 Z" /><line x1="9.5" y1="4.5" x2="11.5" y2="6.5" /></svg>
-                  <span>Edit Transforms</span>
+                  <span>Edit transforms</span>
                 </button>
                 <button onClick={() => onNavigate("DAG")} style={st.quickAction}>
                   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><circle cx="4" cy="4" r="2" /><circle cx="12" cy="8" r="2" /><circle cx="4" cy="12" r="2" /><line x1="6" y1="4.5" x2="10" y2="7.5" /><line x1="6" y1="11.5" x2="10" y2="8.5" /></svg>

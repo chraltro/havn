@@ -8,7 +8,7 @@ Connectors automate data ingestion from external sources. havn includes pre-buil
 
 1. Go to the **Explore** tab and click **Data Sources**
 2. View all configured connectors with their type, status, and last sync time
-3. **Add Data Source** -- Click to open the connector setup wizard:
+3. **Add data source** -- Click to open the connector setup wizard:
    - Select a connector type (Postgres, Stripe, CSV, etc.)
    - Enter connection parameters (credentials are stored in `.env`)
    - Test the connection

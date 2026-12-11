@@ -186,7 +186,7 @@ function SchedulerSection() {
                       onClick={() => handleRunNow(s.name)}
                       disabled={running === s.name}
                       style={{ ...sec.addBtn, background: "var(--havn-green)", opacity: running === s.name ? 0.5 : 1 }}
-                    >{running === s.name ? 'Running...' : 'Run Now'}</button>
+                    >{running === s.name ? 'Running...' : 'Run now'}</button>
                   </td>
                 </tr>
               );
@@ -480,7 +480,7 @@ function AlertsSection() {
           <div style={{ display: 'flex', gap: 8 }}>
             <input style={{ ...sec.input, flex: 1 }} placeholder="https://example.com/webhook" value={webhookUrl} onChange={e => setWebhookUrl(e.target.value)} aria-label="Generic webhook URL" />
             <button style={sec.addBtn} disabled={!webhookUrl || testing === 'webhook'} onClick={() => handleTest('webhook')}>
-              {testing === 'webhook' ? 'Testing...' : 'Test Webhook'}
+              {testing === 'webhook' ? 'Testing...' : 'Test webhook'}
             </button>
           </div>
         </div>
@@ -645,7 +645,7 @@ function GuideSection({ onShowGuide }) {
     <div style={sec.section}>
       <h3 style={sec.heading}>Onboarding Tour</h3>
       <p style={sec.desc}>Watch the introduction that explains the platform and its key concepts.</p>
-      <button onClick={onShowGuide} style={sec.addBtn}>Show Introduction</button>
+      <button onClick={onShowGuide} style={sec.addBtn}>Show introduction</button>
     </div>
   );
 }

@@ -374,7 +374,7 @@ export default function GitPanel({ showConfirm }) {
             <span style={st.sectionCount}>{stagedFiles.length}</span>
             {stagedFiles.length > 0 && (
               <button onClick={() => handleUnstage(stagedFiles.map((f) => f.path))} style={st.sectionAction}>
-                Unstage All
+                Unstage all
               </button>
             )}
           </div>
@@ -416,7 +416,7 @@ export default function GitPanel({ showConfirm }) {
             <span style={st.sectionCount}>{unstagedFiles.length}</span>
             {unstagedFiles.length > 0 && (
               <button onClick={() => handleStage(unstagedFiles.map((f) => f.path))} style={st.sectionAction}>
-                Stage All
+                Stage all
               </button>
             )}
           </div>

@@ -178,7 +178,7 @@ function RowPolicies({ canManage, showConfirm, summary, onChanged }) {
           <div style={s.h2}>Row policies</div>
           <div style={s.desc}>Filter the rows a viewer sees in a table. They follow lineage into downstream models and apply on every surface: queries, exports, dashboards and the API.</div>
         </div>
-        {canManage && !form && <button style={s.btnPrimary} onClick={() => setForm(emptyPolicy())}>Add Row Policy</button>}
+        {canManage && !form && <button style={s.btnPrimary} onClick={() => setForm(emptyPolicy())}>Add row policy</button>}
       </div>
       {error && <div style={s.error}>{error}</div>}
       {loadError && <LoadError what="row policies" error={loadError} onRetry={load} style={{ marginBottom: 12 }} />}
