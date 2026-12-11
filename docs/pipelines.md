@@ -1,6 +1,6 @@
 # Pipelines
 
-Pipelines in havn are called **streams**. A stream is an ordered sequence of steps (ingest, seed, transform, export) defined in `project.yml`. Streams provide a single command to run your entire data pipeline or any subset of it.
+A pipeline in havn is either a **stream** or a **job**. A stream is an ordered list of steps (ingest, seed, transform, export) under `streams:` in `project.yml`, run with `havn stream NAME`. A job is a YAML file in `orchestration/` that names targets and lets havn work out the order, run with `havn jobs run NAME`; `havn init` scaffolds jobs. See [Orchestration Jobs](#orchestration-jobs) below.
 
 ## Defining Streams
 
@@ -79,15 +79,15 @@ Runs Python scripts from the `export/` directory:
 ### Basic Execution
 
 ```bash
-havn jobs run full-refresh
+havn stream full-refresh
 ```
 
-Executes each step in order. If any ingest step fails, the pipeline stops immediately to preserve data integrity.
+Executes each step in order. If any ingest step fails, the pipeline stops immediately to preserve data integrity. Projects created by `havn init` define their pipelines as jobs instead; see [Orchestration Jobs](#orchestration-jobs).
 
 ### Force Rebuild
 
 ```bash
-havn jobs run full-refresh --force
+havn stream full-refresh --force
 ```
 
 Forces all transform models to rebuild regardless of change detection.
@@ -95,18 +95,18 @@ Forces all transform models to rebuild regardless of change detection.
 ### With Environment
 
 ```bash
-havn jobs run daily-etl --env prod
+havn stream daily-etl --env prod
 ```
 
 Uses the production database and environment settings.
 
 ## Error Handling
 
-Streams have built-in error handling:
+What happens when something fails:
 
-- **Ingest failures stop the pipeline** -- If an ingest script fails, subsequent steps (transform, export) are not executed. This prevents building models on incomplete data.
-- **Transform failures are reported** -- Failed models are logged but other independent models continue.
-- **Export failures are logged** -- Export errors do not affect upstream data.
+- **A failed ingest script stops the pipeline.** Later steps (transform, export) are skipped, so models are not built on incomplete data.
+- **A failed model blocks only what depends on it.** Independent models in the same transform step still build, and models downstream of the failure are skipped. The step then counts as failed: a model error or a rejected error-severity `@assert` stops the stream, and later steps such as export are reported as skipped.
+- **A failed export** does not change data upstream of it.
 
 ### Retry Support
 

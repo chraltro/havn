@@ -117,15 +117,15 @@ curl http://localhost:3000/api/lineage
 
 ## Table-Level Dependencies
 
-### `@depends_on` Override
+### `@depends_on`
 
-Table-level dependencies are declared explicitly in SQL model headers:
+A table-level dependency the parser cannot see is declared in the SQL model header:
 
 ```sql
 @depends_on bronze.customers, bronze.orders
 ```
 
-havn also auto-detects table references from SQL using AST parsing. Explicit declarations are recommended for clarity and are used for DAG ordering.
+havn also auto-detects table references from SQL using AST parsing, and merges them with the declared list. Declare a dependency only when the parser cannot see it (a model name built in a string or passed through a macro).
 
 ### DAG API
 

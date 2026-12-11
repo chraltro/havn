@@ -46,7 +46,7 @@ The usual choice is between a stack of cloud services (a warehouse, dbt, an orch
 ## Features
 
 ### SQL Transform Engine
-Write plain SQL with a `@config` directive at the top. havn parses your `FROM`/`JOIN` references to build the DAG automatically (no `@depends_on` needed unless you want to override), runs models in topological order, and uses content-hash change detection so only what actually changed gets rebuilt.
+Write plain SQL with a `@config` directive at the top. havn parses your `FROM`/`JOIN` references to build the DAG automatically (no `@depends_on` needed unless the parser cannot see a reference; it adds to the extracted list), runs models in topological order, and uses content-hash change detection so only what actually changed gets rebuilt.
 
 ```sql
 @config materialized=table, schema=gold

@@ -93,13 +93,10 @@ When you exceed retention limits, old snapshots are automatically cleaned up (ga
 In addition to run snapshots, havn can create **project snapshots** -- metadata-only records of your entire project:
 
 ```bash
-havn snapshot
-```
-
-Or with a name:
-
-```bash
-havn snapshot --name before-refactor
+havn snapshot create                    # a name is generated
+havn snapshot create before-refactor
+havn snapshot list
+havn snapshot delete before-refactor
 ```
 
 These capture:
@@ -108,13 +105,7 @@ These capture:
 - Row counts and schema hashes for every table
 - Combined project hash
 
-Useful for comparing changes across time without storing full data. Via API:
-
-```bash
-curl -X POST http://localhost:3000/api/snapshot \
-  -H "Content-Type: application/json" \
-  -d '{"name": "before-refactor"}'
-```
+Useful for comparing changes across time without storing full data. The server has no snapshot endpoints.
 
 ### Comparing Snapshots
 

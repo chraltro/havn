@@ -9,13 +9,17 @@ Complete reference for all `havn` CLI commands. Run `havn --help` or `havn <comm
 Scaffold a new data platform project.
 
 ```bash
-havn init [NAME] [--dir PATH]
+havn init [NAME] [--dir PATH] [--empty] [--backend duckdb|ducklake] [--from SOURCE] [--force]
 ```
 
 | Argument/Flag | Default | Description |
 |---------------|---------|-------------|
 | `NAME` | `my-project` | Project name |
 | `--dir, -d` | `./<NAME>` | Target directory |
+| `--empty` | false | Create an empty project without the sample earthquake pipeline |
+| `--backend` | `duckdb` | Warehouse backend: `duckdb` or `ducklake` |
+| `--from` | none | Fetch a remote template: a `.zip` or `.tar.gz` URL, or `owner/repo` for GitHub |
+| `--force` | false | Scaffold into a non-empty directory, adding only missing files |
 
 Creates project structure with sample earthquake data pipeline, seeds, contracts, and notebooks.
 
@@ -24,10 +28,10 @@ Creates project structure with sample earthquake data pipeline, seeds, contracts
 Validate project structure, config, and SQL model dependencies.
 
 ```bash
-havn validate [--project PATH]
+havn validate [--project PATH] [--bind | --no-bind] [--schema-drift | --no-schema-drift]
 ```
 
-Checks `project.yml` parsing, directory structure, stream actions, model dependencies, circular dependencies, and environment variable references.
+Checks `project.yml` parsing, directory structure, stream actions, model dependencies, circular dependencies, environment variable references and each model's `@config` header. An unknown key or materialization is an error; a key that has no effect on the model's materialization (such as `incremental_strategy` on a table) is a warning. `--bind` (on when a warehouse exists) also resolves every model's SQL through the DuckDB binder, and `--schema-drift` warns when a model's output shape has moved since its last build.
 
 ### havn status
 
@@ -105,8 +109,10 @@ havn backup-restore BACKUP_PATH [--project PATH]
 Run a single ingest or export script.
 
 ```bash
-havn run SCRIPT [--project PATH]
+havn run SCRIPT [--env NAME] [--force] [--project PATH]
 ```
+
+`--force, -f` re-runs a script marked `# @havn: schedule=once` even if it already succeeded.
 
 Examples:
 ```bash
@@ -148,11 +154,13 @@ havn transform [TARGETS...] [--force] [--sequential] [--workers N] [--env NAME] 
 
 ### havn jobs run
 
-Run a job or stream by name.
+Run a job from `orchestration/` by name. A stream defined in `project.yml` runs with `havn stream NAME`.
 
 ```bash
 havn jobs run NAME [--force] [--env NAME] [--project PATH]
 ```
+
+Other subcommands: `havn jobs` (list), `havn jobs preview NAME`, `havn jobs history`, `havn jobs enable NAME`, `havn jobs disable NAME`.
 
 | Flag | Default | Description |
 |------|---------|-------------|
@@ -164,12 +172,13 @@ havn jobs run NAME [--force] [--env NAME] [--project PATH]
 Lint SQL files with SQLFluff.
 
 ```bash
-havn lint [--fix] [--project PATH]
+havn lint [--fix] [--style] [--project PATH]
 ```
 
 | Flag | Description |
 |------|-------------|
 | `--fix` | Auto-fix violations |
+| `--style` | Also check layout, naming and capitalisation rules. Without it only the correctness rules run |
 
 ## Querying and Inspection
 
@@ -262,7 +271,7 @@ havn mcp [--read-only] [--env NAME] [--project PATH]
 | `--read-only` | false | Disable the `run_transform` tool |
 | `--env, -e` | none | Environment override |
 
-Tools exposed: `query`, `list_tables`, `describe_table`, `list_models`, `get_model`, `model_lineage`, `run_history`, `list_metrics`, `query_metric`, `run_transform`.
+Tools exposed: `query`, `list_tables`, `describe_table`, `list_models`, `get_model`, `model_lineage`, `bind_model`, `run_history`, `list_metrics`, `query_metric`, `run_unit_tests`, `ask`, `submit_change_set`, `get_change_set`, `run_transform`.
 
 ## Data Quality
 
@@ -281,14 +290,15 @@ Runs model validation, inline assertions, and YAML contracts. Exit code 1 on any
 Check model and source freshness.
 
 ```bash
-havn freshness [--hours N] [--alert] [--sources] [--env NAME] [--project PATH]
+havn freshness [--hours N] [--alert] [--sources] [--source-min-rows N] [--env NAME] [--project PATH]
 ```
 
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--hours, -h` | 24.0 | Max age before a model is stale |
 | `--alert` | false | Send alerts for stale models |
-| `--sources` | false | Check source freshness from project.yml |
+| `--sources` | false | Add the row counts and newest timestamps from each model's `@source_freshness` directives |
+| `--source-min-rows` | 0 | With `--sources`: mark a model stale if an upstream source has fewer rows than this |
 | `--env, -e` | none | Environment override |
 
 ### havn profile
@@ -393,9 +403,9 @@ havn diff [TARGETS...] [--target SCHEMA] [--format FMT] [--rows] [--full] [--aga
 Create and manage project snapshots.
 
 ```bash
-havn snapshot create [--name NAME] [--project PATH]
+havn snapshot create [NAME] [--project PATH]
 havn snapshot list [--project PATH]
-havn snapshot delete SNAPSHOT_ID [--project PATH]
+havn snapshot delete NAME [--project PATH]
 ```
 
 ### havn version

@@ -607,13 +607,7 @@ Get version history for a specific table.
 
 ## Snapshots
 
-### POST /api/snapshot
-
-Create a named project snapshot.
-
-```json
-{"name": "before-refactor"}
-```
+Named project snapshots are CLI only: `havn snapshot create|list|delete`. There is no snapshot endpoint.
 
 ## Backup
 

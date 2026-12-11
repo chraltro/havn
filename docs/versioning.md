@@ -11,22 +11,11 @@ Snapshots capture a fingerprint of the current project and data state. They are 
 ### Creating Snapshots
 
 ```bash
-havn snapshot
+havn snapshot create                    # a name is generated
+havn snapshot create before-refactor
 ```
 
-Or with a custom name:
-
-```bash
-havn snapshot --name before-refactor
-```
-
-Via API:
-
-```bash
-curl -X POST http://localhost:3000/api/snapshot \
-  -H "Content-Type: application/json" \
-  -d '{"name": "before-refactor"}'
-```
+Snapshots are a CLI feature; the server has no snapshot endpoints.
 
 ### What Snapshots Capture
 
@@ -39,8 +28,7 @@ Snapshots do **not** store actual data -- they are metadata-only.
 ### Listing Snapshots
 
 ```bash
-# Via API
-curl http://localhost:3000/api/snapshots
+havn snapshot list
 ```
 
 ### Comparing Against a Snapshot
@@ -70,8 +58,7 @@ Table Changes
 ### Deleting Snapshots
 
 ```bash
-# Via API
-curl -X DELETE http://localhost:3000/api/snapshots/before-refactor
+havn snapshot delete before-refactor
 ```
 
 ## Versions (Time Travel)
@@ -81,10 +68,10 @@ Versions create full Parquet snapshots of table data, enabling point-in-time rec
 ### Creating Versions
 
 ```bash
-# Via API
-curl -X POST http://localhost:3000/api/versions \
-  -H "Content-Type: application/json"
+havn version create --desc "Before migration"
 ```
+
+Or `POST /api/versions`, which takes no body.
 
 Versions are stored in the `_snapshots/` directory:
 
@@ -198,9 +185,7 @@ The restore process:
 3. **Replaces current tables** -- Uses `CREATE OR REPLACE TABLE` from Parquet data
 4. **Reports results** -- Returns per-table status (success/error/skipped)
 
-### Selective Restore
-
-Restore specific tables by specifying a table list in the request body.
+The restore always covers every table in the version; neither the CLI nor the endpoint (which takes no body) restores a subset.
 
 ### Path Safety
 
@@ -241,8 +226,10 @@ Returns:
 Remove old versions to save disk space:
 
 ```bash
-# Keep only the 10 most recent versions (via API or engine function)
+havn version cleanup --keep 10    # keep the 10 most recent versions (the default)
 ```
+
+There is no cleanup endpoint.
 
 The cleanup function:
 - Deletes Parquet files from `_snapshots/`

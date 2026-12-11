@@ -88,7 +88,7 @@ LEFT JOIN bronze.orders o USING (customer_id)
 GROUP BY 1
 ```
 
-### `@depends_on` Override
+### `@depends_on`
 
 When the parser can't see a reference (a model name passed through a function or built up in a string), declare it explicitly:
 
@@ -96,7 +96,7 @@ When the parser can't see a reference (a model name passed through a function or
 @depends_on bronze.customers, bronze.orders
 ```
 
-When `@depends_on` is present, havn uses your list and skips auto-extraction.
+The list is merged with the references havn extracts from the SQL; it adds dependencies and never removes one.
 
 (Legacy `-- depends_on: ...` comment syntax still parses for back-compat.)
 

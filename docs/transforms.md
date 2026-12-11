@@ -64,7 +64,7 @@ Both parse identically. Pick whichever reads better in your editor; the bare for
 Sets materialization, schema, and per-model engine settings:
 
 ```sql
-@config materialized=table, schema=gold, unique_key=customer_id, incremental_strategy=delete+insert
+@config materialized=incremental, schema=gold, unique_key=customer_id, incremental_strategy=delete+insert
 ```
 
 | Key                     | Values                                  | Default                                       |
@@ -86,6 +86,13 @@ Sets materialization, schema, and per-model engine settings:
 | `batch_size`            | `hour`, `day`, `month`, `year` (microbatch only) | none                                 |
 | `begin`                 | date or timestamp, UTC (microbatch only) | none                                         |
 | `lookback`              | whole number of windows (microbatch only) | `1`                                         |
+| `live`                  | `true` (incremental or view only)       | `false`                                       |
+| `live_interval`         | least time between refreshes, e.g. `10s`, `5m` (live only) | as often as the runner cycles |
+| `cdc_op`, `cdc_seq`, `cdc_deletes` | operation column, sequence column, `hard` or `soft` deletes (live CDC apply) | none, `hard`     |
+
+`live`, `live_interval` and the `cdc_*` keys are described in [Live models](live-models).
+
+Keys that only apply to incremental models (`incremental_strategy`, `incremental_filter`, `partition_by`, `watermark`) have no effect on a `table` or `view`; `havn validate` and `havn check` warn when a model sets one. `unique_key` is also read by snapshots and by `havn diff`.
 
 `tags` labels a model for the `tag:` selector:
 
@@ -113,7 +120,7 @@ Declares upstream dependencies explicitly. Auto-extraction handles most cases:
 @depends_on bronze.customers, bronze.orders
 ```
 
-Use this when a dependency isn't visible in plain SQL (e.g. a model name interpolated through a Python macro). When you write `@depends_on`, havn uses your list and skips auto-extraction.
+Use this when a dependency isn't visible in plain SQL (e.g. a model name interpolated through a Python macro). The list is merged with the references havn extracts from `FROM` and `JOIN`; it adds dependencies and never removes one.
 
 #### `@description`
 
@@ -142,9 +149,44 @@ Defines data-quality assertions evaluated after the model builds. Repeat one lin
 @assert no_nulls(email)
 @assert accepted_values(status, ['active', 'inactive'])
 @assert "total_amount >= 0"
+@assert no_nulls(email), severity=warn
 ```
 
+An assertion fails the build by default. Add `, severity=warn` to log a failure without blocking downstream models.
+
 See [Quality](quality) for the full assertion reference.
+
+#### `@grain`
+
+Names the columns that identify one row. After the build, havn asserts that the combination is unique, as if you had written `@assert unique(...)`:
+
+```sql
+@grain order_id
+@grain customer_id, reporting_month
+```
+
+#### `@owner`
+
+A label for who looks after the model. It is shown in the generated docs and attached to that model's assertion results:
+
+```sql
+@owner data-platform-team
+```
+
+#### `@source_freshness`
+
+Checks that an upstream source table is recent enough before the model builds. One line per source:
+
+```sql
+@source_freshness landing.transactions, max_age=24h, on=created_at
+@source_freshness landing.customers, max_age=7d, on=loaded_at, severity=warn
+```
+
+`max_age` defaults to 24h and `severity` to `error`; an error blocks the model and everything downstream of it. `havn freshness --sources` reports the same checks. See [Sources](sources).
+
+#### `@pii` and `@declassify`
+
+`@pii email, phone` classifies output columns as personal data; the classification and its masking follow column lineage downstream. `@declassify email_domain: only the domain is kept` stops it at this model, and `@declassify rows: aggregated per region` stops inherited row policies. See [Governance](governance).
 
 ### Legacy comment syntax (still supported)
 
@@ -216,10 +258,10 @@ everything else the argument accepts.
 ### Parallel Execution
 
 ```bash
-havn transform --parallel --workers 4
+havn transform --workers 4
 ```
 
-Runs independent models concurrently. Models at the same level in the DAG (no dependencies between them) execute in parallel.
+Independent models run concurrently by default. Models at the same level in the DAG (no dependencies between them) execute in parallel, up to `--workers` at a time (default 4). `--sequential` turns this off and builds one model at a time.
 
 ### Environment Override
 
