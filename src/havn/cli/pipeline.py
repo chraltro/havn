@@ -42,6 +42,23 @@ def run(
         console.print("Hint: use [bold]havn jobs run[/bold] to run a job, or specify a file like [bold]havn run ingest/script.py[/bold]")
         raise typer.Exit(1)
 
+    if script_path.suffix not in (".py", ".dpnb"):
+        console.print(
+            f"[red]Cannot run {script}: havn run takes a .py script or a .dpnb notebook.[/red]"
+        )
+        if script_path.suffix == ".sql":
+            from havn.engine.transform import discover_all_models
+
+            model = next(
+                (m for m in discover_all_models(project_dir, config)
+                 if m.path.resolve() == script_path.resolve()),
+                None,
+            )
+            console.print(
+                f"Build a SQL model with [bold]havn transform {model.full_name if model else '<model>'}[/bold]."
+            )
+        raise typer.Exit(1)
+
     # Determine script type from immediate parent directory
     parent_name = script_path.parent.name
     if parent_name == "ingest":

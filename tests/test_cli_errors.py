@@ -384,3 +384,36 @@ def test_a_model_with_no_data_keeps_the_no_data_message_and_exits_0(built):
     assert "No profile data for 'gold.later'" in flat(profile)
     assert perf.exit_code == 0, perf.output
     assert "No builds recorded for gold.later" in flat(perf)
+
+
+# ---------------------------------------------------------------------------
+# run
+# ---------------------------------------------------------------------------
+
+
+def test_run_refuses_a_sql_model_and_points_to_transform(built):
+    result = run("run", "transform/silver/orders.sql", "--project", str(built))
+
+    assert result.exit_code == 1
+    assert "havn run takes a .py script or a .dpnb notebook" in flat(result)
+    assert "havn transform silver.orders" in flat(result)
+    assert "invalid syntax" not in result.output
+
+
+def test_run_refuses_any_other_file_type(project):
+    (project / "notes.txt").write_text("hello\n", encoding="utf-8")
+
+    result = run("run", "notes.txt", "--project", str(project))
+
+    assert result.exit_code == 1
+    assert "havn run takes a .py script or a .dpnb notebook" in flat(result)
+    assert "havn transform" not in result.output
+
+
+def test_run_still_runs_a_python_script(project):
+    (project / "ingest").mkdir()
+    (project / "ingest" / "load.py").write_text("x = 1\n", encoding="utf-8")
+
+    result = run("run", "ingest/load.py", "--project", str(project))
+
+    assert result.exit_code == 0, result.output
