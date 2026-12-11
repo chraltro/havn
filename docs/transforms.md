@@ -92,7 +92,7 @@ Sets materialization, schema, and per-model engine settings:
 
 `live`, `live_interval` and the `cdc_*` keys are described in [Live models](live-models).
 
-Keys that only apply to incremental models (`incremental_strategy`, `incremental_filter`, `partition_by`, `watermark`) have no effect on a `table` or `view`; `havn validate` and `havn check` warn when a model sets one. `unique_key` is also read by snapshots and by `havn diff`.
+Keys that only apply to incremental models (`incremental_strategy`, `incremental_filter`, `partition_by`, `watermark`) have no effect on a `table` or `view`; `havn validate` and `havn check` warn when a model sets one. `unique_key` on a table does not change how it is built. `havn diff` matches the rows of a SQL model with a `-- havn:primary_key = col` comment, and uses `unique_key` only for Python models; snapshots require `unique_key`.
 
 `tags` labels a model for the `tag:` selector:
 

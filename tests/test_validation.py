@@ -548,7 +548,7 @@ class TestConfigKeyValidation:
         assert [e.severity for e in ignored] == ["warning"]
         assert "incremental_strategy" in ignored[0].message
         assert "'table'" in ignored[0].message
-        # unique_key stays quiet: `havn diff` reads it as the row key.
+        # unique_key stays quiet: snapshots, live models and Python-model diffs read it.
         assert not [e for e in errors if "unique_key" in e.message]
         assert not [e for e in errors if e.severity == "error"]
 

@@ -51,7 +51,7 @@ Set with `@config materialized=...` at the top of a model.
 | Materialization | Status | Notes |
 |---|---|---|
 | `view` | Supported | |
-| `table` | Supported | Rebuilt in full when the model's content hash or any upstream hash changes. `incremental_strategy`, `incremental_filter`, `partition_by` and `watermark` do nothing here; `havn validate` and `havn check` warn when a table sets one. |
+| `table` | Supported | Rebuilt in full when the model's content hash or any upstream hash changes. `incremental_strategy`, `incremental_filter`, `partition_by` and `watermark` do nothing here, and `havn validate` and `havn check` warn when a table sets one. `unique_key` does not change how a table is built. `havn diff` matches rows of a SQL model with a `-- havn:primary_key = col` comment. |
 | `incremental`, `delete+insert` | Supported | Default strategy. Needs `unique_key`. |
 | `incremental`, `merge` | Supported | Needs `unique_key`. Updates every matched row rather than only changed ones. |
 | `incremental`, `append` | Supported | No `unique_key` needed and no dedup. |

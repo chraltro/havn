@@ -297,6 +297,7 @@ WHERE mag IS NOT NULL
 
 SAMPLE_SILVER_EVENTS_SQL = """\
 @config materialized=table, schema=silver
+-- havn:primary_key = event_id
 @depends_on bronze.earthquakes
 @description Enriched earthquake events with magnitude class, region, and depth classification
 @assert row_count > 0
@@ -876,7 +877,8 @@ You are working on a havn data platform project. havn uses DuckDB + plain SQL tr
 # Materializations: view (default), table, incremental, ephemeral, snapshot.
 # Incremental: @config materialized=incremental, schema=silver, unique_key=id, incremental_strategy=delete+insert
 # Strategies: delete+insert (default), merge, append, microbatch. A table is rebuilt in full
-# and ignores incremental_strategy and unique_key.
+# and ignores incremental_strategy; unique_key does not change how it is built. havn diff matches rows
+# of a SQL model with a `-- havn:primary_key = col` comment.
 
 # Python SQL macros go in macros/ with @macro decorator:
 # from havn import macro
@@ -928,7 +930,7 @@ Folder name = default schema. No Jinja — plain SQL only. Use Python macros for
 
 ### Materializations and incremental models:
 
-`view` (default), `table`, `incremental`, `ephemeral` and `snapshot`. A `table` is rebuilt in full on every change and ignores `incremental_strategy` and `unique_key`. Strategies for `incremental`: `delete+insert` (default), `merge`, `append`, `microbatch`.
+`view` (default), `table`, `incremental`, `ephemeral` and `snapshot`. A `table` is rebuilt in full on every change and ignores `incremental_strategy`; `unique_key` does not change how it is built. `havn diff` matches the rows of a SQL model with a `-- havn:primary_key = col` comment. Strategies for `incremental`: `delete+insert` (default), `merge`, `append`, `microbatch`.
 
 ```sql
 @config materialized=incremental, schema=silver, unique_key=id, incremental_strategy=delete+insert
@@ -1051,8 +1053,9 @@ For models that should only process new or changed rows:
 
 Strategies: `delete+insert` (default), `merge` (upsert), `append`, `microbatch`.
 `partition_by` is a separate key, not a strategy. A `table` model is rebuilt in
-full whenever its SQL or an upstream changes and ignores `incremental_strategy`
-and `unique_key`; the sample models are all tables.
+full whenever its SQL or an upstream changes and ignores `incremental_strategy`;
+`unique_key` does not change how it is built. `havn diff` matches the rows of a SQL model
+with a `-- havn:primary_key = col` comment. The sample models are all tables.
 
 ## Python SQL Macros
 

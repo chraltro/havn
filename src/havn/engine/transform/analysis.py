@@ -125,8 +125,8 @@ def _validate_config_keys(models: list[SQLModel]) -> list[ValidationError]:
                 ),
             ))
 
-        # unique_key is not listed: `havn diff` reads it as the row key of
-        # any model, and snapshots need it. A live view reads its filter.
+        # unique_key is not listed: snapshots, live models and CDC apply
+        # need it, and `havn diff` reads it for Python models.
         built_as = config.get("materialized", "view")
         if built_as in ("view", "table") and not model.live:
             ignored_keys = _INCREMENTAL_ONLY_KEYS
