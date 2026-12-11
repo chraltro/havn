@@ -62,6 +62,11 @@ def _did_you_mean(value: str, options: set[str] | frozenset[str]) -> str:
     return f" Did you mean '{close[0]}'?" if close else ""
 
 
+_INCREMENTAL_ONLY_KEYS = (
+    "incremental_strategy", "incremental_filter", "partition_by", "watermark",
+)
+
+
 def _validate_config_keys(models: list[SQLModel]) -> list[ValidationError]:
     """Report `@config` keys and materializations that mean nothing.
 
@@ -119,6 +124,28 @@ def _validate_config_keys(models: list[SQLModel]) -> list[ValidationError]:
                     f"'{config.get('materialized', 'view')}' and the policy is ignored"
                 ),
             ))
+
+        # unique_key is not listed: `havn diff` reads it as the row key of
+        # any model, and snapshots need it. A live view reads its filter.
+        built_as = config.get("materialized", "view")
+        if built_as in ("view", "table") and not model.live:
+            ignored_keys = _INCREMENTAL_ONLY_KEYS
+        elif built_as in ("snapshot", "ephemeral"):
+            # Their own checks already refuse incremental_filter and watermark.
+            ignored_keys = ("incremental_strategy", "partition_by")
+        else:
+            ignored_keys = ()
+        for key in ignored_keys:
+            if key in config:
+                errors.append(ValidationError(
+                    model=model.full_name,
+                    severity="warning",
+                    message=(
+                        f"@config {key}= has no effect unless "
+                        f"materialized=incremental; this model is materialized "
+                        f"as '{built_as}' and the setting is ignored"
+                    ),
+                ))
     return errors
 
 
@@ -416,6 +443,24 @@ def _enclosing_select_tables(
     return tables or None
 
 
+def validate_model_config(models: list[SQLModel]) -> list[ValidationError]:
+    """The checks on what a model's `@config` header says, no catalog needed.
+
+    The @config checks read a SQL file's header; a Python model's keys were
+    checked against PYTHON_CONFIG_KEYS when it was discovered. Tags and the
+    snapshot settings mean the same thing in both, so those run on both.
+    """
+    from havn.engine.live.graph import validate_live
+
+    sql_models = [m for m in models if not m.is_python]
+    errors = _validate_config_keys(sql_models)
+    errors.extend(_validate_tags(models))
+    errors.extend(_validate_snapshot_config(models))
+    errors.extend(_validate_microbatch_config(sql_models))
+    errors.extend(validate_live(sql_models, {m.full_name: parse_config(m.sql) for m in sql_models}))
+    return errors
+
+
 def validate_models(
     conn: duckdb.DuckDBPyConnection | None,
     models: list[SQLModel],
@@ -632,17 +677,7 @@ def validate_models(
 
     # --- Additional pre-build validations ---
 
-    # The @config checks read a SQL file's header; a Python model's keys were
-    # checked against PYTHON_CONFIG_KEYS when it was discovered. Tags and the
-    # snapshot settings mean the same thing in both, so those run on both.
-    sql_models = [m for m in models if not m.is_python]
-    errors.extend(_validate_config_keys(sql_models))
-    errors.extend(_validate_tags(models))
-    errors.extend(_validate_snapshot_config(models))
-    errors.extend(_validate_microbatch_config(sql_models))
-    from havn.engine.live.graph import validate_live
-
-    errors.extend(validate_live(sql_models, {m.full_name: parse_config(m.sql) for m in sql_models}))
+    errors.extend(validate_model_config(models))
 
     # Default landing schemas if not provided
     _landing = {s.lower() for s in landing_schemas} if landing_schemas else {"landing"}

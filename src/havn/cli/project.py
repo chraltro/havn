@@ -498,6 +498,16 @@ def validate(
         if not py_failures:
             console.print(f"[green]python[/green] {len(python_models)} Python model(s) read cleanly")
 
+    # 4c. The @config header of each SQL model: unknown keys, materializations
+    # and settings that do nothing. The same checks `havn check` runs.
+    from havn.engine.transform.analysis import validate_model_config
+
+    for e in validate_model_config(models):
+        if e.severity == "error":
+            errors.append(f"{e.model}: {e.message}")
+        else:
+            warnings.append(f"{e.model}: {e.message}")
+
     # 5. Check for circular dependencies
     try:
         build_dag(models)
