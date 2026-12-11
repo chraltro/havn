@@ -210,7 +210,7 @@ def _show_model(conn, project_dir, config, model, limit, show_plan, as_json) -> 
         from havn.engine.transform import discover_all_models
 
         models = discover_all_models(project_dir, config)
-        if not any(model in (m.full_name, m.name) for m in models):
+        if not any(model.lower() in (m.full_name, m.name) for m in models):
             _exit_model_not_found(model, models)
         console.print(f"[yellow]No builds recorded for {model}.[/yellow]")
         return

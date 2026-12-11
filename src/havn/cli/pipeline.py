@@ -44,7 +44,7 @@ def run(
 
     if script_path.suffix not in (".py", ".dpnb"):
         console.print(
-            f"[red]Cannot run {script}: havn run takes a .py script or a .dpnb notebook.[/red]"
+            f"[red]Cannot run {escape(script)}: havn run takes a .py script or a .dpnb notebook.[/red]"
         )
         if script_path.suffix == ".sql":
             from havn.engine.transform import discover_all_models
@@ -94,9 +94,9 @@ def _require_scripts(scripts_dir: Path, kind: str, targets: list[str] | None) ->
     missing = [t for t in targets if t.removesuffix(".py").removesuffix(".dpnb") not in available]
     if not missing:
         return
-    console.print(f"[red]No {kind} script named {', '.join(repr(t) for t in missing)}.[/red]")
+    console.print(f"[red]No {kind} script named {escape(', '.join(repr(t) for t in missing))}.[/red]")
     if available:
-        console.print(f"[dim]Available: {', '.join(available)}[/dim]")
+        console.print(f"[dim]Available: {escape(', '.join(available))}[/dim]")
     raise typer.Exit(1)
 
 

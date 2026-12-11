@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Annotated, Optional
 
 import typer
+from rich.markup import escape
 from rich.table import Table
 
 from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
@@ -72,9 +73,9 @@ def sentinel(
             source_names = existing
 
             if source and not source_names:
-                console.print(f"[red]Source '{source}' not found in the warehouse.[/red]")
+                console.print(f"[red]Source '{escape(source)}' not found in the warehouse.[/red]")
                 console.print(
-                    f"[dim]Known sources: {', '.join(known) if known else '(none)'}. "
+                    f"[dim]Known sources: {escape(', '.join(known)) if known else '(none)'}. "
                     "Give a table as schema.table.[/dim]"
                 )
                 raise typer.Exit(1)

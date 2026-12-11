@@ -6,9 +6,10 @@ from pathlib import Path
 from typing import Annotated, Optional
 
 import typer
+from rich.markup import escape
 from rich.table import Table
 
-from havn.cli import _resolve_project, _warehouse_exists, app, console
+from havn.cli import _exit_model_not_found, _resolve_project, _warehouse_exists, app, console
 
 
 @app.command()
@@ -85,13 +86,10 @@ def diff(
             resolved = []
             for name in targets:
                 match = next((m for m in known if m.full_name == name.lower()), None) or next(
-                    (m for m in known if m.name == name), None
+                    (m for m in known if m.name == name.lower()), None
                 )
                 if match is None:
-                    console.print(f"[red]Model '{name}' not found.[/red]")
-                    if known:
-                        console.print(f"[dim]Available: {', '.join(m.full_name for m in known)}[/dim]")
-                    raise typer.Exit(1)
+                    _exit_model_not_found(name, known)
                 resolved.append(match.full_name)
             diff_targets = resolved
         results = diff_models(
@@ -210,7 +208,7 @@ def _print_diff_summary(results) -> None:
 def _print_diff_detail(r, show_rows: bool = False) -> None:
     """Print detailed diff output for a single model."""
     if r.error:
-        console.print(f"\n[red]Error diffing {r.model}: {r.error}[/red]")
+        console.print(f"\n[red]Error diffing {escape(r.model)}: {escape(r.error)}[/red]")
         return
 
     if r.schema_changes:

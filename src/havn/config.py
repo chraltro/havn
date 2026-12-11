@@ -688,6 +688,11 @@ def read_raw_project(config_path: Path) -> dict[str, Any]:
     return raw
 
 
+def raw_environments(raw: dict[str, Any]) -> dict[str, Any]:
+    """The ``environments:`` mapping of a raw project.yml; empty when absent or falsy."""
+    return _mapping(raw.get("environments") or None, "environments")
+
+
 def _parse_section(model: type[BaseModel], raw_section: Any, name: str) -> BaseModel:
     """Parse an optional mapping section, falling back to defaults on bad input.
 
@@ -992,7 +997,7 @@ def load_project(
     )
 
     # Policies (deny-list etc.)
-    policies_raw = _mapping(raw.get("policies"), "policies")
+    policies_raw = _mapping(raw.get("policies") or None, "policies")
     deny_rules = []
     for rule_raw in policies_raw.get("deny", []) or []:
         if not isinstance(rule_raw, dict):
@@ -1005,7 +1010,7 @@ def load_project(
     policies = PoliciesConfig(deny=deny_rules)
 
     # Snapshot meta columns
-    snapshots_raw = _mapping(raw.get("snapshots"), "snapshots")
+    snapshots_raw = _mapping(raw.get("snapshots") or None, "snapshots")
     snapshots = SnapshotsConfig(
         meta_columns={
             str(k): str(v)
@@ -1046,8 +1051,8 @@ def load_project(
     # Environments. A bare `dev:` (or `environments:` with nothing under it)
     # parses as None; both mean "no overrides", not a crash.
     environments: dict[str, EnvironmentConfig] = {}
-    for env_name, env_raw in _mapping(raw.get("environments"), "environments").items():
-        env_raw = _mapping(env_raw, f"environments.{env_name}")
+    for env_name, env_raw in _mapping(raw.get("environments") or None, "environments").items():
+        env_raw = _mapping(env_raw or None, f"environments.{env_name}")
         environments[str(env_name)] = EnvironmentConfig(
             database=env_raw.get("database") or {},
             connections=env_raw.get("connections") or {},
@@ -1140,7 +1145,7 @@ def load_project(
         rewind=rewind,
         sentinel=sentinel,
         policies=policies,
-        validation=ValidationConfig(schema_drift=str(_mapping(raw.get("validation"), "validation").get("schema_drift", "off") or "off")),
+        validation=ValidationConfig(schema_drift=str(_mapping(raw.get("validation") or None, "validation").get("schema_drift", "off") or "off")),
         sharing=_parse_section(SharingConfig, raw.get("sharing"), "sharing"),
         reports=_parse_section(ReportsConfig, raw.get("reports"), "reports"),
         snapshots=snapshots,
@@ -1151,8 +1156,8 @@ def load_project(
         sources=sources,
         exposures=exposures,
         packages=packages,
-        performance=PerformanceConfig(**_mapping(raw.get("performance"), "performance")),
-        telemetry=TelemetryConfig(**_mapping(raw.get("telemetry"), "telemetry")),
+        performance=PerformanceConfig(**_mapping(raw.get("performance") or None, "performance")),
+        telemetry=TelemetryConfig(**_mapping(raw.get("telemetry") or None, "telemetry")),
         live=raw.get("live") if isinstance(raw.get("live"), dict) else {},
         project_dir=project_dir,
     )

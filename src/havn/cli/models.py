@@ -218,6 +218,8 @@ def impact(
     """
     import json as json_mod
 
+    from rich.markup import escape
+
     from havn.config import load_project
     from havn.engine.database import ensure_meta_table, open_warehouse
     from havn.engine.transform import discover_all_models, impact_analysis
@@ -248,8 +250,8 @@ def impact(
         if column and conn:
             known = _known_columns(conn, model)
             if known and column.lower() not in {c.lower() for c in known}:
-                console.print(f"[red]Column '{column}' is not in {model}.[/red]")
-                console.print(f"[dim]Columns: {', '.join(known)}[/dim]")
+                console.print(f"[red]Column '{escape(column)}' is not in {model}.[/red]")
+                console.print(f"[dim]Columns: {escape(', '.join(known))}[/dim]")
                 raise typer.Exit(1)
         result = impact_analysis(models, model, column=column, conn=conn)
 

@@ -430,3 +430,77 @@ def test_backup_restore_of_a_missing_file_does_not_announce_an_overwrite(built):
     assert result.exit_code == 1
     assert "Backup file not found" in flat(result)
     assert "Overwriting" not in result.output
+
+
+# ---------------------------------------------------------------------------
+# review follow-ups
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "yml",
+    [
+        "name: errs@environments: []@",
+        "name: errs@policies: false@",
+        "name: errs@snapshots: ''@validation: 0@performance: []@telemetry: false@",
+        "name: errs@environments:@  dev: []@",
+    ],
+)
+def test_falsy_values_still_mean_an_empty_section(project, yml):
+    from havn.config import load_project
+
+    write_project(project, yml.replace("@", chr(10)))
+
+    assert load_project(project).name == "errs"
+
+
+@pytest.mark.parametrize("command", [["env", "list"], ["env", "show"], ["env", "use", "dev"]])
+def test_env_commands_report_environments_that_are_not_a_mapping(project, command):
+    write_project(project, "name: errs" + chr(10) + "environments:" + chr(10) + "  - dev" + chr(10))
+
+    result = run(*command, "--project", str(project))
+
+    assert result.exit_code == 1
+    assert "'environments' must be a mapping" in flat(result)
+
+
+def test_diff_short_name_is_case_insensitive(built):
+    result = run("diff", "ORDERS", "--project", str(built))
+
+    assert result.exit_code == 0, result.output
+
+
+def test_names_with_brackets_are_printed_as_typed(built):
+    (built / "no[bold]pe.txt").write_text("x", encoding="utf-8")
+    cases = [
+        (["diff", "x[red]y"], "x[red]y"),
+        (["impact", "silver.orders", "--column", "no[bold]pe"], "no[bold]pe"),
+        (["sentinel", "check", "--source", "no[bold]pe"], "no[bold]pe"),
+        (["run", "no[bold]pe.txt"], "no[bold]pe.txt"),
+        (["ingest", "no[bold]pe"], "no[bold]pe"),
+    ]
+    (built / "ingest").mkdir()
+    for command, shown in cases:
+        result = run(*command, "--project", str(built))
+        assert result.exit_code == 1, command
+        assert shown in flat(result), command
+
+
+def test_diff_error_text_with_brackets_is_not_read_as_markup(built):
+    add_model(built, "gold", "broken", "SELECT [1, 2 FROM")
+
+    result = run("diff", "gold.broken", "--project", str(built))
+
+    assert result.exit_code == 1
+    assert "Error diffing gold.broken" in flat(result)
+
+
+def test_backup_restore_of_a_corrupt_backup_does_not_announce_an_overwrite(built):
+    bad = built / "bad.bak"
+    bad.write_bytes(b"not a database")
+
+    result = run("backup-restore", str(bad), "--project", str(built))
+
+    assert result.exit_code == 1
+    assert "Restore failed" in flat(result)
+    assert "Overwriting" not in result.output

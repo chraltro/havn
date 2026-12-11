@@ -51,7 +51,7 @@ def env(
       show     Show the currently active environment (default action)
       reset    Clear active environment (deletes .havn-env file)
     """
-    from havn.config import read_raw_project
+    from havn.config import raw_environments, read_raw_project
 
     project_dir = _resolve_project(project_dir)
 
@@ -60,7 +60,7 @@ def env(
         raw = read_raw_project(config_path)
         # `environments:` with nothing under it parses as None, not {}, so
         # every read of it has to fall back explicitly.
-        environments = raw.get("environments") or {}
+        environments = raw_environments(raw)
 
         if not environments:
             console.print("[dim]No environments defined in project.yml.[/dim]")
@@ -105,7 +105,7 @@ def env(
         # Validate the environment exists in project.yml
         config_path = project_dir / "project.yml"
         raw = read_raw_project(config_path)
-        environments = raw.get("environments") or {}
+        environments = raw_environments(raw)
 
         if name not in environments:
             console.print(f"[red]Environment '{name}' not found in project.yml.[/red]")
@@ -124,7 +124,7 @@ def env(
 
         config_path = project_dir / "project.yml"
         raw = read_raw_project(config_path)
-        environments = raw.get("environments") or {}
+        environments = raw_environments(raw)
         # Same resolution as load_project, so what is shown here is the
         # warehouse the next build actually writes to.
         try:
