@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Optional
 
 import typer
+from rich.markup import escape
 from rich.table import Table
 
 from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
@@ -18,6 +19,31 @@ jobs_app = typer.Typer(
 app.add_typer(jobs_app)
 
 
+def _find_job_or_exit(project_dir: Path, name: str):
+    """The job called ``name``, or one error that says why there is none.
+
+    A file that could not be read is reported as that, not as a missing job.
+    """
+    from havn.engine.orchestration import discover_jobs, match_job
+
+    problems: list = []
+    jobs = discover_jobs(project_dir, problems)
+    job = match_job(jobs, name)
+    if job is not None:
+        return job
+    for file, reason in problems:
+        if file.stem == name:
+            console.print(
+                f"[red]Job '{escape(name)}' cannot be loaded "
+                f"(orchestration/{escape(file.name)}: {escape(reason)})[/red]"
+            )
+            raise typer.Exit(1)
+    console.print(f"[red]Job '{escape(name)}' not found.[/red]")
+    if jobs:
+        console.print(f"[dim]Available: {', '.join(escape(j.name) for j in jobs)}[/dim]")
+    raise typer.Exit(1)
+
+
 @jobs_app.callback(invoke_without_command=True)
 def list_jobs(
     ctx: typer.Context,
@@ -26,6 +52,18 @@ def list_jobs(
     """List all orchestration jobs."""
     if ctx.invoked_subcommand is not None:
         return
+    _show_jobs(project_dir)
+
+
+@jobs_app.command("list")
+def list_command(
+    project_dir: Optional[Path] = typer.Option(None, "--project", "-p"),
+) -> None:
+    """List all orchestration jobs (the same as `havn jobs`)."""
+    _show_jobs(project_dir)
+
+
+def _show_jobs(project_dir: Path | None) -> None:
     from havn.engine.database import ensure_meta_table, open_warehouse
     from havn.engine.orchestration import (
         discover_jobs,
@@ -35,7 +73,12 @@ def list_jobs(
 
     project_dir = _resolve_project(project_dir)
     config = _load_config(project_dir)
-    jobs = discover_jobs(project_dir)
+    problems: list = []
+    jobs = discover_jobs(project_dir, problems)
+    for file, reason in problems:
+        console.print(
+            f"[yellow]Skipped orchestration/{escape(file.name)}: {escape(reason)}[/yellow]"
+        )
     if not jobs:
         console.print("[dim]No orchestration jobs found. Create YAML files in orchestration/[/dim]")
         return
@@ -101,15 +144,12 @@ def preview(
 ) -> None:
     """Preview the resolved execution plan for a job."""
     from havn.engine.database import ensure_meta_table, open_warehouse
-    from havn.engine.orchestration import _find_job, preview_plan
+    from havn.engine.orchestration import preview_plan
     from havn.engine.transform.discovery import build_dag, discover_all_models
 
     project_dir = _resolve_project(project_dir)
     config = _load_config(project_dir)
-    job = _find_job(project_dir, name)
-    if not job:
-        console.print(f"[red]Job '{name}' not found[/red]")
-        raise typer.Exit(1)
+    job = _find_job_or_exit(project_dir, name)
 
     models = discover_all_models(project_dir, config)
     dag = build_dag(models)
@@ -140,7 +180,12 @@ def preview(
             "export": "[magenta]EXP[/magenta]",
         }.get(s["type"], s["type"])
         est = f" (~{s['estimated_duration_ms']}ms)" if s["estimated_duration_ms"] else ""
-        console.print(f"  {s['step']:>3}. {icon}  {s['target']}{est}")
+        missing = (
+            "  [red]missing: no such file[/red]"
+            if s["type"] in ("ingest", "export") and not (project_dir / s["target"]).exists()
+            else ""
+        )
+        console.print(f"  {s['step']:>3}. {icon}  {s['target']}{est}{missing}")
 
 
 @jobs_app.command()
@@ -158,7 +203,6 @@ def run(
     """
     from havn.engine.database import ensure_meta_table, open_warehouse
     from havn.engine.orchestration import (
-        _find_job,
         ensure_job_runs_table,
         execute_job,
         resolve_execution_plan,
@@ -167,10 +211,7 @@ def run(
 
     project_dir = _resolve_project(project_dir)
     config = _load_config(project_dir, env)
-    job = _find_job(project_dir, name)
-    if not job:
-        console.print(f"[red]Job '{name}' not found[/red]")
-        raise typer.Exit(1)
+    job = _find_job_or_exit(project_dir, name)
 
     conn = open_warehouse(config, project_dir)
     ensure_meta_table(conn)
@@ -285,13 +326,9 @@ def disable(
 
 def _toggle_enabled(name: str, enabled: bool, project_dir: Path | None) -> None:
     from havn import yamlio
-    from havn.engine.orchestration import _find_job
 
     project_dir = _resolve_project(project_dir)
-    job = _find_job(project_dir, name)
-    if not job:
-        console.print(f"[red]Job '{name}' not found[/red]")
-        raise typer.Exit(1)
+    job = _find_job_or_exit(project_dir, name)
     # Edited in place: the job file's comments and formatting survive.
     try:
         with yamlio.edit_yaml(job.file_path) as data:

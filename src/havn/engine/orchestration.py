@@ -141,8 +141,14 @@ def mark_stale_runs_failed(conn) -> int:
 # ---------------------------------------------------------------------------
 
 
-def discover_jobs(project_dir: Path) -> list[Job]:
+def discover_jobs(
+    project_dir: Path, problems: list[tuple[Path, str]] | None = None,
+) -> list[Job]:
     """Glob orchestration/*.yml, parse each, return list of Job objects.
+
+    A file that cannot become a job is left out. Without ``problems`` that is
+    logged as a warning; with it, ``(file, reason)`` is appended instead, so a
+    caller can show the user which file was skipped and why.
 
     Accepts either ``target: <str>`` (legacy single-target) or ``targets:
     [<str>, ...]`` (preferred multi-target). If both are present, ``targets``
@@ -153,11 +159,18 @@ def discover_jobs(project_dir: Path) -> list[Job]:
     if not orch_dir.exists():
         return []
     jobs: list[Job] = []
+
+    def _skip(yml_file: Path, reason: str) -> None:
+        if problems is None:
+            logger.warning("Skipping %s: %s", yml_file.name, reason)
+        else:
+            problems.append((yml_file, reason))
+
     for yml_file in sorted(orch_dir.glob("*.yml")):
         try:
             data = yaml.safe_load(read_project_text(yml_file))
             if not isinstance(data, dict):
-                logger.warning("Skipping invalid job file: %s", yml_file.name)
+                _skip(yml_file, "not a mapping of job settings")
                 continue
             # Accept either `targets` (list) or `target` (single)
             raw_targets = data.get("targets")
@@ -167,9 +180,7 @@ def discover_jobs(project_dir: Path) -> list[Job]:
             elif "target" in data and data["target"]:
                 targets = [str(data["target"])]
             if not targets:
-                logger.warning(
-                    "Skipping %s: no target/targets defined", yml_file.name
-                )
+                _skip(yml_file, "no target/targets defined")
                 continue
             # Accept either `schedules` (list) or `cron` (single, legacy)
             raw_schedules = data.get("schedules")
@@ -220,8 +231,13 @@ def discover_jobs(project_dir: Path) -> list[Job]:
                 catchup=data.get("catchup"),
                 timezone=data.get("timezone"),
             ))
+        except yaml.YAMLError as e:
+            mark = getattr(e, "problem_mark", None)
+            where = f" (line {mark.line + 1}, column {mark.column + 1})" if mark else ""
+            problem = getattr(e, "problem", None) or str(e).splitlines()[0]
+            _skip(yml_file, f"not valid YAML{where}: {problem}")
         except Exception as e:
-            logger.warning("Error parsing %s: %s", yml_file.name, e)
+            _skip(yml_file, f"cannot be parsed: {e}")
     return jobs
 
 
@@ -232,12 +248,17 @@ def _as_bool(value) -> bool:
     return bool(value)
 
 
-def _find_job(project_dir: Path, name: str) -> Job | None:
-    """Find a job by name (slug match on filename or name field)."""
-    for job in discover_jobs(project_dir):
+def match_job(jobs: list[Job], name: str) -> Job | None:
+    """The job whose filename stem or ``name`` field is ``name``."""
+    for job in jobs:
         if job.file_path.stem == name or job.name == name:
             return job
     return None
+
+
+def _find_job(project_dir: Path, name: str) -> Job | None:
+    """Find a job by name (slug match on filename or name field)."""
+    return match_job(discover_jobs(project_dir), name)
 
 
 # ---------------------------------------------------------------------------
@@ -617,8 +638,16 @@ def execute_job(
     from havn.engine.transform.orchestration import (
         _evaluate_deny_rules,
         build_one_model,
+        console,
         detect_run_anomalies,
     )
+
+    def _print_failure(target: str, error: str) -> None:
+        # Scripts and models that fail while running print their own "fail"
+        # line; these are the failures that never got to run.
+        from rich.markup import escape
+
+        console.print(f"  [red]fail[/red]  [bold]{escape(target)}[/bold]: {escape(error)}")
 
     ensure_job_runs_table(conn)
     force = force or job.full_refresh
@@ -808,6 +837,7 @@ def execute_job(
                     if model is None:
                         step_result["status"] = "error"
                         step_result["error"] = f"Model not found: {step.target}"
+                        _print_failure(step.target, step_result["error"])
                         step_result["log_output"] = f"Model not found: {step.target}"
                         step_result["duration_ms"] = int((time.perf_counter() - step_start) * 1000)
                         log_run(
@@ -822,6 +852,7 @@ def execute_job(
                 step_result["status"] = "error"
                 step_result["error"] = str(e)
                 step_result["log_output"] = str(e)
+                _print_failure(step.target, str(e))
                 step_result["duration_ms"] = int((time.perf_counter() - step_start) * 1000)
                 if step.type == "transform":
                     try:

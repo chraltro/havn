@@ -212,3 +212,99 @@ def test_mask_help_lists_every_masking_method():
     help_text = flat(run("mask", "--help"))
     for name in MASKING_METHOD_NAMES:
         assert name in help_text
+
+
+# ---------------------------------------------------------------------------
+# 4, 5. havn jobs
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def jobs_project(project):
+    orch = project / "orchestration"
+    orch.mkdir()
+    (orch / "nightly.yml").write_text(
+        "name: nightly\ntargets:\n  - silver.orders\n", encoding="utf-8"
+    )
+    (orch / "bad.yml").write_text("name: bad\ntargets: [unclosed\n  x: : :\n", encoding="utf-8")
+    (orch / "empty.yml").write_text("name: empty\n", encoding="utf-8")
+    (orch / "broken_targets.yml").write_text(
+        "name: broken_targets\ntargets:\n  - nope.*\n  - ingest/missing.py\n", encoding="utf-8"
+    )
+    return project
+
+
+def test_jobs_list_is_the_same_table_as_bare_jobs(jobs_project):
+    bare = run("jobs", "--project", str(jobs_project))
+    listed = run("jobs", "list", "--project", str(jobs_project))
+
+    assert listed.exit_code == 0
+    assert listed.output == bare.output
+    assert "nightly" in listed.output
+
+
+def test_jobs_listing_says_which_file_could_not_be_read_and_why(jobs_project):
+    out = flat(run("jobs", "--project", str(jobs_project)))
+
+    assert "Skipped orchestration/bad.yml: not valid YAML (line 3, column 4)" in out
+    assert "Skipped orchestration/empty.yml: no target/targets defined" in out
+    assert "nightly" in out
+
+
+def test_jobs_run_unknown_name_lists_the_available_jobs(jobs_project):
+    result = run("jobs", "run", "nope", "--project", str(jobs_project))
+
+    out = flat(result)
+    assert result.exit_code == 1
+    assert "Job 'nope' not found." in out
+    assert "Available: broken_targets, nightly" in out
+
+
+@pytest.mark.parametrize("command", ["run", "preview", "enable", "disable"])
+def test_unreadable_job_file_is_one_accurate_error(jobs_project, command):
+    result = run("jobs", command, "bad", "--project", str(jobs_project))
+
+    out = flat(result)
+    assert result.exit_code == 1
+    assert "Job 'bad' cannot be loaded (orchestration/bad.yml: not valid YAML" in out
+    assert "not found" not in out
+
+
+def test_jobs_run_prints_the_failed_step_and_its_error(jobs_project):
+    result = run("jobs", "run", "broken_targets", "--project", str(jobs_project))
+
+    out = flat(result)
+    assert result.exit_code == 1
+    assert "fail ingest/missing.py: Script not found:" in out
+    assert "failure" in out
+
+
+def test_jobs_run_prints_a_failed_model_once(jobs_project):
+    (jobs_project / "transform" / "silver" / "broken.sql").write_text(
+        "@config materialized=table, schema=silver\n\nSELECT nope FROM silver.orders\n",
+        encoding="utf-8",
+    )
+    (jobs_project / "orchestration" / "broken_model.yml").write_text(
+        "name: broken_model\ntargets:\n  - silver.broken\nresolve: none\n", encoding="utf-8"
+    )
+
+    result = run("jobs", "run", "broken_model", "--project", str(jobs_project))
+
+    assert result.exit_code == 1
+    assert flat(result).count("fail silver.broken") == 1
+
+
+def test_jobs_preview_flags_a_script_that_does_not_exist(jobs_project):
+    (jobs_project / "ingest").mkdir()
+    (jobs_project / "ingest" / "real.py").write_text("pass\n", encoding="utf-8")
+    (jobs_project / "orchestration" / "scripts.yml").write_text(
+        "name: scripts\nresolve: none\ntargets:\n  - ingest/real.py\n  - ingest/missing.py\n",
+        encoding="utf-8",
+    )
+
+    out = run("jobs", "preview", "scripts", "--project", str(jobs_project)).output
+
+    real = next(line for line in out.splitlines() if "ingest/real.py" in line)
+    gone = next(line for line in out.splitlines() if "ingest/missing.py" in line)
+    assert "missing" not in real
+    assert "missing: no such file" in gone
