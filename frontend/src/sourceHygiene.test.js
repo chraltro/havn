@@ -32,4 +32,32 @@ describe("source hygiene", () => {
     }
     expect(unnamed).toEqual([]);
   });
+
+  it("does not reference Google Fonts", () => {
+    // havn promises that nothing leaves the machine: fonts come from the
+    // build (src/fonts.css), never from Google. The built index.html is
+    // checked too when a build exists.
+    const roots = [path.resolve(SRC, "..", "index.html"), path.resolve(SRC, "..", "dist", "index.html")];
+    const files = [...roots.filter((f) => fs.existsSync(f))];
+    const walk = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (/\.(jsx?|tsx?|css|html)$/.test(entry.name) && entry.name !== "sourceHygiene.test.js") files.push(full);
+      }
+    };
+    walk(SRC);
+    const offenders = files.filter((f) => /fonts\.(googleapis|gstatic)\.com/.test(fs.readFileSync(f, "utf8")));
+    expect(offenders).toEqual([]);
+  });
+
+  it("declares a font file for every family a font pairing names first", () => {
+    const css = fs.readFileSync(path.join(SRC, "fonts.css"), "utf8");
+    const declared = new Set([...css.matchAll(/font-family:\s*'([^']+)'/g)].map((m) => m[1]));
+    const themes = fs.readFileSync(path.join(SRC, "themes.js"), "utf8");
+    const named = new Set();
+    for (const m of themes.matchAll(/"--havn-font(?:-mono)?":\s*"'([^']+)'/g)) named.add(m[1]);
+    expect([...named].filter((n) => !declared.has(n))).toEqual([]);
+    expect(named.size).toBeGreaterThan(5);
+  });
 });
