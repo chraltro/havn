@@ -227,7 +227,7 @@ writing the prefix.
 - **Web UI**: the new-model dialog creates Python models, the file tree marks
   them, the DAG labels them `python`, and the editor workbench shows their
   lineage, checks, columns and runs. **Preview** runs the function in the
-  editor buffer on a read-only connection and shows the first rows; it needs
+  editor buffer against the warehouse and shows the first rows; it needs
   both write and execute permission, since it runs code you have not saved.
 - **Notebooks**: "model to notebook" and the debug notebook give a Python
   model a code cell that defines and calls the function against live tables.

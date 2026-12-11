@@ -814,8 +814,14 @@ class LiveRunner:
             }
 
     def status(self) -> dict:
-        """The full status payload, read through the write queue's connection."""
+        """The full status payload, read through the write queue's connection.
+
+        The runner's snapshot is taken on the write-queue thread too: a
+        refresh commits its data before it counts itself, and taken here the
+        snapshot cannot fall between the two.
+        """
         from .status import live_status
 
-        snap = self.snapshot()
-        return self._call(lambda cur: live_status(cur, self.models, runner=snap, settings=self.settings))
+        return self._call(
+            lambda cur: live_status(cur, self.models, runner=self.snapshot(), settings=self.settings)
+        )

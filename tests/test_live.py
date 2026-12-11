@@ -390,6 +390,42 @@ def test_end_to_end_live_chain(chain):
         runner.stop()
 
 
+def test_status_counts_a_refresh_whose_data_is_visible(chain):
+    """A refresh commits its data and then counts itself. With the refresh
+    held between the two, a status() asked for meanwhile still reports the
+    refresh as counted once the data it reads is there."""
+    root, wq, cur = chain
+    runner = LiveRunner(root, wq, settings=FAST)
+    committed = threading.Event()
+    release = threading.Event()
+    record_success = runner._record_success
+
+    def held(c, name, *args):
+        if name == "gold.by_region":
+            committed.set()
+            release.wait(timeout=30)
+        return record_success(c, name, *args)
+
+    runner._record_success = held
+    runner.start()
+    try:
+        insert_events(cur, [(1, 10, "eu", "I", 1)])
+        advance_source(cur, "landing.orders")
+        assert committed.wait(timeout=15)
+        assert q(cur, "SELECT region, total FROM gold.by_region") == [("eu", 10)]
+        result: dict = {}
+        reader = threading.Thread(target=lambda: result.update(runner.status()))
+        reader.start()
+        wait_until(lambda: wq._queue.qsize() >= 1)  # its read waits behind the refresh
+        release.set()
+        reader.join(timeout=15)
+        by_name = {m["model"]: m for m in result["models"]}
+        assert by_name["gold.by_region"]["refreshes"] == 1
+    finally:
+        release.set()
+        runner.stop()
+
+
 def _exists(cur, schema, name):
     return bool(q(cur, "SELECT 1 FROM information_schema.tables WHERE table_schema=? AND table_name=?",
                   [schema, name]))

@@ -157,9 +157,8 @@ def _cache_key(
 def _store_cache(cache_key: str, result: dict, cache_ttl: int) -> None:
     """Write a widget result to _havn.dashboard_cache.
 
-    Must run on the write connection: the query endpoints hold a read-only
-    cursor from the read pool, on which INSERT/DELETE fail (which is why
-    the cache never populated when these writes ran on the request cursor).
+    Writes on a cursor of its own rather than the request's read-pool cursor,
+    which the route only reads through.
     """
     from havn.engine.write_queue import cursor_for
     from havn.server.deps import _get_shared_conn
