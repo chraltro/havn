@@ -4,6 +4,8 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-11
+
 ### Changed
 
 - **The web UI serves its own fonts.** It used to load eleven font families
