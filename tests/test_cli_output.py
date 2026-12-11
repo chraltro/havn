@@ -464,3 +464,54 @@ def test_live_status_with_no_live_models_is_a_plain_line(project):
 
     assert "No live models. Add live=true to a model's @config." in out
     assert "\u2502" not in out
+
+
+# ---------------------------------------------------------------------------
+# 8. havn query
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def built(project):
+    assert run("transform", "--project", str(project)).exit_code == 0
+    return project
+
+
+def test_query_refuses_several_statements_as_the_server_does(built):
+    result = run("query", "SELECT 1 AS a; SELECT 2 AS b", "--project", str(built))
+
+    assert result.exit_code == 1
+    assert "Multi-statement queries are not allowed. Run one statement at a time." in flat(result)
+
+
+def test_query_gate_and_cli_agree_on_what_is_several_statements():
+    from havn.engine.sql_safety import ReadOnlyQueryError, validate_read_only_query
+
+    with pytest.raises(ReadOnlyQueryError, match="Multi-statement"):
+        validate_read_only_query("SELECT 1; SELECT 2")
+
+
+@pytest.mark.parametrize(
+    "sql", ["SELECT 1 AS a;", "SELECT ';' AS a", "SELECT 1 AS a -- one; two", "SELECT 1 AS a /* ; */"]
+)
+def test_query_allows_semicolons_that_do_not_end_a_statement(built, sql):
+    result = run("query", sql, "--project", str(built))
+
+    assert result.exit_code == 0, result.output
+
+
+def test_query_json_with_csv_is_a_usage_error(built):
+    result = run("query", "SELECT 1 AS a", "--json", "--csv", "--project", str(built))
+
+    assert result.exit_code == 2
+    assert "--csv and --json cannot be used together" in flat(result)
+
+
+def test_query_row_count_uses_the_singular(built):
+    one = run("query", "SELECT 1 AS a", "--project", str(built)).output
+    two = run("query", "SELECT 1 AS a UNION ALL SELECT 2", "--project", str(built)).output
+    none = run("query", "SELECT 1 AS a WHERE false", "--project", str(built)).output
+
+    assert "1 row\n" in one and "1 rows" not in one
+    assert "2 rows" in two
+    assert "0 rows" in none

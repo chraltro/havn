@@ -28,9 +28,23 @@ def query(
     project_dir = _resolve_project(project_dir)
     config = _load_config(project_dir, env)
 
+    if csv and json_output:
+        raise typer.BadParameter("--csv and --json cannot be used together; pick one.")
+
     sql = sql.strip()
     if not sql:
         console.print("[red]Empty query. Provide a SQL statement to execute.[/red]")
+        raise typer.Exit(1)
+
+    # The server's /api/query refuses several statements; the direct path would
+    # run them all and print only the last result.
+    from havn.engine.sql_safety import split_statements, strip_sql_comments_and_strings
+
+    if len(split_statements(strip_sql_comments_and_strings(sql))) > 1:
+        _err_console().print(
+            "[red]Query error:[/red] Multi-statement queries are not allowed. "
+            "Run one statement at a time."
+        )
         raise typer.Exit(1)
 
     if not _warehouse_exists(config, project_dir):
@@ -64,7 +78,7 @@ def query(
         columns = [desc[0] for desc in result.description]
         # -n stops the fetch, rather than fetching every row and dropping most.
         rows = result.fetchmany(limit) if limit > 0 else result.fetchall()
-        _print_rows(columns, rows, csv, json_output, f"{len(rows)} rows")
+        _print_rows(columns, rows, csv, json_output)
     except Exception as e:
         from rich.markup import escape
 
@@ -85,7 +99,7 @@ def _err_console():
     return Console(stderr=True)
 
 
-def _print_rows(columns: list, rows: list, csv: bool, json_output: bool, footer: str) -> None:
+def _print_rows(columns: list, rows: list, csv: bool, json_output: bool, via: str | None = None) -> None:
     """Write a query result as CSV, JSON or a table.
 
     CSV and JSON are written to stdout verbatim. Through Rich they were
@@ -119,6 +133,9 @@ def _print_rows(columns: list, rows: list, csv: bool, json_output: bool, footer:
     for row in rows:
         table.add_row(*[Text(str(v)) for v in row])
     console.print(table)
+    footer = f"{len(rows)} {'row' if len(rows) == 1 else 'rows'}"
+    if via:
+        footer += f" (via server at {via})"
     console.print(f"[dim]{escape(footer)}[/dim]")
 
 
@@ -279,7 +296,7 @@ def _try_route_via_server(project_dir: Path, sql: str, csv: bool, json_output: b
     server_returned = len(rows)
     if limit > 0:
         rows = rows[:limit]
-    _print_rows(columns, rows, csv, json_output, f"{len(rows)} rows (via server at {server_label})")
+    _print_rows(columns, rows, csv, json_output, via=server_label)
     # Cut short by the server's own cap, not by the -n the user asked for.
     if truncated and not (limit > 0 and server_returned >= limit):
         # Always to stderr — must not contaminate CSV/JSON output piped to a file.
