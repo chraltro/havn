@@ -404,7 +404,7 @@ const st = {
   counts: { display: "inline-flex", gap: 10, fontSize: 11, color: "var(--havn-text-secondary)" },
   count: { display: "inline-flex", alignItems: "center", gap: 5 },
   dot: { display: "inline-block", width: 7, height: 7, borderRadius: "50%", flex: "none" },
-  btn: { padding: "4px 12px", background: "var(--havn-green)", color: "#fff", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", cursor: "pointer", fontSize: 11, fontWeight: 500 },
+  btn: { padding: "4px 12px", background: "var(--havn-green)", color: "var(--havn-on-green)", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", cursor: "pointer", fontSize: 11, fontWeight: 500 },
   btnGhost: { padding: "4px 12px", background: "transparent", color: "var(--havn-text-secondary)", border: "1px solid var(--havn-border)", borderRadius: "var(--havn-radius-lg)", cursor: "pointer", fontSize: 11 },
   btnSmall: { padding: "2px 10px", marginLeft: 6, background: "var(--havn-btn-bg)", color: "var(--havn-text)", border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius)", cursor: "pointer", fontSize: 11 },
   btnSmallGhost: { padding: "2px 10px", marginLeft: 6, background: "transparent", color: "var(--havn-text-secondary)", border: "1px solid var(--havn-border)", borderRadius: "var(--havn-radius)", cursor: "pointer", fontSize: 11 },

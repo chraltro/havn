@@ -583,7 +583,7 @@ export function DashboardProvider({ children }) {
           {toasts.map(t => (
             <div key={t.id} role={t.type === "error" ? "alert" : "status"} style={{
               background: t.type === "error" ? "var(--havn-red)" : t.type === "success" ? "var(--havn-green)" : "var(--havn-bg-secondary, #1e1e2e)",
-              color: t.type === "error" || t.type === "success" ? "#fff" : "var(--havn-text)",
+              color: t.type === "error" ? "var(--havn-on-red)" : t.type === "success" ? "var(--havn-on-green)" : "var(--havn-text)",
               border: "1px solid var(--havn-border)",
               borderRadius: 8, padding: "8px 16px", fontSize: 13,
               boxShadow: "0 4px 12px rgba(0,0,0,0.3)",

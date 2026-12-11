@@ -35,7 +35,7 @@ function DashboardsSection({ showConfirm, embedMode }) {
     // siblings in a plain box the canvas took the full height *below* the
     // bar, and its last filter-bar's-worth of widgets was clipped off.
     <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
-      <DashboardFilterBar />
+      <DashboardFilterBar showConfirm={showConfirm} />
       <DashboardCanvas
         onBack={closeDashboard}
         onEditWidget={embedMode ? undefined : setEditingWidget}
@@ -47,6 +47,7 @@ function DashboardsSection({ showConfirm, embedMode }) {
           widget={editingWidget}
           onClose={() => setEditingWidget(null)}
           onSave={() => setEditingWidget(null)}
+          showConfirm={showConfirm}
         />
       )}
     </div>

@@ -182,7 +182,7 @@ export default function ReviewsPanel({ showConfirm }) {
               style={{
                 padding: "6px 14px",
                 background: "var(--havn-accent)",
-                color: "#fff",
+                color: "var(--havn-on-accent)",
                 border: "1px solid var(--havn-accent)",
                 borderRadius: "var(--havn-radius-lg)",
                 cursor: "pointer",
@@ -382,7 +382,7 @@ function CreatePrRow({ onCancel, onCreated, onError }) {
 
   return (
     <div style={s.createCard}>
-      <div style={s.createTitle}>New Pull Request</div>
+      <div style={s.createTitle}>New pull request</div>
       <div style={s.formGrid}>
         <label style={s.label}>
           Title
@@ -649,7 +649,7 @@ function PrDetail({ prId, onBack, showConfirm }) {
                   {action === "building" ? "Building…" : "Build & Diff"}
                 </button>
                 <button style={s.btn} onClick={handleAiReview}>AI Review</button>
-                <button style={s.btn} onClick={() => setShowChangeRequestForm((v) => !v)} disabled={action != null}>Request Changes</button>
+                <button style={s.btn} onClick={() => setShowChangeRequestForm((v) => !v)} disabled={action != null}>Request changes</button>
                 <button style={s.btn} onClick={handleApprove} disabled={action != null}>Approve</button>
                 <button style={s.btnPrimary} onClick={handleMerge} disabled={!canMerge || action != null}>
                   {action === "merging" ? "Merging…" : "Merge"}
@@ -688,7 +688,7 @@ function PrDetail({ prId, onBack, showConfirm }) {
                 Cancel
               </button>
               <button style={s.btnPrimary} onClick={handleRequestChanges} disabled={action != null}>
-                {action === "requesting" ? "Submitting…" : "Request Changes"}
+                {action === "requesting" ? "Submitting…" : "Request changes"}
               </button>
             </div>
           </div>
@@ -967,7 +967,7 @@ const s = {
     fontSize: 12,
   },
   btn: { padding: "4px 12px", background: "var(--havn-btn-bg)", color: "var(--havn-text)", border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius-lg)", cursor: "pointer", fontSize: 11, fontWeight: 500 },
-  btnPrimary: { padding: "4px 12px", background: "var(--havn-green)", color: "#fff", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", cursor: "pointer", fontSize: 11, fontWeight: 500 },
+  btnPrimary: { padding: "4px 12px", background: "var(--havn-green)", color: "var(--havn-on-green)", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", cursor: "pointer", fontSize: 11, fontWeight: 500 },
   btnDanger: { padding: "4px 12px", background: "transparent", color: "var(--havn-red)", border: "1px solid color-mix(in srgb, var(--havn-red) 40%, transparent)", borderRadius: "var(--havn-radius-lg)", cursor: "pointer", fontSize: 11, fontWeight: 500 },
   emptyState: { padding: "40px 20px", color: "var(--havn-text-dim)", textAlign: "center", fontSize: 13, lineHeight: 1.6 },
   emptyTitle: { fontSize: 14, fontWeight: 600, color: "var(--havn-text-secondary)", marginBottom: 6 },

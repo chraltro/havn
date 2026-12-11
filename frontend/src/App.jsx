@@ -160,7 +160,7 @@ function PipelineMenu({ running, onRunPipeline, onLint, onContracts, onCancel })
   return (
     <div ref={ref} style={pmStyles.wrapper}>
       {running ? (
-        <button onClick={onCancel} aria-label="Cancel pipeline" style={{...pmStyles.btn, background: "var(--havn-error, #c0392b)", color: "#fff", borderColor: "var(--havn-error, #c0392b)", borderRadius: "var(--havn-radius-lg)"}}>
+        <button onClick={onCancel} aria-label="Cancel pipeline" style={{...pmStyles.btn, background: "var(--havn-red)", color: "var(--havn-on-red)", borderColor: "var(--havn-red)", borderRadius: "var(--havn-radius-lg)"}}>
           {"\u25A0"} Cancel
         </button>
       ) : (
@@ -256,12 +256,12 @@ const pmStyles = {
   wrapper: { position: "relative", display: "inline-flex" },
   btn: {
     padding: "5px 14px", background: "var(--havn-green)", border: "1px solid var(--havn-green-border)",
-    borderRadius: "var(--havn-radius-lg) 0 0 var(--havn-radius-lg)", color: "#fff", cursor: "pointer",
+    borderRadius: "var(--havn-radius-lg) 0 0 var(--havn-radius-lg)", color: "var(--havn-on-green)", cursor: "pointer",
     fontSize: "12px", fontWeight: 600, letterSpacing: "0.3px",
   },
   chevron: {
     padding: "5px 7px", background: "var(--havn-green)", border: "1px solid var(--havn-green-border)",
-    borderRadius: "0 var(--havn-radius-lg) var(--havn-radius-lg) 0", color: "#fff", cursor: "pointer",
+    borderRadius: "0 var(--havn-radius-lg) var(--havn-radius-lg) 0", color: "var(--havn-on-green)", cursor: "pointer",
     fontSize: "10px", borderLeft: "1px solid rgba(255,255,255,0.2)", marginLeft: "-1px",
   },
   menu: {
@@ -304,7 +304,7 @@ const pmStyles = {
   runSelectedBtn: {
     display: "block", width: "calc(100% - 24px)", margin: "4px 12px 8px",
     padding: "6px 0", background: "var(--havn-green)", border: "1px solid var(--havn-green-border)",
-    borderRadius: "var(--havn-radius)", color: "#fff", cursor: "pointer",
+    borderRadius: "var(--havn-radius)", color: "var(--havn-on-green)", cursor: "pointer",
     fontSize: "12px", fontWeight: 600, textAlign: "center",
   },
 };
@@ -1681,7 +1681,7 @@ function AppContent() {
             )}
             {activeTab === "Query" && <ErrorBoundary name="Query"><QueryPanel addOutput={addOutput} onOpenModel={async (key) => { openFile(await resolveModelPath(key)); }} /></ErrorBoundary>}
             {activeTab === "Tables" && <ErrorBoundary name="Tables"><TablesPanel selectedTable={selectedTable} onQueryTable={queryTable} tables={tables} onSelectTable={handleSelectTable} /></ErrorBoundary>}
-            {activeTab === "Reports" && <ErrorBoundary name="Reports"><ReportsPanel /></ErrorBoundary>}
+            {activeTab === "Reports" && <ErrorBoundary name="Reports"><ReportsPanel showConfirm={showConfirm} /></ErrorBoundary>}
             {activeTab === "Data Sources" &&<ErrorBoundary name="Data Sources"><DataSourcesPanel addOutput={addOutput} showConfirm={showConfirm} onDataChanged={refreshAll} /></ErrorBoundary>}
 
             {activeTab === "DAG" && <ErrorBoundary name="DAG"><DAGPanel onOpenFile={openFile} showConfirm={showConfirm} /></ErrorBoundary>}
@@ -1776,7 +1776,7 @@ function AppContent() {
                 </div>
                 <div style={dcStyles.footer}>
                   <button onClick={() => resolveDeleteConfirm("cancel")} style={dcStyles.btnCancel}>Cancel</button>
-                  <button onClick={() => resolveDeleteConfirm("keep")} style={dcStyles.btnSecondary}>Delete File Only</button>
+                  <button onClick={() => resolveDeleteConfirm("keep")} style={dcStyles.btnSecondary}>Delete file only</button>
                   <button onClick={() => resolveDeleteConfirm("drop")} style={dcStyles.btnDanger}>Delete & Drop</button>
                 </div>
               </>
@@ -2006,7 +2006,7 @@ const styles = {
 
   // Buttons
   btn: { padding: "5px 12px", background: "var(--havn-btn-bg)", border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-text)", cursor: "pointer", fontSize: "12px", fontWeight: 500 },
-  btnPrimary: { padding: "5px 12px", background: "var(--havn-green)", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", color: "#fff", cursor: "pointer", fontSize: "12px", fontWeight: 500 },
+  btnPrimary: { padding: "5px 12px", background: "var(--havn-green)", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-on-green)", cursor: "pointer", fontSize: "12px", fontWeight: 500 },
 };
 
 const dcStyles = {
@@ -2020,5 +2020,5 @@ const dcStyles = {
   footer: { display: "flex", justifyContent: "flex-end", gap: "8px" },
   btnCancel: { padding: "6px 14px", background: "none", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: "12px", fontWeight: 500 },
   btnSecondary: { padding: "6px 14px", background: "var(--havn-btn-bg)", border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-text)", cursor: "pointer", fontSize: "12px", fontWeight: 500 },
-  btnDanger: { padding: "6px 14px", background: "var(--havn-red, #c53030)", border: "1px solid var(--havn-red, #c53030)", borderRadius: "var(--havn-radius-lg)", color: "#fff", cursor: "pointer", fontSize: "12px", fontWeight: 500 },
+  btnDanger: { padding: "6px 14px", background: "var(--havn-red, #c53030)", border: "1px solid var(--havn-red, #c53030)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-on-red)", cursor: "pointer", fontSize: "12px", fontWeight: 500 },
 };

@@ -182,13 +182,13 @@ export default function DashboardFilterManager({ onClose }) {
             </div>
           ))}
 
-          <button style={st.addBtn} onClick={addFilter}>+ Add Filter</button>
+          <button style={st.addBtn} onClick={addFilter}>+ Add filter</button>
         </div>
 
         <div style={st.footer}>
           {saveError && <span role="alert" style={st.error}>{saveError}</span>}
           <button style={st.cancelBtn} onClick={onClose}>Cancel</button>
-          <button style={st.saveBtn} onClick={handleSave} disabled={saving}>{saving ? "Saving..." : "Save Filters"}</button>
+          <button style={st.saveBtn} onClick={handleSave} disabled={saving}>{saving ? "Saving..." : "Save filters"}</button>
         </div>
       </div>
     </FocusTrap>
@@ -215,5 +215,5 @@ const st = {
   footer: { display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center", padding: "12px 20px", borderTop: "1px solid var(--havn-border)" },
   error: { flex: 1, fontSize: 12, color: "var(--havn-red)" },
   cancelBtn: { background: "none", border: "1px solid var(--havn-border)", color: "var(--havn-text-secondary)", borderRadius: 6, padding: "8px 18px", cursor: "pointer", fontSize: 13 },
-  saveBtn: { background: "var(--havn-accent)", color: "#fff", border: "none", borderRadius: 6, padding: "8px 18px", cursor: "pointer", fontSize: 13, fontWeight: 600 },
+  saveBtn: { background: "var(--havn-accent)", color: "var(--havn-on-accent)", border: "none", borderRadius: 6, padding: "8px 18px", cursor: "pointer", fontSize: 13, fontWeight: 600 },
 };

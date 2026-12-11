@@ -1005,7 +1005,7 @@ export default function SortableTable({
           onClick={() => setShowFilters((v) => !v)}
           title="Toggle column filters"
         >
-          {showFilters ? "Hide Filters" : "Filters"}
+          {showFilters ? "Hide filters" : "Filters"}
         </button>
         <button
           style={S.toolbarBtn}
@@ -1077,8 +1077,8 @@ export default function SortableTable({
           items[next]?.focus();
         }}
       >
-        <button type="button" role="menuitem" className="havn-st-ctx-item" style={S.contextMenuItem} onClick={() => handlePin(colIndex, "left")}>Pin Left</button>
-        <button type="button" role="menuitem" className="havn-st-ctx-item" style={S.contextMenuItem} onClick={() => handlePin(colIndex, "right")}>Pin Right</button>
+        <button type="button" role="menuitem" className="havn-st-ctx-item" style={S.contextMenuItem} onClick={() => handlePin(colIndex, "left")}>Pin left</button>
+        <button type="button" role="menuitem" className="havn-st-ctx-item" style={S.contextMenuItem} onClick={() => handlePin(colIndex, "right")}>Pin right</button>
         {isPinned && <button type="button" role="menuitem" className="havn-st-ctx-item" style={S.contextMenuItem} onClick={() => handlePin(colIndex, "unpin")}>Unpin</button>}
       </div>
     );

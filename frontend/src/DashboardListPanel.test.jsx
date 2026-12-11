@@ -79,13 +79,13 @@ describe("DashboardListPanel", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn't clone the dashboard: Error (403): read only");
   });
 
-  it("runs New Dashboard as a dialog: Enter can't create twice, Escape closes", async () => {
+  it("runs New dashboard as a dialog: Enter can't create twice, Escape closes", async () => {
     let resolveCreate;
     createDashboard.mockImplementation(() => new Promise(r => { resolveCreate = r; }));
     renderPanel();
-    fireEvent.click(await screen.findByRole("button", { name: "+ New Dashboard" }));
+    fireEvent.click(await screen.findByRole("button", { name: "+ New dashboard" }));
 
-    const dialog = screen.getByRole("dialog", { name: "New Dashboard" });
+    const dialog = screen.getByRole("dialog", { name: "New dashboard" });
     const input = within(dialog).getByPlaceholderText("Dashboard name");
     fireEvent.change(input, { target: { value: "Ops" } });
     fireEvent.keyDown(input, { key: "Enter" });
@@ -95,7 +95,7 @@ describe("DashboardListPanel", () => {
     await act(async () => resolveCreate({ id: "d2" }));
     expect(onOpen).toHaveBeenCalledWith("d2");
 
-    fireEvent.click(screen.getByRole("button", { name: "+ New Dashboard" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ New dashboard" }));
     fireEvent.keyDown(screen.getByPlaceholderText("Dashboard name"), { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
   });

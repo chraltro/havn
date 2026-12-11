@@ -78,18 +78,18 @@ describe("a run result landing after edits", () => {
     expect(cells.a.outputs).toEqual([{ type: "text", text: "ran a" }]);
   });
 
-  it("keeps edits made during Run All", async () => {
+  it("keeps edits made during Run all", async () => {
     const first = deferred();
     api.runCell
       .mockReturnValueOnce(first.promise)
       .mockResolvedValueOnce({ outputs: [{ type: "text", text: "ran b" }], duration_ms: 1 });
     const [, editorB] = await openNotebook();
 
-    await userEvent.click(screen.getByRole("button", { name: "Run All" }));
+    await userEvent.click(screen.getByRole("button", { name: "Run all" }));
     await waitFor(() => expect(api.runCell).toHaveBeenCalledTimes(1));
     fireEvent.change(editorB, { target: { value: "SELECT 22" } });
     await act(async () => { first.resolve({ outputs: [{ type: "text", text: "ran a" }], duration_ms: 2 }); });
-    await screen.findByRole("button", { name: "Run All" });
+    await screen.findByRole("button", { name: "Run all" });
 
     const cells = await saveAndGetCells();
     expect(cells.b.source).toBe("SELECT 22");

@@ -38,6 +38,7 @@ export default function RunSummary({ summary, onNavigate, onDismiss }) {
         <span style={{
           ...st.statusBadge,
           background: isSuccess ? "var(--havn-green)" : "var(--havn-red)",
+          color: isSuccess ? "var(--havn-on-green)" : "var(--havn-on-red)",
         }}>
           {isSuccess ? "Pipeline Complete" : "Pipeline Failed"}
         </span>
@@ -97,10 +98,10 @@ export default function RunSummary({ summary, onNavigate, onDismiss }) {
 
       <div style={st.actions}>
         <button onClick={() => onNavigate("Tables")} style={st.actionBtn}>
-          View Tables
+          View tables
         </button>
         <button onClick={() => onNavigate("Query")} style={st.actionBtn}>
-          Query Data
+          Query data
         </button>
         <button onClick={() => onNavigate("DAG")} style={st.actionBtn}>
           See DAG
@@ -130,7 +131,6 @@ const st = {
   statusBadge: {
     padding: "3px 10px",
     borderRadius: "var(--havn-radius)",
-    color: "#fff",
     fontSize: "12px",
     fontWeight: 600,
   },

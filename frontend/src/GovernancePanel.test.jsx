@@ -28,7 +28,7 @@ describe("GovernancePanel", () => {
     auth.currentUser = { username: "ingrid", role: "editor" };
     render(<GovernancePanel showConfirm={vi.fn()} />);
     expect(await screen.findByText("silver.customers")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Add Row Policy/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Add row policy/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
   });
 
@@ -36,7 +36,7 @@ describe("GovernancePanel", () => {
     auth.currentUser = { username: "astrid", role: "admin" };
     render(<GovernancePanel showConfirm={vi.fn()} />);
     expect(await screen.findByText("region = havn_attr('region')")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Add Row Policy/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Add row policy/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
   });
 

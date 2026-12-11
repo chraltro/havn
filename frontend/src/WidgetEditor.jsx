@@ -179,7 +179,7 @@ function buildSQL(config) {
 // Main Component
 // ---------------------------------------------------------------------------
 
-export default function WidgetEditor({ widget, onClose, onSave }) {
+export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
   const { updateWidget, addWidget, refreshWidget } = useDashboard();
   const isNew = !widget?.id;
 
@@ -259,11 +259,16 @@ export default function WidgetEditor({ widget, onClose, onSave }) {
     if (draftKey() !== initialDraft) return true;
     return chartPickedRef.current && chartType !== (widget?.chart_type || "bar");
   }
-  // Escape, the backdrop, × and Cancel all land here. There is no app confirm
-  // dialog in reach (and App's would render under this one), so ask with the
-  // browser's.
-  function requestClose() {
-    if (hasUnsavedChanges() && !window.confirm("Discard your changes to this widget?")) return;
+  // Escape, the backdrop, × and Cancel all land here. Without the app's
+  // confirm dialog (a caller that has none) ask with the browser's.
+  async function requestClose() {
+    if (hasUnsavedChanges()) {
+      const message = "Discard your changes to this widget?";
+      const discard = showConfirm
+        ? await showConfirm("Discard changes", message, "Discard", true)
+        : window.confirm(message);
+      if (!discard) return;
+    }
     onClose();
   }
 
@@ -381,7 +386,7 @@ export default function WidgetEditor({ widget, onClose, onSave }) {
   }
 
   async function handleSave() {
-    // One save at a time: a double click on "Add to Dashboard" added two.
+    // One save at a time: a double click on "Add to dashboard" added two.
     if (saving) return;
     autoTitle();
     const finalSQL = getFinalSQL();
@@ -650,7 +655,7 @@ export default function WidgetEditor({ widget, onClose, onSave }) {
               {saveError && <span role="alert" style={st.saveError}>{saveError}</span>}
               <button style={st.cancelBtn} onClick={requestClose}>Cancel</button>
               <button style={{ ...st.saveBtn, ...(saving ? { opacity: 0.6, cursor: "default" } : {}) }} onClick={handleSave} disabled={saving}>
-                {saving ? (isNew ? "Adding..." : "Saving...") : (isNew ? "Add to Dashboard" : "Save Changes")}
+                {saving ? (isNew ? "Adding..." : "Saving...") : (isNew ? "Add to dashboard" : "Save changes")}
               </button>
             </div>
           </div>
@@ -964,7 +969,7 @@ function VisualBuilder({
                 placeholder="price * quantity"
                 onChange={(e) => setCalculatedFields(prev => prev.map((x, i) => i === ci ? { ...x, expression: e.target.value } : x))}
               />
-              <button style={st.removeBtn} onClick={() => setCalculatedFields(prev => prev.filter((_, i) => i !== ci))}>×</button>
+              <button style={st.removeBtn} aria-label="Remove calculated field" title="Remove calculated field" onClick={() => setCalculatedFields(prev => prev.filter((_, i) => i !== ci))}>×</button>
             </div>
           ))}
         </div>
@@ -1007,7 +1012,7 @@ function VisualBuilder({
                   onChange={(e) => setVFilters(prev => prev.map((x, i) => i === fi ? { ...x, value: e.target.value } : x))}
                 />
               )}
-              <button style={st.removeBtn} onClick={() => setVFilters(prev => prev.filter((_, i) => i !== fi))}>×</button>
+              <button style={st.removeBtn} aria-label="Remove filter" title="Remove filter" onClick={() => setVFilters(prev => prev.filter((_, i) => i !== fi))}>×</button>
             </div>
           ))}
         </div>
@@ -1040,7 +1045,7 @@ function VisualBuilder({
                 <option value="ASC">Ascending</option>
                 <option value="DESC">Descending</option>
               </select>
-              <button style={st.removeBtn} onClick={() => setOrderBy(prev => prev.filter((_, i) => i !== oi))}>×</button>
+              <button style={st.removeBtn} aria-label="Remove sort" title="Remove sort" onClick={() => setOrderBy(prev => prev.filter((_, i) => i !== oi))}>×</button>
             </div>
           ))}
 
@@ -1118,7 +1123,7 @@ function SQLBuilder({
           }}
         />
         <button style={st.runPreviewBtn} onClick={runPreview} disabled={previewing}>
-          {previewing ? "Running..." : "Run Preview"} <span style={{ fontSize: 10, opacity: 0.5 }}>Ctrl+Enter</span>
+          {previewing ? "Running..." : "Run preview"} <span style={{ fontSize: 10, opacity: 0.5 }}>Ctrl+Enter</span>
         </button>
       </div>
 
@@ -2051,7 +2056,7 @@ const st = {
   heading: { margin: 0, fontSize: 16, fontWeight: 600, color: "var(--havn-text)" },
   modeToggle: { display: "flex", border: "1px solid var(--havn-border)", borderRadius: 6, overflow: "hidden" },
   modeBtn: { background: "none", border: "none", color: "var(--havn-text-secondary)", cursor: "pointer", padding: "4px 14px", fontSize: 12, fontWeight: 500 },
-  modeBtnActive: { background: "var(--havn-accent)", color: "#fff" },
+  modeBtnActive: { background: "var(--havn-accent)", color: "var(--havn-on-accent)" },
   closeBtn: { background: "none", border: "none", color: "var(--havn-text-secondary)", fontSize: 22, cursor: "pointer", padding: "0 4px" },
   body: { display: "flex", flex: 1, overflow: "hidden" },
   configPane: { width: "42%", display: "flex", flexDirection: "column", borderRight: "1px solid var(--havn-border)" },
@@ -2078,7 +2083,7 @@ const st = {
   tableList: { maxHeight: 160, overflow: "auto" },
   schemaLabel: { fontSize: 10, fontWeight: 700, color: "var(--havn-text-secondary)", textTransform: "uppercase", letterSpacing: 0.5, padding: "4px 0 2px", marginTop: 2 },
   tableItem: { display: "flex", alignItems: "center", gap: 6, width: "100%", background: "none", border: "none", color: "var(--havn-text)", cursor: "pointer", padding: "4px 8px", fontSize: 13, textAlign: "left", borderRadius: 4 },
-  tableItemActive: { background: "var(--havn-accent)", color: "#fff" },
+  tableItemActive: { background: "var(--havn-accent)", color: "var(--havn-on-accent)" },
   tableIcon: { fontSize: 12, opacity: 0.5 },
   emptyMsg: { padding: 12, color: "var(--havn-text-secondary)", fontSize: 13, textAlign: "center" },
 
@@ -2107,28 +2112,28 @@ const st = {
   removeBtn: { background: "none", border: "none", color: "var(--havn-red)", cursor: "pointer", fontSize: 16, padding: "0 4px", lineHeight: 1, flexShrink: 0 },
   limitRow: { display: "flex", gap: 4, flexWrap: "wrap" },
   limitBtn: { padding: "4px 10px", border: "1px solid var(--havn-border)", borderRadius: 4, background: "none", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: 12 },
-  limitBtnActive: { background: "var(--havn-accent)", color: "#fff", borderColor: "var(--havn-accent)" },
+  limitBtnActive: { background: "var(--havn-accent)", color: "var(--havn-on-accent)", borderColor: "var(--havn-accent)" },
 
   // Chart & type config
   input: { width: "100%", padding: "6px 10px", border: "1px solid var(--havn-border)", borderRadius: 5, background: "var(--havn-bg-secondary, var(--havn-bg))", color: "var(--havn-text)", fontSize: 13, outline: "none", boxSizing: "border-box", margin: "0 16px", maxWidth: "calc(100% - 32px)" },
   select: { width: "calc(100% - 32px)", margin: "0 16px", padding: "6px 10px", border: "1px solid var(--havn-border)", borderRadius: 5, background: "var(--havn-bg-secondary, var(--havn-bg))", color: "var(--havn-text)", fontSize: 13, outline: "none" },
   fieldLabel: { display: "block", fontSize: 11, fontWeight: 500, color: "var(--havn-text-secondary)", marginLeft: 16 },
   textarea: { width: "calc(100% - 32px)", margin: "0 16px", padding: "8px 10px", border: "1px solid var(--havn-border)", borderRadius: 5, background: "var(--havn-bg-secondary, var(--havn-bg))", color: "var(--havn-text)", fontSize: 13, fontFamily: "var(--havn-font-mono)", outline: "none", resize: "vertical", boxSizing: "border-box" },
-  runPreviewBtn: { margin: "8px 16px", padding: "7px 16px", background: "var(--havn-accent)", color: "#fff", border: "none", borderRadius: 5, cursor: "pointer", fontSize: 12, fontWeight: 500 },
+  runPreviewBtn: { margin: "8px 16px", padding: "7px 16px", background: "var(--havn-accent)", color: "var(--havn-on-accent)", border: "none", borderRadius: 5, cursor: "pointer", fontSize: 12, fontWeight: 500 },
   typeRow: { display: "flex", gap: 6, padding: "0 16px" },
   typeBtn: { flex: 1, padding: "8px 0", border: "1px solid var(--havn-border)", borderRadius: 6, background: "none", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: 11, fontWeight: 500, display: "flex", flexDirection: "column", alignItems: "center", gap: 2 },
-  typeBtnActive: { background: "var(--havn-accent)", color: "#fff", borderColor: "var(--havn-accent)" },
+  typeBtnActive: { background: "var(--havn-accent)", color: "var(--havn-on-accent)", borderColor: "var(--havn-accent)" },
   suggestions: { display: "flex", alignItems: "center", gap: 4, padding: "0 16px", marginBottom: 8, flexWrap: "wrap" },
   suggChip: { padding: "2px 10px", border: "1px solid var(--havn-accent)", borderRadius: 12, background: "none", color: "var(--havn-accent)", cursor: "pointer", fontSize: 11 },
-  suggChipActive: { background: "var(--havn-accent)", color: "#fff" },
+  suggChipActive: { background: "var(--havn-accent)", color: "var(--havn-on-accent)" },
   groupLabel: { fontSize: 10, fontWeight: 600, color: "var(--havn-text-secondary)", textTransform: "uppercase", letterSpacing: 0.5, padding: "0 16px", marginBottom: 3 },
   chartTypeGrid: { display: "flex", flexWrap: "wrap", gap: 4, padding: "0 16px" },
   chartTypeBtn: { padding: "4px 8px", border: "1px solid var(--havn-border)", borderRadius: 4, background: "none", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: 11 },
-  chartTypeBtnActive: { background: "var(--havn-accent)", color: "#fff", borderColor: "var(--havn-accent)" },
+  chartTypeBtnActive: { background: "var(--havn-accent)", color: "var(--havn-on-accent)", borderColor: "var(--havn-accent)" },
 
   // Save bar
   saveBar: { display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center", padding: "10px 16px", borderTop: "1px solid var(--havn-border)", flexShrink: 0 },
   saveError: { flex: 1, minWidth: 0, fontSize: 12, color: "var(--havn-red)" },
   cancelBtn: { background: "none", border: "1px solid var(--havn-border)", color: "var(--havn-text-secondary)", borderRadius: 6, padding: "8px 18px", cursor: "pointer", fontSize: 13 },
-  saveBtn: { background: "var(--havn-accent)", color: "#fff", border: "none", borderRadius: 6, padding: "8px 18px", cursor: "pointer", fontSize: 13, fontWeight: 600 },
+  saveBtn: { background: "var(--havn-accent)", color: "var(--havn-on-accent)", border: "none", borderRadius: 6, padding: "8px 18px", cursor: "pointer", fontSize: 13, fontWeight: 600 },
 };

@@ -59,7 +59,7 @@ describe("DataSourcesPanel", () => {
     let finish;
     uploadFile.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
     render(<DataSourcesPanel addOutput={vi.fn()} showConfirm={vi.fn()} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Upload File" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Upload file" }));
 
     const input = document.querySelector('input[type="file"]');
     fireEvent.change(input, { target: { files: [new File(["a,b\n1,2\n"], "data.csv", { type: "text/csv" })] } });
@@ -82,7 +82,7 @@ describe("DataSourcesPanel", () => {
     render(<DataSourcesPanel addOutput={addOutput} showConfirm={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: "Manage (1)" }));
 
-    fireEvent.click(await screen.findByRole("button", { name: "Reset Watermark" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reset watermark" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
 
     await waitFor(() => expect(addOutput).toHaveBeenCalledWith("error", expect.stringContaining("connector is syncing")));

@@ -130,7 +130,7 @@ test.describe("havn UI smoke tests", () => {
   test("Data Sources tab loads", async ({ page }) => {
     await goTab(page, "Data Sources");
     await page.waitForTimeout(500);
-    await expect(page.getByText("Upload File")).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText("Upload file")).toBeVisible({ timeout: 5000 });
   });
 
   /* ---- Notebooks ---- */
@@ -144,7 +144,7 @@ test.describe("havn UI smoke tests", () => {
     await goTab(page, "Notebooks");
     await page.getByText("Earthquake Explorer").click();
     await page.waitForTimeout(1000);
-    await expect(page.getByRole("button", { name: /Run All/ })).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole("button", { name: /Run all/ })).toBeVisible({ timeout: 5000 });
     await expect(page.getByText("Back")).toBeVisible();
   });
 
@@ -173,20 +173,20 @@ test.describe("havn UI smoke tests", () => {
   test("Sentinel tab shows schema check UI", async ({ page }) => {
     await goTab(page, "Sentinel");
     await expect(page.getByText("Schema Sentinel")).toBeVisible({ timeout: 5000 });
-    await expect(page.getByRole("button", { name: "Run Schema Check" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Run schema check" })).toBeVisible();
   });
 
   test("Sentinel check executes", async ({ page }) => {
     await goTab(page, "Sentinel");
-    await page.getByRole("button", { name: "Run Schema Check" }).click();
+    await page.getByRole("button", { name: "Run schema check" }).click();
     await expect(page.getByText(/source\(s\) checked/)).toBeVisible({ timeout: 15000 });
   });
 
   /* ---- Diff ---- */
-  test("Diff tab loads with Run Diff button", async ({ page }) => {
+  test("Diff tab loads with Run diff button", async ({ page }) => {
     await goTab(page, "Diff");
     await expect(page.getByText("Data Diff")).toBeVisible({ timeout: 5000 });
-    await expect(page.getByRole("button", { name: "Run Diff" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Run diff" })).toBeVisible();
   });
 
   /* ---- Quality ---- */
@@ -222,14 +222,14 @@ test.describe("havn UI smoke tests", () => {
     await goTab(page, "Quality");
     await page.getByText("Contracts", { exact: true }).click();
     await page.waitForTimeout(500);
-    await expect(page.getByRole("button", { name: "Run Contracts" })).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole("button", { name: "Run contracts" })).toBeVisible({ timeout: 5000 });
   });
 
   /* ---- Masking ---- */
-  test("Masking tab loads with Add Policy button", async ({ page }) => {
+  test("Masking tab loads with Add policy button", async ({ page }) => {
     await goTab(page, "Masking");
     await expect(page.getByText("Data Masking Policies")).toBeVisible({ timeout: 5000 });
-    await expect(page.getByRole("button", { name: /Add Policy/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Add policy/ })).toBeVisible();
   });
 
   /* ---- Wiki ---- */
@@ -270,7 +270,7 @@ test.describe("havn UI smoke tests", () => {
   /* ---- Cross-tab navigation ---- */
   test("Quick Actions navigate to correct tabs", async ({ page }) => {
     await expect(page.getByText("Quick Actions")).toBeVisible({ timeout: 10000 });
-    await page.getByText("Run a Query").click();
+    await page.getByText("Run a query").click();
     await page.waitForTimeout(500);
     // Should now be on Query tab (within Explore section)
     await expect(page.locator(`[data-havn-tab][data-havn-active="true"]`).getByText("Query")).toBeVisible({ timeout: 5000 });

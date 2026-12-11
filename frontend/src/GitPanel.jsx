@@ -247,7 +247,7 @@ export default function GitPanel({ showConfirm }) {
             style={{
               padding: "8px 18px",
               background: "var(--havn-accent)",
-              color: "#fff",
+              color: "var(--havn-on-accent)",
               border: "1px solid var(--havn-accent)",
               borderRadius: "var(--havn-radius-lg)",
               cursor: "pointer",
@@ -374,7 +374,7 @@ export default function GitPanel({ showConfirm }) {
             <span style={st.sectionCount}>{stagedFiles.length}</span>
             {stagedFiles.length > 0 && (
               <button onClick={() => handleUnstage(stagedFiles.map((f) => f.path))} style={st.sectionAction}>
-                Unstage All
+                Unstage all
               </button>
             )}
           </div>
@@ -416,7 +416,7 @@ export default function GitPanel({ showConfirm }) {
             <span style={st.sectionCount}>{unstagedFiles.length}</span>
             {unstagedFiles.length > 0 && (
               <button onClick={() => handleStage(unstagedFiles.map((f) => f.path))} style={st.sectionAction}>
-                Stage All
+                Stage all
               </button>
             )}
           </div>
@@ -643,7 +643,7 @@ const st = {
   },
   newBranchBtn: {
     padding: "4px 8px", background: "var(--havn-green)", border: "1px solid var(--havn-green-border)",
-    borderRadius: "var(--havn-radius)", color: "#fff", cursor: "pointer", fontSize: "11px", fontWeight: 600,
+    borderRadius: "var(--havn-radius)", color: "var(--havn-on-green)", cursor: "pointer", fontSize: "11px", fontWeight: 600,
   },
   dropdownScroll: { flex: 1, overflow: "auto", padding: "4px 0" },
   dropdownItem: { display: "flex", alignItems: "center", padding: "0 4px" },
@@ -756,7 +756,7 @@ const st = {
   kbdHint: { marginLeft: "8px", fontSize: "10px", color: "var(--havn-text-dim)", opacity: 0.7 },
   commitBtn: {
     padding: "5px 16px", background: "var(--havn-accent)", border: "1px solid var(--havn-accent)",
-    borderRadius: "var(--havn-radius-lg)", color: "#fff", cursor: "pointer",
+    borderRadius: "var(--havn-radius-lg)", color: "var(--havn-on-accent)", cursor: "pointer",
     fontSize: "12px", fontWeight: 600,
   },
 

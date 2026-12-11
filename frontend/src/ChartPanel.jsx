@@ -1170,13 +1170,13 @@ export default function ChartPanel({ columns, rows, forcedType, compact, xAxisLa
                   <span style={{ ...st.yTagDot, background: COLORS[yCols.indexOf(ci) % COLORS.length] }} />
                   {columns[ci]}
                   {yCols.length > 1 && (
-                    <button onClick={() => setYCols(yCols.filter((c) => c !== ci))} style={st.yTagClose}>&times;</button>
+                    <button onClick={() => setYCols(yCols.filter((c) => c !== ci))} style={st.yTagClose} aria-label={`Remove ${columns[ci]} from Y axis`} title="Remove">&times;</button>
                   )}
                 </span>
               ))}
               {availableYCols.length > 0 && (
                 <div ref={addYRef} style={{ position: "relative" }}>
-                  <button onClick={() => setAddYOpen(!addYOpen)} style={st.addBtn}>+</button>
+                  <button onClick={() => setAddYOpen(!addYOpen)} style={st.addBtn} aria-label="Add Y column" title="Add Y column" aria-expanded={addYOpen}>+</button>
                   {addYOpen && (
                     <div style={st.dropdown}>
                       {availableYCols.map((c) => (
@@ -1206,7 +1206,7 @@ export default function ChartPanel({ columns, rows, forcedType, compact, xAxisLa
 
         {/* Export */}
         <div ref={exportRef} style={{ position: "relative", marginLeft: "auto" }}>
-          <button onClick={() => setExportOpen(!exportOpen)} style={st.exportBtn}>
+          <button onClick={() => setExportOpen(!exportOpen)} style={st.exportBtn} aria-label="Export chart" title="Export chart" aria-expanded={exportOpen}>
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
               <path d="M7 2v8M4 7l3 3 3-3M2 12h10" />
             </svg>

@@ -311,7 +311,7 @@ function IngestCellEditor({ cell, notebookName, onUpdate, onDelete, externalRunn
         <button onClick={runCell} disabled={isRunning} style={cs.runBtn}>
           {isRunning ? "..." : "\u25B6"}
         </button>
-        <span style={{ ...cs.cellType, color: "var(--havn-blue, var(--havn-text-dim))" }}>INGEST</span>
+        <span style={{ ...cs.cellType, color: "var(--havn-text-dim)" }}>INGEST</span>
         <span style={{ flex: 1 }} />
         <button
           onClick={() => setShowSource(!showSource)}
@@ -657,6 +657,7 @@ function MarkdownCell({ cell, onUpdate, onDelete }) {
           <button onClick={(e) => { e.stopPropagation(); setEditing(true); }}
             style={{ background: "none", border: "none", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: 11, padding: "2px 6px" }}>Edit</button>
           <button data-havn-danger="" onClick={(e) => { e.stopPropagation(); onDelete(); }}
+            aria-label="Delete cell" title="Delete cell"
             style={{ background: "none", border: "none", color: "var(--havn-text-dim)", cursor: "pointer", fontSize: 14, padding: "0 4px" }}>&times;</button>
         </div>
         <div style={{ padding: "4px 0", minHeight: 24, cursor: "text", color: "var(--havn-text)", fontSize: 14, lineHeight: 1.6 }}>
@@ -889,7 +890,7 @@ export default function NotebookPanel({ openPath }) {
           <button onClick={() => addCell("markdown")} style={s.btn}>+ Markdown</button>
           <button onClick={saveNotebook} disabled={saveState === "saving"} style={s.btn}>Save</button>
           <button onClick={runAll} disabled={runningAll} style={s.runAllBtn}>
-            {runningAll ? "Running..." : "Run All"}
+            {runningAll ? "Running..." : "Run all"}
           </button>
         </div>
       </div>
@@ -1017,7 +1018,7 @@ const s = {
   errorBanner: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", padding: "6px 12px", background: "color-mix(in srgb, var(--havn-red) 12%, transparent)", color: "var(--havn-red)", fontSize: "12px", borderBottom: "1px solid var(--havn-border)" },
   errorClose: { background: "none", border: "none", color: "var(--havn-red)", cursor: "pointer", fontSize: "14px", padding: "0 4px", flexShrink: 0 },
   nbActions: { display: "flex", gap: "6px" },
-  runAllBtn: { padding: "4px 12px", background: "var(--havn-green)", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", color: "#fff", cursor: "pointer", fontSize: "11px", fontWeight: 500 },
+  runAllBtn: { padding: "4px 12px", background: "var(--havn-green)", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-on-green)", cursor: "pointer", fontSize: "11px", fontWeight: 500 },
   cells: { flex: 1, overflowY: "auto", overflowX: "hidden", padding: "12px 16px", margin: "0 auto", width: "100%", boxSizing: "border-box" },
   toc: { display: "flex", alignItems: "center", gap: 4, padding: "6px 16px", borderBottom: "1px solid var(--havn-border)", flexWrap: "wrap", maxWidth: "900px", margin: "0 auto", width: "100%", boxSizing: "border-box" },
   tocLabel: { fontSize: 10, fontWeight: 600, color: "var(--havn-text-dim)", textTransform: "uppercase", letterSpacing: 0.5, marginRight: 4 },
@@ -1031,7 +1032,7 @@ const cs = {
   mdCell: { border: "1px solid var(--havn-border)", borderRadius: "var(--havn-radius-lg)", background: "var(--havn-bg-tertiary)", overflow: "hidden", flex: 1, minWidth: 0 },
   cellHeader: { display: "flex", alignItems: "center", gap: "8px", padding: "4px 8px", minHeight: "32px", borderBottom: "1px solid var(--havn-border)", background: "var(--havn-bg-secondary)" },
   cellType: { fontSize: "9px", fontWeight: 700, color: "var(--havn-text-dim)", letterSpacing: "0.5px", textTransform: "uppercase" },
-  runBtn: { width: "28px", height: "24px", background: "var(--havn-green)", border: "none", borderRadius: "var(--havn-radius)", color: "#fff", cursor: "pointer", fontSize: "11px", fontWeight: 600 },
+  runBtn: { width: "28px", height: "24px", background: "var(--havn-green)", border: "none", borderRadius: "var(--havn-radius)", color: "var(--havn-on-green)", cursor: "pointer", fontSize: "11px", fontWeight: 600 },
   toggleBtn: { padding: "2px 8px", background: "none", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius)", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: "10px", fontWeight: 600 },
   duration: { color: "var(--havn-text-secondary)", fontSize: "11px" },
   codeInput: { width: "100%", padding: "8px 12px", background: "transparent", border: "none", color: "var(--havn-text)", fontFamily: "var(--havn-font-mono)", fontSize: "13px", resize: "vertical", outline: "none", boxSizing: "border-box", lineHeight: 1.5 },

@@ -25,7 +25,7 @@ describe("DashboardFilterManager", () => {
     await renderManager(saveDashboard, onClose);
     fireEvent.change(screen.getByDisplayValue("Region"), { target: { value: "Sales region" } });
 
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save Filters" })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save filters" })); });
 
     expect(screen.getByRole("alert")).toHaveTextContent("Filters not saved");
     expect(onClose).not.toHaveBeenCalled();
@@ -37,7 +37,7 @@ describe("DashboardFilterManager", () => {
     const onClose = vi.fn();
     await renderManager(saveDashboard, onClose);
 
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save Filters" })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save filters" })); });
 
     expect(saveDashboard).toHaveBeenCalledWith({ filters: FILTERS });
     expect(onClose).toHaveBeenCalledTimes(1);

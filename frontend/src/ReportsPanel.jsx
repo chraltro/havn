@@ -111,7 +111,7 @@ export function draftToBody(d) {
   };
 }
 
-export default function ReportsPanel() {
+export default function ReportsPanel({ showConfirm }) {
   const { currentUser } = useAuth();
   const me = currentUser?.username || "local";
   const isAdmin = !currentUser || currentUser.role === "admin";
@@ -180,7 +180,7 @@ export default function ReportsPanel() {
   }
 
   async function remove(r) {
-    if (!window.confirm(`Delete the report "${r.name}"? Its delivery history goes with it.`)) return;
+    if (showConfirm && !(await showConfirm("Delete report", `Delete the report "${r.name}"? Its delivery history goes with it.`, "Delete", true))) return;
     try {
       await api.deleteReport(r.id);
       await load();

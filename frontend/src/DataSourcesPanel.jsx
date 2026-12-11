@@ -86,7 +86,7 @@ function CDCSection({ addOutput }) {
                 {confirmReset === (c.connector || c.name) ? (
                   <span style={{ display: 'flex', gap: 4 }}>
                     <button onClick={() => handleReset(c.connector || c.name)} disabled={resetting === (c.connector || c.name)}
-                      style={{ padding: '4px 12px', background: 'var(--havn-red-bg)', color: 'var(--havn-red)', border: '1px solid var(--havn-red-border)', borderRadius: 'var(--havn-radius-lg)', cursor: 'pointer', fontSize: 11, fontWeight: 500 }}>
+                      style={{ padding: '4px 12px', background: 'color-mix(in srgb, var(--havn-red) 12%, transparent)', color: 'var(--havn-red)', border: '1px solid color-mix(in srgb, var(--havn-red) 40%, transparent)', borderRadius: 'var(--havn-radius-lg)', cursor: 'pointer', fontSize: 11, fontWeight: 500 }}>
                       {resetting === (c.connector || c.name) ? 'Resetting...' : 'Confirm'}
                     </button>
                     <button onClick={() => setConfirmReset(null)}
@@ -97,7 +97,7 @@ function CDCSection({ addOutput }) {
                 ) : (
                   <button onClick={() => setConfirmReset(c.connector || c.name)}
                     style={{ padding: '4px 12px', background: 'var(--havn-btn-bg)', color: 'var(--havn-text)', border: '1px solid var(--havn-btn-border)', borderRadius: 'var(--havn-radius-lg)', cursor: 'pointer', fontSize: 11, fontWeight: 500 }}>
-                    Reset Watermark
+                    Reset watermark
                   </button>
                 )}
               </td>
@@ -158,7 +158,7 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
   const [setupError, setSetupError] = useState(null);
 
   // Returns a human-readable message if step-1 required fields are empty,
-  // else null. Gates both "Test Connection" and "Skip Test" so the wizard
+  // else null. Gates both "Test connection" and "Skip test" so the wizard
   // can't advance to discovery/setup with a connector that can't connect.
   const validateStepOne = () => {
     const missing = [];
@@ -494,9 +494,9 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
                 {setupError && <div style={{ ...st.testError, marginBottom: "8px" }} role="alert">{setupError}</div>}
                 <div style={st.actions}>
                   <button onClick={() => { const err = validateStepOne(); if (err) { setSetupError(err); return; } setSetupError(null); setStep(2); doTest(); }} disabled={testing} style={st.btnPrimary}>
-                    {testing ? "Testing..." : "Test Connection"}
+                    {testing ? "Testing..." : "Test connection"}
                   </button>
-                  <button onClick={() => { const err = validateStepOne(); if (err) { setSetupError(err); return; } setSetupError(null); setStep(3); doDiscover(); }} style={st.btn}>Skip Test</button>
+                  <button onClick={() => { const err = validateStepOne(); if (err) { setSetupError(err); return; } setSetupError(null); setStep(3); doDiscover(); }} style={st.btn}>Skip test</button>
                 </div>
               </div>
             )}
@@ -516,7 +516,7 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
                 </div>
                 {!testResult.success && (
                   <div style={st.actions}>
-                    <button onClick={() => { setStep(1); setTestResult(null); }} style={st.btn}>Back to Configure</button>
+                    <button onClick={() => { setStep(1); setTestResult(null); }} style={st.btn}>Back to configure</button>
                   </div>
                 )}
               </div>
@@ -540,8 +540,8 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
                       ))}
                     </div>
                     <div style={st.resourceActions}>
-                      <button onClick={() => setSelectedResources(resources.map((r) => r.name))} style={st.btnSmall}>Select All</button>
-                      <button onClick={() => setSelectedResources([])} style={st.btnSmall}>Select None</button>
+                      <button onClick={() => setSelectedResources(resources.map((r) => r.name))} style={st.btnSmall}>Select all</button>
+                      <button onClick={() => setSelectedResources([])} style={st.btnSmall}>Select none</button>
                       <span style={st.resourceCount}>{selectedResources.length}/{resources.length} selected</span>
                     </div>
                   </>
@@ -566,7 +566,7 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
                 </div>
                 <div style={st.actions}>
                   <button onClick={doSetup} disabled={setting} style={st.btnPrimary}>
-                    {setting ? "Setting up..." : "Create Connector"}
+                    {setting ? "Setting up..." : "Create connector"}
                   </button>
                   <button onClick={() => setStep(1)} style={st.btn}>Back</button>
                 </div>
@@ -614,7 +614,7 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
     return (
       <div style={st.container}>
         <div style={st.header}>
-          <span style={st.title}>Import File</span>
+          <span style={st.title}>Import file</span>
           <button onClick={goHome} style={st.btnText}>Back</button>
         </div>
         <div style={st.content}>
@@ -739,7 +739,7 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
               </div>
             )}
             <div style={st.actions}>
-              <button onClick={testConnection} style={st.btn}>Test Connection</button>
+              <button onClick={testConnection} style={st.btn}>Test connection</button>
             </div>
             {connTested && connTables.length > 0 && (
               <div style={st.formGroup}>
@@ -801,7 +801,7 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
               </div>
               <div style={st.emptyTitle}>No connectors configured</div>
               <div style={st.emptyHint}>Set up a recurring connector to sync data from databases, APIs, or other sources on a schedule.</div>
-              <button style={{ ...st.btnPrimary, marginTop: 12, padding: '6px 16px', fontSize: '12px' }} onClick={goHome}>Add a Connector</button>
+              <button style={{ ...st.btnPrimary, marginTop: 12, padding: '6px 16px', fontSize: '12px' }} onClick={goHome}>Add a connector</button>
             </div>
           ) : (
             <div style={st.connectorList}>
@@ -869,7 +869,7 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
           Bring data into your warehouse from files, databases, or recurring connectors.
         </div>
         <div style={st.methodGrid}>
-          <div style={st.methodCard} onClick={() => setView("file")} {...clickable(() => setView("file"), "Upload File")}
+          <div style={st.methodCard} onClick={() => setView("file")} {...clickable(() => setView("file"), "Upload file")}
             onMouseEnter={(e) => e.currentTarget.style.borderColor = "var(--havn-accent)"}
             onMouseLeave={(e) => e.currentTarget.style.borderColor = ""}>
             <div style={st.methodIcon}>
@@ -879,7 +879,7 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
                 <line x1="12" y1="3" x2="12" y2="15" />
               </svg>
             </div>
-            <div style={st.methodName}>Upload File</div>
+            <div style={st.methodName}>Upload file</div>
             <div style={st.methodDesc}>
               Import a CSV, Parquet, or JSON file as a one-time load.
             </div>
@@ -1007,7 +1007,7 @@ const st = {
 
   // Shared styles
   btn: { padding: "4px 12px", background: "var(--havn-btn-bg)", border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-text)", cursor: "pointer", fontSize: "11px", fontWeight: 500 },
-  btnPrimary: { padding: "4px 12px", background: "var(--havn-green)", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", color: "#fff", cursor: "pointer", fontSize: "11px", fontWeight: 500 },
+  btnPrimary: { padding: "4px 12px", background: "var(--havn-green)", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-on-green)", cursor: "pointer", fontSize: "11px", fontWeight: 500 },
   btnDanger: { padding: "4px 12px", background: "var(--havn-btn-bg)", border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-red)", cursor: "pointer", fontSize: "11px", fontWeight: 500 },
   btnText: { background: "none", border: "none", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: "11px", fontWeight: 500 },
   btnSmall: { padding: "2px 8px", background: "var(--havn-btn-bg)", border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius)", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: "11px" },
@@ -1045,7 +1045,7 @@ const st = {
   step: { display: "flex", alignItems: "center", gap: "6px", padding: "6px 12px", borderRadius: "var(--havn-radius-lg)", fontSize: "12px", color: "var(--havn-text-dim)", background: "var(--havn-bg-tertiary)" },
   stepActive: { color: "var(--havn-text)", background: "var(--havn-btn-bg)", fontWeight: 500 },
   stepNum: { width: "18px", height: "18px", borderRadius: "50%", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: "10px", fontWeight: 700, background: "var(--havn-bg-tertiary)", color: "var(--havn-text-secondary)" },
-  stepNumActive: { background: "var(--havn-accent)", color: "#fff" },
+  stepNumActive: { background: "var(--havn-accent)", color: "var(--havn-on-accent)" },
   stepLabel: {},
 
   // Test

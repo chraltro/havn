@@ -1274,7 +1274,7 @@ const st = {
     background: "var(--havn-red)",
     border: "1px solid var(--havn-red)",
     borderRadius: "var(--havn-radius-lg)",
-    color: "#fff",
+    color: "var(--havn-on-red)",
     cursor: "pointer",
     fontSize: "12px",
     whiteSpace: "nowrap",

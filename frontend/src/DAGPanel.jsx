@@ -260,7 +260,7 @@ function DetailPanel({ modelName, runId, runs, snapshotsByRun, onClose, onRestor
     <div style={ds.panel}>
       <div style={ds.panelHeader}>
         <span style={ds.panelTitle}>{modelName}</span>
-        <button onClick={onClose} style={ds.closeBtn}>{"\u00D7"}</button>
+        <button onClick={onClose} style={ds.closeBtn} aria-label="Close snapshot panel" title="Close">{"\u00D7"}</button>
       </div>
 
       {snapshot ? (
@@ -373,7 +373,7 @@ const ds = {
   table: { width: "100%", borderCollapse: "collapse", fontSize: 10, fontFamily: "var(--havn-font-mono)" },
   th: { textAlign: "left", padding: "4px 6px", background: "var(--havn-bg-tertiary)", borderBottom: "1px solid var(--havn-border-light)", position: "sticky", top: 0, fontWeight: 600, fontSize: 10 },
   td: { padding: "3px 6px", borderBottom: "1px solid var(--havn-border-light)", maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  restoreBtn: { marginTop: 14, padding: "6px 12px", background: "var(--havn-green)", color: "#fff", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", cursor: "pointer", fontSize: 11, fontWeight: 500, width: "100%" },
+  restoreBtn: { marginTop: 14, padding: "6px 12px", background: "var(--havn-green)", color: "var(--havn-on-green)", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", cursor: "pointer", fontSize: 11, fontWeight: 500, width: "100%" },
   loadingText: { color: "var(--havn-text-dim)", fontStyle: "italic", padding: "8px 0", fontSize: 11 },
 };
 
@@ -1127,7 +1127,7 @@ export default function DAGPanel({ onOpenFile, showConfirm }) {
                 placeholder="Search models..."
                 style={{ padding: "3px 8px", background: "var(--havn-bg)", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius)", color: "var(--havn-text)", fontSize: "11px", fontFamily: "var(--havn-font-mono)", outline: "none", width: 140 }}
               />
-              {dagSearch && <button onClick={() => setDagSearch("")} style={{ background: "none", border: "none", color: "var(--havn-text-dim)", cursor: "pointer", fontSize: "14px", padding: 0, lineHeight: 1 }}>&times;</button>}
+              {dagSearch && <button onClick={() => setDagSearch("")} aria-label="Clear search" title="Clear search" style={{ background: "none", border: "none", color: "var(--havn-text-dim)", cursor: "pointer", fontSize: "14px", padding: 0, lineHeight: 1 }}>&times;</button>}
             </div>
           )}
           {!rewindMode && (
@@ -1199,7 +1199,17 @@ export default function DAGPanel({ onOpenFile, showConfirm }) {
               {fmtDate(sorted[0].started_at)}<br />{fmtTime(sorted[0].started_at)}
             </span>
             <div
+              role="group"
+              aria-label="Pipeline runs, oldest to newest. Left and right arrow keys move between runs."
               style={{ flex: 1, position: "relative", height: 32, cursor: "pointer", margin: "0 8px" }}
+              onKeyDown={(e) => {
+                if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+                const target = Math.min(sorted.length - 1, Math.max(0, selectedSortedIdx + (e.key === "ArrowRight" ? 1 : -1)));
+                e.preventDefault();
+                setSliderIndex(sorted.length - 1 - target);
+                const track = e.currentTarget;
+                requestAnimationFrame(() => track.querySelector(`[data-run-index="${target}"]`)?.focus());
+              }}
               onClick={(e) => {
                 const rect = e.currentTarget.getBoundingClientRect();
                 const pct = (e.clientX - rect.left) / rect.width;
@@ -1223,25 +1233,46 @@ export default function DAGPanel({ onOpenFile, showConfirm }) {
                 const pct = sorted.length === 1 ? 50 : ((t - earliest) / span) * 100;
                 const isSelected = i === selectedSortedIdx;
                 const statusColor = r.status === "success" ? "var(--havn-green)" : r.status === "failed" ? "var(--havn-red)" : "var(--havn-yellow)";
+                const failed = r.status === "failed";
+                // A failed run carries a cross as well as a colour, the way the
+                // run history marks it.
                 return (
-                  <div
+                  <button
                     key={r.run_id}
+                    type="button"
+                    data-run-index={i}
+                    aria-label={`Run ${i + 1} of ${sorted.length}, ${r.status}, ${r.started_at?.slice(0, 16).replace("T", " ")}`}
+                    aria-current={isSelected ? "true" : undefined}
+                    tabIndex={isSelected ? 0 : -1}
                     title={`${r.started_at?.slice(0, 19)} — ${r.status} (${r.trigger})`}
+                    onClick={(e) => { e.stopPropagation(); setSliderIndex(sorted.length - 1 - i); }}
                     style={{
                       position: "absolute",
                       left: `${pct}%`,
-                      top: isSelected ? 7 : 10,
-                      width: isSelected ? 14 : 8,
-                      height: isSelected ? 14 : 8,
+                      top: isSelected ? 7 : failed ? 8 : 10,
+                      width: isSelected ? 14 : failed ? 12 : 8,
+                      height: isSelected ? 14 : failed ? 12 : 8,
+                      padding: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      boxSizing: "border-box",
                       borderRadius: "50%",
-                      background: isSelected ? "var(--havn-accent, #3ECFB4)" : statusColor,
-                      border: isSelected ? "2px solid #fff" : "1px solid var(--havn-bg)",
+                      background: isSelected ? "var(--havn-accent, #3ECFB4)" : failed ? "none" : statusColor,
+                      color: isSelected ? "var(--havn-on-accent)" : statusColor,
+                      fontSize: isSelected ? 9 : 12,
+                      fontWeight: 700,
+                      lineHeight: 1,
+                      cursor: "pointer",
+                      border: isSelected ? "2px solid #fff" : failed ? "none" : "1px solid var(--havn-bg)",
                       transform: "translateX(-50%)",
                       transition: "all 0.15s ease",
                       zIndex: isSelected ? 2 : 1,
                       boxShadow: isSelected ? "0 0 6px rgba(62,207,180,0.45)" : "none",
                     }}
-                  />
+                  >
+                    {failed ? "✗" : null}
+                  </button>
                 );
               })}
             </div>
@@ -1349,7 +1380,7 @@ export default function DAGPanel({ onOpenFile, showConfirm }) {
                 {dag?.nodes?.find(n => n.id === selectedNode)?.path && (
                   <button onClick={() => onOpenFile(dag.nodes.find(n => n.id === selectedNode).path)} style={styles.lineageOpenBtn}>Open</button>
                 )}
-                <button onClick={() => { setSelectedNode(null); setHighlightedColumn(null); }} style={styles.lineageCloseBtn}>&times;</button>
+                <button onClick={() => { setSelectedNode(null); setHighlightedColumn(null); }} style={styles.lineageCloseBtn} aria-label="Close lineage details" title="Close">&times;</button>
               </div>
             </div>
             <div style={styles.lineagePanelLabel}>Column Lineage</div>

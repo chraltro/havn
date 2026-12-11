@@ -12,9 +12,9 @@ Data contracts are standalone YAML files that define data quality rules. They co
    - **Last Result** column with PASS/FAIL/NOT RUN badge
    - Level column showing "must pass" or "warning"
    - Evaluation timestamp and duration
-3. Click **Run Contracts** to execute all contracts on demand
+3. Click **Run contracts** to execute all contracts on demand
 4. Click any contract result row to expand and see per-rule details with PASS/FAIL status and detail messages (e.g., "5 duplicate(s) -- 95 distinct out of 100 rows")
-5. Toggle **Show Run History** to view all historical contract runs, sorted by checked timestamp descending
+5. Toggle **Show run history** to view all historical contract runs, sorted by checked timestamp descending
 
 ### Running Contracts from the UI
 

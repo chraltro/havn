@@ -158,7 +158,7 @@ In **Develop -> Git**, the **Reviews** sub-tab shows all PRs with:
 - Latest build result (row counts, modified tables)
 - Comment thread
 
-Click a PR row to expand the comment thread, build diff, and action buttons (Approve, Request Changes, Build, AI Review, Merge, Close).
+Click a PR row to expand the comment thread, build diff, and action buttons (Approve, Request changes, Build, AI Review, Merge, Close).
 
 If the project is not yet a git repository, both the **Status** and **Reviews** sub-tabs show an **Initialize git** button.
 

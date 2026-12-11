@@ -12,7 +12,7 @@ havn provides column-level data masking to protect sensitive data. Masking is ap
    - Masking method (14 methods across general, PII, financial, and analytics categories)
    - Exempted roles
    - Conditional rules (if any)
-3. **Add Policy** -- Click to create a new masking policy by selecting the schema, table, column, method, and exempted roles
+3. **Add policy** -- Click to create a new masking policy by selecting the schema, table, column, method, and exempted roles
 4. **Edit Policy** -- Click any policy row to update its method, configuration, or exemptions
 5. **Delete Policy** -- Remove a policy to stop masking that column
 

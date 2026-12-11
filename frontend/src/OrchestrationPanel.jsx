@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { api } from "./api";
 import { usePipeline } from "./PipelineContext";
 import { clickable } from "./a11y";
+import FocusTrap from "./FocusTrap";
 
 /* =====================================================================
  * OrchestrationPanel — Plan Jobs (with inline row form, cron wizard,
@@ -490,10 +491,15 @@ function CronWizardModal({ initial, onCancel, onSave }) {
   };
 
   return (
-    <div style={s.modalOverlay} onClick={onCancel}>
-      <div style={s.modalCard} onClick={(e) => e.stopPropagation()}>
+    <FocusTrap
+      labelledBy="havn-cron-wizard-title"
+      style={s.modalOverlay}
+      onClick={(e) => e.target === e.currentTarget && onCancel()}
+      onEscape={onCancel}
+    >
+      <div style={s.modalCard}>
         <div style={s.modalHeader}>
-          <div style={{ fontSize: 15, fontWeight: 600 }}>Cron Schedule Wizard</div>
+          <div id="havn-cron-wizard-title" style={{ fontSize: 15, fontWeight: 600 }}>Cron Schedule Wizard</div>
           <button style={s.btn} onClick={onCancel}>Cancel</button>
         </div>
 
@@ -560,7 +566,7 @@ function CronWizardModal({ initial, onCancel, onSave }) {
           </button>
         </div>
       </div>
-    </div>
+    </FocusTrap>
   );
 }
 
@@ -778,7 +784,7 @@ function FieldTab({ idx, label, min, max, parts, setField }) {
                   style={{
                     padding: "4px 0",
                     background: active ? "var(--havn-accent)" : "var(--havn-bg-tertiary)",
-                    color: active ? "#fff" : "var(--havn-text)",
+                    color: active ? "var(--havn-on-accent)" : "var(--havn-text)",
                     border: "1px solid var(--havn-border-light)",
                     borderRadius: 4,
                     cursor: "pointer",
@@ -897,7 +903,7 @@ function DomTab({ parts, setParts }) {
                   style={{
                     padding: "4px 0",
                     background: active ? "var(--havn-accent)" : "var(--havn-bg-tertiary)",
-                    color: active ? "#fff" : "var(--havn-text)",
+                    color: active ? "var(--havn-on-accent)" : "var(--havn-text)",
                     border: "1px solid var(--havn-border-light)",
                     borderRadius: 4,
                     cursor: "pointer",
@@ -979,7 +985,7 @@ function MonthTab({ parts, setField }) {
               style={{
                 padding: "8px 0",
                 background: active ? "var(--havn-accent)" : "var(--havn-bg-tertiary)",
-                color: active ? "#fff" : "var(--havn-text)",
+                color: active ? "var(--havn-on-accent)" : "var(--havn-text)",
                 border: "1px solid var(--havn-border-light)",
                 borderRadius: 4,
                 cursor: "pointer",
@@ -1039,7 +1045,7 @@ function DowTab({ parts, setField }) {
               style={{
                 padding: "10px 0",
                 background: active ? "var(--havn-accent)" : "var(--havn-bg-tertiary)",
-                color: active ? "#fff" : "var(--havn-text)",
+                color: active ? "var(--havn-on-accent)" : "var(--havn-text)",
                 border: "1px solid var(--havn-border-light)",
                 borderRadius: 4,
                 cursor: "pointer",
@@ -1297,10 +1303,15 @@ function DagPickerModal({ initialTargets, onCancel, onSave }) {
   }, [selection, byId]);
 
   return (
-    <div style={s.modalOverlay} onClick={onCancel}>
-      <div style={{ ...s.modalCard, width: "min(1200px, 95vw)", maxHeight: "92vh" }} onClick={(e) => e.stopPropagation()}>
+    <FocusTrap
+      labelledBy="havn-dag-picker-title"
+      style={s.modalOverlay}
+      onClick={(e) => e.target === e.currentTarget && onCancel()}
+      onEscape={onCancel}
+    >
+      <div style={{ ...s.modalCard, width: "min(1200px, 95vw)", maxHeight: "92vh" }}>
         <div style={s.modalHeader}>
-          <div style={{ fontSize: 15, fontWeight: 600 }}>Pick targets from the DAG</div>
+          <div id="havn-dag-picker-title" style={{ fontSize: 15, fontWeight: 600 }}>Pick targets from the DAG</div>
           <input
             style={{ ...s.filterInput, width: 260 }}
             placeholder="Filter nodes..."
@@ -1486,7 +1497,7 @@ function DagPickerModal({ initialTargets, onCancel, onSave }) {
           </button>
         </div>
       </div>
-    </div>
+    </FocusTrap>
   );
 }
 
@@ -1708,7 +1719,7 @@ function PlanJobsTab({ onSwitchToResults, showConfirm }) {
     <div style={s.content}>
       <div style={s.toolbar}>
         <button style={s.btnPrimary} onClick={openCreate} disabled={formMode != null}>
-          + New Job
+          + New job
         </button>
         <button style={s.btn} onClick={loadJobs} disabled={loading}>
           {loading ? "Loading..." : "Refresh"}
@@ -1744,7 +1755,7 @@ function PlanJobsTab({ onSwitchToResults, showConfirm }) {
         <div style={s.emptyState}>
           <div style={s.emptyTitle}>No orchestration jobs yet</div>
           <div style={s.emptyText}>
-            Click <strong>+ New Job</strong> to define a pipeline, or create YAML files
+            Click <strong>+ New job</strong> to define a pipeline, or create YAML files
             in <code style={s.emptyCode}>orchestration/</code>.
           </div>
         </div>
@@ -2098,7 +2109,7 @@ function JobFormRow({ form, setForm, editing, saving, onSave, onCancel, onOpenCr
                     <span key={`${t}-${i}`} style={s.targetChip}>
                       <button
                         type="button"
-                        style={{ ...s.selectorBtn, background: up ? "var(--havn-accent)" : "transparent", color: up ? "#fff" : "var(--havn-accent)" }}
+                        style={{ ...s.selectorBtn, background: up ? "var(--havn-accent)" : "transparent", color: up ? "var(--havn-on-accent)" : "var(--havn-accent)" }}
                         onClick={() => {
                           const next = [...form.targets];
                           next[i] = buildSelector(inner, !up, down);
@@ -2113,7 +2124,7 @@ function JobFormRow({ form, setForm, editing, saving, onSave, onCancel, onOpenCr
                       <code style={{ fontSize: 11 }}>{inner}</code>
                       <button
                         type="button"
-                        style={{ ...s.selectorBtn, background: down ? "var(--havn-accent)" : "transparent", color: down ? "#fff" : "var(--havn-accent)" }}
+                        style={{ ...s.selectorBtn, background: down ? "var(--havn-accent)" : "transparent", color: down ? "var(--havn-on-accent)" : "var(--havn-accent)" }}
                         onClick={() => {
                           const next = [...form.targets];
                           next[i] = buildSelector(inner, up, !down);
@@ -2761,7 +2772,7 @@ const s = {
   btnPrimary: {
     padding: "4px 12px",
     background: "var(--havn-accent)",
-    color: "#fff",
+    color: "var(--havn-on-accent)",
     border: "1px solid var(--havn-accent)",
     borderRadius: "var(--havn-radius-lg)",
     cursor: "pointer",

@@ -509,7 +509,7 @@ export default function Onboarding({ onComplete, isOpen, onNavigate, tables, onS
     if (!isOpen) return;
     function handleKey(e) {
       // Enter on a focused button already fires its click: Enter on "Back"
-      // went back *and* forward, and on "Skip tour" or "Start Fresh" also
+      // went back *and* forward, and on "Skip tour" or "Start fresh" also
       // advanced. Text fields keep their own keys. (The same guard as the
       // guided tour.)
       const tag = e.target?.tagName;
@@ -697,12 +697,12 @@ export default function Onboarding({ onComplete, isOpen, onNavigate, tables, onS
                   </button>
                 )}
                 <button onClick={goNext} style={styles.btnPrimary}>
-                  {isLast ? "Start Building" : "Next"}
+                  {isLast ? "Start building" : "Next"}
                   <span style={styles.keyHint}>↵</span>
                 </button>
                 {isLast && isSample && onClearSample && (
                   <button onClick={() => { onComplete(); onClearSample(); }} style={styles.btnGhost}>
-                    Start Fresh
+                    Start fresh
                   </button>
                 )}
               </div>

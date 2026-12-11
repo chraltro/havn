@@ -33,6 +33,9 @@ export const COLOR_THEMES = {
       "--havn-radius-lg": "10px",
       "--havn-btn-bg": "#152224",
       "--havn-btn-border": "#1E3234",
+      "--havn-on-accent": "#0B0E14",
+      "--havn-on-green": "#0B0E14",
+      "--havn-on-red": "#0B0E14",
     },
   },
   "havn-light": {
@@ -58,6 +61,9 @@ export const COLOR_THEMES = {
       "--havn-radius-lg": "10px",
       "--havn-btn-bg": "#E8ECF0",
       "--havn-btn-border": "#D0D7DF",
+      "--havn-on-accent": "#0B0E14",
+      "--havn-on-green": "#0B0E14",
+      "--havn-on-red": "#fff",
     },
   },
   "midnight-terminal": {
@@ -83,6 +89,9 @@ export const COLOR_THEMES = {
       "--havn-radius-lg": "6px",
       "--havn-btn-bg": "#0E180E",
       "--havn-btn-border": "#1A2A1A",
+      "--havn-on-accent": "#0B0E14",
+      "--havn-on-green": "#0B0E14",
+      "--havn-on-red": "#0B0E14",
     },
   },
   "paper-light": {
@@ -108,6 +117,9 @@ export const COLOR_THEMES = {
       "--havn-radius-lg": "4px",
       "--havn-btn-bg": "#ebe5dc",
       "--havn-btn-border": "#ddd7cc",
+      "--havn-on-accent": "#000",
+      "--havn-on-green": "#0B0E14",
+      "--havn-on-red": "#fff",
     },
   },
   "electric": {
@@ -133,6 +145,9 @@ export const COLOR_THEMES = {
       "--havn-radius-lg": "12px",
       "--havn-btn-bg": "#1C1C2A",
       "--havn-btn-border": "#28283C",
+      "--havn-on-accent": "#0B0E14",
+      "--havn-on-green": "#0B0E14",
+      "--havn-on-red": "#0B0E14",
     },
   },
   "nordic-frost": {
@@ -158,6 +173,9 @@ export const COLOR_THEMES = {
       "--havn-radius-lg": "10px",
       "--havn-btn-bg": "#dce2e9",
       "--havn-btn-border": "#c4cdd8",
+      "--havn-on-accent": "#fff",
+      "--havn-on-green": "#0B0E14",
+      "--havn-on-red": "#fff",
     },
   },
   "ember": {
@@ -183,6 +201,9 @@ export const COLOR_THEMES = {
       "--havn-radius-lg": "5px",
       "--havn-btn-bg": "#2e2218",
       "--havn-btn-border": "#3d2e20",
+      "--havn-on-accent": "#0B0E14",
+      "--havn-on-green": "#0B0E14",
+      "--havn-on-red": "#0B0E14",
     },
   },
   "corporate": {
@@ -208,6 +229,9 @@ export const COLOR_THEMES = {
       "--havn-radius-lg": "6px",
       "--havn-btn-bg": "#DFE1E8",
       "--havn-btn-border": "#D2D5DE",
+      "--havn-on-accent": "#000",
+      "--havn-on-green": "#0B0E14",
+      "--havn-on-red": "#fff",
     },
   },
 };

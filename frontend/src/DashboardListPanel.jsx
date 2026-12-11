@@ -223,7 +223,7 @@ export default function DashboardListPanel({ onOpenDashboard, showConfirm }) {
             onChange={handleImport}
           />
           <button style={st.primaryBtn} onClick={() => setShowCreate(true)}>
-            + New Dashboard
+            + New dashboard
           </button>
         </div>
       </div>
@@ -232,7 +232,7 @@ export default function DashboardListPanel({ onOpenDashboard, showConfirm }) {
       {showCreate && (
         <FocusTrap labelledBy="havn-new-dashboard-title" style={st.dialog} onEscape={closeCreate}>
           <div style={st.dialogInner}>
-            <h3 id="havn-new-dashboard-title" style={{ margin: "0 0 12px", color: "var(--havn-text)" }}>New Dashboard</h3>
+            <h3 id="havn-new-dashboard-title" style={{ margin: "0 0 12px", color: "var(--havn-text)" }}>New dashboard</h3>
             <input
               style={st.input}
               placeholder="Dashboard name"
@@ -297,7 +297,7 @@ export default function DashboardListPanel({ onOpenDashboard, showConfirm }) {
             style={{ ...st.primaryBtn, marginTop: 16 }}
             onClick={() => setShowCreate(true)}
           >
-            + Create Dashboard
+            + Create dashboard
           </button>
         </div>
       ) : (() => {
@@ -447,7 +447,7 @@ const st = {
   },
   primaryBtn: {
     background: "var(--havn-accent)",
-    color: "#fff",
+    color: "var(--havn-on-accent)",
     border: "none",
     borderRadius: 6,
     padding: "8px 16px",

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React from "react";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 
 vi.mock("./api", () => ({
   api: {
@@ -33,10 +33,10 @@ let onClose;
 let onSave;
 
 // Settles the editor's mount-time table list load inside act().
-async function renderEditor(widget) {
+async function renderEditor(widget, props = {}) {
   const result = render(
     <DashboardContext.Provider value={ctx}>
-      <WidgetEditor widget={widget} onClose={onClose} onSave={onSave} />
+      <WidgetEditor widget={widget} onClose={onClose} onSave={onSave} {...props} />
     </DashboardContext.Provider>,
   );
   await act(async () => {});
@@ -92,7 +92,7 @@ describe("WidgetEditor", () => {  it("stays open with the settings intact when t
     await renderEditor(EXISTING);
     fireEvent.change(screen.getByPlaceholderText("Widget title"), { target: { value: "Orders by day" } });
 
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Changes not saved");
     expect(onClose).not.toHaveBeenCalled();
@@ -104,7 +104,7 @@ describe("WidgetEditor", () => {  it("stays open with the settings intact when t
     let resolveAdd;
     ctx.addWidget.mockImplementation(() => new Promise(r => { resolveAdd = r; }));
     await renderEditor(NEW_TEXT);
-    const button = screen.getByRole("button", { name: "Add to Dashboard" });
+    const button = screen.getByRole("button", { name: "Add to dashboard" });
 
     fireEvent.click(button);
     fireEvent.click(button);
@@ -157,5 +157,22 @@ describe("WidgetEditor", () => {  it("stays open with the settings intact when t
     expect(document.getElementById("havn-widget-editor-focus-fix")).toBeNull();
     expect(screen.getByRole("button", { name: "SQL" }).style.outline).toBe("");
     expect(screen.getByRole("button", { name: /Table/ }).style.outline).toBe("");
+  });
+
+  it("asks with the app's confirm dialog when it has one", async () => {
+    const confirm = vi.spyOn(window, "confirm");
+    const showConfirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await renderEditor(EXISTING, { showConfirm });
+    const titleInput = screen.getByPlaceholderText("Widget title");
+    fireEvent.change(titleInput, { target: { value: "Renamed" } });
+
+    fireEvent.keyDown(titleInput, { key: "Escape" });
+    await waitFor(() => expect(showConfirm).toHaveBeenCalledTimes(1));
+    expect(showConfirm).toHaveBeenCalledWith("Discard changes", "Discard your changes to this widget?", "Discard", true);
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(titleInput, { key: "Escape" });
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(confirm).not.toHaveBeenCalled();
   });
 });

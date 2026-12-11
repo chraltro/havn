@@ -77,7 +77,7 @@ export default function LoginPage({ onLogin, needsSetup }) {
           />
         </div>
         <button type="submit" disabled={loading || !username || !password} style={st.btn} aria-label={needsSetup ? "Create account" : "Sign in"}>
-          {loading ? "..." : needsSetup ? "Create Account" : "Sign In"}
+          {loading ? "..." : needsSetup ? "Create account" : "Sign in"}
         </button>
       </form>
     </div>
@@ -93,5 +93,5 @@ const st = {
   fieldGroup: { display: "flex", flexDirection: "column", gap: "4px" },
   label: { fontSize: "11px", fontWeight: 600, color: "var(--havn-text-secondary)", textTransform: "uppercase", letterSpacing: "0.5px" },
   input: { padding: "10px 12px", background: "var(--havn-bg-tertiary)", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-text)", fontSize: "14px" },
-  btn: { padding: "11px", background: "var(--havn-green)", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", color: "#fff", cursor: "pointer", fontSize: "14px", fontWeight: 600, marginTop: "4px" },
+  btn: { padding: "11px", background: "var(--havn-green)", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-on-green)", cursor: "pointer", fontSize: "14px", fontWeight: 600, marginTop: "4px" },
 };

@@ -178,7 +178,7 @@ function RowPolicies({ canManage, showConfirm, summary, onChanged }) {
           <div style={s.h2}>Row policies</div>
           <div style={s.desc}>Filter the rows a viewer sees in a table. They follow lineage into downstream models and apply on every surface: queries, exports, dashboards and the API.</div>
         </div>
-        {canManage && !form && <button style={s.btnPrimary} onClick={() => setForm(emptyPolicy())}>Add Row Policy</button>}
+        {canManage && !form && <button style={s.btnPrimary} onClick={() => setForm(emptyPolicy())}>Add row policy</button>}
       </div>
       {error && <div style={s.error}>{error}</div>}
       {loadError && <LoadError what="row policies" error={loadError} onRetry={load} style={{ marginBottom: 12 }} />}
@@ -432,7 +432,7 @@ const s = {
   code: { background: 'color-mix(in srgb, var(--havn-accent) 8%, transparent)', padding: '1px 5px', borderRadius: 3, fontSize: 12, fontFamily: 'var(--havn-font-mono)', color: 'var(--havn-accent)' },
   badge: { fontSize: 10, padding: '1px 6px', borderRadius: 3, background: 'color-mix(in srgb, var(--havn-text-secondary) 15%, transparent)', color: 'var(--havn-text-secondary)' },
   badgeOn: { background: 'color-mix(in srgb, var(--havn-green) 18%, transparent)', color: 'var(--havn-green)' },
-  btnPrimary: { padding: '5px 14px', background: 'var(--havn-green)', color: '#fff', border: '1px solid var(--havn-green-border)', borderRadius: 'var(--havn-radius-lg)', cursor: 'pointer', fontSize: 11, fontWeight: 500, whiteSpace: 'nowrap' },
+  btnPrimary: { padding: '5px 14px', background: 'var(--havn-green)', color: 'var(--havn-on-green)', border: '1px solid var(--havn-green-border)', borderRadius: 'var(--havn-radius-lg)', cursor: 'pointer', fontSize: 11, fontWeight: 500, whiteSpace: 'nowrap' },
   btnCancel: { padding: '5px 14px', background: 'none', border: '1px solid var(--havn-border-light)', borderRadius: 'var(--havn-radius-lg)', color: 'var(--havn-text-secondary)', cursor: 'pointer', fontSize: 11, fontWeight: 500 },
   actionBtn: { padding: '3px 10px', background: 'var(--havn-btn-bg)', border: '1px solid var(--havn-btn-border)', borderRadius: 'var(--havn-radius)', cursor: 'pointer', fontSize: 11, fontWeight: 500, color: 'var(--havn-text)' },
   actionBtnDanger: { padding: '3px 10px', background: 'none', border: '1px solid var(--havn-border-light)', borderRadius: 'var(--havn-radius)', cursor: 'pointer', fontSize: 11, fontWeight: 500, color: 'var(--havn-red)' },

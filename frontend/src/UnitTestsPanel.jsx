@@ -250,7 +250,7 @@ const st = {
   container: { display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" },
   header: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "8px 12px", borderBottom: "1px solid var(--havn-border)", fontSize: 13, flexWrap: "wrap" },
   actionBar: { display: "flex", alignItems: "center", gap: 12 },
-  btn: { padding: "4px 12px", background: "var(--havn-green)", color: "#fff", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", cursor: "pointer", fontSize: 11, fontWeight: 500 },
+  btn: { padding: "4px 12px", background: "var(--havn-green)", color: "var(--havn-on-green)", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", cursor: "pointer", fontSize: 11, fontWeight: 500 },
   select: { padding: "3px 6px", fontSize: 11, background: "var(--havn-bg-secondary)", color: "var(--havn-text)", border: "1px solid var(--havn-border)", borderRadius: 4 },
   summary: { fontSize: 12, fontWeight: 500 },
   body: { flex: 1, overflow: "auto", padding: 12 },

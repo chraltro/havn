@@ -15,7 +15,7 @@ export const HINTS = [
   {
     id: "first-pipeline-complete",
     text: "Pipeline complete. Use the Diff tab next time to preview what changes before you run.",
-    action: { label: "Open Diff", navigate: "Diff" },
+    action: { label: "Open diff", navigate: "Diff" },
     target: "[data-havn-hint='run-summary']",
     priority: 5,
     condition: (s) => !!s.pipelineJustCompleted,
@@ -56,7 +56,7 @@ export const HINTS = [
   {
     id: "git-detected",
     text: "havn detected a git repo. Try `havn status` in your terminal or check the Diff tab to see data changes across branches.",
-    action: { label: "Open Diff", navigate: "Diff" },
+    action: { label: "Open diff", navigate: "Diff" },
     target: "[data-havn-hint='git-status']",
     priority: 9,
     condition: (s) => !!s.gitDetected,
@@ -104,7 +104,7 @@ export const HINTS = [
   {
     id: "overview-no-runs",
     text: "You have data in the warehouse but haven't run a pipeline yet. Set up transforms to build your silver and gold layers.",
-    action: { label: "Open Editor", navigate: "Editor" },
+    action: { label: "Open editor", navigate: "Editor" },
     target: "[data-havn-hint='pipeline-health']",
     priority: 6,
     condition: (s) => !!s.overviewNoRuns && !!s.warehouseHasTables,

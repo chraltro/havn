@@ -127,7 +127,7 @@ describe("SortableTable keyboard and clipboard", () => {
     const header = screen.getByRole("columnheader", { name: /name/ });
     header.focus();
     fireEvent.contextMenu(header);
-    const item = screen.getByRole("menuitem", { name: "Pin Left" });
+    const item = screen.getByRole("menuitem", { name: "Pin left" });
     expect(document.activeElement).toBe(item);
     fireEvent.keyDown(document.activeElement, { key: "Escape" });
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();

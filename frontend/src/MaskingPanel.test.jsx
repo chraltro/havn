@@ -23,7 +23,7 @@ describe("MaskingPanel", () => {
     auth.currentUser = { username: "ingrid", role: "editor" };
     render(<MaskingPanel showConfirm={vi.fn()} />);
     expect(await screen.findByText("ssn")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Add Policy/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Add policy/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
   });
 
@@ -31,7 +31,7 @@ describe("MaskingPanel", () => {
     auth.currentUser = { username: "astrid", role: "admin" };
     render(<MaskingPanel showConfirm={vi.fn()} />);
     expect(await screen.findByText("ssn")).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: /Add Policy/ }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: /Add policy/ }).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
   });
 
@@ -57,7 +57,7 @@ describe("MaskingPanel", () => {
     try {
       render(<MaskingPanel showConfirm={vi.fn()} />);
       await screen.findByText("ssn");
-      fireEvent.click(screen.getAllByRole("button", { name: /Add Policy/ })[0]);
+      fireEvent.click(screen.getAllByRole("button", { name: /Add policy/ })[0]);
 
       const schema = await screen.findByRole("combobox", { name: "Schema" });
       expect(document.activeElement).toBe(schema);

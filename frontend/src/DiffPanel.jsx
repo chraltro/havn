@@ -5,9 +5,9 @@ import { useWarehouse } from "./WarehouseContext";
 import { clickable } from "./a11y";
 
 const MODES = [
-  { id: "changed", label: "Changed Only" },
-  { id: "single", label: "Single Model" },
-  { id: "full", label: "Full Database" },
+  { id: "changed", label: "Changed only" },
+  { id: "single", label: "Single model" },
+  { id: "full", label: "Full database" },
 ];
 
 export default function DiffPanel({ api, addOutput }) {
@@ -158,14 +158,14 @@ export default function DiffPanel({ api, addOutput }) {
             borderRadius: "var(--havn-radius-lg)",
             border: "1px solid var(--havn-green-border)",
             background: "var(--havn-green)",
-            color: "#fff",
+            color: "var(--havn-on-green)",
             cursor: loading || (mode === "single" && !selectedModel) ? "not-allowed" : "pointer",
             fontSize: "11px",
             fontWeight: 500,
             opacity: (mode === "single" && !selectedModel) ? 0.5 : 1,
           }}
         >
-          {loading ? "Running..." : "Run Diff"}
+          {loading ? "Running..." : "Run diff"}
         </button>
       </div>
 
@@ -208,7 +208,7 @@ export default function DiffPanel({ api, addOutput }) {
                         cursor: "pointer",
                         background:
                           expandedModel === r.model
-                            ? "var(--bg-secondary)"
+                            ? "var(--havn-bg-secondary)"
                             : "transparent",
                       }}
                     >

@@ -13,7 +13,7 @@ import { useDashboard } from "./DashboardContext";
 const _optionsSqlCache = new Map();
 const OPTIONS_TTL_MS = 60 * 1000;
 
-export default function DashboardFilterBar() {
+export default function DashboardFilterBar({ showConfirm }) {
   const { dashboard, globalFilters, setFilter, parameters, setParameter, clearCrossFilter, crossFilter, savedViews, saveView, loadView, deleteView, readOnly, loadFilterOptions } = useDashboard();
 
   const filters = dashboard?.filters || [];
@@ -66,7 +66,7 @@ export default function DashboardFilterBar() {
 
       {/* Saved views */}
       {!readOnly && (hasActiveFilters || (savedViews && savedViews.length > 0)) && (
-        <SavedViewsDropdown savedViews={savedViews || []} onSave={saveView} onLoad={loadView} onDelete={deleteView} />
+        <SavedViewsDropdown savedViews={savedViews || []} onSave={saveView} onLoad={loadView} onDelete={deleteView} showConfirm={showConfirm} />
       )}
     </div>
   );
@@ -74,7 +74,7 @@ export default function DashboardFilterBar() {
 
 // ---------- SavedViewsDropdown ----------
 
-function SavedViewsDropdown({ savedViews, onSave, onLoad, onDelete }) {
+function SavedViewsDropdown({ savedViews, onSave, onLoad, onDelete, showConfirm }) {
   const [open, setOpen] = useState(false);
   const [naming, setNaming] = useState(false);
   const [viewName, setViewName] = useState("");
@@ -116,11 +116,13 @@ function SavedViewsDropdown({ savedViews, onSave, onLoad, onDelete }) {
               </button>
               <button
                 style={st.viewDeleteBtn}
-                onClick={(e) => {
+                onClick={async (e) => {
                   e.stopPropagation();
-                  // No app confirm dialog reaches the filter bar (and it would
-                  // sit under a fullscreen canvas), so use the browser's.
-                  if (window.confirm(`Delete the saved view "${v.name}"?`)) onDelete(v.id);
+                  // The published page has no app confirm dialog; ask with the
+                  // browser's there.
+                  const message = `Delete the saved view "${v.name}"?`;
+                  const ok = showConfirm ? await showConfirm("Delete view", message, "Delete", true) : window.confirm(message);
+                  if (ok) onDelete(v.id);
                 }}
                 title="Delete view"
                 aria-label={`Delete view ${v.name}`}
@@ -590,14 +592,14 @@ const st = {
     gap: 6,
     padding: "4px 10px",
     background: "var(--havn-accent)",
-    color: "#fff",
+    color: "var(--havn-on-accent)",
     borderRadius: 12,
     fontSize: 12,
   },
   clearBtn: {
     background: "none",
     border: "none",
-    color: "#fff",
+    color: "var(--havn-on-accent)",
     cursor: "pointer",
     fontSize: 16,
     padding: "0 2px",
@@ -638,7 +640,7 @@ const st = {
   },
   presetPillActive: {
     background: "var(--havn-accent)",
-    color: "#fff",
+    color: "var(--havn-on-accent)",
     borderColor: "var(--havn-accent)",
   },
   dateRow: {
@@ -821,7 +823,7 @@ const st = {
     border: "1px solid var(--havn-accent)",
     borderRadius: 4,
     background: "var(--havn-accent)",
-    color: "#fff",
+    color: "var(--havn-on-accent)",
     fontSize: 11,
     cursor: "pointer",
     whiteSpace: "nowrap",

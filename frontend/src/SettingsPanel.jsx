@@ -186,7 +186,7 @@ function SchedulerSection() {
                       onClick={() => handleRunNow(s.name)}
                       disabled={running === s.name}
                       style={{ ...sec.addBtn, background: "var(--havn-green)", opacity: running === s.name ? 0.5 : 1 }}
-                    >{running === s.name ? 'Running...' : 'Run Now'}</button>
+                    >{running === s.name ? 'Running...' : 'Run now'}</button>
                   </td>
                 </tr>
               );
@@ -420,7 +420,7 @@ function UsersSection({ showConfirm }) {
           <option value="editor">editor</option>
           <option value="viewer">viewer</option>
         </select>
-        <button onClick={addUser} style={sec.addBtn} aria-label="Add user">Add User</button>
+        <button onClick={addUser} style={sec.addBtn} aria-label="Add user">Add user</button>
       </div>
     </div>
   );
@@ -480,7 +480,7 @@ function AlertsSection() {
           <div style={{ display: 'flex', gap: 8 }}>
             <input style={{ ...sec.input, flex: 1 }} placeholder="https://example.com/webhook" value={webhookUrl} onChange={e => setWebhookUrl(e.target.value)} aria-label="Generic webhook URL" />
             <button style={sec.addBtn} disabled={!webhookUrl || testing === 'webhook'} onClick={() => handleTest('webhook')}>
-              {testing === 'webhook' ? 'Testing...' : 'Test Webhook'}
+              {testing === 'webhook' ? 'Testing...' : 'Test webhook'}
             </button>
           </div>
         </div>
@@ -645,7 +645,7 @@ function GuideSection({ onShowGuide }) {
     <div style={sec.section}>
       <h3 style={sec.heading}>Onboarding Tour</h3>
       <p style={sec.desc}>Watch the introduction that explains the platform and its key concepts.</p>
-      <button onClick={onShowGuide} style={sec.addBtn}>Show Introduction</button>
+      <button onClick={onShowGuide} style={sec.addBtn}>Show introduction</button>
     </div>
   );
 }
@@ -776,7 +776,7 @@ const sec = {
   addRow: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" },
   input: { flex: 1, minWidth: 0, padding: "7px 10px", background: "var(--havn-bg-tertiary)", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius)", color: "var(--havn-text)", fontSize: "13px", outline: "none" },
   roleSelect: { padding: "7px 10px", background: "var(--havn-bg-tertiary)", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius)", color: "var(--havn-text)", fontSize: "13px" },
-  addBtn: { padding: "7px 16px", background: "var(--havn-accent)", border: "none", borderRadius: "var(--havn-radius)", color: "#fff", cursor: "pointer", fontSize: "12px", fontWeight: 600, whiteSpace: "nowrap" },
+  addBtn: { padding: "7px 16px", background: "var(--havn-accent)", border: "none", borderRadius: "var(--havn-radius)", color: "var(--havn-on-accent)", cursor: "pointer", fontSize: "12px", fontWeight: 600, whiteSpace: "nowrap" },
   delBtn: { padding: "4px 10px", background: "transparent", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius)", color: "var(--havn-red)", cursor: "pointer", fontSize: "11px" },
   label: { display: "block", fontSize: "11px", fontWeight: 600, color: "var(--havn-text-secondary)", marginBottom: "5px", letterSpacing: "0.2px" },
   configTextarea: { width: "100%", padding: "10px 12px", background: "var(--havn-bg-tertiary)", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius)", color: "var(--havn-text)", fontFamily: "var(--havn-font-mono)", fontSize: "12px", lineHeight: 1.6, resize: "vertical", boxSizing: "border-box", outline: "none" },

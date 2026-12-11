@@ -566,10 +566,10 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
               <>
                 <div style={s.toolbar}>
                   <button style={s.btnPrimary} onClick={handleRunContracts} disabled={runningContracts}>
-                    {runningContracts ? 'Running...' : 'Run Contracts'}
+                    {runningContracts ? 'Running...' : 'Run contracts'}
                   </button>
                   <button style={s.btn} onClick={() => { setShowHistory(!showHistory); setExpandedContract(null); }}>
-                    {showHistory ? 'Show Current' : 'Show Run History'}
+                    {showHistory ? 'Show current' : 'Show run history'}
                   </button>
                   <input style={s.filterInput} placeholder="Filter by model or name..." aria-label="Filter contracts by model or name" value={contractFilter} onChange={e => setContractFilter(e.target.value)} />
                   <select style={s.filterSelect} value={contractStatus} aria-label="Filter by contract status" onChange={e => setContractStatus(e.target.value)}>
@@ -595,7 +595,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                         <tr><td colSpan={6} style={s.emptyCell}><div style={s.emptyState}>
                           <div style={s.emptyTitle}>No contract runs yet</div>
                           <div style={s.emptyText}>Run contracts to validate data quality rules against your models.</div>
-                          <button style={{ ...s.btnPrimary, marginTop: 12 }} onClick={handleRunContracts} disabled={runningContracts}>{runningContracts ? 'Running...' : 'Run Contracts'}</button>
+                          <button style={{ ...s.btnPrimary, marginTop: 12 }} onClick={handleRunContracts} disabled={runningContracts}>{runningContracts ? 'Running...' : 'Run contracts'}</button>
                         </div></td></tr>
                       ) : filteredContracts.map((c, i) => {
                         const detail = (() => { try { return typeof c.detail === 'string' ? JSON.parse(c.detail) : (c.detail || []); } catch { return []; } })();
@@ -990,7 +990,7 @@ const s = {
   badge: (ok) => ({ padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 500, background: ok ? 'color-mix(in srgb, var(--havn-green) 15%, transparent)' : 'color-mix(in srgb, var(--havn-red) 15%, transparent)', color: ok ? 'var(--havn-green)' : 'var(--havn-red)' }),
   severityBadge: () => ({ padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 500, background: 'var(--havn-bg-tertiary)', color: 'var(--havn-text-secondary)' }),
   btn: { padding: '4px 12px', background: 'var(--havn-btn-bg)', color: 'var(--havn-text)', border: '1px solid var(--havn-btn-border)', borderRadius: 'var(--havn-radius-lg)', cursor: 'pointer', fontSize: 11, fontWeight: 500 },
-  btnPrimary: { padding: '4px 12px', background: 'var(--havn-green)', color: '#fff', border: '1px solid var(--havn-green-border)', borderRadius: 'var(--havn-radius-lg)', cursor: 'pointer', fontSize: 11, fontWeight: 500 },
+  btnPrimary: { padding: '4px 12px', background: 'var(--havn-green)', color: 'var(--havn-on-green)', border: '1px solid var(--havn-green-border)', borderRadius: 'var(--havn-radius-lg)', cursor: 'pointer', fontSize: 11, fontWeight: 500 },
   emptyCell: { padding: 0, borderBottom: '1px solid var(--havn-border)' },
   emptyState: { padding: '40px 20px', color: 'var(--havn-text-dim)', textAlign: 'center', fontSize: 13, lineHeight: 1.6 },
   emptyTitle: { fontSize: 14, fontWeight: 600, color: 'var(--havn-text-secondary)', marginBottom: 6 },

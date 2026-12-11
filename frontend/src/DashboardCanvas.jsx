@@ -585,7 +585,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
             style={{
               ...st.toolBtn,
               background: editMode ? "var(--havn-green, #16a34a)" : undefined,
-              color: editMode ? "#fff" : undefined,
+              color: editMode ? "var(--havn-on-green)" : undefined,
             }}
             onClick={() => {
               if (editMode) saveDashboard({});
@@ -622,7 +622,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
           the flow under the toolbar rather than pinned over it. */}
       {isFullscreen && (
         <div style={st.fullscreenFilterBar}>
-          <DashboardFilterBar />
+          <DashboardFilterBar showConfirm={showConfirm} />
         </div>
       )}
 
@@ -665,7 +665,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
                 autoFocus
               />
               <button style={st.pageAddBtn} onClick={addPage} disabled={!newPageName.trim()}>OK</button>
-              <button style={{ ...st.pageAddBtn, color: "var(--havn-text-secondary)" }} onClick={() => { setShowNewPage(false); setNewPageName(""); }}>&times;</button>
+              <button style={{ ...st.pageAddBtn, color: "var(--havn-text-secondary)" }} onClick={() => { setShowNewPage(false); setNewPageName(""); }} aria-label="Cancel new page" title="Cancel">&times;</button>
             </span>
           )}
           {/* Page context menu */}
@@ -758,7 +758,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
             {editMode ? (
               <>
                 <div style={{ fontSize: 15, fontWeight: 500, color: "var(--havn-text)" }}>
-                  Click <strong>+ Add Widget</strong> to create your first visualization
+                  Click <strong>+ Add widget</strong> to create your first visualization
                 </div>
                 <div style={{ fontSize: 12, color: "var(--havn-text-secondary)" }}>
                   Pick a table, select columns, and choose a chart type
@@ -930,7 +930,7 @@ function AddWidgetMenu({ onAdd }) {
   return (
     <div ref={ref} style={{ position: "relative" }}>
       <button style={st.addBtn} onClick={() => setOpen(!open)}>
-        + Add Widget
+        + Add widget
       </button>
       {open && (
         <div style={st.addMenu}>
@@ -1037,7 +1037,7 @@ const st = {
   addBtn: {
     background: "var(--havn-accent)",
     border: "none",
-    color: "#fff",
+    color: "var(--havn-on-accent)",
     cursor: "pointer",
     padding: "5px 12px",
     borderRadius: 5,
