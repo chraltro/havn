@@ -12,6 +12,16 @@
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
+    "@fontsource-variable/crimson-pro": "5.3.1",
+    "@fontsource-variable/dm-sans": "5.3.1",
+    "@fontsource-variable/fira-code": "5.3.1",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "@fontsource-variable/manrope": "5.3.2",
+    "@fontsource-variable/outfit": "5.3.1",
+    "@fontsource-variable/sora": "5.3.1",
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "@fontsource/ibm-plex-sans": "5.3.1",
+    "@fontsource/space-mono": "5.3.1",
     "@monaco-editor/react": "^4.7.0",
     "lucide-react": "^0.468.0",
     "react": "^19.0.0",

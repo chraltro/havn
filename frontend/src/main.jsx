@@ -1,5 +1,6 @@
 import React, { lazy, Suspense } from "react";
 import ReactDOM from "react-dom/client";
+import "./fonts.css";
 import ThemeProvider from "./ThemeProvider";
 import { HintProvider } from "./HintSystem";
 import { AuthProvider } from "./AuthContext";

@@ -72,6 +72,17 @@ def test_hashed_asset_is_immutable(client):
     assert r.content == APP_JS
 
 
+def test_font_is_served_as_woff2_and_cached_for_a_year(client, frontend):
+    path = "/assets/font-9f8e.woff2"
+    r = client.get(path, headers={"Accept-Encoding": "gzip"})
+    assert r.status_code == 200
+    assert r.headers["content-type"].split(";")[0] == "font/woff2"
+    assert r.headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert r.content == (frontend / "assets" / "font-9f8e.woff2").read_bytes()
+    again = client.get(path, headers={"If-None-Match": r.headers["etag"]})
+    assert again.status_code == 304
+
+
 def test_index_is_revalidated_with_etag_and_304(client):
     r = client.get("/", headers={"Accept-Encoding": "identity"})
     assert r.status_code == 200
