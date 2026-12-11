@@ -363,3 +363,104 @@ def test_macros_unknown_name_is_an_error_that_lists_the_macros(macro_project):
     assert result.exit_code == 1
     assert "Macro 'shout' not found." in result.output
     assert "shout_with_a_long_name" in result.output
+
+
+# ---------------------------------------------------------------------------
+# 7. Tables keep the identifying column whole
+# ---------------------------------------------------------------------------
+
+BAD_MODELS = ("bad_cfg", "bad_col", "bad_syntax")
+
+
+@pytest.fixture
+def failed_runs(project):
+    for name in BAD_MODELS:
+        (project / "transform" / "silver" / f"{name}.sql").write_text(
+            "@config materialized=table, schema=silver\n\nSELECT FROM FROM\n", encoding="utf-8"
+        )
+    run("transform", "--project", str(project))
+    return project
+
+
+@pytest.mark.parametrize("columns", [None, 80, 140])
+def test_history_keeps_every_target_whole(failed_runs, columns):
+    out = run("history", "--project", str(failed_runs), columns=columns).output
+
+    for name in BAD_MODELS:
+        assert f"silver.{name}" in out
+    assert all(len(line) <= (columns or 80) for line in out.splitlines())
+
+
+def test_history_has_no_error_column_when_nothing_failed(project):
+    run("transform", "--project", str(project))
+
+    assert "Error" not in run("history", "--project", str(project)).output
+
+
+LONG_MODEL = "silver_with_a_rather_long_schema_name.customer_lifetime_value_by_region"
+
+
+def _diff_result(model: str):
+    from havn.engine.diff import DiffResult
+
+    return DiffResult(model=model, added=3, removed=1, modified=2, total_before=100, total_after=102)
+
+
+@pytest.mark.parametrize("columns", [None, 80, 140])
+def test_diff_summary_keeps_the_model_name_whole(columns):
+    from havn.cli.diff import _print_diff_summary
+
+    buf = io.StringIO()
+    from havn.cli import console
+
+    saved = console._width
+    console.width = columns or 80
+    try:
+        with redirect_stdout(buf):
+            _print_diff_summary([_diff_result(LONG_MODEL)])
+    finally:
+        console._width = saved
+
+    # A name too long for the width wraps; it is never cut. Rejoin the lines
+    # of the first column to compare.
+    first_column = "".join(
+        line.split("│")[1].strip() for line in buf.getvalue().splitlines()
+        if line.startswith("│") and "Model" not in line
+    )
+    assert first_column == LONG_MODEL
+
+
+def test_unit_test_table_keeps_the_model_name_whole(project):
+    (project / "transform" / "silver" / "customer_lifetime_value_by_region.sql").write_text(
+        "@config materialized=table, schema=silver\n\nSELECT id FROM bronze.src\n",
+        encoding="utf-8",
+    )
+    (project / "tests" / "unit").mkdir(parents=True)
+    (project / "tests" / "unit" / "clv.yml").write_text(
+        "model: silver.customer_lifetime_value_by_region\n"
+        "tests:\n"
+        "  - name: returns the one row it selects\n"
+        "    given:\n"
+        "      bronze.src:\n"
+        "        columns: {id: INTEGER}\n"
+        "        rows:\n"
+        "          - {id: 1}\n"
+        "    expect:\n"
+        "      rows:\n"
+        "        - {id: 1}\n",
+        encoding="utf-8",
+    )
+
+    out = run("test", "--project", str(project)).output
+
+    assert "silver.customer_lifetime_value_by_region" in out
+    assert "1 passed" in out
+
+
+def test_live_status_with_no_live_models_is_a_plain_line(project):
+    run("transform", "--project", str(project))
+
+    out = run("live", "status", "--project", str(project)).output
+
+    assert "No live models. Add live=true to a model's @config." in out
+    assert "\u2502" not in out

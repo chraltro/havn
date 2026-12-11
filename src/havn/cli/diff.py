@@ -167,7 +167,7 @@ def _diff_result_to_dict(r) -> dict:
 def _print_diff_summary(results) -> None:
     """Print a summary table of diff results."""
     table = Table(title="Diff Summary")
-    table.add_column("Model", style="bold")
+    table.add_column("Model", style="bold", overflow="fold")
     table.add_column("Before", justify="right")
     table.add_column("After", justify="right")
     table.add_column("Added", justify="right", style="green")
@@ -267,7 +267,7 @@ def _print_snapshot_diff(snap_results: dict) -> None:
     table_changes = snap_results.get("table_changes", [])
     if table_changes:
         table = Table(title="Table Changes")
-        table.add_column("Table", style="bold")
+        table.add_column("Table", style="bold", overflow="fold")
         table.add_column("Status")
         table.add_column("Before Rows", justify="right")
         table.add_column("After Rows", justify="right")
