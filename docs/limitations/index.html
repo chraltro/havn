@@ -1966,6 +1966,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#network-use-of-the-web-ui" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Network use of the web UI
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#reuse" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2152,6 +2163,17 @@
     <span class="md-ellipsis">
       
         Editor (web UI)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#network-use-of-the-web-ui" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Network use of the web UI
       
     </span>
   </a>
@@ -2693,6 +2715,16 @@ source mapping against a written-out expectation. See
 </tr>
 </tbody>
 </table>
+<h2 id="network-use-of-the-web-ui">Network use of the web UI<a class="headerlink" href="#network-use-of-the-web-ui" title="Permanent link">&para;</a></h2>
+<p>The web UI, the login page and published dashboards load their scripts, styles,
+fonts and images from the havn server, so they work without internet access and
+make no request to a third party of their own accord. The editor (Monaco) and
+the font files are served from the build. An image widget on a dashboard loads
+whatever URL its author entered, and requests you configure yourself
+(connectors, alert webhooks, <code>havn ask</code> providers) go where you point them.</p>
+<p>The interactive API pages are the exception: <code>/docs</code> loads Swagger UI from
+<code>cdn.jsdelivr.net</code>, and <code>/redoc</code> loads ReDoc from there and fonts from
+<code>fonts.googleapis.com</code>. FastAPI does this by default.</p>
 <h2 id="reuse">Reuse<a class="headerlink" href="#reuse" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
