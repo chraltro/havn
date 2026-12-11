@@ -2396,7 +2396,7 @@ extraction is what decides build order, and it handles every construct below.</p
 <tr>
 <td><code>table</code></td>
 <td>Supported</td>
-<td>Rebuilt when the model's content hash or any upstream hash changes.</td>
+<td>Rebuilt in full when the model's content hash or any upstream hash changes. <code>incremental_strategy</code>, <code>incremental_filter</code>, <code>partition_by</code> and <code>watermark</code> do nothing here, and <code>havn validate</code> and <code>havn check</code> warn when a table sets one. <code>unique_key</code> does not change how a table is built. <code>havn diff</code> matches rows of a SQL model with a <code>-- havn:primary_key = col</code> comment.</td>
 </tr>
 <tr>
 <td><code>incremental</code>, <code>delete+insert</code></td>
@@ -2478,8 +2478,8 @@ extraction is what decides build order, and it handles every construct below.</p
 </tr>
 <tr>
 <td>Unknown <code>@config</code> keys</td>
-<td>Partial</td>
-<td>Unrecognised keys are ignored rather than rejected, so a typo such as <code>materialised=table</code> silently builds a view.</td>
+<td>Supported</td>
+<td>An unrecognised key or an unsupported <code>materialized</code> value is an error in <code>havn validate</code>, <code>havn check</code> and the check that runs before <code>havn transform</code>, with a suggestion when the name is close (<code>materialised</code> gives "Did you mean 'materialized'?"). A key that does nothing for the model's materialization, such as <code>incremental_strategy</code> on a <code>table</code>, is a warning.</td>
 </tr>
 </tbody>
 </table>
@@ -2654,6 +2654,11 @@ source mapping against a written-out expectation. See
 <td>Parallel execution</td>
 <td>Supported</td>
 <td>Independent models run concurrently by default; <code>--sequential</code> turns it off.</td>
+</tr>
+<tr>
+<td>DuckDB version</td>
+<td>Partial</td>
+<td>havn runs on DuckDB 1.5 or 2.0. DuckDB 2.0 needs Python 3.11 or later, so an install on Python 3.10 stays on 1.5.</td>
 </tr>
 </tbody>
 </table>

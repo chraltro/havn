@@ -1440,6 +1440,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#relative-thresholds-and-freshness" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Relative Thresholds and Freshness
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#running-contracts" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2531,6 +2542,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#relative-thresholds-and-freshness" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Relative Thresholds and Freshness
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#running-contracts" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2804,6 +2826,20 @@
 <td><code>warn</code></td>
 <td><code>warn</code>, <code>error</code> or <code>ignore</code> for a widening type change</td>
 </tr>
+<tr>
+<td><code>notify</code></td>
+<td>list</td>
+<td>no</td>
+<td><code>[]</code></td>
+<td>Channels (<code>slack</code>, <code>webhook</code>, <code>log</code>) alerted when the contract fails at <code>error</code> severity</td>
+</tr>
+<tr>
+<td><code>escalate_after</code></td>
+<td>integer</td>
+<td>no</td>
+<td><code>0</code></td>
+<td>A <code>warn</code> contract becomes <code>error</code> after this many consecutive failures; <code>0</code> never escalates</td>
+</tr>
 </tbody>
 </table>
 <h2 id="column-contracts">Column contracts<a class="headerlink" href="#column-contracts" title="Permanent link">&para;</a></h2>
@@ -3026,6 +3062,13 @@ reads. Turn it on per project:</p>
 <span class="w">    </span><span class="nt">assertions</span><span class="p">:</span>
 <span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">"COUNT(DISTINCT</span><span class="nv"> </span><span class="s">region)</span><span class="nv"> </span><span class="s">&gt;</span><span class="nv"> </span><span class="s">5"</span>
 </code></pre></div>
+<h2 id="relative-thresholds-and-freshness">Relative Thresholds and Freshness<a class="headerlink" href="#relative-thresholds-and-freshness" title="Permanent link">&para;</a></h2>
+<p>Contract assertions also accept a threshold relative to the last run and a freshness check:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">assertions</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">"row_count</span><span class="nv"> </span><span class="s">&gt;</span><span class="nv"> </span><span class="s">{previous</span><span class="nv"> </span><span class="s">*</span><span class="nv"> </span><span class="s">0.9}"</span><span class="w">    </span><span class="c1"># at least 90% of the previous run's row count</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">"freshness</span><span class="nv"> </span><span class="s">&lt;</span><span class="nv"> </span><span class="s">24h"</span><span class="w">                 </span><span class="c1"># the model was built within 24 hours (also 7d)</span>
+</code></pre></div>
+<p><code>{previous}</code> accepts <code>* N</code>, <code>/ N</code>, <code>+ N</code> and <code>- N</code>. A freshness assertion is skipped when a contract is evaluated against a scratch build, such as a change set verification.</p>
 <h2 id="running-contracts">Running Contracts<a class="headerlink" href="#running-contracts" title="Permanent link">&para;</a></h2>
 <h3 id="run-all-contracts">Run All Contracts<a class="headerlink" href="#run-all-contracts" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>contracts
@@ -3098,6 +3141,11 @@ havn<span class="w"> </span>contracts<span class="w"> </span>gold.orders
 <td>Per-assertion results</td>
 </tr>
 <tr>
+<td><code>consecutive_failures</code></td>
+<td>INTEGER</td>
+<td>Failures in a row up to and including this one; drives <code>escalate_after</code></td>
+</tr>
+<tr>
 <td><code>checked_at</code></td>
 <td>TIMESTAMP</td>
 <td>Evaluation timestamp</td>
@@ -3142,8 +3190,9 @@ havn<span class="w"> </span>contracts<span class="w"> </span>gold.orders
 <p>This runs:
 1. SQL model validation
 2. Inline assertions (<code>@assert</code>)
-3. YAML contracts from <code>contracts/</code></p>
-<p>All three must pass for <code>havn check</code> to exit with code 0.</p>
+3. YAML contracts from <code>contracts/</code>
+4. Model unit tests from <code>tests/unit/</code> (skip with <code>--no-unit-tests</code>)</p>
+<p>All four must pass for <code>havn check</code> to exit with code 0.</p>
 <h2 id="contracts-vs-inline-assertions">Contracts vs Inline Assertions<a class="headerlink" href="#contracts-vs-inline-assertions" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -3166,8 +3215,8 @@ havn<span class="w"> </span>contracts<span class="w"> </span>gold.orders
 </tr>
 <tr>
 <td>Severity</td>
-<td>Always error</td>
-<td>Configurable (error/warn)</td>
+<td><code>error</code> by default; <code>, severity=warn</code> per assertion</td>
+<td><code>error</code> or <code>warn</code> per contract</td>
 </tr>
 <tr>
 <td>History</td>

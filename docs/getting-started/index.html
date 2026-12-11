@@ -2451,12 +2451,16 @@ pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </s
       earthquake_summary.sql
       top_earthquakes.sql
       region_risk.sql
+      magnitude_frequency.py   # Python model
   export/               # Python scripts for exporting data
     earthquake_report.py
   seeds/                # CSV reference data
     magnitude_scale.csv
   contracts/            # YAML data quality contracts
     quality.yml
+  orchestration/        # Jobs: full-refresh.yml, incremental.yml
+  macros/               # Python SQL macros
+    geo.py
   tests/
     unit/               # Model unit tests (fixtures in, expected rows out)
       top_earthquakes.yml
@@ -2465,19 +2469,25 @@ pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </s
   project.yml           # Project configuration
   .env                  # Secrets (never commit this)
   .gitignore
+  .sqlfluff             # Lint settings
+  CLAUDE.md             # Instructions for AI agents
+  .cursorrules          # The same, for Cursor
+  .github/copilot-instructions.md   # The same, for Copilot
+  .havn/                # Local state (not committed)
   warehouse.duckdb      # Created after first pipeline run
 </code></pre></div>
 <h2 id="run-your-first-pipeline">Run Your First Pipeline<a class="headerlink" href="#run-your-first-pipeline" title="Permanent link">&para;</a></h2>
 <p>The scaffolded project includes a complete earthquake data pipeline. Run it:</p>
-<div class="highlight"><pre><span></span><code>havn<span class="w"> </span><span class="nb">jobs</span><span class="w"> </span>run<span class="w"> </span>full-refresh
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>seed
+havn<span class="w"> </span><span class="nb">jobs</span><span class="w"> </span>run<span class="w"> </span>full-refresh
 </code></pre></div>
-<p>This executes the pipeline steps defined in <code>project.yml</code>:</p>
+<p><code>havn seed</code> loads <code>seeds/magnitude_scale.csv</code> as a reference table. The job is defined in <code>orchestration/full-refresh.yml</code> and runs:</p>
 <ol>
 <li><strong>Ingest</strong> -- Fetches earthquake data from the USGS API (falls back to sample data offline)</li>
-<li><strong>Seed</strong> -- Loads <code>seeds/magnitude_scale.csv</code> as a reference table</li>
-<li><strong>Transform</strong> -- Builds SQL models in dependency order: <code>bronze</code> -&gt; <code>silver</code> -&gt; <code>gold</code></li>
+<li><strong>Transform</strong> -- Builds the gold models and everything upstream of them, in dependency order: <code>bronze</code> -&gt; <code>silver</code> -&gt; <code>gold</code></li>
 <li><strong>Export</strong> -- Generates a summary report</li>
 </ol>
+<p><code>orchestration/incremental.yml</code> is a second job that rebuilds only the models that changed.</p>
 <h2 id="explore-your-data">Explore Your Data<a class="headerlink" href="#explore-your-data" title="Permanent link">&para;</a></h2>
 <h3 id="list-tables">List Tables<a class="headerlink" href="#list-tables" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>tables
@@ -2556,8 +2566,8 @@ warehouse catalog rather than just colouring text.</p>
 </tr>
 </tbody>
 </table>
-<p>Previews are capped at 100 rows. Renaming a column across downstream models is
-not available yet; see <a href="limitations">Limitations</a>.</p>
+<p>Previews are capped at 100 rows. <code>F2</code> on a column renames it across downstream
+models; see <a href="refactoring">Refactoring</a>.</p>
 <h3 id="with-authentication">With Authentication<a class="headerlink" href="#with-authentication" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>serve<span class="w"> </span>--auth
 </code></pre></div>
@@ -2576,6 +2586,7 @@ not available yet; see <a href="limitations">Limitations</a>.</p>
 <span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">transform</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">all</span><span class="p p-Indicator">]</span>
 <span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">export</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">all</span><span class="p p-Indicator">]</span>
 </code></pre></div>
+<p>A stream defined this way runs with <code>havn stream full-refresh</code>. Projects created by <code>havn init</code> use jobs in <code>orchestration/</code> instead (<code>havn jobs run full-refresh</code>); see <a href="pipelines">Pipelines</a>.</p>
 <h2 id="next-steps">Next Steps<a class="headerlink" href="#next-steps" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="transforms">Transforms</a> -- Learn how to write SQL transform models</li>

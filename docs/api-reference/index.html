@@ -1946,6 +1946,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#every-route" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Every route
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#authentication" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3781,6 +3792,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#every-route" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Every route
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#authentication" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -5603,6 +5625,8 @@
 
 <h1 id="api-reference">API Reference<a class="headerlink" href="#api-reference" title="Permanent link">&para;</a></h1>
 <p>havn exposes a REST API via FastAPI at <code>http://localhost:3000</code>. All endpoints are prefixed with <code>/api/</code>. When authentication is enabled (<code>havn serve --auth</code>), include an <code>Authorization: Bearer &lt;token&gt;</code> header.</p>
+<h2 id="every-route">Every route<a class="headerlink" href="#every-route" title="Permanent link">&para;</a></h2>
+<p>This page does not list every endpoint. Feature pages describe the routes for their own area, for example <a href="notebooks">Notebooks</a>, <a href="versioning">Versioning</a> and <a href="masking">Masking</a>. The running server lists all of them: open <code>http://localhost:3000/docs</code> for the interactive page, or fetch <code>http://localhost:3000/openapi.json</code> for the OpenAPI schema. The <code>/docs</code> page loads its scripts from a CDN, so it needs internet access; <code>/openapi.json</code> does not.</p>
 <h2 id="authentication">Authentication<a class="headerlink" href="#authentication" title="Permanent link">&para;</a></h2>
 <h3 id="post-apiauthlogin">POST /api/auth/login<a class="headerlink" href="#post-apiauthlogin" title="Permanent link">&para;</a></h3>
 <p>Authenticate and receive a token.</p>

@@ -1287,10 +1287,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#assertion-debugging" class="md-nav__link">
+  <a href="#assertion-details" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Assertion Debugging
+        Assertion Details
       
     </span>
   </a>
@@ -2532,10 +2532,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#assertion-debugging" class="md-nav__link">
+  <a href="#assertion-details" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Assertion Debugging
+        Assertion Details
       
     </span>
   </a>
@@ -2912,7 +2912,7 @@
 
 
 <h1 id="data-quality">Data Quality<a class="headerlink" href="#data-quality" title="Permanent link">&para;</a></h1>
-<p>havn provides a comprehensive data quality framework with three complementary systems: inline assertions in SQL models, automatic profiling, and freshness monitoring. For standalone quality rules, see <a href="contracts">Contracts</a>.</p>
+<p>havn checks data quality in three ways: inline assertions in SQL models, automatic profiling, and freshness monitoring. For standalone quality rules, see <a href="contracts">Contracts</a>.</p>
 <p>All three check the data that is currently in the warehouse. To check the SQL itself against fixed input rows, with no warehouse involved, see <a href="unit-tests">Unit Tests</a>.</p>
 <h2 id="inline-assertions">Inline Assertions<a class="headerlink" href="#inline-assertions" title="Permanent link">&para;</a></h2>
 <p>Add <code>@assert</code> directives to SQL model files. Assertions are evaluated after each model builds during <code>havn transform</code>:</p>
@@ -2970,18 +2970,16 @@
 <li>All assertions for a model are evaluated (not short-circuited)</li>
 <li>Results are stored in <code>_havn.assertion_results</code></li>
 </ul>
-<h3 id="assertion-debugging">Assertion Debugging<a class="headerlink" href="#assertion-debugging" title="Permanent link">&para;</a></h3>
-<p>When an assertion fails, havn provides diagnostic details to help you find the problem:</p>
+<h3 id="assertion-details">Assertion Details<a class="headerlink" href="#assertion-details" title="Permanent link">&para;</a></h3>
+<p>A failed assertion stores a one-line detail with the numbers behind the failure:</p>
 <ul>
-<li><strong><code>unique(col)</code> failure</strong> -- shows top 10 duplicated values with counts</li>
-<li><strong><code>no_nulls(col)</code> failure</strong> -- shows null count, percentage, and sample rows with NULLs</li>
-<li><strong><code>accepted_values(col, [...])</code> failure</strong> -- shows unexpected values with counts</li>
-<li><strong><code>row_count</code> failure</strong> -- shows actual count vs threshold</li>
+<li><strong><code>unique(col)</code></strong> -- how many duplicates, and how many distinct values out of how many rows</li>
+<li><strong><code>no_nulls(col)</code></strong> -- null count and percentage</li>
+<li><strong><code>accepted_values(col, [...])</code></strong> -- how many rows have unexpected values, with a sample of them</li>
+<li><strong><code>row_count</code></strong> -- the actual count against the threshold</li>
+<li><strong>A custom expression</strong> -- how many rows violate it, or that it evaluated to false</li>
 </ul>
-<p>To re-run assertions with full diagnostics on demand:</p>
-<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>http://localhost:3000/api/quality/assertion-debug/gold.customer_summary
-</code></pre></div>
-<p>In the web UI, click <strong>"Re-run with diagnostics"</strong> on any failed assertion in the Observe → Quality panel to see detailed debugging output.</p>
+<p>The detail is shown by <code>havn assertions</code> and in the <code>detail</code> field of <code>GET /api/assertions/{model}</code>. To look at the offending rows, query the model's table.</p>
 <h3 id="viewing-assertion-results">Viewing Assertion Results<a class="headerlink" href="#viewing-assertion-results" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>assertions
 </code></pre></div>
@@ -3039,7 +3037,7 @@ curl<span class="w"> </span>http://localhost:3000/api/profiles/gold.earthquake_s
 <h3 id="check-source-freshness">Check Source Freshness<a class="headerlink" href="#check-source-freshness" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>freshness<span class="w"> </span>--sources
 </code></pre></div>
-<p>Checks source freshness against SLAs declared in <code>project.yml</code>. See <a href="sources">Sources</a>.</p>
+<p>Reads each model's <code>@source_freshness</code> directives, then reports the row count and newest timestamp of every upstream source it names. See <a href="transforms">Transforms</a> for the directive. The <code>freshness_hours</code> SLAs in <code>sources.yml</code> are used by <code>GET /api/sources/freshness</code>; see <a href="sources">Sources</a>.</p>
 <h3 id="freshness-alerts">Freshness Alerts<a class="headerlink" href="#freshness-alerts" title="Permanent link">&para;</a></h3>
 <p>Send alerts for stale models:</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>freshness<span class="w"> </span>--hours<span class="w"> </span><span class="m">24</span><span class="w"> </span>--alert

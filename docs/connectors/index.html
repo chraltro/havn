@@ -2640,14 +2640,18 @@ Options:
 </ol>
 <h2 id="webhook-connector">Webhook Connector<a class="headerlink" href="#webhook-connector" title="Permanent link">&para;</a></h2>
 <p>The webhook connector receives data via HTTP POST and stores it in a landing table:</p>
-<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>connect<span class="w"> </span>webhook<span class="w"> </span>--name<span class="w"> </span>orders_webhook
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>connect<span class="w"> </span>webhook<span class="w"> </span>--name<span class="w"> </span>orders_webhook<span class="w"> </span>--set<span class="w"> </span><span class="nv">table_name</span><span class="o">=</span>orders
 </code></pre></div>
-<p>Once configured, send data to the webhook endpoint:</p>
-<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>http://localhost:3000/api/webhook/orders<span class="w"> </span><span class="se">\</span>
+<p>Once configured, send data to the webhook endpoint. The last part of the URL names the inbox table, so it must match <code>table_name</code>. The server refuses a request without the shared secret:</p>
+<div class="highlight"><pre><span></span><code><span class="nb">export</span><span class="w"> </span><span class="nv">HAVN_WEBHOOK_SECRET</span><span class="o">=</span>change-me<span class="w">      </span><span class="c1"># set where `havn serve` runs</span>
+
+curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>http://localhost:3000/api/webhook/orders<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>-H<span class="w"> </span><span class="s2">"Content-Type: application/json"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">  </span>-H<span class="w"> </span><span class="s2">"X-Havn-Webhook-Secret: change-me"</span><span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>-d<span class="w"> </span><span class="s1">'{"order_id": 123, "amount": 99.99}'</span>
 </code></pre></div>
-<p>Data is stored in <code>landing.&lt;webhook_name&gt;_inbox</code> with columns: <code>id</code>, <code>received_at</code>, <code>payload</code> (JSON).</p>
+<p>Use <code>HAVN_WEBHOOK_SECRET_ORDERS</code> to set a secret for one webhook only. For local development, <code>HAVN_WEBHOOK_OPEN=true</code> turns the check off. Payloads are capped at 5 MB.</p>
+<p>Data is stored in <code>landing.&lt;name&gt;_inbox</code> (here <code>landing.orders_inbox</code>) with columns: <code>id</code>, <code>received_at</code>, <code>payload</code> (JSON).</p>
 <h2 id="warehouse-connectors">Warehouse Connectors<a class="headerlink" href="#warehouse-connectors" title="Permanent link">&para;</a></h2>
 <p>Install optional dependencies for warehouse connectors:</p>
 <div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>havn<span class="o">[</span>snowflake<span class="o">]</span><span class="w">     </span><span class="c1"># Snowflake</span>

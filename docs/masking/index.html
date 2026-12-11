@@ -2952,7 +2952,7 @@ Deterministic per value, NOT JOIN-safe (use <code>consistent_hash</code> for tha
 <h4 id="partial">partial<a class="headerlink" href="#partial" title="Permanent link">&para;</a></h4>
 <p>Shows the first and/or last N characters, masking the middle with <code>*</code>.</p>
 <div class="highlight"><pre><span></span><code># show_first=2, show_last=4
-"555-123-4567" -&gt; "55*******4567"
+"555-123-4567" -&gt; "55******4567"
 </code></pre></div>
 <p>Configuration: <code>show_first</code> (default 0), <code>show_last</code> (default 0).</p>
 <h4 id="truncate">truncate<a class="headerlink" href="#truncate" title="Permanent link">&para;</a></h4>
@@ -2988,7 +2988,7 @@ the column prefix is informative.</p>
 <p>Buckets a numeric value into a fixed-size range string. Preserves rough
 distributions for analytics while hiding precise values.</p>
 <div class="highlight"><pre><span></span><code># bucket_size=10000
-42_500 -&gt; "40000-49999"
+42_500 -&gt; "40000-50000"
 </code></pre></div>
 <p>Configuration: <code>bucket_size</code> (default 10000).</p>
 <h4 id="noise">noise<a class="headerlink" href="#noise" title="Permanent link">&para;</a></h4>
@@ -3024,6 +3024,7 @@ when masked columns are used as join keys.</p>
 <span class="c1">-- Drop a policy</span>
 <span class="k">DROP</span><span class="w"> </span><span class="n">MASKING</span><span class="w"> </span><span class="n">POLICY</span><span class="w"> </span><span class="o">&lt;</span><span class="n">policy_id</span><span class="o">&gt;</span>
 </code></pre></div>
+<p>The SQL command takes only <code>hash</code>, <code>redact</code>, <code>null</code> and <code>partial</code> as the method, and takes no method settings. Use the REST API or the UI for the other methods and for settings such as <code>show_first</code>.</p>
 <h3 id="via-rest-api">Via REST API<a class="headerlink" href="#via-rest-api" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><span class="c1"># Create a policy</span>
 curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>http://localhost:3000/api/masking/policies<span class="w"> </span><span class="se">\</span>
@@ -3153,7 +3154,7 @@ havn<span class="w"> </span>mask<span class="w"> </span>remove<span class="w"> <
 <li><strong>Profile masking</strong> -- Sample values in table profiles are also masked</li>
 </ul>
 <h2 id="security-masked-column-access-restrictions">Security: Masked Column Access Restrictions<a class="headerlink" href="#security-masked-column-access-restrictions" title="Permanent link">&para;</a></h2>
-<p>Non-exempt users are <strong>denied</strong> from using masked columns in filtering, sorting, joining, or grouping contexts. Specifically, the following operations on masked columns return HTTP 403:</p>
+<p>Non-exempt users are <strong>denied</strong> from using masked columns in filtering, sorting, or joining contexts. Specifically, the following operations on masked columns return HTTP 403:</p>
 <ul>
 <li><strong>WHERE</strong> clauses -- <code>WHERE email = 'x'</code> is blocked</li>
 <li><strong>ORDER BY</strong> clauses -- <code>ORDER BY email</code> is blocked</li>

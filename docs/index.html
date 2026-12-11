@@ -2254,7 +2254,7 @@
 
 
 <h1 id="havn-data-in-safe-waters">havn -- Data in safe waters<a class="headerlink" href="#havn-data-in-safe-waters" title="Permanent link">&para;</a></h1>
-<p>havn is a self-hosted data platform -- a lightweight, Nordic alternative to Databricks and Snowflake. It uses <strong>DuckDB</strong> for OLAP analytics, <strong>plain SQL</strong> for transforms, and <strong>Python</strong> for ingest/export scripts. All data lives in a single <code>warehouse.duckdb</code> file. No data leaves your machine.</p>
+<p>havn is a self-hosted data platform, a Nordic alternative to Databricks and Snowflake. It uses <strong>DuckDB</strong> for OLAP analytics, <strong>plain SQL</strong> for transforms, and <strong>Python</strong> for ingest/export scripts. All data lives in a single <code>warehouse.duckdb</code> file. No data leaves your machine.</p>
 <h2 id="quick-start">Quick Start<a class="headerlink" href="#quick-start" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>havn
 havn<span class="w"> </span>init<span class="w"> </span>my-project
@@ -2315,7 +2315,7 @@ havn<span class="w"> </span>serve
 <tr>
 <td><strong>Templating</strong></td>
 <td>None -- plain SQL</td>
-<td>Jinja</td>
+<td>None</td>
 <td>Jinja</td>
 <td>None</td>
 </tr>
@@ -2323,17 +2323,17 @@ havn<span class="w"> </span>serve
 </table>
 <h2 id="features">Features<a class="headerlink" href="#features" title="Permanent link">&para;</a></h2>
 <h3 id="transform-engine">Transform Engine<a class="headerlink" href="#transform-engine" title="Permanent link">&para;</a></h3>
-<p>Plain SQL with <code>@config</code> directives. Dependencies are auto-extracted from <code>FROM</code> and <code>JOIN</code> clauses, so the DAG builds itself. SHA256 content hashing means only changed models rebuild. No Jinja, no templating, just SQL.</p>
+<p>Plain SQL with <code>@config</code> directives. Dependencies are auto-extracted from <code>FROM</code> and <code>JOIN</code> clauses, so the DAG builds itself. SHA256 content hashing means only changed models rebuild. There is no Jinja or other templating.</p>
 <h3 id="data-quality">Data Quality<a class="headerlink" href="#data-quality" title="Permanent link">&para;</a></h3>
 <p>Inline assertions (<code>@assert row_count &gt; 0</code>, <code>@assert unique(id)</code>), YAML contracts, column profiling, and freshness monitoring.</p>
 <h3 id="connectors">Connectors<a class="headerlink" href="#connectors" title="Permanent link">&para;</a></h3>
-<p>Pre-built connectors for PostgreSQL, MySQL, Stripe, Shopify, Google Sheets, REST APIs, S3/GCS, CSV, and webhooks.</p>
+<p>Pre-built connectors for PostgreSQL, MySQL, Stripe, Shopify, HubSpot, Google Sheets, REST APIs, S3/GCS, CSV, webhooks, and the warehouses BigQuery, Snowflake, Redshift and Databricks.</p>
 <h3 id="web-ui">Web UI<a class="headerlink" href="#web-ui" title="Permanent link">&para;</a></h3>
 <p>React SPA with Monaco code editor, interactive DAG visualization, table browser, query runner, and notebook support.</p>
 <h3 id="ai-native">AI-Native<a class="headerlink" href="#ai-native" title="Permanent link">&para;</a></h3>
 <p>Ships with <code>CLAUDE.md</code>, <code>.cursorrules</code>, and Copilot instructions. Run <code>havn context</code> to generate an AI-ready project summary.</p>
 <h3 id="single-file-database">Single-File Database<a class="headerlink" href="#single-file-database" title="Permanent link">&para;</a></h3>
-<p>Everything in one <code>warehouse.duckdb</code> file. Back up with <code>cp</code>. No servers, no clusters, no cloud accounts.</p>
+<p>Everything in one <code>warehouse.duckdb</code> file. <code>havn backup</code> writes a verified copy. Nothing to run besides havn itself.</p>
 <h2 id="architecture">Architecture<a class="headerlink" href="#architecture" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>Ingest Scripts (.py / .dpnb)
         |

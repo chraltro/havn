@@ -2161,8 +2161,16 @@ claude<span class="w"> </span>mcp<span class="w"> </span>add<span class="w"> </s
 <td>Direct + transitive upstreams and downstreams</td>
 </tr>
 <tr>
+<td><code>bind_model</code></td>
+<td>Resolve a model's SQL through the DuckDB binder without building it: inferred output columns and bind errors with line numbers</td>
+</tr>
+<tr>
 <td><code>run_history</code></td>
 <td>Recent pipeline runs from <code>_havn.run_log</code></td>
+</tr>
+<tr>
+<td><code>run_unit_tests</code></td>
+<td>Run model unit tests from <code>tests/unit/*.yml</code> on fixture rows; reads nothing from the warehouse</td>
 </tr>
 <tr>
 <td><code>list_metrics</code></td>
@@ -2171,6 +2179,18 @@ claude<span class="w"> </span>mcp<span class="w"> </span>add<span class="w"> </s
 <tr>
 <td><code>query_metric</code></td>
 <td>Query a metric by dimensions / grain / time range</td>
+</tr>
+<tr>
+<td><code>ask</code></td>
+<td>Answer a business question from the semantic layer; returns the result, spec, compiled SQL, lineage and freshness (see <a href="ask">Ask</a>)</td>
+</tr>
+<tr>
+<td><code>submit_change_set</code></td>
+<td>Propose edits to model files and get the verification report. Nothing is written to the project; the user applies the change set from the UI</td>
+</tr>
+<tr>
+<td><code>get_change_set</code></td>
+<td>A change set's status and verification report</td>
 </tr>
 <tr>
 <td><code>run_transform</code></td>
@@ -2201,7 +2221,7 @@ lock is held and tells the agent why.</p>
   write to the warehouse. DuckDB's read-only mode does not stop functions
   that write files elsewhere (log or profiling output), which is why the
   validator refuses those.</li>
-<li><code>run_transform</code> is the only mutating tool. It builds your own transform
+<li><code>run_transform</code> is the only tool that builds or writes to the warehouse (<code>submit_change_set</code> builds into a scratch database and writes nothing to the project). It builds your own transform
   models (with Pipeline Rewind snapshots when enabled, so agent-triggered
   builds can be rolled back like any other run). Start with <code>--read-only</code>
   if the agent shouldn't build at all.</li>

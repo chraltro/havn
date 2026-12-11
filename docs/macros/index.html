@@ -1306,6 +1306,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#table-macros" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Table Macros
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#sql-macros" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2092,6 +2103,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#table-macros" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Table Macros
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#sql-macros" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2156,7 +2178,7 @@
 
 
 <h1 id="python-sql-macros">Python SQL Macros<a class="headerlink" href="#python-sql-macros" title="Permanent link">&para;</a></h1>
-<p>havn lets you write Python functions that are callable directly in SQL. No Jinja templating -- just Python functions registered as DuckDB UDFs. "Why template SQL when you have Python right there?"</p>
+<p>havn lets you write Python functions that are callable directly in SQL. There is no Jinja templating: the functions are registered as DuckDB UDFs.</p>
 <h2 id="quick-start">Quick Start<a class="headerlink" href="#quick-start" title="Permanent link">&para;</a></h2>
 <p>Create a Python file in the <code>macros/</code> directory with <code>@macro</code>-decorated functions:</p>
 <div class="highlight"><pre><span></span><code><span class="c1"># macros/utils.py</span>
@@ -2235,6 +2257,25 @@
 </tr>
 </tbody>
 </table>
+<h2 id="table-macros">Table Macros<a class="headerlink" href="#table-macros" title="Permanent link">&para;</a></h2>
+<p><code>@table_macro</code> registers a function that returns several rows. Call it in <code>FROM</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># macros/utils.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">havn</span><span class="w"> </span><span class="kn">import</span> <span class="n">table_macro</span>
+
+<span class="nd">@table_macro</span><span class="p">(</span><span class="n">schema</span><span class="o">=</span><span class="p">{</span><span class="s2">"id"</span><span class="p">:</span> <span class="s2">"INTEGER"</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">:</span> <span class="s2">"VARCHAR"</span><span class="p">,</span> <span class="s2">"active"</span><span class="p">:</span> <span class="s2">"BOOLEAN"</span><span class="p">})</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">active_users</span><span class="p">(</span><span class="n">status</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Return users filtered by status."""</span>
+    <span class="n">rows</span> <span class="o">=</span> <span class="p">[{</span><span class="s2">"id"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">:</span> <span class="s2">"Alice"</span><span class="p">,</span> <span class="s2">"active"</span><span class="p">:</span> <span class="kc">True</span><span class="p">},</span> <span class="p">{</span><span class="s2">"id"</span><span class="p">:</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">"name"</span><span class="p">:</span> <span class="s2">"Bob"</span><span class="p">,</span> <span class="s2">"active"</span><span class="p">:</span> <span class="kc">False</span><span class="p">}]</span>
+    <span class="k">if</span> <span class="n">status</span> <span class="o">!=</span> <span class="s2">"all"</span><span class="p">:</span>
+        <span class="n">rows</span> <span class="o">=</span> <span class="p">[</span><span class="n">r</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">rows</span> <span class="k">if</span> <span class="n">r</span><span class="p">[</span><span class="s2">"active"</span><span class="p">]</span> <span class="o">==</span> <span class="p">(</span><span class="n">status</span> <span class="o">==</span> <span class="s2">"active"</span><span class="p">)]</span>
+    <span class="k">return</span> <span class="n">rows</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="k">SELECT</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">active_users</span><span class="p">(</span><span class="s1">'active'</span><span class="p">)</span>
+</code></pre></div>
+<ul>
+<li><code>schema=</code> maps each output column to a DuckDB type. Without it, havn infers the columns from the first row.</li>
+<li>Each dict in the returned list is one row; its keys are the column names.</li>
+</ul>
 <h2 id="sql-macros">SQL Macros<a class="headerlink" href="#sql-macros" title="Permanent link">&para;</a></h2>
 <p>You can also place <code>.sql</code> files in <code>macros/</code> containing <code>CREATE MACRO</code> statements:</p>
 <div class="highlight"><pre><span></span><code><span class="c1">-- macros/date_helpers.sql</span>

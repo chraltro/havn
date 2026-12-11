@@ -1454,10 +1454,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#depends_on-override" class="md-nav__link">
+  <a href="#depends_on" class="md-nav__link">
     <span class="md-ellipsis">
       
-        @depends_on Override
+        @depends_on
       
     </span>
   </a>
@@ -2299,10 +2299,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#depends_on-override" class="md-nav__link">
+  <a href="#depends_on" class="md-nav__link">
     <span class="md-ellipsis">
       
-        @depends_on Override
+        @depends_on
       
     </span>
   </a>
@@ -2551,11 +2551,11 @@
 <span class="k">LEFT</span><span class="w"> </span><span class="k">JOIN</span><span class="w"> </span><span class="n">bronze</span><span class="p">.</span><span class="n">orders</span><span class="w"> </span><span class="n">o</span><span class="w"> </span><span class="k">USING</span><span class="w"> </span><span class="p">(</span><span class="n">customer_id</span><span class="p">)</span>
 <span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="mi">1</span>
 </code></pre></div>
-<h3 id="depends_on-override"><code>@depends_on</code> Override<a class="headerlink" href="#depends_on-override" title="Permanent link">&para;</a></h3>
+<h3 id="depends_on"><code>@depends_on</code><a class="headerlink" href="#depends_on" title="Permanent link">&para;</a></h3>
 <p>When the parser can't see a reference (a model name passed through a function or built up in a string), declare it explicitly:</p>
 <div class="highlight"><pre><span></span><code><span class="o">@</span><span class="n">depends_on</span><span class="w"> </span><span class="n">bronze</span><span class="p">.</span><span class="n">customers</span><span class="p">,</span><span class="w"> </span><span class="n">bronze</span><span class="p">.</span><span class="n">orders</span>
 </code></pre></div>
-<p>When <code>@depends_on</code> is present, havn uses your list and skips auto-extraction.</p>
+<p>The list is merged with the references havn extracts from the SQL; it adds dependencies and never removes one.</p>
 <p>(Legacy <code>-- depends_on: ...</code> comment syntax still parses for back-compat.)</p>
 <h3 id="dag-visualization">DAG Visualization<a class="headerlink" href="#dag-visualization" title="Permanent link">&para;</a></h3>
 <p>The web UI displays an interactive dependency graph:</p>

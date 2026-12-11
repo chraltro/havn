@@ -1173,6 +1173,50 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#grain" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        @grain
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#owner" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        @owner
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#source_freshness" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        @source_freshness
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pii-and-declassify" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        @pii and @declassify
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -2581,6 +2625,50 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#grain" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        @grain
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#owner" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        @owner
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#source_freshness" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        @source_freshness
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pii-and-declassify" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        @pii and @declassify
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -3066,7 +3154,7 @@
 <p>Both parse identically. Pick whichever reads better in your editor; the bare form is canonical in the kit and templates.</p>
 <h4 id="config"><code>@config</code><a class="headerlink" href="#config" title="Permanent link">&para;</a></h4>
 <p>Sets materialization, schema, and per-model engine settings:</p>
-<div class="highlight"><pre><span></span><code><span class="o">@</span><span class="n">config</span><span class="w"> </span><span class="n">materialized</span><span class="o">=</span><span class="k">table</span><span class="p">,</span><span class="w"> </span><span class="k">schema</span><span class="o">=</span><span class="n">gold</span><span class="p">,</span><span class="w"> </span><span class="n">unique_key</span><span class="o">=</span><span class="n">customer_id</span><span class="p">,</span><span class="w"> </span><span class="n">incremental_strategy</span><span class="o">=</span><span class="k">delete</span><span class="o">+</span><span class="k">insert</span>
+<div class="highlight"><pre><span></span><code><span class="o">@</span><span class="n">config</span><span class="w"> </span><span class="n">materialized</span><span class="o">=</span><span class="n">incremental</span><span class="p">,</span><span class="w"> </span><span class="k">schema</span><span class="o">=</span><span class="n">gold</span><span class="p">,</span><span class="w"> </span><span class="n">unique_key</span><span class="o">=</span><span class="n">customer_id</span><span class="p">,</span><span class="w"> </span><span class="n">incremental_strategy</span><span class="o">=</span><span class="k">delete</span><span class="o">+</span><span class="k">insert</span>
 </code></pre></div>
 <table>
 <thead>
@@ -3162,8 +3250,25 @@
 <td>whole number of windows (microbatch only)</td>
 <td><code>1</code></td>
 </tr>
+<tr>
+<td><code>live</code></td>
+<td><code>true</code> (incremental or view only)</td>
+<td><code>false</code></td>
+</tr>
+<tr>
+<td><code>live_interval</code></td>
+<td>least time between refreshes, e.g. <code>10s</code>, <code>5m</code> (live only)</td>
+<td>as often as the runner cycles</td>
+</tr>
+<tr>
+<td><code>cdc_op</code>, <code>cdc_seq</code>, <code>cdc_deletes</code></td>
+<td>operation column, sequence column, <code>hard</code> or <code>soft</code> deletes (live CDC apply)</td>
+<td>none, <code>hard</code></td>
+</tr>
 </tbody>
 </table>
+<p><code>live</code>, <code>live_interval</code> and the <code>cdc_*</code> keys are described in <a href="live-models">Live models</a>.</p>
+<p>Keys that only apply to incremental models (<code>incremental_strategy</code>, <code>incremental_filter</code>, <code>partition_by</code>, <code>watermark</code>) have no effect on a <code>table</code> or <code>view</code>; <code>havn validate</code> and <code>havn check</code> warn when a model sets one. <code>unique_key</code> on a table does not change how it is built. <code>havn diff</code> matches the rows of a SQL model with a <code>-- havn:primary_key = col</code> comment, and uses <code>unique_key</code> only for Python models; snapshots require <code>unique_key</code>.</p>
 <p><code>tags</code> labels a model for the <code>tag:</code> selector:</p>
 <div class="highlight"><pre><span></span><code><span class="o">@</span><span class="n">config</span><span class="w"> </span><span class="n">materialized</span><span class="o">=</span><span class="k">table</span><span class="p">,</span><span class="w"> </span><span class="n">tags</span><span class="o">=</span><span class="n">daily</span><span class="p">,</span><span class="n">finance</span>
 </code></pre></div>
@@ -3179,7 +3284,7 @@ written with a space instead of a comma.</p>
 <p>Declares upstream dependencies explicitly. Auto-extraction handles most cases:</p>
 <div class="highlight"><pre><span></span><code><span class="o">@</span><span class="n">depends_on</span><span class="w"> </span><span class="n">bronze</span><span class="p">.</span><span class="n">customers</span><span class="p">,</span><span class="w"> </span><span class="n">bronze</span><span class="p">.</span><span class="n">orders</span>
 </code></pre></div>
-<p>Use this when a dependency isn't visible in plain SQL (e.g. a model name interpolated through a Python macro). When you write <code>@depends_on</code>, havn uses your list and skips auto-extraction.</p>
+<p>Use this when a dependency isn't visible in plain SQL (e.g. a model name interpolated through a Python macro). The list is merged with the references havn extracts from <code>FROM</code> and <code>JOIN</code>; it adds dependencies and never removes one.</p>
 <h4 id="description"><code>@description</code><a class="headerlink" href="#description" title="Permanent link">&para;</a></h4>
 <p>One-line model description, surfaces in the catalog and UI:</p>
 <div class="highlight"><pre><span></span><code><span class="o">@</span><span class="n">description</span><span class="w"> </span><span class="n">Customer</span><span class="w"> </span><span class="n">dimension</span><span class="w"> </span><span class="k">table</span><span class="w"> </span><span class="k">with</span><span class="w"> </span><span class="n">lifetime</span><span class="w"> </span><span class="n">metrics</span>
@@ -3196,8 +3301,27 @@ written with a space instead of a comma.</p>
 <span class="o">@</span><span class="n">assert</span><span class="w"> </span><span class="n">no_nulls</span><span class="p">(</span><span class="n">email</span><span class="p">)</span>
 <span class="o">@</span><span class="n">assert</span><span class="w"> </span><span class="n">accepted_values</span><span class="p">(</span><span class="n">status</span><span class="p">,</span><span class="w"> </span><span class="p">[</span><span class="s1">'active'</span><span class="p">,</span><span class="w"> </span><span class="s1">'inactive'</span><span class="p">])</span>
 <span class="o">@</span><span class="n">assert</span><span class="w"> </span><span class="ss">"total_amount &gt;= 0"</span>
+<span class="o">@</span><span class="n">assert</span><span class="w"> </span><span class="n">no_nulls</span><span class="p">(</span><span class="n">email</span><span class="p">),</span><span class="w"> </span><span class="n">severity</span><span class="o">=</span><span class="n">warn</span>
 </code></pre></div>
+<p>An assertion fails the build by default. Add <code>, severity=warn</code> to log a failure without blocking downstream models.</p>
 <p>See <a href="quality">Quality</a> for the full assertion reference.</p>
+<h4 id="grain"><code>@grain</code><a class="headerlink" href="#grain" title="Permanent link">&para;</a></h4>
+<p>Names the columns that identify one row. After the build, havn asserts that the combination is unique, as if you had written <code>@assert unique(...)</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="o">@</span><span class="n">grain</span><span class="w"> </span><span class="n">order_id</span>
+<span class="o">@</span><span class="n">grain</span><span class="w"> </span><span class="n">customer_id</span><span class="p">,</span><span class="w"> </span><span class="n">reporting_month</span>
+</code></pre></div>
+<h4 id="owner"><code>@owner</code><a class="headerlink" href="#owner" title="Permanent link">&para;</a></h4>
+<p>A label for who looks after the model. It is shown in the generated docs and attached to that model's assertion results:</p>
+<div class="highlight"><pre><span></span><code><span class="o">@</span><span class="k">owner</span><span class="w"> </span><span class="k">data</span><span class="o">-</span><span class="n">platform</span><span class="o">-</span><span class="n">team</span>
+</code></pre></div>
+<h4 id="source_freshness"><code>@source_freshness</code><a class="headerlink" href="#source_freshness" title="Permanent link">&para;</a></h4>
+<p>Checks that an upstream source table is recent enough before the model builds. One line per source:</p>
+<div class="highlight"><pre><span></span><code><span class="o">@</span><span class="n">source_freshness</span><span class="w"> </span><span class="n">landing</span><span class="p">.</span><span class="n">transactions</span><span class="p">,</span><span class="w"> </span><span class="n">max_age</span><span class="o">=</span><span class="mi">24</span><span class="n">h</span><span class="p">,</span><span class="w"> </span><span class="k">on</span><span class="o">=</span><span class="n">created_at</span>
+<span class="o">@</span><span class="n">source_freshness</span><span class="w"> </span><span class="n">landing</span><span class="p">.</span><span class="n">customers</span><span class="p">,</span><span class="w"> </span><span class="n">max_age</span><span class="o">=</span><span class="mi">7</span><span class="n">d</span><span class="p">,</span><span class="w"> </span><span class="k">on</span><span class="o">=</span><span class="n">loaded_at</span><span class="p">,</span><span class="w"> </span><span class="n">severity</span><span class="o">=</span><span class="n">warn</span>
+</code></pre></div>
+<p><code>max_age</code> defaults to 24h and <code>severity</code> to <code>error</code>; an error blocks the model and everything downstream of it. <code>havn freshness --sources</code> reports the same checks. See <a href="sources">Sources</a>.</p>
+<h4 id="pii-and-declassify"><code>@pii</code> and <code>@declassify</code><a class="headerlink" href="#pii-and-declassify" title="Permanent link">&para;</a></h4>
+<p><code>@pii email, phone</code> classifies output columns as personal data; the classification and its masking follow column lineage downstream. <code>@declassify email_domain: only the domain is kept</code> stops it at this model, and <code>@declassify rows: aggregated per region</code> stops inherited row policies. See <a href="governance">Governance</a>.</p>
 <h3 id="legacy-comment-syntax-still-supported">Legacy comment syntax (still supported)<a class="headerlink" href="#legacy-comment-syntax-still-supported" title="Permanent link">&para;</a></h3>
 <p>Older projects use SQL-comment-prefixed directives. They still parse correctly, so you can mix and match while migrating:</p>
 <div class="highlight"><pre><span></span><code><span class="c1">-- config: materialized=table, schema=silver</span>
@@ -3239,9 +3363,9 @@ bronze.orders ─────┘
 <p>Builds only the named models. See <a href="#selecting-models">Selecting models</a> for
 everything else the argument accepts.</p>
 <h3 id="parallel-execution">Parallel Execution<a class="headerlink" href="#parallel-execution" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>transform<span class="w"> </span>--parallel<span class="w"> </span>--workers<span class="w"> </span><span class="m">4</span>
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>transform<span class="w"> </span>--workers<span class="w"> </span><span class="m">4</span>
 </code></pre></div>
-<p>Runs independent models concurrently. Models at the same level in the DAG (no dependencies between them) execute in parallel.</p>
+<p>Independent models run concurrently by default. Models at the same level in the DAG (no dependencies between them) execute in parallel, up to <code>--workers</code> at a time (default 4). <code>--sequential</code> turns this off and builds one model at a time.</p>
 <h3 id="environment-override">Environment Override<a class="headerlink" href="#environment-override" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>transform<span class="w"> </span>--env<span class="w"> </span>prod
 </code></pre></div>

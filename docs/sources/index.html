@@ -2606,10 +2606,11 @@
 </tbody>
 </table>
 <h2 id="freshness-monitoring">Freshness Monitoring<a class="headerlink" href="#freshness-monitoring" title="Permanent link">&para;</a></h2>
-<p>When <code>freshness_hours</code> is set, havn can check whether source data is stale:</p>
+<p>When <code>freshness_hours</code> is set, <code>GET /api/sources/freshness</code> reports whether each source is stale. The CLI does not read <code>freshness_hours</code>: <code>havn freshness --sources</code> reports on the <code>@source_freshness</code> directives in model files instead (see <a href="transforms">Transforms</a>).</p>
 <h3 id="cli">CLI<a class="headerlink" href="#cli" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>freshness<span class="w"> </span>--sources
 </code></pre></div>
+<p>For each model with <code>@source_freshness</code>, this shows the row count and newest timestamp of the upstream sources it names. <code>--source-min-rows N</code> marks a model stale when a source has fewer than N rows.</p>
 <h3 id="api">API<a class="headerlink" href="#api" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>curl<span class="w"> </span>http://localhost:3000/api/sources/freshness
 </code></pre></div>
@@ -2636,7 +2637,7 @@
 <p>Combine freshness checks with alerting:</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>freshness<span class="w"> </span>--hours<span class="w"> </span><span class="m">24</span><span class="w"> </span>--alert
 </code></pre></div>
-<p>This sends a Slack or webhook notification for any stale sources (requires alerts configured in <code>project.yml</code>).</p>
+<p>This sends a Slack or webhook notification for each stale model (requires alerts configured in <code>project.yml</code>). The alert covers models, not the sources in <code>sources.yml</code>.</p>
 <h2 id="sources-in-validation">Sources in Validation<a class="headerlink" href="#sources-in-validation" title="Permanent link">&para;</a></h2>
 <p>Source declarations are used during <code>havn check</code> validation:</p>
 <ol>

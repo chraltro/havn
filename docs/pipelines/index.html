@@ -2690,7 +2690,7 @@
 
 
 <h1 id="pipelines">Pipelines<a class="headerlink" href="#pipelines" title="Permanent link">&para;</a></h1>
-<p>Pipelines in havn are called <strong>streams</strong>. A stream is an ordered sequence of steps (ingest, seed, transform, export) defined in <code>project.yml</code>. Streams provide a single command to run your entire data pipeline or any subset of it.</p>
+<p>A pipeline in havn is either a <strong>stream</strong> or a <strong>job</strong>. A stream is an ordered list of steps (ingest, seed, transform, export) under <code>streams:</code> in <code>project.yml</code>, run with <code>havn stream NAME</code>. A job is a YAML file in <code>orchestration/</code> that names targets and lets havn work out the order, run with <code>havn jobs run NAME</code>; <code>havn init</code> scaffolds jobs. See <a href="#orchestration-jobs">Orchestration Jobs</a> below.</p>
 <h2 id="defining-streams">Defining Streams<a class="headerlink" href="#defining-streams" title="Permanent link">&para;</a></h2>
 <p>Streams are configured in <code>project.yml</code> under the <code>streams:</code> key:</p>
 <div class="highlight"><pre><span></span><code><span class="nt">streams</span><span class="p">:</span>
@@ -2740,23 +2740,23 @@
 </code></pre></div>
 <h2 id="running-streams">Running Streams<a class="headerlink" href="#running-streams" title="Permanent link">&para;</a></h2>
 <h3 id="basic-execution">Basic Execution<a class="headerlink" href="#basic-execution" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code>havn<span class="w"> </span><span class="nb">jobs</span><span class="w"> </span>run<span class="w"> </span>full-refresh
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>stream<span class="w"> </span>full-refresh
 </code></pre></div>
-<p>Executes each step in order. If any ingest step fails, the pipeline stops immediately to preserve data integrity.</p>
+<p>Executes each step in order. If any ingest step fails, the pipeline stops immediately to preserve data integrity. Projects created by <code>havn init</code> define their pipelines as jobs instead; see <a href="#orchestration-jobs">Orchestration Jobs</a>.</p>
 <h3 id="force-rebuild">Force Rebuild<a class="headerlink" href="#force-rebuild" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code>havn<span class="w"> </span><span class="nb">jobs</span><span class="w"> </span>run<span class="w"> </span>full-refresh<span class="w"> </span>--force
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>stream<span class="w"> </span>full-refresh<span class="w"> </span>--force
 </code></pre></div>
 <p>Forces all transform models to rebuild regardless of change detection.</p>
 <h3 id="with-environment">With Environment<a class="headerlink" href="#with-environment" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code>havn<span class="w"> </span><span class="nb">jobs</span><span class="w"> </span>run<span class="w"> </span>daily-etl<span class="w"> </span>--env<span class="w"> </span>prod
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>stream<span class="w"> </span>daily-etl<span class="w"> </span>--env<span class="w"> </span>prod
 </code></pre></div>
 <p>Uses the production database and environment settings.</p>
 <h2 id="error-handling">Error Handling<a class="headerlink" href="#error-handling" title="Permanent link">&para;</a></h2>
-<p>Streams have built-in error handling:</p>
+<p>What happens when something fails:</p>
 <ul>
-<li><strong>Ingest failures stop the pipeline</strong> -- If an ingest script fails, subsequent steps (transform, export) are not executed. This prevents building models on incomplete data.</li>
-<li><strong>Transform failures are reported</strong> -- Failed models are logged but other independent models continue.</li>
-<li><strong>Export failures are logged</strong> -- Export errors do not affect upstream data.</li>
+<li><strong>A failed ingest script stops the pipeline.</strong> Later steps (transform, export) are skipped, so models are not built on incomplete data.</li>
+<li><strong>A failed model blocks only what depends on it.</strong> Independent models in the same transform step still build, and models downstream of the failure are skipped. The step then counts as failed: a model error or a rejected error-severity <code>@assert</code> stops the stream, and later steps such as export are reported as skipped.</li>
+<li><strong>A failed export</strong> does not change data upstream of it.</li>
 </ul>
 <h3 id="retry-support">Retry Support<a class="headerlink" href="#retry-support" title="Permanent link">&para;</a></h3>
 <p>Streams support automatic retries for transient failures:</p>

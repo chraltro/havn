@@ -1701,10 +1701,21 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#execute-a-cell" class="md-nav__link">
+  <a href="#run-a-cell" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Execute a Cell
+        Run a Cell
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#run-a-whole-notebook" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Run a Whole Notebook
       
     </span>
   </a>
@@ -1716,6 +1727,17 @@
     <span class="md-ellipsis">
       
         Save a Notebook
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#create-a-notebook" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Create a Notebook
       
     </span>
   </a>
@@ -2466,10 +2488,21 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#execute-a-cell" class="md-nav__link">
+  <a href="#run-a-cell" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Execute a Cell
+        Run a Cell
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#run-a-whole-notebook" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Run a Whole Notebook
       
     </span>
   </a>
@@ -2481,6 +2514,17 @@
     <span class="md-ellipsis">
       
         Save a Notebook
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#create-a-notebook" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Create a Notebook
       
     </span>
   </a>
@@ -2670,24 +2714,28 @@ havn<span class="w"> </span>promote<span class="w"> </span>query.sql<span class=
 <div class="highlight"><pre><span></span><code>curl<span class="w"> </span>http://localhost:3000/api/notebooks
 </code></pre></div>
 <h3 id="read-a-notebook">Read a Notebook<a class="headerlink" href="#read-a-notebook" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>http://localhost:3000/api/notebooks/explore.dpnb
+<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>http://localhost:3000/api/notebooks/open/explore.dpnb
 </code></pre></div>
-<h3 id="execute-a-cell">Execute a Cell<a class="headerlink" href="#execute-a-cell" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>http://localhost:3000/api/notebooks/explore.dpnb/execute<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>-H<span class="w"> </span><span class="s2">"Content-Type: application/json"</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>-d<span class="w"> </span><span class="s1">'{"cell_index": 2}'</span>
+<h3 id="run-a-cell">Run a Cell<a class="headerlink" href="#run-a-cell" title="Permanent link">&para;</a></h3>
+<p>Sends the cell's source. The server keeps one namespace per notebook, so variables carry over between calls; <code>reset</code> clears it. <code>cell_type</code> is <code>code</code>, <code>sql</code> or <code>ingest</code>.</p>
+<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>http://localhost:3000/api/notebooks/run-cell/explore.dpnb<span class="w">   </span>-H<span class="w"> </span><span class="s2">"Content-Type: application/json"</span><span class="w">   </span>-d<span class="w"> </span><span class="s1">'{"source": "SELECT 1", "cell_type": "sql", "reset": false}'</span>
+</code></pre></div>
+<h3 id="run-a-whole-notebook">Run a Whole Notebook<a class="headerlink" href="#run-a-whole-notebook" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>http://localhost:3000/api/notebooks/run/explore.dpnb
 </code></pre></div>
 <h3 id="save-a-notebook">Save a Notebook<a class="headerlink" href="#save-a-notebook" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-X<span class="w"> </span>PUT<span class="w"> </span>http://localhost:3000/api/notebooks/explore.dpnb<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>-H<span class="w"> </span><span class="s2">"Content-Type: application/json"</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>-d<span class="w"> </span><span class="s1">'{"cells": [...]}'</span>
+<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>http://localhost:3000/api/notebooks/save/explore.dpnb<span class="w">   </span>-H<span class="w"> </span><span class="s2">"Content-Type: application/json"</span><span class="w">   </span>-d<span class="w"> </span><span class="s1">'{"notebook": {...}}'</span>
+</code></pre></div>
+<h3 id="create-a-notebook">Create a Notebook<a class="headerlink" href="#create-a-notebook" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span><span class="s2">"http://localhost:3000/api/notebooks/create/scratch?title=Scratch"</span>
 </code></pre></div>
 <h2 id="conversion">Conversion<a class="headerlink" href="#conversion" title="Permanent link">&para;</a></h2>
-<p>Notebooks support conversion between formats:</p>
+<p>Two conversions are built in:</p>
 <ul>
-<li><code>.dpnb</code> to Python script -- Extracts code cells into a <code>.py</code> file</li>
-<li>Python script to <code>.dpnb</code> -- Wraps a script in a single code cell</li>
+<li>SQL model to notebook -- <code>POST /api/notebooks/model-to-notebook/{model}</code> writes <code>notebooks/debug_&lt;model&gt;.dpnb</code> with the model's SQL as cells (see <a href="#debug-notebooks">Debug Notebooks</a>).</li>
+<li>SQL cell to model -- <code>POST /api/notebooks/promote-to-model</code> writes the cell's SQL as a model file; <code>havn promote</code> does the same from the CLI.</li>
 </ul>
+<p>There is no converter between <code>.dpnb</code> and <code>.py</code> files.</p>
 <h2 id="best-practices">Best Practices<a class="headerlink" href="#best-practices" title="Permanent link">&para;</a></h2>
 <ol>
 <li>
@@ -2697,7 +2745,7 @@ havn<span class="w"> </span>promote<span class="w"> </span>query.sql<span class=
 <p><strong>Keep pipeline notebooks focused</strong> -- Notebooks in <code>ingest/</code> should do one thing: load data. Keep exploration in <code>notebooks/</code>.</p>
 </li>
 <li>
-<p><strong>Use markdown cells</strong> -- Document your analysis with markdown cells. Future you will thank present you.</p>
+<p><strong>Use markdown cells</strong> -- Document what each step is for in markdown cells.</p>
 </li>
 <li>
 <p><strong>Debug with havn debug</strong> -- When transforms fail, use <code>havn debug</code> instead of manually creating debug notebooks.</p>

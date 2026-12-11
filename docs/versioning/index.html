@@ -1807,17 +1807,6 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#selective-restore" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Selective Restore
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
   <a href="#path-safety" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2393,17 +2382,6 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#selective-restore" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Selective Restore
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
   <a href="#path-safety" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2517,16 +2495,10 @@
 <h2 id="snapshots">Snapshots<a class="headerlink" href="#snapshots" title="Permanent link">&para;</a></h2>
 <p>Snapshots capture a fingerprint of the current project and data state. They are fast to create and useful for comparing changes over time.</p>
 <h3 id="creating-snapshots">Creating Snapshots<a class="headerlink" href="#creating-snapshots" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>snapshot
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>snapshot<span class="w"> </span>create<span class="w">                    </span><span class="c1"># a name is generated</span>
+havn<span class="w"> </span>snapshot<span class="w"> </span>create<span class="w"> </span>before-refactor
 </code></pre></div>
-<p>Or with a custom name:</p>
-<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>snapshot<span class="w"> </span>--name<span class="w"> </span>before-refactor
-</code></pre></div>
-<p>Via API:</p>
-<div class="highlight"><pre><span></span><code>curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>http://localhost:3000/api/snapshot<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>-H<span class="w"> </span><span class="s2">"Content-Type: application/json"</span><span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>-d<span class="w"> </span><span class="s1">'{"name": "before-refactor"}'</span>
-</code></pre></div>
+<p>Snapshots are a CLI feature; the server has no snapshot endpoints.</p>
 <h3 id="what-snapshots-capture">What Snapshots Capture<a class="headerlink" href="#what-snapshots-capture" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>File manifest</strong> -- SHA256 hashes of all files in <code>transform/</code>, <code>ingest/</code>, <code>export/</code>, and <code>project.yml</code></li>
@@ -2535,8 +2507,7 @@
 </ul>
 <p>Snapshots do <strong>not</strong> store actual data -- they are metadata-only.</p>
 <h3 id="listing-snapshots">Listing Snapshots<a class="headerlink" href="#listing-snapshots" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><span class="c1"># Via API</span>
-curl<span class="w"> </span>http://localhost:3000/api/snapshots
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>snapshot<span class="w"> </span>list
 </code></pre></div>
 <h3 id="comparing-against-a-snapshot">Comparing Against a Snapshot<a class="headerlink" href="#comparing-against-a-snapshot" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>diff<span class="w"> </span>--snapshot<span class="w"> </span>before-refactor
@@ -2557,16 +2528,14 @@ Table Changes
   bronze.old_cleanup      removed         2,100
 </code></pre></div>
 <h3 id="deleting-snapshots">Deleting Snapshots<a class="headerlink" href="#deleting-snapshots" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><span class="c1"># Via API</span>
-curl<span class="w"> </span>-X<span class="w"> </span>DELETE<span class="w"> </span>http://localhost:3000/api/snapshots/before-refactor
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>snapshot<span class="w"> </span>delete<span class="w"> </span>before-refactor
 </code></pre></div>
 <h2 id="versions-time-travel">Versions (Time Travel)<a class="headerlink" href="#versions-time-travel" title="Permanent link">&para;</a></h2>
 <p>Versions create full Parquet snapshots of table data, enabling point-in-time recovery and data comparison.</p>
 <h3 id="creating-versions">Creating Versions<a class="headerlink" href="#creating-versions" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><span class="c1"># Via API</span>
-curl<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>http://localhost:3000/api/versions<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>-H<span class="w"> </span><span class="s2">"Content-Type: application/json"</span>
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>version<span class="w"> </span>create<span class="w"> </span>--desc<span class="w"> </span><span class="s2">"Before migration"</span>
 </code></pre></div>
+<p>Or <code>POST /api/versions</code>, which takes no body.</p>
 <p>Versions are stored in the <code>_snapshots/</code> directory:</p>
 <div class="highlight"><pre><span></span><code>_snapshots/
   v1-20250115-060000/
@@ -2653,8 +2622,7 @@ curl<span class="w"> </span>http://localhost:3000/api/versions/v1-20250115-06000
 <li><strong>Replaces current tables</strong> -- Uses <code>CREATE OR REPLACE TABLE</code> from Parquet data</li>
 <li><strong>Reports results</strong> -- Returns per-table status (success/error/skipped)</li>
 </ol>
-<h3 id="selective-restore">Selective Restore<a class="headerlink" href="#selective-restore" title="Permanent link">&para;</a></h3>
-<p>Restore specific tables by specifying a table list in the request body.</p>
+<p>The restore always covers every table in the version; neither the CLI nor the endpoint (which takes no body) restores a subset.</p>
 <h3 id="path-safety">Path Safety<a class="headerlink" href="#path-safety" title="Permanent link">&para;</a></h3>
 <p>Parquet file paths are validated to prevent path traversal attacks. Files must reside within the project's <code>_snapshots/</code> directory.</p>
 <h2 id="table-timeline">Table Timeline<a class="headerlink" href="#table-timeline" title="Permanent link">&para;</a></h2>
@@ -2682,8 +2650,9 @@ curl<span class="w"> </span>http://localhost:3000/api/versions/v1-20250115-06000
 </code></pre></div>
 <h2 id="cleanup">Cleanup<a class="headerlink" href="#cleanup" title="Permanent link">&para;</a></h2>
 <p>Remove old versions to save disk space:</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># Keep only the 10 most recent versions (via API or engine function)</span>
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>version<span class="w"> </span>cleanup<span class="w"> </span>--keep<span class="w"> </span><span class="m">10</span><span class="w">    </span><span class="c1"># keep the 10 most recent versions (the default)</span>
 </code></pre></div>
+<p>There is no cleanup endpoint.</p>
 <p>The cleanup function:
 - Deletes Parquet files from <code>_snapshots/</code>
 - Removes metadata from <code>_havn.version_history</code>

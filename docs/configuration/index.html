@@ -2422,7 +2422,7 @@
 
 
 <h1 id="configuration">Configuration<a class="headerlink" href="#configuration" title="Permanent link">&para;</a></h1>
-<p>All havn project settings live in <code>project.yml</code> at the project root. This page documents every configuration option.</p>
+<p>All havn project settings live in <code>project.yml</code> at the project root. This page lists the <code>project.yml</code> options. Scheduler, environments, packages, governance, branches and live models also have pages of their own with more detail.</p>
 <h2 id="minimal-configuration">Minimal Configuration<a class="headerlink" href="#minimal-configuration" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">my-project</span>
 <span class="nt">database</span><span class="p">:</span>
@@ -2615,7 +2615,7 @@ job means the server's local time even when the project default is a zone.</p>
 </code></pre></div>
 <ul>
 <li><code>dialect</code> -- SQL dialect for SQLFluff. Default: <code>duckdb</code>.</li>
-<li><code>rules</code> -- List of SQLFluff rules to enable. Default: all rules.</li>
+<li><code>rules</code> -- List of SQLFluff rules to enable. Default: a set of correctness rules (ambiguity, references, unused CTEs and similar). <code>havn lint --style</code> runs the full SQLFluff set, including layout, naming and capitalisation.</li>
 </ul>
 <h3 id="sources">Sources<a class="headerlink" href="#sources" title="Permanent link">&para;</a></h3>
 <p>Declare external data sources with metadata and freshness SLAs:</p>
@@ -2690,7 +2690,7 @@ havn<span class="w"> </span>serve<span class="w"> </span>--env<span class="w"> <
 <li><code>channels</code> -- List of alert channels: <code>slack</code>, <code>webhook</code>, <code>log</code></li>
 <li><code>slack_webhook_url</code> -- Slack incoming webhook URL</li>
 <li><code>webhook_url</code> -- Custom webhook URL for alerts</li>
-<li><code>on_success</code> -- Send alerts on pipeline success (default: false)</li>
+<li><code>on_success</code> -- Send alerts on pipeline success (default: true)</li>
 <li><code>on_failure</code> -- Send alerts on pipeline failure (default: true)</li>
 </ul>
 <h3 id="connectors-cdc">Connectors (CDC)<a class="headerlink" href="#connectors-cdc" title="Permanent link">&para;</a></h3>
