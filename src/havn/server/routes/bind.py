@@ -55,13 +55,12 @@ class CteRequest(BaseModel):
 
 
 def _bind_connection():
-    """A read-only connection for the bind request.
+    """A read-pool cursor for the bind request.
 
     Everything this route does with the warehouse is a catalog read: name
     validation, the base-table column types the shadow is seeded from, and the
     persisted column fallbacks. The bind pass itself runs in its own in-memory
-    database, so a read-permission endpoint has no reason to hold a writable
-    handle on the warehouse.
+    database.
     """
     from havn.server.deps import _get_read_pool
 

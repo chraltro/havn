@@ -1,15 +1,15 @@
 """Write queue and read pool for DuckDB connection management.
 
-DuckDB allows one write connection at a time and unlimited concurrent
-readers.  This module provides:
+The server opens the warehouse once. This module provides:
 
 - **WriteQueue**: Serial write executor.  All mutations go through a
   single dedicated connection on a background thread, preventing
   concurrent write contention.
-- **ReadPool**: Pool of read-only connections for concurrent reads
-  (Linux/Mac only; Windows falls back to cursors from the write
-  connection because DuckDB on Windows allows only one connection
-  per file).
+- **SharedConnPool**: Read cursors from that same connection. A second,
+  read-only connection to the warehouse is not possible: DuckDB refuses to
+  open a database file with a different configuration than a connection
+  this process already holds, on every platform, and a DuckLake catalog
+  can be attached once per process.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ from __future__ import annotations
 import concurrent.futures
 import logging
 import queue
-import sys
 import threading
 import weakref
 from contextlib import contextmanager
@@ -224,46 +223,8 @@ def tag_default_catalog(
             pass
 
 
-class ReadPool:
-    """Pool of read-only DuckDB connections (Linux/Mac).
-
-    DuckDB supports unlimited concurrent readers.  This pool keeps a
-    fixed number of read-only connections (from the backend) and lends
-    them out via a context manager.
-    """
-
-    def __init__(self, backend: WarehouseBackend, pool_size: int = 4):
-        self._backend = backend
-        self._default_catalog = _default_catalog_for(backend)
-        self._pool: queue.Queue = queue.Queue()
-        for _ in range(pool_size):
-            self._pool.put(backend.connect(read_only=True))
-
-    @contextmanager
-    def connection(self) -> Generator[duckdb.DuckDBPyConnection, None, None]:
-        conn = self._pool.get()
-        try:
-            cursor = conn.cursor()
-            if self._default_catalog:
-                cursor.execute(f"USE {self._default_catalog}")
-            try:
-                yield cursor
-            finally:
-                cursor.close()
-        finally:
-            self._pool.put(conn)
-
-    def close(self) -> None:
-        while not self._pool.empty():
-            try:
-                conn = self._pool.get_nowait()
-                conn.close()
-            except queue.Empty:
-                break
-
-
 class SharedConnPool:
-    """Fallback pool for Windows: cursors from the shared write connection."""
+    """Read cursors from the shared write connection."""
 
     def __init__(self, shared_conn: duckdb.DuckDBPyConnection, default_catalog: str | None = None):
         self._conn = shared_conn
@@ -286,29 +247,6 @@ class SharedConnPool:
 def create_read_pool(
     backend: WarehouseBackend,
     shared_conn: duckdb.DuckDBPyConnection,
-    pool_size: int = 4,
-) -> ReadPool | SharedConnPool:
-    """Create the appropriate read pool for the current platform and backend.
-
-    The Windows single-writer-per-file constraint only applies to the DuckDB
-    file backend. DuckLake opens a fresh in-memory DuckDB per connection and
-    ATTACHes the catalog, so multi-connection reads work on every platform.
-    """
-    default_catalog = _default_catalog_for(backend)
-    if sys.platform == "win32" and backend.name == "duckdb":
-        logger.debug("Windows + duckdb backend: using shared connection for reads")
-        return SharedConnPool(shared_conn, default_catalog)
-    if backend.name == "ducklake":
-        # DuckLake with a local-file catalog only supports one ATTACH per
-        # process, so multi-connection ReadPools never make sense here.
-        # The shared connection plus per-cursor USE warehouse handles
-        # concurrent reads correctly. Silent — this is the supported shape.
-        logger.debug("DuckLake backend: using shared connection for reads")
-        return SharedConnPool(shared_conn, default_catalog)
-    try:
-        pool = ReadPool(backend, pool_size)
-        logger.debug("Read pool: %d read-only connections", pool_size)
-        return pool
-    except Exception as e:
-        logger.warning("Failed to create read pool, falling back to shared connection: %s", e)
-        return SharedConnPool(shared_conn, default_catalog)
+) -> SharedConnPool:
+    """Create the read pool for ``backend``: cursors of ``shared_conn``."""
+    return SharedConnPool(shared_conn, _default_catalog_for(backend))

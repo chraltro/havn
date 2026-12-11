@@ -266,11 +266,10 @@ def _get_db_resource_limits() -> tuple[str | None, int | None]:
 # ---------------------------------------------------------------------------
 # Write queue + read pool
 # ---------------------------------------------------------------------------
-# DuckDB allows one write connection at a time and unlimited concurrent
-# readers.  The WriteQueue serializes all mutations through a single
-# background thread.  The ReadPool provides separate read-only
-# connections (Linux/Mac) or cursors from the write connection (Windows,
-# where DuckDB only allows one connection per file).
+# The server holds one connection to the warehouse. The WriteQueue
+# serializes all mutations through it on a single background thread; the
+# read pool hands out cursors of the same connection, since DuckDB does not
+# let this process open the file a second time read-only.
 #
 # The FastAPI dependency injectors still yield cursors, so existing
 # route handlers are unchanged.
@@ -278,11 +277,11 @@ def _get_db_resource_limits() -> tuple[str | None, int | None]:
 import threading
 
 from havn.engine.backends import WarehouseBackend, create_backend
-from havn.engine.write_queue import WriteQueue, create_read_pool, ReadPool, SharedConnPool, cursor_for
+from havn.engine.write_queue import WriteQueue, create_read_pool, SharedConnPool, cursor_for
 
 _backend: WarehouseBackend | None = None
 _write_queue: WriteQueue | None = None
-_read_pool: ReadPool | SharedConnPool | None = None
+_read_pool: SharedConnPool | None = None
 _init_lock = threading.Lock()
 
 
@@ -373,7 +372,7 @@ def _get_write_queue() -> WriteQueue:
         return _write_queue
 
 
-def _get_read_pool() -> ReadPool | SharedConnPool:
+def _get_read_pool() -> SharedConnPool:
     """Get the read pool, initializing if needed."""
     _get_write_queue()  # ensures both are initialized
     return _read_pool  # type: ignore[return-value]

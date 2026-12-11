@@ -782,7 +782,8 @@ def preview_python_model_endpoint(
     preview runs the SQL in the buffer, and this is the same for a function.
     The code runs in the server process, so it needs both ``write`` (it is
     code from the buffer, as good as a saved file) and ``execute``. It gets
-    a read-only connection: ``ref()`` and ``db.sql()`` read, nothing writes.
+    a read-pool cursor, which is a cursor of the server's write connection:
+    the preview itself writes nothing, but the function's own code could.
     """
     _require_permission(request, "write")
     _require_permission(request, "execute")

@@ -66,7 +66,7 @@ scrape_configs:
 | `havn_job_runs_total` | counter | job, status |
 | `havn_job_last_run_success` | gauge (1/0) | job, status, trigger |
 | `havn_job_last_run_timestamp_seconds`, `havn_job_last_run_duration_seconds` | gauge | job |
-| `havn_write_queue_depth`, `havn_write_queue_capacity`, `havn_read_pool_idle`, `havn_resource_tasks_active` | gauge | |
+| `havn_write_queue_depth`, `havn_write_queue_capacity`, `havn_resource_tasks_active` | gauge | |
 
 Set `include_models: false` for projects with thousands of models.
 

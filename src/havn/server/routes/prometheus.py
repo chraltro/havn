@@ -85,7 +85,7 @@ def _authorize(request: Request, cfg, metrics_token: str | None) -> None:
 
 
 def _server_gauges() -> dict:
-    """Queue and pool sizes of this server, when they exist."""
+    """Write queue size and resource manager load of this server, when they exist."""
     out: dict = {}
     try:
         import havn.server.deps as deps
@@ -94,11 +94,6 @@ def _server_gauges() -> dict:
         if wq is not None:
             out["havn_write_queue_depth"] = ("Write operations waiting for the write connection.", wq._queue.qsize())
             out["havn_write_queue_capacity"] = ("Maximum depth of the write queue.", wq._queue.maxsize)
-        pool = getattr(deps, "_read_pool", None)
-        idle = getattr(pool, "_pool", None)
-        if idle is not None and hasattr(idle, "qsize"):
-            # Sampled while this scrape holds one, so a quiet server shows size - 1.
-            out["havn_read_pool_idle"] = ("Read connections idle in the pool.", idle.qsize())
     except Exception as e:
         logger.debug("Server gauges unavailable: %s", e)
     try:

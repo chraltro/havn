@@ -735,7 +735,7 @@ def register_macros(
     from havn.engine.database import _is_ducklake_connection, finish_pending_result
     is_lake = _is_ducklake_connection(conn)
 
-    # Read-only connections (ad-hoc ``havn query``, read pool members) can't
+    # Read-only connections (ad-hoc ``havn query``) can't
     # run ``CREATE MACRO`` to alias internal UDFs. ``create_function`` still
     # works, so for the DuckDB backend we install the Python UDFs and let the
     # public-name aliases come from the SQL MACRO already persisted in the
@@ -940,7 +940,7 @@ def register_macros(
             )
 
     # Mark this connection as having had macros registered so subsequent
-    # callers (deps.py post-init, ReadPool slots) skip out instead of
+    # callers (deps.py post-init) skip out instead of
     # fighting the catalog.
     _conn_macros_registered.add(conn)
     # Read-only queries may call a project table macro only once its body
