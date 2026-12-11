@@ -308,3 +308,58 @@ def test_jobs_preview_flags_a_script_that_does_not_exist(jobs_project):
     gone = next(line for line in out.splitlines() if "ingest/missing.py" in line)
     assert "missing" not in real
     assert "missing: no such file" in gone
+
+
+# ---------------------------------------------------------------------------
+# 6. havn macros
+# ---------------------------------------------------------------------------
+
+MACRO_SOURCE = '''from havn import macro
+
+
+@macro
+def shout_with_a_long_name(text: str) -> str:
+    """Upper-case the text.
+
+    The long part of the docstring, which belongs in the detail view.
+    """
+    return text.upper()
+'''
+
+
+@pytest.fixture
+def macro_project(project):
+    (project / "macros").mkdir()
+    (project / "macros" / "shout.py").write_text(MACRO_SOURCE, encoding="utf-8")
+    return project
+
+
+def test_macros_table_shows_the_first_docstring_line(macro_project):
+    out = run("macros", "--project", str(macro_project), columns=200).output
+
+    assert "Upper-case the text." in out
+    assert "The long part" not in out
+
+
+def test_macros_table_keeps_names_whole_at_80_columns(macro_project):
+    out = run("macros", "--project", str(macro_project)).output
+
+    assert "shout_with_a_long_name" in out
+    assert "hash_consistent" in out
+    assert all(len(line) <= 80 for line in out.splitlines())
+
+
+def test_macros_name_prints_the_full_docstring(macro_project):
+    out = run("macros", "shout_with_a_long_name", "--project", str(macro_project)).output
+
+    assert "shout_with_a_long_name(text: VARCHAR) -> VARCHAR" in out
+    assert "The long part of the docstring, which belongs in the detail view." in out
+    assert "shout.py" in out
+
+
+def test_macros_unknown_name_is_an_error_that_lists_the_macros(macro_project):
+    result = run("macros", "shout", "--project", str(macro_project))
+
+    assert result.exit_code == 1
+    assert "Macro 'shout' not found." in result.output
+    assert "shout_with_a_long_name" in result.output
