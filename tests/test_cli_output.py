@@ -156,3 +156,59 @@ def test_rewind_runs_prints_an_id_prefix_that_snapshot_accepts(project):
     result = run("rewind", "snapshot", "--run", shown, "--project", str(project))
     assert result.exit_code == 0
     assert "silver.orders" in result.output
+
+
+# ---------------------------------------------------------------------------
+# 3. Help text names the actions and methods that exist
+# ---------------------------------------------------------------------------
+
+ACTION_COMMANDS = {
+    "env": "havn.cli.env",
+    "rls": "havn.cli.governance",
+    "mask": "havn.cli.masking",
+    "cdc": "havn.cli.pipeline",
+    "rewind": "havn.cli.rewind",
+    "sentinel": "havn.cli.sentinel",
+    "version": "havn.cli.version",
+}
+
+
+def _handled_actions(module_name: str, command: str) -> set[str]:
+    """The action words a command's body compares ``action`` against."""
+    import importlib
+    import inspect
+    import re
+
+    module = importlib.import_module(module_name)
+    # The command function carries the command's name; a module may hold several.
+    source = inspect.getsource(getattr(module, command))
+    return set(re.findall(r'action == "([\w-]+)"', source))
+
+
+@pytest.mark.parametrize("command, module", sorted(ACTION_COMMANDS.items()))
+def test_action_help_lists_exactly_the_actions_the_command_handles(command, module):
+    import re
+
+    # Drop the box-drawing characters so a wrapped argument reads as one line.
+    help_text = " ".join(re.sub(r"[\u2500-\u257f]", " ", run(command, "--help").output).split())
+    listed = re.search(r"Action: ([\w, -]+?) \[", help_text)
+    assert listed, help_text
+    words = {w for w in re.split(r"[\s,]+", listed.group(1)) if w and w != "or"}
+
+    assert words == _handled_actions(module, command)
+
+
+def test_sentinel_help_does_not_offer_apply_fix():
+    # The engine has apply_rename_fix and the API exposes it; the command
+    # never wired it.
+    assert "apply-fix" not in run("sentinel", "--help").output
+
+
+def test_mask_help_lists_every_masking_method():
+    from havn.engine.masking import _MASKING_FNS
+    from havn.masking_methods import MASKING_METHOD_NAMES
+
+    assert tuple(_MASKING_FNS) == MASKING_METHOD_NAMES
+    help_text = flat(run("mask", "--help"))
+    for name in MASKING_METHOD_NAMES:
+        assert name in help_text

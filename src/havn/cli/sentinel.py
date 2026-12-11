@@ -1,4 +1,4 @@
-"""Schema Sentinel commands: check, history, impacts, apply-fix."""
+"""Schema Sentinel commands: check, diffs, impacts, history."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, con
 
 @app.command()
 def sentinel(
-    action: Annotated[str, typer.Argument(help="Action: check, diffs, impacts, history, apply-fix")] = "check",
+    action: Annotated[str, typer.Argument(help="Action: check, diffs, impacts, history")] = "check",
     source: Annotated[Optional[str], typer.Option("--source", "-s", help="Source name")] = None,
     diff_id: Annotated[Optional[str], typer.Option("--diff", "-d", help="Diff ID for impacts")] = None,
     limit: Annotated[int, typer.Option("--limit", "-n", help="Number of results")] = 20,

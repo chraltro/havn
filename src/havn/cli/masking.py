@@ -8,6 +8,7 @@ from typing import Annotated, Optional
 import typer
 from rich.table import Table
 
+from havn.masking_methods import MASKING_METHOD_NAMES
 from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
 
 
@@ -17,7 +18,7 @@ def mask(
     schema: Annotated[Optional[str], typer.Option("--schema", "-s", help="Schema name")] = None,
     table: Annotated[Optional[str], typer.Option("--table", "-t", help="Table name")] = None,
     column: Annotated[Optional[str], typer.Option("--column", "-c", help="Column name")] = None,
-    method: Annotated[Optional[str], typer.Option("--method", "-m", help="Masking method: hash, redact, null, partial")] = None,
+    method: Annotated[Optional[str], typer.Option("--method", "-m", help="Masking method: " + ", ".join(MASKING_METHOD_NAMES))] = None,
     show_first: Annotated[Optional[int], typer.Option(help="Partial mask: chars to show at start")] = None,
     show_last: Annotated[Optional[int], typer.Option(help="Partial mask: chars to show at end")] = None,
     condition_column: Annotated[Optional[str], typer.Option("--condition-column", help="Only mask when this column...")] = None,
