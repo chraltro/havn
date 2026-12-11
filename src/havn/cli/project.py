@@ -407,7 +407,9 @@ def validate(
     shape has moved since its last build is reported too, contract or no
     contract.
     """
-    from havn.config import load_project
+    from rich.markup import escape
+
+    from havn.config import ProjectConfigError, load_project
     from havn.engine.transform import build_dag, discover_all_models
 
     project_dir = _resolve_project(project_dir)
@@ -418,6 +420,9 @@ def validate(
     try:
         config = load_project(project_dir)
         console.print("[green]project.yml[/green] parsed successfully")
+    except ProjectConfigError as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        raise typer.Exit(1)
     except Exception as e:
         console.print(f"[red]project.yml[/red] failed to parse: {e}")
         raise typer.Exit(1)
@@ -1015,6 +1020,8 @@ def backup_restore(
 
     Verifies the backup's integrity before restoring.  Removes stale WAL files.
     """
+    from rich.markup import escape
+
     from havn.engine.backup import BackupError, restore_backup
 
     project_dir = _resolve_project(project_dir)
@@ -1028,6 +1035,23 @@ def backup_restore(
         )
         raise typer.Exit(1)
 
+    if not backup_path.exists():
+        console.print(f"[red]Restore failed: Backup file not found: {backup_path}[/red]")
+        raise typer.Exit(1)
+
+    # Verify before announcing the overwrite, so a bad backup is refused
+    # without a line saying the warehouse is about to be replaced.
+    if not no_verify:
+        from havn.engine.backup import verify_backup
+
+        check = verify_backup(backup_path, project_dir=project_dir)
+        if not check.get("valid"):
+            console.print(
+                f"[red]Restore failed: Backup failed verification: "
+                f"{escape(str(check.get('error', 'unknown error')))}[/red]"
+            )
+            raise typer.Exit(1)
+
     db_path = project_dir / config.database.path
     if db_path.exists():
         console.print(f"[yellow]Overwriting existing database: {db_path}[/yellow]")
@@ -1035,7 +1059,7 @@ def backup_restore(
     try:
         result = restore_backup(
             project_dir, db_path, backup_path,
-            verify=not no_verify,
+            verify=False,
         )
     except BackupError as e:
         console.print(f"[red]Restore failed: {e}[/red]")

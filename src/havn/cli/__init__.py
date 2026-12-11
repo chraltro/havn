@@ -12,6 +12,7 @@ from typing import Optional
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 
 # Force UTF-8 for stdout/stderr so non-ASCII data (Norwegian, German, Asian
 # scripts, emoji) renders correctly on Windows consoles where the default is
@@ -34,23 +35,25 @@ def _version_callback(value: bool) -> None:
 
 
 class _HavnTyper(typer.Typer):
-    """Typer that reports a mistyped environment as a usage error.
+    """Typer that reports a mistyped environment or an unreadable project.yml
+    as an error message instead of a traceback.
 
     Most commands go through ``_load_config``, which already does; this
-    catches the ones that call ``load_project`` themselves, which would
-    otherwise end in a traceback.
+    catches the ones that call ``load_project`` themselves.
     """
 
     def __call__(self, *args, **kwargs):
         try:
             return super().__call__(*args, **kwargs)
         except Exception as e:
-            # Look the class up only if havn.config was loaded: nothing can
-            # have raised it otherwise, and importing config (pydantic) up
+            # Look the classes up only if havn.config was loaded: nothing can
+            # have raised them otherwise, and importing config (pydantic) up
             # front costs ~100 ms on every invocation, --help included.
             config_mod = sys.modules.get("havn.config")
-            if config_mod is not None and isinstance(e, config_mod.UnknownEnvironmentError):
-                console.print(f"[red]{e}[/red]")
+            if config_mod is not None and isinstance(
+                e, (config_mod.UnknownEnvironmentError, config_mod.ProjectConfigError)
+            ):
+                console.print(f"[red]{escape(str(e))}[/red]")
                 raise SystemExit(1) from None
             raise
 
@@ -84,15 +87,34 @@ def _resolve_project(project_dir: Path | None = None) -> Path:
 
 def _load_config(project_dir: Path, env: str | None = None):
     """Load project config with optional environment override."""
-    from havn.config import UnknownEnvironmentError, load_project
+    from havn.config import ProjectConfigError, UnknownEnvironmentError, load_project
     try:
         # The CLI is strict about a stale .havn-env: the user is right there
         # to fix it, and a silent fallback would build into another warehouse.
-        return load_project(project_dir, env=env or _active_env, strict_env_file=True)
-    except UnknownEnvironmentError as e:
-        # A typo'd --env / .havn-env is a usage error, not a crash.
-        console.print(f"[red]{e}[/red]")
+        config = load_project(project_dir, env=env or _active_env, strict_env_file=True)
+        # load_project treats --env as a no-op for a project without
+        # environments (the server and tests rely on that). On the command
+        # line it is almost always a typo that would run against the default
+        # warehouse, so say so.
+        if env and not config.environments:
+            raise UnknownEnvironmentError(
+                f"Unknown environment '{env}': project.yml defines no environments. "
+                "Add an environments: section, or leave out --env."
+            )
+        return config
+    except (UnknownEnvironmentError, ProjectConfigError) as e:
+        # A typo'd --env / .havn-env or a broken project.yml is a usage
+        # error, not a crash.
+        console.print(f"[red]{escape(str(e))}[/red]")
         raise typer.Exit(1)
+
+
+def _exit_model_not_found(name: str, models) -> None:
+    """Print ``Model 'name' not found`` with the known models, then exit 1."""
+    console.print(f"[red]Model '{escape(name)}' not found.[/red]")
+    if models:
+        console.print(f"[dim]Available: {', '.join(m.full_name for m in models)}[/dim]")
+    raise typer.Exit(1)
 
 
 def _warehouse_exists(config, project_dir: Path) -> bool:

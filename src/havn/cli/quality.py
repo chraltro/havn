@@ -8,7 +8,7 @@ from typing import Annotated, Optional
 import typer
 from rich.table import Table
 
-from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli import _exit_model_not_found, _load_config, _resolve_project, _warehouse_exists, app, console
 
 
 @app.command()
@@ -282,6 +282,13 @@ def profile(
                 [model],
             ).fetchone()
             if not row:
+                from havn.engine.transform import discover_all_models
+
+                # A model the project no longer defines can still have a
+                # profile row, so only an unknown name is an error.
+                models = discover_all_models(project_dir, config)
+                if not any(model.lower() in (m.full_name, m.name) for m in models):
+                    _exit_model_not_found(model, models)
                 console.print(f"[yellow]No profile data for '{model}'. Run havn transform first.[/yellow]")
                 return
 

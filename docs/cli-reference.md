@@ -223,7 +223,9 @@ window from its `begin`. See
 [Microbatch incremental models](transforms#microbatch-incremental-models).
 
 A selector that matched nothing is a warning; a run that selected nothing at
-all exits non-zero. Full grammar: [Selecting models](transforms#selecting-models).
+all exits non-zero. The exception is a selection made only of `state:modified`
+selectors: when nothing has changed it prints a message and exits 0, so a CI
+run with nothing to build passes. Full grammar: [Selecting models](transforms#selecting-models).
 
 ### havn ls
 

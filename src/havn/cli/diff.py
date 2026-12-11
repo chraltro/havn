@@ -6,9 +6,10 @@ from pathlib import Path
 from typing import Annotated, Optional
 
 import typer
+from rich.markup import escape
 from rich.table import Table
 
-from havn.cli import _resolve_project, _warehouse_exists, app, console
+from havn.cli import _exit_model_not_found, _resolve_project, _warehouse_exists, app, console
 
 
 @app.command()
@@ -78,6 +79,19 @@ def diff(
     try:
         ensure_meta_table(conn)
         diff_targets = targets or filter_targets
+        if targets:
+            from havn.engine.transform import discover_all_models
+
+            known = discover_all_models(project_dir, config)
+            resolved = []
+            for name in targets:
+                match = next((m for m in known if m.full_name == name.lower()), None) or next(
+                    (m for m in known if m.name == name.lower()), None
+                )
+                if match is None:
+                    _exit_model_not_found(name, known)
+                resolved.append(match.full_name)
+            diff_targets = resolved
         results = diff_models(
             conn,
             transform_dir,
@@ -96,15 +110,19 @@ def diff(
             console.print(json_mod.dumps(json_out, indent=2, default=str))
         else:
             _print_diff_summary(results)
-            # Detailed output for single model
-            if (targets and len(targets) == 1) or (rows or full):
-                for r in results:
+            # Detailed output for a single model; an error is only in the
+            # summary as a marker, so its message is always printed here.
+            detailed = (targets and len(targets) == 1) or (rows or full)
+            for r in results:
+                if detailed or r.error:
                     _print_diff_detail(r, show_rows=rows or full)
 
         if exit_nonzero_on_change and _has_changes(results):
             # Exit code 2 (distinct from 1 for engine errors) so CI can
             # tell "diff has content" apart from "diff failed".
             raise typer.Exit(2)
+        if any(r.error for r in results):
+            raise typer.Exit(1)
     finally:
         conn.close()
 
@@ -159,8 +177,7 @@ def _print_diff_summary(results) -> None:
 
     for r in results:
         if r.error:
-            error_display = r.error[:80] + ("..." if len(r.error) > 80 else "")
-            table.add_row(r.model, "", "", "", "", "", f"[red]ERROR: {error_display}[/red]")
+            table.add_row(r.model, "", "", "", "", "", "[red]ERROR[/red]")
             continue
 
         before = "NEW" if r.is_new else f"{r.total_before:,}"
@@ -191,7 +208,7 @@ def _print_diff_summary(results) -> None:
 def _print_diff_detail(r, show_rows: bool = False) -> None:
     """Print detailed diff output for a single model."""
     if r.error:
-        console.print(f"\n[red]Error diffing {r.model}: {r.error}[/red]")
+        console.print(f"\n[red]Error diffing {escape(r.model)}: {escape(r.error)}[/red]")
         return
 
     if r.schema_changes:

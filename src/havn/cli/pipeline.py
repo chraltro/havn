@@ -42,6 +42,23 @@ def run(
         console.print("Hint: use [bold]havn jobs run[/bold] to run a job, or specify a file like [bold]havn run ingest/script.py[/bold]")
         raise typer.Exit(1)
 
+    if script_path.suffix not in (".py", ".dpnb"):
+        console.print(
+            f"[red]Cannot run {escape(script)}: havn run takes a .py script or a .dpnb notebook.[/red]"
+        )
+        if script_path.suffix == ".sql":
+            from havn.engine.transform import discover_all_models
+
+            model = next(
+                (m for m in discover_all_models(project_dir, config)
+                 if m.path.resolve() == script_path.resolve()),
+                None,
+            )
+            console.print(
+                f"Build a SQL model with [bold]havn transform {model.full_name if model else '<model>'}[/bold]."
+            )
+        raise typer.Exit(1)
+
     # Determine script type from immediate parent directory
     parent_name = script_path.parent.name
     if parent_name == "ingest":
@@ -59,6 +76,28 @@ def run(
             raise typer.Exit(1)
     finally:
         conn.close()
+
+
+def _require_scripts(scripts_dir: Path, kind: str, targets: list[str] | None) -> None:
+    """Exit 1, listing what exists, when a named script is not in ``scripts_dir``.
+
+    ``run_scripts_in_dir`` filters silently, so a mistyped name would
+    otherwise run nothing and report success.
+    """
+    if not targets or targets == ["all"]:
+        return
+    available = sorted(
+        p.stem
+        for p in [*scripts_dir.glob("*.py"), *scripts_dir.glob("*.dpnb")]
+        if not p.name.startswith("_")
+    )
+    missing = [t for t in targets if t.removesuffix(".py").removesuffix(".dpnb") not in available]
+    if not missing:
+        return
+    console.print(f"[red]No {kind} script named {escape(', '.join(repr(t) for t in missing))}.[/red]")
+    if available:
+        console.print(f"[dim]Available: {escape(', '.join(available))}[/dim]")
+    raise typer.Exit(1)
 
 
 @app.command()
@@ -80,6 +119,7 @@ def ingest(
         console.print("[yellow]No ingest/ directory found.[/yellow]")
         raise typer.Exit(1)
 
+    _require_scripts(ingest_dir, "ingest", targets)
     console.print("[bold]Ingest:[/bold]")
     conn = open_warehouse(config, project_dir)
     try:
@@ -112,6 +152,7 @@ def export(
         console.print("[yellow]No export/ directory found.[/yellow]")
         raise typer.Exit(1)
 
+    _require_scripts(export_dir, "export", targets)
     console.print("[bold]Export:[/bold]")
     conn = open_warehouse(config, project_dir)
     try:
@@ -184,6 +225,22 @@ def _report_selection(selection: SelectionResult, *, verbose: bool) -> None:
     console.print(f"  [dim]{len(selection.selected)} model(s) selected[/dim]")
 
 
+def _nothing_changed(selection: SelectionResult, selectors: list[str]) -> bool:
+    """True when the selection is empty only because nothing has changed.
+
+    That is every selector being ``state:modified`` (with graph operators):
+    an empty answer is then the normal one for CI rather than a typo. Their
+    "matched no models" warnings are dropped so they do not contradict it.
+    """
+    from havn.engine.selectors import is_state_only
+
+    if selection.selected or not selectors or not all(is_state_only(s) for s in selectors):
+        return False
+    expected = {f"Selector '{s}' matched no models." for s in selectors}
+    selection.warnings = [w for w in selection.warnings if w not in expected]
+    return True
+
+
 @app.command(name="ls")
 def ls(
     targets: Annotated[Optional[list[str]], typer.Argument(help="Graph selectors (default: every model)")] = None,
@@ -245,10 +302,15 @@ def ls(
         if conn is not None:
             conn.close()
 
+    unchanged = _nothing_changed(selection, selectors)
     for warning in selection.warnings:
         console.print(f"[yellow]warning: {warning}[/yellow]")
 
     if not selection.selected:
+        if unchanged:
+            if not names_only:
+                console.print("[dim]Nothing has changed.[/dim]")
+            return
         console.print("[dim]No models selected.[/dim]")
         raise typer.Exit(1)
 
@@ -390,10 +452,14 @@ def transform(
             project_dir=project_dir,
             exclude=exclusions or None,
         )
+        unchanged = _nothing_changed(selection, selectors)
         _report_selection(selection, verbose=verbose)
         if not selection.selected:
-            console.print("[red]Nothing selected; nothing to build.[/red]")
             conn.close()
+            if unchanged:
+                console.print("Nothing has changed; nothing to build.")
+                raise typer.Exit(0)
+            console.print("[red]Nothing selected; nothing to build.[/red]")
             raise typer.Exit(1)
         resolved = selection.selected
 

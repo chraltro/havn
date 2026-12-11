@@ -642,6 +642,57 @@ class ProjectConfig(BaseModel):
     _raw: dict[str, Any] = PrivateAttr(default_factory=dict)
 
 
+class ProjectConfigError(ValueError):
+    """project.yml cannot be read: a syntax error, or a value of the wrong shape.
+
+    A ValueError so existing callers that guard config loading with
+    ``except ValueError`` keep working.
+    """
+
+
+def _mapping(value: Any, name: str) -> dict[str, Any]:
+    """``value`` as a dict; an empty section (None) is an empty mapping."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ProjectConfigError(
+            f"project.yml: '{name}' must be a mapping, not {_yaml_kind(value)}"
+        )
+    return value
+
+
+def _yaml_kind(value: Any) -> str:
+    if isinstance(value, list):
+        return "a list"
+    if isinstance(value, dict):
+        return "a mapping"
+    return f"{type(value).__name__} {value!r}"
+
+
+def read_raw_project(config_path: Path) -> dict[str, Any]:
+    """project.yml as a plain dict, without expanding ``${VAR}`` or validating sections.
+
+    Raises ProjectConfigError for a syntax error or a top level that is not a mapping.
+    """
+    try:
+        raw = yaml.safe_load(read_project_text(config_path)) or {}
+    except yaml.YAMLError as e:
+        mark = getattr(e, "problem_mark", None)
+        where = f" (line {mark.line + 1}, column {mark.column + 1})" if mark else ""
+        problem = getattr(e, "problem", None) or str(e).splitlines()[0]
+        raise ProjectConfigError(f"project.yml is not valid YAML{where}: {problem}") from e
+    if not isinstance(raw, dict):
+        raise ProjectConfigError(
+            f"project.yml must be a mapping of settings at the top level, not {_yaml_kind(raw)}"
+        )
+    return raw
+
+
+def raw_environments(raw: dict[str, Any]) -> dict[str, Any]:
+    """The ``environments:`` mapping of a raw project.yml; empty when absent or falsy."""
+    return _mapping(raw.get("environments") or None, "environments")
+
+
 def _parse_section(model: type[BaseModel], raw_section: Any, name: str) -> BaseModel:
     """Parse an optional mapping section, falling back to defaults on bad input.
 
@@ -888,23 +939,23 @@ def load_project(
     if not config_path.exists():
         return ProjectConfig(project_dir=project_dir)
 
-    raw = yaml.safe_load(read_project_text(config_path)) or {}
-    raw = _expand_env_vars(raw)
+    raw = _expand_env_vars(read_raw_project(config_path))
 
     # Database
-    db_raw = raw.get("database", {})
+    db_raw = _mapping(raw.get("database"), "database")
     database = DatabaseConfig(**db_raw)
 
     # Connections (make a deep copy of each dict to avoid mutating raw)
     connections = {}
-    for name, conn_raw in raw.get("connections", {}).items():
-        conn_raw_copy = dict(conn_raw)
+    for name, conn_raw in _mapping(raw.get("connections"), "connections").items():
+        conn_raw_copy = dict(_mapping(conn_raw, f"connections.{name}"))
         conn_type = conn_raw_copy.pop("type", "")
         connections[name] = ConnectionConfig(type=conn_type, params=conn_raw_copy)
 
     # Streams
     streams = {}
-    for name, stream_raw in raw.get("streams", {}).items():
+    for name, stream_raw in _mapping(raw.get("streams"), "streams").items():
+        stream_raw = _mapping(stream_raw, f"streams.{name}")
         streams[name] = StreamConfig(
             description=stream_raw.get("description", ""),
             steps=_parse_stream_steps(stream_raw.get("steps", [])),
@@ -918,14 +969,14 @@ def load_project(
         )
 
     # Lint
-    lint_raw = raw.get("lint", {})
+    lint_raw = _mapping(raw.get("lint"), "lint")
     lint = LintConfig(
         dialect=lint_raw.get("dialect", "duckdb"),
         rules=lint_raw.get("rules", []),
     )
 
     # Rewind
-    rewind_raw = raw.get("rewind", {})
+    rewind_raw = _mapping(raw.get("rewind"), "rewind")
     rewind = RewindConfig(
         enabled=rewind_raw.get("enabled", True),
         retention=str(rewind_raw.get("retention", "7d")),
@@ -935,7 +986,7 @@ def load_project(
     )
 
     # Sentinel
-    sentinel_raw = raw.get("sentinel", {})
+    sentinel_raw = _mapping(raw.get("sentinel"), "sentinel")
     sentinel = SentinelConfig(
         enabled=sentinel_raw.get("enabled", True),
         on_change=sentinel_raw.get("on_change", "pause"),
@@ -946,7 +997,7 @@ def load_project(
     )
 
     # Policies (deny-list etc.)
-    policies_raw = raw.get("policies", {}) or {}
+    policies_raw = _mapping(raw.get("policies") or None, "policies")
     deny_rules = []
     for rule_raw in policies_raw.get("deny", []) or []:
         if not isinstance(rule_raw, dict):
@@ -959,7 +1010,7 @@ def load_project(
     policies = PoliciesConfig(deny=deny_rules)
 
     # Snapshot meta columns
-    snapshots_raw = raw.get("snapshots", {}) or {}
+    snapshots_raw = _mapping(raw.get("snapshots") or None, "snapshots")
     snapshots = SnapshotsConfig(
         meta_columns={
             str(k): str(v)
@@ -973,8 +1024,8 @@ def load_project(
     )
 
     # Quality (anomaly detection)
-    quality_raw = raw.get("quality", {})
-    anomaly_raw = quality_raw.get("anomaly_detection", {})
+    quality_raw = _mapping(raw.get("quality"), "quality")
+    anomaly_raw = _mapping(quality_raw.get("anomaly_detection"), "quality.anomaly_detection")
     quality = QualityConfig(
         anomaly_detection=AnomalyDetectionConfig(
             enabled=anomaly_raw.get("enabled", True),
@@ -985,7 +1036,7 @@ def load_project(
     )
 
     # Alerts
-    alerts_raw = raw.get("alerts", {})
+    alerts_raw = _mapping(raw.get("alerts"), "alerts")
     alerts = AlertsConfig(
         slack_webhook_url=alerts_raw.get("slack_webhook_url"),
         webhook_url=alerts_raw.get("webhook_url"),
@@ -1000,8 +1051,8 @@ def load_project(
     # Environments. A bare `dev:` (or `environments:` with nothing under it)
     # parses as None; both mean "no overrides", not a crash.
     environments: dict[str, EnvironmentConfig] = {}
-    for env_name, env_raw in (raw.get("environments") or {}).items():
-        env_raw = env_raw or {}
+    for env_name, env_raw in _mapping(raw.get("environments") or None, "environments").items():
+        env_raw = _mapping(env_raw or None, f"environments.{env_name}")
         environments[str(env_name)] = EnvironmentConfig(
             database=env_raw.get("database") or {},
             connections=env_raw.get("connections") or {},
@@ -1020,13 +1071,13 @@ def load_project(
         if target is None:
             continue
         if target == env_name:
-            raise ValueError(
+            raise ProjectConfigError(
                 f"environments.{env_name}.defer points at itself; "
                 "defer must name a different environment"
             )
         if target not in environments:
             known = ", ".join(sorted(n for n in environments if n != env_name))
-            raise ValueError(
+            raise ProjectConfigError(
                 f"environments.{env_name}.defer: unknown environment "
                 f"'{target}'." + (f" Defined environments: {known}" if known else "")
             )
@@ -1094,7 +1145,7 @@ def load_project(
         rewind=rewind,
         sentinel=sentinel,
         policies=policies,
-        validation=ValidationConfig(schema_drift=str((raw.get("validation") or {}).get("schema_drift", "off") or "off")),
+        validation=ValidationConfig(schema_drift=str(_mapping(raw.get("validation") or None, "validation").get("schema_drift", "off") or "off")),
         sharing=_parse_section(SharingConfig, raw.get("sharing"), "sharing"),
         reports=_parse_section(ReportsConfig, raw.get("reports"), "reports"),
         snapshots=snapshots,
@@ -1105,8 +1156,8 @@ def load_project(
         sources=sources,
         exposures=exposures,
         packages=packages,
-        performance=PerformanceConfig(**(raw.get("performance") or {})),
-        telemetry=TelemetryConfig(**(raw.get("telemetry") or {})),
+        performance=PerformanceConfig(**_mapping(raw.get("performance") or None, "performance")),
+        telemetry=TelemetryConfig(**_mapping(raw.get("telemetry") or None, "telemetry")),
         live=raw.get("live") if isinstance(raw.get("live"), dict) else {},
         project_dir=project_dir,
     )

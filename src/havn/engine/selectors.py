@@ -500,6 +500,17 @@ def _expand_atom(
     return selected
 
 
+def is_state_only(selector: str) -> bool:
+    """True when every comma piece of ``selector`` is ``state:modified``.
+
+    Such a selector matching nothing means nothing has changed, which is the
+    normal answer in a CI run; any other selector matching nothing is more
+    likely a typo.
+    """
+    pieces = [p for p in selector.split(",") if p.strip()]
+    return bool(pieces) and all(_parse_atom(p).core == "state:modified" for p in pieces)
+
+
 def select_models(
     selectors: list[str] | str | None,
     models: list[SQLModel],
