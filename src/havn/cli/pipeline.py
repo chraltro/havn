@@ -61,6 +61,28 @@ def run(
         conn.close()
 
 
+def _require_scripts(scripts_dir: Path, kind: str, targets: list[str] | None) -> None:
+    """Exit 1, listing what exists, when a named script is not in ``scripts_dir``.
+
+    ``run_scripts_in_dir`` filters silently, so a mistyped name would
+    otherwise run nothing and report success.
+    """
+    if not targets or targets == ["all"]:
+        return
+    available = sorted(
+        p.stem
+        for p in [*scripts_dir.glob("*.py"), *scripts_dir.glob("*.dpnb")]
+        if not p.name.startswith("_")
+    )
+    missing = [t for t in targets if t.removesuffix(".py").removesuffix(".dpnb") not in available]
+    if not missing:
+        return
+    console.print(f"[red]No {kind} script named {', '.join(repr(t) for t in missing)}.[/red]")
+    if available:
+        console.print(f"[dim]Available: {', '.join(available)}[/dim]")
+    raise typer.Exit(1)
+
+
 @app.command()
 def ingest(
     targets: Annotated[Optional[list[str]], typer.Argument(help="Specific scripts to run (without extension), or omit for all")] = None,
@@ -80,6 +102,7 @@ def ingest(
         console.print("[yellow]No ingest/ directory found.[/yellow]")
         raise typer.Exit(1)
 
+    _require_scripts(ingest_dir, "ingest", targets)
     console.print("[bold]Ingest:[/bold]")
     conn = open_warehouse(config, project_dir)
     try:
@@ -112,6 +135,7 @@ def export(
         console.print("[yellow]No export/ directory found.[/yellow]")
         raise typer.Exit(1)
 
+    _require_scripts(export_dir, "export", targets)
     console.print("[bold]Export:[/bold]")
     conn = open_warehouse(config, project_dir)
     try:

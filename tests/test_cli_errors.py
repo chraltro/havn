@@ -293,3 +293,60 @@ def test_state_modified_still_selects_a_changed_model(built):
 def test_other_selectors_matching_nothing_still_exit_1(built, selector):
     assert run("transform", selector, "--project", str(built)).exit_code == 1
     assert run("ls", selector, "--project", str(built)).exit_code == 1
+
+
+# ---------------------------------------------------------------------------
+# sentinel, ingest, export
+# ---------------------------------------------------------------------------
+
+
+def test_sentinel_check_of_an_unknown_source_fails(built):
+    result = run("sentinel", "check", "--source", "nope", "--project", str(built))
+
+    assert result.exit_code == 1
+    assert "Source 'nope' not found" in flat(result)
+    assert "Known sources" in flat(result)
+    assert "No schema changes" not in result.output
+
+
+def test_sentinel_check_of_an_existing_table_still_runs(built):
+    result = run("sentinel", "check", "--source", "silver.orders", "--project", str(built))
+
+    assert result.exit_code == 0, result.output
+    assert "checking 1 source" in flat(result)
+
+
+@pytest.mark.parametrize("kind", ["ingest", "export"])
+def test_named_script_that_does_not_exist_exits_1_and_lists_the_scripts(project, kind):
+    folder = project / kind
+    folder.mkdir()
+    (folder / "load.py").write_text("x = 1\n", encoding="utf-8")
+    (folder / "_helper.py").write_text("x = 1\n", encoding="utf-8")
+
+    result = run(kind, "nope", "--project", str(project))
+
+    assert result.exit_code == 1
+    assert f"No {kind} script named 'nope'" in flat(result)
+    assert "Available: load" in flat(result)
+    assert "0 succeeded" not in result.output
+
+
+@pytest.mark.parametrize("kind", ["ingest", "export"])
+def test_scripts_without_a_name_or_with_a_real_one_still_run(project, kind):
+    folder = project / kind
+    folder.mkdir()
+    (folder / "load.py").write_text("x = 1\n", encoding="utf-8")
+
+    assert run(kind, "--project", str(project)).exit_code == 0
+    named = run(kind, "load.py", "--project", str(project))
+    assert named.exit_code == 0, named.output
+    assert "1 succeeded" in flat(named)
+
+
+@pytest.mark.parametrize("kind", ["ingest", "export"])
+def test_an_empty_script_directory_is_not_an_error(project, kind):
+    (project / kind).mkdir()
+
+    result = run(kind, "--project", str(project))
+
+    assert result.exit_code == 0, result.output

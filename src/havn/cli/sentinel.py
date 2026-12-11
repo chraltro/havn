@@ -53,27 +53,31 @@ def sentinel(
 
         conn = open_warehouse(config, project_dir)
         try:
-            if source:
-                source_names = [source]
-            else:
-                source_names = get_source_names_from_models(project_dir)
-                # Filter to existing tables
-                existing = []
-                for sn in source_names:
-                    parts = sn.split(".")
-                    if len(parts) == 2:
-                        try:
-                            exists = conn.execute(
-                                "SELECT COUNT(*) FROM information_schema.tables "
-                                "WHERE table_catalog = current_database() "
-                                "AND table_schema = ? AND table_name = ?",
-                                [parts[0], parts[1]],
-                            ).fetchone()[0]
-                            if exists:
-                                existing.append(sn)
-                        except Exception:
-                            pass
-                source_names = existing
+            known = get_source_names_from_models(project_dir)
+            existing = []
+            for sn in [source] if source else known:
+                parts = sn.split(".")
+                if len(parts) == 2:
+                    try:
+                        exists = conn.execute(
+                            "SELECT COUNT(*) FROM information_schema.tables "
+                            "WHERE table_catalog = current_database() "
+                            "AND table_schema = ? AND table_name = ?",
+                            [parts[0], parts[1]],
+                        ).fetchone()[0]
+                        if exists:
+                            existing.append(sn)
+                    except Exception:
+                        pass
+            source_names = existing
+
+            if source and not source_names:
+                console.print(f"[red]Source '{source}' not found in the warehouse.[/red]")
+                console.print(
+                    f"[dim]Known sources: {', '.join(known) if known else '(none)'}. "
+                    "Give a table as schema.table.[/dim]"
+                )
+                raise typer.Exit(1)
 
             if not source_names:
                 console.print("[dim]No source tables found to check.[/dim]")
