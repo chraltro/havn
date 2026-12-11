@@ -1033,6 +1033,10 @@ def backup_restore(
         )
         raise typer.Exit(1)
 
+    if not backup_path.exists():
+        console.print(f"[red]Restore failed: Backup file not found: {backup_path}[/red]")
+        raise typer.Exit(1)
+
     db_path = project_dir / config.database.path
     if db_path.exists():
         console.print(f"[yellow]Overwriting existing database: {db_path}[/yellow]")

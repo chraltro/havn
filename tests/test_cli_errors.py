@@ -417,3 +417,16 @@ def test_run_still_runs_a_python_script(project):
     result = run("run", "ingest/load.py", "--project", str(project))
 
     assert result.exit_code == 0, result.output
+
+
+# ---------------------------------------------------------------------------
+# backup-restore
+# ---------------------------------------------------------------------------
+
+
+def test_backup_restore_of_a_missing_file_does_not_announce_an_overwrite(built):
+    result = run("backup-restore", str(built / "nope.bak"), "--project", str(built))
+
+    assert result.exit_code == 1
+    assert "Backup file not found" in flat(result)
+    assert "Overwriting" not in result.output
