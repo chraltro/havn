@@ -407,7 +407,9 @@ def validate(
     shape has moved since its last build is reported too, contract or no
     contract.
     """
-    from havn.config import load_project
+    from rich.markup import escape
+
+    from havn.config import ProjectConfigError, load_project
     from havn.engine.transform import build_dag, discover_all_models
 
     project_dir = _resolve_project(project_dir)
@@ -418,6 +420,9 @@ def validate(
     try:
         config = load_project(project_dir)
         console.print("[green]project.yml[/green] parsed successfully")
+    except ProjectConfigError as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        raise typer.Exit(1)
     except Exception as e:
         console.print(f"[red]project.yml[/red] failed to parse: {e}")
         raise typer.Exit(1)
