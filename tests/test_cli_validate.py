@@ -80,3 +80,26 @@ def test_validate_bind_requested_without_a_warehouse_warns(project):
     result = runner.invoke(app, ["validate", "--project", str(project), "--bind"])
     assert result.exit_code == 0, result.output
     assert "--bind needs a warehouse" in result.output
+
+
+@pytest.mark.parametrize("header, expected", [
+    ("@config materialised=table, schema=gold", "Unknown @config key 'materialised'"),
+    ("@config materialized=bogus, schema=gold", "Unknown materialization 'bogus'"),
+])
+def test_validate_rejects_a_config_header_check_rejects(project, header, expected):
+    (project / "transform" / "gold" / "summary.sql").write_text(
+        f"{header}\n\nSELECT 1 AS id\n"
+    )
+    result = runner.invoke(app, ["validate", "--project", str(project), "--no-bind"])
+    assert result.exit_code == 1, result.output
+    assert expected in " ".join(result.output.split())
+
+
+def test_validate_warns_about_incremental_keys_on_a_table(project):
+    (project / "transform" / "gold" / "summary.sql").write_text(
+        "@config materialized=table, schema=gold, incremental_strategy=merge\n\n"
+        "SELECT 1 AS id\n"
+    )
+    result = runner.invoke(app, ["validate", "--project", str(project), "--no-bind"])
+    assert result.exit_code == 0, result.output
+    assert "no effect unless materialized=incremental" in " ".join(result.output.split())

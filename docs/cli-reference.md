@@ -9,13 +9,16 @@ Complete reference for all `havn` CLI commands. Run `havn --help` or `havn <comm
 Scaffold a new data platform project.
 
 ```bash
-havn init [NAME] [--dir PATH]
+havn init [NAME] [--dir PATH] [--empty] [--backend duckdb|ducklake] [--from SOURCE] [--force]
 ```
 
 | Argument/Flag | Default | Description |
 |---------------|---------|-------------|
 | `NAME` | `my-project` | Project name |
 | `--dir, -d` | `./<NAME>` | Target directory |
+| `--empty` | false | Create an empty project without the sample earthquake pipeline |
+| `--backend` | `duckdb` | Warehouse backend: `duckdb` or `ducklake` |
+| `--from` | none | Fetch a remote template: a `.zip` or `.tar.gz` URL, or `owner/repo` for GitHub |
 | `--force` | false | Scaffold into a non-empty directory, adding only missing files |
 
 A target directory that already has files in it (other than `.git/`) is refused. With `--force`, only the scaffold files that do not exist yet are written; existing files, `.env` and `project.yml` included, are never overwritten.
@@ -27,15 +30,16 @@ Creates project structure with sample earthquake data pipeline, seeds, contracts
 Validate project structure, config, and SQL model dependencies.
 
 ```bash
-havn validate [--project PATH] [--bind | --no-bind]
+havn validate [--project PATH] [--bind | --no-bind] [--schema-drift | --no-schema-drift]
 ```
 
 | Option | Default | Description |
 |---|---|---|
 | `--project, -p` | `.` | Project directory |
 | `--bind / --no-bind` | on when a warehouse exists | Resolve every model's SQL through the DuckDB binder |
+| `--schema-drift / --no-schema-drift` | `validation.schema_drift` in `project.yml` (off) | Warn when a model's output shape has moved since its last build |
 
-Checks `project.yml` parsing, directory structure, stream actions, model dependencies, circular dependencies, and environment variable references.
+Checks `project.yml` parsing, directory structure, stream actions, model dependencies, circular dependencies, environment variable references and each model's `@config` header: an unknown key or materialization is an error, and a key that has no effect on the model's materialization (such as `incremental_strategy` on a table) is a warning. `havn check` runs the same header checks.
 
 With the bind pass on, each model is also created as a view inside a throwaway
 shadow catalog -- a private in-memory database with no attachment to the
@@ -121,6 +125,14 @@ Verify the integrity of a backup file against its stored checksum.
 havn backup-verify BACKUP_PATH [--project PATH]
 ```
 
+### havn clear
+
+Remove the sample project files and leave an empty project.
+
+```bash
+havn clear [--project PATH]
+```
+
 ### havn backup-restore
 
 Restore the warehouse database from a backup.
@@ -138,14 +150,37 @@ The backup is verified first (including its manifest checksum), copied to a temp
 Run a single ingest or export script.
 
 ```bash
-havn run SCRIPT [--project PATH]
+havn run SCRIPT [--env NAME] [--force] [--project PATH]
 ```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--env, -e` | none | Environment override |
+| `--force, -f` | false | Re-run a script marked `# @havn: schedule=once` even if it already succeeded |
 
 Examples:
 ```bash
 havn run ingest/customers.py
 havn run ingest/earthquakes.dpnb
 havn run export/daily_report.py
+```
+
+### havn ingest
+
+Run the scripts in `ingest/` (all of them, or the ones named). Names are file stems without the extension.
+
+```bash
+havn ingest [TARGETS...] [--env NAME] [--force] [--project PATH]
+```
+
+`--force, -f` re-runs scripts marked `# @havn: schedule=once`. A failed script stops the rest.
+
+### havn export
+
+Run the scripts in `export/`, with the same arguments as `havn ingest`.
+
+```bash
+havn export [TARGETS...] [--env NAME] [--force] [--project PATH]
 ```
 
 ### havn seed
@@ -254,25 +289,50 @@ The warehouse is only opened when a `state:` selector needs it, so `havn ls`
 works in a project that has never been built. Exits non-zero when nothing
 matched.
 
-### havn jobs run
+### havn jobs
 
-Run an orchestration job from project.yml.
+Manage orchestration jobs, the YAML files in `orchestration/` (see [Pipelines](pipelines.md#orchestration-jobs)). `NAME` is the job's `name:` or its file name without the extension. A stream defined under `streams:` in `project.yml` is run with `havn stream NAME` instead.
 
 ```bash
+havn jobs [--project PATH]                       # list jobs with last and next run
+havn jobs preview NAME [--project PATH]          # the resolved plan, nothing runs
 havn jobs run NAME [--force] [--env NAME] [--project PATH]
+havn jobs history [--job NAME] [--limit N] [--project PATH]
+havn jobs enable NAME [--project PATH]
+havn jobs disable NAME [--project PATH]
 ```
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--force, -f` | false | On `run`: rebuild every model in the plan, changed or not |
+| `--env, -e` | none | On `run`: environment override |
+| `--job, -j` | all | On `history`: only this job |
+| `--limit, -n` | 20 | On `history`: number of runs |
+
+### havn stream
+
+Run a stream defined under `streams:` in `project.yml`.
+
+```bash
+havn stream NAME [--force] [--env NAME] [--project PATH]
+```
+
+`--force, -f` rebuilds every model.
 
 ### havn lint
 
 Lint SQL files with SQLFluff.
 
 ```bash
-havn lint [--fix] [--project PATH]
+havn lint [--fix] [--style] [--project PATH]
 ```
 
 | Flag | Description |
 |------|-------------|
 | `--fix` | Auto-fix violations |
+| `--style` | Also check layout, naming and capitalisation rules. Without it only the correctness rules run (ambiguity, references, unused CTEs and similar) |
+
+A `lint.rules` list in `project.yml` replaces the default set. `havn lint` does not lint `havn_packages/`.
 
 ## Querying and Inspection
 
@@ -373,7 +433,7 @@ Register it with an MCP client, for example:
 claude mcp add havn -- havn mcp -p /path/to/project
 ```
 
-Tools exposed: `query`, `list_tables`, `describe_table`, `list_models`, `get_model`, `model_lineage`, `run_history`, `list_metrics`, `query_metric`, `run_unit_tests`, `run_transform`.
+Tools exposed: `query`, `list_tables`, `describe_table`, `list_models`, `get_model`, `model_lineage`, `bind_model`, `run_history`, `list_metrics`, `query_metric`, `run_unit_tests`, `ask`, `submit_change_set`, `get_change_set`, `run_transform`. See [MCP server](mcp.md).
 
 ## Data Quality
 
@@ -406,14 +466,15 @@ See [Unit Tests](unit-tests).
 Check model and source freshness.
 
 ```bash
-havn freshness [--hours N] [--alert] [--sources] [--env NAME] [--project PATH]
+havn freshness [--hours N] [--alert] [--sources] [--source-min-rows N] [--env NAME] [--project PATH]
 ```
 
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--hours, -h` | 24.0 | Max age before a model is stale |
 | `--alert` | false | Send alerts for stale models |
-| `--sources` | false | Check source freshness from sources.yml |
+| `--sources` | false | Add the row counts and newest timestamps from each model's `@source_freshness` directives |
+| `--source-min-rows` | 0 | With `--sources`: mark a model stale if an upstream source has fewer rows than this |
 
 ### havn profile
 
@@ -512,6 +573,16 @@ havn debug MODEL [--project PATH]
 Creates a `.dpnb` notebook pre-populated with error info, upstream queries, and the failing SQL.
 
 ## Diff and Versioning
+
+### havn snapshot
+
+Named snapshots of the project and data state, for `havn diff --snapshot NAME`. They store a fingerprint, not table data; use `havn version` for restorable copies. See [Versioning](versioning.md).
+
+```bash
+havn snapshot create [NAME] [--project PATH]    # name is generated if omitted
+havn snapshot list [--project PATH]
+havn snapshot delete NAME [--project PATH]
+```
 
 ### havn diff
 
@@ -757,11 +828,14 @@ Per subcommand:
 ```bash
 havn ci generate [--project PATH]
 havn ci comment [--markdown FILE] [--repo OWNER/REPO] [--pr N]
+havn ci diff-comment [--json FILE] [--repo OWNER/REPO] [--pr N]
 ```
 
 `generate` writes GitHub Actions workflows that put a data diff on every pull request: a base workflow and a PR workflow.
 
 `comment` posts a markdown data diff to a pull request and updates havn's earlier comment instead of adding a new one.
+
+`diff-comment` posts a comment built from a `diff-results.json` file (`--json`, default `diff-results.json`) to a pull request.
 
 | Flag | Default | Description |
 |------|---------|-------------|
@@ -880,6 +954,30 @@ havn live advance SOURCE
 | `pause MODEL` | Stop refreshing a live model (its downstream live models wait) |
 | `resume MODEL` | Resume a paused (or failing) live model; it catches up on everything queued |
 | `advance SOURCE` | Stamp rows committed to a landing table (e.g. `landing.orders`) and announce them to live models |
+
+## Secrets and users
+
+### havn secrets
+
+Manage the keys in `.env`. Values are masked when listed.
+
+```bash
+havn secrets list [--project PATH]
+havn secrets set KEY VALUE [--project PATH]
+havn secrets delete KEY [--project PATH]
+```
+
+### havn users
+
+Manage platform users for `havn serve --auth`. See [Auth](auth.md).
+
+```bash
+havn users list [--project PATH]
+havn users create USERNAME PASSWORD [--role admin|editor|viewer] [--project PATH]
+havn users delete USERNAME [--project PATH]
+```
+
+The password must be at least 8 characters. `--role, -r` defaults to `viewer`.
 
 ## Server
 
@@ -1002,6 +1100,16 @@ operator-level wall-clock times.
 
 ## Pipeline Rewind
 
+### havn restore
+
+Restore a model's table to the state captured by a past run, then rebuild what depends on it.
+
+```bash
+havn restore MODEL --run RUN_ID [--cascade | --no-cascade] [--env NAME] [--project PATH]
+```
+
+`--run, -r` is required; find run ids with `havn rewind runs`. `--cascade` (the default) re-runs the downstream models.
+
 ### havn rewind
 
 Inspect rewind metadata.
@@ -1042,24 +1150,38 @@ havn pr review NUMBER           # local data diff for a PR
 ### havn flight
 
 Start an Arrow Flight SQL server that exposes the warehouse to Flight-aware
-clients (BI tools, Python `pyarrow.flight`, etc.).
+clients (BI tools, Python `pyarrow.flight`, etc.). There is no subcommand:
+`havn flight` starts the server.
 
 ```bash
-havn flight start [--host HOST] [--port PORT] [--project PATH]
+havn flight [--host HOST] [--port PORT] [--token TOKEN]
 ```
 
-## Streaming
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--host` | `0.0.0.0` | Address to bind |
+| `--port` | `50051` | Port to bind |
+| `--token` | `$HAVN_FLIGHT_TOKEN` | Require this token for Bearer or Basic auth. With no token set, authentication is off |
 
-### havn streaming
+## API polling
 
-Drive long-lived streaming sources from the CLI.
+### havn poll
+
+Poll a connector's API on an interval and land the rows, tracking progress in `_havn.cdc_state`. See [CDC](cdc.md).
 
 ```bash
-havn streaming start [--project PATH]
-havn streaming stop [--project PATH]
-havn streaming status [--project PATH]
-havn streaming poll-once SOURCE [--project PATH]
+havn poll start --connector NAME [--interval SECONDS] [--foreground | --background] [--env NAME] [--project PATH]
+havn poll once --connector NAME [--env NAME] [--project PATH]
+havn poll stop --connector NAME [--project PATH]
+havn poll status [--project PATH]
 ```
+
+| Subcommand | Description |
+|------------|-------------|
+| `start` | Poll until stopped. `--interval` is in seconds (default 60); `--foreground` is the default, `--background` detaches and records a pidfile |
+| `once` | One poll, then exit |
+| `stop` | Stop a background poller by its pidfile |
+| `status` | Active pollers and their state from `_havn.cdc_state` |
 
 ## Migration
 

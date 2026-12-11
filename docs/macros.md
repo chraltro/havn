@@ -1,6 +1,6 @@
 # Python SQL Macros
 
-havn lets you write Python functions that are callable directly in SQL. No Jinja templating -- just Python functions registered as DuckDB UDFs. "Why template SQL when you have Python right there?"
+havn lets you write Python functions that are callable directly in SQL. There is no Jinja templating: the functions are registered as DuckDB UDFs.
 
 ## Quick Start
 
@@ -61,6 +61,30 @@ Python type hints are mapped to DuckDB types:
 | `datetime.date` | `DATE` |
 | `datetime.datetime` | `TIMESTAMP` |
 | No annotation | `VARCHAR` (default) |
+
+## Table Macros
+
+`@table_macro` registers a function that returns several rows. Call it in `FROM`:
+
+```python
+# macros/utils.py
+from havn import table_macro
+
+@table_macro(schema={"id": "INTEGER", "name": "VARCHAR", "active": "BOOLEAN"})
+def active_users(status: str) -> list:
+    """Return users filtered by status."""
+    rows = [{"id": 1, "name": "Alice", "active": True}, {"id": 2, "name": "Bob", "active": False}]
+    if status != "all":
+        rows = [r for r in rows if r["active"] == (status == "active")]
+    return rows
+```
+
+```sql
+SELECT * FROM active_users('active')
+```
+
+- `schema=` maps each output column to a DuckDB type. Without it, havn infers the columns from the first row.
+- Each dict in the returned list is one row; its keys are the column names.
 
 ## SQL Macros
 

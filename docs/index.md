@@ -1,6 +1,6 @@
 # havn -- Data in safe waters
 
-havn is a self-hosted data platform -- a lightweight, Nordic alternative to Databricks and Snowflake. It uses **DuckDB** for OLAP analytics, **plain SQL** for transforms, and **Python** for ingest/export scripts. All data lives in a single `warehouse.duckdb` file. No data leaves your machine.
+havn is a self-hosted data platform, a Nordic alternative to Databricks and Snowflake. It uses **DuckDB** for OLAP analytics, **plain SQL** for transforms, and **Python** for ingest/export scripts. All data lives in a single `warehouse.duckdb` file. No data leaves your machine.
 
 ## Quick Start
 
@@ -27,18 +27,18 @@ docker run -v "$(pwd)":/project -p 3000:3000 ghcr.io/chraltro/havn
 | **Setup time** | 1 minute | Hours | Hours | Hours |
 | **Cost** | Free | $$$ | $ - $$$ | $$$ |
 | **SQL dialect** | DuckDB (Postgres-compatible) | Spark SQL | Varies | Snowflake SQL |
-| **Templating** | None -- plain SQL | Jinja | Jinja | None |
+| **Templating** | None -- plain SQL | None | Jinja | None |
 
 ## Features
 
 ### Transform Engine
-Plain SQL with `@config` directives. Dependencies are auto-extracted from `FROM` and `JOIN` clauses, so the DAG builds itself. SHA256 content hashing means only changed models rebuild. No Jinja, no templating, just SQL.
+Plain SQL with `@config` directives. Dependencies are auto-extracted from `FROM` and `JOIN` clauses, so the DAG builds itself. SHA256 content hashing means only changed models rebuild. There is no Jinja or other templating.
 
 ### Data Quality
 Inline assertions (`@assert row_count > 0`, `@assert unique(id)`), YAML contracts, column profiling, and freshness monitoring.
 
 ### Connectors
-Pre-built connectors for PostgreSQL, MySQL, Stripe, Shopify, Google Sheets, REST APIs, S3/GCS, CSV, and webhooks.
+Pre-built connectors for PostgreSQL, MySQL, Stripe, Shopify, HubSpot, Google Sheets, REST APIs, S3/GCS, CSV, webhooks, and the warehouses BigQuery, Snowflake, Redshift and Databricks.
 
 ### Web UI
 React SPA with Monaco code editor, interactive DAG visualization, table browser, query runner, and notebook support.
@@ -47,7 +47,7 @@ React SPA with Monaco code editor, interactive DAG visualization, table browser,
 Ships with `CLAUDE.md`, `.cursorrules`, and Copilot instructions. Run `havn context` to generate an AI-ready project summary.
 
 ### Single-File Database
-Everything in one `warehouse.duckdb` file. Back up with `cp`. No servers, no clusters, no cloud accounts.
+Everything in one `warehouse.duckdb` file. `havn backup` writes a verified copy. Nothing to run besides havn itself.
 
 ## Architecture
 

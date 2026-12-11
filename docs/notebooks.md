@@ -181,31 +181,43 @@ curl http://localhost:3000/api/notebooks
 ### Read a Notebook
 
 ```bash
-curl http://localhost:3000/api/notebooks/explore.dpnb
+curl http://localhost:3000/api/notebooks/open/explore.dpnb
 ```
 
-### Execute a Cell
+### Run a Cell
+
+Sends the cell's source. The server keeps one namespace per notebook, so variables carry over between calls; `reset` clears it. `cell_type` is `code`, `sql` or `ingest`.
 
 ```bash
-curl -X POST http://localhost:3000/api/notebooks/explore.dpnb/execute \
-  -H "Content-Type: application/json" \
-  -d '{"cell_index": 2}'
+curl -X POST http://localhost:3000/api/notebooks/run-cell/explore.dpnb   -H "Content-Type: application/json"   -d '{"source": "SELECT 1", "cell_type": "sql", "reset": false}'
+```
+
+### Run a Whole Notebook
+
+```bash
+curl -X POST http://localhost:3000/api/notebooks/run/explore.dpnb
 ```
 
 ### Save a Notebook
 
 ```bash
-curl -X PUT http://localhost:3000/api/notebooks/explore.dpnb \
-  -H "Content-Type: application/json" \
-  -d '{"cells": [...]}'
+curl -X POST http://localhost:3000/api/notebooks/save/explore.dpnb   -H "Content-Type: application/json"   -d '{"notebook": {...}}'
+```
+
+### Create a Notebook
+
+```bash
+curl -X POST "http://localhost:3000/api/notebooks/create/scratch?title=Scratch"
 ```
 
 ## Conversion
 
-Notebooks support conversion between formats:
+Two conversions are built in:
 
-- `.dpnb` to Python script -- Extracts code cells into a `.py` file
-- Python script to `.dpnb` -- Wraps a script in a single code cell
+- SQL model to notebook -- `POST /api/notebooks/model-to-notebook/{model}` writes `notebooks/debug_<model>.dpnb` with the model's SQL as cells (see [Debug Notebooks](#debug-notebooks)).
+- SQL cell to model -- `POST /api/notebooks/promote-to-model` writes the cell's SQL as a model file; `havn promote` does the same from the CLI.
+
+There is no converter between `.dpnb` and `.py` files.
 
 ## Best Practices
 
@@ -213,7 +225,7 @@ Notebooks support conversion between formats:
 
 2. **Keep pipeline notebooks focused** -- Notebooks in `ingest/` should do one thing: load data. Keep exploration in `notebooks/`.
 
-3. **Use markdown cells** -- Document your analysis with markdown cells. Future you will thank present you.
+3. **Use markdown cells** -- Document what each step is for in markdown cells.
 
 4. **Debug with havn debug** -- When transforms fail, use `havn debug` instead of manually creating debug notebooks.
 

@@ -57,12 +57,16 @@ my-project/
       earthquake_summary.sql
       top_earthquakes.sql
       region_risk.sql
+      magnitude_frequency.py   # Python model
   export/               # Python scripts for exporting data
     earthquake_report.py
   seeds/                # CSV reference data
     magnitude_scale.csv
   contracts/            # YAML data quality contracts
     quality.yml
+  orchestration/        # Jobs: full-refresh.yml, incremental.yml
+  macros/               # Python SQL macros
+    geo.py
   tests/
     unit/               # Model unit tests (fixtures in, expected rows out)
       top_earthquakes.yml
@@ -71,6 +75,11 @@ my-project/
   project.yml           # Project configuration
   .env                  # Secrets (never commit this)
   .gitignore
+  .sqlfluff             # Lint settings
+  CLAUDE.md             # Instructions for AI agents
+  .cursorrules          # The same, for Cursor
+  .github/copilot-instructions.md   # The same, for Copilot
+  .havn/                # Local state (not committed)
   warehouse.duckdb      # Created after first pipeline run
 ```
 
@@ -79,15 +88,17 @@ my-project/
 The scaffolded project includes a complete earthquake data pipeline. Run it:
 
 ```bash
+havn seed
 havn jobs run full-refresh
 ```
 
-This executes the pipeline steps defined in `project.yml`:
+`havn seed` loads `seeds/magnitude_scale.csv` as a reference table. The job is defined in `orchestration/full-refresh.yml` and runs:
 
 1. **Ingest** -- Fetches earthquake data from the USGS API (falls back to sample data offline)
-2. **Seed** -- Loads `seeds/magnitude_scale.csv` as a reference table
-3. **Transform** -- Builds SQL models in dependency order: `bronze` -> `silver` -> `gold`
-4. **Export** -- Generates a summary report
+2. **Transform** -- Builds the gold models and everything upstream of them, in dependency order: `bronze` -> `silver` -> `gold`
+3. **Export** -- Generates a summary report
+
+`orchestration/incremental.yml` is a second job that rebuilds only the models that changed.
 
 ## Explore Your Data
 
@@ -171,8 +182,8 @@ warehouse catalog rather than just colouring text.
 | `Ctrl/Cmd+Shift+F` | Format the file (`havn lint --fix`) |
 | `F12` or `Ctrl/Cmd+Click` | Go to the definition of a model reference |
 
-Previews are capped at 100 rows. Renaming a column across downstream models is
-not available yet; see [Limitations](limitations).
+Previews are capped at 100 rows. `F2` on a column renames it across downstream
+models; see [Refactoring](refactoring).
 
 ### With Authentication
 
@@ -199,6 +210,8 @@ streams:
       - transform: [all]
       - export: [all]
 ```
+
+A stream defined this way runs with `havn stream full-refresh`. Projects created by `havn init` use jobs in `orchestration/` instead (`havn jobs run full-refresh`); see [Pipelines](pipelines).
 
 ## Next Steps
 

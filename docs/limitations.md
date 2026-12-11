@@ -51,7 +51,7 @@ Set with `@config materialized=...` at the top of a model.
 | Materialization | Status | Notes |
 |---|---|---|
 | `view` | Supported | |
-| `table` | Supported | Rebuilt when the model's content hash or any upstream hash changes. |
+| `table` | Supported | Rebuilt in full when the model's content hash or any upstream hash changes. `incremental_strategy`, `incremental_filter`, `partition_by` and `watermark` do nothing here, and `havn validate` and `havn check` warn when a table sets one. `unique_key` does not change how a table is built. `havn diff` matches rows of a SQL model with a `-- havn:primary_key = col` comment. |
 | `incremental`, `delete+insert` | Supported | Default strategy. Needs `unique_key`. |
 | `incremental`, `merge` | Supported | Needs `unique_key`. Updates every matched row rather than only changed ones. |
 | `incremental`, `append` | Supported | No `unique_key` needed and no dedup. |
@@ -72,7 +72,7 @@ Set with `@config materialized=...` at the top of a model.
 | Column-level lineage | Partial | See the per-construct table below. |
 | Contract column declarations | Supported | A contract's `columns:` block is checked against the schema the bind pass infers, so a break is reported before the build rather than after it. See [Testing](#testing). |
 | Schema drift without a contract | Partial | Off by default behind `validation.schema_drift: warn` and `--schema-drift`. See [Testing](#testing). |
-| Unknown `@config` keys | Partial | Unrecognised keys are ignored rather than rejected, so a typo such as `materialised=table` silently builds a view. |
+| Unknown `@config` keys | Supported | An unrecognised key or an unsupported `materialized` value is an error in `havn validate`, `havn check` and the check that runs before `havn transform`, with a suggestion when the name is close (`materialised` gives "Did you mean 'materialized'?"). A key that does nothing for the model's materialization, such as `incremental_strategy` on a `table`, is a warning. |
 
 ### Column lineage, per construct
 
@@ -118,6 +118,7 @@ source mapping against a written-out expectation. See
 | Defer status in the web UI | Supported | The header shows the active environment's defer target with a green dot when the target can be attached read-only right now and amber when it cannot. The tooltip carries the path, why the probe failed, and the `--defer-snapshot` way out. It describes the instant it was fetched, since the lock can be taken a moment later. |
 | Scheduler | Supported | Cron schedules in job files, run by `havn schedule`, plus `havn watch` for rebuild on file change. |
 | Parallel execution | Supported | Independent models run concurrently by default; `--sequential` turns it off. |
+| DuckDB version | Partial | havn runs on DuckDB 1.5 or 2.0. DuckDB 2.0 needs Python 3.11 or later, so an install on Python 3.10 stays on 1.5. |
 
 ## Editor (web UI)
 

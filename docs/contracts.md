@@ -42,6 +42,8 @@ Each YAML file can contain multiple contracts under the `contracts:` key.
 | `columns` | list | no | -- | Declared column shape, see [Column contracts](#column-contracts) |
 | `strict` | bool | no | `false` | An undeclared column is an error |
 | `on_widen` | string | no | `warn` | `warn`, `error` or `ignore` for a widening type change |
+| `notify` | list | no | `[]` | Channels (`slack`, `webhook`, `log`) alerted when the contract fails at `error` severity |
+| `escalate_after` | integer | no | `0` | A `warn` contract becomes `error` after this many consecutive failures; `0` never escalates |
 
 ## Column contracts
 
@@ -227,6 +229,18 @@ contracts:
       - "COUNT(DISTINCT region) > 5"
 ```
 
+## Relative Thresholds and Freshness
+
+Contract assertions also accept a threshold relative to the last run and a freshness check:
+
+```yaml
+assertions:
+  - "row_count > {previous * 0.9}"    # at least 90% of the previous run's row count
+  - "freshness < 24h"                 # the model was built within 24 hours (also 7d)
+```
+
+`{previous}` accepts `* N`, `/ N`, `+ N` and `- N`. A freshness assertion is skipped when a contract is evaluated against a scratch build, such as a change set verification.
+
 ## Running Contracts
 
 ### Run All Contracts
@@ -284,6 +298,7 @@ Every contract evaluation is recorded in `_havn.contract_results`:
 | `passed` | BOOLEAN | Whether all assertions passed |
 | `severity` | VARCHAR | `error` or `warn` |
 | `detail` | JSON | Per-assertion results |
+| `consecutive_failures` | INTEGER | Failures in a row up to and including this one; drives `escalate_after` |
 | `checked_at` | TIMESTAMP | Evaluation timestamp |
 
 ### History via API
@@ -343,8 +358,9 @@ This runs:
 1. SQL model validation
 2. Inline assertions (`@assert`)
 3. YAML contracts from `contracts/`
+4. Model unit tests from `tests/unit/` (skip with `--no-unit-tests`)
 
-All three must pass for `havn check` to exit with code 0.
+All four must pass for `havn check` to exit with code 0.
 
 ## Contracts vs Inline Assertions
 
@@ -352,7 +368,7 @@ All three must pass for `havn check` to exit with code 0.
 |---------|-------------------|----------------|
 | Location | Inside SQL files | Separate YAML files |
 | Evaluated | During `havn transform` | Column declarations during `havn validate`, before the build; assertions during `havn contracts` or `havn check` |
-| Severity | Always error | Configurable (error/warn) |
+| Severity | `error` by default; `, severity=warn` per assertion | `error` or `warn` per contract |
 | History | Stored in `assertion_results` | Stored in `contract_results` |
 | Use case | Model-specific checks | Cross-model, reusable rules |
 

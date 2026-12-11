@@ -86,17 +86,19 @@ Each directive accepts both bare and parenthesised forms (`@config materialized=
 Sets materialization, schema, and per-model engine settings:
 
 ```sql
-@config materialized=table, schema=gold, unique_key=customer_id, incremental_strategy=delete+insert
+@config materialized=incremental, schema=gold, unique_key=customer_id, incremental_strategy=delete+insert
 ```
 
 | Key                     | Values                                  | Default                                       |
 |-------------------------|-----------------------------------------|-----------------------------------------------|
-| `materialized`          | `table`, `view`, `incremental`          | `view`                                        |
+| `materialized`          | `table`, `view`, `incremental`, `ephemeral`, `snapshot` | `view`                        |
 | `schema`                | any valid schema name                   | folder name                                   |
 | `unique_key`            | column name                             | none (required for incremental merges)        |
-| `incremental_strategy`  | `delete+insert`, `merge`, `append`      | `delete+insert`                               |
+| `incremental_strategy`  | `delete+insert`, `merge`, `append`, `microbatch` | `delete+insert`                      |
 | `incremental_filter`    | SQL expression                          | none                                          |
 | `partition_by`          | column name                             | none                                          |
+
+The other keys (`watermark`, `on_schema_change`, `tags`, the snapshot and microbatch settings, and `live`, `live_interval` and `cdc_*` for live models) are listed in the docs site's Transforms page. Keys that only apply to incremental models have no effect on a `table` or `view`; `havn validate` and `havn check` warn when a model sets one.
 
 #### `@depends_on` (optional)
 
@@ -106,7 +108,7 @@ Declares upstream dependencies explicitly:
 @depends_on bronze.customers, bronze.orders
 ```
 
-Auto-extraction handles most cases, so use `@depends_on` only when a dependency is not visible in plain SQL (e.g. a model name passed through a Python macro or built up in a string). When `@depends_on` is present, havn uses your list and skips auto-extraction.
+Auto-extraction handles most cases, so use `@depends_on` only when a dependency is not visible in plain SQL (e.g. a model name passed through a Python macro or built up in a string). The list is merged with the references havn extracts from the SQL; it adds dependencies and never removes one.
 
 #### `@description`
 
@@ -137,9 +139,44 @@ Defines data-quality assertions evaluated after the model builds. Repeat one lin
 @assert no_nulls(email)
 @assert accepted_values(status, ['active', 'inactive'])
 @assert "total_amount >= 0"
+@assert no_nulls(email), severity=warn
 ```
 
+An assertion fails the build by default. Add `, severity=warn` to log a failure without blocking downstream models.
+
 See [Quality](quality) for the full assertion reference.
+
+#### `@grain`
+
+Names the columns that identify one row. After the build, havn asserts that the combination is unique, as if you had written `@assert unique(...)`:
+
+```sql
+@grain order_id
+@grain customer_id, reporting_month
+```
+
+#### `@owner`
+
+A label for who looks after the model. It is shown in the generated docs and attached to that model's assertion results:
+
+```sql
+@owner data-platform-team
+```
+
+#### `@source_freshness`
+
+Checks that an upstream source table is recent enough before the model builds. One line per source:
+
+```sql
+@source_freshness landing.transactions, max_age=24h, on=created_at
+@source_freshness landing.customers, max_age=7d, on=loaded_at, severity=warn
+```
+
+`max_age` defaults to 24h and `severity` to `error`; an error blocks the model and everything downstream of it. `havn freshness --sources` reports the same checks. See [Sources](sources).
+
+#### `@pii` and `@declassify`
+
+`@pii email, phone` classifies output columns as personal data; the classification and its masking follow column lineage downstream. `@declassify email_domain: only the domain is kept` stops it at this model, and `@declassify rows: aggregated per region` stops inherited row policies. See [Governance](governance).
 
 ## Materialization Types
 

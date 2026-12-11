@@ -537,6 +537,41 @@ class TestConfigKeyValidation:
         errors = validate_models(None, models)
         assert not [e for e in errors if "Unknown materialization" in e.message]
 
+    def test_incremental_keys_on_a_table_warn_and_do_not_fail(self, tmp_path):
+        models = self._discover(
+            tmp_path,
+            "@config materialized=table, schema=gold, "
+            "incremental_strategy=delete+insert, unique_key=id",
+        )
+        errors = validate_models(None, models)
+        ignored = [e for e in errors if "no effect unless materialized=incremental" in e.message]
+        assert [e.severity for e in ignored] == ["warning"]
+        assert "incremental_strategy" in ignored[0].message
+        assert "'table'" in ignored[0].message
+        # unique_key stays quiet: snapshots, live models and Python-model diffs read it.
+        assert not [e for e in errors if "unique_key" in e.message]
+        assert not [e for e in errors if e.severity == "error"]
+
+    @pytest.mark.parametrize("header", [
+        "@config materialized=view, schema=gold, incremental_filter=id > 0",
+        "@config materialized=table, schema=gold, partition_by=id",
+        "@config materialized=table, schema=gold, watermark=id",
+    ])
+    def test_each_ignored_incremental_key_is_named(self, tmp_path, header):
+        key = header.split(", ")[-1].split("=")[0]
+        errors = validate_models(None, self._discover(tmp_path, header))
+        ignored = [e for e in errors if "no effect unless materialized=incremental" in e.message]
+        assert len(ignored) == 1 and f"{key}=" in ignored[0].message
+        assert ignored[0].severity == "warning"
+
+    @pytest.mark.parametrize("header", [
+        "@config materialized=incremental, schema=gold, unique_key=id, incremental_strategy=merge",
+        "@config materialized=snapshot, schema=gold, unique_key=id",
+    ])
+    def test_keys_that_are_read_do_not_warn(self, tmp_path, header):
+        errors = validate_models(None, self._discover(tmp_path, header))
+        assert not [e for e in errors if "no effect unless" in e.message]
+
 class TestAmbiguousColumnScope:
     """An unqualified column is ambiguous only where it is actually ambiguous."""
 

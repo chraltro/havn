@@ -69,12 +69,12 @@ connections: {{}}
 # jobs in this sample project run the earthquake pipeline end-to-end.
 
 # alerts:
-#   slack:
-#     webhook_url: ${{SLACK_WEBHOOK}}
-#     events: [pipeline_failure, assertion_failed, anomaly]
-#   webhook:
-#     url: ${{ALERT_WEBHOOK_URL}}
-#     events: [pipeline_failure]
+#   channels: [slack, webhook]
+#   slack_webhook_url: ${{SLACK_WEBHOOK_URL}}
+#   webhook_url: ${{ALERT_WEBHOOK_URL}}
+#   on_success: false
+#   on_failure: true
+#   on_assertion_failure: true
 
 lint:
   dialect: duckdb
@@ -296,7 +296,8 @@ WHERE mag IS NOT NULL
 """
 
 SAMPLE_SILVER_EVENTS_SQL = """\
-@config materialized=table, schema=silver, incremental_strategy=delete+insert, unique_key=event_id
+@config materialized=table, schema=silver
+-- havn:primary_key = event_id
 @depends_on bronze.earthquakes
 @description Enriched earthquake events with magnitude class, region, and depth classification
 @assert row_count > 0
@@ -724,7 +725,7 @@ contracts:
 SAMPLE_UNIT_TEST_YML = """\
 # Unit tests run the model against these rows on a throwaway in-memory
 # database: no warehouse, no ingest, no network. Run them with `havn test`.
-# Docs: https://chraltro.github.io/db/unit-tests/
+# Docs: https://chraltro.github.io/havn/docs/unit-tests/
 model: gold.top_earthquakes
 
 tests:
@@ -873,7 +874,11 @@ You are working on a havn data platform project. havn uses DuckDB + plain SQL tr
 # @config materialized=table, schema=silver
 # @depends_on bronze.customers
 # Folder name = default schema. No Jinja — plain SQL only.
-# Incremental: @config materialized=table, schema=silver, incremental_strategy=delete+insert, unique_key=id
+# Materializations: view (default), table, incremental, ephemeral, snapshot.
+# Incremental: @config materialized=incremental, schema=silver, unique_key=id, incremental_strategy=delete+insert
+# Strategies: delete+insert (default), merge, append, microbatch. A table is rebuilt in full
+# and ignores incremental_strategy; unique_key does not change how it is built. havn diff matches rows
+# of a SQL model with a `-- havn:primary_key = col` comment.
 
 # Python SQL macros go in macros/ with @macro decorator:
 # from havn import macro
@@ -888,7 +893,8 @@ You are working on a havn data platform project. havn uses DuckDB + plain SQL tr
 # Key commands:
 # havn transform        — build SQL models (incremental change detection)
 # havn run <script>     — run an ingest or export script
-# havn jobs run <name>  — run a pipeline (full-refresh or incremental)
+# havn jobs run <name>  — run a job from orchestration/ (full-refresh or incremental)
+# havn seed             — load seeds/*.csv (not part of the starter jobs)
 # havn query "<sql>"    — run ad-hoc SQL queries
 # havn macros           — list Python SQL macros
 # havn tables           — list warehouse tables
@@ -922,9 +928,12 @@ SELECT * FROM bronze.customers WHERE active = true
 
 Folder name = default schema. No Jinja — plain SQL only. Use Python macros for reusable logic.
 
-### Incremental models:
+### Materializations and incremental models:
+
+`view` (default), `table`, `incremental`, `ephemeral` and `snapshot`. A `table` is rebuilt in full on every change and ignores `incremental_strategy`; `unique_key` does not change how it is built. `havn diff` matches the rows of a SQL model with a `-- havn:primary_key = col` comment. Strategies for `incremental`: `delete+insert` (default), `merge`, `append`, `microbatch`.
+
 ```sql
-@config materialized=table, schema=silver, incremental_strategy=delete+insert, unique_key=id
+@config materialized=incremental, schema=silver, unique_key=id, incremental_strategy=delete+insert
 ```
 
 ### Python SQL macros go in `macros/` with `@macro` decorator:
@@ -944,7 +953,7 @@ Then call directly in SQL: `SELECT my_func(col) FROM table`
 db.execute("CREATE OR REPLACE TABLE landing.x AS SELECT * FROM ...")
 ```
 
-### Key commands: `havn transform`, `havn run <script>`, `havn jobs run <name>`, `havn query "<sql>"`, `havn macros`, `havn diff`, `havn lint`, `havn tables`, `havn serve`
+### Key commands: `havn transform`, `havn run <script>`, `havn jobs run <name>` (jobs live in `orchestration/`), `havn seed`, `havn query "<sql>"`, `havn macros`, `havn diff`, `havn lint`, `havn tables`, `havn serve`
 
 ### Code patterns:
 - `from __future__ import annotations` in all Python files
@@ -968,9 +977,9 @@ This is a havn data platform project. havn uses DuckDB for analytics, plain SQL 
 havn transform              # build SQL models in dependency order
 havn transform --force      # force rebuild all
 havn run ingest/script.py   # run a single script
-havn jobs run full-refresh  # run full pipeline (seed -> ingest -> transform -> export)
-havn jobs run incremental   # quick refresh (only changed models)
-havn seed                   # load CSV files from seeds/ into DuckDB
+havn jobs run full-refresh  # run a job: ingest, gold models and their upstream, export
+havn jobs run incremental   # quick refresh (skips models whose SQL and upstream are unchanged)
+havn seed                   # load CSV files from seeds/ into DuckDB (not part of the jobs)
 havn query "SELECT 1"       # ad-hoc SQL query
 havn tables                 # list warehouse objects
 havn macros                 # list Python SQL macros (UDFs)
@@ -1003,7 +1012,8 @@ seeds/            CSV reference data (loaded with havn seed)
 contracts/        YAML data quality rules (evaluated with havn contracts)
 tests/unit/       Model unit tests: fixture rows in, expected rows out (havn test)
 notebooks/        Interactive .dpnb notebooks for exploration
-project.yml       Streams, connections, schedules, alerts
+orchestration/    Job files: targets and schedules (havn jobs run NAME)
+project.yml       Connections, alerts, scheduler and other settings
 .env              Secrets (never committed)
 warehouse.duckdb  The database (single file)
 ```
@@ -1026,7 +1036,7 @@ LEFT JOIN bronze.orders o ON c.customer_id = o.customer_id
 GROUP BY 1, 2
 ```
 
-- `@config` sets materialization (view/table) and schema
+- `@config` sets materialization (`view`, `table`, `incremental`, `ephemeral`, `snapshot`) and schema
 - `@depends_on` declares upstream dependencies for DAG ordering
 - `@description` documents what the model does
 - `@col name: desc` documents individual columns
@@ -1036,13 +1046,16 @@ GROUP BY 1, 2
 
 ### Incremental Models
 
-For models that should only process new/changed rows:
+For models that should only process new or changed rows:
 ```sql
-@config materialized=table, schema=silver, incremental_strategy=delete+insert, unique_key=event_id
+@config materialized=incremental, schema=silver, unique_key=event_id, incremental_strategy=delete+insert
 ```
 
-Strategies: `delete+insert` (default), `append`, `merge` (true upsert), `partition_by`.
-Second pipeline run only rebuilds what changed — see `silver/earthquake_events.sql` for an example.
+Strategies: `delete+insert` (default), `merge` (upsert), `append`, `microbatch`.
+`partition_by` is a separate key, not a strategy. A `table` model is rebuilt in
+full whenever its SQL or an upstream changes and ignores `incremental_strategy`;
+`unique_key` does not change how it is built. `havn diff` matches the rows of a SQL model
+with a `-- havn:primary_key = col` comment. The sample models are all tables.
 
 ## Python SQL Macros
 
@@ -1155,8 +1168,8 @@ contracts:
 
 **Operations:**
 - "Run the full pipeline and show me what happened"
-- "Run the incremental stream to pick up only new data"
-- "Set up a daily schedule for the full-refresh stream"
+- "Run the incremental job to rebuild only what changed"
+- "Add a daily schedule to the full-refresh job"
 - "Create a snapshot before I make changes"
 - "Generate a CI workflow for GitHub Actions"
 
