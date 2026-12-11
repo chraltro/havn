@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 
 const getPipelineRuns = vi.fn();
 const getHistory = vi.fn();
@@ -30,8 +30,23 @@ beforeEach(() => {
   ]);
 });
 
-describe("HistoryPanel", () => {
-  it("expands a run from the keyboard and says why its detail did not load", async () => {
+describe("HistoryPanel view mode", () => {
+  it("keeps the view the user chose when a pipeline run refreshes the list", async () => {
+    render(<HistoryPanel onOpenFile={vi.fn()} />);
+    await screen.findByRole("button", { name: /silver\.orders/ });
+
+    fireEvent.click(screen.getByRole("button", { name: "All entries" }));
+    expect(await screen.findByText(/Binder Error: column x not found/)).toBeInTheDocument();
+    const before = getPipelineRuns.mock.calls.length;
+    act(() => { window.dispatchEvent(new Event("havn-data-changed")); });
+    await waitFor(() => expect(getPipelineRuns.mock.calls.length).toBeGreaterThan(before));
+    await act(async () => {});
+
+    expect(screen.getByText(/Binder Error: column x not found/)).toBeInTheDocument();
+  });
+});
+
+describe("HistoryPanel", () => {  it("expands a run from the keyboard and says why its detail did not load", async () => {
     getPipelineRunDetail.mockRejectedValue(new Error("database is locked"));
     render(<HistoryPanel onOpenFile={vi.fn()} />);
 

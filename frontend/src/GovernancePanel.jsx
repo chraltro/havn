@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { api } from './api';
 import { useAuth } from './AuthContext';
+import LoadError from './LoadError';
 
 const ROLES = ['admin', 'editor', 'viewer'];
 const csv = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
@@ -134,11 +135,15 @@ function RowPolicies({ canManage, showConfirm, summary, onChanged }) {
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  // Separate from `error`: a failed load must not show the empty-state text below.
+  const [loadError, setLoadError] = useState(null);
 
   const load = useCallback(async () => {
     if (!canManage) return;
-    try { setPolicies((await api.listRowPolicies()) || []); }
-    catch (e) { setError(e.message || 'Failed to load row policies'); }
+    try {
+      setPolicies((await api.listRowPolicies()) || []);
+      setLoadError(null);
+    } catch (e) { setLoadError(e.message || 'Request failed'); }
   }, [canManage]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { if (canManage) api.listTables().then((t) => setTables(t || [])).catch(() => {}); }, [canManage]);
@@ -176,8 +181,9 @@ function RowPolicies({ canManage, showConfirm, summary, onChanged }) {
         {canManage && !form && <button style={s.btnPrimary} onClick={() => setForm(emptyPolicy())}>Add Row Policy</button>}
       </div>
       {error && <div style={s.error}>{error}</div>}
+      {loadError && <LoadError what="row policies" error={loadError} onRetry={load} style={{ marginBottom: 12 }} />}
       {form && <PolicyForm initial={form} tables={tables} onSave={save} onCancel={() => setForm(null)} saving={saving} />}
-      {canManage && policies.length === 0 && !form && (
+      {canManage && policies.length === 0 && !form && !loadError && (
         <div style={s.empty}>No row policies yet. Everyone who can read a table sees all of its rows.</div>
       )}
       {canManage && policies.length > 0 && (
@@ -209,7 +215,7 @@ function RowPolicies({ canManage, showConfirm, summary, onChanged }) {
           </tbody>
         </table>
       )}
-      {!canManage && (
+      {!canManage && summary && (
         readOnly.length === 0
           ? <div style={s.empty}>No row policies are in effect.</div>
           : <table style={s.table}>
@@ -378,7 +384,7 @@ export default function GovernancePanel({ showConfirm }) {
   const [error, setError] = useState(null);
 
   const loadSummary = useCallback(() => {
-    api.getGovernance().then(setSummary).catch((e) => setError(e.message || 'Failed to load governance summary'));
+    api.getGovernance().then((data) => { setSummary(data); setError(null); }).catch((e) => setError(e.message || 'Request failed'));
   }, []);
   useEffect(() => { loadSummary(); }, [loadSummary]);
 
@@ -394,7 +400,7 @@ export default function GovernancePanel({ showConfirm }) {
         </div>
       </div>
       <div style={s.content}>
-        {error && <div style={s.error}>{error}</div>}
+        {error && <LoadError what="the governance summary" error={error} onRetry={loadSummary} style={{ marginBottom: 12 }} />}
         {view === 'Row policies' && <RowPolicies canManage={canManage} showConfirm={showConfirm} summary={summary} onChanged={loadSummary} />}
         {view === 'Preview as user' && <Preview canManage={canManage} summary={summary} />}
         {view === 'Classifications' && <Classifications summary={summary} />}

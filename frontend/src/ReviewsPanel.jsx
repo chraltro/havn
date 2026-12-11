@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { api } from "./api";
 import { useAuth } from "./AuthContext";
 import { clickable } from "./a11y";
+import LoadError from "./LoadError";
 
 /* ------------------------------------------------------------------ */
 /* Formatters                                                          */
@@ -442,6 +443,7 @@ function PrDetail({ prId, onBack, showConfirm }) {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState("Changes");
   const [files, setFiles] = useState([]);
+  const [filesError, setFilesError] = useState(null);
   const [lineage, setLineage] = useState(null);
   const [error, setError] = useState(null);
   const [action, setAction] = useState(null); // "building", "merging", etc.
@@ -456,14 +458,19 @@ function PrDetail({ prId, onBack, showConfirm }) {
     setLoading(true);
     setError(null);
     try {
+      let diffError = null;
       const [p, b, d] = await Promise.all([
         api.getPr(prId),
         api.getPrBuild(prId).catch(() => null),
-        api.getPrDiff(prId).catch(() => ({ files: [] })),
+        api.getPrDiff(prId).catch((e) => {
+          diffError = e.message || "Request failed";
+          return { files: [] };
+        }),
       ]);
       setPr(p);
       setBuild(b && b.id ? b : null);
       setFiles(d?.files || []);
+      setFilesError(diffError);
     } catch (e) {
       setError(e.message || "Failed to load PR");
     } finally {
@@ -688,7 +695,7 @@ function PrDetail({ prId, onBack, showConfirm }) {
         )}
 
         {tab === "Changes" && (
-          <ChangesTab files={files} />
+          <ChangesTab files={files} error={filesError} onRetry={loadAll} />
         )}
         {tab === "Data Impact" && (
           <DataImpactTab build={build} onBuild={handleBuild} building={action === "building"} />
@@ -711,7 +718,10 @@ function PrDetail({ prId, onBack, showConfirm }) {
 }
 
 /* --- Changes tab --- */
-function ChangesTab({ files }) {
+function ChangesTab({ files, error, onRetry }) {
+  if (error) {
+    return <LoadError what="changed files" error={error} onRetry={onRetry} />;
+  }
   if (!files || files.length === 0) {
     return <div style={s.emptyState}>No files changed.</div>;
   }
