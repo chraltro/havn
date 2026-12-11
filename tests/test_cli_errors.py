@@ -178,3 +178,75 @@ def test_env_flag_still_selects_a_defined_environment(project):
 
     assert result.exit_code == 0, result.output
     assert (project / "prod.duckdb").exists()
+
+
+# ---------------------------------------------------------------------------
+# diff, lineage, impact
+# ---------------------------------------------------------------------------
+
+
+def test_diff_of_an_unknown_model_fails_and_lists_the_models(built):
+    result = run("diff", "nope.model", "--project", str(built))
+
+    assert result.exit_code == 1
+    assert "Model 'nope.model' not found" in flat(result)
+    assert "silver.orders" in flat(result)
+
+
+def test_diff_resolves_a_model_by_short_name(built):
+    result = run("diff", "orders", "--project", str(built))
+
+    assert result.exit_code == 0, result.output
+    assert "silver.orders" in flat(result)
+
+
+def test_diff_with_nothing_changed_still_exits_0(built):
+    result = run("diff", "--project", str(built))
+
+    assert result.exit_code == 0, result.output
+
+
+def test_diff_of_a_model_with_a_syntax_error_prints_it_once_and_exits_1(built):
+    add_model(built, "gold", "broken", "SELEC 1 FROM")
+
+    result = run("diff", "gold.broken", "--project", str(built))
+
+    assert result.exit_code == 1
+    assert flat(result).count("syntax error") == 1
+
+
+def test_lineage_of_a_model_with_a_syntax_error_says_so_and_exits_1(built):
+    add_model(built, "gold", "broken", "SELEC 1 FROM")
+
+    result = run("lineage", "gold.broken", "--project", str(built))
+
+    assert result.exit_code == 1
+    assert "Could not parse the SQL of gold.broken" in flat(result)
+    assert "Unexpected token" in flat(result)
+    assert "\x1b" not in result.output
+
+
+def test_impact_of_a_column_the_model_does_not_have_exits_1(built):
+    add_model(built, "gold", "by_region", "SELECT region, amount FROM silver.orders")
+
+    result = run("impact", "silver.orders", "--column", "nope", "--project", str(built))
+
+    assert result.exit_code == 1
+    assert "Column 'nope' is not in silver.orders" in flat(result)
+    assert "order_id" in flat(result)
+
+
+def test_impact_of_a_real_column_still_works(built):
+    add_model(built, "gold", "by_region", "SELECT region, amount FROM silver.orders")
+
+    result = run("impact", "silver.orders", "--column", "amount", "--project", str(built))
+
+    assert result.exit_code == 0, result.output
+    assert "gold.by_region.amount" in flat(result)
+
+
+def test_impact_column_check_is_skipped_when_the_model_was_never_built(project):
+    # No warehouse: the columns cannot be determined, so nothing is rejected.
+    result = run("impact", "silver.orders", "--column", "nope", "--project", str(project))
+
+    assert result.exit_code == 0, result.output

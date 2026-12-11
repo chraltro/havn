@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from havn.textio import read_project_text
 
+import re
 from pathlib import Path
 from typing import Annotated, Optional
 
@@ -189,6 +190,21 @@ def debug(
 # --- impact ---
 
 
+def _known_columns(conn, model: str) -> list[str]:
+    """Output columns of a built model: the persisted schema, else the catalog.
+
+    Empty when neither knows the model (not built yet), so callers keep their
+    behaviour rather than guess.
+    """
+    from havn.engine.sql_analysis import fetch_column_catalog
+    from havn.engine.transform.columns import load_model_columns
+
+    persisted = load_model_columns(conn, model)
+    if persisted:
+        return [c["name"] for c in persisted]
+    return fetch_column_catalog(conn).get(model.lower(), [])
+
+
 @app.command()
 def impact(
     model: Annotated[str, typer.Argument(help="Model name (e.g. silver.customers)")],
@@ -229,6 +245,12 @@ def impact(
         ensure_meta_table(conn)
 
     try:
+        if column and conn:
+            known = _known_columns(conn, model)
+            if known and column.lower() not in {c.lower() for c in known}:
+                console.print(f"[red]Column '{column}' is not in {model}.[/red]")
+                console.print(f"[dim]Columns: {', '.join(known)}[/dim]")
+                raise typer.Exit(1)
         result = impact_analysis(models, model, column=column, conn=conn)
 
         if json_output:
@@ -279,6 +301,8 @@ def lineage(
     """Show column-level lineage for a model. Traces each output column back to its source."""
     import json as json_mod
 
+    from rich.markup import escape
+
     from havn.engine.database import open_warehouse
     from havn.engine.transform import discover_all_models, extract_column_lineage
 
@@ -299,6 +323,12 @@ def lineage(
             if available:
                 console.print(f"[dim]Available: {', '.join(available)}[/dim]")
             raise typer.Exit(1)
+
+    if target.parse_error:
+        # sqlglot underlines the offending token with ANSI codes.
+        reason = re.sub(r"\x1b\[[0-9;]*m", "", target.parse_error)
+        console.print(f"[red]Could not parse the SQL of {target.full_name}:[/red] {escape(reason)}")
+        raise typer.Exit(1)
 
     # Open the warehouse (when present) so SELECT * and unqualified columns
     # can resolve through information_schema.
