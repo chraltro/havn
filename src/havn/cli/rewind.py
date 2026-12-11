@@ -1,4 +1,4 @@
-"""Pipeline Rewind commands: history, restore, gc."""
+"""Pipeline Rewind commands: runs, snapshot, sample, gc, restore."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from havn.cli import _load_config, _resolve_project, app, console
 
 @app.command()
 def rewind(
-    action: Annotated[str, typer.Argument(help="Action: history, runs, snapshot, gc")] = "runs",
+    action: Annotated[str, typer.Argument(help="Action: runs, snapshot, sample, gc")] = "runs",
     run_id: Annotated[Optional[str], typer.Option("--run", "-r", help="Run ID to inspect")] = None,
     model: Annotated[Optional[str], typer.Option("--model", "-m", help="Model name")] = None,
     limit: Annotated[int, typer.Option("--limit", "-n", help="Number of results")] = 20,
@@ -66,7 +66,7 @@ def rewind(
                 "running": "[blue]running[/blue]",
             }.get(r.status, r.status)
             tbl.add_row(
-                r.run_id[:12] + "...",
+                r.run_id[:8],
                 r.started_at[:19] if r.started_at else "-",
                 status_style,
                 r.trigger,
@@ -90,10 +90,10 @@ def rewind(
 
         snapshots = get_snapshots_for_run(project_dir, full_run_id)
         if not snapshots:
-            console.print(f"[yellow]No snapshots found for run {full_run_id[:12]}...[/yellow]")
+            console.print(f"[yellow]No snapshots found for run {full_run_id[:8]}[/yellow]")
             return
 
-        tbl = Table(title=f"Snapshots for Run {full_run_id[:12]}...")
+        tbl = Table(title=f"Snapshots for Run {full_run_id[:8]}")
         tbl.add_column("Model", style="bold")
         tbl.add_column("Rows", justify="right")
         tbl.add_column("Cols", justify="right")
@@ -124,7 +124,7 @@ def rewind(
             raise typer.Exit(1)
 
         if result["columns"] and result["rows"]:
-            tbl = Table(title=f"Sample: {model} @ {full_run_id[:12]}...")
+            tbl = Table(title=f"Sample: {model} @ {full_run_id[:8]}")
             for col in result["columns"]:
                 tbl.add_column(col)
             for row in result["rows"][:limit]:
@@ -194,17 +194,17 @@ def restore(
             # Show downstream models first
             downstream = get_downstream_models(model, transform_dir)
             if downstream:
-                console.print(f"[bold]Restoring {model} from run {full_run_id[:12]}...[/bold]")
+                console.print(f"[bold]Restoring {model} from run {full_run_id[:8]}[/bold]")
                 console.print(f"  Downstream models to re-run: {', '.join(downstream)}")
             else:
-                console.print(f"[bold]Restoring {model} from run {full_run_id[:12]}... (no downstream models)[/bold]")
+                console.print(f"[bold]Restoring {model} from run {full_run_id[:8]} (no downstream models)[/bold]")
 
             result = restore_with_cascade(
                 project_dir, conn, full_run_id, model, transform_dir,
                 db_config=config.database,
             )
         else:
-            console.print(f"[bold]Restoring {model} from run {full_run_id[:12]}... (no cascade)[/bold]")
+            console.print(f"[bold]Restoring {model} from run {full_run_id[:8]} (no cascade)[/bold]")
             result = restore_snapshot(project_dir, conn, full_run_id, model)
 
         if result["status"] == "error":

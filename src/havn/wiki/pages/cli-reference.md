@@ -201,8 +201,10 @@ havn tables [SCHEMA] [--env NAME] [--project PATH]
 Show recent run history.
 
 ```bash
-havn history [--limit N] [--project PATH]
+havn history [--limit N] [--all] [--project PATH]
 ```
+
+Rows for models that change detection found unchanged (`skipped`) are hidden; `--all` shows them.
 
 ## Semantic Layer
 

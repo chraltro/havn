@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Annotated, Optional
 
 import typer
+from rich.markup import escape
 from rich.table import Table
 
 from havn.cli import _resolve_project, app, console
@@ -13,29 +14,40 @@ from havn.cli import _resolve_project, app, console
 
 @app.command()
 def macros(
+    name: Annotated[
+        Optional[str],
+        typer.Argument(help="Show one macro with its full description"),
+    ] = None,
     project_dir: Annotated[
         Optional[Path],
         typer.Option("--project", "-p", help="Project directory (default: current dir)"),
     ] = None,
 ) -> None:
-    """List all registered Python and SQL macros."""
+    """List all registered Python and SQL macros.
+
+    The table shows the first line of each description; `havn macros NAME`
+    prints the whole of one.
+    """
     from havn.engine.macros import list_macros
 
     project_dir = _resolve_project(project_dir)
     items = list_macros(project_dir)
+
+    if name is not None:
+        _show_macro(name, items)
+        return
 
     if not items:
         console.print("[yellow]No macros found. Create a macros/ directory with Python or SQL files.[/yellow]")
         return
 
     table = Table(title="Registered Macros")
-    table.add_column("Name", style="bold")
-    table.add_column("Kind", style="cyan")
-    table.add_column("Origin")
+    table.add_column("Name", style="bold", no_wrap=True)
+    table.add_column("Kind", style="cyan", no_wrap=True)
+    table.add_column("Origin", no_wrap=True)
     table.add_column("Parameters")
-    table.add_column("Returns")
-    table.add_column("Source")
-    table.add_column("Description", max_width=50)
+    table.add_column("Returns", no_wrap=True)
+    table.add_column("Description")
 
     _KIND_LABELS = {"scalar": "Scalar", "table": "Table", "sql": "SQL"}
     _KIND_STYLES = {"scalar": "green", "table": "magenta", "sql": "cyan"}
@@ -47,13 +59,6 @@ def macros(
         params_str = ", ".join(
             f"{p['name']}: {p['type']}" for p in m.get("params", [])
         ) if m.get("params") else ""
-        # Stdlib entries carry a synthetic source label like
-        # ``<havn.stdlib.pii>``; show that as-is, otherwise the file name.
-        raw_src = m.get("source_file", "") or ""
-        if raw_src.startswith("<havn.stdlib"):
-            source = raw_src
-        else:
-            source = Path(raw_src).name if raw_src else ""
         kind = m.get("kind", "")
         label = _KIND_LABELS.get(kind, kind)
         style = _KIND_STYLES.get(kind, "")
@@ -75,8 +80,7 @@ def macros(
             origin,
             params_str,
             m.get("return_type", ""),
-            source,
-            m.get("docstring", ""),
+            _first_line(m.get("docstring", "")),
         )
 
     console.print(table)
@@ -84,3 +88,26 @@ def macros(
     if stdlib_count or user_count or package_count:
         summary += f" \u2014 {stdlib_count} stdlib, {package_count} package, {user_count} user"
     console.print(f"[dim]{summary}[/dim]")
+
+
+def _first_line(docstring: str) -> str:
+    lines = (docstring or "").strip().splitlines()
+    return lines[0].strip() if lines else ""
+
+
+def _show_macro(name: str, items: list[dict]) -> None:
+    import inspect
+
+    match = next((m for m in items if m["name"] == name), None)
+    if match is None:
+        console.print(f"[red]Macro '{escape(name)}' not found.[/red]")
+        console.print(f"[dim]Available: {', '.join(m['name'] for m in items)}[/dim]")
+        raise typer.Exit(1)
+    params = ", ".join(f"{p['name']}: {p['type']}" for p in match.get("params") or [])
+    returns = f" -> {match['return_type']}" if match.get("return_type") else ""
+    console.print(f"[bold]{escape(match['name'])}[/bold]({escape(params)}){escape(returns)}")
+    console.print(f"[dim]{escape(match.get('source_file') or '')}[/dim]")
+    doc = inspect.cleandoc(match.get("docstring") or "")
+    if doc:
+        console.print()
+        console.print(escape(doc), highlight=False)

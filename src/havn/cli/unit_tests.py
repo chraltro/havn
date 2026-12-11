@@ -70,8 +70,8 @@ def run_and_report(
 
     table = Table(title=None)
     table.add_column("", width=4)
-    table.add_column("Model", style="cyan")
-    table.add_column("Test", style="bold")
+    table.add_column("Model", style="cyan", no_wrap=True)
+    table.add_column("Test", style="bold", overflow="fold")
     table.add_column("Detail", max_width=60)
     table.add_column("Time", justify="right")
     for res in result.results:

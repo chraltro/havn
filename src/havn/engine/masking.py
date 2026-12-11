@@ -16,6 +16,8 @@ from typing import Any
 
 import duckdb
 
+from havn.masking_methods import MASKING_METHOD_NAMES
+
 
 # ---------------------------------------------------------------------------
 # Table bootstrap
@@ -435,7 +437,7 @@ def create_policy(
 ) -> dict:
     """Insert a new masking policy and return it."""
     if method not in _MASKING_FNS:
-        raise ValueError(f"Unknown masking method: {method!r}. Must be one of {list(_MASKING_FNS)}")
+        raise ValueError(f"Unknown masking method: {method!r}. Must be one of {list(MASKING_METHOD_NAMES)}")
 
     ensure_masking_table(conn)
     exempted = exempted_roles if exempted_roles is not None else ["admin"]

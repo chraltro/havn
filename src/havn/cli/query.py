@@ -28,6 +28,9 @@ def query(
     project_dir = _resolve_project(project_dir)
     config = _load_config(project_dir, env)
 
+    if csv and json_output:
+        raise typer.BadParameter("--csv and --json cannot be used together; pick one.")
+
     sql = sql.strip()
     if not sql:
         console.print("[red]Empty query. Provide a SQL statement to execute.[/red]")
@@ -64,7 +67,7 @@ def query(
         columns = [desc[0] for desc in result.description]
         # -n stops the fetch, rather than fetching every row and dropping most.
         rows = result.fetchmany(limit) if limit > 0 else result.fetchall()
-        _print_rows(columns, rows, csv, json_output, f"{len(rows)} rows")
+        _print_rows(columns, rows, csv, json_output)
     except Exception as e:
         from rich.markup import escape
 
@@ -85,7 +88,7 @@ def _err_console():
     return Console(stderr=True)
 
 
-def _print_rows(columns: list, rows: list, csv: bool, json_output: bool, footer: str) -> None:
+def _print_rows(columns: list, rows: list, csv: bool, json_output: bool, via: str | None = None) -> None:
     """Write a query result as CSV, JSON or a table.
 
     CSV and JSON are written to stdout verbatim. Through Rich they were
@@ -119,6 +122,9 @@ def _print_rows(columns: list, rows: list, csv: bool, json_output: bool, footer:
     for row in rows:
         table.add_row(*[Text(str(v)) for v in row])
     console.print(table)
+    footer = f"{len(rows)} {'row' if len(rows) == 1 else 'rows'}"
+    if via:
+        footer += f" (via server at {via})"
     console.print(f"[dim]{escape(footer)}[/dim]")
 
 
@@ -279,7 +285,7 @@ def _try_route_via_server(project_dir: Path, sql: str, csv: bool, json_output: b
     server_returned = len(rows)
     if limit > 0:
         rows = rows[:limit]
-    _print_rows(columns, rows, csv, json_output, f"{len(rows)} rows (via server at {server_label})")
+    _print_rows(columns, rows, csv, json_output, via=server_label)
     # Cut short by the server's own cap, not by the -n the user asked for.
     if truncated and not (limit > 0 and server_returned >= limit):
         # Always to stderr — must not contaminate CSV/JSON output piped to a file.
@@ -378,9 +384,15 @@ def tables(
 @app.command()
 def history(
     limit: Annotated[int, typer.Option("--limit", "-n", help="Number of entries")] = 20,
+    show_all: Annotated[bool, typer.Option("--all", "-a", help="Include skipped rows (models found unchanged)")] = False,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
-    """Show recent run history."""
+    """Show recent run history.
+
+    Models that change detection found unchanged are logged as skipped. They
+    are hidden unless --all is given, so a few no-op runs do not push the
+    runs that built something out of the list.
+    """
     import duckdb
 
     from havn.config import load_project
@@ -391,18 +403,25 @@ def history(
 
     # Inline limit (server route doesn't accept parameters via /api/query).
     # ``int`` typing on the CLI option already validates this.
+    where = "" if show_all else "WHERE status <> 'skipped'"
     sql = f"""
         SELECT run_type, target, status, started_at, duration_ms, rows_affected, error
         FROM _havn.run_log
+        {where}
         ORDER BY started_at DESC
         LIMIT {int(limit)}
     """
+    hidden_sql = "SELECT count(*) FROM _havn.run_log WHERE status = 'skipped'"
 
     rows: list = []
+    hidden = 0
     server_label: str | None = None
     fetched = _fetch_via_server(project_dir, sql)
     if fetched is not None:
         _columns, rows, server_label, _truncated = fetched
+        if not show_all:
+            counted = _fetch_via_server(project_dir, hidden_sql)
+            hidden = counted[1][0][0] if counted is not None and counted[1] else 0
     else:
         if not _warehouse_exists(config, project_dir):
             console.print("[yellow]No warehouse database found.[/yellow]")
@@ -411,24 +430,39 @@ def history(
         try:
             try:
                 rows = conn.execute(sql).fetchall()
+                if not show_all:
+                    hidden = conn.execute(hidden_sql).fetchone()[0]
             except duckdb.CatalogException:
                 console.print("[yellow]No run history yet.[/yellow]")
                 return
         finally:
             conn.close()
 
+    note = (
+        f"{hidden} skipped {'row' if hidden == 1 else 'rows'} hidden; --all shows them"
+        if hidden else ""
+    )
     if not rows:
-        console.print("[yellow]No run history yet.[/yellow]")
+        console.print("[yellow]No run history yet.[/yellow]" if not hidden
+                      else "[yellow]No runs besides skipped ones.[/yellow]")
+        if note:
+            console.print(f"[dim]{note}[/dim]")
         return
 
+    # At 80 columns the target must stay whole: several models differ only in
+    # their last characters. The other columns fold, and the Error column,
+    # which would take the room the others need, appears only when a row has
+    # an error.
+    has_errors = any(row[6] for row in rows)
     table = Table(title="Run History")
-    table.add_column("Type", style="cyan")
-    table.add_column("Target", style="bold")
-    table.add_column("Status")
-    table.add_column("Time")
-    table.add_column("Duration", justify="right")
-    table.add_column("Rows", justify="right")
-    table.add_column("Error")
+    table.add_column("Type", style="cyan", overflow="fold")
+    table.add_column("Target", style="bold", no_wrap=True)
+    table.add_column("Status", overflow="fold")
+    table.add_column("Time", overflow="fold")
+    table.add_column("Duration", justify="right", overflow="fold")
+    table.add_column("Rows", justify="right", overflow="fold")
+    if has_errors:
+        table.add_column("Error", overflow="fold")
 
     for row in rows:
         status = row[2]
@@ -441,16 +475,20 @@ def history(
         dur = f"{row[4]}ms" if row[4] else ""
         rowcount = str(row[5]) if row[5] else ""
         error = (row[6][:60] + "...") if row[6] and len(row[6]) > 60 else (row[6] or "")
-        table.add_row(
+        cells = [
             row[0],
             row[1],
             f"{status_style}{row[2]}[/]",
             str(row[3])[:19] if row[3] else "",
             dur,
             rowcount,
-            error,
-        )
+        ]
+        if has_errors:
+            cells.append(error)
+        table.add_row(*cells)
 
     console.print(table)
+    if note:
+        console.print(f"[dim]{note}[/dim]")
     if server_label:
         console.print(f"[dim](via server at {server_label})[/dim]")

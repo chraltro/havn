@@ -43,6 +43,10 @@ STATUS_SKIPPED = "skipped_overlap"
 STATUS_MISSED = "missed"
 STATUS_INTERRUPTED = "interrupted"
 STATUS_CANCELLED = "cancelled"
+STATUSES = (
+    STATUS_QUEUED, STATUS_RUNNING, STATUS_SUCCESS, STATUS_FAILED, STATUS_SKIPPED,
+    STATUS_MISSED, STATUS_INTERRUPTED, STATUS_CANCELLED,
+)
 
 # History writes from the loop and the workers take turns; DuckDB allows
 # concurrent appends, but schema creation and the retention DELETE are

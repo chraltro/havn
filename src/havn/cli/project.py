@@ -143,6 +143,52 @@ def _yaml_dq(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"')
 
 
+def _init_target(name: str, directory: Optional[Path]) -> tuple[Path, str]:
+    """The directory ``havn init`` creates and the project name to record.
+
+    A bare name is also the directory name, and it appears unquoted in the
+    ``cd`` line and in commands people copy, so it is limited to letters,
+    digits, ``.``, ``-`` and ``_``. A path (``../x``, ``/srv/x``, ``.``) is
+    accepted as written and the project is named after its last component.
+    With ``--dir`` the name is only a label.
+    """
+    from rich.markup import escape
+
+    if directory is not None:
+        if not name.strip():
+            console.print("[red]The project name is empty.[/red]")
+            raise typer.Exit(code=1)
+        return directory, name
+    is_bare_name = Path(name).name == name and name not in (".", "..")
+    if is_bare_name and not re.fullmatch(r"\w[\w.-]*", name):
+        console.print(
+            f"[red]Invalid project name {escape(repr(name))}. Use letters, digits, "
+            "'-', '_' and '.', starting with a letter or digit.[/red]"
+        )
+        console.print(
+            "[dim]The name is also the directory havn creates. "
+            "To put the project elsewhere, give a path or pass --dir.[/dim]"
+        )
+        raise typer.Exit(code=1)
+    target = (Path.cwd() / name).resolve()
+    project_name = target.name
+    if not project_name:
+        console.print(f"[red]Cannot name a project after {escape(str(target))}.[/red]")
+        raise typer.Exit(code=1)
+    return target, project_name
+
+
+def _cd_command(path: Path | str) -> str:
+    """``cd <path>``, quoted if the shell would split or expand it."""
+    import os
+    import shlex
+
+    text = str(path)
+    if re.fullmatch(r"[\w./\\:~-]+", text):
+        return f"cd {text}"
+    return f"cd {shlex.quote(text) if os.name != 'nt' else chr(34) + text + chr(34)}"
+
+
 @app.command()
 def init(
     name: Annotated[str, typer.Argument(help="Project name")] = "my-project",
@@ -161,8 +207,12 @@ def init(
         havn init fjordbank --from https://example.com/template.tar.gz
         havn init my-proj   --from user/repo                  # GitHub shorthand
     """
+    from rich.markup import escape
+
+    cd_line = _cd_command(directory if directory is not None else name)
+    target, name = _init_target(name, directory)
     if from_url is not None:
-        _init_from_remote(name=name, directory=directory, url=from_url)
+        _init_from_remote(name=name, directory=target, url=from_url)
         return
 
     from havn.templates import (
@@ -196,7 +246,6 @@ def init(
         raise typer.Exit(code=1)
     from havn.engine.secrets import ENV_TEMPLATE
 
-    target = directory or Path.cwd() / name
     # A non-empty target is most likely an existing project: scaffolding over
     # it would replace project.yml, the sample models and, worst of all, .env
     # (secrets). A bare `.git` is fine (git init, then havn init .).
@@ -327,7 +376,7 @@ def init(
     (target / ".github").mkdir(parents=True, exist_ok=True)
     _write(target / ".github" / "copilot-instructions.md", COPILOT_INSTRUCTIONS_TEMPLATE, encoding="utf-8")
 
-    console.print(f"[green]Project '{name}' created at {target}[/green]")
+    console.print(f"[green]Project '{escape(name)}' created at {escape(str(target))}[/green]")
     if skipped:
         console.print(f"[yellow]Kept {len(skipped)} existing file(s):[/yellow] " + ", ".join(skipped))
     console.print()
@@ -337,14 +386,14 @@ def init(
     console.print()
     if empty:
         console.print("Quick start:")
-        console.print(f"  cd {name}")
+        console.print(f"  {escape(cd_line)}")
         console.print("  havn connect              # connect a data source")
         console.print("  havn serve                # open web UI")
         console.print()
         console.print("[dim]AI assistant ready — CLAUDE.md included for Claude Code, Cursor, and others.[/dim]")
     else:
         console.print("Quick start:")
-        console.print(f"  cd {name}")
+        console.print(f"  {escape(cd_line)}")
         console.print("  havn seed                   # load the magnitude_scale reference CSV")
         console.print("  havn jobs run full-refresh  # rebuild every model + export")
         console.print("  havn jobs run incremental   # quick re-run (only changed models)")
@@ -672,7 +721,8 @@ def status(
             try:
                 last = conn.execute(
                     "SELECT run_type, target, status, started_at, duration_ms "
-                    "FROM _havn.run_log ORDER BY started_at DESC LIMIT 1"
+                    "FROM _havn.run_log WHERE status <> 'skipped' "
+                    "ORDER BY started_at DESC LIMIT 1"
                 ).fetchone()
             except Exception:
                 last = None
@@ -914,6 +964,7 @@ def context(
                     """
                     SELECT run_type, target, status, started_at, error
                     FROM _havn.run_log
+                    WHERE status <> 'skipped'
                     ORDER BY started_at DESC
                     LIMIT 10
                     """
@@ -950,7 +1001,9 @@ def context(
     lines.append("- Adding new data sources or exports")
 
     output = "\n".join(lines)
-    console.print(output)
+    # Plain text: a status such as [success] or a materialization such as
+    # [table] is not markup and must reach the reader.
+    console.print(output, markup=False, highlight=False)
     console.print()
     console.print("[dim]---[/dim]")
     console.print("[dim]Copy the text above and paste it into any AI assistant.[/dim]")

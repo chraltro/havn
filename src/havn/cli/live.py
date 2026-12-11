@@ -17,7 +17,9 @@ from pathlib import Path
 from typing import Annotated, Optional
 
 import typer
+from rich.console import Group
 from rich.table import Table
+from rich.text import Text
 
 from havn.cli import _load_config, _resolve_project, app, console
 
@@ -136,15 +138,20 @@ def _fmt_ago(iso: str | None) -> str:
     return f"{_fmt_lag(max(secs, 0))} ago"
 
 
-def render_status(status: dict) -> Table:
+def render_status(status: dict) -> Group | Table:
     runner = status.get("runner") or {}
     title = "Live models"
     if runner.get("running"):
         title += f"  [green]runner up[/green] · {runner.get('refreshes', 0)} refreshes · {runner.get('cycles', 0)} cycles"
     else:
         title += "  [dim]runner not running[/dim]"
+    if not status.get("models"):
+        return Group(
+            Text.from_markup(title),
+            Text.from_markup("[dim]No live models. Add live=true to a model's @config.[/dim]"),
+        )
     table = Table(title=title, title_justify="left", expand=False)
-    table.add_column("Model", style="bold")
+    table.add_column("Model", style="bold", overflow="fold")
     table.add_column("Kind", style="dim")
     table.add_column("Status")
     table.add_column("Lag", justify="right")
@@ -174,8 +181,6 @@ def render_status(status: dict) -> Table:
             f"{m.get('events_per_second', 0):g}", _fmt_ago(m.get("last_refresh_at")),
             str(m.get("refreshes", 0)), detail,
         )
-    if not status.get("models"):
-        table.add_row("[dim]no live models (add live=true to a model's @config)[/dim]", "", "", "", "", "", "", "")
     return table
 
 

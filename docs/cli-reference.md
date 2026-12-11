@@ -304,8 +304,10 @@ havn tables [SCHEMA] [--env NAME] [--project PATH]
 Show recent run history.
 
 ```bash
-havn history [--limit N] [--project PATH]
+havn history [--limit N] [--all] [--project PATH]
 ```
+
+Rows for models that change detection found unchanged (`skipped`) are hidden; `--all` shows them.
 
 ## Semantic Layer
 
@@ -939,10 +941,10 @@ Also available from the web UI (Ship) and `POST /api/deploys`.
 List registered Python SQL macros.
 
 ```bash
-havn macros [--project PATH]
+havn macros [NAME] [--project PATH]
 ```
 
-Shows all macros discovered from the `macros/` directory, from installed packages, and from havn's built-in library: name, parameters, return type, origin, source file, and docstring.
+Shows all macros discovered from the `macros/` directory, from installed packages, and from havn's built-in library: name, parameters, return type, origin and the first line of the docstring. `havn macros NAME` prints one macro's signature, source file and full docstring.
 
 ### havn packages
 
