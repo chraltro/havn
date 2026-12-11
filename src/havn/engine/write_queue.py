@@ -80,6 +80,11 @@ class WriteQueue:
                 self._queue.task_done()
 
     @property
+    def busy(self) -> bool:
+        """Whether a submitted operation is waiting or running."""
+        return self._queue.unfinished_tasks > 0
+
+    @property
     def conn(self) -> duckdb.DuckDBPyConnection:
         """The underlying write connection (for init/setup only)."""
         return self._conn
@@ -130,15 +135,20 @@ class WriteQueue:
         """
         return cursor_for(self._conn)
 
-    def close(self) -> None:
-        """Shut down the queue and close the connection."""
+    def close(self, timeout: float = 5.0) -> None:
+        """Shut down the queue and close the connection.
+
+        A worker still running after ``timeout`` seconds keeps the connection:
+        closing it under a running statement can crash the process.
+        """
         try:
             self._queue.put(None, timeout=2)
         except queue.Full:
             logger.warning("Write queue is full during shutdown; dropping sentinel")
-        self._thread.join(timeout=5)
+        self._thread.join(timeout=timeout)
         if self._thread.is_alive():
-            logger.warning("Write queue worker did not exit within timeout")
+            logger.warning("Write queue worker did not exit within timeout; leaving its connection open")
+            return
         try:
             tag_default_catalog(self._conn, None)
         except Exception:

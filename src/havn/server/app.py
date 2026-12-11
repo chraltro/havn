@@ -71,7 +71,8 @@ async def _lifespan(app: FastAPI):
     On startup, start the DuckLake maintenance scheduler if the configured
     backend is DuckLake (no-op for DuckDB).
 
-    On shutdown, stop the streaming flush worker and the maintenance loop.
+    On shutdown, stop the live runner, the streaming flush worker and the
+    maintenance loop, then close the warehouse connection: they all use it.
     """
     global _maintenance
     _close_out_interrupted_work()
@@ -122,6 +123,9 @@ async def _lifespan(app: FastAPI):
             _maintenance.stop()
         except Exception:
             pass
+    from havn.server.deps import shutdown_shared_conn
+
+    shutdown_shared_conn()
 
 
 from havn import __version__ as _havn_version
@@ -255,7 +259,7 @@ def _maybe_start_checkpoint() -> bool:
     and a branch switch would see an idle warehouse mid-checkpoint.
     """
     global _last_checkpoint, _checkpoint_running
-    from havn.server.deps import request_finished, request_started
+    from havn.server.deps import register_checkpoint_thread, request_finished, request_started
 
     now = _time.time()
     with _checkpoint_lock:
@@ -265,7 +269,9 @@ def _maybe_start_checkpoint() -> bool:
         _checkpoint_running = True
     request_started()
     try:
-        _threading.Thread(target=_run_checkpoint, name="havn-checkpoint", daemon=True).start()
+        thread = _threading.Thread(target=_run_checkpoint, name="havn-checkpoint", daemon=True)
+        thread.start()
+        register_checkpoint_thread(thread)
     except Exception:
         with _checkpoint_lock:
             _checkpoint_running = False

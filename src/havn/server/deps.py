@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 import json
 import logging
 import re
@@ -283,6 +284,9 @@ _backend: WarehouseBackend | None = None
 _write_queue: WriteQueue | None = None
 _read_pool: SharedConnPool | None = None
 _init_lock = threading.Lock()
+# Set by the exit hook: the interpreter is ending, so nothing may reopen the
+# warehouse (and start a new write-queue thread) after it has been closed.
+_exiting = False
 
 
 def _get_backend() -> WarehouseBackend:
@@ -348,6 +352,8 @@ def _get_write_queue() -> WriteQueue:
     """Get or create the write queue singleton."""
     global _write_queue, _read_pool
     with _init_lock:
+        if _exiting:
+            raise RuntimeError("The server is shutting down; the warehouse connection is closed")
         if _write_queue is None or _read_pool is None:
             backend = _get_backend()
             project_dir = _get_project_dir()
@@ -419,9 +425,19 @@ def reregister_macros_on_shared_conns(project_dir: Path) -> None:
 # order: _conn_use_lock first, _init_lock second, on both paths.
 _conn_use_lock = threading.Lock()
 _checkpoint_cursor: duckdb.DuckDBPyConnection | None = None
+# The last background checkpoint thread started (see app.py). A reset and
+# shutdown wait for it after closing the connection, so it is not still
+# running when the caller goes on, or when the interpreter exits.
+_checkpoint_thread: threading.Thread | None = None
 # How long a reset waits for an interrupted checkpoint before logging that it
 # is still waiting.
 _RESET_WAIT_WARN_S = 5.0
+# Bound on each wait at shutdown, and on waiting for the checkpoint thread to
+# end after a reset. Shutdown waits at most three times this (checkpoint lock,
+# write-queue worker, checkpoint thread), and only when it races new work.
+_THREAD_STOP_TIMEOUT_S = 2.0
+# What kept the connection open at the last shutdown attempt, if anything.
+_left_open_reason: str | None = None
 
 
 @contextmanager
@@ -454,25 +470,48 @@ def background_write_cursor():
                 logger.debug("Closing the background cursor failed", exc_info=True)
 
 
-def _acquire_conn_use_lock() -> None:
+def _acquire_conn_use_lock(timeout: float | None = None) -> bool:
     """Take _conn_use_lock for a reset, interrupting a running checkpoint.
 
     The reset is about to close the connection, so the checkpoint's work is
     moot: interrupting it bounds the wait to how long DuckDB takes to notice
-    the interrupt, instead of the full checkpoint.
+    the interrupt, instead of the full checkpoint. With ``timeout``, gives up
+    that many seconds after the interrupt and returns False.
     """
     if _conn_use_lock.acquire(timeout=0.05):
-        return
+        return True
     cur = _checkpoint_cursor
     if cur is not None:
         try:
             cur.interrupt()
         except Exception:
             logger.debug("Interrupting the checkpoint failed", exc_info=True)
+    if timeout is not None:
+        return _conn_use_lock.acquire(timeout=timeout)
     if _conn_use_lock.acquire(timeout=_RESET_WAIT_WARN_S):
-        return
+        return True
     logger.warning("Connection reset is waiting for a background checkpoint to stop")
-    _conn_use_lock.acquire()
+    return _conn_use_lock.acquire()
+
+
+def register_checkpoint_thread(thread: threading.Thread) -> None:
+    """Record the background checkpoint thread app.py has started."""
+    global _checkpoint_thread
+    _checkpoint_thread = thread
+
+
+def _join_checkpoint_thread(timeout: float) -> None:
+    """Wait up to ``timeout`` seconds for the checkpoint thread to end.
+
+    Called with _conn_use_lock released: a checkpoint thread that has not
+    taken it yet needs it to find the connection gone and return.
+    """
+    thread = _checkpoint_thread
+    if thread is None or thread is threading.current_thread():
+        return
+    thread.join(timeout)
+    if thread.is_alive():
+        logger.warning("The background checkpoint thread did not end within %.0f s", timeout)
 
 
 def reset_shared_conn() -> None:
@@ -482,10 +521,82 @@ def reset_shared_conn() -> None:
         _reset_shared_conn_locked()
     finally:
         _conn_use_lock.release()
+    _join_checkpoint_thread(_THREAD_STOP_TIMEOUT_S)
 
 
-def _reset_shared_conn_locked() -> None:
-    global _backend, _write_queue, _read_pool
+def _shutdown_blocker() -> str | None:
+    """Why the connection must stay open at shutdown, or None.
+
+    What blocks a branch switch, plus the users of the connection that hold
+    no request or run lock: statements the resource manager is running
+    (model builds, notebook, governed and /v1/sql queries, webhook flushes)
+    and writes queued or running in the write queue. A background checkpoint
+    counts itself as a request in flight; it is not a blocker here, since
+    shutdown interrupts it and waits for it.
+    """
+    checkpoint = _checkpoint_thread
+    own = 1 if checkpoint is not None and checkpoint.is_alive() else 0
+    blocker = _switch_blocker(own)
+    if blocker:
+        return blocker
+    try:
+        from havn.engine.resource_manager import get_resource_manager
+
+        labels = [t.label for t in get_resource_manager().active_tasks()]
+    except Exception:
+        labels = []
+    if labels:
+        return f"{', '.join(sorted(labels))} still running"
+    wq = _write_queue
+    if wq is not None and wq.busy:
+        return "a write is still running in the write queue"
+    return None
+
+
+def shutdown_shared_conn() -> None:
+    """Close the warehouse connection when the server stops, if nothing uses it.
+
+    While anything still runs on the connection it is left open, as it was
+    before shutdown closed it at all: closing it under a running statement
+    can crash the process. Otherwise the same as reset_shared_conn(), with
+    every wait bounded by _THREAD_STOP_TIMEOUT_S.
+    """
+    global _left_open_reason
+    blocker = _shutdown_blocker()
+    if blocker:
+        # The exit hook repeats the server's own shutdown; say it once.
+        if _write_queue is not None and blocker != _left_open_reason:
+            logger.warning("Leaving the warehouse connection open at shutdown: %s", blocker)
+        _left_open_reason = blocker
+        return
+    if _acquire_conn_use_lock(timeout=_THREAD_STOP_TIMEOUT_S):
+        try:
+            _reset_shared_conn_locked(queue_timeout=_THREAD_STOP_TIMEOUT_S)
+        finally:
+            _conn_use_lock.release()
+    else:
+        logger.warning("A background checkpoint did not stop; leaving the warehouse connection open")
+    _join_checkpoint_thread(_THREAD_STOP_TIMEOUT_S)
+
+
+def _close_at_exit() -> None:
+    """Close the warehouse connection before the interpreter finalizes.
+
+    A daemon thread still inside a DuckDB call at finalization is torn down
+    mid-call, which can abort the process.
+    """
+    global _exiting
+    with _init_lock:
+        _exiting = True
+    shutdown_shared_conn()
+
+
+atexit.register(_close_at_exit)
+
+
+def _reset_shared_conn_locked(queue_timeout: float = 5.0) -> None:
+    global _backend, _write_queue, _read_pool, _left_open_reason
+    _left_open_reason = None
     with _init_lock:
         if _read_pool is not None:
             try:
@@ -495,7 +606,7 @@ def _reset_shared_conn_locked() -> None:
             _read_pool = None
         if _write_queue is not None:
             try:
-                _write_queue.close()
+                _write_queue.close(timeout=queue_timeout)
             except Exception:
                 pass
             _write_queue = None

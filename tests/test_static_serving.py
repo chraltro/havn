@@ -800,8 +800,179 @@ class _InterruptSpy:
         self._calls.append(1)
 
 
+def _late_checkpoint(server_app, started: threading.Event):
+    """A checkpoint thread that is still on its way to the connection when a
+    reset or shutdown runs."""
+    real = server_app._force_checkpoint
+
+    def late():
+        started.set()
+        threading.Event().wait(0.5)
+        real()
+
+    return late
+
+
+def test_reset_leaves_no_checkpoint_thread_running(client, monkeypatch):
+    import havn.server.app as server_app
+    from havn.server import deps
+
+    started = threading.Event()
+    monkeypatch.setattr(server_app, "_force_checkpoint", _late_checkpoint(server_app, started))
+    monkeypatch.setattr(server_app, "_last_checkpoint", 0.0)
+    assert client.get("/api/tables").status_code == 200  # opens the warehouse, starts a checkpoint
+    assert started.wait(timeout=5)
+    deps.reset_shared_conn()
+    assert [t.name for t in threading.enumerate() if t.name == "havn-checkpoint"] == []
+    assert deps._write_queue is None
+
+
+def test_server_shutdown_closes_the_connection_and_stops_its_threads(project, frontend, monkeypatch):
+    import havn.server.app as server_app
+    from havn.server import deps
+
+    monkeypatch.setattr(server_app, "PROJECT_DIR", project)
+    monkeypatch.setattr(server_app, "AUTH_ENABLED", False)
+    started = threading.Event()
+    monkeypatch.setattr(server_app, "_force_checkpoint", _late_checkpoint(server_app, started))
+    monkeypatch.setattr(server_app, "_last_checkpoint", 0.0)
+    with TestClient(server_app.app) as c:  # runs the lifespan, shutdown included
+        assert c.get("/api/tables").status_code == 200
+        assert started.wait(timeout=5)
+        wq = deps._write_queue
+        checkpoint = deps._checkpoint_thread
+        assert wq is not None and checkpoint is not None
+    assert (deps._backend, deps._write_queue, deps._read_pool) == (None, None, None)
+    assert not wq._thread.is_alive()
+    assert not checkpoint.is_alive()
+    with pytest.raises(duckdb.ConnectionException):
+        wq.conn.execute("SELECT 1")
+
+
+_SLOW_SQL = "SELECT count(*) FROM range(12000) a, range(12000) b WHERE (a.range + b.range) % 7 = 0"
+
+
+def _slow_sql_count() -> int:
+    per_residue = [len(range(r, 12000, 7)) for r in range(7)]
+    return sum(per_residue[r] * per_residue[(7 - r) % 7] for r in range(7))
+
+
+@pytest.mark.parametrize("user", ["pipeline", "resource_task", "write_queue"])
+def test_shutdown_leaves_the_connection_open_under_a_running_statement(client, monkeypatch, caplog, user):
+    """A statement on the shared connection outlives the shutdown hook: the
+    connection is left open, the statement finishes, and shutdown returns at
+    once instead of waiting for it."""
+    import logging
+    import time
+
+    from havn.engine.resource_manager import get_resource_manager
+    from havn.engine.write_queue import cursor_for
+    from havn.server import deps
+    from havn.server.routes.pipeline import _pipeline_state
+
+    wq = deps._get_write_queue()
+    started = threading.Event()
+    result: dict = {}
+
+    def statement(conn):
+        cur = cursor_for(conn)
+        try:
+            started.set()
+            return cur.execute(_SLOW_SQL).fetchone()
+        finally:
+            cur.close()
+
+    if user == "write_queue":
+        future = wq.submit(statement)
+    else:
+        if user == "pipeline":
+            # A run started from the UI: its worker thread holds no lock the
+            # connection knows about, only the pipeline state.
+            monkeypatch.setitem(_pipeline_state, "running", True)
+            monkeypatch.setitem(_pipeline_state, "operation_label", "transform")
+
+        def run():
+            if user == "resource_task":
+                with get_resource_manager().acquire_sync("query", "slow test query"):
+                    result["rows"] = statement(wq.conn)
+            else:
+                result["rows"] = statement(wq.conn)
+
+        worker = threading.Thread(target=run)
+        worker.start()
+    assert started.wait(timeout=5)
+    t0 = time.monotonic()
+    with caplog.at_level(logging.WARNING, logger="havn.server"):
+        deps.shutdown_shared_conn()
+    assert time.monotonic() - t0 < 1
+    assert any("Leaving the warehouse connection open at shutdown" in r.getMessage()
+               for r in caplog.records)
+    assert deps._write_queue is wq
+    if user == "write_queue":
+        rows = future.result(timeout=120)
+    else:
+        worker.join(timeout=120)
+        rows = result["rows"]
+    assert rows == (_slow_sql_count(),)
+    assert wq.conn.execute("SELECT 1").fetchone() == (1,)
+
+
+_EXIT_SCRIPT = r"""
+import atexit
+import sys
+import threading
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[1])
+state = {}
+
+
+def report():
+    # Registered before havn's exit hook, so it runs after it.
+    alive = sorted(t.name for t in threading.enumerate() if t.name.startswith("havn-"))
+    try:
+        state["wq"].conn.execute("SELECT 1")
+        conn = "open"
+    except Exception:
+        conn = "closed"
+    print("at exit:", alive, conn, flush=True)
+
+
+atexit.register(report)
+
+from fastapi.testclient import TestClient
+
+import havn.server.app as server_app
+from havn.server import deps
+
+server_app.PROJECT_DIR = Path(sys.argv[2])
+server_app.AUTH_ENABLED = False
+server_app._last_checkpoint = 0.0  # the first request starts a checkpoint
+client = TestClient(server_app.app)  # no lifespan: only the exit hook closes
+client.get("/api/tables")
+state["wq"] = deps._write_queue
+"""
+
+
+def test_exit_hook_closes_the_connection_and_stops_its_threads(project):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    import havn
+
+    src = str(Path(havn.__file__).resolve().parents[1])
+    proc = subprocess.run(
+        [sys.executable, "-c", _EXIT_SCRIPT, src, str(project)],
+        capture_output=True, text=True, timeout=120,
+    )
+    assert proc.returncode == 0, (proc.returncode, proc.stdout[-2000:], proc.stderr[-4000:])
+    assert "at exit: [] closed" in proc.stdout, (proc.stdout[-2000:], proc.stderr[-4000:])
+
+
 _RESET_RACE_SCRIPT = r"""
 import sys
+import threading
 from pathlib import Path
 
 sys.path.insert(0, sys.argv[1])
@@ -821,6 +992,8 @@ for i in range(int(sys.argv[3])):
     client.get("/api/tables")  # starts a background checkpoint...
     deps.reset_shared_conn()   # ...which a reset then races, as between tests
 deps.reset_shared_conn()
+leftover = [t.name for t in threading.enumerate() if t.name.startswith("havn-")]
+assert leftover == [], leftover
 print("clean exit")
 """
 

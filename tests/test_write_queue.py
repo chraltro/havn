@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 
 import duckdb
 import pytest
@@ -45,3 +46,26 @@ def test_read_pool_reads_through_the_write_connection_without_trying_another(
             assert cur.execute("SELECT x FROM t").fetchone() == (42,)
     finally:
         wq.close()
+
+
+def test_close_leaves_the_connection_to_a_worker_still_running(backend, caplog):
+    wq = WriteQueue(backend)
+    inside = threading.Event()
+    leave = threading.Event()
+
+    def busy(conn):
+        inside.set()
+        leave.wait(timeout=30)
+        return conn.execute("SELECT 1").fetchone()
+
+    future = wq.submit(busy)
+    assert inside.wait(timeout=5)
+    with caplog.at_level(logging.WARNING, logger="havn.server"):
+        wq.close(timeout=0.2)
+    assert any("leaving its connection open" in r.getMessage() for r in caplog.records)
+    leave.set()
+    # Closed under it, the task's statement would fail (or crash the process).
+    assert future.result(timeout=10) == (1,)
+    wq._thread.join(timeout=10)
+    assert not wq._thread.is_alive()
+    wq.conn.close()
