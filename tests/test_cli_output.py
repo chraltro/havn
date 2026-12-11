@@ -1,0 +1,158 @@
+"""CLI output, help text and small missing pieces found in a hands-on audit.
+
+Each test pins one behaviour. Commands run through ``app(...)`` as in
+test_cli_errors.py, so a traceback fails the test.
+"""
+from __future__ import annotations
+
+import io
+from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import dataclass
+
+import click
+import pytest
+
+from havn.cli import app
+
+
+@dataclass
+class Result:
+    exit_code: int
+    output: str
+
+
+def run(*args: str, columns: int | None = None) -> Result:
+    """Run a command through ``app(...)`` and capture what it prints.
+
+    ``columns`` sets the width rich lays tables out for; unset, a captured
+    stream gets 80, as a piped command does.
+    """
+    from havn.cli import console
+
+    buf = io.StringIO()
+    code = 0
+    saved = console._width
+    console.width = columns or 80
+    try:
+        with redirect_stdout(buf), redirect_stderr(buf):
+            try:
+                code = app(args=list(args), standalone_mode=False) or 0
+            except SystemExit as e:
+                code = e.code or 0
+            except click.exceptions.Exit as e:
+                code = e.exit_code
+            except click.ClickException as e:
+                e.show()
+                code = e.exit_code
+    finally:
+        console._width = saved
+    return Result(code, buf.getvalue())
+
+
+def flat(result: Result) -> str:
+    """Output with rich's line wrapping undone."""
+    return " ".join(result.output.split())
+
+
+MODEL = (
+    "@config materialized=table, schema=silver\n\n"
+    "SELECT 1 AS order_id, 'north' AS region\n"
+)
+
+
+@pytest.fixture
+def project(tmp_path):
+    (tmp_path / "project.yml").write_text("name: out\n", encoding="utf-8")
+    (tmp_path / "transform" / "silver").mkdir(parents=True)
+    (tmp_path / "transform" / "silver" / "orders.sql").write_text(MODEL, encoding="utf-8")
+    return tmp_path
+
+
+@pytest.fixture
+def noop_runs(project):
+    """A project built once, then transformed three times with nothing to do."""
+    for _ in range(4):
+        assert run("transform", "--project", str(project)).exit_code == 0
+    return project
+
+
+# ---------------------------------------------------------------------------
+# 1. No-op runs do not bury the runs that did something
+# ---------------------------------------------------------------------------
+
+
+def test_history_hides_skipped_rows_and_says_how_many(noop_runs):
+    out = flat(run("history", "--project", str(noop_runs)))
+
+    assert "success" in out
+    assert "skipped" not in out.replace("skipped rows hidden", "")
+    assert "3 skipped rows hidden; --all shows them" in out
+
+
+def test_history_all_includes_skipped_rows(noop_runs):
+    out = flat(run("history", "--all", "--project", str(noop_runs)))
+
+    assert "skipped" in out
+    assert "hidden" not in out
+
+
+def test_history_limit_counts_only_the_rows_shown(noop_runs):
+    out = flat(run("history", "-n", "1", "--project", str(noop_runs)))
+
+    assert "silver.orders" in out and "success" in out
+
+
+def test_history_with_only_skipped_rows_still_says_so(noop_runs):
+    from havn.config import load_project
+    from havn.engine.database import open_warehouse
+
+    config = load_project(noop_runs)
+    conn = open_warehouse(config, noop_runs)
+    try:
+        conn.execute("DELETE FROM _havn.run_log WHERE status <> 'skipped'")
+    finally:
+        conn.close()
+
+    out = flat(run("history", "--project", str(noop_runs)))
+
+    assert "No runs besides skipped ones" in out
+    assert "3 skipped rows hidden" in out
+
+
+def test_status_reports_the_last_run_that_was_not_skipped(noop_runs):
+    out = flat(run("status", "--project", str(noop_runs)))
+
+    assert "last run: transform silver.orders (success" in out
+
+
+def test_context_run_history_leaves_out_skipped_rows(noop_runs):
+    out = flat(run("context", "--project", str(noop_runs)))
+
+    assert "## Recent Run History" in out
+    assert "[success] transform: silver.orders" in out
+    assert "[skipped]" not in out
+
+
+# ---------------------------------------------------------------------------
+# 2. Rewind prints run ids that can be pasted back
+# ---------------------------------------------------------------------------
+
+
+def test_rewind_runs_prints_an_id_prefix_that_snapshot_accepts(project):
+    (project / "project.yml").write_text(
+        "name: out\nrewind:\n  enabled: true\n", encoding="utf-8"
+    )
+    assert run("transform", "--project", str(project)).exit_code == 0
+
+    listing = run("rewind", "runs", "--project", str(project)).output
+    assert "..." not in listing.split("Use havn")[0]
+    shown = next(
+        cells[1]
+        for cells in (line.split("\u2502") for line in listing.splitlines())
+        if len(cells) > 2 and cells[2].strip().startswith("20")
+    ).strip()
+    assert len(shown) == 8
+
+    result = run("rewind", "snapshot", "--run", shown, "--project", str(project))
+    assert result.exit_code == 0
+    assert "silver.orders" in result.output

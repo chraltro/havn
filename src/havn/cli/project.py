@@ -672,7 +672,8 @@ def status(
             try:
                 last = conn.execute(
                     "SELECT run_type, target, status, started_at, duration_ms "
-                    "FROM _havn.run_log ORDER BY started_at DESC LIMIT 1"
+                    "FROM _havn.run_log WHERE status <> 'skipped' "
+                    "ORDER BY started_at DESC LIMIT 1"
                 ).fetchone()
             except Exception:
                 last = None
@@ -914,6 +915,7 @@ def context(
                     """
                     SELECT run_type, target, status, started_at, error
                     FROM _havn.run_log
+                    WHERE status <> 'skipped'
                     ORDER BY started_at DESC
                     LIMIT 10
                     """
@@ -950,7 +952,9 @@ def context(
     lines.append("- Adding new data sources or exports")
 
     output = "\n".join(lines)
-    console.print(output)
+    # Plain text: a status such as [success] or a materialization such as
+    # [table] is not markup and must reach the reader.
+    console.print(output, markup=False, highlight=False)
     console.print()
     console.print("[dim]---[/dim]")
     console.print("[dim]Copy the text above and paste it into any AI assistant.[/dim]")
