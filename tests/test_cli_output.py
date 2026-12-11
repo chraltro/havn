@@ -8,6 +8,7 @@ from __future__ import annotations
 import io
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
+from pathlib import Path
 
 import click
 import pytest
@@ -515,3 +516,84 @@ def test_query_row_count_uses_the_singular(built):
     assert "1 row\n" in one and "1 rows" not in one
     assert "2 rows" in two
     assert "0 rows" in none
+
+
+# ---------------------------------------------------------------------------
+# 9. havn init
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def workdir(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+@pytest.mark.parametrize("name", ["bad name!", "x;rm", "a b", "q'uote", "dollar$"])
+def test_init_refuses_a_name_that_is_not_a_safe_directory_name(workdir, name):
+    result = run("init", name)
+
+    assert result.exit_code == 1
+    assert "Invalid project name" in flat(result)
+    assert list(workdir.iterdir()) == []
+
+
+@pytest.mark.parametrize("name", ["demo", "my-project", "fjord_bank", "v1.2", "Fjordbank\u00f8st"])
+def test_init_accepts_ordinary_names(workdir, name):
+    result = run("init", name, "--empty")
+
+    assert result.exit_code == 0, result.output
+    assert (workdir / name / "project.yml").exists()
+    assert f"cd {name}\n" in result.output.replace("\r", "")
+
+
+def test_init_without_a_name_still_creates_my_project(workdir):
+    result = run("init", "--empty")
+
+    assert result.exit_code == 0
+    assert "name: \"my-project\"" in (workdir / "my-project" / "project.yml").read_text(encoding="utf-8")
+
+
+def test_init_dot_names_the_project_after_the_directory(tmp_path, monkeypatch):
+    here = tmp_path / "already here"
+    here.mkdir()
+    monkeypatch.chdir(here)
+
+    result = run("init", ".", "--empty")
+
+    assert result.exit_code == 0, result.output
+    assert 'name: "already here"' in (here / "project.yml").read_text(encoding="utf-8")
+
+
+def test_init_accepts_a_relative_or_absolute_path(tmp_path, monkeypatch):
+    inside = tmp_path / "work"
+    inside.mkdir()
+    monkeypatch.chdir(inside)
+
+    assert run("init", "../sibling", "--empty").exit_code == 0
+    assert (tmp_path / "sibling" / "project.yml").exists()
+    assert 'name: "sibling"' in (tmp_path / "sibling" / "project.yml").read_text(encoding="utf-8")
+
+    absolute = tmp_path / "elsewhere" / "proj"
+    assert run("init", str(absolute), "--empty").exit_code == 0
+    assert (absolute / "project.yml").exists()
+
+
+def test_init_quotes_the_cd_line_when_the_path_needs_it(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    spaced = tmp_path / "my projects" / "demo"
+
+    result = run("init", str(spaced), "--empty", columns=400)
+
+    assert result.exit_code == 0
+    cd_lines = [line.strip() for line in result.output.splitlines() if line.strip().startswith("cd ")]
+    assert len(cd_lines) == 1
+    assert cd_lines[0] in (f'cd "{spaced}"', f"cd '{spaced}'")
+
+
+def test_init_with_dir_prints_that_directory_in_the_cd_line(workdir):
+    result = run("init", "demo", "--dir", "somewhere/else", "--empty")
+
+    assert result.exit_code == 0
+    assert f"cd {Path('somewhere/else')}" in result.output
+    assert "cd demo" not in result.output
