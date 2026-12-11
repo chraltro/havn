@@ -135,6 +135,19 @@ The Monaco editor in `havn serve`.
 | Find column references | Supported | Right-click in the editor, or `havn rename-column --dry-run`. Lists every site with the clause it sits in and click-to-jump. |
 | Multi-file write | Supported | `PUT /api/files` writes a batch as one unit, hash-checking every file first and restoring what it wrote if a later write fails. |
 
+## Network use of the web UI
+
+The web UI, the login page and published dashboards load their scripts, styles,
+fonts and images from the havn server, so they work without internet access and
+make no request to a third party of their own accord. The editor (Monaco) and
+the font files are served from the build. An image widget on a dashboard loads
+whatever URL its author entered, and requests you configure yourself
+(connectors, alert webhooks, `havn ask` providers) go where you point them.
+
+The interactive API pages are the exception: `/docs` loads Swagger UI from
+`cdn.jsdelivr.net`, and `/redoc` loads ReDoc from there and fonts from
+`fonts.googleapis.com`. FastAPI does this by default.
+
 ## Reuse
 
 | Feature | Status | Notes |
