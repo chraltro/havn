@@ -478,18 +478,12 @@ def built(project):
     return project
 
 
-def test_query_refuses_several_statements_as_the_server_does(built):
+def test_query_still_runs_several_statements_without_a_server(built):
+    """Scripts rely on `SET ...; SELECT ...` in one call."""
     result = run("query", "SELECT 1 AS a; SELECT 2 AS b", "--project", str(built))
 
-    assert result.exit_code == 1
-    assert "Multi-statement queries are not allowed. Run one statement at a time." in flat(result)
-
-
-def test_query_gate_and_cli_agree_on_what_is_several_statements():
-    from havn.engine.sql_safety import ReadOnlyQueryError, validate_read_only_query
-
-    with pytest.raises(ReadOnlyQueryError, match="Multi-statement"):
-        validate_read_only_query("SELECT 1; SELECT 2")
+    assert result.exit_code == 0, result.output
+    assert "b" in flat(result)
 
 
 @pytest.mark.parametrize(

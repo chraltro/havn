@@ -36,17 +36,6 @@ def query(
         console.print("[red]Empty query. Provide a SQL statement to execute.[/red]")
         raise typer.Exit(1)
 
-    # The server's /api/query refuses several statements; the direct path would
-    # run them all and print only the last result.
-    from havn.engine.sql_safety import split_statements, strip_sql_comments_and_strings
-
-    if len(split_statements(strip_sql_comments_and_strings(sql))) > 1:
-        _err_console().print(
-            "[red]Query error:[/red] Multi-statement queries are not allowed. "
-            "Run one statement at a time."
-        )
-        raise typer.Exit(1)
-
     if not _warehouse_exists(config, project_dir):
         console.print("[yellow]No warehouse database found. Run a pipeline first.[/yellow]")
         raise typer.Exit(1)
@@ -494,7 +483,9 @@ def history(
             dur,
             rowcount,
         ]
-        table.add_row(*cells, error) if has_errors else table.add_row(*cells)
+        if has_errors:
+            cells.append(error)
+        table.add_row(*cells)
 
     console.print(table)
     if note:
