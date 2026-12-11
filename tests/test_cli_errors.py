@@ -350,3 +350,37 @@ def test_an_empty_script_directory_is_not_an_error(project, kind):
     result = run(kind, "--project", str(project))
 
     assert result.exit_code == 0, result.output
+
+
+# ---------------------------------------------------------------------------
+# profile, perf
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("command", ["profile", "perf"])
+def test_unknown_model_is_reported_like_the_sibling_commands(built, command):
+    result = run(command, "nope.x", "--project", str(built))
+
+    assert result.exit_code == 1
+    assert "Model 'nope.x' not found" in flat(result)
+    assert "silver.orders" in flat(result)
+
+
+def test_profile_of_a_built_model_still_works(built):
+    result = run("profile", "silver.orders", "--project", str(built))
+
+    assert result.exit_code == 0, result.output
+    assert "silver.orders" in result.output
+
+
+def test_a_model_with_no_data_keeps_the_no_data_message_and_exits_0(built):
+    # Defined in the project, never built.
+    add_model(built, "gold", "later", "SELECT * FROM silver.orders")
+
+    profile = run("profile", "gold.later", "--project", str(built))
+    perf = run("perf", "gold.later", "--project", str(built))
+
+    assert profile.exit_code == 0, profile.output
+    assert "No profile data for 'gold.later'" in flat(profile)
+    assert perf.exit_code == 0, perf.output
+    assert "No builds recorded for gold.later" in flat(perf)

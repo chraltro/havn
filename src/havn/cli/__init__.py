@@ -109,6 +109,14 @@ def _load_config(project_dir: Path, env: str | None = None):
         raise typer.Exit(1)
 
 
+def _exit_model_not_found(name: str, models) -> None:
+    """Print ``Model 'name' not found`` with the known models, then exit 1."""
+    console.print(f"[red]Model '{escape(name)}' not found.[/red]")
+    if models:
+        console.print(f"[dim]Available: {', '.join(m.full_name for m in models)}[/dim]")
+    raise typer.Exit(1)
+
+
 def _warehouse_exists(config, project_dir: Path) -> bool:
     """Return True if the configured warehouse has been initialized.
 
