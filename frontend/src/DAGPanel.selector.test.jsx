@@ -4,13 +4,14 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 const listModels = vi.fn();
 const runSelection = vi.fn();
+const getRewindRuns = vi.fn();
 
 vi.mock("./api", () => ({
   api: {
     getDAG: () => Promise.resolve(DAG),
     getLineage: () => Promise.resolve(null),
     getAllLineage: () => Promise.resolve(null),
-    getRewindRuns: () => Promise.resolve([]),
+    getRewindRuns: (...args) => getRewindRuns(...args),
     getRewindSnapshots: () => Promise.resolve([]),
     listModels: (...args) => listModels(...args),
   },
@@ -38,6 +39,20 @@ describe("DAGPanel selector input", () => {
   beforeEach(() => {
     listModels.mockReset();
     runSelection.mockReset();
+    getRewindRuns.mockReset().mockResolvedValue([]);
+  });
+
+  it("says the run history could not be loaded instead of 'No pipeline runs recorded'", async () => {
+    getRewindRuns.mockRejectedValueOnce(new Error("snapshot store unreadable"));
+    render(<DAGPanel onOpenFile={vi.fn()} showConfirm={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Rewind" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("Could not load pipeline runs: snapshot store unreadable");
+    expect(screen.queryByText(/No pipeline runs recorded/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText(/No pipeline runs recorded/)).toBeInTheDocument();
   });
 
   it("highlights the nodes a previewed selector matched", async () => {

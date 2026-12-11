@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { format as formatSQL } from "sql-formatter";
 import { api } from "./api";
 import SortableTable from "./SortableTable";
+import LoadError from "./LoadError";
 import ChartPanel from "./ChartPanel";
 import ExplainPanel from "./ExplainPanel";
 import { useHintTriggerFn } from "./HintSystem";
@@ -118,8 +119,9 @@ function timeAgo(ts) {
  * Schema sidebar — lists schemas/tables. Click table name to insert
  * `schema.table` at cursor. Expand to see columns.
  */
-function SchemaSidebar({ tables, onInsert, maskingPolicies, onOpenModel }) {
+function SchemaSidebar({ tables, tablesError, onRetryTables, onInsert, maskingPolicies, onOpenModel }) {
   const [expanded, setExpanded] = useState({});
+  const [columnErrors, setColumnErrors] = useState({});
   const [search, setSearch] = useState("");
   // System schemas (_havn, information_schema, ...) start collapsed so the
   // user's own data is what the list shows; a search still reaches them.
@@ -159,15 +161,19 @@ function SchemaSidebar({ tables, onInsert, maskingPolicies, onOpenModel }) {
       return;
     }
     const [schema, table] = key.split(".");
+    setColumnErrors((prev) => ({ ...prev, [key]: null }));
     try {
       const info = await api.describeTable(schema, table);
       setExpanded((prev) => ({ ...prev, [key]: info.columns || [] }));
-    } catch {
-      setExpanded((prev) => ({ ...prev, [key]: [] }));
+    } catch (e) {
+      setColumnErrors((prev) => ({ ...prev, [key]: e.message || "Request failed" }));
     }
   }
 
   if (tables.length === 0) {
+    if (tablesError) {
+      return <LoadError what="tables" error={tablesError} onRetry={onRetryTables} style={{ margin: "8px" }} />;
+    }
     return <div style={sbSt.empty}>No tables in warehouse</div>;
   }
 
@@ -234,6 +240,9 @@ function SchemaSidebar({ tables, onInsert, maskingPolicies, onOpenModel }) {
                       {t.name}
                     </button>
                   </div>
+                  {columnErrors[key] && (
+                    <LoadError what="columns" error={columnErrors[key]} onRetry={() => toggleExpand(key)} style={{ margin: "2px 8px 4px 22px" }} />
+                  )}
                   {cols && cols.length > 0 && (
                     <div style={sbSt.colList}>
                       {cols.map((c) => {
@@ -320,6 +329,7 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
   const [error, setError] = useState(session.error);
   const [history, setHistory] = useState(getHistory);
   const [tables, setTables] = useState([]);
+  const [tablesError, setTablesError] = useState(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [viewMode, setViewMode] = useState(session.viewMode);
@@ -359,8 +369,13 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
   const colCacheRef = useRef({}); // schema.table -> columns[]
   const acRequestRef = useRef(0); // monotonic id to drop stale autocomplete responses
 
+  const loadTables = useCallback(() => {
+    setTablesError(null);
+    api.listTables().then(setTables).catch((e) => setTablesError(e.message || "Request failed"));
+  }, []);
+
   useEffect(() => {
-    api.listTables().then(setTables).catch((e) => console.warn("Failed to load tables:", e.message));
+    loadTables();
     api.listMaskingPolicies().then(policies => {
       const map = {};
       for (const p of policies) map[`${p.schema_name}.${p.table_name}.${p.column_name}`] = p.method;
@@ -859,7 +874,7 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
       <div style={st.main}>
         {/* Schema sidebar */}
         <div data-havn-hint="query-sidebar" data-havn-guide="query-tables" style={{ display: "flex", flexDirection: "column", width: sidebarWidth, flexShrink: 0 }}>
-          <SchemaSidebar tables={tables} onInsert={insertAtCursor} maskingPolicies={maskingPolicies} onOpenModel={onOpenModel} />
+          <SchemaSidebar tables={tables} tablesError={tablesError} onRetryTables={loadTables} onInsert={insertAtCursor} maskingPolicies={maskingPolicies} onOpenModel={onOpenModel} />
         </div>
         <ResizeHandle direction="horizontal" label="Resize table list" onResize={onSidebarResize} onResizeStart={() => { hideCompletions(); onSidebarResizeStart(); }} />
 

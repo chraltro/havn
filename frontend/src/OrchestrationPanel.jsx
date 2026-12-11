@@ -2546,13 +2546,21 @@ function StepPreview({ target }) {
   const [error, setError] = useState(null);
 
   useEffect(() => {
+    // The preview belongs to one target: a previous target's rows or error must not carry over.
+    setPreview(null);
+    setError(null);
     const parts = target.split(".");
-    if (parts.length !== 2) return;
+    if (parts.length !== 2) {
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
     setLoading(true);
     api.getStepPreview(parts[0], parts[1], 8)
-      .then(setPreview)
-      .catch((e) => setError(e.message || "Preview unavailable"))
-      .finally(() => setLoading(false));
+      .then((data) => { if (!cancelled) setPreview(data); })
+      .catch((e) => { if (!cancelled) setError(e.message || "Preview unavailable"); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, [target]);
 
   if (loading) return <div style={{ padding: "6px 0", fontSize: 11, color: "var(--havn-text-dim)" }}>Loading preview...</div>;
