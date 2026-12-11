@@ -10,7 +10,6 @@ from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
 from pathlib import Path
 
-import click
 import pytest
 
 from havn.cli import app
@@ -40,10 +39,13 @@ def run(*args: str, columns: int | None = None) -> Result:
                 code = app(args=list(args), standalone_mode=False) or 0
             except SystemExit as e:
                 code = e.code or 0
-            except click.exceptions.Exit as e:
-                code = e.exit_code
-            except click.ClickException as e:
-                e.show()
+            except Exception as e:
+                # typer raises click's exceptions, or its own copies of them
+                # in releases that bundle click; both carry exit_code.
+                if not hasattr(e, "exit_code"):
+                    raise
+                if hasattr(e, "show"):
+                    e.show()
                 code = e.exit_code
     finally:
         console._width = saved
@@ -191,7 +193,9 @@ def test_action_help_lists_exactly_the_actions_the_command_handles(command, modu
     import re
 
     # Drop the box-drawing characters so a wrapped argument reads as one line.
-    help_text = " ".join(re.sub(r"[\u2500-\u257f]", " ", run(command, "--help").output).split())
+    # and the colour codes a terminal-less CI run still gets.
+    raw = re.sub(r"\x1b\[[0-9;]*m", "", run(command, "--help").output)
+    help_text = " ".join(re.sub(r"[\u2500-\u257f]", " ", raw).split())
     listed = re.search(r"Action: ([\w, -]+?) \[", help_text)
     assert listed, help_text
     words = {w for w in re.split(r"[\s,]+", listed.group(1)) if w and w != "or"}
