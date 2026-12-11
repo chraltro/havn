@@ -61,7 +61,7 @@ const CSS = `
 }
 .havn-rail-badge {
   position: absolute; top: 2px; right: 8px; min-width: 16px; height: 16px; padding: 0 4px;
-  border-radius: 8px; background: var(--havn-red); color: #fff; font: 600 9.5px/16px var(--havn-font);
+  border-radius: 8px; background: var(--havn-red); color: var(--havn-on-red); font: 600 9.5px/16px var(--havn-font);
 }
 .havn-rail-spacer { flex: 1; }
 @media (max-width: 760px) {

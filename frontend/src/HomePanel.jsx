@@ -458,7 +458,7 @@ const s = {
   errorBox: { color: "var(--havn-red)", fontSize: 13 },
   link: { background: "none", border: "none", padding: 0, color: "var(--havn-accent)", cursor: "pointer", fontSize: 12.5, fontFamily: "inherit" },
   btn,
-  btnPrimary: { ...btn, background: "var(--havn-accent)", borderColor: "var(--havn-accent)", color: "#fff", fontWeight: 500 },
+  btnPrimary: { ...btn, background: "var(--havn-accent)", borderColor: "var(--havn-accent)", color: "var(--havn-on-accent)", fontWeight: 500 },
   btnSm: { ...btn, padding: "3px 9px", fontSize: 12 },
-  btnSmPrimary: { ...btn, padding: "3px 9px", fontSize: 12, background: "var(--havn-accent)", borderColor: "var(--havn-accent)", color: "#fff" },
+  btnSmPrimary: { ...btn, padding: "3px 9px", fontSize: 12, background: "var(--havn-accent)", borderColor: "var(--havn-accent)", color: "var(--havn-on-accent)" },
 };

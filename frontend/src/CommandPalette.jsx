@@ -367,7 +367,7 @@ const cpStyles = {
   resultActive: {
     display: "flex", alignItems: "center", gap: "8px", padding: "6px 14px",
     cursor: "pointer", fontSize: "13px", background: "var(--havn-accent)",
-    color: "#fff", borderRadius: "0",
+    color: "var(--havn-on-accent)", borderRadius: "0",
   },
   resultIcon: {
     width: "22px", height: "20px", display: "flex", alignItems: "center", justifyContent: "center",

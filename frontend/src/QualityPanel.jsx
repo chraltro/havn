@@ -990,7 +990,7 @@ const s = {
   badge: (ok) => ({ padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 500, background: ok ? 'color-mix(in srgb, var(--havn-green) 15%, transparent)' : 'color-mix(in srgb, var(--havn-red) 15%, transparent)', color: ok ? 'var(--havn-green)' : 'var(--havn-red)' }),
   severityBadge: () => ({ padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 500, background: 'var(--havn-bg-tertiary)', color: 'var(--havn-text-secondary)' }),
   btn: { padding: '4px 12px', background: 'var(--havn-btn-bg)', color: 'var(--havn-text)', border: '1px solid var(--havn-btn-border)', borderRadius: 'var(--havn-radius-lg)', cursor: 'pointer', fontSize: 11, fontWeight: 500 },
-  btnPrimary: { padding: '4px 12px', background: 'var(--havn-green)', color: '#fff', border: '1px solid var(--havn-green-border)', borderRadius: 'var(--havn-radius-lg)', cursor: 'pointer', fontSize: 11, fontWeight: 500 },
+  btnPrimary: { padding: '4px 12px', background: 'var(--havn-green)', color: 'var(--havn-on-green)', border: '1px solid var(--havn-green-border)', borderRadius: 'var(--havn-radius-lg)', cursor: 'pointer', fontSize: 11, fontWeight: 500 },
   emptyCell: { padding: 0, borderBottom: '1px solid var(--havn-border)' },
   emptyState: { padding: '40px 20px', color: 'var(--havn-text-dim)', textAlign: 'center', fontSize: 13, lineHeight: 1.6 },
   emptyTitle: { fontSize: 14, fontWeight: 600, color: 'var(--havn-text-secondary)', marginBottom: 6 },

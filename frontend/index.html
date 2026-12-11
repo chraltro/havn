@@ -11,6 +11,19 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <style>
       * { margin: 0; padding: 0; box-sizing: border-box; }
+      /* Text on accent, green and red fills. ThemeProvider overrides these per theme;
+         the values here match havn Dark for the first paint and for any page that
+         renders without the provider. */
+      :root {
+        --havn-on-accent: #0B0E14;
+        --havn-on-green: #0B0E14;
+        --havn-on-red: #0B0E14;
+      }
+
+      /* Browsers do not inherit the font family into form controls, so a button
+         with no font set of its own would render in the system font. The family
+         only: the font shorthand would reset sizes too. */
+      button, input, select, textarea { font-family: inherit; }
       body {
         font-family: var(--havn-font, 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif);
         background: var(--havn-bg, #0B0E14);
@@ -175,7 +188,7 @@
       .resource-category-dials label { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--havn-text-dim, #8A94A7); }
       .resource-category-dials input { width: 84px; padding: 3px 6px; border: 1px solid var(--havn-border-light, #263044); background: var(--havn-bg, #0B0E14); color: var(--havn-text, #D0D6E0); border-radius: 4px; font-variant-numeric: tabular-nums; }
       .resource-category-actions { display: flex; gap: 6px; }
-      .resource-category-actions button { flex: 1; padding: 4px 8px; font-size: 12px; border-radius: 4px; border: 1px solid var(--havn-border-light, #263044); background: var(--havn-bg-raised, #141923); color: var(--havn-text, #D0D6E0); cursor: pointer; }
+      .resource-category-actions button { flex: 1; padding: 4px 8px; font-size: 12px; border-radius: 4px; border: 1px solid var(--havn-border-light, #263044); background: var(--havn-bg-secondary, #121620); color: var(--havn-text, #D0D6E0); cursor: pointer; }
       .resource-section h3 { font-size: 14px; font-weight: 600; margin-bottom: 6px; color: var(--havn-text-dim, #8A94A7); }
       .resource-task-table { width: 100%; border-collapse: collapse; font-size: 12px; }
       .resource-task-table th, .resource-task-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--havn-border-light, #263044); }

@@ -615,6 +615,6 @@ const s = {
   status: { display: "flex", alignItems: "center", gap: 8, marginRight: "auto", fontSize: 12, color: "var(--havn-text-secondary)", minWidth: 0, flex: "1 1 200px" },
   ellipsis: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 },
   btn: btnBase,
-  btnPrimary: { ...btnBase, background: "var(--havn-accent)", borderColor: "var(--havn-accent)", color: "#fff", fontWeight: 500 },
+  btnPrimary: { ...btnBase, background: "var(--havn-accent)", borderColor: "var(--havn-accent)", color: "var(--havn-on-accent)", fontWeight: 500 },
   kbd: { fontFamily: "var(--havn-font-mono)", fontSize: 10, opacity: 0.7, marginLeft: 4 },
 };

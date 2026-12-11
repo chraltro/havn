@@ -455,7 +455,7 @@ const st = {
     background: "var(--havn-green)",
     border: "1px solid var(--havn-green-border)",
     borderRadius: "var(--havn-radius-lg)",
-    color: "#fff",
+    color: "var(--havn-on-green)",
     cursor: "pointer",
     fontSize: "14px",
     fontWeight: 600,

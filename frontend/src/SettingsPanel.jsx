@@ -776,7 +776,7 @@ const sec = {
   addRow: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" },
   input: { flex: 1, minWidth: 0, padding: "7px 10px", background: "var(--havn-bg-tertiary)", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius)", color: "var(--havn-text)", fontSize: "13px", outline: "none" },
   roleSelect: { padding: "7px 10px", background: "var(--havn-bg-tertiary)", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius)", color: "var(--havn-text)", fontSize: "13px" },
-  addBtn: { padding: "7px 16px", background: "var(--havn-accent)", border: "none", borderRadius: "var(--havn-radius)", color: "#fff", cursor: "pointer", fontSize: "12px", fontWeight: 600, whiteSpace: "nowrap" },
+  addBtn: { padding: "7px 16px", background: "var(--havn-accent)", border: "none", borderRadius: "var(--havn-radius)", color: "var(--havn-on-accent)", cursor: "pointer", fontSize: "12px", fontWeight: 600, whiteSpace: "nowrap" },
   delBtn: { padding: "4px 10px", background: "transparent", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius)", color: "var(--havn-red)", cursor: "pointer", fontSize: "11px" },
   label: { display: "block", fontSize: "11px", fontWeight: 600, color: "var(--havn-text-secondary)", marginBottom: "5px", letterSpacing: "0.2px" },
   configTextarea: { width: "100%", padding: "10px 12px", background: "var(--havn-bg-tertiary)", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius)", color: "var(--havn-text)", fontFamily: "var(--havn-font-mono)", fontSize: "12px", lineHeight: 1.6, resize: "vertical", boxSizing: "border-box", outline: "none" },

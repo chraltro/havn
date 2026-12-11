@@ -158,7 +158,7 @@ export default function DiffPanel({ api, addOutput }) {
             borderRadius: "var(--havn-radius-lg)",
             border: "1px solid var(--havn-green-border)",
             background: "var(--havn-green)",
-            color: "#fff",
+            color: "var(--havn-on-green)",
             cursor: loading || (mode === "single" && !selectedModel) ? "not-allowed" : "pointer",
             fontSize: "11px",
             fontWeight: 500,
@@ -208,7 +208,7 @@ export default function DiffPanel({ api, addOutput }) {
                         cursor: "pointer",
                         background:
                           expandedModel === r.model
-                            ? "var(--bg-secondary)"
+                            ? "var(--havn-bg-secondary)"
                             : "transparent",
                       }}
                     >

@@ -646,14 +646,14 @@ const s = {
   code: { background: 'color-mix(in srgb, var(--havn-accent) 8%, transparent)', padding: '1px 5px', borderRadius: 3, fontSize: 12, fontFamily: 'var(--havn-font-mono)', color: 'var(--havn-accent)' },
 
   // Buttons
-  btnPrimary: { padding: '5px 14px', background: 'var(--havn-green)', color: '#fff', border: '1px solid var(--havn-green-border)', borderRadius: 'var(--havn-radius-lg)', cursor: 'pointer', fontSize: 11, fontWeight: 500, whiteSpace: 'nowrap' },
+  btnPrimary: { padding: '5px 14px', background: 'var(--havn-green)', color: 'var(--havn-on-green)', border: '1px solid var(--havn-green-border)', borderRadius: 'var(--havn-radius-lg)', cursor: 'pointer', fontSize: 11, fontWeight: 500, whiteSpace: 'nowrap' },
   btnCancel: { padding: '5px 14px', background: 'none', border: '1px solid var(--havn-border-light)', borderRadius: 'var(--havn-radius-lg)', color: 'var(--havn-text-secondary)', cursor: 'pointer', fontSize: 11, fontWeight: 500 },
   actionBtn: { padding: '3px 10px', background: 'var(--havn-btn-bg)', border: '1px solid var(--havn-btn-border)', borderRadius: 'var(--havn-radius)', cursor: 'pointer', fontSize: 11, fontWeight: 500, color: 'var(--havn-text)' },
   actionBtnDanger: { padding: '3px 10px', background: 'none', border: '1px solid var(--havn-border-light)', borderRadius: 'var(--havn-radius)', cursor: 'pointer', fontSize: 11, fontWeight: 500, color: 'var(--havn-red)' },
 
   // Error
   error: { display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', background: 'color-mix(in srgb, var(--havn-red) 12%, transparent)', color: 'var(--havn-red)', borderRadius: 'var(--havn-radius-lg)', marginBottom: 16, fontSize: 13 },
-  retryBtn: { padding: '2px 10px', background: 'none', border: '1px solid var(--havn-red-border)', borderRadius: 'var(--havn-radius)', color: 'var(--havn-red)', cursor: 'pointer', fontSize: 11, fontWeight: 500 },
+  retryBtn: { padding: '2px 10px', background: 'none', border: '1px solid color-mix(in srgb, var(--havn-red) 40%, transparent)', borderRadius: 'var(--havn-radius)', color: 'var(--havn-red)', cursor: 'pointer', fontSize: 11, fontWeight: 500 },
   dismissErrorBtn: { background: 'none', border: 'none', color: 'var(--havn-red)', cursor: 'pointer', fontSize: 16, lineHeight: 1, padding: '0 4px' },
 
   // Empty state

@@ -585,7 +585,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
             style={{
               ...st.toolBtn,
               background: editMode ? "var(--havn-green, #16a34a)" : undefined,
-              color: editMode ? "#fff" : undefined,
+              color: editMode ? "var(--havn-on-green)" : undefined,
             }}
             onClick={() => {
               if (editMode) saveDashboard({});
@@ -1037,7 +1037,7 @@ const st = {
   addBtn: {
     background: "var(--havn-accent)",
     border: "none",
-    color: "#fff",
+    color: "var(--havn-on-accent)",
     cursor: "pointer",
     padding: "5px 12px",
     borderRadius: 5,

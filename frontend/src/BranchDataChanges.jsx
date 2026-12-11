@@ -290,5 +290,5 @@ const st = {
   td: { padding: "3px 10px", borderBottom: "1px solid var(--havn-border)", whiteSpace: "nowrap", maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis" },
   link: { background: "none", border: "none", padding: 0, color: "var(--havn-accent)", cursor: "pointer", fontSize: 12.5, fontFamily: "inherit" },
   btn,
-  btnPrimary: { ...btn, background: "var(--havn-accent)", border: "1px solid var(--havn-accent)", color: "#fff", fontWeight: 500 },
+  btnPrimary: { ...btn, background: "var(--havn-accent)", border: "1px solid var(--havn-accent)", color: "var(--havn-on-accent)", fontWeight: 500 },
 };

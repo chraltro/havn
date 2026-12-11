@@ -778,7 +778,7 @@ function FieldTab({ idx, label, min, max, parts, setField }) {
                   style={{
                     padding: "4px 0",
                     background: active ? "var(--havn-accent)" : "var(--havn-bg-tertiary)",
-                    color: active ? "#fff" : "var(--havn-text)",
+                    color: active ? "var(--havn-on-accent)" : "var(--havn-text)",
                     border: "1px solid var(--havn-border-light)",
                     borderRadius: 4,
                     cursor: "pointer",
@@ -897,7 +897,7 @@ function DomTab({ parts, setParts }) {
                   style={{
                     padding: "4px 0",
                     background: active ? "var(--havn-accent)" : "var(--havn-bg-tertiary)",
-                    color: active ? "#fff" : "var(--havn-text)",
+                    color: active ? "var(--havn-on-accent)" : "var(--havn-text)",
                     border: "1px solid var(--havn-border-light)",
                     borderRadius: 4,
                     cursor: "pointer",
@@ -979,7 +979,7 @@ function MonthTab({ parts, setField }) {
               style={{
                 padding: "8px 0",
                 background: active ? "var(--havn-accent)" : "var(--havn-bg-tertiary)",
-                color: active ? "#fff" : "var(--havn-text)",
+                color: active ? "var(--havn-on-accent)" : "var(--havn-text)",
                 border: "1px solid var(--havn-border-light)",
                 borderRadius: 4,
                 cursor: "pointer",
@@ -1039,7 +1039,7 @@ function DowTab({ parts, setField }) {
               style={{
                 padding: "10px 0",
                 background: active ? "var(--havn-accent)" : "var(--havn-bg-tertiary)",
-                color: active ? "#fff" : "var(--havn-text)",
+                color: active ? "var(--havn-on-accent)" : "var(--havn-text)",
                 border: "1px solid var(--havn-border-light)",
                 borderRadius: 4,
                 cursor: "pointer",
@@ -2098,7 +2098,7 @@ function JobFormRow({ form, setForm, editing, saving, onSave, onCancel, onOpenCr
                     <span key={`${t}-${i}`} style={s.targetChip}>
                       <button
                         type="button"
-                        style={{ ...s.selectorBtn, background: up ? "var(--havn-accent)" : "transparent", color: up ? "#fff" : "var(--havn-accent)" }}
+                        style={{ ...s.selectorBtn, background: up ? "var(--havn-accent)" : "transparent", color: up ? "var(--havn-on-accent)" : "var(--havn-accent)" }}
                         onClick={() => {
                           const next = [...form.targets];
                           next[i] = buildSelector(inner, !up, down);
@@ -2113,7 +2113,7 @@ function JobFormRow({ form, setForm, editing, saving, onSave, onCancel, onOpenCr
                       <code style={{ fontSize: 11 }}>{inner}</code>
                       <button
                         type="button"
-                        style={{ ...s.selectorBtn, background: down ? "var(--havn-accent)" : "transparent", color: down ? "#fff" : "var(--havn-accent)" }}
+                        style={{ ...s.selectorBtn, background: down ? "var(--havn-accent)" : "transparent", color: down ? "var(--havn-on-accent)" : "var(--havn-accent)" }}
                         onClick={() => {
                           const next = [...form.targets];
                           next[i] = buildSelector(inner, up, !down);
@@ -2761,7 +2761,7 @@ const s = {
   btnPrimary: {
     padding: "4px 12px",
     background: "var(--havn-accent)",
-    color: "#fff",
+    color: "var(--havn-on-accent)",
     border: "1px solid var(--havn-accent)",
     borderRadius: "var(--havn-radius-lg)",
     cursor: "pointer",

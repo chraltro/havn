@@ -58,10 +58,10 @@ const CATEGORY_COLORS = {
 };
 
 const CATEGORY_BG = {
-  scan: "rgba(var(--havn-accent-rgb, 100,180,180), 0.10)",
-  join: "rgba(var(--havn-green-rgb, 80,180,100), 0.10)",
-  sort: "rgba(var(--havn-yellow-rgb, 200,180,60), 0.10)",
-  filter: "rgba(var(--havn-purple-rgb, 160,100,200), 0.10)",
+  scan: "color-mix(in srgb, var(--havn-accent) 10%, transparent)",
+  join: "color-mix(in srgb, var(--havn-green) 10%, transparent)",
+  sort: "color-mix(in srgb, var(--havn-yellow) 10%, transparent)",
+  filter: "color-mix(in srgb, var(--havn-purple) 10%, transparent)",
   aggregate: "rgba(224, 128, 80, 0.10)",
   project: "rgba(128, 128, 128, 0.06)",
   other: "rgba(128, 128, 128, 0.04)",

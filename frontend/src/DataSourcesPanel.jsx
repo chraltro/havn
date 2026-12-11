@@ -86,7 +86,7 @@ function CDCSection({ addOutput }) {
                 {confirmReset === (c.connector || c.name) ? (
                   <span style={{ display: 'flex', gap: 4 }}>
                     <button onClick={() => handleReset(c.connector || c.name)} disabled={resetting === (c.connector || c.name)}
-                      style={{ padding: '4px 12px', background: 'var(--havn-red-bg)', color: 'var(--havn-red)', border: '1px solid var(--havn-red-border)', borderRadius: 'var(--havn-radius-lg)', cursor: 'pointer', fontSize: 11, fontWeight: 500 }}>
+                      style={{ padding: '4px 12px', background: 'color-mix(in srgb, var(--havn-red) 12%, transparent)', color: 'var(--havn-red)', border: '1px solid color-mix(in srgb, var(--havn-red) 40%, transparent)', borderRadius: 'var(--havn-radius-lg)', cursor: 'pointer', fontSize: 11, fontWeight: 500 }}>
                       {resetting === (c.connector || c.name) ? 'Resetting...' : 'Confirm'}
                     </button>
                     <button onClick={() => setConfirmReset(null)}
@@ -1007,7 +1007,7 @@ const st = {
 
   // Shared styles
   btn: { padding: "4px 12px", background: "var(--havn-btn-bg)", border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-text)", cursor: "pointer", fontSize: "11px", fontWeight: 500 },
-  btnPrimary: { padding: "4px 12px", background: "var(--havn-green)", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", color: "#fff", cursor: "pointer", fontSize: "11px", fontWeight: 500 },
+  btnPrimary: { padding: "4px 12px", background: "var(--havn-green)", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-on-green)", cursor: "pointer", fontSize: "11px", fontWeight: 500 },
   btnDanger: { padding: "4px 12px", background: "var(--havn-btn-bg)", border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-red)", cursor: "pointer", fontSize: "11px", fontWeight: 500 },
   btnText: { background: "none", border: "none", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: "11px", fontWeight: 500 },
   btnSmall: { padding: "2px 8px", background: "var(--havn-btn-bg)", border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius)", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: "11px" },
@@ -1045,7 +1045,7 @@ const st = {
   step: { display: "flex", alignItems: "center", gap: "6px", padding: "6px 12px", borderRadius: "var(--havn-radius-lg)", fontSize: "12px", color: "var(--havn-text-dim)", background: "var(--havn-bg-tertiary)" },
   stepActive: { color: "var(--havn-text)", background: "var(--havn-btn-bg)", fontWeight: 500 },
   stepNum: { width: "18px", height: "18px", borderRadius: "50%", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: "10px", fontWeight: 700, background: "var(--havn-bg-tertiary)", color: "var(--havn-text-secondary)" },
-  stepNumActive: { background: "var(--havn-accent)", color: "#fff" },
+  stepNumActive: { background: "var(--havn-accent)", color: "var(--havn-on-accent)" },
   stepLabel: {},
 
   // Test
