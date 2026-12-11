@@ -1,6 +1,6 @@
 # Configuration
 
-All havn project settings live in `project.yml` at the project root. This page documents every configuration option.
+All havn project settings live in `project.yml` at the project root. This page lists the `project.yml` options. Scheduler, environments, packages, governance, branches and live models also have pages of their own with more detail.
 
 ## Minimal Configuration
 
@@ -141,7 +141,7 @@ lint:
 ```
 
 - `dialect` -- SQL dialect for SQLFluff. Default: `duckdb`.
-- `rules` -- List of SQLFluff rules to enable. Default: all rules.
+- `rules` -- List of SQLFluff rules to enable. Default: a set of correctness rules (ambiguity, references, unused CTEs and similar). `havn lint --style` runs the full SQLFluff set, including layout, naming and capitalisation.
 
 ### Sources
 
@@ -238,7 +238,7 @@ alerts:
 - `channels` -- List of alert channels: `slack`, `webhook`, `log`
 - `slack_webhook_url` -- Slack incoming webhook URL
 - `webhook_url` -- Custom webhook URL for alerts
-- `on_success` -- Send alerts on pipeline success (default: false)
+- `on_success` -- Send alerts on pipeline success (default: true)
 - `on_failure` -- Send alerts on pipeline failure (default: true)
 
 ### Connectors (CDC)

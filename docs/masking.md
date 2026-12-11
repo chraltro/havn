@@ -33,7 +33,7 @@ Shows the first and/or last N characters, masking the middle with `*`.
 
 ```
 # show_first=2, show_last=4
-"555-123-4567" -> "55*******4567"
+"555-123-4567" -> "55******4567"
 ```
 
 Configuration: `show_first` (default 0), `show_last` (default 0).
@@ -101,7 +101,7 @@ distributions for analytics while hiding precise values.
 
 ```
 # bucket_size=10000
-42_500 -> "40000-49999"
+42_500 -> "40000-50000"
 ```
 
 Configuration: `bucket_size` (default 10000).
@@ -156,6 +156,8 @@ SHOW MASKING POLICIES
 -- Drop a policy
 DROP MASKING POLICY <policy_id>
 ```
+
+The SQL command takes only `hash`, `redact`, `null` and `partial` as the method, and takes no method settings. Use the REST API or the UI for the other methods and for settings such as `show_first`.
 
 ### Via REST API
 
@@ -261,7 +263,7 @@ When SQLGlot cannot parse a query (e.g., DuckDB-specific syntax), havn falls bac
 
 ## Security: Masked Column Access Restrictions
 
-Non-exempt users are **denied** from using masked columns in filtering, sorting, joining, or grouping contexts. Specifically, the following operations on masked columns return HTTP 403:
+Non-exempt users are **denied** from using masked columns in filtering, sorting, or joining contexts. Specifically, the following operations on masked columns return HTTP 403:
 
 - **WHERE** clauses -- `WHERE email = 'x'` is blocked
 - **ORDER BY** clauses -- `ORDER BY email` is blocked

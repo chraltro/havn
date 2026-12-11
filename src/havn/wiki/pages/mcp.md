@@ -37,9 +37,14 @@ Options:
 | `list_models` | Transform models with materialization and dependencies |
 | `get_model` | A model's SQL source, config, and dependencies |
 | `model_lineage` | Direct + transitive upstreams and downstreams |
+| `bind_model` | Resolve a model's SQL through the DuckDB binder without building it: inferred output columns and bind errors with line numbers |
 | `run_history` | Recent pipeline runs from `_havn.run_log` |
+| `run_unit_tests` | Run model unit tests from `tests/unit/*.yml` on fixture rows; reads nothing from the warehouse |
 | `list_metrics` | Semantic-layer metrics from `metrics/*.yml` |
 | `query_metric` | Query a metric by dimensions / grain / time range |
+| `ask` | Answer a business question from the semantic layer; returns the result, spec, compiled SQL, lineage and freshness (see [Ask](ask)) |
+| `submit_change_set` | Propose edits to model files and get the verification report. Nothing is written to the project; the user applies the change set from the UI |
+| `get_change_set` | A change set's status and verification report |
 | `run_transform` | Build models (omitted with `--read-only`) |
 
 ## How it coexists with `havn serve`
@@ -59,7 +64,7 @@ The MCP server has the same trust level as your local CLI:
   verbs, no `read_csv` / `read_parquet` / HTTP functions.
 - Reads use a read-only DuckDB connection — even a validator bypass could
   not write.
-- `run_transform` is the only mutating tool. It builds your own transform
+- `run_transform` is the only tool that builds or writes to the warehouse (`submit_change_set` builds into a scratch database and writes nothing to the project). It builds your own transform
   models (with Pipeline Rewind snapshots when enabled, so agent-triggered
   builds can be rolled back like any other run). Start with `--read-only`
   if the agent shouldn't build at all.

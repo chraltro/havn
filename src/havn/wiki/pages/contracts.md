@@ -258,7 +258,7 @@ All three must pass for `havn check` to exit with code 0.
 |---------|-------------------|----------------|
 | Location | Inside SQL files | Separate YAML files |
 | Evaluated | During `havn transform` | During `havn contracts` or `havn check` |
-| Severity | Always error | Configurable (error/warn) |
+| Severity | `error` by default; `, severity=warn` per assertion | `error` or `warn` per contract |
 | History | Stored in `assertion_results` | Stored in `contract_results` |
 | Use case | Model-specific checks | Cross-model, reusable rules |
 

@@ -1,6 +1,6 @@
 # havn Data Platform
 
-havn is a self-hosted data platform -- a lightweight alternative to Databricks and Snowflake. It uses DuckDB for OLAP analytics, plain SQL for transforms, and Python for ingest/export scripts. All data lives in a single `warehouse.duckdb` file. No data leaves your machine.
+havn is a self-hosted data platform, an alternative to Databricks and Snowflake. It uses DuckDB for OLAP analytics, plain SQL for transforms, and Python for ingest/export scripts. All data lives in a single `warehouse.duckdb` file. No data leaves your machine.
 
 ## Architecture Overview
 
@@ -69,7 +69,7 @@ The havn web interface is a React SPA (Single Page Application) built with Vite 
 - **Seeds** -- CSV files loaded as reference tables with change detection. See [Seeds](seeds).
 
 ### Connectors and Integration
-- **Data Connectors** -- Pre-built connectors for PostgreSQL, MySQL, Stripe, Shopify, HubSpot, Google Sheets, REST APIs, S3/GCS, CSV files, and webhooks. See [Connectors](connectors).
+- **Data Connectors** -- Pre-built connectors for PostgreSQL, MySQL, Stripe, Shopify, HubSpot, Google Sheets, REST APIs, S3/GCS, CSV files, webhooks, and the warehouses BigQuery, Snowflake, Redshift and Databricks. See [Connectors](connectors).
 - **CDC** -- Change Data Capture with high-watermark tracking, file modification tracking, and full-refresh modes. See [CDC](cdc).
 - **Sources** -- Declared external source metadata with freshness SLAs. See [Sources](sources).
 - **Import Wizard** -- Upload CSV/Parquet files or import from external databases through the web UI. See [Connectors](connectors).

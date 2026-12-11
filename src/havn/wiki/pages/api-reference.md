@@ -2,6 +2,10 @@
 
 havn exposes a REST API via FastAPI at `http://localhost:3000`. All endpoints are prefixed with `/api/`. When authentication is enabled (`havn serve --auth`), include an `Authorization: Bearer <token>` header. Full OpenAPI docs are available at `/docs` when the server is running.
 
+## Every route
+
+This page does not list every endpoint. Feature pages describe the routes for their own area, for example [Notebooks](notebooks), [Versioning](versioning) and [Masking](masking). The running server lists all of them: open `http://localhost:3000/docs` for the interactive page, or fetch `http://localhost:3000/openapi.json` for the OpenAPI schema. The `/docs` page loads its scripts from a CDN, so it needs internet access; `/openapi.json` does not.
+
 ## Authentication
 
 ### POST /api/auth/login

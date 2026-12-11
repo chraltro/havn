@@ -1,6 +1,6 @@
 # Data Quality
 
-havn provides a comprehensive data quality framework with three complementary systems: inline assertions in SQL models, automatic profiling, and freshness monitoring. For standalone quality rules, see [Contracts](contracts).
+havn checks data quality in three ways: inline assertions in SQL models, automatic profiling, and freshness monitoring. For standalone quality rules, see [Contracts](contracts).
 
 All three check the data that is currently in the warehouse. To check the SQL itself against fixed input rows, with no warehouse involved, see [Unit Tests](unit-tests).
 
@@ -87,22 +87,17 @@ Custom expressions are evaluated as `SELECT (<expression>) FROM <table>` and mus
 - All assertions for a model are evaluated (not short-circuited)
 - Results are stored in `_havn.assertion_results`
 
-### Assertion Debugging
+### Assertion Details
 
-When an assertion fails, havn provides diagnostic details to help you find the problem:
+A failed assertion stores a one-line detail with the numbers behind the failure:
 
-- **`unique(col)` failure** -- shows top 10 duplicated values with counts
-- **`no_nulls(col)` failure** -- shows null count, percentage, and sample rows with NULLs
-- **`accepted_values(col, [...])` failure** -- shows unexpected values with counts
-- **`row_count` failure** -- shows actual count vs threshold
+- **`unique(col)`** -- how many duplicates, and how many distinct values out of how many rows
+- **`no_nulls(col)`** -- null count and percentage
+- **`accepted_values(col, [...])`** -- how many rows have unexpected values, with a sample of them
+- **`row_count`** -- the actual count against the threshold
+- **A custom expression** -- how many rows violate it, or that it evaluated to false
 
-To re-run assertions with full diagnostics on demand:
-
-```bash
-curl http://localhost:3000/api/quality/assertion-debug/gold.customer_summary
-```
-
-In the web UI, click **"Re-run with diagnostics"** on any failed assertion in the Observe → Quality panel to see detailed debugging output.
+The detail is shown by `havn assertions` and in the `detail` field of `GET /api/assertions/{model}`. To look at the offending rows, query the model's table.
 
 ### Viewing Assertion Results
 
@@ -192,7 +187,7 @@ Shows all models with their last run time and whether they are stale (not rebuil
 havn freshness --sources
 ```
 
-Checks source freshness against SLAs declared in `project.yml`. See [Sources](sources).
+Reads each model's `@source_freshness` directives, then reports the row count and newest timestamp of every upstream source it names. See [Transforms](transforms) for the directive. The `freshness_hours` SLAs in `sources.yml` are used by `GET /api/sources/freshness`; see [Sources](sources).
 
 ### Freshness Alerts
 

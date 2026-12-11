@@ -66,13 +66,15 @@ sources:
 
 ## Freshness Monitoring
 
-When `freshness_hours` is set, havn can check whether source data is stale:
+When `freshness_hours` is set, `GET /api/sources/freshness` reports whether each source is stale. The CLI does not read `freshness_hours`: `havn freshness --sources` reports on the `@source_freshness` directives in model files instead (see [Transforms](transforms)).
 
 ### CLI
 
 ```bash
 havn freshness --sources
 ```
+
+For each model with `@source_freshness`, this shows the row count and newest timestamp of the upstream sources it names. `--source-min-rows N` marks a model stale when a source has fewer than N rows.
 
 ### API
 
@@ -112,7 +114,7 @@ Combine freshness checks with alerting:
 havn freshness --hours 24 --alert
 ```
 
-This sends a Slack or webhook notification for any stale sources (requires alerts configured in `project.yml`).
+This sends a Slack or webhook notification for each stale model (requires alerts configured in `project.yml`). The alert covers models, not the sources in `sources.yml`.
 
 ## Sources in Validation
 

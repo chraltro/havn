@@ -229,7 +229,7 @@ alerts:
 | `channels` | list | `[]` | Alert channels: `slack`, `webhook`, `log` |
 | `slack_webhook_url` | string | `null` | Slack incoming webhook URL |
 | `webhook_url` | string | `null` | Custom webhook URL for alerts |
-| `on_success` | bool | `false` | Send alerts on pipeline success |
+| `on_success` | bool | `true` | Send alerts on pipeline success |
 | `on_failure` | bool | `true` | Send alerts on pipeline failure |
 
 ### Sentinel (Schema Monitoring)

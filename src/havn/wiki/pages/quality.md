@@ -1,6 +1,6 @@
 # Data Quality
 
-havn provides a comprehensive data quality framework with four complementary systems: inline assertions in SQL models, automatic profiling, freshness monitoring, and alerting. For standalone quality rules, see [Contracts](contracts).
+havn checks data quality with inline assertions in SQL models, automatic profiling, freshness monitoring and alerting. For standalone quality rules, see [Contracts](contracts).
 
 ## Web UI Experience
 
@@ -204,7 +204,7 @@ Shows all models with their last run time and whether they are stale (not rebuil
 havn freshness --sources
 ```
 
-Checks source freshness against SLAs declared in `project.yml`. See [Sources](sources).
+Reads each model's `@source_freshness` directives and reports the row count and newest timestamp of every upstream source. The `freshness_hours` SLAs in `sources.yml` are used by `GET /api/sources/freshness`; see [Sources](sources).
 
 ### Freshness Alerts
 

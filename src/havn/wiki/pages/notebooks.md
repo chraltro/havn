@@ -263,12 +263,12 @@ Executes a specific cell and returns its output.
 
 ## Conversion
 
-Notebooks support conversion between formats:
+Two conversions are built in:
 
-- `.dpnb` to Python script -- Extracts code cells into a `.py` file
-- Python script to `.dpnb` -- Wraps a script in a single code cell
-- Model to notebook -- Converts a SQL model into an interactive notebook
-- Notebook to model -- Promotes a SQL cell to a transform model
+- Model to notebook -- `POST /api/notebooks/model-to-notebook/{model_name}` writes a notebook from a SQL model.
+- Notebook to model -- `POST /api/notebooks/promote-to-model` promotes a SQL cell to a transform model.
+
+There is no converter between `.dpnb` and `.py` files.
 
 ## Best Practices
 
@@ -276,7 +276,7 @@ Notebooks support conversion between formats:
 
 2. **Keep pipeline notebooks focused** -- Notebooks in `ingest/` should do one thing: load data. Keep exploration in `notebooks/`.
 
-3. **Use markdown cells** -- Document your analysis with markdown cells. Future you will thank present you.
+3. **Use markdown cells** -- Document what each step is for in markdown cells.
 
 4. **Debug with havn debug** -- When transforms fail, use `havn debug` instead of manually creating debug notebooks.
 

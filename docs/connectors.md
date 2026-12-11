@@ -155,18 +155,23 @@ Connector parameters marked as `secret` (passwords, API keys, tokens) are:
 The webhook connector receives data via HTTP POST and stores it in a landing table:
 
 ```bash
-havn connect webhook --name orders_webhook
+havn connect webhook --name orders_webhook --set table_name=orders
 ```
 
-Once configured, send data to the webhook endpoint:
+Once configured, send data to the webhook endpoint. The last part of the URL names the inbox table, so it must match `table_name`. The server refuses a request without the shared secret:
 
 ```bash
+export HAVN_WEBHOOK_SECRET=change-me      # set where `havn serve` runs
+
 curl -X POST http://localhost:3000/api/webhook/orders \
   -H "Content-Type: application/json" \
+  -H "X-Havn-Webhook-Secret: change-me" \
   -d '{"order_id": 123, "amount": 99.99}'
 ```
 
-Data is stored in `landing.<webhook_name>_inbox` with columns: `id`, `received_at`, `payload` (JSON).
+Use `HAVN_WEBHOOK_SECRET_ORDERS` to set a secret for one webhook only. For local development, `HAVN_WEBHOOK_OPEN=true` turns the check off. Payloads are capped at 5 MB.
+
+Data is stored in `landing.<name>_inbox` (here `landing.orders_inbox`) with columns: `id`, `received_at`, `payload` (JSON).
 
 ## Warehouse Connectors
 
