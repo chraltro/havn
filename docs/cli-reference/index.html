@@ -4834,8 +4834,9 @@ matched.</p>
 </code></pre></div>
 <h3 id="havn-history">havn history<a class="headerlink" href="#havn-history" title="Permanent link">&para;</a></h3>
 <p>Show recent run history.</p>
-<div class="highlight"><pre><span></span><code>havn<span class="w"> </span><span class="nb">history</span><span class="w"> </span><span class="o">[</span>--limit<span class="w"> </span>N<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span><span class="nb">history</span><span class="w"> </span><span class="o">[</span>--limit<span class="w"> </span>N<span class="o">]</span><span class="w"> </span><span class="o">[</span>--all<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
 </code></pre></div>
+<p>Rows for models that change detection found unchanged (<code>skipped</code>) are hidden; <code>--all</code> shows them.</p>
 <h2 id="semantic-layer">Semantic Layer<a class="headerlink" href="#semantic-layer" title="Permanent link">&para;</a></h2>
 <p>Metrics are defined as YAML in the project's <code>metrics/</code> directory. See <a href="semantic-layer">Semantic Layer</a> for the definition format.</p>
 <h3 id="havn-metrics">havn metrics<a class="headerlink" href="#havn-metrics" title="Permanent link">&para;</a></h3>
@@ -5732,9 +5733,9 @@ Ingest does not run; deploy the models, not the data feeding them.</p>
 <p>Also available from the web UI (Ship) and <code>POST /api/deploys</code>.</p>
 <h3 id="havn-macros">havn macros<a class="headerlink" href="#havn-macros" title="Permanent link">&para;</a></h3>
 <p>List registered Python SQL macros.</p>
-<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>macros<span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>macros<span class="w"> </span><span class="o">[</span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
 </code></pre></div>
-<p>Shows all macros discovered from the <code>macros/</code> directory, from installed packages, and from havn's built-in library: name, parameters, return type, origin, source file, and docstring.</p>
+<p>Shows all macros discovered from the <code>macros/</code> directory, from installed packages, and from havn's built-in library: name, parameters, return type, origin and the first line of the docstring. <code>havn macros NAME</code> prints one macro's signature, source file and full docstring.</p>
 <h3 id="havn-packages">havn packages<a class="headerlink" href="#havn-packages" title="Permanent link">&para;</a></h3>
 <p>Install and inspect shared model and macro packages. See <a href="../packages/">Packages</a>.</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>packages<span class="w"> </span>list<span class="w">               </span><span class="c1"># list installed packages: rev, commit, counts</span>
