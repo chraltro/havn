@@ -91,7 +91,17 @@ def _load_config(project_dir: Path, env: str | None = None):
     try:
         # The CLI is strict about a stale .havn-env: the user is right there
         # to fix it, and a silent fallback would build into another warehouse.
-        return load_project(project_dir, env=env or _active_env, strict_env_file=True)
+        config = load_project(project_dir, env=env or _active_env, strict_env_file=True)
+        # load_project treats --env as a no-op for a project without
+        # environments (the server and tests rely on that). On the command
+        # line it is almost always a typo that would run against the default
+        # warehouse, so say so.
+        if env and not config.environments:
+            raise UnknownEnvironmentError(
+                f"Unknown environment '{env}': project.yml defines no environments. "
+                "Add an environments: section, or leave out --env."
+            )
+        return config
     except (UnknownEnvironmentError, ProjectConfigError) as e:
         # A typo'd --env / .havn-env or a broken project.yml is a usage
         # error, not a crash.

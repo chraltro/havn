@@ -343,6 +343,9 @@ def explain(
     """
     import json as json_mod
 
+    import duckdb
+    from rich.markup import escape
+
     from havn.config import load_project
     from havn.engine.database import open_warehouse
     from havn.engine.explain import (
@@ -383,6 +386,11 @@ def explain(
             plan, text = explain_analyze_query(conn, target.query)
         else:
             plan, text = explain_query(conn, target.query)
+    except duckdb.Error as e:
+        # The model's SQL does not run against this warehouse: a missing
+        # table, a build that has not happened yet. `havn query` words it the same way.
+        console.print(f"[red]Query error:[/red] {escape(str(e))}")
+        raise typer.Exit(1)
     finally:
         conn.close()
 

@@ -131,3 +131,50 @@ def test_unknown_defer_target_is_a_normal_error(project):
         result = run(*command, "--project", str(project))
         assert result.exit_code == 1, command
         assert "environments.prod.defer: unknown environment 'nope'" in flat(result)
+
+
+# ---------------------------------------------------------------------------
+# explain
+# ---------------------------------------------------------------------------
+
+
+def add_model(project, schema: str, name: str, sql: str, config: str = "materialized=table") -> None:
+    folder = project / "transform" / schema
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{name}.sql").write_text(f"@config {config}, schema={schema}\n\n{sql}\n", encoding="utf-8")
+
+
+def test_explain_a_model_reading_a_missing_table_is_a_query_error(built):
+    add_model(built, "gold", "broken", "SELECT * FROM silver.not_there")
+
+    result = run("explain", "gold.broken", "--project", str(built))
+
+    assert result.exit_code == 1
+    assert "Query error:" in result.output
+    assert "not_there" in result.output
+
+
+# ---------------------------------------------------------------------------
+# --env on a project without environments
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "command",
+    [["transform"], ["tables"], ["query", "select 1"]],
+)
+def test_env_flag_is_rejected_when_the_project_defines_no_environments(built, command):
+    result = run(*command, "--env", "bogus", "--project", str(built))
+
+    assert result.exit_code == 1
+    assert "Unknown environment 'bogus'" in flat(result)
+    assert "defines no environments" in flat(result)
+
+
+def test_env_flag_still_selects_a_defined_environment(project):
+    write_project(project, "name: errs\nenvironments:\n  dev: {}\n  prod:\n    database:\n      path: prod.duckdb\n")
+
+    result = run("transform", "--env", "prod", "--project", str(project))
+
+    assert result.exit_code == 0, result.output
+    assert (project / "prod.duckdb").exists()
