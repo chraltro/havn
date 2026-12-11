@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { api } from "./api";
 import SortableTable from "./SortableTable";
 import { useHintTriggerFn } from "./HintSystem";
+import LoadError from "./LoadError";
 
 // Split a qualified name into [schema, table] on the LAST dot, so
 // catalog-qualified names (e.g. DuckLake "__ducklake.foo.orders") keep the
@@ -17,6 +18,10 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
   const [preview, setPreview] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  // A failed sort keeps the table on screen; only a failed load replaces it.
+  const [sortError, setSortError] = useState(null);
+  const [statsError, setStatsError] = useState(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [rowCount, setRowCount] = useState(null);
   const [sortCol, setSortCol] = useState(null);
   const [sortDir, setSortDir] = useState("ASC");
@@ -76,8 +81,13 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
   }, [selectedTable]);
 
   const requestIdRef = useRef(0);
+  const statsRequestRef = useRef(0);
 
   useEffect(() => {
+    ++statsRequestRef.current;
+    setStatsLoading(false);
+    setStatsError(null);
+    setSortError(null);
     if (!selectedTable) {
       setColumns([]);
       setPreview(null);
@@ -116,26 +126,31 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
         if (myRequest !== requestIdRef.current) return;
         setLoading(false);
       });
-  }, [selectedTable]);
+  }, [selectedTable, reloadKey]);
 
   function handleColumnClick(colName) {
     if (!selectedTable) return;
+    const newDir = sortCol === colName && sortDir === "ASC" ? "DESC" : "ASC";
+    sortBy(colName, newDir);
+  }
+
+  function sortBy(colName, newDir) {
     const lastDot = selectedTable.lastIndexOf(".");
     const schema = selectedTable.slice(0, lastDot);
     const name = selectedTable.slice(lastDot + 1);
-    const newDir = sortCol === colName && sortDir === "ASC" ? "DESC" : "ASC";
-    setSortCol(colName);
-    setSortDir(newDir);
     const myRequest = ++requestIdRef.current;
     setLoading(true);
+    setSortError(null);
     api.runQuery(`SELECT * FROM ${schema}.${name} ORDER BY "${colName}" ${newDir} LIMIT 100`)
       .then((data) => {
         if (myRequest !== requestIdRef.current) return;
+        setSortCol(colName);
+        setSortDir(newDir);
         setPreview(data);
       })
       .catch((e) => {
         if (myRequest !== requestIdRef.current) return;
-        setError(e.message || "Failed to sort table");
+        setSortError({ col: colName, dir: newDir, message: e.message || "Query failed" });
       })
       .finally(() => {
         if (myRequest !== requestIdRef.current) return;
@@ -145,7 +160,9 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
 
   async function loadStats() {
     if (!selectedTable || statsLoading) return;
+    const myRequest = ++statsRequestRef.current;
     setStatsLoading(true);
+    setStatsError(null);
     const lastDot = selectedTable.lastIndexOf(".");
     const schema = selectedTable.slice(0, lastDot);
     const name = selectedTable.slice(lastDot + 1);
@@ -162,6 +179,7 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
     ).join(", ");
     try {
       const data = await api.runQuery(`SELECT ${selects} FROM ${schema}.${name}`);
+      if (myRequest !== statsRequestRef.current) return;
       if (data.rows && data.rows[0]) {
         const row = data.rows[0];
         const result = numericCols.map((c, i) => ({
@@ -173,10 +191,11 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
         }));
         setStats(result);
       }
-    } catch {
-      setStats([]);
+    } catch (e) {
+      if (myRequest !== statsRequestRef.current) return;
+      setStatsError(e.message || "Query failed");
     } finally {
-      setStatsLoading(false);
+      if (myRequest === statsRequestRef.current) setStatsLoading(false);
     }
   }
 
@@ -258,7 +277,11 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
   }
 
   if (error) {
-    return <div style={{ ...st.placeholder, color: "var(--havn-red)" }}>{error}</div>;
+    return (
+      <div style={st.placeholder}>
+        <LoadError what={selectedTable} error={error} onRetry={() => setReloadKey((k) => k + 1)} style={{ justifyContent: "center" }} />
+      </div>
+    );
   }
 
   function formatCount(n) {
@@ -354,6 +377,17 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
           </div>
         )}
       </div>
+      {sortError && (
+        <LoadError
+          what="sorted rows"
+          error={sortError.message}
+          onRetry={() => sortBy(sortError.col, sortError.dir)}
+          style={{ marginTop: 8 }}
+        />
+      )}
+      {statsError && (
+        <LoadError what="stats" error={statsError} onRetry={loadStats} style={{ marginTop: 8 }} />
+      )}
       {stats && stats.length > 0 && (
         <div style={st.statsBar}>
           <div style={st.sectionLabel}>Stats — numeric columns</div>
