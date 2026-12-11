@@ -250,3 +250,46 @@ def test_impact_column_check_is_skipped_when_the_model_was_never_built(project):
     result = run("impact", "silver.orders", "--column", "nope", "--project", str(project))
 
     assert result.exit_code == 0, result.output
+
+
+# ---------------------------------------------------------------------------
+# state:modified with nothing modified
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("selector", ["state:modified", "state:modified+", "+state:modified+"])
+def test_state_modified_with_no_changes_is_not_an_error(built, selector):
+    transform = run("transform", selector, "--project", str(built))
+    listing = run("ls", selector, "--project", str(built))
+
+    assert transform.exit_code == 0, transform.output
+    assert "Nothing has changed; nothing to build." in flat(transform)
+    assert "matched no models" not in transform.output
+    assert listing.exit_code == 0, listing.output
+    assert "Nothing has changed." in flat(listing)
+    assert "matched no models" not in listing.output
+
+
+def test_ls_names_prints_nothing_when_nothing_changed(built):
+    result = run("ls", "state:modified", "--names", "--project", str(built))
+
+    assert result.exit_code == 0
+    assert result.output.strip() == ""
+
+
+def test_state_modified_still_selects_a_changed_model(built):
+    (built / "transform" / "silver" / "orders.sql").write_text(
+        "@config materialized=table, schema=silver\n\nSELECT 2 AS order_id, 'south' AS region, 1.5 AS amount\n",
+        encoding="utf-8",
+    )
+
+    result = run("ls", "state:modified", "--names", "--project", str(built))
+
+    assert result.exit_code == 0
+    assert result.output.split() == ["silver.orders"]
+
+
+@pytest.mark.parametrize("selector", ["nope.*", "tag:nope", "state:unknown", "state:modified,tag:nope"])
+def test_other_selectors_matching_nothing_still_exit_1(built, selector):
+    assert run("transform", selector, "--project", str(built)).exit_code == 1
+    assert run("ls", selector, "--project", str(built)).exit_code == 1

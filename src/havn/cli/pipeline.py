@@ -184,6 +184,22 @@ def _report_selection(selection: SelectionResult, *, verbose: bool) -> None:
     console.print(f"  [dim]{len(selection.selected)} model(s) selected[/dim]")
 
 
+def _nothing_changed(selection: SelectionResult, selectors: list[str]) -> bool:
+    """True when the selection is empty only because nothing has changed.
+
+    That is every selector being ``state:modified`` (with graph operators):
+    an empty answer is then the normal one for CI rather than a typo. Their
+    "matched no models" warnings are dropped so they do not contradict it.
+    """
+    from havn.engine.selectors import is_state_only
+
+    if selection.selected or not selectors or not all(is_state_only(s) for s in selectors):
+        return False
+    expected = {f"Selector '{s}' matched no models." for s in selectors}
+    selection.warnings = [w for w in selection.warnings if w not in expected]
+    return True
+
+
 @app.command(name="ls")
 def ls(
     targets: Annotated[Optional[list[str]], typer.Argument(help="Graph selectors (default: every model)")] = None,
@@ -245,10 +261,15 @@ def ls(
         if conn is not None:
             conn.close()
 
+    unchanged = _nothing_changed(selection, selectors)
     for warning in selection.warnings:
         console.print(f"[yellow]warning: {warning}[/yellow]")
 
     if not selection.selected:
+        if unchanged:
+            if not names_only:
+                console.print("[dim]Nothing has changed.[/dim]")
+            return
         console.print("[dim]No models selected.[/dim]")
         raise typer.Exit(1)
 
@@ -390,10 +411,14 @@ def transform(
             project_dir=project_dir,
             exclude=exclusions or None,
         )
+        unchanged = _nothing_changed(selection, selectors)
         _report_selection(selection, verbose=verbose)
         if not selection.selected:
-            console.print("[red]Nothing selected; nothing to build.[/red]")
             conn.close()
+            if unchanged:
+                console.print("Nothing has changed; nothing to build.")
+                raise typer.Exit(0)
+            console.print("[red]Nothing selected; nothing to build.[/red]")
             raise typer.Exit(1)
         resolved = selection.selected
 
