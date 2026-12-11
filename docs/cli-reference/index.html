@@ -4719,7 +4719,9 @@ and the end is exclusive. <code>--force</code> on a microbatch model reprocesses
 window from its <code>begin</code>. See
 <a href="transforms#microbatch-incremental-models">Microbatch incremental models</a>.</p>
 <p>A selector that matched nothing is a warning; a run that selected nothing at
-all exits non-zero. Full grammar: <a href="transforms#selecting-models">Selecting models</a>.</p>
+all exits non-zero. The exception is a selection made only of <code>state:modified</code>
+selectors: when nothing has changed it prints a message and exits 0, so a CI
+run with nothing to build passes. Full grammar: <a href="transforms#selecting-models">Selecting models</a>.</p>
 <h3 id="havn-ls">havn ls<a class="headerlink" href="#havn-ls" title="Permanent link">&para;</a></h3>
 <p>List the models a selector resolves to, without building anything. A dry run
 for the selector grammar <code>havn transform</code> takes.</p>
