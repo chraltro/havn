@@ -238,7 +238,7 @@ def _force_checkpoint() -> None:
 def _run_checkpoint() -> None:
     """Thread body; the caller has already counted it as in flight."""
     global _checkpoint_running
-    from havn.server.deps import request_finished
+    from havn.server.deps import checkpoint_finished
 
     try:
         _force_checkpoint()
@@ -247,7 +247,7 @@ def _run_checkpoint() -> None:
     finally:
         with _checkpoint_lock:
             _checkpoint_running = False
-        request_finished()
+        checkpoint_finished()
 
 
 def _maybe_start_checkpoint() -> bool:
@@ -259,7 +259,7 @@ def _maybe_start_checkpoint() -> bool:
     and a branch switch would see an idle warehouse mid-checkpoint.
     """
     global _last_checkpoint, _checkpoint_running
-    from havn.server.deps import register_checkpoint_thread, request_finished, request_started
+    from havn.server.deps import checkpoint_finished, checkpoint_started
 
     now = _time.time()
     with _checkpoint_lock:
@@ -267,15 +267,16 @@ def _maybe_start_checkpoint() -> bool:
             return False
         _last_checkpoint = now
         _checkpoint_running = True
-    request_started()
+    thread = _threading.Thread(target=_run_checkpoint, name="havn-checkpoint", daemon=True)
+    # Counted and recorded before it starts, so a shutdown never sees the
+    # count without the thread it belongs to.
+    checkpoint_started(thread)
     try:
-        thread = _threading.Thread(target=_run_checkpoint, name="havn-checkpoint", daemon=True)
         thread.start()
-        register_checkpoint_thread(thread)
     except Exception:
         with _checkpoint_lock:
             _checkpoint_running = False
-        request_finished()
+        checkpoint_finished(started=False)
         return False
     return True
 

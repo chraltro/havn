@@ -391,10 +391,9 @@ def test_end_to_end_live_chain(chain):
 
 
 def test_status_counts_a_refresh_whose_data_is_visible(chain):
-    """A refresh commits its data and then counts itself. status() used to
-    take the runner's counters before queueing its read, so it could report
-    the data with the refresh not yet counted (a nightly failure of the test
-    above). Here the refresh is held between the two."""
+    """A refresh commits its data and then counts itself. With the refresh
+    held between the two, a status() asked for meanwhile still reports the
+    refresh as counted once the data it reads is there."""
     root, wq, cur = chain
     runner = LiveRunner(root, wq, settings=FAST)
     committed = threading.Event()

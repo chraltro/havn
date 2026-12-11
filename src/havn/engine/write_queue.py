@@ -135,11 +135,13 @@ class WriteQueue:
         """
         return cursor_for(self._conn)
 
-    def close(self, timeout: float = 5.0) -> None:
-        """Shut down the queue and close the connection.
+    def close(self, timeout: float = 5.0, *, keep_open_if_running: bool = False) -> bool:
+        """Shut down the queue and close the connection; True once closed.
 
-        A worker still running after ``timeout`` seconds keeps the connection:
+        With ``keep_open_if_running``, a worker still running after
+        ``timeout`` seconds keeps the connection and False is returned:
         closing it under a running statement can crash the process.
+        Otherwise the connection is closed regardless.
         """
         try:
             self._queue.put(None, timeout=2)
@@ -147,8 +149,10 @@ class WriteQueue:
             logger.warning("Write queue is full during shutdown; dropping sentinel")
         self._thread.join(timeout=timeout)
         if self._thread.is_alive():
-            logger.warning("Write queue worker did not exit within timeout; leaving its connection open")
-            return
+            if keep_open_if_running:
+                logger.warning("Write queue worker did not exit within timeout; leaving its connection open")
+                return False
+            logger.warning("Write queue worker did not exit within timeout")
         try:
             tag_default_catalog(self._conn, None)
         except Exception:
@@ -157,6 +161,7 @@ class WriteQueue:
             self._conn.close()
         except Exception:
             pass
+        return True
 
 
 # ---------------------------------------------------------------------------

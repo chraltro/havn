@@ -433,8 +433,10 @@ _checkpoint_thread: threading.Thread | None = None
 # is still waiting.
 _RESET_WAIT_WARN_S = 5.0
 # Bound on each wait at shutdown, and on waiting for the checkpoint thread to
-# end after a reset. Shutdown waits at most three times this (checkpoint lock,
-# write-queue worker, checkpoint thread), and only when it races new work.
+# end after a reset. Shutdown waits only when it races new work, and then at
+# most for: the checkpoint lock, putting the write queue's stop sentinel (2 s,
+# WriteQueue.close), the write-queue worker, and the checkpoint thread; about
+# 8 s in all.
 _THREAD_STOP_TIMEOUT_S = 2.0
 # What kept the connection open at the last shutdown attempt, if anything.
 _left_open_reason: str | None = None
@@ -494,10 +496,35 @@ def _acquire_conn_use_lock(timeout: float | None = None) -> bool:
     return _conn_use_lock.acquire()
 
 
-def register_checkpoint_thread(thread: threading.Thread) -> None:
-    """Record the background checkpoint thread app.py has started."""
+def checkpoint_started(thread: threading.Thread) -> None:
+    """Count a background checkpoint as in flight and record its thread.
+
+    Called by app.py before the thread starts. The checkpoint counts as a
+    request in flight, so a branch switch waits for it; _inflight
+    ["checkpoint"] marks that one of the counted requests is the checkpoint,
+    changed together with the count under the same lock, so shutdown can
+    leave out exactly that one.
+    """
     global _checkpoint_thread
-    _checkpoint_thread = thread
+    with _inflight_lock:
+        _inflight["count"] += 1
+        _inflight["checkpoint"] = 1
+        _checkpoint_thread = thread
+
+
+def checkpoint_finished(*, started: bool = True) -> None:
+    """Undo checkpoint_started(); ``started=False`` when the thread never ran."""
+    global _checkpoint_thread
+    with _inflight_lock:
+        _inflight["count"] = max(0, _inflight["count"] - 1)
+        _inflight["checkpoint"] = 0
+        if not started:
+            _checkpoint_thread = None
+
+
+def _checkpoint_alive() -> bool:
+    thread = _checkpoint_thread
+    return thread is not None and thread.is_alive()
 
 
 def _join_checkpoint_thread(timeout: float) -> None:
@@ -507,7 +534,7 @@ def _join_checkpoint_thread(timeout: float) -> None:
     taken it yet needs it to find the connection gone and return.
     """
     thread = _checkpoint_thread
-    if thread is None or thread is threading.current_thread():
+    if thread is None or thread is threading.current_thread() or thread.ident is None:
         return
     thread.join(timeout)
     if thread.is_alive():
@@ -534,9 +561,7 @@ def _shutdown_blocker() -> str | None:
     counts itself as a request in flight; it is not a blocker here, since
     shutdown interrupts it and waits for it.
     """
-    checkpoint = _checkpoint_thread
-    own = 1 if checkpoint is not None and checkpoint.is_alive() else 0
-    blocker = _switch_blocker(own)
+    blocker = _switch_blocker(0, exclude_checkpoint=True)
     if blocker:
         return blocker
     try:
@@ -562,6 +587,11 @@ def shutdown_shared_conn() -> None:
     every wait bounded by _THREAD_STOP_TIMEOUT_S.
     """
     global _left_open_reason
+    if _write_queue is None and not _checkpoint_alive():
+        # Nothing was opened (or it is closed already): return before
+        # _shutdown_blocker() imports the app, for processes such as
+        # `havn transform` that only import this module.
+        return
     blocker = _shutdown_blocker()
     if blocker:
         # The exit hook repeats the server's own shutdown; say it once.
@@ -571,7 +601,7 @@ def shutdown_shared_conn() -> None:
         return
     if _acquire_conn_use_lock(timeout=_THREAD_STOP_TIMEOUT_S):
         try:
-            _reset_shared_conn_locked(queue_timeout=_THREAD_STOP_TIMEOUT_S)
+            _reset_shared_conn_locked(queue_timeout=_THREAD_STOP_TIMEOUT_S, keep_open_if_running=True)
         finally:
             _conn_use_lock.release()
     else:
@@ -594,22 +624,30 @@ def _close_at_exit() -> None:
 atexit.register(_close_at_exit)
 
 
-def _reset_shared_conn_locked(queue_timeout: float = 5.0) -> None:
+def _reset_shared_conn_locked(queue_timeout: float = 5.0, *, keep_open_if_running: bool = False) -> None:
+    """Close the write queue, read pool and backend and forget them.
+
+    With ``keep_open_if_running`` (shutdown), a write-queue worker that does
+    not stop in time keeps its connection, and the queue, pool and backend
+    stay recorded here, since the warehouse is still open.
+    """
     global _backend, _write_queue, _read_pool, _left_open_reason
     _left_open_reason = None
     with _init_lock:
+        if _write_queue is not None:
+            try:
+                closed = _write_queue.close(timeout=queue_timeout, keep_open_if_running=keep_open_if_running)
+            except Exception:
+                closed = True
+            if not closed:
+                return
+            _write_queue = None
         if _read_pool is not None:
             try:
                 _read_pool.close()
             except Exception:
                 pass
             _read_pool = None
-        if _write_queue is not None:
-            try:
-                _write_queue.close(timeout=queue_timeout)
-            except Exception:
-                pass
-            _write_queue = None
         if _backend is not None:
             try:
                 _backend.close()
@@ -640,7 +678,7 @@ _branch_state: dict[str, Any] = {
 }
 _BRANCH_CHECK_INTERVAL = 1.0
 _inflight_lock = threading.Lock()
-_inflight = {"count": 0}
+_inflight = {"count": 0, "checkpoint": 0}  # see checkpoint_started()
 
 
 def applied_git_head():
@@ -665,8 +703,12 @@ def request_finished() -> None:
         _inflight["count"] = max(0, _inflight["count"] - 1)
 
 
-def _switch_blocker(own_requests: int) -> str | None:
-    """Why the warehouse cannot be switched right now, or None."""
+def _switch_blocker(own_requests: int, *, exclude_checkpoint: bool = False) -> str | None:
+    """Why the warehouse cannot be switched right now, or None.
+
+    ``exclude_checkpoint`` leaves a running background checkpoint out of the
+    requests in flight.
+    """
     try:
         from havn.server.routes.pipeline import _pipeline_state
 
@@ -700,6 +742,8 @@ def _switch_blocker(own_requests: int) -> str | None:
         pass
     with _inflight_lock:
         others = _inflight["count"] - own_requests
+        if exclude_checkpoint:
+            others -= _inflight["checkpoint"]
     if others > 0:
         return f"{others} other request(s) are using the warehouse"
     return None
