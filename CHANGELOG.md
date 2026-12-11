@@ -4,6 +4,82 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **The web UI serves its own fonts.** It used to load eleven font families
+  from Google Fonts, so every visit to the UI or to a published dashboard
+  contacted Google, and an install without internet access looked different.
+  The fonts now ship in the build (about 690 KB). `docs/limitations.md` lists
+  what the UI still loads from elsewhere: the `/docs` and `/redoc` API pages.
+- **`havn validate` runs the same `@config` checks as `havn check`.** A
+  misspelled key or an unknown materialization used to pass with "Validation
+  passed". Both commands also warn when a table or view sets
+  `incremental_strategy`, `incremental_filter`, `partition_by` or `watermark`,
+  which only an incremental model reads.
+- **`havn history` hides skipped rows** and says how many; `--all` shows them.
+  `havn status` and `havn context` report the last run that did something.
+- **Exit codes.** `havn diff`, `lineage`, `impact`, `explain`, `perf`,
+  `freshness` and `sentinel` exit 1 when the model or column they were given
+  does not exist, and `havn run` and `havn transform` exit 1 when a selector
+  or script matches nothing. A `state:` selector that finds nothing changed
+  still exits 0.
+- `havn init` refuses a project name that is not a usable directory name. A
+  path still works, and the project is named after its last component.
+- `havn macros` shows the first line of each docstring; `havn macros NAME`
+  prints the rest. `havn jobs list` lists jobs, as bare `havn jobs` does.
+- Buttons and menu items in the web UI use sentence case.
+- The server no longer keeps a separate read pool. DuckDB never allowed
+  read-only connections beside the write connection in one process, so reads
+  already went through the shared connection; the `havn_read_pool_idle`
+  metric, which was always 0, is gone.
+
+### Fixed
+
+- **A project from `havn init` taught config that does nothing.** The sample
+  events model set `incremental_strategy` and `unique_key` on a table, and the
+  generated `CLAUDE.md`, `.cursorrules` and Copilot instructions showed that
+  line as the incremental example. The sample is a plain table with
+  `-- havn:primary_key = event_id`, so `havn diff` reports changed rows as
+  modified, and the instruction files show a real incremental model.
+- **Panels that failed to load looked empty.** Quality, Tables, Sources, Wiki,
+  the DAG, History, Governance and others showed "no data" or a spinner when
+  their request failed. They now say what could not be loaded and offer a
+  retry.
+- **Text on accent, green and red buttons was unreadable in several themes**
+  (white on the default theme's accent was about 1.9:1). Every theme now
+  defines the text colour for those fills at 4.5:1 or better.
+- Buttons and inputs use the theme font instead of the browser default.
+- Styles that read variables no theme defined (the retry button background,
+  the diff panel's expanded row, the query plan tints) are fixed.
+- Web UI keyboard and screen reader access: icon-only buttons have names, the
+  cron wizard and DAG target picker trap focus and close on Escape, file
+  links in the output panel and agent sidebar work from the keyboard, and
+  rewind runs are buttons with arrow-key movement.
+- **A broken `project.yml` printed a traceback.** A section of the wrong type,
+  an unknown `--env`, or `--env` in a project without environments now gives
+  one line naming the problem.
+- `havn backup-restore` verifies the backup before it says it will overwrite
+  the warehouse.
+- `havn serve` could abort at exit on Linux ("terminate called without an
+  active exception") after a connection reset. The background checkpoint is
+  stopped before a reset, and the warehouse connection is closed at shutdown
+  when nothing is using it.
+- `havn live status` could show a refresh's data with the previous refresh
+  count.
+- CLI tables keep model names whole in an 80-column terminal (`history`,
+  `diff`, `test`, `live status`, `macros`).
+- `havn rewind` prints run ids that `rewind snapshot` accepts; its help, and
+  the help of `sentinel` and `mask`, list the actions and methods that exist.
+- `havn jobs run` reports a job file that is not valid YAML as that, names the
+  available jobs when the name is unknown, and prints why a step failed when
+  it never got to run.
+- `havn context` no longer drops text in square brackets from its output.
+- `havn ls` and `havn transform` suggest close model names for a selector
+  that matched nothing.
+- Docs corrected against the code: the CLI reference, pipelines, transforms
+  (`@depends_on` adds to the extracted dependencies), versioning, notebooks,
+  quality, masking, connectors and limitations.
+
 ## [0.4.0] - 2026-11-28
 
 ### Security
