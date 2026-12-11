@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { api } from "./api";
 import { usePipeline } from "./PipelineContext";
 import { clickable } from "./a11y";
+import FocusTrap from "./FocusTrap";
 
 /* =====================================================================
  * OrchestrationPanel — Plan Jobs (with inline row form, cron wizard,
@@ -490,10 +491,15 @@ function CronWizardModal({ initial, onCancel, onSave }) {
   };
 
   return (
-    <div style={s.modalOverlay} onClick={onCancel}>
-      <div style={s.modalCard} onClick={(e) => e.stopPropagation()}>
+    <FocusTrap
+      labelledBy="havn-cron-wizard-title"
+      style={s.modalOverlay}
+      onClick={(e) => e.target === e.currentTarget && onCancel()}
+      onEscape={onCancel}
+    >
+      <div style={s.modalCard}>
         <div style={s.modalHeader}>
-          <div style={{ fontSize: 15, fontWeight: 600 }}>Cron Schedule Wizard</div>
+          <div id="havn-cron-wizard-title" style={{ fontSize: 15, fontWeight: 600 }}>Cron Schedule Wizard</div>
           <button style={s.btn} onClick={onCancel}>Cancel</button>
         </div>
 
@@ -560,7 +566,7 @@ function CronWizardModal({ initial, onCancel, onSave }) {
           </button>
         </div>
       </div>
-    </div>
+    </FocusTrap>
   );
 }
 
@@ -1297,10 +1303,15 @@ function DagPickerModal({ initialTargets, onCancel, onSave }) {
   }, [selection, byId]);
 
   return (
-    <div style={s.modalOverlay} onClick={onCancel}>
-      <div style={{ ...s.modalCard, width: "min(1200px, 95vw)", maxHeight: "92vh" }} onClick={(e) => e.stopPropagation()}>
+    <FocusTrap
+      labelledBy="havn-dag-picker-title"
+      style={s.modalOverlay}
+      onClick={(e) => e.target === e.currentTarget && onCancel()}
+      onEscape={onCancel}
+    >
+      <div style={{ ...s.modalCard, width: "min(1200px, 95vw)", maxHeight: "92vh" }}>
         <div style={s.modalHeader}>
-          <div style={{ fontSize: 15, fontWeight: 600 }}>Pick targets from the DAG</div>
+          <div id="havn-dag-picker-title" style={{ fontSize: 15, fontWeight: 600 }}>Pick targets from the DAG</div>
           <input
             style={{ ...s.filterInput, width: 260 }}
             placeholder="Filter nodes..."
@@ -1486,7 +1497,7 @@ function DagPickerModal({ initialTargets, onCancel, onSave }) {
           </button>
         </div>
       </div>
-    </div>
+    </FocusTrap>
   );
 }
 

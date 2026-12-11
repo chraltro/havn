@@ -96,4 +96,20 @@ describe("DashboardFilterBar", () => {
     expect(screen.getByLabelText("Order date from")).toHaveAttribute("type", "date");
     expect(screen.getByLabelText("Order date to")).toHaveAttribute("type", "date");
   });
+
+  it("asks with the app's confirm dialog when it has one", async () => {
+    const confirm = vi.spyOn(window, "confirm");
+    const showConfirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    renderBar([], { savedViews: [{ id: "v1", name: "Q3" }] }, { showConfirm });
+    fireEvent.click(screen.getByRole("button", { name: /Views/ }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete view Q3" }));
+    await waitFor(() => expect(showConfirm).toHaveBeenCalledTimes(1));
+    expect(showConfirm).toHaveBeenCalledWith("Delete view", 'Delete the saved view "Q3"?', "Delete", true);
+    expect(ctx.deleteView).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete view Q3" }));
+    await waitFor(() => expect(ctx.deleteView).toHaveBeenCalledWith("v1"));
+    expect(confirm).not.toHaveBeenCalled();
+  });
 });

@@ -158,4 +158,21 @@ describe("WidgetEditor", () => {  it("stays open with the settings intact when t
     expect(screen.getByRole("button", { name: "SQL" }).style.outline).toBe("");
     expect(screen.getByRole("button", { name: /Table/ }).style.outline).toBe("");
   });
+
+  it("asks with the app's confirm dialog when it has one", async () => {
+    const confirm = vi.spyOn(window, "confirm");
+    const showConfirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await renderEditor(EXISTING, { showConfirm });
+    const titleInput = screen.getByPlaceholderText("Widget title");
+    fireEvent.change(titleInput, { target: { value: "Renamed" } });
+
+    fireEvent.keyDown(titleInput, { key: "Escape" });
+    await waitFor(() => expect(showConfirm).toHaveBeenCalledTimes(1));
+    expect(showConfirm).toHaveBeenCalledWith("Discard changes", "Discard your changes to this widget?", "Discard", true);
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(titleInput, { key: "Escape" });
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(confirm).not.toHaveBeenCalled();
+  });
 });

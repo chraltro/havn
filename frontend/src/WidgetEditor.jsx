@@ -179,7 +179,7 @@ function buildSQL(config) {
 // Main Component
 // ---------------------------------------------------------------------------
 
-export default function WidgetEditor({ widget, onClose, onSave }) {
+export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
   const { updateWidget, addWidget, refreshWidget } = useDashboard();
   const isNew = !widget?.id;
 
@@ -259,11 +259,16 @@ export default function WidgetEditor({ widget, onClose, onSave }) {
     if (draftKey() !== initialDraft) return true;
     return chartPickedRef.current && chartType !== (widget?.chart_type || "bar");
   }
-  // Escape, the backdrop, × and Cancel all land here. There is no app confirm
-  // dialog in reach (and App's would render under this one), so ask with the
-  // browser's.
-  function requestClose() {
-    if (hasUnsavedChanges() && !window.confirm("Discard your changes to this widget?")) return;
+  // Escape, the backdrop, × and Cancel all land here. Without the app's
+  // confirm dialog (a caller that has none) ask with the browser's.
+  async function requestClose() {
+    if (hasUnsavedChanges()) {
+      const message = "Discard your changes to this widget?";
+      const discard = showConfirm
+        ? await showConfirm("Discard changes", message, "Discard", true)
+        : window.confirm(message);
+      if (!discard) return;
+    }
     onClose();
   }
 
@@ -964,7 +969,7 @@ function VisualBuilder({
                 placeholder="price * quantity"
                 onChange={(e) => setCalculatedFields(prev => prev.map((x, i) => i === ci ? { ...x, expression: e.target.value } : x))}
               />
-              <button style={st.removeBtn} onClick={() => setCalculatedFields(prev => prev.filter((_, i) => i !== ci))}>×</button>
+              <button style={st.removeBtn} aria-label="Remove calculated field" title="Remove calculated field" onClick={() => setCalculatedFields(prev => prev.filter((_, i) => i !== ci))}>×</button>
             </div>
           ))}
         </div>
@@ -1007,7 +1012,7 @@ function VisualBuilder({
                   onChange={(e) => setVFilters(prev => prev.map((x, i) => i === fi ? { ...x, value: e.target.value } : x))}
                 />
               )}
-              <button style={st.removeBtn} onClick={() => setVFilters(prev => prev.filter((_, i) => i !== fi))}>×</button>
+              <button style={st.removeBtn} aria-label="Remove filter" title="Remove filter" onClick={() => setVFilters(prev => prev.filter((_, i) => i !== fi))}>×</button>
             </div>
           ))}
         </div>
@@ -1040,7 +1045,7 @@ function VisualBuilder({
                 <option value="ASC">Ascending</option>
                 <option value="DESC">Descending</option>
               </select>
-              <button style={st.removeBtn} onClick={() => setOrderBy(prev => prev.filter((_, i) => i !== oi))}>×</button>
+              <button style={st.removeBtn} aria-label="Remove sort" title="Remove sort" onClick={() => setOrderBy(prev => prev.filter((_, i) => i !== oi))}>×</button>
             </div>
           ))}
 

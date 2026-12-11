@@ -82,3 +82,22 @@ describe("ReportsPanel", () => {
     await waitFor(() => expect(sendReport).toHaveBeenLastCalledWith("r1", true));
   });
 });
+
+describe("deleting a report", () => {
+  it("asks with the app's confirm dialog and deletes only once confirmed", async () => {
+    deleteReport.mockResolvedValue({});
+    const confirm = vi.spyOn(window, "confirm");
+    const showConfirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    render(<ReportsPanel showConfirm={showConfirm} />);
+    await screen.findByText("Daily sales");
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(showConfirm).toHaveBeenCalledTimes(1));
+    expect(showConfirm.mock.calls[0][1]).toContain('Delete the report "Daily sales"?');
+    expect(deleteReport).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(deleteReport).toHaveBeenCalledWith("r1"));
+    expect(confirm).not.toHaveBeenCalled();
+  });
+});

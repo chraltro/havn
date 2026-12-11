@@ -160,7 +160,7 @@ function PipelineMenu({ running, onRunPipeline, onLint, onContracts, onCancel })
   return (
     <div ref={ref} style={pmStyles.wrapper}>
       {running ? (
-        <button onClick={onCancel} aria-label="Cancel pipeline" style={{...pmStyles.btn, background: "var(--havn-error, #c0392b)", color: "#fff", borderColor: "var(--havn-error, #c0392b)", borderRadius: "var(--havn-radius-lg)"}}>
+        <button onClick={onCancel} aria-label="Cancel pipeline" style={{...pmStyles.btn, background: "var(--havn-red)", color: "var(--havn-on-red)", borderColor: "var(--havn-red)", borderRadius: "var(--havn-radius-lg)"}}>
           {"\u25A0"} Cancel
         </button>
       ) : (
@@ -1681,7 +1681,7 @@ function AppContent() {
             )}
             {activeTab === "Query" && <ErrorBoundary name="Query"><QueryPanel addOutput={addOutput} onOpenModel={async (key) => { openFile(await resolveModelPath(key)); }} /></ErrorBoundary>}
             {activeTab === "Tables" && <ErrorBoundary name="Tables"><TablesPanel selectedTable={selectedTable} onQueryTable={queryTable} tables={tables} onSelectTable={handleSelectTable} /></ErrorBoundary>}
-            {activeTab === "Reports" && <ErrorBoundary name="Reports"><ReportsPanel /></ErrorBoundary>}
+            {activeTab === "Reports" && <ErrorBoundary name="Reports"><ReportsPanel showConfirm={showConfirm} /></ErrorBoundary>}
             {activeTab === "Data Sources" &&<ErrorBoundary name="Data Sources"><DataSourcesPanel addOutput={addOutput} showConfirm={showConfirm} onDataChanged={refreshAll} /></ErrorBoundary>}
 
             {activeTab === "DAG" && <ErrorBoundary name="DAG"><DAGPanel onOpenFile={openFile} showConfirm={showConfirm} /></ErrorBoundary>}

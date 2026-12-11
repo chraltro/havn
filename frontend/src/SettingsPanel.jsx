@@ -420,7 +420,7 @@ function UsersSection({ showConfirm }) {
           <option value="editor">editor</option>
           <option value="viewer">viewer</option>
         </select>
-        <button onClick={addUser} style={sec.addBtn} aria-label="Add user">Add User</button>
+        <button onClick={addUser} style={sec.addBtn} aria-label="Add user">Add user</button>
       </div>
     </div>
   );

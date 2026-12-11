@@ -869,7 +869,7 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
           Bring data into your warehouse from files, databases, or recurring connectors.
         </div>
         <div style={st.methodGrid}>
-          <div style={st.methodCard} onClick={() => setView("file")} {...clickable(() => setView("file"), "Upload File")}
+          <div style={st.methodCard} onClick={() => setView("file")} {...clickable(() => setView("file"), "Upload file")}
             onMouseEnter={(e) => e.currentTarget.style.borderColor = "var(--havn-accent)"}
             onMouseLeave={(e) => e.currentTarget.style.borderColor = ""}>
             <div style={st.methodIcon}>

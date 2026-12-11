@@ -7,6 +7,7 @@ const runJob = vi.fn();
 const listJobRuns = vi.fn();
 const cancelJobRun = vi.fn();
 const getJobRun = vi.fn();
+const getOrchestrationDag = vi.fn();
 
 vi.mock("./api", () => ({
   api: {
@@ -15,6 +16,7 @@ vi.mock("./api", () => ({
     listJobRuns: (...args) => listJobRuns(...args),
     cancelJobRun: (...args) => cancelJobRun(...args),
     getJobRun: (...args) => getJobRun(...args),
+    getOrchestrationDag: (...args) => getOrchestrationDag(...args),
   },
 }));
 vi.mock("./PipelineContext", () => ({ usePipeline: () => ({ running: false }) }));
@@ -28,9 +30,10 @@ const RUNNING = {
 };
 
 beforeEach(() => {
-  for (const fn of [listJobs, runJob, listJobRuns, cancelJobRun, getJobRun]) fn.mockReset();
+  for (const fn of [listJobs, runJob, listJobRuns, cancelJobRun, getJobRun, getOrchestrationDag]) fn.mockReset();
   listJobs.mockResolvedValue([JOB]);
   listJobRuns.mockResolvedValue([]);
+  getOrchestrationDag.mockResolvedValue({ nodes: [], edges: [] });
 });
 
 describe("OrchestrationPanel", () => {
@@ -114,5 +117,37 @@ describe("OrchestrationPanel", () => {
     render(<OrchestrationPanel showConfirm={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: "Dismiss error" }));
     expect(screen.queryByText("cannot read orchestration/")).toBeNull();
+  });
+
+  describe("modals", () => {
+    async function openForm() {
+      render(<OrchestrationPanel showConfirm={vi.fn()} />);
+      fireEvent.click(await screen.findByRole("button", { name: "+ New job" }));
+    }
+
+    it("opens the cron wizard as a dialog that Escape and the backdrop close", async () => {
+      await openForm();
+      fireEvent.click(screen.getByRole("button", { name: "+ Add schedule" }));
+      fireEvent.click(screen.getByRole("button", { name: "Wizard" }));
+
+      const dialog = screen.getByRole("dialog", { name: "Cron Schedule Wizard" });
+      expect(dialog.getAttribute("aria-modal")).toBe("true");
+
+      fireEvent.keyDown(dialog, { key: "Escape" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Wizard" }));
+      fireEvent.click(screen.getByRole("dialog", { name: "Cron Schedule Wizard" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it("opens the target picker as a dialog that Escape closes", async () => {
+      await openForm();
+      fireEvent.click(screen.getByRole("button", { name: /Pick from DAG/ }));
+
+      const dialog = await screen.findByRole("dialog", { name: "Pick targets from the DAG" });
+      fireEvent.keyDown(dialog, { key: "Escape" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
   });
 });

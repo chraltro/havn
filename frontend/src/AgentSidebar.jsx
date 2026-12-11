@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { api } from "./api";
 import ChangeSetCard from "./ChangeSetCard";
+import { clickable } from "./a11y";
 
 const AGENTS = [
   {
@@ -137,6 +138,11 @@ const _HAVN_SCHEMAS = new Set(["landing", "bronze", "silver", "gold"]);
 // File extensions to detect as linkable paths
 const _FILE_EXT_RE = /\.(?:sql|py|yml|yaml|json|csv|parquet|md|txt|toml|cfg|env|dpnb)$/;
 
+// A file or table name in a message: a mouse click or Enter/Space opens it.
+function linkProps(open, label) {
+  return { onClick: open, ...clickable(open, label) };
+}
+
 function renderInline(text, keyBase, actions) {
   // First pass: handle [label](url) links, **bold**, and `code`.
   const tokens = [];
@@ -188,14 +194,14 @@ function renderInline(text, keyBase, actions) {
         if (pm[1] && actions?.onOpenFile) {
           const p = pm[1];
           parts.push(
-            <span key={`${keyBase}-f-${ki++}`} style={st.fileLink} onClick={() => actions.onOpenFile(p)}>{p}</span>
+            <span key={`${keyBase}-f-${ki++}`} style={st.fileLink} {...linkProps(() => actions.onOpenFile(p), `Open ${p}`)}>{p}</span>
           );
         } else if (pm[2] && actions?.onSelectTable) {
           const schema = pm[2].split(".")[0];
           const table = pm[3];
           const ref = pm[2];
           parts.push(
-            <span key={`${keyBase}-t-${ki++}`} style={st.tableLink} onClick={() => actions.onSelectTable(schema, table)}>{ref}</span>
+            <span key={`${keyBase}-t-${ki++}`} style={st.tableLink} {...linkProps(() => actions.onSelectTable(schema, table), `Show table ${ref}`)}>{ref}</span>
           );
         } else {
           parts.push(pm[0]);
@@ -213,7 +219,7 @@ function _tryLink(code, keyBase, index, actions) {
   // File path inside backticks
   if (_FILE_EXT_RE.test(code) && code.includes("/") && actions?.onOpenFile) {
     return (
-      <code key={`${keyBase}-fc-${index}`} style={{ ...st.inlineCode, ...st.fileLinkCode }} onClick={() => actions.onOpenFile(code)}>
+      <code key={`${keyBase}-fc-${index}`} style={{ ...st.inlineCode, ...st.fileLinkCode }} {...linkProps(() => actions.onOpenFile(code), `Open ${code}`)}>
         {code}
       </code>
     );
@@ -222,7 +228,7 @@ function _tryLink(code, keyBase, index, actions) {
   const tableMatch = code.match(/^(landing|bronze|silver|gold)\.([\w]+)$/);
   if (tableMatch && actions?.onSelectTable) {
     return (
-      <code key={`${keyBase}-tc-${index}`} style={{ ...st.inlineCode, ...st.tableLinkCode }} onClick={() => actions.onSelectTable(tableMatch[1], tableMatch[2])}>
+      <code key={`${keyBase}-tc-${index}`} style={{ ...st.inlineCode, ...st.tableLinkCode }} {...linkProps(() => actions.onSelectTable(tableMatch[1], tableMatch[2]), `Show table ${code}`)}>
         {code}
       </code>
     );
@@ -238,7 +244,7 @@ function ToolEntry({ tool }) {
     <div style={{ display: "inline-flex", flexDirection: "column", gap: "2px" }}>
       <span
         style={{ ...st.toolChip, cursor: hasDetail ? "pointer" : "default" }}
-        onClick={() => hasDetail && setExpanded(!expanded)}
+        {...(hasDetail ? { ...linkProps(() => setExpanded(!expanded), `${tool.name} details`), "aria-expanded": expanded } : {})}
         title={hasDetail ? "Click to expand" : tool.name}
       >
         {tool.name}

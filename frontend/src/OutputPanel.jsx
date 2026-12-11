@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useMemo } from "react";
+import { clickable } from "./a11y";
 
 // Match file:line:col at start of message (lint output, e.g. "transform\silver\foo.sql:19:20 ...")
 const FILE_LINE_RE = /^([\w./\\-]+\.\w+):(\d+):(\d+)/;
@@ -6,6 +7,11 @@ const FILE_LINE_RE = /^([\w./\\-]+\.\w+):(\d+):(\d+)/;
 const REF_RE = /^([\w/\\-]+\.[\w./\\-]+): /;
 // Match schema.model_name in pipeline output (e.g. "Building silver.fct_events...")
 const SCHEMA_MODEL_RE = /\b((?:bronze|silver|gold)\.\w+)/g;
+
+// A file or model name in the output: a mouse click or Enter/Space opens it.
+function linkProps(open, label) {
+  return { onClick: open, title: label, ...clickable(open, label) };
+}
 
 function renderMessage(message, style, onOpenFile) {
   if (!onOpenFile) return <span style={style}>{message}</span>;
@@ -21,10 +27,9 @@ function renderMessage(message, style, onOpenFile) {
       <span style={style}>
         <span
           style={styles.fileLink}
-          onClick={() => onOpenFile(filePath, line, col)}
+          {...linkProps(() => onOpenFile(filePath, line, col), `Open ${filePath} at line ${line}`)}
           onMouseEnter={(e) => { e.currentTarget.style.color = "var(--havn-accent)"; e.currentTarget.style.textDecoration = "underline"; }}
           onMouseLeave={(e) => { e.currentTarget.style.color = ""; e.currentTarget.style.textDecoration = ""; }}
-          title={`Open ${filePath} at line ${line}`}
         >
           {fullMatch}
         </span>
@@ -42,10 +47,9 @@ function renderMessage(message, style, onOpenFile) {
       <span style={style}>
         <span
           style={styles.fileLink}
-          onClick={() => onOpenFile(ref, 1, 1)}
+          {...linkProps(() => onOpenFile(ref, 1, 1), `Open ${ref}`)}
           onMouseEnter={(e) => { e.currentTarget.style.color = "var(--havn-accent)"; e.currentTarget.style.textDecoration = "underline"; }}
           onMouseLeave={(e) => { e.currentTarget.style.color = ""; e.currentTarget.style.textDecoration = ""; }}
-          title={`Open ${ref}`}
         >
           {ref}
         </span>
@@ -73,13 +77,12 @@ function renderMessage(message, style, onOpenFile) {
             <span
               key={i}
               style={styles.fileLink}
-              onClick={() => {
+              {...linkProps(() => {
                 const [schema, model] = p.text.split(".");
                 onOpenFile(`transform/${schema}/${model}.sql`, 1, 1);
-              }}
+              }, `Open transform/${p.text.replace(".", "/")}.sql`)}
               onMouseEnter={(e) => { e.currentTarget.style.color = "var(--havn-accent)"; e.currentTarget.style.textDecoration = "underline"; }}
               onMouseLeave={(e) => { e.currentTarget.style.color = ""; e.currentTarget.style.textDecoration = ""; }}
-              title={`Open transform/${p.text.replace(".", "/")}.sql`}
             >
               {p.text}
             </span>
@@ -107,10 +110,9 @@ function renderMessage(message, style, onOpenFile) {
           <span
             key={i}
             style={styles.fileLink}
-            onClick={() => onOpenFile(p.text, 1, 1)}
+            {...linkProps(() => onOpenFile(p.text, 1, 1), `Open ${p.text}`)}
             onMouseEnter={(e) => { e.currentTarget.style.color = "var(--havn-accent)"; e.currentTarget.style.textDecoration = "underline"; }}
             onMouseLeave={(e) => { e.currentTarget.style.color = ""; e.currentTarget.style.textDecoration = ""; }}
-            title={`Open ${p.text}`}
           >
             {p.text}
           </span>

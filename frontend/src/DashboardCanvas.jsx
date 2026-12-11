@@ -622,7 +622,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
           the flow under the toolbar rather than pinned over it. */}
       {isFullscreen && (
         <div style={st.fullscreenFilterBar}>
-          <DashboardFilterBar />
+          <DashboardFilterBar showConfirm={showConfirm} />
         </div>
       )}
 
@@ -665,7 +665,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
                 autoFocus
               />
               <button style={st.pageAddBtn} onClick={addPage} disabled={!newPageName.trim()}>OK</button>
-              <button style={{ ...st.pageAddBtn, color: "var(--havn-text-secondary)" }} onClick={() => { setShowNewPage(false); setNewPageName(""); }}>&times;</button>
+              <button style={{ ...st.pageAddBtn, color: "var(--havn-text-secondary)" }} onClick={() => { setShowNewPage(false); setNewPageName(""); }} aria-label="Cancel new page" title="Cancel">&times;</button>
             </span>
           )}
           {/* Page context menu */}

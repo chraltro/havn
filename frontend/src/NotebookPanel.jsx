@@ -657,6 +657,7 @@ function MarkdownCell({ cell, onUpdate, onDelete }) {
           <button onClick={(e) => { e.stopPropagation(); setEditing(true); }}
             style={{ background: "none", border: "none", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: 11, padding: "2px 6px" }}>Edit</button>
           <button data-havn-danger="" onClick={(e) => { e.stopPropagation(); onDelete(); }}
+            aria-label="Delete cell" title="Delete cell"
             style={{ background: "none", border: "none", color: "var(--havn-text-dim)", cursor: "pointer", fontSize: 14, padding: "0 4px" }}>&times;</button>
         </div>
         <div style={{ padding: "4px 0", minHeight: 24, cursor: "text", color: "var(--havn-text)", fontSize: 14, lineHeight: 1.6 }}>
