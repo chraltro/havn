@@ -494,10 +494,10 @@ mempalace mine .                             # re-index changed files
 ## Common Tasks for Agents
 
 ### "Add a new ingest source"
-1. Create `ingest/source_name.py` with `run(db)` function
+1. Create `ingest/source_name.py` with top-level code that uses `db`
 2. Load data into `landing.table_name`
 3. Add SQL transforms in `transform/bronze/` → `silver/` → `gold/`
-4. Update `project.yml` streams if needed
+4. Add the script to a job in `orchestration/` if it should run with the pipeline
 5. Test with `havn run ingest/source_name.py` then `havn transform`
 
 ### "Add a new API endpoint"

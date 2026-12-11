@@ -12,6 +12,7 @@ import duckdb
 from typer.testing import CliRunner
 
 from havn.cli import app
+from havn.textio import read_project_text
 
 
 def test_starter_project_builds_offline(tmp_path, monkeypatch):
@@ -76,3 +77,31 @@ def test_starter_python_model_is_a_dag_node(tmp_path, monkeypatch):
     assert py.is_python and py.depends_on == ["silver.earthquake_events"]
     assert names.index("silver.earthquake_events") < names.index("gold.magnitude_frequency")
     assert python_validation_errors(py) == []
+
+
+def test_starter_models_set_no_ignored_incremental_keys(tmp_path, monkeypatch):
+    """A table is rebuilt in full, so incremental_strategy and unique_key on
+    one do nothing. The starter must not teach them as if they did."""
+    import re
+
+    runner = CliRunner()
+    monkeypatch.chdir(tmp_path)
+    assert runner.invoke(app, ["init", "demo"]).exit_code == 0
+    for sql in (tmp_path / "demo" / "transform").rglob("*.sql"):
+        for line in read_project_text(sql).splitlines():
+            if line.startswith("@config") and re.search(r"materialized=(table|view)\b", line):
+                assert "incremental_strategy" not in line, f"{sql.name}: {line}"
+                assert "unique_key" not in line, f"{sql.name}: {line}"
+
+
+def test_agent_instruction_templates_show_a_real_incremental_model():
+    from havn import templates
+
+    for text in (
+        templates.CLAUDE_MD_TEMPLATE,
+        templates.CURSORRULES_TEMPLATE,
+        templates.COPILOT_INSTRUCTIONS_TEMPLATE,
+    ):
+        assert "materialized=incremental" in text
+        assert "materialized=table, schema=silver, incremental_strategy" not in text
+        assert "microbatch" in text
