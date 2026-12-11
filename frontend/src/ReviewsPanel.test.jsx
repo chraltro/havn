@@ -4,6 +4,7 @@ import { render, screen, fireEvent, act } from "@testing-library/react";
 
 const getPr = vi.fn();
 const addPrComment = vi.fn();
+const getPrDiff = vi.fn();
 
 const PR = {
   id: "PR-1", title: "Only paid orders", description: "", status: "open", author: "astrid",
@@ -17,7 +18,7 @@ vi.mock("./api", () => ({
     getPrStateStatus: () => Promise.resolve({ is_git_repo: true, dirty: false, unpushed_count: 0 }),
     getPr: (...args) => getPr(...args),
     getPrBuild: () => Promise.resolve(null),
-    getPrDiff: () => Promise.resolve({ files: [] }),
+    getPrDiff: (...args) => getPrDiff(...args),
     addPrComment: (...args) => addPrComment(...args),
   },
 }));
@@ -28,6 +29,7 @@ const { default: ReviewsPanel } = await import("./ReviewsPanel");
 beforeEach(() => {
   getPr.mockReset().mockResolvedValue(PR);
   addPrComment.mockReset();
+  getPrDiff.mockReset().mockResolvedValue({ files: [] });
 });
 
 describe("ReviewsPanel", () => {
@@ -59,5 +61,18 @@ describe("ReviewsPanel", () => {
     expect(post.disabled).toBe(true);
     expect(post.textContent).toBe("Posting…");
     await act(async () => { finish({}); });
+  });
+
+  it("says the diff could not be loaded instead of 'No files changed'", async () => {
+    getPrDiff.mockRejectedValueOnce(new Error("git diff failed"));
+    render(<ReviewsPanel showConfirm={vi.fn()} />);
+
+    fireEvent.keyDown(await screen.findByRole("button", { name: /Open pull request PR-1/ }), { key: "Enter" });
+
+    expect((await screen.findByRole("alert")).textContent).toContain("Could not load changed files: git diff failed");
+    expect(screen.queryByText("No files changed.")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("No files changed.")).toBeInTheDocument();
   });
 });

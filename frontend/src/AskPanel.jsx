@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from "react";
 import { api } from "./api";
 import ChartPanel from "./ChartPanel";
 import SortableTable from "./SortableTable";
+import LoadError from "./LoadError";
 
 /*
  * Ask: a question box over the semantic layer. The model only picks metrics,
@@ -204,12 +205,16 @@ function Answer({ turn, onAsk, onAccepted }) {
 
 export default function AskPanel() {
   const [status, setStatus] = useState(null);
+  // The status request itself failed: the server is unreachable, which says nothing about the ai: config.
+  const [statusError, setStatusError] = useState(null);
   const [turns, setTurns] = useState([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const endRef = useRef(null);
 
-  const loadStatus = () => api.getAskStatus().then(setStatus).catch((e) => setStatus({ configured: false, error: e.message }));
+  const loadStatus = () => api.getAskStatus()
+    .then((s) => { setStatus(s); setStatusError(null); })
+    .catch((e) => setStatusError(e.message || "Request failed"));
   useEffect(() => { loadStatus(); }, []);
   useEffect(() => { endRef.current?.scrollIntoView?.({ behavior: "smooth" }); }, [turns]);
 
@@ -249,6 +254,7 @@ export default function AskPanel() {
         )}
       </div>
 
+      {statusError && <LoadError what="Ask status" error={statusError} onRetry={loadStatus} style={{ margin: "8px 12px" }} />}
       {status && !status.configured && (
         <div style={st.notice}>
           Ask is not configured: {status.error} Set up the <code>ai:</code> section of project.yml (see the Ask wiki page).

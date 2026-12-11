@@ -14,6 +14,7 @@ vi.mock("./api", () => ({
 vi.mock("./ChartPanel", () => ({ default: () => <div data-testid="chart" /> }));
 vi.mock("./DashboardCharts", () => ({ default: () => <div data-testid="chart" /> }));
 
+const { api } = await import("./api");
 const { default: DashboardContext } = await import("./DashboardContext");
 const { default: WidgetEditor } = await import("./WidgetEditor");
 
@@ -57,8 +58,36 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("WidgetEditor", () => {
-  it("stays open with the settings intact when the save fails", async () => {
+describe("WidgetEditor table loading", () => {
+  const NEW_CHART = {
+    widget_type: "chart", chart_type: "bar", title: "", sql_query: "", config: { page_id: "main" },
+    position: { x: 1, y: 1, w: 6, h: 3 }, filters: [], cache_ttl: 0, sort_order: 0,
+  };
+
+  afterEach(() => {
+    api.listTables.mockImplementation(() => Promise.resolve([]));
+    api.describeTable.mockImplementation(() => Promise.resolve({ columns: [] }));
+  });
+
+  it("shows a failed column load, and does not keep the previous table's columns", async () => {
+    api.listTables.mockResolvedValue([{ schema: "silver", name: "a" }, { schema: "silver", name: "b" }]);
+    api.describeTable.mockImplementation((schema, name) => (
+      name === "a" ? Promise.resolve({ columns: [{ name: "col_a", type: "INTEGER" }] }) : Promise.reject(new Error("no such table"))
+    ));
+    await renderEditor(NEW_CHART);
+
+    fireEvent.click(screen.getByRole("button", { name: /^.?\s*a$/ }));
+    await act(async () => {});
+    expect(screen.getByText("col_a")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^.?\s*b$/ }));
+    await act(async () => {});
+    expect(screen.getByRole("alert").textContent).toContain("Could not load silver.b: no such table");
+    expect(screen.queryByText("col_a")).toBeNull();
+  });
+});
+
+describe("WidgetEditor", () => {  it("stays open with the settings intact when the save fails", async () => {
     ctx.updateWidget.mockResolvedValue(null);
     await renderEditor(EXISTING);
     fireEvent.change(screen.getByPlaceholderText("Widget title"), { target: { value: "Orders by day" } });

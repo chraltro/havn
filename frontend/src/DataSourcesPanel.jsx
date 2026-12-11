@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { api } from "./api";
 import { useHintTriggerFn } from "./HintSystem";
 import { clickable } from "./a11y";
+import LoadError, { loadErrorMessage } from "./LoadError";
 
 function _timeAgo(dateStr) {
   if (!dateStr) return "";
@@ -118,6 +119,8 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
   const [configured, setConfigured] = useState([]);
   const [available, setAvailable] = useState([]);
   const [loading, setLoading] = useState(true);
+  // available / configured / health -> message. A failed load must not look like a fresh install.
+  const [loadErrors, setLoadErrors] = useState({});
   const setHintTrigger = useHintTriggerFn();
 
   // File import state
@@ -180,11 +183,19 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
   async function loadData() {
     setLoading(true);
     try {
-      const [avail, conf, healthData] = await Promise.all([
-        api.listAvailableConnectors().catch(() => []),
-        api.listConfiguredConnectors().catch(() => []),
-        api.getConnectorHealth().catch(() => []),
+      const [availR, confR, healthR] = await Promise.allSettled([
+        api.listAvailableConnectors(),
+        api.listConfiguredConnectors(),
+        api.getConnectorHealth(),
       ]);
+      const avail = availR.status === "fulfilled" ? availR.value : [];
+      const conf = confR.status === "fulfilled" ? confR.value : [];
+      const healthData = healthR.status === "fulfilled" ? healthR.value : [];
+      const errors = {};
+      for (const [key, r] of Object.entries({ available: availR, configured: confR, health: healthR })) {
+        if (r.status === "rejected") errors[key] = loadErrorMessage(r.reason);
+      }
+      setLoadErrors(errors);
       setAvailable(avail);
       setConfigured(conf);
       // Index health by target
@@ -576,6 +587,9 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
           <button onClick={goHome} style={st.btnText}>Back</button>
         </div>
         <div style={st.content}>
+          {loadErrors.available !== undefined && (
+            <LoadError what="connector types" error={loadErrors.available} onRetry={loadData} style={{ marginBottom: 12 }} />
+          )}
           <div style={st.catalog}>
             {available.map((c) => (
               <div key={c.name} style={st.card} onClick={() => startSetup(c)} {...clickable(() => startSetup(c), `Set up ${c.display_name}`)}
@@ -774,7 +788,9 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
           <button onClick={goHome} style={st.btnText}>Back</button>
         </div>
         <div style={st.content}>
-          {configured.length === 0 ? (
+          {loadErrors.configured !== undefined ? (
+            <LoadError what="connectors" error={loadErrors.configured} onRetry={loadData} />
+          ) : configured.length === 0 ? (
             <div style={st.emptyState}>
               <div style={st.emptyIcon}>
                 <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -898,6 +914,12 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
             </div>
           </div>
         </div>
+        {loadErrors.configured !== undefined && (
+          <LoadError what="connectors" error={loadErrors.configured} onRetry={loadData} style={{ marginTop: 16 }} />
+        )}
+        {loadErrors.health !== undefined && loadErrors.configured === undefined && (
+          <LoadError what="connector health" error={loadErrors.health} onRetry={loadData} style={{ marginTop: 16 }} />
+        )}
         {configured.length > 0 && (
           <div style={st.configuredSection} data-havn-hint="connector-list">
             <div style={st.configuredHeader} data-havn-hint="connector-health">Active Connectors</div>

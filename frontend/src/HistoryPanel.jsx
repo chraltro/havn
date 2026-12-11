@@ -63,6 +63,9 @@ export default function HistoryPanel({ onOpenFile }) {
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("all");
   const [viewMode, setViewMode] = useState("all"); // "grouped" | "all"
+  // The first load picks a view; after that the view is the user's, so a refresh
+  // after a pipeline run does not switch it back.
+  const viewModeSettledRef = useRef(false);
 
   // Flat history fallback
   const [flatHistory, setFlatHistory] = useState([]);
@@ -117,14 +120,15 @@ export default function HistoryPanel({ onOpenFile }) {
       const data = await api.getPipelineRuns(100);
       setRuns(data);
       // If grouped runs exist, switch to grouped view
-      if (data && data.length > 0) {
+      if (data && data.length > 0 && !viewModeSettledRef.current) {
         setViewMode("grouped");
       }
     } catch (e) {
       // Endpoint might not exist yet — fall back to flat view
-      setViewMode("all");
+      if (!viewModeSettledRef.current) setViewMode("all");
       await loadFlatHistory();
     } finally {
+      viewModeSettledRef.current = true;
       setLoading(false);
     }
   }
@@ -185,6 +189,7 @@ export default function HistoryPanel({ onOpenFile }) {
   }
 
   function switchView(mode) {
+    viewModeSettledRef.current = true;
     setViewMode(mode);
     if (mode === "all" && flatHistory.length === 0) {
       loadFlatHistory();

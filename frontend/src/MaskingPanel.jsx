@@ -120,26 +120,35 @@ function PolicyFormRow({ initial, methods, onSave, onCancel, saving, colSpan }) 
   const [tablesForSchema, setTablesForSchema] = useState([]);
   const [columnsForTable, setColumnsForTable] = useState([]);
 
+  // Each lookup is dropped when the selection above it changes, so a slow
+  // response for an earlier schema or table cannot replace the current one.
   useEffect(() => {
+    let cancelled = false;
     api.listTables().then(tables => {
+      if (cancelled) return;
       const unique = [...new Set(tables.map(t => t.schema))].filter(s => s !== '_havn' && s !== 'information_schema').sort(schemaCompare);
       setSchemas(unique);
     }).catch(() => {});
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
     if (!form.schema_name) { setTablesForSchema([]); setColumnsForTable([]); return; }
+    let cancelled = false;
     api.listTables(form.schema_name).then(tables => {
-      setTablesForSchema(tables.filter(t => t.schema === form.schema_name).map(t => t.name).sort());
-    }).catch(() => setTablesForSchema([]));
+      if (!cancelled) setTablesForSchema(tables.filter(t => t.schema === form.schema_name).map(t => t.name).sort());
+    }).catch(() => { if (!cancelled) setTablesForSchema([]); });
     if (!isEdit) setColumnsForTable([]);
+    return () => { cancelled = true; };
   }, [form.schema_name, isEdit]);
 
   useEffect(() => {
     if (!form.schema_name || !form.table_name) { setColumnsForTable([]); return; }
+    let cancelled = false;
     api.describeTable(form.schema_name, form.table_name).then(desc => {
-      setColumnsForTable((desc.columns || []).map(c => c.name).sort());
-    }).catch(() => setColumnsForTable([]));
+      if (!cancelled) setColumnsForTable((desc.columns || []).map(c => c.name).sort());
+    }).catch(() => { if (!cancelled) setColumnsForTable([]); });
+    return () => { cancelled = true; };
   }, [form.schema_name, form.table_name]);
 
   const updateForm = useCallback((key, value) => setForm(f => ({ ...f, [key]: value })), []);

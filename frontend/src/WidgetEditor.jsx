@@ -7,6 +7,7 @@ import ChartPanel from "./ChartPanel";
 import DashboardChart from "./DashboardCharts";
 import SortableTable from "./SortableTable";
 import FocusTrap from "./FocusTrap";
+import LoadError from "./LoadError";
 import { clickable } from "./a11y";
 
 /**
@@ -207,6 +208,8 @@ export default function WidgetEditor({ widget, onClose, onSave }) {
     savedVisual?.table || null
   );
   const [tableColumns, setTableColumns] = useState([]);
+  const [tableError, setTableError] = useState(null);
+  const [tableReload, setTableReload] = useState(0);
   const [selectedColumns, setSelectedColumns] = useState(
     savedVisual?.selectedColumns || []
   );
@@ -273,15 +276,22 @@ export default function WidgetEditor({ widget, onClose, onSave }) {
 
   // Load columns when table selected
   useEffect(() => {
+    // Columns and sample belong to one table: drop the previous table's before the new ones arrive.
+    setTableColumns([]);
+    setSampleData(null);
+    setTableError(null);
     if (!selectedTable) return;
+    let cancelled = false;
+    const fail = (e) => { if (!cancelled) setTableError(e.message || "Request failed"); };
     api.describeTable(selectedTable.schema, selectedTable.name).then(desc => {
-      setTableColumns(desc.columns || []);
-    }).catch(() => {});
+      if (!cancelled) setTableColumns(desc.columns || []);
+    }).catch(fail);
     // Load sample
     api.sampleTable(selectedTable.schema, selectedTable.name, 5).then(data => {
-      setSampleData(data);
-    }).catch(() => {});
-  }, [selectedTable]);
+      if (!cancelled) setSampleData(data);
+    }).catch(fail);
+    return () => { cancelled = true; };
+  }, [selectedTable, tableReload]);
 
   // Auto-run preview when visual config changes (debounced)
   const previewTimerRef = useRef(null);
@@ -576,6 +586,8 @@ export default function WidgetEditor({ widget, onClose, onSave }) {
                 setSelectedTable={setSelectedTable}
                 onTableChange={(t) => { setSelectedTable(t); setSelectedColumns([]); setAggregations({}); setVFilters([]); setOrderBy([]); }}
                 tableColumns={tableColumns}
+                tableError={tableError}
+                onRetryTable={() => setTableReload((n) => n + 1)}
                 selectedColumns={selectedColumns}
                 toggleColumn={toggleColumn}
                 selectAllColumns={selectAllColumns}
@@ -677,7 +689,7 @@ export default function WidgetEditor({ widget, onClose, onSave }) {
 
 function VisualBuilder({
   groupedTables, tableSearch, setTableSearch,
-  selectedTable, setSelectedTable, onTableChange, tableColumns, selectedColumns,
+  selectedTable, setSelectedTable, onTableChange, tableColumns, tableError, onRetryTable, selectedColumns,
   toggleColumn, selectAllColumns, selectNoColumns, quickSelectNumeric,
   aggregations, setAggregations, dateGrouping, setDateGrouping,
   vFilters, setVFilters,
@@ -761,6 +773,7 @@ function VisualBuilder({
       {widgetType !== "text" && selectedTable && (
         <div style={st.formSection}>
           <div style={st.formLabel}>Columns</div>
+          {tableError && <LoadError what={`${selectedTable.schema}.${selectedTable.name}`} error={tableError} onRetry={onRetryTable} style={{ marginBottom: 8 }} />}
 
           {/* Quick presets */}
           {tableColumns.length > 0 && (

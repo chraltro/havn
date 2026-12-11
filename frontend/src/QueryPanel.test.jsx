@@ -6,6 +6,8 @@ const runQuery = vi.fn();
 const explainQuery = vi.fn();
 const formatSql = vi.fn();
 const exportCsv = vi.fn();
+const listTables = vi.fn();
+const describeTable = vi.fn();
 
 vi.mock("./api", () => ({
   api: {
@@ -13,9 +15,9 @@ vi.mock("./api", () => ({
     explainQuery: (...a) => explainQuery(...a),
     formatSql: (...a) => formatSql(...a),
     exportCsv: (...a) => exportCsv(...a),
-    listTables: () => Promise.resolve([]),
+    listTables: (...a) => listTables(...a),
     listMaskingPolicies: () => Promise.resolve([]),
-    describeTable: () => Promise.resolve({ columns: [] }),
+    describeTable: (...a) => describeTable(...a),
   },
 }));
 
@@ -64,11 +66,43 @@ function type(text) {
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
+  listTables.mockReset().mockResolvedValue([]);
+  describeTable.mockReset().mockResolvedValue({ columns: [] });
   formatSql.mockImplementation((sql) => Promise.resolve({ formatted: sql }));
 });
 
-describe("QueryPanel results", () => {
-  it("replaces the previous rows with the error when a query fails", async () => {
+describe("QueryPanel sidebar load errors", () => {
+  it("says the table list could not be loaded instead of 'No tables in warehouse'", async () => {
+    listTables.mockRejectedValueOnce(new Error("catalog locked"));
+    const QueryPanel = await freshPanel();
+    await mount(QueryPanel);
+
+    expect(screen.getByRole("alert").textContent).toContain("Could not load tables: catalog locked");
+    expect(screen.queryByText("No tables in warehouse")).toBeNull();
+
+    listTables.mockResolvedValue([{ schema: "silver", name: "orders" }]);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry" })); });
+    expect(await screen.findByText("orders")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says the columns could not be loaded when expanding a table fails", async () => {
+    listTables.mockResolvedValue([{ schema: "silver", name: "orders" }]);
+    describeTable.mockRejectedValueOnce(new Error("describe failed"));
+    const QueryPanel = await freshPanel();
+    await mount(QueryPanel);
+
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Show columns of silver.orders" })); });
+    expect(screen.getByRole("alert").textContent).toContain("Could not load columns: describe failed");
+
+    describeTable.mockResolvedValue({ columns: [{ name: "order_id", type: "INTEGER" }] });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry" })); });
+    expect(await screen.findByText("order_id")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("QueryPanel results", () => {  it("replaces the previous rows with the error when a query fails", async () => {
     const QueryPanel = await freshPanel();
     await mount(QueryPanel);
     runQuery.mockResolvedValueOnce(result(["old-row-value"]));

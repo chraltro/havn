@@ -3,6 +3,7 @@ import { api } from "./api";
 import { useHintTriggerFn } from "./HintSystem";
 import { usePipeline } from "./PipelineContext";
 import { STATUS_META as LIVE_STATUS, fmtLag } from "./LivePanel";
+import LoadError from "./LoadError";
 
 /** Where the selector grammar is written down, for the input's tooltip. */
 const SELECTOR_HELP =
@@ -419,6 +420,8 @@ export default function DAGPanel({ onOpenFile, showConfirm }) {
   const [snapshots, setSnapshots] = useState([]);
   const [sliderIndex, setSliderIndex] = useState(-1);
   const [rewindMode, setRewindMode] = useState(false);
+  const [rewindError, setRewindError] = useState(null);
+  const [rewindReload, setRewindReload] = useState(0);
 
   const loadDAG = useCallback(() => {
     setError(null);
@@ -527,15 +530,21 @@ export default function DAGPanel({ onOpenFile, showConfirm }) {
   // Load rewind data when entering rewind mode
   useEffect(() => {
     if (!rewindMode) return;
+    let cancelled = false;
+    setRewindError(null);
     Promise.all([
       api.getRewindRuns(),
       api.getRewindSnapshots(),
     ]).then(([r, s]) => {
+      if (cancelled) return;
       setRuns(r);
       setSnapshots(s);
       if (r.length > 0) setSliderIndex(0);
-    }).catch(() => {});
-  }, [rewindMode]);
+    }).catch((e) => {
+      if (!cancelled) setRewindError(e.message || "Request failed");
+    });
+    return () => { cancelled = true; };
+  }, [rewindMode, rewindReload]);
 
   // Index snapshots by run_id -> model_name
   const snapshotsByRun = useMemo(() => {
@@ -1258,7 +1267,13 @@ export default function DAGPanel({ onOpenFile, showConfirm }) {
         );
       })()}
 
-      {rewindMode && runs.length === 0 && (
+      {rewindMode && rewindError && (
+        <div style={styles.sliderContainer}>
+          <LoadError what="pipeline runs" error={rewindError} onRetry={() => setRewindReload((n) => n + 1)} />
+        </div>
+      )}
+
+      {rewindMode && !rewindError && runs.length === 0 && (
         <div style={styles.sliderContainer}>
           <span style={{ color: "var(--havn-text-dim)", fontSize: 12 }}>
             No pipeline runs recorded. Run a transform to start capturing snapshots.

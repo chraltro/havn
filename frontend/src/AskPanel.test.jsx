@@ -44,6 +44,24 @@ beforeEach(() => {
 });
 
 describe("AskPanel", () => {
+  it("reports an unreachable server as a failed status, not as a missing ai: section", async () => {
+    getAskStatus.mockRejectedValueOnce(new Error("Failed to fetch"));
+    render(<AskPanel />);
+
+    expect((await screen.findByRole("alert")).textContent).toContain("Could not load Ask status: Failed to fetch");
+    expect(screen.queryByText(/Ask is not configured/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText(/on this machine/)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("still says how to configure Ask when the server reports it as not configured", async () => {
+    getAskStatus.mockResolvedValueOnce({ configured: false, error: "No ai: section." });
+    render(<AskPanel />);
+
+    expect(await screen.findByText(/Ask is not configured: No ai: section\./)).toBeInTheDocument();
+  });
   it("shows the answer with chart, spec and provenance, and sends history on follow-ups", async () => {
     ask.mockResolvedValueOnce(ANSWER).mockResolvedValueOnce({ ...ANSWER, spec: { ...ANSWER.spec, grain: "month" } });
     render(<AskPanel />);

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 
 const getLiveStatus = vi.fn();
 const pauseLiveModel = vi.fn();
@@ -74,6 +74,23 @@ describe("LivePanel", () => {
     await waitFor(() => expect(pauseLiveModel).toHaveBeenCalledWith("bronze.orders"));
     fireEvent.click(screen.getByText("Retry now"));
     await waitFor(() => expect(refreshLiveModel).toHaveBeenCalledWith("gold.by_region"));
+  });
+
+  it("keeps a failed action's error visible through the next poll", async () => {
+    refreshLiveModel.mockRejectedValueOnce(new Error("refresh refused"));
+    render(<LivePanel />);
+    await screen.findByText("gold.by_region", { selector: "div" });
+
+    fireEvent.click(screen.getByText("Retry now"));
+    expect((await screen.findByRole("alert")).textContent).toContain("refresh refused");
+
+    const before = getLiveStatus.mock.calls.length;
+    act(() => emit("model_refreshed", {}, 1));
+    await waitFor(() => expect(getLiveStatus.mock.calls.length).toBeGreaterThan(before));
+    expect(screen.getByRole("alert").textContent).toContain("refresh refused");
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows runner events in the activity feed", async () => {

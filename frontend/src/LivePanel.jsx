@@ -129,6 +129,8 @@ SELECT order_id, amount, _havn_seq FROM landing.orders`}</pre>
 export default function LivePanel() {
   const [status, setStatus] = useState(null);
   const [error, setError] = useState(null);
+  // Errors from a button press, kept apart from the poll above: the next poll succeeding must not clear one.
+  const [actionError, setActionError] = useState(null);
   const [feed, setFeed] = useState([]);
   const [busy, setBusy] = useState({});
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -175,11 +177,12 @@ export default function LivePanel() {
 
   const act = useCallback(async (key, fn) => {
     setBusy((b) => ({ ...b, [key]: true }));
+    setActionError(null);
     try {
       await fn();
       load();
     } catch (e) {
-      setError(e.message || String(e));
+      setActionError(e.message || String(e));
     } finally {
       setBusy((b) => ({ ...b, [key]: false }));
     }
@@ -232,6 +235,12 @@ export default function LivePanel() {
       </div>
 
       {error && <div style={st.error}>{error}</div>}
+      {actionError && (
+        <div style={{ ...st.error, display: "flex", justifyContent: "space-between", gap: 12 }} role="alert">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError(null)} style={st.errorDismiss}>Dismiss</button>
+        </div>
+      )}
       {runner.discovery_error && (
         <div style={st.error}>Model discovery failed; the runner keeps its last good model set: {runner.discovery_error}</div>
       )}
@@ -420,6 +429,7 @@ const st = {
   rowFailing: { background: "color-mix(in srgb, var(--havn-red) 6%, transparent)" },
   errorLine: { fontFamily: "var(--havn-font-mono)", fontSize: 11, color: "var(--havn-red)", whiteSpace: "pre-wrap", wordBreak: "break-word" },
   dim: { color: "var(--havn-text-dim)", fontSize: 12 },
+  errorDismiss: { background: "none", border: "1px solid currentColor", borderRadius: "var(--havn-radius)", color: "inherit", cursor: "pointer", fontSize: 11, padding: "0 8px", flexShrink: 0 },
   error: { padding: "8px 12px", background: "color-mix(in srgb, var(--havn-red) 12%, transparent)", color: "var(--havn-red)", fontSize: 12, borderBottom: "1px solid var(--havn-border)" },
   feed: { listStyle: "none", margin: 0, padding: "4px 0", maxHeight: 320, overflowY: "auto" },
   feedItem: { display: "flex", alignItems: "baseline", gap: 8, padding: "3px 12px", fontSize: 12 },

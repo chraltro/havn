@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { api } from './api';
 import { schemaWeight } from './schemaOrder';
 import { usePipeline } from './PipelineContext';
+import LoadError, { loadErrorMessage } from './LoadError';
 
 const SUB_TABS = ['Freshness', 'Profiles', 'Assertions', 'Contracts', 'Anomalies'];
 
@@ -53,6 +54,8 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
   const [contracts, setContracts] = useState([]);
   const [contractHistory, setContractHistory] = useState([]);
   const [loading, setLoading] = useState(true);
+  // Section -> message for each load that failed. A failed load leaves its list empty, which must not read as no data.
+  const [loadErrors, setLoadErrors] = useState({});
   const [showHistory, setShowHistory] = useState(false);
   const [runningContracts, setRunningContracts] = useState(false);
   const [expandedProfile, setExpandedProfile] = useState(null);
@@ -128,6 +131,11 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
       setContracts(c.status === 'fulfilled' ? (c.value || []) : []);
       setContractHistory(ch.status === 'fulfilled' ? (ch.value || []) : []);
       setAnomalies(an.status === 'fulfilled' ? (an.value || []) : []);
+      const errors = {};
+      for (const [key, r] of Object.entries({ freshness: f, profiles: p, assertions: a, contracts: c, history: ch, anomalies: an })) {
+        if (r.status === 'rejected') errors[key] = loadErrorMessage(r.reason);
+      }
+      setLoadErrors(errors);
     } catch (e) { console.error(e); }
     setLoading(false);
   };
@@ -148,10 +156,21 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
   const totalModels = freshness.length;
   const staleModels = freshness.filter(m => m.is_stale).length;
   const passedAssertions = assertions.filter(a => a.passed === true).length;
-  const assertionRate = assertions.length > 0 ? Math.round((passedAssertions / assertions.length) * 100) : null;
+  const assertionRate = assertions.length > 0 && loadErrors.assertions === undefined ? Math.round((passedAssertions / assertions.length) * 100) : null;
   const passedContracts = contractHistory.filter(c => c.passed === true).length;
-  const contractRate = contractHistory.length > 0 ? Math.round((passedContracts / contractHistory.length) * 100) : null;
+  const contractRate = contractHistory.length > 0 && loadErrors.history === undefined ? Math.round((passedContracts / contractHistory.length) * 100) : null;
   const anomalyCount = anomalies.length;
+
+  // Each tab shows the errors of the loads it depends on in place of its table.
+  const tabLoads = {
+    Freshness: [['freshness data', loadErrors.freshness]],
+    Profiles: [['profiles', loadErrors.profiles]],
+    Assertions: [['assertions', loadErrors.assertions]],
+    Contracts: [['contracts', loadErrors.contracts], ['contract run history', loadErrors.history]],
+    Anomalies: [['anomalies', loadErrors.anomalies]],
+  };
+  const tabFailures = (tabLoads[tab] || []).filter(([, message]) => message !== undefined);
+  const tabFailed = tabFailures.length > 0;
 
   // --- Anomalies: filter and sort ---
   const filteredAnomalies = useMemo(() => {
@@ -320,29 +339,29 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
         <div style={s.cards}>
           <div style={s.card}>
             <div style={s.cardLabel}>Models</div>
-            <div style={s.cardValue}>{totalModels}</div>
+            <div style={s.cardValue}>{loadErrors.freshness !== undefined ? '\u2014' : totalModels}</div>
           </div>
-          <div style={{ ...s.card, ...(staleModels > 0 ? s.cardAlert : {}) }}>
+          <div style={{ ...s.card, ...(staleModels > 0 && loadErrors.freshness === undefined ? s.cardAlert : {}) }}>
             <div style={s.cardLabel}>Stale</div>
-            <div style={{ ...s.cardValue, color: staleModels > 0 ? 'var(--havn-red)' : 'var(--havn-text-dim)' }}>{staleModels}</div>
+            <div style={{ ...s.cardValue, color: staleModels > 0 ? 'var(--havn-red)' : 'var(--havn-text-dim)' }}>{loadErrors.freshness !== undefined ? '\u2014' : staleModels}</div>
           </div>
           <div style={s.card}>
             <div style={s.cardLabel}>Assertions</div>
             <div style={{ ...s.cardValue, color: assertionRate == null ? 'var(--havn-text-dim)' : assertionRate === 100 ? 'var(--havn-green)' : assertionRate >= 80 ? 'var(--havn-yellow)' : 'var(--havn-red)' }}>
               {assertionRate != null ? `${assertionRate}%` : '\u2014'}
             </div>
-            {assertions.length > 0 && <div style={s.cardDetail}>{passedAssertions}/{assertions.length} passed</div>}
+            {assertionRate != null && <div style={s.cardDetail}>{passedAssertions}/{assertions.length} passed</div>}
           </div>
           <div style={s.card}>
             <div style={s.cardLabel}>Contracts</div>
             <div style={{ ...s.cardValue, color: contractRate == null ? 'var(--havn-text-dim)' : contractRate === 100 ? 'var(--havn-green)' : contractRate >= 80 ? 'var(--havn-yellow)' : 'var(--havn-red)' }}>
               {contractRate != null ? `${contractRate}%` : '\u2014'}
             </div>
-            {contractHistory.length > 0 && <div style={s.cardDetail}>{passedContracts}/{contractHistory.length} passed</div>}
+            {contractRate != null && <div style={s.cardDetail}>{passedContracts}/{contractHistory.length} passed</div>}
           </div>
           <div style={s.card}>
             <div style={s.cardLabel}>Anomalies</div>
-            <div style={{ ...s.cardValue, color: anomalyCount > 0 ? 'var(--havn-yellow)' : 'var(--havn-text-dim)' }}>{anomalyCount}</div>
+            <div style={{ ...s.cardValue, color: anomalyCount > 0 ? 'var(--havn-yellow)' : 'var(--havn-text-dim)' }}>{loadErrors.anomalies !== undefined ? '\u2014' : anomalyCount}</div>
           </div>
         </div>
         <div style={s.tabs} role="tablist" aria-label="Quality views">
@@ -354,8 +373,12 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
       <div style={s.content}>
         {loading ? <p style={{ color: 'var(--havn-text-secondary)' }}>Loading quality data...</p> : (
           <>
+            {tabFailures.map(([what, message]) => (
+              <LoadError key={what} what={what} error={message} onRetry={loadAll} style={{ marginBottom: 12 }} />
+            ))}
+
             {/* ─── FRESHNESS ─── */}
-            {tab === 'Freshness' && (
+            {tab === 'Freshness' && !tabFailed && (
               <>
                 <div style={s.toolbar}>
                   <input style={s.filterInput} placeholder="Filter by model..." aria-label="Filter freshness by model" value={freshnessFilter} onChange={e => setFreshnessFilter(e.target.value)} />
@@ -396,7 +419,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
             )}
 
             {/* ─── PROFILES ─── */}
-            {tab === 'Profiles' && (
+            {tab === 'Profiles' && !tabFailed && (
               <>
                 <div style={s.toolbar}>
                   <input style={s.filterInput} placeholder="Filter by model..." aria-label="Filter profiles by model" value={profileFilter} onChange={e => setProfileFilter(e.target.value)} />
@@ -461,7 +484,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
             )}
 
             {/* ─── ASSERTIONS ─── */}
-            {tab === 'Assertions' && (
+            {tab === 'Assertions' && !tabFailed && (
               <>
                 <div style={s.toolbar}>
                   <input style={s.filterInput} placeholder="Filter by model or expression..." aria-label="Filter assertions by model or expression" value={assertionFilter} onChange={e => setAssertionFilter(e.target.value)} />
@@ -539,7 +562,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
             )}
 
             {/* ─── CONTRACTS ─── */}
-            {tab === 'Contracts' && (
+            {tab === 'Contracts' && !tabFailed && (
               <>
                 <div style={s.toolbar}>
                   <button style={s.btnPrimary} onClick={handleRunContracts} disabled={runningContracts}>
@@ -758,7 +781,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
             )}
 
             {/* --- ANOMALIES --- */}
-            {tab === 'Anomalies' && (
+            {tab === 'Anomalies' && !tabFailed && (
               <>
                 <div style={s.toolbar}>
                   <input style={s.filterInput} placeholder="Filter by model or metric..." aria-label="Filter anomalies by model or metric" value={anomalyFilter} onChange={e => setAnomalyFilter(e.target.value)} />
