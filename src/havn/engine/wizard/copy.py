@@ -1,0 +1,235 @@
+"""Every string the simple view's server sends, in bokmål and English.
+
+One dictionary keyed by string id. A step never carries an inline string:
+flows call :func:`t` with an id and the session's language. A test fails
+when a key lacks either language.
+"""
+
+from __future__ import annotations
+
+COPY: dict[str, dict[str, str]] = {
+    # --- shared actions -----------------------------------------------------
+    "action.continue": {"nb": "Fortsett", "en": "Continue"},
+    "action.retry": {"nb": "Prøv igjen", "en": "Try again"},
+    "action.back": {"nb": "Gå tilbake", "en": "Go back"},
+    "action.engineer": {"nb": "Åpne ingeniørvisningen", "en": "Open the engineer view"},
+    "action.home": {"nb": "Til forsiden", "en": "Go to the first page"},
+    "action.cancel": {"nb": "Avbryt", "en": "Cancel"},
+    # --- shared states -------------------------------------------------------
+    "problem.title": {"nb": "Dette gikk ikke", "en": "This did not work"},
+    "problem.text": {
+        "nb": "Noe stoppet underveis. Du kan prøve igjen, gå et steg tilbake eller se på det i ingeniørvisningen.",
+        "en": "Something stopped on the way. You can try again, go back one step or look at it in the engineer view.",
+    },
+    "problem.interrupted": {
+        "nb": "Serveren startet på nytt mens dette pågikk.",
+        "en": "The server restarted while this was running.",
+    },
+    "problem.unexpected": {
+        "nb": "En uventet feil oppsto.",
+        "en": "An unexpected error occurred.",
+    },
+    "cancelled.title": {"nb": "Avbrutt", "en": "Cancelled"},
+    "cancelled.text": {
+        "nb": "Ingenting mer skjer her. Det som allerede ble lagret, ligger der fortsatt.",
+        "en": "Nothing more happens here. What was already saved is still there.",
+    },
+    "cap_reached": {
+        "nb": "Månedens grense for bruk av språkmodellen er nådd. Ferdige spørsmål virker fortsatt.",
+        "en": "This month's limit for the language model is reached. Ready questions still work.",
+    },
+    "model_failed": {
+        "nb": "Språkmodellen svarte ikke slik den skulle.",
+        "en": "The language model did not answer as expected.",
+    },
+    "needs_admin": {
+        "nb": "Bare en administrator kan koble til datakilder. Be en administrator om å gjøre det, eller om å gi deg tilgang.",
+        "en": "Only an administrator can connect data sources. Ask an administrator to do it, or to give you access.",
+    },
+    "needs_editor": {
+        "nb": "Du har ikke tilgang til å stille nye spørsmål. Be en administrator om tilgang.",
+        "en": "You do not have access to ask new questions. Ask an administrator for access.",
+    },
+    "progress.waiting_gate": {
+        "nb": "Venter på en annen kjøring",
+        "en": "Waiting for another run",
+    },
+    # --- new_source ----------------------------------------------------------
+    "choose_source.title": {"nb": "Hvor ligger dataene?", "en": "Where is the data?"},
+    "choose_source.placeholder": {
+        "nb": "Eller skriv hva du bruker, for eksempel Fiken",
+        "en": "Or type what you use, for example Fiken",
+    },
+    "credentials.title": {"nb": "Logg inn hos {source}", "en": "Sign in to {source}"},
+    "credentials.body": {
+        "nb": "Nøkler og passord lagres i havns hemmelighetslager. Språkmodellen ser dem aldri.",
+        "en": "Keys and passwords go into havn's secret store. The language model never sees them.",
+    },
+    "credentials.test": {"nb": "Test tilkoblingen", "en": "Test the connection"},
+    "credentials.failed": {
+        "nb": "Tilkoblingen virket ikke: {message}",
+        "en": "The connection did not work: {message}",
+    },
+    "field.required": {"nb": "Fyll ut dette feltet.", "en": "Fill in this field."},
+    "field.number": {"nb": "Skriv et tall.", "en": "Enter a number."},
+    "field.url": {"nb": "Skriv en adresse som starter med https://", "en": "Enter an address that starts with https://"},
+    "field.pattern": {"nb": "Verdien har feil format.", "en": "The value has the wrong format."},
+    "field.option": {"nb": "Velg et av alternativene.", "en": "Pick one of the options."},
+    "field.choose": {"nb": "Velg minst ett alternativ.", "en": "Pick at least one option."},
+    "field.choose_max": {"nb": "Velg høyst {max}.", "en": "Pick at most {max}."},
+    "field.choose_one": {"nb": "Velg ett alternativ eller skriv med egne ord.", "en": "Pick one option or say it in your own words."},
+    "field.decisions": {
+        "nb": "Bestem synlighet for hver kolonne.",
+        "en": "Decide visibility for every column.",
+    },
+    "choose_tables.title": {"nb": "Hvilke tabeller skal hentes?", "en": "Which tables should be loaded?"},
+    "loading.title": {"nb": "Henter data", "en": "Loading data"},
+    "task.setup": {"nb": "Setter opp tilkoblingen", "en": "Setting up the connection"},
+    "task.load": {"nb": "Henter radene", "en": "Loading the rows"},
+    "task.count": {"nb": "Teller radene", "en": "Counting the rows"},
+    "column_review.title": {"nb": "Hva får språkmodellen se?", "en": "What may the language model see?"},
+    "column_review.body": {
+        "nb": (
+            "En språkmodell skriver beregningene for deg. Den får alltid se navnene på tabeller og kolonner. "
+            "Innhold får den bare se fra kolonnene du lar stå som synlige, og da noen få eksempelrader. "
+            "Kolonner som ser ut som personopplysninger er skjult på forhånd. "
+            "Skjulte kolonner lastes fortsatt inn og kan brukes i tabellene dine."
+        ),
+        "en": (
+            "A language model writes the calculations for you. It always sees the names of tables and columns. "
+            "It only sees content from the columns you leave visible, and then a few sample rows. "
+            "Columns that look like personal data are hidden already. "
+            "Hidden columns are still loaded and can be used in your tables."
+        ),
+    },
+    "column_review.save": {"nb": "Lagre og fortsett", "en": "Save and continue"},
+    "visibility.visible": {"nb": "Synlig", "en": "Visible"},
+    "visibility.hidden": {"nb": "Skjult", "en": "Hidden"},
+    "reason.value_email": {"nb": "ser ut som e-postadresser", "en": "looks like email addresses"},
+    "reason.value_phone": {"nb": "ser ut som telefonnumre", "en": "looks like phone numbers"},
+    "reason.value_national_id": {
+        "nb": "ser ut som fødselsnumre eller kontonumre",
+        "en": "looks like national identity or bank account numbers",
+    },
+    "reason.name_person": {"nb": "navnet tyder på personopplysninger", "en": "the name suggests personal data"},
+    "reason.name_contact": {"nb": "navnet tyder på personopplysninger", "en": "the name suggests personal data"},
+    "reason.free_text": {"nb": "fritekst som kan inneholde navn", "en": "free text that may contain names"},
+    "preparing.title": {"nb": "Gjør dataene klare", "en": "Preparing the data"},
+    "task.pack": {"nb": "Legger dataene i felles form", "en": "Putting the data in the shared shape"},
+    "task.pack_build": {"nb": "Bygger tabellene", "en": "Building the tables"},
+    "task.pack_visibility": {"nb": "Overfører synlighet", "en": "Carrying over visibility"},
+    "preparing.second_accounting": {
+        "nb": "Arbeidsområdet har allerede et regnskapssystem ({existing}). Det kan bare være ett om gangen.",
+        "en": "This workspace already has an accounting system ({existing}). There can only be one at a time.",
+    },
+    "source_done.title": {"nb": "Kilden er klar", "en": "The source is ready"},
+    "source_done.text": {
+        "nb": "{rows} rader fra {tables} tabeller er hentet fra {source}.",
+        "en": "{rows} rows from {tables} tables were loaded from {source}.",
+    },
+    "source_done.ask": {"nb": "Still det første spørsmålet", "en": "Ask the first question"},
+    "source_done.another": {"nb": "Koble til en kilde til", "en": "Connect another source"},
+    "unsupported.title": {"nb": "Den kilden kan vi ikke ennå", "en": "That source is not supported yet"},
+    "unsupported.text": {
+        "nb": "Vi har notert at du bruker den. Du kan prøve eksempelfirmaet i mellomtiden.",
+        "en": "We have noted that you use it. You can try the sample company in the meantime.",
+    },
+    # --- new_question --------------------------------------------------------
+    "goal.title": {"nb": "Hva vil du vite?", "en": "What do you want to know?"},
+    "goal.placeholder": {
+        "nb": "Skriv det med egne ord, for eksempel: snittbeløp per faktura per kunde",
+        "en": "Say it in your own words, for example: average invoice amount per customer",
+    },
+    "goal.no_source": {
+        "nb": "Ingen data er koblet til ennå. Koble til en datakilde før du stiller et spørsmål.",
+        "en": "No data is connected yet. Connect a data source before you ask a question.",
+    },
+    "goal.connect": {"nb": "Koble til en datakilde", "en": "Connect a data source"},
+    "planning.title": {"nb": "Lager en plan", "en": "Making a plan"},
+    "task.route": {"nb": "Forstår spørsmålet", "en": "Understanding the question"},
+    "task.plan": {"nb": "Skriver planen", "en": "Writing the plan"},
+    "task.plan_check": {"nb": "Sjekker planen", "en": "Checking the plan"},
+    "clarify.title": {"nb": "Hva mener du?", "en": "What do you mean?"},
+    "clarify.placeholder": {"nb": "Eller forklar med egne ord", "en": "Or explain in your own words"},
+    "plan_review.title": {"nb": "Slik blir det regnet ut", "en": "How it will be calculated"},
+    "plan_review.build": {"nb": "Bygg dette", "en": "Build this"},
+    "plan_review.change": {"nb": "Endre noe", "en": "Change something"},
+    "plan_review.placeholder": {"nb": "Hva skal være annerledes?", "en": "What should be different?"},
+    "building.title": {"nb": "Bygger svaret", "en": "Building the answer"},
+    "task.write": {"nb": "Skriver beregningene", "en": "Writing the calculations"},
+    "task.check": {"nb": "Kontrollerer dem", "en": "Checking them"},
+    "task.build": {"nb": "Bygger tabellene", "en": "Building the tables"},
+    "task.reconcile": {"nb": "Avstemmer mot kildene", "en": "Reconciling against the sources"},
+    "task.repair": {"nb": "Retter feil", "en": "Fixing what failed"},
+    "result.title": {"nb": "Svaret", "en": "The answer"},
+    "result.confirm": {"nb": "Dette stemmer", "en": "This is right"},
+    "result.wrong": {"nb": "Noe er feil", "en": "Something is wrong"},
+    "result.placeholder": {"nb": "Hva er feil?", "en": "What is wrong?"},
+    "check.r1": {"nb": "Svaret har rader", "en": "The answer has rows"},
+    "check.r2": {"nb": "Hver sum stemmer med radene bak", "en": "Every sum equals the rows behind it"},
+    "check.r2_none": {"nb": "ikke kontrollert rad for rad", "en": "not checked row by row"},
+    "check.r2_detail_pass": {
+        "nb": "{n} rader kontrollert mot radene bak dem",
+        "en": "{n} rows checked against the rows behind them",
+    },
+    "check.r2_detail_fail": {
+        "nb": "Raden {row} viser {right}, men radene bak gir {left}",
+        "en": "The row {row} shows {right}, but the rows behind it give {left}",
+    },
+    "check.r3_pass": {"nb": "Totalen er lik kontrollen", "en": "The total equals the control"},
+    "check.warn": {"nb": "Totalen avviker fra kontrollen med {difference}", "en": "The total differs from the control by {difference}"},
+    "check.empty": {"nb": "Svaret har ingen rader", "en": "The answer has no rows"},
+    "check.error": {"nb": "Kontrollen kunne ikke kjøres", "en": "The check could not run"},
+    "schedule.title": {"nb": "Hvor ofte skal tallene oppdateres?", "en": "How often should the numbers be updated?"},
+    "schedule.daily": {"nb": "Hver morgen kl. 06", "en": "Every morning at 06:00"},
+    "schedule.weekly": {"nb": "Hver mandag kl. 06", "en": "Every Monday at 06:00"},
+    "schedule.hourly": {"nb": "Hver time", "en": "Every hour"},
+    "schedule.manual": {"nb": "Bare når jeg ber om det", "en": "Only when I ask"},
+    "schedule.save": {"nb": "Lagre", "en": "Save"},
+    "question_done.title": {"nb": "Ferdig", "en": "Done"},
+    "question_done.text": {"nb": "Ferdig. Tallene ligger på forsiden.", "en": "Done. The numbers are on the first page."},
+    "question_done.open": {"nb": "Åpne svaret", "en": "Open the answer"},
+    "question_done.another": {"nb": "Still et nytt spørsmål", "en": "Ask a new question"},
+    "problem.plan_invalid": {
+        "nb": "Planen besto ikke kontrollene to ganger på rad.",
+        "en": "The plan failed the checks twice in a row.",
+    },
+    "problem.build_failed": {
+        "nb": "Tallene kunne ikke bekreftes mot kildene, så ingenting ble lagret.",
+        "en": "The numbers could not be confirmed against the sources, so nothing was kept.",
+    },
+    "problem.too_many_changes": {
+        "nb": "Planen er endret for mange ganger. Start et nytt spørsmål.",
+        "en": "The plan has been changed too many times. Start a new question.",
+    },
+    "problem.run_failed": {"nb": "Kjøringen feilet: {message}", "en": "The run failed: {message}"},
+    "problem.gate_timeout": {
+        "nb": "En annen kjøring holdt warehouse opptatt i over fem minutter.",
+        "en": "Another run kept the warehouse busy for more than five minutes.",
+    },
+}
+
+
+def t(key: str, locale: str, **fmt) -> str:
+    """The text for ``key`` in ``locale`` (falling back to English)."""
+    entry = COPY.get(key)
+    if entry is None:
+        raise KeyError(f"no copy for {key!r}")
+    text = entry.get(locale) or entry["en"]
+    return text.format(**fmt) if fmt else text
+
+
+def pick(value, locale: str):
+    """A ``{nb, en}`` mapping (from a playbook or plan) in ``locale``.
+
+    Plans from the model carry only the session's language: fall back to
+    whichever key is present.
+    """
+    if isinstance(value, dict):
+        if locale in value:
+            return value[locale]
+        for other in ("en", "nb"):
+            if other in value:
+                return value[other]
+        return next(iter(value.values()), "")
+    return value

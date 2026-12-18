@@ -1,0 +1,429 @@
+"""Flows: state machines owned by the server.
+
+A flow is a table of states. Each state builds its step on entry, handles
+the answer to that step, and may have a background job that does the work
+of the state and names the next state when it ends. No state outside the
+table can be entered, and the language model never picks the next state: a
+flow's code does, from what the model returned.
+
+The engine here is the protocol of section 5.2 of the simple view design:
+stale step ids and answers during a job get 409 with the current step,
+invalid values get 400 with field errors, a job that fails ends in the
+``problem`` state with a message that has passed through ``scrub_text``.
+"""
+
+from __future__ import annotations
+
+import logging
+import secrets
+from dataclasses import dataclass, field
+from typing import Callable
+
+from havn.engine.wizard import jobs, sessions
+from havn.engine.wizard.copy import t
+from havn.engine.wizard.runtime import GateBusyError, Runtime
+from havn.engine.wizard.sessions import Session
+from havn.engine.wizard.steps import FieldErrors, action, check_step, make_step, new_step_id, validate_answer
+
+logger = logging.getLogger("havn.wizard")
+
+POLL_MS = 800
+MAX_TEXT = 2000
+
+
+class WizardProblem(Exception):
+    """A failure the user is told about in plain words (already safe to show)."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+class Conflict(Exception):
+    """The answer is for a step that is no longer current, or a job runs (HTTP 409)."""
+
+    def __init__(self, session: Session) -> None:
+        super().__init__("conflict")
+        self.session = session
+
+
+class Forbidden(Exception):
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+@dataclass
+class Answer:
+    action: str
+    values: dict
+    text: str | None
+
+
+@dataclass
+class Go:
+    """What a handler returns: the next state, and data to set on the way."""
+
+    state: str
+    error: str | None = None
+    #: For ``state == "@session"``: switch the client to another session.
+    session: Session | None = None
+
+
+class Ctx:
+    """What a state function sees."""
+
+    def __init__(self, rt: Runtime, session: Session, user: dict) -> None:
+        self.rt = rt
+        self.session = session
+        self.user = user
+
+    @property
+    def data(self) -> dict:
+        return self.session.data
+
+    @property
+    def locale(self) -> str:
+        return self.session.locale
+
+    def t(self, key: str, **fmt) -> str:
+        return t(key, self.locale, **fmt)
+
+
+@dataclass
+class State:
+    name: str
+    step: Callable[[Ctx], dict]
+    handle: Callable[[Ctx, Answer], Go] | None = None
+    #: Background work: ``job(ctx, handle) -> next state``.
+    job: Callable[[Ctx, jobs.JobHandle], str] | None = None
+    #: Task list of a job state: ``[(id, copy key)]``.
+    tasks: Callable[[Ctx], list[tuple[str, str]]] | None = None
+    terminal: bool = False
+    #: Position in the progress indicator, or None to show none.
+    index: int | None = None
+
+
+@dataclass
+class Flow:
+    kind: str
+    start: str
+    states: dict[str, State]
+    total: int
+    #: Every permission the caller needs to create or answer the flow.
+    permissions: tuple[str, ...] = ("write", "execute")
+    #: Copy key shown when a permission is missing.
+    forbidden_key: str = "needs_editor"
+    identifiers: Callable[[Ctx], list[str]] = field(default=lambda ctx: [])
+
+
+FLOWS: dict[str, Flow] = {}
+
+
+def register_flow(flow: Flow) -> Flow:
+    """Add ``flow`` with the shared ``problem`` and ``cancelled`` states."""
+    flow.states.setdefault("problem", State("problem", _problem_step, _problem_handle, terminal=False))
+    flow.states.setdefault("cancelled", State("cancelled", _cancelled_step, terminal=True))
+    FLOWS[flow.kind] = flow
+    return flow
+
+
+def flow_for(kind: str) -> Flow:
+    _load_builtin_flows()
+    if kind not in FLOWS:
+        raise KeyError(kind)
+    return FLOWS[kind]
+
+
+_builtin_loaded = False
+
+
+def _load_builtin_flows() -> None:
+    global _builtin_loaded
+    if _builtin_loaded:
+        return
+    _builtin_loaded = True
+    import importlib
+
+    for name in ("new_source", "new_question"):
+        try:
+            importlib.import_module(f"havn.engine.wizard.flows.{name}")
+        except ModuleNotFoundError as e:
+            if e.name != f"havn.engine.wizard.flows.{name}":
+                raise
+
+
+# ---------------------------------------------------------------------------
+# Shared states
+# ---------------------------------------------------------------------------
+
+
+def _problem_step(ctx: Ctx) -> dict:
+    p = ctx.data.get("_problem") or {}
+    actions = []
+    if p.get("from"):
+        actions.append(action("retry", ctx.t("action.retry"), "primary"))
+    if p.get("back"):
+        actions.append(action("back", ctx.t("action.back"), "secondary"))
+    actions.append(action("engineer", ctx.t("action.engineer"), "quiet", href="/"))
+    return make_step(
+        "problem", "message", ctx.t("problem.title"),
+        props={"tone": "problem", "text": ctx.t("problem.text"), "details": p.get("message")},
+        actions=actions,
+    )
+
+
+def _problem_handle(ctx: Ctx, answer: Answer) -> Go:
+    p = ctx.data.get("_problem") or {}
+    target = p.get("from") if answer.action == "retry" else p.get("back")
+    if not target:
+        return Go("problem")
+    return Go(target)
+
+
+def _cancelled_step(ctx: Ctx) -> dict:
+    return make_step(
+        "cancelled", "message", ctx.t("cancelled.title"),
+        props={"tone": "info", "text": ctx.t("cancelled.text")},
+        actions=[action("home", ctx.t("action.home"), "primary", href="/simple")],
+    )
+
+
+# ---------------------------------------------------------------------------
+# Engine
+# ---------------------------------------------------------------------------
+
+
+def _check_permissions(flow: Flow, user: dict, locale: str) -> None:
+    from havn.engine.auth import has_permission
+
+    if not all(has_permission(user.get("role", ""), p) for p in flow.permissions):
+        raise Forbidden(t(flow.forbidden_key, locale))
+
+
+def _previous_state(session: Session, before: str) -> str | None:
+    """The state entered before the last entry of ``before``, if any."""
+    names = [h["state"] for h in session.history]
+    for i in range(len(names) - 1, -1, -1):
+        if names[i] == before:
+            for j in range(i - 1, -1, -1):
+                if names[j] not in (before, "problem"):
+                    return names[j]
+            return None
+    return None
+
+
+def enter(ctx: Ctx, state_name: str, *, error: str | None = None) -> None:
+    """Move the session into ``state_name``: build its step, start its job."""
+    flow = flow_for(ctx.session.kind)
+    if state_name not in flow.states:
+        raise WizardProblem(f"unknown state {state_name!r}")
+    state = flow.states[state_name]
+    s = ctx.session
+    s.state = state_name
+    s.history.append({"state": state_name, "at": sessions.now()})
+    if state.job is None:
+        step = state.step(ctx)
+        if error:
+            step["error"] = error
+    else:
+        tasks = [
+            {"id": tid, "label": ctx.t(key), "status": "waiting"}
+            for tid, key in (state.tasks(ctx) if state.tasks else [])
+        ]
+        step = state.step(ctx)
+        step["props"]["tasks"] = tasks
+        step["pending"] = True
+        step["poll_ms"] = POLL_MS
+        s.job = {"id": secrets.token_hex(6), "state": state_name, "status": "running",
+                 "tasks": [dict(x) for x in tasks], "started_at": sessions.now(), "error": None}
+    if state.index is not None:
+        step["progress"] = {"index": state.index, "total": flow.total}
+    step["state"] = state_name
+    step["id"] = new_step_id()
+    check_step(step)
+    s.step = step
+    s.finished = state.terminal
+
+
+def _start_job(rt: Runtime, session_id: str, user: dict) -> None:
+    def run() -> None:
+        with sessions.lock_for(session_id):
+            s = sessions.load(rt.project_dir, session_id)
+        job = dict(s.job or {})
+        if job.get("status") != "running":
+            return  # cancelled before the thread got going
+        flow = flow_for(s.kind)
+        state = flow.states[job["state"]]
+        ctx = Ctx(rt, s, user)
+        handle = jobs.JobHandle(rt.project_dir, session_id, job["id"])
+        next_state: str | None = None
+        problem: str | None = None
+        try:
+            next_state = state.job(ctx, handle)
+        except jobs.JobCancelled:
+            return
+        except WizardProblem as e:
+            problem = e.message
+        except GateBusyError:
+            problem = ctx.t("problem.gate_timeout")
+        except Exception as e:
+            logger.exception("Wizard job %s/%s failed", session_id, job["state"])
+            from havn.engine.ai.gate import scrub_text
+
+            problem = scrub_text(f"{type(e).__name__}: {e}", flow.identifiers(ctx)) or ctx.t("problem.unexpected")
+        with sessions.lock_for(session_id):
+            fresh = sessions.load(rt.project_dir, session_id)
+            if not fresh.job or fresh.job.get("id") != job["id"] or fresh.job.get("status") != "running":
+                return  # cancelled or replaced meanwhile
+            fresh.data = ctx.session.data
+            fresh.job["status"] = "failed" if problem else "done"
+            fresh.job["error"] = problem
+            fresh.job["finished_at"] = sessions.now()
+            fresh.job["tasks"] = [dict(x) for x in (fresh.step.get("props") or {}).get("tasks", fresh.job.get("tasks", []))]
+            ctx.session = fresh
+            try:
+                if problem:
+                    _to_problem(ctx, job["state"], problem)
+                else:
+                    enter(ctx, next_state or "problem")
+            except Exception as e:  # a step builder failed: never leave the session pending
+                logger.exception("Entering the next wizard state failed")
+                from havn.engine.ai.gate import scrub_text
+
+                _to_problem(ctx, job["state"], scrub_text(str(e), flow.identifiers(ctx)))
+            fresh.revision += 1
+            sessions.save(rt.project_dir, fresh)
+        _after_enter(rt, fresh, user)
+
+    jobs.start(session_id, run)
+
+
+def _to_problem(ctx: Ctx, failed_state: str, message: str) -> None:
+    ctx.data["_problem"] = {
+        "from": failed_state,
+        "back": _previous_state(ctx.session, failed_state),
+        "message": message,
+    }
+    enter(ctx, "problem")
+
+
+def _after_enter(rt: Runtime, session: Session, user: dict) -> None:
+    """Start the job of the state just entered, outside the session lock."""
+    if session.job and session.job.get("status") == "running" and session.step.get("pending"):
+        _start_job(rt, session.id, user)
+
+
+def mark_interrupted(rt: Runtime) -> None:
+    """Sessions whose job was running when the process stopped: to ``problem``."""
+
+    def mark(s: Session) -> None:
+        user = {"username": s.user, "role": "admin"}
+        ctx = Ctx(rt, s, user)
+        failed = (s.job or {}).get("state") or s.state
+        s.job["status"] = "failed"
+        s.job["error"] = "interrupted"
+        try:
+            _to_problem(ctx, failed, ctx.t("problem.interrupted"))
+        except Exception:
+            logger.exception("Could not mark wizard session %s interrupted", s.id)
+            return
+        s.revision += 1
+        sessions.save(rt.project_dir, s)
+
+    sessions.interrupted_once(rt.project_dir, mark)
+
+
+def create(rt: Runtime, kind: str, user: dict, locale: str) -> Session:
+    flow = flow_for(kind)
+    _check_permissions(flow, user, locale)
+    mark_interrupted(rt)
+    sessions.prune(rt.project_dir)
+    s = Session(id=sessions.new_id(), kind=kind, user=str(user.get("username") or "local"), locale=locale)
+    with sessions.lock_for(s.id):
+        ctx = Ctx(rt, s, user)
+        enter(ctx, flow.start)
+        s.revision = 1
+        sessions.save(rt.project_dir, s)
+    _after_enter(rt, s, user)
+    return s
+
+
+def get(rt: Runtime, session_id: str, user: dict) -> Session:
+    mark_interrupted(rt)
+    with sessions.lock_for(session_id):
+        s = sessions.load(rt.project_dir, session_id)
+    _check_owner(s, user)
+    return s
+
+
+def _check_owner(s: Session, user: dict) -> None:
+    if s.user != user.get("username") and user.get("role") != "admin":
+        raise sessions.SessionNotFound(s.id)
+
+
+def answer(rt: Runtime, session_id: str, body: dict, user: dict) -> Session:
+    """Apply one answer. Raises Conflict (409), FieldErrors (400), Forbidden (403)."""
+    mark_interrupted(rt)
+    with sessions.lock_for(session_id):
+        s = sessions.load(rt.project_dir, session_id)
+        _check_owner(s, user)
+        flow = flow_for(s.kind)
+        _check_permissions(flow, user, s.locale)
+        if body.get("step_id") != s.step.get("id"):
+            raise Conflict(s)
+        if s.job and s.job.get("status") == "running":
+            raise Conflict(s)
+        if s.finished:
+            raise Conflict(s)
+        state = flow.states[s.state]
+        text = body.get("text")
+        text = str(text).strip()[:MAX_TEXT] if text is not None else None
+        text = text or None
+        if text is not None and not (s.step.get("free_text") or {}).get("enabled"):
+            text = None
+        values = validate_answer(s.step, str(body.get("action") or ""), body.get("values"), text, s.locale)
+        if state.handle is None:
+            raise Conflict(s)
+        ctx = Ctx(rt, s, user)
+        go = state.handle(ctx, Answer(str(body.get("action")), values, text))
+        if go.session is not None:
+            return go.session
+        enter(ctx, go.state, error=go.error)
+        s.revision += 1
+        sessions.save(rt.project_dir, s)
+    _after_enter(rt, s, user)
+    return s
+
+
+def cancel(rt: Runtime, session_id: str, user: dict) -> Session:
+    with sessions.lock_for(session_id):
+        s = sessions.load(rt.project_dir, session_id)
+        _check_owner(s, user)
+        if s.finished:
+            return s
+        if s.job and s.job.get("status") == "running":
+            jobs.cancel_event(s.id).set()
+            s.job["status"] = "cancelled"
+        ctx = Ctx(rt, s, user)
+        enter(ctx, "cancelled")
+        s.revision += 1
+        sessions.save(rt.project_dir, s)
+    return s
+
+
+def problem(ctx: Ctx, message: str) -> Go:
+    """From a handler: go to ``problem`` with ``message`` (retry re-enters this state)."""
+    ctx.data["_problem"] = {
+        "from": ctx.session.state,
+        "back": _previous_state(ctx.session, ctx.session.state),
+        "message": message,
+    }
+    return Go("problem")
+
+
+__all__ = [
+    "Answer", "Conflict", "Ctx", "FieldErrors", "Flow", "Forbidden", "Go", "State",
+    "WizardProblem", "answer", "cancel", "create", "enter", "flow_for", "get",
+    "mark_interrupted", "problem", "register_flow",
+]

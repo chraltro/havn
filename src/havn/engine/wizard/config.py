@@ -1,0 +1,136 @@
+"""The ``simple_view:`` section and ``ai.wizard:`` settings of project.yml.
+
+.. code-block:: yaml
+
+    simple_view:
+      enabled: true
+      default_view: simple      # simple | engineer
+      locale: nb                # nb | en
+    ai:
+      provider: agent
+      wizard:
+        router_model: claude-haiku-5-5
+        builder_model: claude-opus-5-5
+        router_timeout: 60
+        builder_timeout: 300
+        builder_max_tokens: 12000
+        max_repair_rounds: 1
+        sample_rows: 5
+        monthly_token_cap: 0    # 0 = no cap
+
+Read from ``config._raw`` with a default for every absent key, so a project
+without these sections loads and the simple view is simply off.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from dataclasses import dataclass
+from typing import Any
+
+LOCALES = ("nb", "en")
+VIEWS = ("simple", "engineer")
+TIERS = ("router", "builder")
+
+
+class WizardConfigError(ValueError):
+    """The simple view settings are invalid."""
+
+
+@dataclass(frozen=True)
+class WizardConfig:
+    enabled: bool = False
+    default_view: str = "engineer"
+    locale: str = "nb"
+    router_model: str = "claude-haiku-5-5"
+    builder_model: str = "claude-opus-5-5"
+    router_timeout: float = 60.0
+    builder_timeout: float = 300.0
+    builder_max_tokens: int = 12000
+    max_repair_rounds: int = 1
+    sample_rows: int = 5
+    monthly_token_cap: int = 0
+
+    def public(self) -> dict:
+        """What ``GET /api/simple/config`` may say: three keys, nothing else."""
+        return {"enabled": self.enabled, "default_view": self.default_view, "locale": self.locale}
+
+
+def _bool(value: Any, default: bool) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+def _num(raw: dict, key: str, default, kind):
+    value = raw.get(key, default)
+    try:
+        value = kind(value)
+    except (TypeError, ValueError):
+        raise WizardConfigError(f"ai.wizard.{key} must be a number, got {value!r}") from None
+    if value < 0:
+        raise WizardConfigError(f"ai.wizard.{key} must not be negative")
+    return value
+
+
+def parse_wizard_config(raw: dict | None) -> WizardConfig:
+    """Build the settings from the whole raw project.yml mapping."""
+    raw = raw or {}
+    sv = raw.get("simple_view") or {}
+    if not isinstance(sv, dict):
+        raise WizardConfigError("simple_view: must be a mapping")
+    ai = raw.get("ai") or {}
+    wz = (ai.get("wizard") if isinstance(ai, dict) else None) or {}
+    if not isinstance(wz, dict):
+        raise WizardConfigError("ai.wizard: must be a mapping")
+    view = str(sv.get("default_view") or "engineer").strip().lower()
+    if view not in VIEWS:
+        raise WizardConfigError(f"simple_view.default_view must be one of {', '.join(VIEWS)}")
+    locale = str(sv.get("locale") or "nb").strip().lower()
+    if locale not in LOCALES:
+        raise WizardConfigError(f"simple_view.locale must be one of {', '.join(LOCALES)}")
+    base = WizardConfig()
+    return WizardConfig(
+        enabled=_bool(sv.get("enabled"), False),
+        default_view=view,
+        locale=locale,
+        router_model=str(wz.get("router_model") or base.router_model),
+        builder_model=str(wz.get("builder_model") or base.builder_model),
+        router_timeout=_num(wz, "router_timeout", base.router_timeout, float) or base.router_timeout,
+        builder_timeout=_num(wz, "builder_timeout", base.builder_timeout, float) or base.builder_timeout,
+        builder_max_tokens=_num(wz, "builder_max_tokens", base.builder_max_tokens, int) or base.builder_max_tokens,
+        max_repair_rounds=_num(wz, "max_repair_rounds", base.max_repair_rounds, int),
+        sample_rows=_num(wz, "sample_rows", base.sample_rows, int),
+        monthly_token_cap=_num(wz, "monthly_token_cap", base.monthly_token_cap, int),
+    )
+
+
+def load_wizard_config(config: Any) -> WizardConfig:
+    """From a loaded ProjectConfig (its ``_raw`` mapping)."""
+    return parse_wizard_config(getattr(config, "_raw", None) or {})
+
+
+def provider_for(tier: str, config: Any, wizard: WizardConfig | None = None):
+    """The language model provider for ``tier`` (``router`` or ``builder``).
+
+    The project's ``ai:`` settings decide the provider (with ``provider:
+    agent`` this is Claude Code); the wizard settings decide model, timeout
+    and, for the builder, the output budget.
+    """
+    from havn.engine.ai.config import load_ai_config
+    from havn.engine.ai.providers import provider_from_config
+
+    if tier not in TIERS:
+        raise WizardConfigError(f"unknown tier {tier!r}")
+    wizard = wizard or load_wizard_config(config)
+    ai = load_ai_config(config=config)
+    if tier == "router":
+        ai = dataclasses.replace(ai, model=wizard.router_model, timeout=wizard.router_timeout)
+    else:
+        ai = dataclasses.replace(
+            ai, model=wizard.builder_model, timeout=wizard.builder_timeout,
+            max_tokens=wizard.builder_max_tokens,
+        )
+    return provider_from_config(ai)
