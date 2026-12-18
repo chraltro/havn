@@ -1,0 +1,378 @@
+"""Plans: the static checks every plan passes before a change set is made.
+
+A plan is what a playbook holds and what the builder returns (section 5.7
+of the simple view design). Each failure is one short sentence that can go
+back to the model as it is: it names paths, models and rules, never data.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+import yaml
+
+MAX_FILES = 8
+MAX_FILE_CHARS = 20_000
+AGGREGATES = ("sum", "avg", "count", "min", "max", "none")
+_PATH_RE = re.compile(r"^(transform/(silver|gold)/[a-z0-9_]+\.sql|metrics/[a-z0-9_]+\.yml|tests/unit/[a-z0-9_]+\.yml)$")
+_PARAM_RE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
+_QUOTED_UNIQUE_RE = re.compile(r"count\s*\(\s*distinct", re.IGNORECASE)
+
+
+@dataclass
+class PlanContext:
+    """What the checks compare a plan with."""
+
+    project_dir: Path
+    #: ``schema.table`` (lower case) of every bronze and landing relation in the warehouse.
+    source_tables: set[str]
+    #: ``schema.name`` of every model the project already has.
+    existing_models: set[str]
+    #: Names of every metric the project already has.
+    existing_metrics: set[str]
+    #: Paths this session created earlier (D11: it may write them again).
+    session_files: set[str] = field(default_factory=set)
+    #: A playbook may reuse a file that exists with identical content.
+    playbook: bool = False
+
+
+def failure(check: str, summary: str) -> dict:
+    return {"check": check, "summary": summary}
+
+
+def model_name(path: str) -> str | None:
+    """``transform/gold/x.sql`` → ``gold.x``; None for other files."""
+    p = PurePosixPath(path)
+    if len(p.parts) == 3 and p.parts[0] == "transform" and p.suffix == ".sql":
+        return f"{p.parts[1]}.{p.stem}"
+    return None
+
+
+def sql_body(content: str) -> str:
+    from havn.engine.sql_analysis import strip_config_comments
+
+    return strip_config_comments(content).strip().rstrip(";").strip()
+
+
+def table_refs(sql: str) -> tuple[set[str], list[str]]:
+    """Schema-qualified relations ``sql`` reads, and the problems found reading them.
+
+    Unlike the DAG extractor this keeps ``_havn`` and reports unqualified
+    names that are not CTEs, because both must be refused here.
+    """
+    import sqlglot
+    from sqlglot import exp
+
+    problems: list[str] = []
+    try:
+        tree = sqlglot.parse_one(sql, read="duckdb")
+    except sqlglot.errors.SqlglotError:
+        return set(), ["the SQL does not parse"]
+    ctes = {c.alias.lower() for c in tree.find_all(exp.CTE) if c.alias}
+    refs: set[str] = set()
+    for t in tree.find_all(exp.Table):
+        name = (t.name or "").lower()
+        schema = (t.db or "").lower()
+        if not name:
+            continue
+        if not schema:
+            if name not in ctes:
+                problems.append(f"{name} is not schema-qualified")
+            continue
+        refs.add(f"{schema}.{name}")
+    return refs, problems
+
+
+def _is_read_only(sql: str) -> str | None:
+    from havn.engine.sql_safety import validate_read_only_query
+
+    if not sql.strip():
+        return "is empty"
+    try:
+        validate_read_only_query(sql)
+    except Exception as e:  # noqa: BLE001 - the validator's message names the rule, not data
+        return f"is not one read-only SELECT ({str(e)[:160]})"
+    head = re.sub(r"\s+", " ", sql.strip()).upper()
+    if not (head.startswith("SELECT") or head.startswith("WITH") or head.startswith("FROM")):
+        return "is not a SELECT"
+    return None
+
+
+def _selected_names(sql: str) -> list[str]:
+    import sqlglot
+
+    try:
+        tree = sqlglot.parse_one(sql, read="duckdb")
+    except sqlglot.errors.SqlglotError:
+        return []
+    try:
+        return [n.lower() for n in tree.named_selects]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
+    """Every way ``plan`` breaks the eleven rules; empty when it may be built."""
+    from havn.engine.changesets.store import ChangeSetError, check_path
+    from havn.engine.wizard.library import same_content
+
+    out: list[dict] = []
+    files = plan.get("files") if isinstance(plan.get("files"), list) else []
+
+    # 1. Size.
+    if not files:
+        out.append(failure("plan_files", "The plan has no files."))
+    if len(files) > MAX_FILES:
+        out.append(failure("plan_files", f"The plan has {len(files)} files; at most {MAX_FILES} are allowed."))
+    for f in files:
+        if len(str(f.get("content") or "")) > MAX_FILE_CHARS:
+            out.append(failure("plan_files", f"{f.get('path')} is longer than {MAX_FILE_CHARS} characters."))
+
+    # 2. Paths. 3. Only new files.
+    paths: list[str] = []
+    for f in files:
+        path = str(f.get("path") or "")
+        if not _PATH_RE.match(path):
+            out.append(failure("plan_paths", f"{path or '(empty)'} is not an allowed path: use transform/silver/<name>.sql, "
+                                             "transform/gold/<name>.sql, metrics/<name>.yml or tests/unit/<name>.yml."))
+            continue
+        try:
+            check_path(path)
+        except ChangeSetError as e:
+            out.append(failure("plan_paths", str(e)))
+            continue
+        if path in paths:
+            out.append(failure("plan_paths", f"{path} appears twice."))
+            continue
+        paths.append(path)
+        on_disk = ctx.project_dir / path
+        if on_disk.exists() and path not in ctx.session_files:
+            if not (ctx.playbook and on_disk.is_file()
+                    and same_content(on_disk.read_text(encoding="utf-8"), str(f.get("content") or ""))):
+                out.append(failure("plan_new_files", f"{path} already exists; the plan may only create new files."))
+
+    sql_files = [f for f in files if str(f.get("path") or "") in paths and str(f["path"]).endswith(".sql")]
+    plan_models = {model_name(f["path"]) for f in sql_files}
+    plan_models.discard(None)
+
+    # 4. to 7. SQL files.
+    from havn.engine.sql_analysis import parse_assertions, parse_config, parse_description, parse_grain
+
+    gold_models: set[str] = set()
+    for f in sql_files:
+        path, content = f["path"], str(f.get("content") or "")
+        name = model_name(path)
+        folder = path.split("/")[1]
+        first = next((ln.strip() for ln in content.splitlines() if ln.strip()), "")
+        if not first.startswith("@config"):
+            out.append(failure("plan_sql_config", f"{path} must start with an @config line."))
+        config = parse_config(content)
+        if config.get("materialized") not in ("table", "view"):
+            out.append(failure("plan_sql_config", f"{path}: materialized must be table or view."))
+        if config.get("schema", "").lower() != folder:
+            out.append(failure("plan_sql_config", f"{path}: schema must be {folder}, the file's folder."))
+        if not parse_description(content).strip():
+            out.append(failure("plan_sql_description", f"{path} needs an @description line."))
+        body = sql_body(content)
+        problem = _is_read_only(body)
+        if problem:
+            out.append(failure("plan_sql_select", f"{path} {problem}."))
+            continue
+        refs, ref_problems = table_refs(body)
+        for p in ref_problems:
+            out.append(failure("plan_sql_reads", f"{path}: {p}."))
+        for ref in sorted(refs):
+            schema = ref.split(".")[0]
+            if schema == "_havn":
+                out.append(failure("plan_sql_reads", f"{path} reads {ref}; _havn is never allowed."))
+            elif ref == name:
+                out.append(failure("plan_sql_reads", f"{path} reads itself."))
+            elif not (ref in ctx.source_tables or ref in plan_models or ref in ctx.existing_models):
+                out.append(failure("plan_sql_reads", f"{path} reads {ref}, which is not a bronze or landing table "
+                                                     "that exists, a model in this plan or an existing model."))
+            if folder == "gold" and schema == "landing":
+                out.append(failure("plan_gold_layer", f"{path} reads {ref}; gold models read silver or bronze, never landing."))
+            elif folder == "gold" and schema not in ("silver", "bronze", "_havn") and ref != name:
+                out.append(failure("plan_gold_layer", f"{path} reads {ref}; gold models read silver or bronze models only."))
+        if folder == "gold":
+            gold_models.add(name)
+            asserts = [a.strip() for a in parse_assertions(content)]
+            if not any(re.fullmatch(r"row_count\s*>\s*0", a) for a in asserts):
+                out.append(failure("plan_gold_asserts", f"{path} needs @assert row_count > 0."))
+            unique = any(re.fullmatch(r"unique\(\s*\w+\s*\)", a) for a in asserts)
+            quoted = any(_QUOTED_UNIQUE_RE.search(a) for a in asserts)
+            if not (unique or quoted or parse_grain(content)):
+                out.append(failure("plan_gold_asserts", f"{path} needs a uniqueness check on its grain: "
+                                                        "@assert unique(col) or @grain a, b."))
+
+    # 8. Metrics.
+    from havn.engine.semantic import SemanticError, _parse_metric
+
+    plan_metrics: dict[str, Any] = {}
+    for f in files:
+        path = str(f.get("path") or "")
+        if path not in paths or not path.startswith("metrics/"):
+            continue
+        try:
+            raw = yaml.safe_load(str(f.get("content") or "")) or {}
+        except yaml.YAMLError:
+            out.append(failure("plan_metrics", f"{path} is not valid YAML."))
+            continue
+        entries = raw.get("metrics") if isinstance(raw, dict) else None
+        if not isinstance(entries, list) or not entries:
+            out.append(failure("plan_metrics", f"{path} must hold a metrics: list."))
+            continue
+        on_disk = ctx.project_dir / path
+        reused = (ctx.playbook and on_disk.is_file()
+                  and same_content(on_disk.read_text(encoding="utf-8"), str(f.get("content") or "")))
+        for entry in entries:
+            try:
+                m = _parse_metric(entry, path)
+            except (SemanticError, ValueError) as e:
+                out.append(failure("plan_metrics", f"{path}: {e}"))
+                continue
+            if (m.name in ctx.existing_metrics and not reused) or m.name in plan_metrics:
+                out.append(failure("plan_metrics", f"{path}: a metric named {m.name} already exists."))
+            if m.model.lower() not in gold_models:
+                out.append(failure("plan_metrics", f"{path}: metric {m.name} must point at a gold model in this plan."))
+            plan_metrics[m.name] = m
+
+    # 9. The answer.
+    answer = plan.get("answer") if isinstance(plan.get("answer"), dict) else {}
+    spec_raw = answer.get("spec") if isinstance(answer.get("spec"), dict) else {}
+    dims: list[str] = []
+    grain = None
+    from havn.engine.ai.spec import QuerySpec, SpecError, validate_spec
+
+    try:
+        spec = QuerySpec.from_dict(spec_raw)
+        dims, grain = list(spec.dimensions), spec.grain
+        if not spec.metrics:
+            out.append(failure("plan_answer", "answer.spec names no metric."))
+        for m in spec.metrics:
+            if m not in plan_metrics:
+                out.append(failure("plan_answer", f"answer.spec names metric {m}, which is not in this plan."))
+        if spec.filters or spec.start or spec.end:
+            out.append(failure("plan_answer", "answer.spec must have no filters and null start and end; "
+                                              "filter in the models instead."))
+        if all(m in plan_metrics for m in spec.metrics) and spec.metrics:
+            for problem in validate_spec(spec, plan_metrics):
+                out.append(failure("plan_answer", f"answer.spec: {problem}"))
+    except SpecError as e:
+        out.append(failure("plan_answer", f"answer.spec: {'; '.join(e.errors) if hasattr(e, 'errors') else e}"))
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,79}", str(answer.get("slug") or "")):
+        out.append(failure("plan_answer", "answer.slug must be lower case letters, digits and dashes."))
+
+    # 10. The drill.
+    drill = plan.get("drill") if isinstance(plan.get("drill"), dict) else {}
+    dsql = str(drill.get("sql") or "")
+    params = [str(p) for p in drill.get("params") or []]
+    problem = _is_read_only(dsql)
+    if problem:
+        out.append(failure("plan_drill", f"drill.sql {problem}."))
+    else:
+        refs, _ = table_refs(dsql)
+        if any(r.startswith("_havn.") for r in refs):
+            out.append(failure("plan_drill", "drill.sql may not read _havn."))
+        used = set(_PARAM_RE.findall(dsql))
+        for p in sorted(used - set(params)):
+            out.append(failure("plan_drill", f"drill.sql uses ${p}, which is not in drill.params."))
+        allowed = set(dims) | ({"period"} if grain else set())
+        for p in params:
+            if p not in allowed:
+                out.append(failure("plan_drill", f"drill param {p} is not a dimension of the answer"
+                                                 + (" or period." if grain else ".")))
+        measure = str(drill.get("measure_column") or "").lower()
+        names = _selected_names(_PARAM_RE.sub("NULL", dsql))
+        if not measure or (names and measure not in names):
+            out.append(failure("plan_drill", "drill.sql must select drill.measure_column."))
+    if drill.get("aggregate") not in AGGREGATES:
+        out.append(failure("plan_drill", f"drill.aggregate must be one of {', '.join(AGGREGATES)}."))
+
+    # 11. Controls.
+    controls = plan.get("controls") if isinstance(plan.get("controls"), list) else []
+    if not controls:
+        out.append(failure("plan_controls", "The plan needs at least one control."))
+    for c in controls:
+        cid = str(c.get("id") or "?")
+        csql = str(c.get("sql") or "")
+        problem = _is_read_only(csql)
+        if problem:
+            out.append(failure("plan_controls", f"control {cid} {problem}."))
+            continue
+        out += [failure("plan_controls", f"control {cid}: {p}") for p in _control_shape(csql, ctx)]
+    return out
+
+
+def _control_shape(sql: str, ctx: PlanContext) -> list[str]:
+    import sqlglot
+    from sqlglot import exp
+
+    try:
+        tree = sqlglot.parse_one(sql, read="duckdb")
+    except sqlglot.errors.SqlglotError:
+        return ["the SQL does not parse."]
+    problems = []
+    tables = list(tree.find_all(exp.Table))
+    if list(tree.find_all(exp.Join)) or len(tables) != 1:
+        problems.append("must read exactly one table with no join.")
+    elif (tables[0].db or "").lower() not in ("bronze", "landing"):
+        problems.append("must read a bronze or landing table.")
+    elif f"{(tables[0].db or '').lower()}.{tables[0].name.lower()}" not in ctx.source_tables:
+        problems.append("reads a table that does not exist.")
+    names = _selected_names(sql)
+    if names != ["value"]:
+        problems.append("must return one column named value.")
+    return problems
+
+
+def localise(plan: dict, locale: str) -> dict:
+    """A plan from the model has plain strings; store them under the session's language."""
+    out = dict(plan)
+    for key in ("title", "summary"):
+        if isinstance(out.get(key), str):
+            out[key] = {locale: out[key]}
+    for key in ("steps", "assumptions"):
+        if isinstance(out.get(key), list):
+            out[key] = {locale: list(out[key])}
+    controls = []
+    for c in out.get("controls") or []:
+        c = dict(c)
+        if isinstance(c.get("label"), str):
+            c["label"] = {locale: c["label"]}
+        controls.append(c)
+    out["controls"] = controls
+    return out
+
+
+def plain(plan: dict) -> dict:
+    """The plan as the model wrote it (for ``previous_plan``): one language, plain strings."""
+    from havn.engine.wizard.copy import pick
+
+    out = dict(plan)
+    for key in ("title", "summary", "steps", "assumptions"):
+        if isinstance(out.get(key), dict):
+            out[key] = pick(out[key], "en")
+    out["controls"] = [{**c, "label": pick(c.get("label"), "en")} for c in out.get("controls") or []]
+    return out
+
+
+def gold_models(plan: dict) -> list[str]:
+    return [n for n in (model_name(str(f.get("path") or "")) for f in plan.get("files") or []) if n and n.startswith("gold.")]
+
+
+def plan_models(plan: dict) -> list[str]:
+    return [n for n in (model_name(str(f.get("path") or "")) for f in plan.get("files") or []) if n]
+
+
+def source_tables_read(plan: dict) -> list[str]:
+    """Bronze and landing relations the plan's models read (for the review screen)."""
+    out: set[str] = set()
+    for f in plan.get("files") or []:
+        if str(f.get("path") or "").endswith(".sql"):
+            refs, _ = table_refs(sql_body(str(f.get("content") or "")))
+            out |= {r for r in refs if r.split(".")[0] in ("bronze", "landing")}
+    return sorted(out)

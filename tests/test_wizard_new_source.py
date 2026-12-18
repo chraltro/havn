@@ -230,6 +230,9 @@ class TestRouting:
 class TestCredentials:
     @pytest.fixture
     def fake_source(self, monkeypatch):
+        from havn.engine.connector import _ensure_connectors_loaded
+
+        _ensure_connectors_loaded()  # before adding to CONNECTORS, or the built-ins never load
         CONNECTORS["fake_secret"] = SecretConnector
         src = library.SourceDef(
             connector="fake_secret", label={"nb": "Falsk", "en": "Fake"}, description={"nb": "x", "en": "x"},

@@ -114,6 +114,36 @@ def _record_provider(project_dir: Path, shape: str, entry: dict) -> None:
     tmp.replace(path)
 
 
+def _connections_path(project_dir: Path) -> Path:
+    return Path(project_dir) / ".havn" / "wizard" / "connections.json"
+
+
+def connections(project_dir: Path) -> dict:
+    """``{connection: {"connector", "script", "tables"}}`` for every source the wizard loaded.
+
+    The schedule step of ``new_question`` reads it to find the ingest script
+    that feeds an answer's landing tables.
+    """
+    path = _connections_path(project_dir)
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _record_connection(project_dir: Path, name: str, entry: dict) -> None:
+    data = connections(project_dir)
+    data[name] = entry
+    path = _connections_path(project_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    tmp.replace(path)
+
+
 # ---------------------------------------------------------------------------
 # choose_source
 # ---------------------------------------------------------------------------
@@ -370,6 +400,9 @@ def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     if not loaded:
         raise WizardProblem(ctx.t("problem.run_failed", message="no tables were loaded"))
     ctx.data["loaded"] = loaded
+    _record_connection(rt.project_dir, ctx.data["connection"], {
+        "connector": ctx.data["source"], "script": rel, "tables": [t["name"] for t in loaded],
+    })
     handle.task("count", "done", num(sum(t["row_count"] for t in loaded), ctx.locale))
     return "column_review"
 

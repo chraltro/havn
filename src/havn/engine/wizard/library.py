@@ -114,18 +114,25 @@ def _sources() -> dict[str, SourceDef]:
     return out
 
 
+def parse_playbook(raw: dict, file_name: str, where: str) -> Playbook:
+    """One playbook file; the built-in library and the registry share the format."""
+    _need(raw, ("id", "version", "requires", "examples", "plan"), where)
+    if str(raw["id"]) + ".yml" != file_name:
+        raise LibraryError(f"{where}: id {raw['id']!r} does not match the file name")
+    if not isinstance(raw["plan"], dict) or not isinstance(raw["requires"], list):
+        raise LibraryError(f"{where}: plan must be a mapping and requires a list")
+    return Playbook(
+        id=str(raw["id"]), version=int(raw["version"]), provider=raw.get("provider"),
+        requires=list(raw["requires"]), examples=dict(raw["examples"] or {}), plan=dict(raw["plan"]),
+    )
+
+
 @functools.lru_cache(maxsize=1)
 def _playbooks() -> dict[str, Playbook]:
     out: dict[str, Playbook] = {}
     for name, raw in _read("playbooks"):
-        where = f"library/playbooks/{name}"
-        _need(raw, ("id", "version", "requires", "examples", "plan"), where)
-        if raw["id"] + ".yml" != name:
-            raise LibraryError(f"{where}: id {raw['id']!r} does not match the file name")
-        out[raw["id"]] = Playbook(
-            id=raw["id"], version=int(raw["version"]), provider=raw.get("provider"),
-            requires=list(raw["requires"]), examples=dict(raw["examples"]), plan=dict(raw["plan"]),
-        )
+        pb = parse_playbook(raw, name, f"library/playbooks/{name}")
+        out[pb.id] = pb
     return out
 
 

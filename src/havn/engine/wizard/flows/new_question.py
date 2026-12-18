@@ -1,0 +1,803 @@
+"""Flow ``new_question``: from what someone wants to know to a checked number.
+
+goal → planning (→ clarify) → plan_review → building → result → schedule →
+question_done, with problem. A ready question (a playbook) never calls a
+model. A question in the user's own words is routed, and when no playbook
+fits, the model writes a plan; the static checks, verification, the build
+and reconciliation decide whether it stands. A plan that fails is repaired
+at most ``max_repair_rounds`` times, then everything it wrote is undone.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from havn.engine.wizard import jobs, library
+from havn.engine.wizard import plan as plans
+from havn.engine.wizard.copy import pick
+from havn.engine.wizard.flows import (
+    Answer,
+    Ctx,
+    Flow,
+    Go,
+    State,
+    WizardProblem,
+    problem,
+    register_flow,
+)
+from havn.engine.wizard.steps import action, make_step
+
+logger = logging.getLogger("havn.wizard")
+
+MAX_PLAYBOOK_OPTIONS = 6
+MAX_CLARIFY_ROUNDS = 2
+MAX_CHANGE_ROUNDS = 3
+SOURCE_SCHEMAS = ("bronze", "landing")
+#: ``(id, copy key, cron)``; ``None`` means the job only runs when asked.
+SCHEDULES = (
+    ("daily", "schedule.daily", "0 6 * * *"),
+    ("weekly", "schedule.weekly", "0 6 * * 1"),
+    ("hourly", "schedule.hourly", "0 * * * *"),
+    ("manual", "schedule.manual", None),
+)
+BUILD_TASKS = (("write", "task.write"), ("check", "task.check"), ("build", "task.build"),
+               ("reconcile", "task.reconcile"))
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _username(ctx: Ctx) -> str:
+    return str(ctx.user.get("username") or "local")
+
+
+def _workspace(ctx: Ctx) -> dict[str, set[str]]:
+    """``schema.table`` → column names, for every bronze and landing relation."""
+    from havn.engine.wizard import warehouse
+
+    out: dict[str, set[str]] = {}
+    with ctx.rt.read_cursor() as cur:
+        if cur is None:
+            return out
+        for schema in SOURCE_SCHEMAS:
+            for table in warehouse.tables_in(cur, schema):
+                out[f"{schema}.{table.lower()}"] = {c.lower() for c, _ in warehouse.columns_of(cur, schema, table)}
+    return out
+
+
+def _all_playbooks(ctx: Ctx) -> dict:
+    from havn.engine.wizard import registry
+
+    return registry.all_playbooks(ctx.rt.project_dir)
+
+
+def _eligible(ctx: Ctx, columns: dict[str, set[str]]) -> list:
+    return [pb for pb in _all_playbooks(ctx).values() if library.is_eligible(pb, columns)]
+
+
+def _models(ctx: Ctx) -> list:
+    from havn.engine.transform.discovery import discover_all_models
+
+    return discover_all_models(ctx.rt.project_dir, ctx.rt.config())
+
+
+def _plan_context(ctx: Ctx, columns: dict[str, set[str]], *, playbook: bool) -> plans.PlanContext:
+    from havn.engine.semantic import load_metrics
+
+    metrics, _ = load_metrics(ctx.rt.project_dir)
+    return plans.PlanContext(
+        project_dir=ctx.rt.project_dir,
+        source_tables=set(columns),
+        existing_models={m.full_name.lower() for m in _models(ctx)},
+        existing_metrics=set(metrics),
+        session_files=set(ctx.data.get("session_files") or []),
+        playbook=playbook,
+    )
+
+
+def _identifiers(ctx: Ctx) -> list[str]:
+    return list(ctx.data.get("idents") or [])
+
+
+def _remember_names(ctx: Ctx, columns: dict[str, set[str]], plan: dict | None) -> None:
+    """Names ``scrub_text`` may leave in a message: tables, columns, models and metrics."""
+    names: set[str] = set()
+    for key, cols in columns.items():
+        names.add(key)
+        names |= cols
+    if plan:
+        names |= set(plans.plan_models(plan))
+        names |= set((plan.get("answer") or {}).get("spec", {}).get("metrics") or [])
+        names |= set((plan.get("answer") or {}).get("spec", {}).get("dimensions") or [])
+    ctx.data["idents"] = sorted(names)
+
+
+def _scrub(ctx: Ctx, text: Any) -> str:
+    from havn.engine.ai.gate import scrub_text
+
+    return scrub_text(str(text or ""), _identifiers(ctx))
+
+
+def _call(ctx: Ctx, purpose: str, system: str, payload: dict, schema: dict, tier: str) -> dict:
+    from havn.engine.wizard import llm
+    from havn.engine.wizard.config import load_wizard_config
+
+    wizard = load_wizard_config(ctx.rt.config())
+    with ctx.rt.write_cursor() as cur:
+        return llm.call(purpose, system=system, payload=payload, schema=schema, session=ctx.session,
+                        conn=cur, tier=tier, provider=ctx.rt.provider, cap=wizard.monthly_token_cap)
+
+
+def _json_value(value: Any) -> Any:
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, (datetime, date, time)):
+        return value.isoformat()
+    if isinstance(value, timedelta):
+        return str(value)
+    if isinstance(value, (bytes, bytearray)):
+        return None
+    return value
+
+
+def _same_on_disk(project_dir: Path, f: dict) -> bool:
+    path = Path(project_dir) / str(f.get("path") or "")
+    return path.is_file() and library.same_content(path.read_text(encoding="utf-8"), str(f.get("content") or ""))
+
+
+def _fail_message(ctx: Ctx, key: str, failures: list[dict]) -> str:
+    """The problem text: what failed, in words that have passed through ``scrub_text``."""
+    shown = "; ".join(str(f.get("detail") or f.get("summary") or f.get("check")) for f in failures[:3])
+    return ctx.t(key) + (f" {shown}" if shown else "")
+
+
+# ---------------------------------------------------------------------------
+# Undo
+# ---------------------------------------------------------------------------
+
+
+def undo_build(ctx: Ctx) -> None:
+    """Remove exactly what this session's last build created: files, then relations.
+
+    The files go through a change set applied with force; the tables and views
+    of the models whose files the session created are dropped through the
+    server's write path. A model that existed before the session is never
+    touched, because only ``create`` entries of the session's change set are
+    recorded.
+    """
+    from havn.engine.changesets import ChangeSetError, apply_change_set, create_change_set, discard_change_set
+    from havn.engine.wizard import warehouse
+
+    build = ctx.data.get("build")
+    if not build:
+        return
+    rt = ctx.rt
+    if build.get("applied"):
+        present = [p for p in build.get("created_files") or [] if (rt.project_dir / p).exists()]
+        if present:
+            cs = create_change_set(rt.project_dir, [{"path": p, "content": None} for p in present],
+                                   source="wizard", title="Undo", session=ctx.session.id)
+            apply_change_set(rt.project_dir, cs.id, force=True, user=_username(ctx))
+        # Gold before silver, so a relation goes before the ones it reads.
+        order = sorted(build.get("created_models") or [], key=lambda m: (not m.startswith("gold."), m))
+        with rt.write_cursor() as cur:
+            for model in order:
+                schema, name = model.split(".", 1)
+                warehouse.drop_relation(cur, schema, name)
+        rt.invalidate()
+    elif build.get("cs"):
+        try:
+            discard_change_set(rt.project_dir, build["cs"])
+        except ChangeSetError:
+            pass
+    ctx.data["build"] = None
+
+
+# ---------------------------------------------------------------------------
+# goal
+# ---------------------------------------------------------------------------
+
+
+def _goal_step(ctx: Ctx) -> dict:
+    columns = _workspace(ctx)
+    if not any(k.startswith("landing.") for k in columns) and not any(k.startswith("bronze.") for k in columns):
+        return make_step(
+            "goal", "message", ctx.t("goal.title"),
+            props={"tone": "info", "text": ctx.t("goal.no_source")},
+            actions=[action("connect", ctx.t("goal.connect"), "primary"),
+                     action("home", ctx.t("action.home"), "quiet", href="/simple")],
+        )
+    options = []
+    for pb in _eligible(ctx, columns)[:MAX_PLAYBOOK_OPTIONS]:
+        examples = pb.examples.get(ctx.locale) or pb.examples.get("en") or []
+        options.append({"id": pb.id, "label": pick(pb.plan.get("title"), ctx.locale),
+                        "description": pick(pb.plan.get("summary"), ctx.locale) or (examples[0] if examples else None)})
+    return make_step(
+        "goal", "choice", ctx.t("goal.title"),
+        props={"options": options, "multiple": False, "selected": []},
+        actions=[action("continue", ctx.t("action.continue"), "primary")],
+        free_text={"enabled": True, "placeholder": ctx.t("goal.placeholder")},
+    )
+
+
+def _goal_handle(ctx: Ctx, answer: Answer) -> Go:
+    from havn.engine.wizard import flows
+
+    if answer.action == "connect":
+        return Go("@session", session=flows.create(ctx.rt, "new_source", ctx.user, ctx.locale))
+    kept = {k: ctx.data[k] for k in ("build", "session_files") if ctx.data.get(k)}
+    ctx.data.clear()
+    ctx.data.update(kept)
+    ctx.data["undo_pending"] = bool(kept.get("build"))
+    ctx.data.update({"clarifications": [], "feedback": [], "clarify_rounds": 0, "change_rounds": 0})
+    selected = answer.values.get("selected") or []
+    if selected:
+        pb = _all_playbooks(ctx).get(selected[0])
+        ctx.data.update({"mode": "ready", "playbook_id": selected[0],
+                         "goal": pick(pb.plan.get("title"), ctx.locale) if pb else selected[0]})
+    else:
+        ctx.data.update({"mode": "route", "goal": answer.text or ""})
+    return Go("planning")
+
+
+# ---------------------------------------------------------------------------
+# planning
+# ---------------------------------------------------------------------------
+
+
+def _planning_step(ctx: Ctx) -> dict:
+    return make_step("planning", "progress", ctx.t("planning.title"), props={"tasks": []})
+
+
+def _planning_tasks(ctx: Ctx) -> list[tuple[str, str]]:
+    mode = ctx.data.get("mode")
+    if mode == "ready":
+        return [("plan_check", "task.plan_check")]
+    tasks = [("plan", "task.plan"), ("plan_check", "task.plan_check")]
+    return [("route", "task.route")] + tasks if mode == "route" else tasks
+
+
+def _planning_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
+    if ctx.data.get("undo_pending"):
+        handle.task("undo", "running", label=ctx.t("task.undo"))
+        undo_build(ctx)
+        ctx.data["undo_pending"] = False
+        handle.task("undo", "done")
+    columns = _workspace(ctx)
+    _remember_names(ctx, columns, None)
+    if ctx.data.get("mode") == "route":
+        handle.task("route", "running")
+        nxt = _route(ctx, columns)
+        handle.task("route", "done")
+        if nxt == "clarify":
+            return "clarify"
+    if ctx.data.get("mode") == "ready":
+        handle.task("plan", "done")
+        handle.task("plan_check", "running")
+        plan = _playbook_plan(ctx, columns)
+        handle.task("plan_check", "done")
+        ctx.data.update({"plan": plan, "plan_source": "playbook"})
+    else:
+        ctx.data["plan"] = _model_plan(ctx, handle, columns)
+        ctx.data["plan_source"] = "model"
+    _remember_names(ctx, columns, ctx.data["plan"])
+    return "plan_review"
+
+
+def _route(ctx: Ctx, columns: dict[str, set[str]]) -> str:
+    """The routing call; sets ``mode`` to ``ready`` or ``build``, or returns ``clarify``."""
+    from havn.engine.wizard import prompts
+    from havn.engine.wizard.llm import InvalidModelOutput
+
+    offered = _eligible(ctx, columns)
+    payload = {
+        "text": ctx.data.get("goal") or "",
+        "clarifications": list(ctx.data.get("clarifications") or []),
+        "playbooks": library.describe_for_router(offered, ctx.locale),
+        "tables": sorted(columns),
+    }
+    try:
+        out = _call(ctx, "route_question", prompts.ROUTE_QUESTION, payload, prompts.ROUTE_QUESTION_SCHEMA, "router")
+    except InvalidModelOutput:
+        out = {"decision": "build"}
+    ids = {pb.id for pb in offered}
+    decision = out.get("decision")
+    if decision == "playbook" and out.get("playbook_id") in ids:
+        ctx.data.update({"mode": "ready", "playbook_id": out["playbook_id"]})
+        return "ready"
+    if (decision == "clarify" and out.get("question")
+            and int(ctx.data.get("clarify_rounds") or 0) < MAX_CLARIFY_ROUNDS):
+        ctx.data["pending_question"] = {"question": str(out["question"])[:300],
+                                        "options": [str(o)[:120] for o in (out.get("options") or [])][:4]}
+        return "clarify"
+    ctx.data["mode"] = "build"
+    return "build"
+
+
+def _playbook_plan(ctx: Ctx, columns: dict[str, set[str]]) -> dict:
+    pb = _all_playbooks(ctx).get(ctx.data.get("playbook_id") or "")
+    if pb is None or not library.is_eligible(pb, columns):
+        raise WizardProblem(ctx.t("problem.unexpected"))
+    plan = library.plan_of(pb)
+    found = plans.check_plan(plan, _plan_context(ctx, columns, playbook=True))
+    if found:
+        # A playbook that fails its own checks is a bug in the playbook, not
+        # something a model may repair.
+        logger.error("Playbook %s fails its static checks: %s", pb.id, found)
+        raise WizardProblem(_fail_message(ctx, "problem.plan_invalid", found))
+    return plan
+
+
+def _build_payload(ctx: Ctx, columns: dict[str, set[str]], pctx: plans.PlanContext) -> dict:
+    """``build_plan``'s input. Table contents only through ``table_context``."""
+    from havn.engine.ai.gate import table_context
+    from havn.engine.wizard import prompts
+    from havn.engine.wizard.config import load_wizard_config
+
+    wizard = load_wizard_config(ctx.rt.config())
+    tables = []
+    with ctx.rt.read_cursor() as cur:
+        for key in sorted(columns):
+            schema, table = key.split(".", 1)
+            tables.append(table_context(cur, schema, table, wizard.sample_rows, project_dir=ctx.rt.project_dir))
+    return {
+        "goal": ctx.data.get("goal") or "",
+        "feedback": list(ctx.data.get("feedback") or []),
+        "locale": ctx.locale,
+        "tables": tables,
+        "existing_models": sorted(pctx.existing_models),
+        "existing_metrics": sorted(pctx.existing_metrics),
+        "conventions": prompts.CONVENTIONS,
+    }
+
+
+def _ask_for_plan(ctx: Ctx, purpose: str, payload: dict, pctx: plans.PlanContext) -> tuple[dict, list[dict]]:
+    """One builder call and the static checks of what it returned."""
+    from havn.engine.wizard import prompts
+    from havn.engine.wizard.llm import InvalidModelOutput
+
+    system = prompts.BUILD_PLAN if purpose == "build_plan" else prompts.REPAIR_PLAN
+    try:
+        raw = _call(ctx, purpose, system, payload, prompts.PLAN_SCHEMA, "builder")
+    except InvalidModelOutput as e:
+        return {}, [plans.failure("plan_schema", "; ".join(e.errors[:10]))]
+    return raw, plans.check_plan(raw, pctx)
+
+
+def _model_plan(ctx: Ctx, handle: jobs.JobHandle, columns: dict[str, set[str]]) -> dict:
+    from havn.engine.wizard import registry
+
+    pctx = _plan_context(ctx, columns, playbook=False)
+    payload = _build_payload(ctx, columns, pctx)
+    handle.task("plan", "running")
+    raw, found = _ask_for_plan(ctx, "build_plan", payload, pctx)
+    handle.task("plan", "done")
+    handle.task("plan_check", "running")
+    if found:
+        handle.task("repair", "running", label=ctx.t("task.repair"))
+        repair = dict(payload, previous_plan=raw, failures=[{"check": f["check"], "summary": f["summary"]} for f in found])
+        raw, found = _ask_for_plan(ctx, "repair_plan", repair, pctx)
+        handle.task("repair", "failed" if found else "done")
+    if found:
+        handle.task("plan_check", "failed")
+        registry.append_request(ctx.rt.project_dir, "question", ctx.data.get("goal"))
+        raise WizardProblem(_fail_message(ctx, "problem.plan_invalid", found))
+    handle.task("plan_check", "done")
+    return plans.localise(raw, ctx.locale)
+
+
+# ---------------------------------------------------------------------------
+# clarify
+# ---------------------------------------------------------------------------
+
+
+def _clarify_step(ctx: Ctx) -> dict:
+    q = ctx.data.get("pending_question") or {}
+    free = {"enabled": True, "placeholder": ctx.t("clarify.placeholder")}
+    actions = [action("continue", ctx.t("action.continue"), "primary")]
+    if q.get("options"):
+        options = [{"id": f"o{i + 1}", "label": text} for i, text in enumerate(q["options"])]
+        return make_step("clarify", "choice", ctx.t("clarify.title"), body=q.get("question"),
+                         props={"options": options, "multiple": False, "selected": []},
+                         actions=actions, free_text=free)
+    return make_step("clarify", "compose", ctx.t("clarify.title"),
+                     props={"children": [{"kind": "text", "value": q.get("question") or ""}]},
+                     actions=actions, free_text=free)
+
+
+def _clarify_handle(ctx: Ctx, answer: Answer) -> Go:
+    q = ctx.data.get("pending_question") or {}
+    reply = answer.text
+    selected = answer.values.get("selected") or []
+    if selected:
+        reply = q["options"][int(selected[0][1:]) - 1]
+    if not reply:
+        return Go("clarify", error=ctx.t("clarify.needs_text"))
+    ctx.data.setdefault("clarifications", []).append({"question": q.get("question"), "answer": reply})
+    ctx.data["clarify_rounds"] = int(ctx.data.get("clarify_rounds") or 0) + 1
+    ctx.data.pop("pending_question", None)
+    ctx.data["mode"] = "route"
+    return Go("planning")
+
+
+# ---------------------------------------------------------------------------
+# plan_review
+# ---------------------------------------------------------------------------
+
+
+def _result_columns(plan: dict) -> list[str]:
+    spec = (plan.get("answer") or {}).get("spec") or {}
+    cols = [str(spec["grain"])] if spec.get("grain") else []
+    return cols + list(spec.get("dimensions") or []) + list(spec.get("metrics") or [])
+
+
+def _plan_review_step(ctx: Ctx) -> dict:
+    plan = ctx.data["plan"]
+    return make_step(
+        "plan_review", "plan_review", ctx.t("plan_review.title"),
+        body=pick(plan.get("title"), ctx.locale),
+        props={
+            "summary": pick(plan.get("summary"), ctx.locale),
+            "sources": plans.source_tables_read(plan),
+            "steps": list(pick(plan.get("steps"), ctx.locale) or []),
+            "assumptions": list(pick(plan.get("assumptions"), ctx.locale) or []),
+            "result_columns": _result_columns(plan),
+            "origin": "ready" if ctx.data.get("plan_source") == "playbook" else "built",
+        },
+        actions=[action("build", ctx.t("plan_review.build"), "primary"),
+                 action("change", ctx.t("plan_review.change"), "secondary")],
+        free_text={"enabled": True, "placeholder": ctx.t("plan_review.placeholder")},
+    )
+
+
+def _change_round(ctx: Ctx, text: str) -> Go | None:
+    """Count a change round; a ``problem`` Go when the limit is passed."""
+    if int(ctx.data.get("change_rounds") or 0) >= MAX_CHANGE_ROUNDS:
+        return problem(ctx, ctx.t("problem.too_many_changes"))
+    ctx.data["change_rounds"] = int(ctx.data.get("change_rounds") or 0) + 1
+    ctx.data.setdefault("feedback", []).append(text)
+    ctx.data["mode"] = "build"
+    return None
+
+
+def _plan_review_handle(ctx: Ctx, answer: Answer) -> Go:
+    if answer.action == "build":
+        return Go("building")
+    if not answer.text:
+        return Go("plan_review", error=ctx.t("plan_review.needs_text"))
+    return _change_round(ctx, answer.text) or Go("planning")
+
+
+# ---------------------------------------------------------------------------
+# building
+# ---------------------------------------------------------------------------
+
+
+def _building_step(ctx: Ctx) -> dict:
+    return make_step("building", "progress", ctx.t("building.title"), props={"tasks": []})
+
+
+def _building_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
+    from havn.engine.wizard import registry
+    from havn.engine.wizard.config import load_wizard_config
+
+    wizard = load_wizard_config(ctx.rt.config())
+    columns = _workspace(ctx)
+    plan = ctx.data["plan"]
+    rounds = 0
+    pending: list[dict] | None = None
+    while True:
+        if pending is None:
+            outcome = _attempt(ctx, handle, plan)
+            if outcome["ok"]:
+                ctx.data["checks"] = outcome["checks"]
+                return "result"
+            pending = outcome["failures"]
+        if ctx.data.get("plan_source") != "model" or rounds >= wizard.max_repair_rounds:
+            undo_build(ctx)
+            registry.append_request(ctx.rt.project_dir, "question", ctx.data.get("goal"))
+            raise WizardProblem(_fail_message(ctx, "problem.build_failed", pending))
+        rounds += 1
+        undo_build(ctx)
+        handle.task("repair", "running", label=ctx.t("task.repair"))
+        plan, found = _repair(ctx, columns, plan, pending)
+        handle.task("repair", "failed" if found else "done")
+        ctx.data["plan"] = plan
+        _remember_names(ctx, columns, plan)
+        pending = found or None
+
+
+def _repair(ctx: Ctx, columns: dict[str, set[str]], plan: dict, failures: list[dict]) -> tuple[dict, list[dict]]:
+    """``repair_plan`` with the failures as check ids and scrubbed summaries only."""
+    pctx = _plan_context(ctx, columns, playbook=False)
+    payload = _build_payload(ctx, columns, pctx)
+    payload["previous_plan"] = plans.plain(plan)
+    payload["failures"] = [{"check": str(f["check"]), "summary": str(f["summary"])} for f in failures]
+    raw, found = _ask_for_plan(ctx, "repair_plan", payload, pctx)
+    if found:
+        return plan, found
+    return plans.localise(raw, ctx.locale), []
+
+
+def _failed(ctx: Ctx, handle: jobs.JobHandle, task: str, check: str, message: Any) -> dict:
+    summary = _scrub(ctx, message) or check
+    handle.task(task, "failed")
+    return {"ok": False, "checks": [], "failures": [{"check": check, "summary": summary, "detail": summary}]}
+
+
+def _attempt(ctx: Ctx, handle: jobs.JobHandle, plan: dict) -> dict:
+    """Write, check, build and reconcile ``plan`` once."""
+    from havn.engine.changesets import ChangeSetError, apply_change_set, create_change_set
+    from havn.engine.semantic import load_metrics
+    from havn.engine.wizard.reconcile import reconcile
+
+    rt = ctx.rt
+    for tid, _ in BUILD_TASKS:
+        handle.task(tid, "waiting")
+    handle.task("write", "running")
+    proposals = [{"path": f["path"], "content": f["content"]} for f in plan.get("files") or []
+                 if not _same_on_disk(rt.project_dir, f)]
+    build: dict = {"cs": None, "applied": False, "created_files": [], "created_models": []}
+    ctx.data["build"] = build
+    cs = None
+    if proposals:
+        try:
+            cs = create_change_set(rt.project_dir, proposals, source="wizard",
+                                   title=pick(plan.get("title"), ctx.locale), session=ctx.session.id)
+        except ChangeSetError as e:
+            return _failed(ctx, handle, "write", "write", e)
+        created = [f.path for f in cs.files if f.action == "create"]
+        build.update({"cs": cs.id, "created_files": created,
+                      "created_models": [m for m in (plans.model_name(p) for p in created) if m]})
+        ctx.data["session_files"] = sorted(set(ctx.data.get("session_files") or []) | set(created))
+    handle.task("write", "done")
+
+    handle.check()
+    handle.task("check", "running")
+    affected: list[str] = []
+    if cs is not None:
+        cs = rt.verify(cs.id, str(ctx.user.get("role") or "admin"))
+        report = cs.report or {}
+        if not report.get("ok"):
+            handle.task("check", "failed")
+            failed = [c for c in report.get("checks") or [] if c.get("status") == "fail"]
+            out = [{"check": str(c.get("name") or "verify"),
+                    "summary": _scrub(ctx, c.get("summary") or c.get("name")) or "failed"} for c in failed]
+            out = out or [{"check": "verify", "summary": "verification did not pass"}]
+            return {"ok": False, "checks": [], "failures": [dict(f, detail=f["summary"]) for f in out]}
+        affected = list(report.get("affected_models") or [])
+    handle.task("check", "done")
+
+    handle.check()
+    handle.task("build", "running")
+    if cs is not None:
+        try:
+            apply_change_set(rt.project_dir, cs.id, user=_username(ctx))
+        except ChangeSetError as e:
+            return _failed(ctx, handle, "build", "build", e)
+        build["applied"] = True
+        rt.invalidate()
+    targets = affected or plans.plan_models(plan)
+    run = handle.wait_for_gate(lambda: rt.run_transform(targets), ctx.t("progress.waiting_gate"), "build")
+    if run.get("status") != "success":
+        return _failed(ctx, handle, "build", "build", run.get("error") or ", ".join(run.get("failed") or []))
+    handle.task("build", "done")
+
+    handle.check()
+    handle.task("reconcile", "running")
+    metrics, _ = load_metrics(rt.project_dir)
+    try:
+        with rt.read_cursor() as cur:
+            checks = reconcile(cur, plan, metrics, seed=ctx.session.id, locale=ctx.locale)
+    except Exception as e:  # noqa: BLE001 - a plan whose metric does not load
+        return _failed(ctx, handle, "reconcile", "reconcile", f"{type(e).__name__}: {e}")
+    failures = [{"check": c["id"], "summary": c["summary"], "detail": c["detail"]}
+                for c in checks if c["status"] == "fail"]
+    handle.task("reconcile", "failed" if failures else "done")
+    return {"ok": not failures, "checks": checks, "failures": failures}
+
+
+# ---------------------------------------------------------------------------
+# result
+# ---------------------------------------------------------------------------
+
+
+def _answer_table(ctx: Ctx, plan: dict) -> dict:
+    from havn.engine.semantic import load_metrics
+    from havn.engine.wizard import answers
+
+    metrics, _ = load_metrics(ctx.rt.project_dir)
+    with ctx.rt.read_cursor() as cur:
+        got = answers.read_rows(cur, answers.answer_sql({"spec": plan["answer"]["spec"]}, metrics), ctx.user)
+    return {
+        "columns": [{"name": n, "type": t} for n, t in zip(got["columns"], got["column_types"])],
+        "rows": [[_json_value(v) for v in row] for row in got["rows"]],
+        "row_count": got["row_count"],
+        "truncated": got["truncated"],
+    }
+
+
+def _result_step(ctx: Ctx) -> dict:
+    plan = ctx.data["plan"]
+    checks = [{k: c[k] for k in ("id", "label", "status", "detail", "left", "right", "difference") if k in c}
+              for c in ctx.data.get("checks") or []]
+    return make_step(
+        "result", "result", ctx.t("result.title"),
+        props={
+            "answer": {"title": pick(plan.get("title"), ctx.locale), "summary": pick(plan.get("summary"), ctx.locale)},
+            "table": _answer_table(ctx, plan),
+            "chart": (plan.get("answer") or {}).get("chart"),
+            "checks": checks,
+            "drill": False,
+        },
+        actions=[action("confirm", ctx.t("result.confirm"), "primary"),
+                 action("wrong", ctx.t("result.wrong"), "secondary")],
+        free_text={"enabled": True, "placeholder": ctx.t("result.placeholder")},
+    )
+
+
+def _result_handle(ctx: Ctx, answer: Answer) -> Go:
+    if answer.action == "confirm":
+        _confirm(ctx)
+        return Go("schedule")
+    if not answer.text:
+        return Go("result", error=ctx.t("result.needs_text"))
+    go = _change_round(ctx, answer.text)
+    if go is not None:
+        return go
+    # The build is removed by the planning job: a handler never writes to the warehouse.
+    ctx.data["undo_pending"] = True
+    return Go("planning")
+
+
+def _confirm(ctx: Ctx) -> None:
+    from havn.engine.ai.catalog import lineage_for
+    from havn.engine.wizard import answers, registry
+
+    plan = ctx.data["plan"]
+    models = _models(ctx)
+    sources: set[str] = set()
+    for gold in plans.gold_models(plan):
+        sources |= set(lineage_for(gold, models)["sources"])
+    from_playbook = ctx.data.get("plan_source") == "playbook"
+    slug = answers.write_answer(
+        ctx.rt.project_dir, plan,
+        origin=f"playbook:{ctx.data.get('playbook_id')}" if from_playbook else "model",
+        user=_username(ctx), session_id=ctx.session.id,
+        change_set_id=(ctx.data.get("build") or {}).get("cs"),
+        models=plans.plan_models(plan), sources=sorted(sources),
+    )
+    if not from_playbook:
+        registry.write_candidate(ctx.rt.project_dir, plan, goal=ctx.data.get("goal") or "", locale=ctx.locale,
+                                 session_id=ctx.session.id, columns=_workspace(ctx))
+    ctx.data.update({"answer_slug": slug, "sources": sorted(sources), "build": None, "confirmed": True})
+
+
+# ---------------------------------------------------------------------------
+# schedule
+# ---------------------------------------------------------------------------
+
+
+def _schedule_step(ctx: Ctx) -> dict:
+    zone = datetime.now().astimezone().tzname()
+    return make_step(
+        "schedule", "schedule", ctx.t("schedule.title"),
+        props={"options": [{"id": sid, "label": ctx.t(key)} for sid, key, _ in SCHEDULES],
+               "selected": "daily", "timezone": zone},
+        actions=[action("save", ctx.t("schedule.save"), "primary")],
+    )
+
+
+def _schedule_handle(ctx: Ctx, answer: Answer) -> Go:
+    from havn.engine.wizard import answers
+
+    cron = next(c for sid, _, c in SCHEDULES if sid == answer.values["selected"])
+    names = save_jobs(ctx, cron)
+    answers.update_answer(ctx.rt.project_dir, ctx.data["answer_slug"], job=names[0] if len(names) == 1 else names)
+    ctx.data["jobs"] = names
+    return Go("question_done")
+
+
+def _job_slug(name: str) -> str:
+    import re
+
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "job"
+
+
+def save_jobs(ctx: Ctx, cron: str | None) -> list[str]:
+    """One job per source connection: its ingest script, then the answer's gold models.
+
+    An existing job for the connection keeps its targets and gains the new
+    models; the schedule picked last wins. ``preview_plan`` must put the
+    ingest script before the models, or nothing is saved.
+    """
+    import yaml
+
+    from havn.engine.orchestration import preview_plan, save_job
+    from havn.engine.transform.discovery import build_dag
+    from havn.engine.wizard.flows.new_source import connections
+
+    rt = ctx.rt
+    plan = ctx.data["plan"]
+    gold = plans.gold_models(plan)
+    sources = {s.lower() for s in ctx.data.get("sources") or []}
+    feeding = {name: entry for name, entry in connections(rt.project_dir).items()
+               if any(f"landing.{t}".lower() in sources for t in entry.get("tables") or [])}
+    targets_for: dict[str, list[str]] = {}
+    for name, entry in sorted(feeding.items()):
+        targets_for[f"simple-{name}"] = [str(entry["script"])]
+    if not targets_for:
+        targets_for[f"simple-{ctx.data['answer_slug']}"] = []
+
+    dag = build_dag(_models(ctx))
+    written: list[str] = []
+    for job_name, targets in targets_for.items():
+        path = rt.project_dir / "orchestration" / f"{_job_slug(job_name)}.yml"
+        existing: dict = {}
+        if path.is_file():
+            existing = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        for t in list(existing.get("targets") or []) + gold:
+            if t not in targets:
+                targets.append(t)
+        preview = preview_plan(targets, dag, rt.project_dir, resolve="upstream")
+        kinds = [s["type"] for s in preview["steps"]]
+        if "ingest" in targets[0] and ("ingest" not in kinds or "transform" not in kinds
+                                       or kinds.index("ingest") > kinds.index("transform")):
+            raise WizardProblem(ctx.t("problem.run_failed", message="the job would not load the data first"))
+        job = {k: v for k, v in existing.items() if k not in ("target", "cron", "schedules")}
+        job.update({"name": job_name, "targets": targets, "resolve": "upstream",
+                    "schedules": [cron] if cron else []})
+        save_job(rt.project_dir, job)
+        written.append(job_name)
+    return written
+
+
+# ---------------------------------------------------------------------------
+# question_done
+# ---------------------------------------------------------------------------
+
+
+def _question_done_step(ctx: Ctx) -> dict:
+    slug = ctx.data.get("answer_slug")
+    return make_step(
+        "question_done", "message", ctx.t("question_done.title"),
+        props={"tone": "success", "text": ctx.t("question_done.text")},
+        actions=[
+            action("open", ctx.t("question_done.open"), "primary", href=f"/simple/a/{slug}"),
+            action("another", ctx.t("question_done.another"), "secondary"),
+            action("home", ctx.t("action.home"), "quiet", href="/simple"),
+        ],
+    )
+
+
+def _question_done_handle(ctx: Ctx, answer: Answer) -> Go:
+    from havn.engine.wizard import flows
+
+    return Go("@session", session=flows.create(ctx.rt, "new_question", ctx.user, ctx.locale))
+
+
+FLOW = register_flow(Flow(
+    kind="new_question",
+    start="goal",
+    total=6,
+    permissions=("write", "execute"),
+    forbidden_key="needs_editor",
+    identifiers=_identifiers,
+    states={
+        "goal": State("goal", _goal_step, _goal_handle, index=1),
+        "planning": State("planning", _planning_step, job=_planning_job, tasks=_planning_tasks, index=2),
+        "clarify": State("clarify", _clarify_step, _clarify_handle, index=2),
+        "plan_review": State("plan_review", _plan_review_step, _plan_review_handle, index=3),
+        "building": State("building", _building_step, job=_building_job,
+                          tasks=lambda ctx: list(BUILD_TASKS), index=4),
+        "result": State("result", _result_step, _result_handle, index=5),
+        "schedule": State("schedule", _schedule_step, _schedule_handle, index=6),
+        "question_done": State("question_done", _question_done_step, _question_done_handle, terminal=True),
+    },
+))

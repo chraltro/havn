@@ -1,0 +1,167 @@
+"""Reconciliation on small, known tables: each check passes, and each fails when it should."""
+
+from __future__ import annotations
+
+import copy
+import json
+
+import duckdb
+import pytest
+import yaml
+
+from havn.engine.semantic import _parse_metric
+from havn.engine.wizard.plan import sql_body
+from havn.engine.wizard.reconcile import SAMPLE_ROWS, TOP_ROWS, failures, reconcile
+from tests.test_wizard_new_question import built_plan
+
+CUSTOMERS = 40
+
+
+def build(conn, plan: dict) -> dict:
+    """Create the plan's models in ``conn`` and return its metrics."""
+    for f in plan["files"]:
+        if f["path"].endswith(".sql"):
+            _, schema, name = f["path"][:-4].split("/")
+            conn.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
+            conn.execute(f"CREATE OR REPLACE TABLE {schema}.{name} AS {sql_body(f['content'])}")
+    metrics = {}
+    for f in plan["files"]:
+        if f["path"].startswith("metrics/"):
+            for entry in yaml.safe_load(f["content"])["metrics"]:
+                m = _parse_metric(entry, f["path"])
+                metrics[m.name] = m
+    return metrics
+
+
+@pytest.fixture
+def conn():
+    c = duckdb.connect()
+    c.execute("CREATE SCHEMA bronze")
+    c.execute(f"""CREATE TABLE bronze.acc_customer AS
+        SELECT CAST(i AS VARCHAR) AS customer_id, 'Customer ' || i AS customer_name
+        FROM range(1, {CUSTOMERS + 1}) t(i)""")
+    c.execute(f"""CREATE TABLE bronze.acc_invoice AS
+        SELECT CAST(n AS VARCHAR) AS invoice_id, CAST(1 + n % {CUSTOMERS} AS VARCHAR) AS customer_id,
+               DATE '2025-01-01' + CAST(n % 300 AS INTEGER) AS invoice_date,
+               CAST(round(100 + (n * 37) % 900 + 0.25, 2) AS DECIMAL(18,2)) AS amount_ex_vat
+        FROM range(1, 401) t(n)""")
+    yield c
+    c.close()
+
+
+def statuses(checks):
+    return {c["id"]: c["status"] for c in checks}
+
+
+def test_a_correct_build_passes(conn):
+    plan = built_plan()
+    metrics = build(conn, plan)
+    checks = reconcile(conn, plan, metrics, seed="ws_1", locale="en")
+    assert statuses(checks) == {"answer_runs": "pass", "drill_sums_match": "pass", "control_invoices_total": "pass"}
+    by_id = {c["id"]: c for c in checks}
+    assert by_id["answer_runs"]["detail"] == f"{CUSTOMERS} rows"
+    assert str(TOP_ROWS + SAMPLE_ROWS) in by_id["drill_sums_match"]["detail"]
+    control = by_id["control_invoices_total"]
+    assert control["left"] == control["right"] and control["difference"] == "0.00"
+    assert failures(checks) == []
+
+
+def test_empty_answer_fails_first_and_stops(conn):
+    plan = built_plan()
+    metrics = build(conn, plan)
+    conn.execute("DELETE FROM gold.wz_revenue_by_customer")
+    checks = reconcile(conn, plan, metrics, seed="ws_1", locale="en")
+    assert statuses(checks) == {"answer_runs": "fail"}
+    assert failures(checks) == [{"check": "answer_runs", "summary": "the answer query returned no rows"}]
+
+
+def test_a_row_that_does_not_add_up_fails_without_naming_it_to_the_model(conn):
+    plan = built_plan()
+    metrics = build(conn, plan)
+    # The largest row is always drilled, whatever the seed.
+    top = conn.execute("SELECT customer_name FROM gold.wz_revenue_by_customer ORDER BY revenue DESC LIMIT 1").fetchone()[0]
+    conn.execute("UPDATE gold.wz_revenue_by_customer SET revenue = revenue + 1 WHERE customer_name = ?", [top])
+    checks = reconcile(conn, plan, metrics, seed="ws_1", locale="en")
+    drill = next(c for c in checks if c["id"] == "drill_sums_match")
+    assert drill["status"] == "fail"
+    assert top in drill["detail"] and drill["difference"] == "1.00"
+    sent = json.dumps(failures(checks))
+    assert top not in sent and "1.00" not in sent
+
+
+def test_aggregate_none_is_a_warning(conn):
+    plan = built_plan()
+    plan["drill"]["aggregate"] = "none"
+    metrics = build(conn, plan)
+    checks = reconcile(conn, plan, metrics, seed="ws_1", locale="nb")
+    drill = next(c for c in checks if c["id"] == "drill_sums_match")
+    assert drill["status"] == "warn" and drill["detail"] == "ikke kontrollert rad for rad"
+
+
+@pytest.mark.parametrize("strict,expected", [(True, "fail"), (False, "warn")])
+def test_a_control_that_differs(conn, strict, expected):
+    plan = built_plan()
+    plan["controls"][0]["strict"] = strict
+    metrics = build(conn, plan)
+    conn.execute("UPDATE bronze.acc_invoice SET amount_ex_vat = amount_ex_vat + 10 WHERE invoice_id = '7'")
+    checks = reconcile(conn, plan, metrics, seed="ws_1", locale="en")
+    control = next(c for c in checks if c["id"] == "control_invoices_total")
+    assert control["status"] == expected
+    assert control["difference"] == "-10.00"
+    assert "differs from the control by -10.00" in control["detail"]
+    assert "10" not in control["summary"]
+    assert [f["check"] for f in failures(checks)] == (["control_invoices_total"] if strict else [])
+
+
+def test_tolerance(conn):
+    plan = built_plan()
+    metrics = build(conn, plan)
+    # DOUBLE, so the sub-cent changes are not rounded away as DECIMAL(38,2) would.
+    conn.execute("""CREATE OR REPLACE TABLE gold.wz_revenue_by_customer AS
+        SELECT customer_id, customer_name, CAST(revenue AS DOUBLE) AS revenue FROM gold.wz_revenue_by_customer""")
+    conn.execute("UPDATE gold.wz_revenue_by_customer SET revenue = revenue + 0.004")
+    assert statuses(reconcile(conn, plan, metrics, seed="ws_1", locale="en"))["drill_sums_match"] == "pass"
+    conn.execute("UPDATE gold.wz_revenue_by_customer SET revenue = revenue + 0.002")
+    assert statuses(reconcile(conn, plan, metrics, seed="ws_1", locale="en"))["drill_sums_match"] == "fail"
+
+
+def test_the_sample_follows_the_seed(conn):
+    """Past the top rows, which rows are drilled depends only on the session id."""
+    plan = built_plan()
+    metrics = build(conn, plan)
+    smallest = conn.execute(
+        "SELECT customer_name FROM gold.wz_revenue_by_customer ORDER BY abs(revenue), customer_name LIMIT 1").fetchone()[0]
+    conn.execute("UPDATE gold.wz_revenue_by_customer SET revenue = revenue + 5 WHERE customer_name = ?", [smallest])
+    outcomes = {seed: statuses(reconcile(conn, plan, metrics, seed=seed, locale="en"))["drill_sums_match"]
+                for seed in (f"ws_{i}" for i in range(30))}
+    assert set(outcomes.values()) == {"pass", "fail"}
+    again = {seed: statuses(reconcile(conn, plan, metrics, seed=seed, locale="en"))["drill_sums_match"]
+             for seed in outcomes}
+    assert again == outcomes
+
+
+def test_period_parameter_uses_the_grain_column(conn):
+    plan = copy.deepcopy(built_plan())
+    plan["files"][1]["content"] = (
+        "@config materialized=table, schema=gold\n@description x\n@assert row_count > 0\n"
+        "@grain customer_id, invoice_month\n"
+        "SELECT customer_id, customer_name, CAST(date_trunc('month', invoice_date) AS DATE) AS invoice_month,\n"
+        "       SUM(amount_ex_vat) AS revenue\nFROM silver.wz_invoices GROUP BY ALL\n")
+    plan["files"][2]["content"] = plan["files"][2]["content"] + "    time_dimension: invoice_month\n"
+    plan["answer"]["spec"]["grain"] = "month"
+    plan["drill"]["sql"] = ("SELECT invoice_id, amount_ex_vat FROM silver.wz_invoices "
+                            "WHERE customer_name = $customer_name AND date_trunc('month', invoice_date) = $period")
+    plan["drill"]["params"] = ["customer_name", "period"]
+    metrics = build(conn, plan)
+    checks = reconcile(conn, plan, metrics, seed="ws_1", locale="en")
+    assert statuses(checks) == {"answer_runs": "pass", "drill_sums_match": "pass", "control_invoices_total": "pass"}
+
+
+def test_a_failing_query_is_scrubbed(conn):
+    plan = built_plan()
+    metrics = build(conn, plan)
+    plan["controls"][0]["sql"] = "SELECT CAST(customer_name AS INTEGER) AS value FROM bronze.acc_customer"
+    checks = reconcile(conn, plan, metrics, seed="ws_1", locale="en")
+    control = next(c for c in checks if c["id"] == "control_invoices_total")
+    assert control["status"] == "fail"
+    assert "Customer" not in control["summary"] and "<value>" in control["summary"]
