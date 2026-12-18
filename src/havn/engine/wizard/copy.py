@@ -82,6 +82,13 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "Bestem synlighet for hver kolonne.",
         "en": "Decide visibility for every column.",
     },
+    "identify.title": {"nb": "Finner kilden", "en": "Finding the source"},
+    "task.identify": {"nb": "Ser hva du bruker", "en": "Looking up what you use"},
+    "choose_source.demo_description": {
+        "nb": "Et oppdiktet firma med kunder, fakturaer og hovedbok. Krever ingen innlogging.",
+        "en": "An invented company with customers, invoices and a ledger. No login needed.",
+    },
+    "task.save_visibility": {"nb": "Lagrer hva språkmodellen får se", "en": "Saving what the language model may see"},
     "choose_tables.title": {"nb": "Hvilke tabeller skal hentes?", "en": "Which tables should be loaded?"},
     "loading.title": {"nb": "Henter data", "en": "Loading data"},
     "task.setup": {"nb": "Setter opp tilkoblingen", "en": "Setting up the connection"},
@@ -217,6 +224,12 @@ def t(key: str, locale: str, **fmt) -> str:
         raise KeyError(f"no copy for {key!r}")
     text = entry.get(locale) or entry["en"]
     return text.format(**fmt) if fmt else text
+
+
+def num(value, locale: str) -> str:
+    """A whole number with the locale's thousands separator."""
+    text = f"{int(value):,}"
+    return text.replace(",", "\u00a0") if locale == "nb" else text
 
 
 def pick(value, locale: str):

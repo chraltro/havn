@@ -374,9 +374,11 @@ def answer(rt: Runtime, session_id: str, body: dict, user: dict) -> Session:
             raise Conflict(s)
         if s.job and s.job.get("status") == "running":
             raise Conflict(s)
-        if s.finished:
-            raise Conflict(s)
         state = flow.states[s.state]
+        # A finished session still takes the navigation answers of its last
+        # screen (ask a question, connect another source); nothing else.
+        if s.finished and state.handle is None:
+            raise Conflict(s)
         text = body.get("text")
         text = str(text).strip()[:MAX_TEXT] if text is not None else None
         text = text or None

@@ -1,0 +1,599 @@
+"""Flow ``new_source``: connect a data source, load it, decide what the model may see.
+
+choose_source → (identify) → credentials → choose_tables → loading →
+column_review → preparing → source_done, with unsupported and problem.
+
+``identify`` is the job state that runs the routing call when the user typed
+the source's name instead of picking one: a handler never calls a model.
+Nothing in this flow calls a model when an option is picked.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from havn.engine.wizard import jobs, library
+from havn.engine.wizard.copy import num, pick
+from havn.engine.wizard.flows import (
+    Answer,
+    Ctx,
+    Flow,
+    Go,
+    State,
+    WizardProblem,
+    register_flow,
+)
+from havn.engine.wizard.steps import action, make_step
+
+_REF_RE = re.compile(r"^\$\{([A-Z0-9_]+)\}$")
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+
+def _offered() -> list[library.SourceDef]:
+    """Library sources whose connector is installed, the sample company first."""
+    from havn.engine.connector import CONNECTORS, _ensure_connectors_loaded
+
+    _ensure_connectors_loaded()
+    found = [s for s in library.sources().values() if s.connector in CONNECTORS]
+    return sorted(found, key=lambda s: (s.connector != "demo_accounting", s.connector != "tripletex", s.connector))
+
+
+def _connector(name: str):
+    from havn.engine.connector import get_connector
+
+    return get_connector(name)
+
+
+def _source_label(ctx: Ctx) -> str:
+    src = library.source(ctx.data["source"])
+    return pick(src.label, ctx.locale) if src else ctx.data["source"]
+
+
+def _connection_name(ctx: Ctx, connector: str) -> str:
+    """The connector's name, or ``<name>_2``, ``_3`` when it is taken in project.yml."""
+    from havn.engine.connector import _sanitize_name
+
+    taken = set(getattr(ctx.rt.config(), "connections", {}) or {})
+    base = _sanitize_name(connector)
+    name, n = base, 1
+    while name in taken:
+        n += 1
+        name = f"{base}_{n}"
+    return name
+
+
+def _secret_key(connection: str, param: str) -> str:
+    """The .env key ``setup_connector`` writes a secret param under."""
+    from havn.engine.connector import _sanitize_name
+
+    return f"{_sanitize_name(connection).upper()}_{param.upper()}"
+
+
+def _pick_source(ctx: Ctx, connector: str) -> Go:
+    ctx.data.clear()
+    ctx.data["source"] = connector
+    ctx.data["connection"] = _connection_name(ctx, connector)
+    conn = _connector(connector)
+    if any(p.required and p.default is None for p in conn.params):
+        return Go("credentials")
+    src = library.source(connector)
+    discovered = [r.name for r in conn.discover({})]
+    defaults = [t for t in (src.default_tables if src else []) if t in discovered]
+    ctx.data["config"] = {}
+    ctx.data["tables"] = defaults or discovered
+    return Go("loading")
+
+
+def _providers_path(project_dir: Path) -> Path:
+    return Path(project_dir) / ".havn" / "wizard" / "providers.json"
+
+
+def _providers(project_dir: Path) -> dict:
+    path = _providers_path(project_dir)
+    if not path.is_file():
+        return {}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _record_provider(project_dir: Path, shape: str, entry: dict) -> None:
+    data = _providers(project_dir)
+    data[shape] = entry
+    path = _providers_path(project_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    tmp.replace(path)
+
+
+# ---------------------------------------------------------------------------
+# choose_source
+# ---------------------------------------------------------------------------
+
+
+def _choose_source_step(ctx: Ctx) -> dict:
+    options = []
+    for src in _offered():
+        desc = ctx.t("choose_source.demo_description") if src.connector == "demo_accounting" else pick(src.description, ctx.locale)
+        options.append({"id": src.connector, "label": pick(src.label, ctx.locale), "description": desc})
+    return make_step(
+        "choose_source", "choice", ctx.t("choose_source.title"),
+        props={"options": options, "multiple": False, "selected": []},
+        actions=[action("continue", ctx.t("action.continue"), "primary")],
+        free_text={"enabled": True, "placeholder": ctx.t("choose_source.placeholder")},
+    )
+
+
+def _choose_source_handle(ctx: Ctx, answer: Answer) -> Go:
+    selected = answer.values.get("selected") or []
+    if selected:
+        return _pick_source(ctx, selected[0])
+    ctx.data.clear()
+    ctx.data["typed"] = answer.text
+    return Go("identify")
+
+
+# ---------------------------------------------------------------------------
+# identify (routing call)
+# ---------------------------------------------------------------------------
+
+
+def _identify_step(ctx: Ctx) -> dict:
+    return make_step("identify", "progress", ctx.t("identify.title"), props={"tasks": []})
+
+
+def _identify_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
+    from havn.engine.wizard import llm, prompts, registry
+    from havn.engine.wizard.config import load_wizard_config
+
+    handle.task("identify", "running")
+    offered = _offered()
+    payload = {
+        "text": ctx.data.get("typed") or "",
+        "sources": [
+            {"id": s.connector, "label": pick(s.label, "en"), "description": pick(s.description, "en")}
+            for s in offered
+        ],
+    }
+    wizard = load_wizard_config(ctx.rt.config())
+    with ctx.rt.write_cursor() as cur:
+        out = llm.call(
+            "route_source", system=prompts.ROUTE_SOURCE, payload=payload, schema=prompts.ROUTE_SOURCE_SCHEMA,
+            session=ctx.session, conn=cur, tier="router", provider=ctx.rt.provider,
+            cap=wizard.monthly_token_cap,
+        )
+    handle.task("identify", "done")
+    ids = {s.connector for s in offered}
+    if out.get("decision") == "source" and out.get("source_id") in ids:
+        return _pick_source(ctx, out["source_id"]).state
+    registry.append_request(ctx.rt.project_dir, "source", ctx.data.get("typed"))
+    return "unsupported"
+
+
+# ---------------------------------------------------------------------------
+# credentials
+# ---------------------------------------------------------------------------
+
+
+def _field_for(p, locale: str, kept: dict) -> dict:
+    if p.secret:
+        ftype = "secret"
+    elif p.param_type == "enum" or p.enum_values:
+        ftype = "select"
+    elif p.param_type == "integer":
+        ftype = "number"
+    elif p.param_type == "url":
+        ftype = "url"
+    else:
+        ftype = "text"
+    field = {
+        "name": p.name,
+        "label": p.name.replace("_", " ").capitalize(),
+        "help": p.description,
+        "type": ftype,
+        "required": bool(p.required and p.default is None),
+        "placeholder": p.example,
+    }
+    if ftype == "select":
+        field["options"] = list(p.enum_values or [])
+    if p.pattern:
+        field["pattern"] = p.pattern
+    if ftype != "secret":
+        value = kept.get(p.name, p.default)
+        if value is not None:
+            field["value"] = value
+    return field
+
+
+def _guide(src: library.SourceDef | None, locale: str) -> dict | None:
+    if not src or not src.guide:
+        return None
+    steps = []
+    for s in src.guide.get("steps") or []:
+        step = {"text": pick(s.get("text"), locale)}
+        if s.get("link"):
+            step["link"] = {"label": pick(s["link"].get("label"), locale), "url": s["link"].get("url")}
+        steps.append(step)
+    return {"title": pick(src.guide.get("title"), locale), "steps": steps}
+
+
+def _credentials_step(ctx: Ctx) -> dict:
+    conn = _connector(ctx.data["source"])
+    kept = ctx.data.get("kept") or {}
+    props = {"fields": [_field_for(p, ctx.locale, kept) for p in conn.params]}
+    guide = _guide(library.source(ctx.data["source"]), ctx.locale)
+    if guide:
+        props["guide"] = guide
+    return make_step(
+        "credentials", "form", ctx.t("credentials.title", source=_source_label(ctx)),
+        body=ctx.t("credentials.body"),
+        props=props,
+        actions=[
+            action("test", ctx.t("credentials.test"), "primary"),
+            action("back", ctx.t("action.back"), "quiet"),
+        ],
+    )
+
+
+def _credentials_handle(ctx: Ctx, answer: Answer) -> Go:
+    from havn.engine.ai.gate import scrub_text
+    from havn.engine.connector import discover_connector, test_connector
+    from havn.engine.secrets import set_secret
+
+    if answer.action == "back":
+        return Go("choose_source")
+    connector = _connector(ctx.data["source"])
+    secret_names = {p.name for p in connector.params if p.secret}
+    values = dict(answer.values.get("fields") or {})
+    ctx.data["kept"] = {k: v for k, v in values.items() if k not in secret_names}
+    result = test_connector(ctx.data["source"], values)
+    if not result.get("success"):
+        secrets_given = [str(v) for k, v in values.items() if k in secret_names and v]
+        message = str(result.get("error") or "")
+        for s in secrets_given:
+            message = message.replace(s, "<secret>")
+        message = scrub_text(message, list(values)) or ctx.t("problem.unexpected")
+        return Go("credentials", error=ctx.t("credentials.failed", message=message))
+    try:
+        discovered = discover_connector(ctx.data["source"], values)
+    except Exception as e:  # noqa: BLE001 - shown to the user, scrubbed
+        message = str(e)
+        for k in secret_names:
+            if values.get(k):
+                message = message.replace(str(values[k]), "<secret>")
+        return Go("credentials", error=ctx.t("credentials.failed", message=scrub_text(message, list(values))))
+    config: dict[str, str] = {}
+    for name, value in values.items():
+        if name in secret_names:
+            key = _secret_key(ctx.data["connection"], name)
+            set_secret(ctx.rt.project_dir, key, str(value))
+            config[name] = f"${{{key}}}"
+        else:
+            config[name] = value
+    ctx.data["config"] = config
+    ctx.data["discovered"] = discovered
+    return Go("choose_tables")
+
+
+# ---------------------------------------------------------------------------
+# choose_tables
+# ---------------------------------------------------------------------------
+
+
+def _choose_tables_step(ctx: Ctx) -> dict:
+    src = library.source(ctx.data["source"])
+    found = ctx.data.get("discovered") or []
+    names = [r["name"] for r in found]
+    defaults = [t for t in (src.default_tables if src else []) if t in names] or names
+    options = [{"id": r["name"], "label": r["name"], "description": r.get("description") or None} for r in found]
+    return make_step(
+        "choose_tables", "choice", ctx.t("choose_tables.title"),
+        props={"options": options, "multiple": True, "min": 1, "max": max(len(options), 1),
+               "selected": defaults},
+        actions=[action("continue", ctx.t("action.continue"), "primary"),
+                 action("back", ctx.t("action.back"), "quiet")],
+    )
+
+
+def _choose_tables_handle(ctx: Ctx, answer: Answer) -> Go:
+    if answer.action == "back":
+        return Go("credentials")
+    ctx.data["tables"] = list(answer.values.get("selected") or [])
+    return Go("loading")
+
+
+# ---------------------------------------------------------------------------
+# loading
+# ---------------------------------------------------------------------------
+
+
+def _loading_step(ctx: Ctx) -> dict:
+    return make_step("loading", "progress", ctx.t("loading.title"), props={"tasks": []})
+
+
+def _resolve(config: dict, project_dir: Path) -> dict:
+    """``${KEY}`` references to their values, in memory only."""
+    from havn.engine.secrets import load_env
+
+    env = load_env(project_dir)
+    out = {}
+    for k, v in config.items():
+        m = _REF_RE.match(str(v)) if isinstance(v, str) else None
+        out[k] = env.get(m.group(1), "") if m else v
+    return out
+
+
+def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
+    from havn.engine.ai.gate import scrub_text
+    from havn.engine.connector import _sanitize_name, setup_connector
+    from havn.engine.wizard import warehouse
+
+    rt = ctx.rt
+    handle.task("setup", "running")
+    config = _resolve(ctx.data.get("config") or {}, rt.project_dir)
+    result = setup_connector(
+        rt.project_dir, ctx.data["source"], ctx.data["connection"], config,
+        tables=list(ctx.data.get("tables") or []) or None, schedule=None,
+    )
+    if result.get("status") != "success":
+        secrets = [str(v) for v in config.values() if v]
+        message = str(result.get("error") or "")
+        for s in secrets:
+            message = message.replace(s, "<secret>")
+        raise WizardProblem(ctx.t("problem.run_failed", message=scrub_text(message, list(config))))
+    rt.invalidate()
+    ctx.data["tables"] = list(result.get("tables") or ctx.data.get("tables") or [])
+    ctx.data["script"] = Path(result.get("script_path") or f"ingest/connector_{_sanitize_name(ctx.data['connection'])}.py").name
+    handle.task("setup", "done")
+
+    handle.task("load", "running")
+    rel = f"ingest/{ctx.data['script']}"
+    run = handle.wait_for_gate(lambda: rt.run_script(rel, ctx.user), ctx.t("progress.waiting_gate"), "load")
+    if run.get("status") != "success":
+        raise WizardProblem(ctx.t("problem.run_failed", message=scrub_text(str(run.get("error") or ""), [])))
+    handle.task("load", "done")
+
+    handle.task("count", "running")
+    loaded = []
+    with rt.read_cursor() as cur:
+        for name in ctx.data["tables"]:
+            if warehouse.table_exists(cur, "landing", name):
+                loaded.append({"schema": "landing", "name": name, "row_count": warehouse.row_count(cur, "landing", name)})
+    if not loaded:
+        raise WizardProblem(ctx.t("problem.run_failed", message="no tables were loaded"))
+    ctx.data["loaded"] = loaded
+    handle.task("count", "done", num(sum(t["row_count"] for t in loaded), ctx.locale))
+    return "column_review"
+
+
+# ---------------------------------------------------------------------------
+# column_review
+# ---------------------------------------------------------------------------
+
+
+def _column_review_step(ctx: Ctx) -> dict:
+    from havn.engine.ai.gate import detect_columns, get_visibility
+
+    tables = []
+    with ctx.rt.read_cursor() as cur:
+        for t in ctx.data.get("loaded") or []:
+            decided = get_visibility(cur, t["schema"], t["name"])
+            columns = []
+            for c in detect_columns(cur, t["schema"], t["name"]):
+                col = {
+                    "name": c["column"],
+                    "type": c["type"],
+                    "suggested": c["suggested"],
+                    "visible": decided.get(c["column"].lower(), c["suggested"] == "show"),
+                }
+                if c.get("reason"):
+                    col["reason"] = ctx.t(f"reason.{c['reason']}")
+                    col["reason_code"] = c["reason"]
+                columns.append(col)
+            tables.append({"schema": t["schema"], "name": t["name"], "label": t["name"],
+                           "row_count": t["row_count"], "columns": columns})
+    return make_step(
+        "column_review", "column_review", ctx.t("column_review.title"),
+        body=ctx.t("column_review.body"),
+        props={"tables": tables, "labels": {"visible": ctx.t("visibility.visible"),
+                                            "hidden": ctx.t("visibility.hidden")}},
+        actions=[action("save", ctx.t("column_review.save"), "primary")],
+    )
+
+
+def _column_review_handle(ctx: Ctx, answer: Answer) -> Go:
+    reasons = {}
+    for t in ctx.session.step["props"]["tables"]:
+        key = f"{t['schema']}.{t['name']}"
+        reasons[key] = {c["name"]: c.get("reason_code") for c in t["columns"]}
+    ctx.data["decisions"] = answer.values["decisions"]
+    ctx.data["reasons"] = reasons
+    return Go("preparing")
+
+
+# ---------------------------------------------------------------------------
+# preparing
+# ---------------------------------------------------------------------------
+
+
+def _preparing_step(ctx: Ctx) -> dict:
+    return make_step("preparing", "progress", ctx.t("preparing.title"), props={"tasks": []})
+
+
+def _preparing_tasks(ctx: Ctx) -> list[tuple[str, str]]:
+    tasks = [("visibility", "task.save_visibility")]
+    src = library.source(ctx.data["source"])
+    if src and src.pack_files:
+        tasks += [("pack", "task.pack"), ("pack_build", "task.pack_build"), ("pack_visibility", "task.pack_visibility")]
+    return tasks
+
+
+def _preparing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
+    from havn.engine.ai.gate import set_visibility
+
+    rt = ctx.rt
+    username = str(ctx.user.get("username") or "local")
+    handle.task("visibility", "running")
+    with rt.write_cursor() as cur:
+        for key, decisions in (ctx.data.get("decisions") or {}).items():
+            schema, table = key.split(".", 1)
+            set_visibility(cur, schema, table, decisions, username, reasons=(ctx.data.get("reasons") or {}).get(key))
+    handle.task("visibility", "done")
+
+    src = library.source(ctx.data["source"])
+    if src and src.pack_files:
+        _apply_pack(ctx, handle, src, username)
+    return "source_done"
+
+
+def _apply_pack(ctx: Ctx, handle: jobs.JobHandle, src: library.SourceDef, username: str) -> None:
+    from havn.engine.ai.gate import get_visibility, scrub_text, set_visibility
+    from havn.engine.changesets import ChangeSetError, apply_change_set, create_change_set
+
+    rt = ctx.rt
+    handle.task("pack", "running")
+    if src.provides:
+        existing = _providers(rt.project_dir).get(src.provides)
+        if existing and existing.get("connector") != src.connector:
+            raise WizardProblem(ctx.t("preparing.second_accounting", existing=existing.get("label") or existing.get("connector")))
+        for f in src.pack_files:
+            path = rt.project_dir / f["path"]
+            if path.is_file() and not library.same_content(path.read_text(encoding="utf-8"), f["content"]):
+                raise WizardProblem(ctx.t("preparing.second_accounting", existing=f["path"]))
+    proposals = [
+        {"path": f["path"], "content": f["content"]} for f in src.pack_files
+        if not ((rt.project_dir / f["path"]).is_file()
+                and library.same_content((rt.project_dir / f["path"]).read_text(encoding="utf-8"), f["content"]))
+    ]
+    affected: list[str] = []
+    if proposals:
+        try:
+            cs = create_change_set(rt.project_dir, proposals, source="wizard", title=pick(src.label, ctx.locale))
+        except ChangeSetError as e:
+            raise WizardProblem(scrub_text(str(e), []))
+        ctx.data["pack_change_set"] = cs.id
+        cs = rt.verify(cs.id, str(ctx.user.get("role") or "admin"))
+        report = cs.report or {}
+        if not report.get("ok"):
+            failed = "; ".join(scrub_text(str(c.get("summary") or c.get("name")), []) for c in report.get("checks") or []
+                               if c.get("status") == "fail")
+            raise WizardProblem(ctx.t("problem.run_failed", message=failed))
+        apply_change_set(rt.project_dir, cs.id, user=username)
+        affected = list(report.get("affected_models") or [])
+    handle.task("pack", "done")
+
+    handle.task("pack_build", "running")
+    targets = affected or [f"bronze.{Path(f['path']).stem}" for f in src.pack_files]
+    run = handle.wait_for_gate(lambda: rt.run_transform(targets), ctx.t("progress.waiting_gate"), "pack_build")
+    if run.get("status") != "success":
+        message = scrub_text(str(run.get("error") or ", ".join(run.get("failed") or [])), [])
+        raise WizardProblem(ctx.t("problem.run_failed", message=message))
+    handle.task("pack_build", "done")
+
+    handle.task("pack_visibility", "running")
+    with rt.write_cursor() as cur:
+        landing = {}
+        for view, cols in src.pack_visibility.items():
+            for origins in cols.values():
+                for origin in origins:
+                    schema, table, _ = str(origin).split(".")
+                    key = f"{schema}.{table}"
+                    if key not in landing:
+                        landing[key] = get_visibility(cur, schema, table)
+        for view, decisions in library.pack_visibility(src, landing).items():
+            schema, table = view.split(".", 1)
+            set_visibility(cur, schema, table, decisions, username,
+                           reasons={c: "pack" for c in decisions})
+    if src.provides:
+        _record_provider(rt.project_dir, src.provides, {
+            "connector": src.connector, "connection": ctx.data.get("connection"),
+            "label": pick(src.label, ctx.locale),
+        })
+    handle.task("pack_visibility", "done")
+
+
+# ---------------------------------------------------------------------------
+# source_done, unsupported
+# ---------------------------------------------------------------------------
+
+
+def _source_done_step(ctx: Ctx) -> dict:
+    loaded = ctx.data.get("loaded") or []
+    text = ctx.t("source_done.text", rows=num(sum(t["row_count"] for t in loaded), ctx.locale),
+                 tables=len(loaded), source=_source_label(ctx))
+    return make_step(
+        "source_done", "message", ctx.t("source_done.title"),
+        props={"tone": "success", "text": text},
+        actions=[
+            action("ask", ctx.t("source_done.ask"), "primary"),
+            action("another", ctx.t("source_done.another"), "secondary"),
+            action("home", ctx.t("action.home"), "quiet", href="/simple"),
+        ],
+    )
+
+
+def _source_done_handle(ctx: Ctx, answer: Answer) -> Go:
+    from havn.engine.wizard import flows
+
+    kind = "new_question" if answer.action == "ask" else "new_source"
+    try:
+        nxt = flows.create(ctx.rt, kind, ctx.user, ctx.locale)
+    except KeyError:
+        return Go("source_done")
+    return Go("@session", session=nxt)
+
+
+def _unsupported_step(ctx: Ctx) -> dict:
+    return make_step(
+        "unsupported", "message", ctx.t("unsupported.title"),
+        props={"tone": "info", "text": ctx.t("unsupported.text")},
+        actions=[
+            action("sample", pick(library.source("demo_accounting").label, ctx.locale), "primary"),
+            action("home", ctx.t("action.home"), "quiet", href="/simple"),
+        ],
+    )
+
+
+def _unsupported_handle(ctx: Ctx, answer: Answer) -> Go:
+    from havn.engine.wizard import flows
+
+    nxt = flows.create(ctx.rt, "new_source", ctx.user, ctx.locale)
+    return Go("@session", session=nxt)
+
+
+def _identifiers(ctx: Ctx) -> list[str]:
+    out = [ctx.data.get("source") or "", ctx.data.get("connection") or ""]
+    out += list(ctx.data.get("tables") or [])
+    return [x for x in out if x]
+
+
+FLOW = register_flow(Flow(
+    kind="new_source",
+    start="choose_source",
+    total=6,
+    permissions=("write", "execute", "manage_secrets", "manage_users"),
+    forbidden_key="needs_admin",
+    identifiers=_identifiers,
+    states={
+        "choose_source": State("choose_source", _choose_source_step, _choose_source_handle, index=1),
+        "identify": State("identify", _identify_step, job=_identify_job,
+                          tasks=lambda ctx: [("identify", "task.identify")], index=1),
+        "credentials": State("credentials", _credentials_step, _credentials_handle, index=2),
+        "choose_tables": State("choose_tables", _choose_tables_step, _choose_tables_handle, index=3),
+        "loading": State("loading", _loading_step, job=_loading_job,
+                         tasks=lambda ctx: [("setup", "task.setup"), ("load", "task.load"), ("count", "task.count")],
+                         index=4),
+        "column_review": State("column_review", _column_review_step, _column_review_handle, index=5),
+        "preparing": State("preparing", _preparing_step, job=_preparing_job, tasks=_preparing_tasks, index=6),
+        "source_done": State("source_done", _source_done_step, _source_done_handle, terminal=True),
+        "unsupported": State("unsupported", _unsupported_step, _unsupported_handle, terminal=True),
+    },
+))
