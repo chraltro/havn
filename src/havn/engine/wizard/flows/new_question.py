@@ -673,6 +673,9 @@ def _confirm(ctx: Ctx) -> None:
         change_set_id=(ctx.data.get("build") or {}).get("cs"),
         models=plans.plan_models(plan), sources=sorted(sources),
     )
+    with ctx.rt.read_cursor() as cur:
+        built = answers.built_at(cur, plans.plan_models(plan))
+    answers.save_checks(ctx.rt.project_dir, slug, ctx.data.get("checks") or [], built=built)
     if not from_playbook:
         registry.write_candidate(ctx.rt.project_dir, plan, goal=ctx.data.get("goal") or "", locale=ctx.locale,
                                  session_id=ctx.session.id, columns=_workspace(ctx))

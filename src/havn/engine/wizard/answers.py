@@ -130,7 +130,18 @@ def read_rows(conn, sql: str, user: dict, *, params: dict | None = None, limit: 
     from havn.engine.read_path import run_read_query
 
     result = run_read_query(conn, sql, user=user, params=params, limit=limit, task_label="simple view")
-    return {"columns": result.columns, "column_types": result.column_types, "rows": result.rows,
+    # The read path keeps DECIMAL as text for /api/query; the simple view charts
+    # and sums these, so they become numbers here.
+    decimal_at = [i for i, t in enumerate(result.column_types) if str(t).upper().startswith("DECIMAL")]
+    rows = [list(r) for r in result.rows]
+    for r in rows:
+        for i in decimal_at:
+            if isinstance(r[i], str):
+                try:
+                    r[i] = float(r[i])
+                except ValueError:
+                    pass
+    return {"columns": result.columns, "column_types": result.column_types, "rows": rows,
             "row_count": result.row_count, "truncated": result.truncated}
 
 
@@ -144,3 +155,65 @@ def drill_params(answer: dict, row: dict) -> dict:
             raise KeyError(p)
         out[p] = row[key]
     return out
+
+
+# ---------------------------------------------------------------------------
+# Stored reconciliation results
+# ---------------------------------------------------------------------------
+
+#: What of a check the person sees; ``summary`` is for repair calls and stays out.
+CHECK_FIELDS = ("id", "label", "status", "detail", "left", "right", "difference")
+
+
+def checks_path(project_dir: Path, slug: str) -> Path:
+    if not valid_slug(slug):
+        raise KeyError(slug)
+    return Path(project_dir) / ".havn" / "wizard" / "checks" / f"{slug}.json"
+
+
+def built_at(conn, models: list[str]) -> dict[str, str | None]:
+    """When each model was last built, as text: the snapshot staleness compares against."""
+    from havn.engine.wizard import warehouse
+
+    return {m: (str(v) if (v := warehouse.last_built(conn, m)) is not None else None) for m in models}
+
+
+def save_checks(project_dir: Path, slug: str, checks: list[dict], *, built: dict | None = None) -> dict:
+    """Store checks with the build times they were made against; a later build makes them stale."""
+    import json
+
+    data = {
+        "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "built_at": built or {},
+        "checks": [{k: c[k] for k in CHECK_FIELDS if k in c} for c in checks],
+    }
+    path = checks_path(project_dir, slug)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:6]}.tmp")
+    tmp.write_text(json.dumps(data, indent=1, default=str), encoding="utf-8")
+    os.replace(tmp, path)
+    return data
+
+
+def load_checks(project_dir: Path, slug: str) -> dict:
+    import json
+
+    path = checks_path(project_dir, slug)
+    if not path.is_file():
+        return {"checked_at": None, "checks": []}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"checked_at": None, "checks": []}
+
+
+def delete_checks(project_dir: Path, slug: str) -> None:
+    path = checks_path(project_dir, slug)
+    if path.is_file():
+        path.unlink()
+
+
+def as_plan(answer: dict) -> dict:
+    """The answer file in the shape :func:`havn.engine.wizard.reconcile.reconcile` reads."""
+    return {"answer": {"spec": answer["spec"], "chart": answer.get("chart")},
+            "drill": answer.get("drill") or {}, "controls": answer.get("controls") or []}

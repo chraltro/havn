@@ -163,7 +163,6 @@ COPY: dict[str, dict[str, str]] = {
     "plan_review.change": {"nb": "Endre noe", "en": "Change something"},
     "plan_review.placeholder": {"nb": "Hva skal være annerledes?", "en": "What should be different?"},
     "building.title": {"nb": "Bygger svaret", "en": "Building the answer"},
-    "building.title": {"nb": "Bygger svaret", "en": "Building the answer"},
     "task.write": {"nb": "Skriver beregningene", "en": "Writing the calculations"},
     "task.check": {"nb": "Kontrollerer dem", "en": "Checking them"},
     "task.build": {"nb": "Bygger tabellene", "en": "Building the tables"},

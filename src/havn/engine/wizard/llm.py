@@ -15,7 +15,7 @@ import json
 import logging
 from typing import Any, Callable
 
-from havn.engine.ai.providers import LLMProvider, ProviderError
+from havn.engine.ai.providers import LLMProvider
 from havn.engine.wizard import warehouse
 from havn.engine.wizard.flows import WizardProblem
 from havn.engine.wizard.copy import t

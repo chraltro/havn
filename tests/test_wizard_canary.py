@@ -11,7 +11,6 @@ anything a model received, any session file, the registry, the
 
 from __future__ import annotations
 
-import copy
 import json
 import logging
 

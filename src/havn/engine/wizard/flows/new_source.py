@@ -412,27 +412,34 @@ def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _column_review_step(ctx: Ctx) -> dict:
+def column_review_tables(cur, loaded: list[dict], locale: str) -> list[dict]:
+    """The ``column_review`` tables for ``loaded``: detectors, and decisions already saved."""
     from havn.engine.ai.gate import detect_columns, get_visibility
+    from havn.engine.wizard.copy import t as tr
 
     tables = []
+    for t in loaded:
+        decided = get_visibility(cur, t["schema"], t["name"])
+        columns = []
+        for c in detect_columns(cur, t["schema"], t["name"]):
+            col = {
+                "name": c["column"],
+                "type": c["type"],
+                "suggested": c["suggested"],
+                "visible": decided.get(c["column"].lower(), c["suggested"] == "show"),
+            }
+            if c.get("reason"):
+                col["reason"] = tr(f"reason.{c['reason']}", locale)
+                col["reason_code"] = c["reason"]
+            columns.append(col)
+        tables.append({"schema": t["schema"], "name": t["name"], "label": t["name"],
+                       "row_count": t["row_count"], "columns": columns})
+    return tables
+
+
+def _column_review_step(ctx: Ctx) -> dict:
     with ctx.rt.read_cursor() as cur:
-        for t in ctx.data.get("loaded") or []:
-            decided = get_visibility(cur, t["schema"], t["name"])
-            columns = []
-            for c in detect_columns(cur, t["schema"], t["name"]):
-                col = {
-                    "name": c["column"],
-                    "type": c["type"],
-                    "suggested": c["suggested"],
-                    "visible": decided.get(c["column"].lower(), c["suggested"] == "show"),
-                }
-                if c.get("reason"):
-                    col["reason"] = ctx.t(f"reason.{c['reason']}")
-                    col["reason_code"] = c["reason"]
-                columns.append(col)
-            tables.append({"schema": t["schema"], "name": t["name"], "label": t["name"],
-                           "row_count": t["row_count"], "columns": columns})
+        tables = column_review_tables(cur, ctx.data.get("loaded") or [], ctx.locale)
     return make_step(
         "column_review", "column_review", ctx.t("column_review.title"),
         body=ctx.t("column_review.body"),
@@ -488,7 +495,7 @@ def _preparing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
 
 
 def _apply_pack(ctx: Ctx, handle: jobs.JobHandle, src: library.SourceDef, username: str) -> None:
-    from havn.engine.ai.gate import get_visibility, scrub_text, set_visibility
+    from havn.engine.ai.gate import scrub_text
     from havn.engine.changesets import ChangeSetError, apply_change_set, create_change_set
 
     rt = ctx.rt
@@ -533,24 +540,30 @@ def _apply_pack(ctx: Ctx, handle: jobs.JobHandle, src: library.SourceDef, userna
 
     handle.task("pack_visibility", "running")
     with rt.write_cursor() as cur:
-        landing = {}
-        for view, cols in src.pack_visibility.items():
-            for origins in cols.values():
-                for origin in origins:
-                    schema, table, _ = str(origin).split(".")
-                    key = f"{schema}.{table}"
-                    if key not in landing:
-                        landing[key] = get_visibility(cur, schema, table)
-        for view, decisions in library.pack_visibility(src, landing).items():
-            schema, table = view.split(".", 1)
-            set_visibility(cur, schema, table, decisions, username,
-                           reasons={c: "pack" for c in decisions})
+        apply_pack_visibility(cur, src, username)
     if src.provides:
         _record_provider(rt.project_dir, src.provides, {
             "connector": src.connector, "connection": ctx.data.get("connection"),
             "label": pick(src.label, ctx.locale),
         })
     handle.task("pack_visibility", "done")
+
+
+def apply_pack_visibility(cur, src: library.SourceDef, username: str) -> None:
+    """Bronze visibility from the landing decisions the pack's columns come from."""
+    from havn.engine.ai.gate import get_visibility, set_visibility
+
+    landing: dict[str, dict[str, bool]] = {}
+    for cols in src.pack_visibility.values():
+        for origins in cols.values():
+            for origin in origins:
+                schema, table, _ = str(origin).split(".")
+                key = f"{schema}.{table}"
+                if key not in landing:
+                    landing[key] = get_visibility(cur, schema, table)
+    for view, decisions in library.pack_visibility(src, landing).items():
+        schema, table = view.split(".", 1)
+        set_visibility(cur, schema, table, decisions, username, reasons={c: "pack" for c in decisions})
 
 
 # ---------------------------------------------------------------------------
