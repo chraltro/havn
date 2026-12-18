@@ -1,0 +1,98 @@
+connector: demo_accounting
+label: {nb: Eksempelfirma, en: Sample company}
+description:
+  nb: Oppdiktede regnskapsdata for et norsk firma, med kunder, fakturaer og hovedbok. Fint for å prøve uten å koble til noe ekte.
+  en: Invented accounting data for a Norwegian company, with customers, invoices and the general ledger. Good for trying things out without connecting anything real.
+default_tables: [demo_customer, demo_invoice, demo_ledger_account, demo_ledger_posting]
+guide: null
+provides: accounting.v1
+pack:
+  files:
+    - path: transform/bronze/acc_customer.sql
+      content: |
+        @config materialized=view, schema=bronze
+        @description Customers of the sample company in the shared accounting shape (accounting.v1)
+        @col is_active: False for customers marked inactive in the source
+
+        SELECT
+            CAST(id AS VARCHAR) AS customer_id,
+            CAST(name AS VARCHAR) AS customer_name,
+            CAST(organization_number AS VARCHAR) AS org_number,
+            CAST(email AS VARCHAR) AS email,
+            CAST(phone AS VARCHAR) AS phone,
+            CAST(city AS VARCHAR) AS city,
+            CAST(NOT is_inactive AS BOOLEAN) AS is_active
+        FROM landing.demo_customer
+    - path: transform/bronze/acc_invoice.sql
+      content: |
+        @config materialized=view, schema=bronze
+        @description Invoices and credit notes of the sample company in the shared accounting shape (accounting.v1)
+        @col amount_ex_vat: Amount excluding VAT in the company's currency; credit notes are negative
+
+        SELECT
+            CAST(id AS VARCHAR) AS invoice_id,
+            CAST(invoice_number AS VARCHAR) AS invoice_number,
+            CAST(customer_id AS VARCHAR) AS customer_id,
+            CAST(invoice_date AS DATE) AS invoice_date,
+            CAST(due_date AS DATE) AS due_date,
+            CAST(is_credit_note AS BOOLEAN) AS is_credit_note,
+            CAST(currency AS VARCHAR) AS currency,
+            CAST(amount_excl_vat AS DECIMAL(18, 2)) AS amount_ex_vat,
+            CAST(amount_incl_vat AS DECIMAL(18, 2)) AS amount_inc_vat,
+            CAST(amount_outstanding AS DECIMAL(18, 2)) AS amount_outstanding
+        FROM landing.demo_invoice
+    - path: transform/bronze/acc_ledger_account.sql
+      content: |
+        @config materialized=view, schema=bronze
+        @description General ledger accounts of the sample company (accounting.v1)
+
+        SELECT
+            CAST(number AS INTEGER) AS account_number,
+            CAST(name AS VARCHAR) AS account_name
+        FROM landing.demo_ledger_account
+    - path: transform/bronze/acc_ledger_posting.sql
+      content: |
+        @config materialized=view, schema=bronze
+        @description General ledger postings of the sample company (accounting.v1)
+        @col amount: Signed amount, debit positive and credit negative
+
+        SELECT
+            CAST(id AS VARCHAR) AS posting_id,
+            CAST(voucher_number AS VARCHAR) AS voucher_number,
+            CAST(date AS DATE) AS posting_date,
+            CAST(account_number AS INTEGER) AS account_number,
+            CAST(customer_id AS VARCHAR) AS customer_id,
+            CAST(amount AS DECIMAL(18, 2)) AS amount,
+            CAST(description AS VARCHAR) AS description
+        FROM landing.demo_ledger_posting
+  visibility:
+    bronze.acc_customer:
+      customer_id: [landing.demo_customer.id]
+      customer_name: [landing.demo_customer.name]
+      org_number: [landing.demo_customer.organization_number]
+      email: [landing.demo_customer.email]
+      phone: [landing.demo_customer.phone]
+      city: [landing.demo_customer.city]
+      is_active: [landing.demo_customer.is_inactive]
+    bronze.acc_invoice:
+      invoice_id: [landing.demo_invoice.id]
+      invoice_number: [landing.demo_invoice.invoice_number]
+      customer_id: [landing.demo_invoice.customer_id]
+      invoice_date: [landing.demo_invoice.invoice_date]
+      due_date: [landing.demo_invoice.due_date]
+      is_credit_note: [landing.demo_invoice.is_credit_note]
+      currency: [landing.demo_invoice.currency]
+      amount_ex_vat: [landing.demo_invoice.amount_excl_vat]
+      amount_inc_vat: [landing.demo_invoice.amount_incl_vat]
+      amount_outstanding: [landing.demo_invoice.amount_outstanding]
+    bronze.acc_ledger_account:
+      account_number: [landing.demo_ledger_account.number]
+      account_name: [landing.demo_ledger_account.name]
+    bronze.acc_ledger_posting:
+      posting_id: [landing.demo_ledger_posting.id]
+      voucher_number: [landing.demo_ledger_posting.voucher_number]
+      posting_date: [landing.demo_ledger_posting.date]
+      account_number: [landing.demo_ledger_posting.account_number]
+      customer_id: [landing.demo_ledger_posting.customer_id]
+      amount: [landing.demo_ledger_posting.amount]
+      description: [landing.demo_ledger_posting.description]

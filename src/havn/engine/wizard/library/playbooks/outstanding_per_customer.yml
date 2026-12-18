@@ -1,0 +1,101 @@
+id: outstanding_per_customer
+version: 1
+provider: accounting.v1
+requires:
+  - table: bronze.acc_invoice
+    columns: [invoice_id, invoice_number, customer_id, invoice_date, due_date, amount_outstanding]
+  - table: bronze.acc_customer
+    columns: [customer_id, customer_name]
+examples:
+  nb:
+    - Utestående per kunde
+    - Hvem skylder oss penger?
+    - Hvilke kunder har ubetalte fakturaer?
+  en:
+    - Outstanding per customer
+    - Who owes us money?
+    - Which customers have unpaid invoices?
+plan:
+  title: {nb: Utestående per kunde, en: Outstanding per customer}
+  summary:
+    nb: Ubetalt beløp per kunde, summert over fakturaer som ikke er gjort opp.
+    en: The unpaid amount per customer, summed over invoices that are not settled.
+  steps:
+    nb:
+      - Finner fakturaer med utestående beløp og legger til kundenavn.
+      - Summerer utestående beløp per kunde.
+      - Sammenligner totalen med summen av utestående på alle fakturaer.
+    en:
+      - Finds invoices with an amount outstanding and adds customer names.
+      - Adds up the amount outstanding per customer.
+      - Compares the total with the sum outstanding over all invoices.
+  assumptions:
+    nb:
+      - Utestående er beløpet regnskapssystemet oppgir som ubetalt, med mva.
+    en:
+      - Outstanding is the amount the accounting system reports as unpaid, including VAT.
+  files:
+    - path: transform/silver/open_invoices.sql
+      content: |
+        @config materialized=table, schema=silver
+        @description Invoices with an amount outstanding, with the customer's name
+        @col amount_outstanding: Unpaid amount including VAT
+        @assert unique(invoice_id)
+
+        SELECT
+            i.invoice_id,
+            i.invoice_number,
+            i.invoice_date,
+            i.due_date,
+            i.customer_id,
+            c.customer_name,
+            i.amount_outstanding
+        FROM bronze.acc_invoice AS i
+        LEFT JOIN bronze.acc_customer AS c ON c.customer_id = i.customer_id
+        WHERE i.amount_outstanding <> 0
+    - path: transform/gold/outstanding_by_customer.sql
+      content: |
+        @config materialized=table, schema=gold
+        @description Unpaid amount per customer over invoices that are not settled
+        @col outstanding: Sum of the unpaid amounts including VAT
+        @col open_invoices: Number of invoices with an amount outstanding
+        @col oldest_due_date: Earliest due date among them
+        @assert row_count > 0
+        @assert unique(customer_id)
+
+        SELECT
+            customer_id,
+            customer_name,
+            SUM(amount_outstanding) AS outstanding,
+            COUNT(*) AS open_invoices,
+            MIN(due_date) AS oldest_due_date
+        FROM silver.open_invoices
+        GROUP BY customer_id, customer_name
+    - path: metrics/outstanding.yml
+      content: |
+        metrics:
+          - name: outstanding
+            description: Unpaid amount including VAT
+            model: gold.outstanding_by_customer
+            measure: SUM(outstanding)
+            dimensions: [customer_name]
+  answer:
+    slug: outstanding-per-customer
+    spec: {metrics: [outstanding], dimensions: [customer_name], grain: null, filters: [], start: null, end: null, order_by: [outstanding desc], limit: 5000}
+    chart: {type: bar, x: customer_name, y: outstanding, series: null}
+  drill:
+    sql: >-
+      SELECT invoice_number, invoice_date, due_date, customer_name, amount_outstanding
+      FROM silver.open_invoices
+      WHERE customer_name = $customer_name
+      ORDER BY due_date, invoice_number
+    params: [customer_name]
+    measure_column: amount_outstanding
+    aggregate: sum
+  controls:
+    - id: invoices_outstanding
+      label:
+        nb: Utestående på alle fakturaer
+        en: Outstanding over all invoices
+      sql: SELECT SUM(amount_outstanding) AS value FROM bronze.acc_invoice
+      strict: true
