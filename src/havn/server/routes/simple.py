@@ -260,11 +260,11 @@ def _drill_params(a: dict, request: Request) -> dict:
     return {p: given[p] for p in allowed}
 
 
-def _aggregate(values: list, how: str) -> float | None:
+def _aggregate(values: list, how: str) -> Decimal | None:
+    """Summed in Decimal, like reconciliation; ``_json`` makes it a float on the way out."""
     from havn.engine.wizard.reconcile import _aggregate as agg
 
-    value = agg(values, how)
-    return float(value) if isinstance(value, Decimal) else value
+    return agg(values, how)
 
 
 def _chain(conn, a: dict, locale: str) -> list[dict]:
@@ -323,7 +323,7 @@ def drill_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
         at = names.index(measure)
         aggregate_value = _aggregate([r[at] for r in got["rows"]], str(drill["aggregate"]))
     out = _table(got)
-    out["aggregate_value"] = aggregate_value
+    out["aggregate_value"] = _json(aggregate_value)
     out["chain"] = _chain(conn, a, _locale(request))
     return out
 

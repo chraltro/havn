@@ -165,6 +165,12 @@ _BUSINESS_TABLE_WORDS = (
     "product", "account", "konto", "customer", "kunde", "company", "firma",
     "supplier", "leverandor", "vendor", "organization", "organisation",
 )
+# Tables of people. These win over a business word in the same table name:
+# ``customer_contacts`` and ``firma_ansatte`` list persons, not companies.
+_PERSON_TABLE_WORDS = (
+    "employee", "ansatt", "staff", "contact", "kontakt", "person", "people",
+    "user", "bruker", "member", "medlem",
+)
 _CONTACT_PARTS = (
     "email", "epost", "e_post", "phone", "telefon", "mobil", "address", "adresse",
     "birth", "fodsel", "ssn", "fnr", "personnummer", "iban", "kontonummer", "account_number",
@@ -178,12 +184,23 @@ _ELEVEN_RE = re.compile(r"^\d{11}$")
 
 
 def _name_person(column: str, table: str) -> bool:
+    """A column that names a person.
+
+    Any column with a name token (``name``, ``navn``, ``fornavn``, ...) counts,
+    with one exemption: its last token is ``name`` or ``navn``, no token is a
+    person qualifier, and the table name contains a business word and no
+    person-table word. That keeps ``product.name`` and ``customer.name``
+    visible and hides ``employee.name`` and ``customer_contacts.name``.
+    """
     tokens = column.lower().split("_")
     if not any(t in _PERSON_TOKENS for t in tokens):
         return False
     plain_name = tokens[-1] in ("name", "navn")
     qualified = any(t in _PERSON_QUALIFIERS for t in tokens)
-    if plain_name and not qualified and any(w in table.lower() for w in _BUSINESS_TABLE_WORDS):
+    table_l = table.lower()
+    business_table = (any(w in table_l for w in _BUSINESS_TABLE_WORDS)
+                      and not any(w in table_l for w in _PERSON_TABLE_WORDS))
+    if plain_name and not qualified and business_table:
         return False
     return True
 

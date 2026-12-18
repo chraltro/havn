@@ -438,6 +438,65 @@ def test_schedule_options(project, provider, cron_id, cron):
     assert job["schedules"] == [cron]
 
 
+def _ask_and_schedule(c, playbook: str) -> dict:
+    body = step_to(c, start_question(c), "continue", {"selected": [playbook]}, expect="plan_review")
+    body = step_to(c, body, "build", expect="result")
+    body = step_to(c, body, "confirm", expect="schedule")
+    step_to(c, body, "save", {"selected": "daily"}, expect="question_done")
+    return body["step"]
+
+
+def _job_spec(project):
+    from havn.engine.scheduler import collect_schedules
+
+    specs, errors, _ = collect_schedules(project)
+    assert not errors, errors
+    return next(s for s in specs if s.name == "simple-demo_accounting")
+
+
+class TestScheduleTimezone:
+    def test_without_a_workspace_zone_jobs_run_in_oslo(self, project, provider):
+        with client_for(project) as c:
+            connect_sample(c)
+            step = _ask_and_schedule(c, "outstanding_per_customer")
+        assert step["props"]["timezone"] == "Europe/Oslo"
+        job = yaml.safe_load((project / "orchestration/simple-demo-accounting.yml").read_text())
+        assert job["timezone"] == "Europe/Oslo"
+        spec = _job_spec(project)
+        assert spec.timezone == "Europe/Oslo"
+        from datetime import datetime as dt
+        from datetime import timezone as tzmod
+
+        from havn.engine.scheduler import next_run
+
+        fire = next_run(spec, dt(2026, 12, 18, 12, 0, tzinfo=tzmod.utc))
+        assert fire == dt(2026, 12, 19, 5, 0, tzinfo=tzmod.utc)  # 06:00 in Oslo in winter
+
+    def test_the_workspace_zone_is_inherited(self, project, provider):
+        cfg = project / "project.yml"
+        cfg.write_text(cfg.read_text() + "scheduler:\n  timezone: America/New_York\n")
+        with client_for(project) as c:
+            connect_sample(c)
+            step = _ask_and_schedule(c, "outstanding_per_customer")
+        assert step["props"]["timezone"] == "America/New_York"
+        job = yaml.safe_load((project / "orchestration/simple-demo-accounting.yml").read_text())
+        assert "timezone" not in job
+        assert _job_spec(project).timezone == "America/New_York"
+
+    def test_a_zone_set_on_the_job_is_kept(self, project, provider):
+        path = project / "orchestration/simple-demo-accounting.yml"
+        with client_for(project) as c:
+            connect_sample(c)
+            _ask_and_schedule(c, "outstanding_per_customer")
+            job = yaml.safe_load(path.read_text())
+            job["timezone"] = "UTC"
+            path.write_text(yaml.safe_dump(job))
+            _ask_and_schedule(c, "revenue_per_month")
+        job = yaml.safe_load(path.read_text())
+        assert job["timezone"] == "UTC"
+        assert any("revenue" in t for t in job["targets"]), job["targets"]
+
+
 class TestRegistry:
     def test_approved_playbook_is_offered_and_wins_on_a_clash(self, project, provider):
         from havn.engine.wizard import library

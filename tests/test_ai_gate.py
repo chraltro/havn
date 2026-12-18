@@ -111,6 +111,29 @@ def test_samples_contain_only_visible_columns_named_one_by_one(conn, monkeypatch
     assert ctx["row_count"] == 3
 
 
+def test_column_added_after_review_stays_out_until_decided(conn):
+    """A column that appears after column_review (a reload with a new field)
+    has no decision, so it is hidden: no samples, no min or max. Only a saved
+    decision lets it in."""
+    gate.set_visibility(conn, "landing", "people",
+                        {"id": True, "city": True, "email": False, "amount": True, "born": True}, "kari")
+    conn.execute("ALTER TABLE landing.people ADD COLUMN note VARCHAR")
+    conn.execute("ALTER TABLE landing.people ADD COLUMN score INTEGER")
+    conn.execute("UPDATE landing.people SET note = 'LATEnote' || id, score = 900 + id")
+
+    ctx = gate.table_context(conn, "landing", "people", 3)
+    by_name = {c["name"]: c for c in ctx["columns"]}
+    assert by_name["note"]["visible"] is False and by_name["score"]["visible"] is False
+    assert "min" not in by_name["score"] and "max" not in by_name["score"]
+    assert ctx["sample_rows"] and all(set(r) == {"id", "city", "amount", "born"} for r in ctx["sample_rows"])
+    assert "LATEnote" not in repr(ctx) and "901" not in repr(ctx)
+
+    gate.set_visibility(conn, "landing", "people", {"note": True}, "kari")
+    ctx = gate.table_context(conn, "landing", "people", 3)
+    assert all("note" in r and "score" not in r for r in ctx["sample_rows"])
+    assert "LATEnote1" in repr(ctx)
+
+
 def test_string_samples_are_cut(conn):
     conn.execute("CREATE TABLE landing.notes (body VARCHAR)")
     conn.execute("INSERT INTO landing.notes VALUES (?)", ["x" * 300])
@@ -146,6 +169,27 @@ def test_name_person_detector(conn):
     assert r["first_name"] == "name_person" and r["kontakt"] == "name_person"
     assert r["city"] is None
     assert _reasons(conn, "landing", "product")["product_name"] is None
+
+
+@pytest.mark.parametrize("table", [
+    "employee", "employees", "ansatte", "contact", "contacts", "kontaktpersoner",
+    "customer_contacts", "kunde_kontakt", "firma_ansatte", "supplier_contact",
+])
+def test_names_on_people_tables_are_hidden(conn, table):
+    """The business-table exemption never covers a table of people, even one
+    whose name also holds a business word."""
+    conn.execute(f"CREATE TABLE landing.{table} (name VARCHAR, first_name VARCHAR, last_name VARCHAR, city VARCHAR)")
+    r = _reasons(conn, "landing", table)
+    assert r["name"] == r["first_name"] == r["last_name"] == "name_person", (table, r)
+    assert r["city"] is None
+
+
+@pytest.mark.parametrize("table", ["customer", "kunde", "product", "ledger_account", "supplier", "company"])
+def test_bare_name_on_business_tables_is_shown(conn, table):
+    conn.execute(f"CREATE TABLE landing.{table} (name VARCHAR, contact_name VARCHAR, first_name VARCHAR)")
+    r = _reasons(conn, "landing", table)
+    assert r["name"] is None, (table, r)
+    assert r["contact_name"] == r["first_name"] == "name_person", (table, r)
 
 
 def test_name_contact_detector(conn):

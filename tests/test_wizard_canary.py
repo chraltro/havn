@@ -89,8 +89,19 @@ def connect_sample_with_canaries(c) -> list[str]:
     return planted
 
 
-def test_nothing_hidden_or_secret_leaves(project, provider, fake_source, caplog):
+def test_nothing_hidden_or_secret_leaves(project, provider, fake_source, caplog, monkeypatch):
+    from havn.server.wizard_runtime import ServerRuntime
+
     caplog.set_level(logging.DEBUG)
+    reports: list[str] = []
+    real_verify = ServerRuntime.verify
+
+    def keep_report(self, cs_id, role):
+        cs = real_verify(self, cs_id, role)
+        reports.append(json.dumps(cs.report, default=str, ensure_ascii=False))
+        return cs
+
+    monkeypatch.setattr(ServerRuntime, "verify", keep_report)
     fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[LEAKY_FIRST_PLAN],
                                     repair_plan=[built_plan()])
     with client_for(project) as c:
@@ -105,9 +116,17 @@ def test_nothing_hidden_or_secret_leaves(project, provider, fake_source, caplog)
         step_to(c, body, "save", {"selected": "daily"}, expect="question_done")
         ai_rows = query("SELECT * FROM _havn.ai_calls")
 
-    # The forced failure happened, and its repair saw only a scrubbed summary.
+    # The forced failure happened, and DuckDB's error carried a hidden value...
     assert [cl["purpose"] for cl in fake.calls] == ["route_question", "build_plan", "repair_plan"]
-    assert fake.calls[2]["payload"]["failures"]
+    failed = [r for r in reports if r.startswith('{"ok": false')]
+    assert len(failed) == 1, [r[:200] for r in reports]
+    assert f"{CANARY}democustomeremail" in failed[0], failed[0][:2000]
+    assert "INT" in failed[0]
+    # ...and the repair payload holds the failure without it.
+    repair = fake.calls[2]
+    assert repair["payload"]["failures"]
+    repair_text = repair["system"] + "\n" + json.dumps(repair["payload"], ensure_ascii=False)
+    assert CANARY not in repair_text and "democustomeremail" not in repair_text
     # The model did see the hidden columns by name, never their values.
     customer = next(t for t in fake.calls[1]["payload"]["tables"] if t["table"] == "landing.demo_customer")
     assert "email" in {col["name"] for col in customer["columns"]}

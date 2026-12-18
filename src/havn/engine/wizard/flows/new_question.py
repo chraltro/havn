@@ -687,8 +687,41 @@ def _confirm(ctx: Ctx) -> None:
 # ---------------------------------------------------------------------------
 
 
+#: The zone the simple view schedules in when the workspace names none. The
+#: scheduler's own default is server local time, which on a hosted server is
+#: usually UTC: a "06:00" refresh would run at 07:00 or 08:00 in Norway.
+DEFAULT_TIMEZONE = "Europe/Oslo"
+
+
+def workspace_timezone(config) -> str | None:
+    """``scheduler.timezone`` from project.yml as written, or None when unset."""
+    zone = getattr(getattr(config, "scheduler", None), "timezone", None)
+    if zone is None:
+        return None
+    return str(zone).strip() or None
+
+
+def schedule_timezone(config) -> str:
+    """The zone wizard schedules run in, as shown to the user.
+
+    ``local`` shows the server's zone abbreviation. A name the scheduler cannot
+    load is shown as written: ``havn validate`` reports it, and the scheduler
+    refuses to start until it is fixed.
+    """
+    from havn.engine.schedule_time import ScheduleTimezoneError, load_zone, zone_label
+
+    zone = workspace_timezone(config) or DEFAULT_TIMEZONE
+    try:
+        tz = load_zone(zone)
+    except ScheduleTimezoneError:
+        return zone
+    if tz is None:
+        return datetime.now().astimezone().tzname() or "local"
+    return zone_label(tz)
+
+
 def _schedule_step(ctx: Ctx) -> dict:
-    zone = datetime.now().astimezone().tzname()
+    zone = schedule_timezone(ctx.rt.config())
     return make_step(
         "schedule", "schedule", ctx.t("schedule.title"),
         props={"options": [{"id": sid, "label": ctx.t(key)} for sid, key, _ in SCHEDULES],
@@ -739,6 +772,7 @@ def save_jobs(ctx: Ctx, cron: str | None) -> list[str]:
         targets_for[f"simple-{ctx.data['answer_slug']}"] = []
 
     dag = build_dag(_models(ctx))
+    workspace = workspace_timezone(rt.config())
     written: list[str] = []
     for job_name, targets in targets_for.items():
         path = rt.project_dir / "orchestration" / f"{_job_slug(job_name)}.yml"
@@ -756,6 +790,10 @@ def save_jobs(ctx: Ctx, cron: str | None) -> list[str]:
         job = {k: v for k, v in existing.items() if k not in ("target", "cron", "schedules")}
         job.update({"name": job_name, "targets": targets, "resolve": "upstream",
                     "schedules": [cron] if cron else []})
+        # A job inherits scheduler.timezone when the workspace sets one; a zone
+        # already on the job (an engineer's choice) is kept.
+        if workspace is None and not job.get("timezone"):
+            job["timezone"] = DEFAULT_TIMEZONE
         save_job(rt.project_dir, job)
         written.append(job_name)
     return written

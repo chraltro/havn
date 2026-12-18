@@ -165,3 +165,25 @@ def test_a_failing_query_is_scrubbed(conn):
     control = next(c for c in checks if c["id"] == "control_invoices_total")
     assert control["status"] == "fail"
     assert "Customer" not in control["summary"] and "<value>" in control["summary"]
+
+
+def test_amounts_stay_decimal_until_serialised():
+    """DECIMAL(38,2) holds more digits than a float. Read through the simple
+    view, the values stay Decimal, so a drill sum equals DuckDB's SUM to the
+    cent; summed as floats the same rows would look 0.07 off."""
+    from decimal import Decimal
+
+    from havn.engine.wizard import answers
+    from havn.engine.wizard.flows.new_question import _json_value
+    from havn.engine.wizard.reconcile import _aggregate, _same
+
+    conn = duckdb.connect()
+    conn.execute("CREATE TABLE t (v DECIMAL(38,2))")
+    conn.execute("INSERT INTO t VALUES (1234567890123456.01), (1234567890123456.02), (1234567890123456.04)")
+    got = answers.read_rows(conn, "SELECT v FROM t", {"username": "admin", "role": "admin"})
+    values = [r[0] for r in got["rows"]]
+    assert all(isinstance(v, Decimal) for v in values)
+    (exact,) = conn.execute("SELECT sum(v) FROM t").fetchone()
+    assert _aggregate(values, "sum") == exact == Decimal("3703703670370368.07")
+    assert not _same(exact, _aggregate([float(v) for v in values], "sum"))
+    assert isinstance(_json_value(values[0]), float)

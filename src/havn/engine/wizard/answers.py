@@ -12,6 +12,7 @@ import os
 import re
 import uuid
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -130,16 +131,18 @@ def read_rows(conn, sql: str, user: dict, *, params: dict | None = None, limit: 
     from havn.engine.read_path import run_read_query
 
     result = run_read_query(conn, sql, user=user, params=params, limit=limit, task_label="simple view")
-    # The read path keeps DECIMAL as text for /api/query; the simple view charts
-    # and sums these, so they become numbers here.
+    # The read path keeps DECIMAL as text for /api/query. The simple view sums
+    # and compares these, so they become Decimal here and turn into floats only
+    # when a response is serialised: a float carries 15 to 17 digits, and a
+    # DECIMAL(38,2) total can need more.
     decimal_at = [i for i, t in enumerate(result.column_types) if str(t).upper().startswith("DECIMAL")]
     rows = [list(r) for r in result.rows]
     for r in rows:
         for i in decimal_at:
             if isinstance(r[i], str):
                 try:
-                    r[i] = float(r[i])
-                except ValueError:
+                    r[i] = Decimal(r[i])
+                except InvalidOperation:
                     pass
     return {"columns": result.columns, "column_types": result.column_types, "rows": rows,
             "row_count": result.row_count, "truncated": result.truncated}
