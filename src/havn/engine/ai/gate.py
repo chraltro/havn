@@ -158,15 +158,13 @@ def is_visible(visibility: dict[str, bool], column: str) -> bool:
 _PERSON_TOKENS = {"name", "navn", "fornavn", "etternavn", "contact", "kontakt"}
 # Tokens that make a name column a person's name wherever it is.
 _PERSON_QUALIFIERS = {"first", "last", "fornavn", "etternavn", "contact", "kontakt", "person"}
-# Tables whose names are about things or organisations: a bare ``name`` or
-# ``*_name`` there names a product, an account or a company, which is
-# business data. Extends the product/account/konto exemption to companies.
-_BUSINESS_TABLE_WORDS = (
-    "product", "account", "konto", "customer", "kunde", "company", "firma",
-    "supplier", "leverandor", "vendor", "organization", "organisation",
-)
+# Tables whose rows are never people: a bare ``name`` there names a product,
+# an account or an organisation. Customers, suppliers and companies are left
+# out on purpose: a customer can be a private person, and a sole
+# proprietorship (enkeltpersonforetak) is usually named after its owner.
+_BUSINESS_TABLE_WORDS = ("product", "account", "konto", "organization", "organisation")
 # Tables of people. These win over a business word in the same table name:
-# ``customer_contacts`` and ``firma_ansatte`` list persons, not companies.
+# ``account_users`` and ``organization_members`` list persons.
 _PERSON_TABLE_WORDS = (
     "employee", "ansatt", "staff", "contact", "kontakt", "person", "people",
     "user", "bruker", "member", "medlem",
@@ -189,8 +187,8 @@ def _name_person(column: str, table: str) -> bool:
     Any column with a name token (``name``, ``navn``, ``fornavn``, ...) counts,
     with one exemption: its last token is ``name`` or ``navn``, no token is a
     person qualifier, and the table name contains a business word and no
-    person-table word. That keeps ``product.name`` and ``customer.name``
-    visible and hides ``employee.name`` and ``customer_contacts.name``.
+    person-table word. That keeps ``product.name`` and ``ledger_account.name``
+    visible and hides ``customer.name`` and ``account_users.name``.
     """
     tokens = column.lower().split("_")
     if not any(t in _PERSON_TOKENS for t in tokens):

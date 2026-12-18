@@ -15,8 +15,9 @@ All three use the `havn-dark` and `havn-light` tokens from `frontend/src/themes.
 own `--havn-*` names, Outfit as the default font theme, and no colour or typeface of their own.
 Every number is from the sample company workspace built through the wizard with
 `HAVN_DEMO_END_MONTH=2026-11`: revenue per customer per month, outstanding per customer, the
-reconciliation figures, and the 29 columns of the four loaded tables with the five the detector
-hides. Copy is the section 7 copy in Norwegian; strings not in section 7 are written in the same
+reconciliation figures, and the 29 columns of the four loaded tables with the six the detector
+hides (the customer's `name` among them: a customer can be a private person or a sole
+proprietorship named after its owner). Copy is the section 7 copy in Norwegian; strings not in section 7 are written in the same
 register.
 
 ## Mode sheet

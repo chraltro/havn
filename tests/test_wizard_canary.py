@@ -82,6 +82,8 @@ def connect_sample_with_canaries(c) -> list[str]:
             query(f'UPDATE landing."{table["name"]}" SET "{col["name"]}" = ? || CAST(rowid AS VARCHAR)', [mark])
             planted.append(mark)
     assert any("email" in m for m in planted) and any("comment" in m for m in planted), planted
+    # The customer's name is hidden too, and it is a column every answer shows.
+    assert any(m.endswith("democustomername") for m in planted), planted
     query("UPDATE landing.demo_invoice SET comment = ? WHERE rowid % 2 = 0", [FREE_TEXT])
     step_to(c, body, "save", {"decisions": decisions_of(body["step"])}, expect="source_done")
     leaked = query("SELECT count(*) FROM bronze.acc_customer WHERE email LIKE ?", [f"{CANARY}%"])[0][0]

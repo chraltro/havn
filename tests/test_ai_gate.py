@@ -174,17 +174,20 @@ def test_name_person_detector(conn):
 @pytest.mark.parametrize("table", [
     "employee", "employees", "ansatte", "contact", "contacts", "kontaktpersoner",
     "customer_contacts", "kunde_kontakt", "firma_ansatte", "supplier_contact",
+    "account_users", "organization_members",
+    # A customer, a supplier or a company can be a person or carry an owner's name.
+    "customer", "kunde", "supplier", "leverandor", "vendor", "company", "firma",
 ])
 def test_names_on_people_tables_are_hidden(conn, table):
-    """The business-table exemption never covers a table of people, even one
-    whose name also holds a business word."""
+    """The business-table exemption never covers a table that can hold people,
+    even one whose name also holds a business word."""
     conn.execute(f"CREATE TABLE landing.{table} (name VARCHAR, first_name VARCHAR, last_name VARCHAR, city VARCHAR)")
     r = _reasons(conn, "landing", table)
     assert r["name"] == r["first_name"] == r["last_name"] == "name_person", (table, r)
     assert r["city"] is None
 
 
-@pytest.mark.parametrize("table", ["customer", "kunde", "product", "ledger_account", "supplier", "company"])
+@pytest.mark.parametrize("table", ["product", "ledger_account", "konto", "organization", "organisation"])
 def test_bare_name_on_business_tables_is_shown(conn, table):
     conn.execute(f"CREATE TABLE landing.{table} (name VARCHAR, contact_name VARCHAR, first_name VARCHAR)")
     r = _reasons(conn, "landing", table)

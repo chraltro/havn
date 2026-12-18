@@ -235,7 +235,7 @@ def test_visibility(world):
         tables = r.json()["tables"]
         decisions = {f"{t['schema']}.{t['name']}": {col["name"]: col["visible"] for col in t["columns"]}
                      for t in tables}
-        assert decisions["landing.demo_customer"]["name"] is True
+        assert decisions["landing.demo_customer"]["name"] is False
         assert c.get("/api/simple/sources/nope/visibility", headers=h(world, "admin")).status_code == 404
 
         incomplete = {k: dict(v) for k, v in decisions.items()}
@@ -244,16 +244,16 @@ def test_visibility(world):
                   headers=h(world, "admin"))
         assert r.status_code == 400 and "decisions" in r.json()["field_errors"]
 
-        decisions["landing.demo_customer"]["name"] = False
+        decisions["landing.demo_customer"]["name"] = True
         r = c.put("/api/simple/sources/demo_accounting/visibility", json={"decisions": decisions},
                   headers=h(world, "admin"))
         assert r.status_code == 200, r.text
         assert query("SELECT visible FROM _havn.ai_column_visibility WHERE schema_name = 'bronze' "
-                     "AND table_name = 'acc_customer' AND column_name = 'customer_name'") == [(False,)]
-        decisions["landing.demo_customer"]["name"] = True
+                     "AND table_name = 'acc_customer' AND column_name = 'customer_name'") == [(True,)]
+        decisions["landing.demo_customer"]["name"] = False
         c.put("/api/simple/sources/demo_accounting/visibility", json={"decisions": decisions}, headers=h(world, "admin"))
         assert query("SELECT visible FROM _havn.ai_column_visibility WHERE schema_name = 'bronze' "
-                     "AND table_name = 'acc_customer' AND column_name = 'customer_name'") == [(True,)]
+                     "AND table_name = 'acc_customer' AND column_name = 'customer_name'") == [(False,)]
 
 
 def test_usage(world):

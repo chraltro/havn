@@ -189,8 +189,10 @@ class TestConnector:
         finally:
             conn.close()
         flagged = {c["column"] for c in customer + invoice if c["reason"]}
-        assert {"contact_person", "email", "phone", "postal_address", "comment"} <= flagged
-        assert not ({"name", "organization_number", "city"} & flagged)
+        # A customer's name can be a person's (a private customer, or a sole
+        # proprietorship named after its owner), so it is hidden by default.
+        assert {"name", "contact_person", "email", "phone", "postal_address", "comment"} <= flagged
+        assert not ({"organization_number", "city"} & flagged)
 
 
 class TestPack:

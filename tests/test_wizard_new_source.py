@@ -11,7 +11,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from havn.engine.ai.providers import LLMProvider
-from havn.engine.connector import BaseConnector, DiscoveredResource, ParamSpec, CONNECTORS
+from havn.engine.connector import (
+    CONNECTORS,
+    BaseConnector,
+    DiscoveredResource,
+    ParamSpec,
+)
 from havn.engine.wizard import jobs, library, sessions
 
 TOKEN = "goodtokenvalue"
@@ -154,7 +159,7 @@ class TestSampleCompany:
             assert set(by_table) == {"demo_customer", "demo_invoice", "demo_ledger_account", "demo_ledger_posting"}
             assert by_table["demo_customer"]["row_count"] == 40
             hidden = {c["name"] for c in by_table["demo_customer"]["columns"] if not c["visible"]}
-            assert hidden == {"contact_person", "email", "phone", "postal_address"}
+            assert hidden == {"name", "contact_person", "email", "phone", "postal_address"}
             assert all("reason" in c for c in by_table["demo_customer"]["columns"] if not c["visible"])
 
             r = answer(c, body, "save", {"decisions": decisions_of(step)})
@@ -170,7 +175,7 @@ class TestSampleCompany:
             for table, info in by_table.items():
                 for col in info["columns"]:
                     assert ("landing", table, col["name"]) in vis
-            assert vis[("bronze", "acc_customer", "customer_name")] is True
+            assert vis[("bronze", "acc_customer", "customer_name")] is False
             assert vis[("bronze", "acc_customer", "email")] is False
             assert vis[("bronze", "acc_invoice", "amount_ex_vat")] is True
             views = {r[0] for r in query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'bronze'")}
