@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useCopy } from "../context";
 import { cell, measured, period } from "../format";
 import { headlineSentence } from "../summary";
-import type { Chart, Check, Drill, Headline, Table } from "../types";
+import type { Chart, Check, Drill, DrillParams, Headline, Table } from "../types";
 import ChecksList from "./ChecksList";
 import DataTable from "./DataTable";
 import DrillPanel, { type DrillAt } from "./DrillPanel";
@@ -27,7 +27,7 @@ interface Props {
   checks: Check[];
   /** The drill query's parameters, or null for an answer without one. */
   drillParams: string[] | null;
-  loadDrill: (params: Record<string, string>) => Promise<Drill>;
+  loadDrill: (params: DrillParams) => Promise<Drill>;
   /** What stands between the checks and the rows, which can be long. */
   children?: ReactNode;
 }
@@ -47,15 +47,15 @@ export default function ResultView({ title, headline, table, chart, checks, dril
     drillParams !== null &&
     measureAt >= 0 &&
     typeof row[measureAt] === "number" &&
-    from.every((f) => f.at >= 0 && row[f.at] !== null);
+    from.every((f) => f.at >= 0 && (row[f.at] !== null || f.param !== "period"));
   const open = (row: any[]) =>
     setAt({
-      params: Object.fromEntries(from.map((f) => [f.param, String(row[f.at])])),
+      params: Object.fromEntries(from.map((f) => [f.param, row[f.at] === null ? null : String(row[f.at])])),
       value: row[measureAt],
       type: table.columns[measureAt].type,
       where: [...from]
         .sort((a, b) => a.at - b.at)
-        .map((f) => cell(locale, row[f.at], table.columns[f.at]))
+        .map((f) => cell(locale, row[f.at], table.columns[f.at]) || t("value.none"))
         .join(", "),
     });
 

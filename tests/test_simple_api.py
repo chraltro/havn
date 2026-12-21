@@ -138,7 +138,7 @@ def test_answer_and_check(world):
         assert {ch["status"] for ch in body["checks"]} == {"pass"} and body["checked_at"]
         assert all("summary" not in ch for ch in body["checks"])
         assert body["drill_params"] == ["customer_name", "period"]
-        assert body["refresh"] == {"running": False} and body["can"] == {"refresh": False, "delete": False}
+        assert body["refresh"] == {"running": False, "failed": False} and body["can"] == {"refresh": False, "delete": False}
         assert body["freshness"]["last_built_at"] and body["freshness"]["last_sync_at"]
         assert c.get("/api/simple/answers/nope", headers=h(world, "vi")).status_code == 404
         assert c.get("/api/simple/answers/..%2Fx", headers=h(world, "vi")).status_code == 404

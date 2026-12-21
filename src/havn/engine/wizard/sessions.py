@@ -166,8 +166,8 @@ def prune(project_dir: Path) -> int:
         # Finished ones go first, oldest first; a running session is never dropped.
         keep.sort(key=lambda s: (not s.finished, s.updated_at))
         for s in keep[: len(keep) - MAX_SESSIONS + 1]:
-            if s.job and s.job.get("status") == "running":
-                continue
+            if (s.job and s.job.get("status") == "running") or s.data.get("build"):
+                continue  # a build is removed through its session; see ``Flow.abandon``
             drop(s)
     return removed
 
@@ -176,8 +176,9 @@ _scanned: set[str] = set()
 _scan_lock = threading.Lock()
 
 
-def interrupted_once(project_dir: Path, mark) -> None:
-    """Run ``mark(session)`` once per process for each session left running.
+def interrupted_once(project_dir: Path, mark, abandoned) -> None:
+    """Run ``mark(session)`` once per process for each session left running,
+    and ``abandoned(session)`` for each one that was cancelled before its build was removed.
 
     A job thread dies with the process, so a session whose job says
     ``running`` on disk at the first wizard request of a process was cut
@@ -194,6 +195,8 @@ def interrupted_once(project_dir: Path, mark) -> None:
                 fresh = load(project_dir, s.id)
                 if fresh.job and fresh.job.get("status") == "running":
                     mark(fresh)
+        elif s.state == "cancelled" and s.data.get("build"):
+            abandoned(s)
 
 
 def forget_scan(project_dir: Path | None = None) -> None:

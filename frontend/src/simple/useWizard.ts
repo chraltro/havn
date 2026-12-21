@@ -14,6 +14,9 @@ export function seedSession(payload: Payload) {
   seed = payload;
 }
 
+export type Answered = { values?: unknown; text?: string | null };
+export type Send = (action: string, values?: unknown | (() => Answered), text?: string | null) => void;
+
 export interface Wizard {
   view: Payload | null;
   /** An answer is on its way: every action is disabled. */
@@ -26,7 +29,11 @@ export interface Wizard {
   gone: boolean;
   /** A refusal in the server's words (403). */
   refused: string | null;
-  send: (action: string, values?: unknown, text?: string | null) => void;
+  /**
+   * Answer the step. `values` may be a function that reads the form: sending
+   * again after a lost connection then sends what stands there by then.
+   */
+  send: Send;
   cancel: () => void;
 }
 
@@ -42,6 +49,12 @@ export function useWizard(id: string): Wizard {
   const busy = useRef(false);
   const current = useRef(view);
   current.current = view;
+
+  // The payload is for the first screen only. Coming back to this session
+  // later must load it: other steps may have been answered since.
+  useEffect(() => {
+    if (seed?.session.id === id) seed = null;
+  }, [id]);
 
   const show = useCallback((next: Payload) => {
     const now = current.current;
@@ -119,6 +132,7 @@ export function useWizard(id: string): Wizard {
       busy.current = true;
       setSending(true);
       setOffline(false);
+      setRefused(null);
       try {
         show(await call());
       } catch (e) {
@@ -142,11 +156,14 @@ export function useWizard(id: string): Wizard {
   );
 
   const send = useCallback(
-    (action: string, values?: unknown, text?: string | null) => {
+    (action: string, values?: unknown | (() => Answered), text?: string | null) => {
       const now = current.current;
       if (!now || now.step.pending) return;
       setFieldErrors({});
-      post(() => simple.answer(now.session.id, { step_id: now.step.id, action, values: values ?? {}, text: text ?? null }));
+      post(() => {
+        const a: Answered = typeof values === "function" ? values() : { values, text };
+        return simple.answer(now.session.id, { step_id: now.step.id, action, values: a.values ?? {}, text: a.text ?? null });
+      });
     },
     [post],
   );

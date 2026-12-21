@@ -55,10 +55,36 @@ def _source_label(ctx: Ctx) -> str:
     return pick(src.label, ctx.locale) if src else ctx.data["source"]
 
 
-def _connection_name(ctx: Ctx, connector: str) -> str:
-    """The connector's name, or ``<name>_2``, ``_3`` when it is taken in project.yml."""
+def _connected(ctx: Ctx, connector: str) -> str | None:
+    """The connection this source already has.
+
+    A connector always loads into the same landing tables, so a second
+    connection to it would replace the first one's rows while the first one's
+    job kept putting them back. There is one per source: connecting again
+    changes it. One an engineer made is left alone.
+    """
     from havn.engine.connector import _sanitize_name
 
+    names = [n for n, e in connections(ctx.rt.project_dir).items() if e.get("connector") == connector]
+    if names:
+        return names[0]
+    for name, conn in (getattr(ctx.rt.config(), "connections", {}) or {}).items():
+        if getattr(conn, "type", None) != connector:
+            continue
+        # Without its script nothing loads through it, and it is free to use.
+        if not (ctx.rt.project_dir / "ingest" / f"connector_{_sanitize_name(name)}.py").exists():
+            return name
+        raise WizardProblem(ctx.t("choose_source.engineer_made", source=pick(library.source(connector).label, ctx.locale)))
+    return None
+
+
+def _connection_name(ctx: Ctx, connector: str) -> str:
+    """The connection the source has, else the connector's name, or ``<name>_2``, ``_3`` when another has it."""
+    from havn.engine.connector import _sanitize_name
+
+    existing = _connected(ctx, connector)
+    if existing:
+        return existing
     taken = set(getattr(ctx.rt.config(), "connections", {}) or {})
     base = _sanitize_name(connector)
     name, n = base, 1
@@ -156,7 +182,7 @@ def _choose_source_step(ctx: Ctx) -> dict:
         options.append({"id": src.connector, "label": pick(src.label, ctx.locale), "description": desc})
     return make_step(
         "choose_source", "choice", ctx.t("choose_source.title"),
-        props={"options": options, "multiple": False, "selected": []},
+        props={"options": options, "multiple": False, "selected": [], "text": ctx.data.get("typed")},
         actions=[action("continue", ctx.t("action.continue"), "primary")],
         free_text={"enabled": True, "placeholder": ctx.t("choose_source.placeholder")},
     )
@@ -165,7 +191,10 @@ def _choose_source_step(ctx: Ctx) -> dict:
 def _choose_source_handle(ctx: Ctx, answer: Answer) -> Go:
     selected = answer.values.get("selected") or []
     if selected:
-        return _pick_source(ctx, selected[0])
+        try:
+            return _pick_source(ctx, selected[0])
+        except WizardProblem as e:
+            return Go("choose_source", error=e.message)
     ctx.data.clear()
     ctx.data["typed"] = answer.text
     return Go("identify")
@@ -274,12 +303,13 @@ def _guide(src: library.SourceDef | None, locale: str) -> dict | None:
 
 def _credentials_step(ctx: Ctx) -> dict:
     props = {"fields": _form_fields(ctx)}
+    again = ctx.data["connection"] in connections(ctx.rt.project_dir)
     guide = _guide(library.source(ctx.data["source"]), ctx.locale)
     if guide:
         props["guide"] = guide
     return make_step(
         "credentials", "form", ctx.t("credentials.title", source=_source_label(ctx)),
-        body=ctx.t("credentials.body"),
+        body=ctx.t("credentials.body") + (" " + ctx.t("credentials.again", source=_source_label(ctx)) if again else ""),
         props=props,
         actions=[
             action("test", ctx.t("credentials.test"), "primary"),
@@ -384,6 +414,22 @@ def _resolve(config: dict, project_dir: Path) -> dict:
     return out
 
 
+def _only_on_request(project_dir: Path, connection: str) -> None:
+    """Take the connector's own schedule off the stream ``setup_connector`` wrote.
+
+    In the simple view the user picks how often the data is loaded when an
+    answer is saved, and that choice becomes a job. The stream's schedule
+    would load it every night next to the job, also for "Only when I ask".
+    """
+    from havn import yamlio
+    from havn.engine.connector import _sanitize_name
+
+    with yamlio.edit_yaml(Path(project_dir) / "project.yml") as raw:
+        stream = (raw.get("streams") or {}).get(f"sync-{_sanitize_name(connection)}")
+        if stream is not None and stream.get("schedule") is not None:
+            yamlio.set_value(stream, "schedule", None)
+
+
 def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     from havn.engine.ai.gate import scrub_text
     from havn.engine.connector import _sanitize_name, setup_connector
@@ -402,6 +448,7 @@ def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
         for s in secrets:
             message = message.replace(s, "<secret>")
         raise WizardProblem(ctx.t("problem.run_failed", message=scrub_text(message, list(config))))
+    _only_on_request(rt.project_dir, ctx.data["connection"])
     rt.invalidate()
     ctx.data["tables"] = list(result.get("tables") or ctx.data.get("tables") or [])
     ctx.data["script"] = Path(result.get("script_path") or f"ingest/connector_{_sanitize_name(ctx.data['connection'])}.py").name

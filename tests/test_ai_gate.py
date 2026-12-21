@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import duckdb
 import pytest
 
@@ -98,8 +100,9 @@ def test_samples_contain_only_visible_columns_named_one_by_one(conn, monkeypatch
 
     monkeypatch.setattr(governed_query, "run_governed_query", spy)
     ctx = gate.table_context(conn, "landing", "people", 2)
-    assert len(seen) == 1
-    assert '"city", "amount"' in seen[0] and "*" not in seen[0] and "LIMIT 2" in seen[0]
+    statistics, samples = seen
+    assert '"email"' not in samples and 'min("email")' not in statistics and 'max("born")' not in statistics
+    assert '"city", "amount"' in samples and "*" not in samples and "LIMIT 2" in samples
     assert len(ctx["sample_rows"]) == 2
     for row in ctx["sample_rows"]:
         assert set(row) == {"city", "amount"}
@@ -274,8 +277,57 @@ def test_scrub_text_on_a_real_conversion_error(conn):
     )
     assert "Kari Nordmann" not in text
     assert "12345678901" not in text
-    assert '"contact_person"' in text
-    assert "<value>" in text
+    assert text.startswith("Conversion Error (contact_person")
+    assert "INTEGER" in text or "INT32" in text
+
+
+def test_scrub_text_drops_unquoted_and_oddly_quoted_values(conn):
+    conn.execute("CREATE TABLE landing.f (who VARCHAR, amount DECIMAL(18,2))")
+    conn.execute("INSERT INTO landing.f VALUES ('Kari O''Brien Nordmann', 66512.25)")
+    for sql in ('SELECT CAST(who AS INTEGER) FROM landing.f', 'SELECT error(who) FROM landing.f',
+                'SELECT CAST(amount AS DECIMAL(4,2)) FROM landing.f', 'SELECT CAST(amount AS TINYINT) FROM landing.f'):
+        with pytest.raises(duckdb.Error) as err:
+            conn.execute(sql).fetchall()
+        text = gate.scrub_text(f"silver.x: {type(err.value).__name__}: {err.value}", ["who", "amount"])
+        assert text.startswith("silver.x: ") and "Error" in text, text
+        for value in ("Kari", "Brien", "Nordmann", "665", "512"):
+            assert value not in text, (sql, text)
+
+
+def test_scrub_text_keeps_what_a_compile_error_says(conn):
+    conn.execute("CREATE TABLE landing.g (who ENUM('Kari O''Brien', 'Ola'), amount INTEGER)")
+    with pytest.raises(duckdb.Error) as err:
+        conn.execute("SELECT amuont FROM landing.g").fetchall()
+    text = gate.scrub_text(str(err.value), ["amount", "amuont", "who"])
+    assert '"amuont"' in text and '"amount"' in text and "Binder Error" in text
+    text = gate.scrub_text("Binder Error: no function f(ENUM('Kari O''Brien', 'Ola'), INTEGER)", [])
+    assert text == "Binder Error: no function f(ENUM, INTEGER)"
+    text = gate.scrub_text("Binder Error: cannot compare 'Kari O'Brien' with \"who\"", ["who"])
+    assert "Kari" not in text and "Brien" not in text and '"who"' in text
+
+
+def test_statistics_follow_the_policies_and_an_enum_keeps_its_members(conn):
+    from havn.engine.masking import create_policy, ensure_masking_table
+    from havn.engine.row_policies import create_row_policy
+
+    ensure_masking_table(conn)
+    conn.execute("CREATE TABLE landing.emp AS SELECT i AS id, (['Kari Nordmann', 'Ola Hansen'][1 + i % 2])"
+                 "::ENUM('Kari Nordmann', 'Ola Hansen') AS who, 500000 + i * 1000 AS salary FROM range(10) t(i)")
+    gate.set_visibility(conn, "landing", "emp", {"id": True, "salary": True, "who": False}, "kari")
+    create_policy(conn, schema_name="landing", table_name="emp", column_name="salary", method="redact")
+    create_row_policy(conn, schema_name="landing", table_name="emp", filter_sql="id < 2")
+    out = json.dumps(gate.table_context(conn, "landing", "emp", 3), default=str)
+    assert "Kari" not in out and "Ola" not in out
+    assert "50" not in out, out  # neither a salary nor the largest one
+    assert json.loads(out)["row_count"] == 2
+    assert next(c for c in json.loads(out)["columns"] if c["name"] == "who")["type"] == "ENUM"
+
+
+def test_a_short_description_is_hidden_by_its_name(conn):
+    conn.execute("CREATE TABLE landing.posting (description VARCHAR, voucher_text_id INTEGER)")
+    conn.execute("INSERT INTO landing.posting VALUES ('Faktura 10023 Kari Nordmann', 1)")
+    r = _reasons(conn, "landing", "posting")
+    assert r == {"description": "free_text", "voucher_text_id": None}
 
 
 def test_scrub_text_cuts_and_replaces_numbers():

@@ -68,6 +68,8 @@ Model files. Every SQL model file starts with directive lines, then one SELECT:
   @assert unique(<column>)                 (one column; for a key of several columns write @grain a, b)
   @assert no_nulls(<column>)
   @assert <SQL boolean expression>         (true for every row, such as amount >= 0; never in quotes)
+These five directives and no others. @config takes materialized and schema and nothing else, on one line.
+An @assert uses only the model's own columns: no subquery and no other table.
 materialized is table or view, nothing else. schema is the folder: transform/silver/<name>.sql has
 schema=silver, transform/gold/<name>.sql has schema=gold. No Jinja, no templating: plain SQL. Refer to
 tables as schema.table. Silver models read bronze (or landing where no bronze exists); gold models read
@@ -78,7 +80,7 @@ Metric file, metrics/<name>.yml:
     - name: revenue
       description: Total revenue
       model: gold.revenue_by_month     # a gold model in this plan
-      measure: SUM(revenue)             # an aggregate expression
+      measure: SUM(revenue)             # an aggregate expression over that model's own columns, no subquery
       dimensions: [customer_name]       # columns callers may group by
       time_dimension: invoice_month     # the column used for the time grain, if any
 
@@ -107,9 +109,9 @@ Rules the plan must follow:
 1. At most 8 files, each at most 20000 characters.
 2. Paths are transform/silver/<name>.sql, transform/gold/<name>.sql, metrics/<name>.yml or tests/unit/<name>.yml,
    with <name> in lower case letters, digits and underscores.
-3. Never a path that already exists: only new files.
+3. Never a path or a model name that already exists: only new files.
 4. Each SQL file starts with an @config line with materialized table or view and schema equal to its folder,
-   has an @description, and is one read-only SELECT.
+   has an @description, and is one read-only SELECT. No PIVOT (use conditional aggregation) and no error().
 5. SQL reads only bronze and landing tables that exist, models in this plan, and models that already exist.
    Never _havn.
 6. Gold models read silver or bronze models only, never landing.
@@ -120,7 +122,8 @@ Rules the plan must follow:
    or the grain word itself, never another column; with a grain, leave it empty for newest first.
 10. drill.sql is one read-only SELECT that returns the rows behind one number of the answer. It may use
     $name parameters for the answer's dimensions and $period for the grain bucket
-    (compare date_trunc('<grain>', <date column>) = $period), lists them in drill.params, and selects
+    (compare <column> IS NOT DISTINCT FROM $name, since a dimension can be empty, and
+    date_trunc('<grain>', <date column>) = $period), lists them in drill.params, and selects
     measure_column. drill.aggregate (sum, avg, count, min, max) applied to measure_column over those rows
     gives the number; use none only when the metric is a ratio that rows cannot recompute.
 11. At least one control. Each control is one read-only SELECT returning one row with one numeric column named

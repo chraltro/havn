@@ -9,7 +9,7 @@ const NOTE = { success: "pass", warn: "warn", problem: "fail" } as Record<string
 export default function ComposeStep(p: StepProps) {
   const children: any[] = p.step.props.children;
   const fields: FieldSpec[] = children.filter((c) => c.kind === "field");
-  const { values, set, answer } = useFields(fields, p.fieldErrors);
+  const { values, set, answer } = useFields(p.step.id, fields, p.fieldErrors);
   return (
     <StepShell {...p} answer={answer}>
       {children.map((c, i) => {

@@ -91,14 +91,29 @@ def _plan_context(ctx: Ctx, columns: dict[str, set[str]], *, playbook: bool) -> 
     from havn.engine.semantic import load_metrics
 
     metrics, _ = load_metrics(ctx.rt.project_dir)
+    # What the session built last is removed before the next build, so a new
+    # plan may use its names again and may not read its models.
+    build = ctx.data.get("build") or {}
+    own = set(build.get("created_files") or []) - _used_elsewhere(ctx, build)
+    own_models = {plans.model_name(p) for p in own}
     return plans.PlanContext(
         project_dir=ctx.rt.project_dir,
         source_tables=set(columns),
-        existing_models={m.full_name.lower() for m in _models(ctx)},
-        existing_metrics=set(metrics),
-        session_files=set(ctx.data.get("session_files") or []),
+        existing_models={m.full_name.lower() for m in _models(ctx)} - own_models,
+        existing_metrics={n for n, m in metrics.items() if f"metrics/{m.source_path}" not in own},
+        existing_relations=_built_relations(ctx) - own_models,
+        session_files=own,
         playbook=playbook,
     )
+
+
+def _built_relations(ctx: Ctx) -> set[str]:
+    """``schema.name`` of every silver and gold table and view in the warehouse."""
+    from havn.engine.wizard import warehouse
+
+    with ctx.rt.read_cursor() as cur:
+        return {f"{schema}.{t.lower()}" for schema in ("silver", "gold")
+                for t in warehouse.tables_in(cur, schema)} if cur is not None else set()
 
 
 def _identifiers(ctx: Ctx) -> list[str]:
@@ -162,14 +177,61 @@ def _fail_message(ctx: Ctx, key: str, failures: list[dict]) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _digest(content: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(content.replace("\r\n", "\n").encode("utf-8")).hexdigest()
+
+
+def _used_elsewhere(ctx: Ctx, build: dict) -> set[str]:
+    """Which files of ``build`` something else needs by now: a saved answer, another
+    session's build, or a model or metric that is not part of the build. A file needed by
+    one of those is needed too."""
+    from havn.engine.semantic import load_metrics
+    from havn.engine.wizard import answers, sessions
+
+    created = set(build.get("created_files") or [])
+    if not created:
+        return set()
+    project_dir = ctx.rt.project_dir
+    models = {plans.model_name(p): p for p in created if plans.model_name(p)}
+    metrics, _ = load_metrics(project_dir)
+    metric_file = {n: f"metrics/{m.source_path}" for n, m in metrics.items()}
+    used: set[str] = set()
+    for a in answers.list_answers(project_dir):
+        used |= {models[m] for m in a.get("models") or [] if m in models}
+        used |= {metric_file.get(m, "") for m in (a.get("spec") or {}).get("metrics") or []}
+    for s in sessions.all_sessions(project_dir):
+        if s.id != ctx.session.id and s.data.get("build"):
+            used |= {str(f.get("path")) for f in (s.data.get("plan") or {}).get("files") or []}
+    reads = {m.full_name.lower(): {d.lower() for d in m.depends_on} for m in _models(ctx)}
+    for name, deps in reads.items():
+        if name not in models:
+            used |= {models[d] for d in deps if d in models}
+    for n, m in metrics.items():
+        if metric_file[n] not in created and m.model.lower() in models:
+            used.add(models[m.model.lower()])
+    used &= created
+    queue = list(used)
+    while queue:
+        path = queue.pop()
+        needs = set(reads.get(plans.model_name(path) or "", ()))
+        needs |= {m.model.lower() for n, m in metrics.items() if metric_file[n] == path}
+        for p in {models[d] for d in needs if d in models} - used:
+            used.add(p)
+            queue.append(p)
+    return used
+
+
 def undo_build(ctx: Ctx) -> None:
-    """Remove exactly what this session's last build created: files, then relations.
+    """Remove what this session's last build created: files, then relations.
 
     The files go through a change set applied with force; the tables and views
     of the models whose files the session created are dropped through the
     server's write path. A model that existed before the session is never
     touched, because only ``create`` entries of the session's change set are
-    recorded.
+    recorded. A file something else uses by now, or that someone has edited
+    since, stays, and so does its table.
     """
     from havn.engine.changesets import (
         ChangeSetError,
@@ -184,19 +246,30 @@ def undo_build(ctx: Ctx) -> None:
         return
     rt = ctx.rt
     if build.get("applied"):
-        present = [p for p in build.get("created_files") or [] if (rt.project_dir / p).exists()]
+        kept = _used_elsewhere(ctx, build)
+        written = build.get("digests") or {}
+        present = []
+        for p in build.get("created_files") or []:
+            path = rt.project_dir / p
+            if path.is_file() and p not in kept:
+                if _digest(path.read_text(encoding="utf-8")) == written.get(p):
+                    present.append(p)
+                else:
+                    kept.add(p)
         if present:
             cs = create_change_set(rt.project_dir, [{"path": p, "content": None} for p in present],
                                    source="wizard", title="Undo", session=ctx.session.id)
             apply_change_set(rt.project_dir, cs.id, force=True, user=_username(ctx))
         # Gold before silver, so a relation goes before the ones it reads.
-        order = sorted(build.get("created_models") or [], key=lambda m: (not m.startswith("gold."), m))
+        gone = [m for p in build.get("created_files") or [] if p not in kept and (m := plans.model_name(p))]
+        order = sorted(gone, key=lambda m: (not m.startswith("gold."), m))
         with rt.write_cursor() as cur:
             for model in order:
                 schema, name = model.split(".", 1)
                 warehouse.drop_relation(cur, schema, name)
         rt.invalidate()
-    elif build.get("cs"):
+    if build.get("cs"):
+        # Refused for one that was applied, which is what it should be.
         try:
             discard_change_set(rt.project_dir, build["cs"])
         except ChangeSetError:
@@ -225,7 +298,8 @@ def _goal_step(ctx: Ctx) -> dict:
                         "description": pick(pb.plan.get("summary"), ctx.locale) or (examples[0] if examples else None)})
     return make_step(
         "goal", "choice", ctx.t("goal.title"),
-        props={"options": options, "multiple": False, "selected": []},
+        props={"options": options, "multiple": False, "selected": [],
+               "text": ctx.data.get("typed")},
         actions=[action("continue", ctx.t("action.continue"), "primary")],
         free_text={"enabled": True, "placeholder": ctx.t("goal.placeholder")},
     )
@@ -236,18 +310,16 @@ def _goal_handle(ctx: Ctx, answer: Answer) -> Go:
 
     if answer.action == "connect":
         return Go("@session", session=flows.create(ctx.rt, "new_source", ctx.user, ctx.locale))
-    kept = {k: ctx.data[k] for k in ("build", "session_files") if ctx.data.get(k)}
+    build = ctx.data.get("build")
     ctx.data.clear()
-    ctx.data.update(kept)
-    ctx.data["undo_pending"] = bool(kept.get("build"))
-    ctx.data.update({"clarifications": [], "feedback": [], "clarify_rounds": 0, "change_rounds": 0})
+    ctx.data.update({"build": build, "clarifications": [], "feedback": [], "clarify_rounds": 0, "change_rounds": 0})
     selected = answer.values.get("selected") or []
     if selected:
         pb = _all_playbooks(ctx).get(selected[0])
         ctx.data.update({"mode": "ready", "playbook_id": selected[0],
                          "goal": pick(pb.plan.get("title"), ctx.locale) if pb else selected[0]})
     else:
-        ctx.data.update({"mode": "route", "goal": answer.text or ""})
+        ctx.data.update({"mode": "route", "goal": answer.text or "", "typed": answer.text})
     return Go("planning")
 
 
@@ -269,11 +341,6 @@ def _planning_tasks(ctx: Ctx) -> list[tuple[str, str]]:
 
 
 def _planning_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
-    if ctx.data.get("undo_pending"):
-        handle.task("undo", "running", label=ctx.t("task.undo"))
-        undo_build(ctx)
-        ctx.data["undo_pending"] = False
-        handle.task("undo", "done")
     columns = _workspace(ctx)
     _remember_names(ctx, columns, None)
     if ctx.data.get("mode") == "route":
@@ -493,6 +560,10 @@ def _building_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     from havn.engine.wizard import registry
     from havn.engine.wizard.config import load_wizard_config
 
+    # A build the user rejected, or one that a restart or a busy gate cut off.
+    # It is removed here and not when a new plan is asked for: until there is
+    # one, the user can still go back to the result it shows.
+    undo_build(ctx)
     wizard = load_wizard_config(ctx.rt.config())
     columns = _workspace(ctx)
     plan = ctx.data["plan"]
@@ -553,8 +624,14 @@ def _attempt(ctx: Ctx, handle: jobs.JobHandle, plan: dict) -> dict:
     handle.task("write", "running")
     proposals = [{"path": f["path"], "content": f["content"]} for f in plan.get("files") or []
                  if not _same_on_disk(rt.project_dir, f)]
-    build: dict = {"cs": None, "applied": False, "created_files": [], "created_models": []}
+    build: dict = {"cs": None, "applied": False, "created_files": [], "digests": {}}
     ctx.data["build"] = build
+    built = _built_relations(ctx)
+    for p in proposals:
+        # The plan was checked against the project as it was then.
+        name = plans.model_name(p["path"])
+        if (rt.project_dir / p["path"]).exists() or name in built:
+            return _failed(ctx, handle, "write", "plan_new_files", f"{name or p['path']} already exists")
     cs = None
     if proposals:
         try:
@@ -564,8 +641,7 @@ def _attempt(ctx: Ctx, handle: jobs.JobHandle, plan: dict) -> dict:
             return _failed(ctx, handle, "write", "write", e)
         created = [f.path for f in cs.files if f.action == "create"]
         build.update({"cs": cs.id, "created_files": created,
-                      "created_models": [m for m in (plans.model_name(p) for p in created) if m]})
-        ctx.data["session_files"] = sorted(set(ctx.data.get("session_files") or []) | set(created))
+                      "digests": {f.path: _digest(f.content or "") for f in cs.files}})
     handle.task("write", "done")
 
     handle.check()
@@ -587,11 +663,15 @@ def _attempt(ctx: Ctx, handle: jobs.JobHandle, plan: dict) -> dict:
     handle.check()
     handle.task("build", "running")
     if cs is not None:
+        # Saved before the files are written: after a restart the session must
+        # still know what to remove.
+        build["applied"] = True
+        handle.checkpoint(build=build, plan=plan)
         try:
             apply_change_set(rt.project_dir, cs.id, user=_username(ctx))
         except ChangeSetError as e:
+            build["applied"] = False
             return _failed(ctx, handle, "build", "build", e)
-        build["applied"] = True
         rt.invalidate()
     targets = affected or plans.plan_models(plan)
     run = handle.wait_for_gate(lambda: rt.run_transform(targets), ctx.t("progress.waiting_gate"), "build")
@@ -604,10 +684,11 @@ def _attempt(ctx: Ctx, handle: jobs.JobHandle, plan: dict) -> dict:
     metrics, _ = load_metrics(rt.project_dir)
     try:
         with rt.read_cursor() as cur:
-            checks = reconcile(cur, plan, metrics, seed=ctx.session.id, locale=ctx.locale)
+            checks = reconcile(cur, plan, metrics, seed=ctx.session.id)
     except Exception as e:  # noqa: BLE001 - a plan whose metric does not load
         return _failed(ctx, handle, "reconcile", "reconcile", f"{type(e).__name__}: {e}")
-    failures = [{"check": c["id"], "summary": c["summary"], "detail": c["detail"]}
+    shown = {c["id"]: c.get("detail") or c["label"] for c in _shown_checks(ctx, plan, checks)}
+    failures = [{"check": c["id"], "summary": c["summary"], "detail": shown[c["id"]]}
                 for c in checks if c["status"] == "fail"]
     handle.task("reconcile", "failed" if failures else "done")
     return {"ok": not failures, "checks": checks, "failures": failures}
@@ -665,11 +746,21 @@ def result_answer(session) -> dict:
             "models": plans.plan_models(plan)}
 
 
+def _shown_checks(ctx: Ctx, plan: dict, checks: list[dict]) -> list[dict]:
+    from havn.engine.wizard import answers
+
+    answer = {"models": plans.plan_models(plan), "sources": plans.source_tables_read(plan),
+              "drill": plan.get("drill"), "controls": plan.get("controls")}
+    with ctx.rt.read_cursor() as cur:
+        return answers.shown_checks(cur, ctx.rt.project_dir, checks, answer, ctx.user, ctx.locale)
+
+
 def _result_step(ctx: Ctx) -> dict:
+    from havn.engine.wizard.answers import CHECK_FIELDS
+
     plan = ctx.data["plan"]
     table, head = _answer_table(ctx, plan)
-    checks = [{k: c[k] for k in ("id", "label", "status", "detail", "left", "right", "difference") if k in c}
-              for c in ctx.data.get("checks") or []]
+    checks = [{k: c[k] for k in CHECK_FIELDS if k in c} for c in _shown_checks(ctx, plan, ctx.data.get("checks") or [])]
     return make_step(
         "result", "result", ctx.t("result.title"),
         props={
@@ -693,12 +784,7 @@ def _result_handle(ctx: Ctx, answer: Answer) -> Go:
         return Go("schedule")
     if not answer.text:
         return Go("result", error=ctx.t("result.needs_text"))
-    go = _change_round(ctx, answer.text)
-    if go is not None:
-        return go
-    # The build is removed by the planning job: a handler never writes to the warehouse.
-    ctx.data["undo_pending"] = True
-    return Go("planning")
+    return _change_round(ctx, answer.text) or Go("planning")
 
 
 def _confirm(ctx: Ctx) -> None:
@@ -722,9 +808,14 @@ def _confirm(ctx: Ctx) -> None:
         built = answers.built_at(cur, plans.plan_models(plan))
     answers.save_checks(ctx.rt.project_dir, slug, ctx.data.get("checks") or [], built=built)
     if not from_playbook:
-        portable = registry.with_models_it_reads(plan, models, ctx.rt.project_dir)
-        registry.write_candidate(ctx.rt.project_dir, portable, goal=ctx.data.get("goal") or "", locale=ctx.locale,
-                                 session_id=ctx.session.id, columns=_workspace(ctx))
+        # The answer is saved by now. A registry that cannot be written must not
+        # stop the user, and a retry would save the answer twice.
+        try:
+            portable = registry.with_models_it_reads(plan, models, ctx.rt.project_dir)
+            registry.write_candidate(ctx.rt.project_dir, portable, goal=ctx.data.get("goal") or "", locale=ctx.locale,
+                                     session_id=ctx.session.id, columns=_workspace(ctx))
+        except Exception:  # noqa: BLE001
+            logger.warning("No registry candidate for answer %s", slug, exc_info=True)
     ctx.data.update({"answer_slug": slug, "sources": sorted(sources), "build": None, "confirmed": True})
 
 
@@ -876,6 +967,7 @@ FLOW = register_flow(Flow(
     permissions=("write", "execute"),
     forbidden_key="needs_editor",
     identifiers=_identifiers,
+    abandon=undo_build,
     states={
         "goal": State("goal", _goal_step, _goal_handle, index=1),
         "planning": State("planning", _planning_step, job=_planning_job, tasks=_planning_tasks, index=2),

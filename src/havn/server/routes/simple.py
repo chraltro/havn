@@ -127,16 +127,16 @@ def _last_built(conn, models: list[str]) -> Any:
     return max(stamps) if stamps else None
 
 
-def _last_sync(conn, script: str) -> tuple[Any, str | None]:
-    """When the ingest script last ran, and how it ended."""
+def _last_sync(conn, script: str) -> tuple[Any, Any, str | None]:
+    """When the ingest script last loaded data, when it last ran, and how that run ended."""
     name = script.rsplit("/", 1)[-1]
     try:
         row = conn.execute(
-            "SELECT coalesce(finished_at, started_at), status FROM _havn.run_log WHERE target IN (?, ?) "
-            "ORDER BY started_at DESC LIMIT 1", [script, name]).fetchone()
+            "SELECT max(coalesce(finished_at, started_at)) FILTER (WHERE status = 'success'), "
+            "max(coalesce(finished_at, started_at)), arg_max(status, started_at) FROM _havn.run_log WHERE target IN (?, ?)", [script, name]).fetchone()
     except Exception:  # noqa: BLE001 - no run log yet
-        return None, None
-    return (row[0], row[1]) if row else (None, None)
+        return None, None, None
+    return row
 
 
 # ---------------------------------------------------------------------------
@@ -166,14 +166,14 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
         for table in entry.get("tables") or []:
             if warehouse.table_exists(conn, "landing", table):
                 rows += warehouse.row_count(conn, "landing", table)
-        synced, status = _last_sync(conn, str(entry.get("script") or ""))
+        _, ran, status = _last_sync(conn, str(entry.get("script") or ""))
         sources.append({
             "name": name,
             "connector": entry.get("connector"),
             "label": pick(src.label, locale) if src else name,
             "tables": list(entry.get("tables") or []),
             "rows": rows,
-            "last_sync_at": _stamp(synced),
+            "last_sync_at": _stamp(ran),
             "status": "ok" if status == "success" else ("failed" if status else "never"),
         })
 
@@ -191,7 +191,7 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
         except Exception:  # noqa: BLE001 - shown as a failed answer, logged for the engineer
             logger.warning("Answer %s does not run", a["slug"], exc_info=True)
             item["status"] = "failed"
-        item["checks"] = stored.get("checks") or []
+        item["checks"] = answers.shown_checks(conn, project_dir, stored.get("checks") or [], a, user, locale)
         if item["status"] == "ok":
             if any(c.get("status") == "fail" for c in stored.get("checks") or []):
                 item["status"] = "failed"
@@ -236,8 +236,8 @@ def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
     synced = []
     for entry in connections(_get_project_dir()).values():
         if any(f"landing.{t}".lower() in {s.lower() for s in a.get("sources") or []} for t in entry.get("tables") or []):
-            synced.append(_last_sync(conn, str(entry.get("script") or ""))[0])
-    synced = [s for s in synced if s is not None]
+            synced.append(_last_sync(conn, str(entry.get("script") or "")))
+    loads = [loaded for loaded, _, _ in synced if loaded is not None]
     return {
         "answer": {
             "slug": slug,
@@ -252,13 +252,13 @@ def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
         "table": _table(got, a, locale),
         "chart": a.get("chart"),
         "drill_params": list((a.get("drill") or {}).get("params") or []) if (a.get("drill") or {}).get("sql") else None,
-        "checks": stored.get("checks") or [],
+        "checks": answers.shown_checks(conn, _get_project_dir(), stored.get("checks") or [], a, user, locale),
         "checked_at": stored.get("checked_at"),
         "freshness": {
             "last_built_at": _stamp(_last_built(conn, list(a.get("models") or []))),
-            "last_sync_at": _stamp(max(synced)) if synced else None,
+            "last_sync_at": _stamp(max(loads)) if loads else None,
         },
-        "refresh": {"running": _job_running(a)},
+        "refresh": {"running": _job_running(a), "failed": _job_failed(conn, a)},
         "can": {"refresh": _has(user, "execute"), "delete": _has(user, "write")},
     }
 
@@ -272,29 +272,52 @@ def _job_running(a: dict) -> bool:
     """Whether the run going on now is this answer's job (the label ``run_job`` gives it)."""
     from havn.server.routes.pipeline import _pipeline_state
 
+    names = _jobs(a)
     return bool(_pipeline_state["running"]) and _pipeline_state["operation_label"] in {
-        f"Job: {name}" for name in _jobs(a)}
+        _label(names), *(_label([name]) for name in names)}
+
+
+def _label(names: list[str]) -> str:
+    return f"Job: {', '.join(names)}"
+
+
+def _job_failed(conn, a: dict) -> bool:
+    """Whether the newest run of any of the answer's jobs ended without success."""
+    names = _jobs(a)
+    if not names:
+        return False
+    try:
+        return bool(conn.execute(
+            "SELECT count(*) FROM (SELECT arg_max(status, started_at) AS last FROM _havn.job_runs "
+            f"WHERE job_name IN ({', '.join('?' for _ in names)}) AND status <> 'running' GROUP BY job_name) "
+            "WHERE last <> 'success'", names).fetchone()[0])
+    except Exception:  # noqa: BLE001 - no job has run yet
+        return False
 
 
 @router.post("/api/simple/answers/{slug}/check")
 def check_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
     """Re-run R1 to R3 as the system and keep the result next to the answer."""
     _require_enabled()
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.wizard import answers
     from havn.engine.wizard.reconcile import reconcile
 
     a = _answer_or_404(slug)
-    checks = reconcile(conn, answers.as_plan(a), _metrics(), seed=str(a.get("session_id") or slug),
-                       locale=_locale(request))
+    checks = reconcile(conn, answers.as_plan(a), _metrics(), seed=str(a.get("session_id") or slug))
     built = answers.built_at(conn, list(a.get("models") or []))
-    return answers.save_checks(_get_project_dir(), slug, checks, built=built)
+    saved = answers.save_checks(_get_project_dir(), slug, checks, built=built)
+    return {**saved, "checks": answers.shown_checks(conn, _get_project_dir(), saved["checks"], a, user, _locale(request))}
 
 
 def _drill_params(a: dict, request: Request) -> dict:
     allowed = [str(p) for p in (a.get("drill") or {}).get("params") or []]
     given = dict(request.query_params)
     given.pop("locale", None)
+    # A query string has no null: ``null=customer_name`` says that the row's own cell is empty.
+    empty = request.query_params.getlist("null")
+    given.pop("null", None)
+    given.update({p: None for p in empty})
     unknown = sorted(set(given) - set(allowed))
     if unknown:
         raise HTTPException(400, f"Unknown drill parameter: {', '.join(unknown)}")
@@ -379,16 +402,63 @@ def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
 
 @router.post("/api/simple/answers/{slug}/refresh")
 def refresh_answer(slug: str, request: Request, conn: DbConn) -> dict:
-    """Start the answer's job now, through the job run endpoint itself."""
+    """Start the answer's job now, through the job run endpoint itself.
+
+    An answer over several sources has one job per source. They run one after
+    another as one operation, and stop at the first that fails.
+    """
     _require_enabled()
-    _require_permission(request, "execute")
+    user = _require_permission(request, "execute")
     from havn.server.routes.jobs import run_job
 
     a = _answer_or_404(slug)
     names = _jobs(a)
     if not names:
         raise HTTPException(409, "This answer has no job")
-    return run_job(names[0], request, conn)
+    if len(names) == 1:
+        return run_job(names[0], request, conn)
+    return _run_jobs(names, user)
+
+
+def _run_jobs(names: list[str], user: dict) -> dict:
+    from havn.engine.orchestration import (
+        _find_job,
+        ensure_job_runs_table,
+        execute_job,
+        resolve_execution_plan,
+    )
+    from havn.engine.write_queue import cursor_for
+    from havn.server.deps import _get_shared_conn
+    from havn.server.routes.jobs import _get_dag
+    from havn.server.routes.pipeline import _emit, _finish_operation, _start_operation
+
+    project_dir = _get_project_dir()
+    found = [_find_job(project_dir, name) for name in names]
+    if None in found:
+        raise HTTPException(404, f"Job '{names[found.index(None)]}' not found")
+
+    def work() -> None:
+        try:
+            cursor = cursor_for(_get_shared_conn())
+            try:
+                ensure_job_runs_table(cursor)
+                for job in found:
+                    plan = resolve_execution_plan(job.targets or [job.target], _get_dag(project_dir), project_dir,
+                                                  conn=cursor, resolve=job.resolve, exclude=job.exclude or None)
+                    if execute_job(job, plan, cursor, project_dir, trigger="manual", emit=_emit,
+                                   run_as=user).status != "success":
+                        break
+            finally:
+                cursor.close()
+        except Exception:  # noqa: BLE001 - the run log has the job's own error
+            logger.exception("Updating the answer's sources failed")
+        finally:
+            _finish_operation()
+
+    started = _start_operation("job", _label(names), work, ())
+    if started.get("status") == "already_running":
+        raise HTTPException(409, started.get("message") or "An operation is already running.")
+    return {"status": "started", "job": names}
 
 
 @router.delete("/api/simple/answers/{slug}")

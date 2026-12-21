@@ -67,6 +67,15 @@ class JobHandle:
             s.revision += 1
             sessions.save(self.project_dir, s)
 
+    def checkpoint(self, **data) -> None:
+        """Save ``data`` in the session now. The rest is saved when the job ends, which a restart prevents."""
+        with sessions.lock_for(self.session_id):
+            s = sessions.load(self.project_dir, self.session_id)
+            if self.cancelled or not s.job or s.job.get("id") != self.job_id or s.job.get("status") != "running":
+                raise JobCancelled()
+            s.data.update(sessions.jsonable(data))
+            sessions.save(self.project_dir, s)
+
     def wait_for_gate(self, attempt: Callable[[], dict | None], waiting_label: str, task_id: str) -> dict:
         """Call ``attempt`` until it returns a result (None means the gate is busy).
 
@@ -100,16 +109,23 @@ def cancel_event(session_id: str) -> threading.Event:
         return ev
 
 
-def start(session_id: str, target: Callable[[], None]) -> threading.Thread:
-    """Start ``target`` as the session's job thread."""
+def start(session_id: str, target: Callable[[], None], *, after: bool = False) -> threading.Thread:
+    """Start ``target`` as the session's job thread; with ``after``, once a job still ending has ended."""
     with _guard:
         running = _threads.get(session_id)
-        if running is not None and running.is_alive() and running is not threading.current_thread():
+        busy = running is not None and running.is_alive() and running is not threading.current_thread()
+        if busy and not after:
             raise RuntimeError(f"session {session_id} already has a running job")
         ev = _cancel_events.get(session_id)
-        if ev is not None:
+        if ev is not None and not busy:
             ev.clear()
-        thread = threading.Thread(target=target, daemon=True, name=f"havn-wizard-{session_id}")
+
+        def run() -> None:
+            if busy:
+                running.join()
+            target()
+
+        thread = threading.Thread(target=run, daemon=True, name=f"havn-wizard-{session_id}")
         _threads[session_id] = thread
     thread.start()
     return thread

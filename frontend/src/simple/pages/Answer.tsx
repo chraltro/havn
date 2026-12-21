@@ -8,7 +8,7 @@ import Heading from "../parts/Heading";
 import LoadState from "../parts/LoadState";
 import ResultView from "../parts/ResultView";
 import { navigate } from "../route";
-import type { Answer as AnswerData } from "../types";
+import type { Answer as AnswerData, DrillParams } from "../types";
 import { useLoad } from "./useLoad";
 
 export const REFRESH_POLL_MS = 2000;
@@ -19,10 +19,10 @@ export default function Answer({ slug }: { slug: string }) {
   const [busy, setBusy] = useState<"check" | "refresh" | "delete" | null>(null);
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const before = useRef<string | null>(null);
-  const loadDrill = useCallback((params: Record<string, string>) => simple.drill(slug, params, locale), [slug, locale]);
+  const deleteLink = useRef<HTMLButtonElement>(null);
+  const loadDrill = useCallback((params: DrillParams) => simple.drill(slug, params, locale), [slug, locale]);
   const running = !!data?.refresh.running;
-  const synced = data?.freshness.last_sync_at ?? null;
+  const runFailed = !!data?.refresh.failed;
 
   const check = useCallback(async () => {
     setBusy("check");
@@ -43,27 +43,31 @@ export default function Answer({ slug }: { slug: string }) {
     return () => clearInterval(timer);
   }, [running, reload]);
 
-  // The run ended. A load that went through moved the time of the last load;
-  // the new numbers then need new checks.
+  // The run ended. New numbers need new checks.
   const wasRunning = useRef(false);
   useEffect(() => {
     if (wasRunning.current && !running && data) {
-      if (synced !== before.current) check();
-      else setNote(t("answer.refresh_failed"));
+      if (runFailed) setNote(t("answer.refresh_failed"));
+      else check();
     }
-    if (!wasRunning.current && running && before.current === null) before.current = synced;
     wasRunning.current = running;
-  }, [running, data, synced, check, t]);
+  }, [running, data, runFailed, check, t]);
+
+  // The button that said "keep it" is gone, and the keyboard with it.
+  const wasAsking = useRef(false);
+  useEffect(() => {
+    if (wasAsking.current && !asking) deleteLink.current?.focus();
+    wasAsking.current = asking;
+  }, [asking]);
 
   if (!data) return <LoadState failure={failure} retry={reload} />;
 
   const refresh = async () => {
     setBusy("refresh");
     setNote(null);
-    before.current = synced;
     try {
       await simple.refresh(slug);
-      setData((now) => now && { ...now, refresh: { running: true } });
+      setData((now) => now && { ...now, refresh: { running: true, failed: false } });
     } catch (e) {
       setNote(e instanceof StatusError ? t("answer.busy") : (e as Error).message);
     } finally {
@@ -138,7 +142,7 @@ export default function Answer({ slug }: { slug: string }) {
                     })}
               </span>
               {can.delete && !off && (
-                <button type="button" className="sv-textlink" onClick={() => setAsking(true)}>
+                <button ref={deleteLink} type="button" className="sv-textlink" onClick={() => setAsking(true)}>
                   {t("answer.delete")}
                 </button>
               )}

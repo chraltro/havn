@@ -184,7 +184,7 @@ def call(
     except Exception:
         logger.exception("Could not record a language model call")
     if error is not None:
-        raise WizardProblem(t("model_failed", locale) + " " + error)
+        raise WizardProblem(t("model_failed_because", locale, error=error))
     problems = validate_json(result, schema)
     if problems:
         raise InvalidModelOutput(t("model_failed", locale), problems)

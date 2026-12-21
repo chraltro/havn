@@ -1634,7 +1634,8 @@
    "last_sync_at": "2026-12-21T20:12:50.056698"
   },
   "refresh": {
-   "running": false
+   "running": false,
+   "failed": false
   },
   "can": {
    "refresh": true,

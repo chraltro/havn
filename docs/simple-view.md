@@ -32,7 +32,7 @@ never runs on its own. Schedules follow the workspace's timezone.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `simple_view.enabled` | `false` | Off: `/simple` redirects to `/`, and its API answers 404 |
+| `simple_view.enabled` | `false` | Off: `/simple` says it is turned off, and its API answers 404 |
 | `simple_view.default_view` | `engineer` | Where `/` goes until the user picks a view |
 | `simple_view.locale` | `nb` | Language of the steps |
 
@@ -68,6 +68,14 @@ Tripletex test account, is set up from the engineer view or with
 The connector is built from Tripletex's API document and has not yet been run
 against a real account.
 
+## One connection per source
+
+Each source loads into its own fixed tables, so a project has one connection to
+it. Connecting the same source again replaces the connection: the next load
+brings in the new account's data, and the answers already saved are then about
+that data. The form says so first. A connection made in the engineer view is
+left alone, and has to be changed there.
+
 ## Who can do what
 
 | Action | Permissions |
@@ -79,7 +87,9 @@ against a real account.
 | Change what the language model may see | `manage_users` |
 
 Answers and the rows behind them are read as the signed-in user, so masking and
-row policies apply here as they do everywhere else.
+row policies apply here as they do everywhere else. The checks add up every
+row, so someone a policy limits on a table behind the answer sees which checks
+there are and how they went, without the figures.
 
 ### Keep a user in the simple view
 
@@ -103,7 +113,8 @@ in. Things to know:
 
 - The lock needs `havn serve --auth`. Without it there are no users to lock.
 - It covers the web server. Flight SQL, if you turn it on, is a separate port
-  that still accepts the user's token for reading.
+  that still accepts the user's token for reading. So is the socket for shared
+  editing sessions, for someone who knows a session's id.
 
 ## How an answer is checked
 
@@ -129,6 +140,10 @@ differs is shown on the answer with both numbers and the difference; a control
 marked `strict` undoes the build instead. The user confirms the result before it
 is saved.
 
+Saying that a result is wrong keeps it until a new plan has been approved, and
+the new build then replaces it. Cancelling removes it. Files another answer or
+another model has come to use stay, and so does a file someone has edited.
+
 "Check again" on an answer runs the same checks on the tables as they are now.
 
 ## The language model
@@ -147,7 +162,9 @@ things:
 The model answers with JSON that is checked against a schema. It may propose
 SQL models and metric definitions, which go through a
 [verified change set](ask.md) before they are applied. It cannot propose
-Python, and it cannot change a file that already exists.
+Python, and it cannot change a file or replace a table that already exists.
+Settings beyond `materialized` and `schema`, reads of files, settings or
+`_havn`, and subqueries in assertions and metrics are refused.
 
 ```yaml
 # project.yml
@@ -201,7 +218,8 @@ The rules behind that:
 - Example rows are read as the role `ai`. Masking policies apply to that role,
   so a masked column is masked for the model even when it is marked visible.
 - Database errors can quote a value. Quoted text that is not a known name, and
-  any run of six or more digits, is removed before an error is sent.
+  any run of six or more digits, is removed before an error is sent. Of an error
+  raised while reading rows, only its kind and the names in it are sent.
 - Every call is recorded in `_havn.ai_calls`: when, who, which model, how many
   tokens, and which visible columns had values in it. The prompt itself is
   stored only as a hash.

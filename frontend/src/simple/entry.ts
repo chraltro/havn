@@ -42,15 +42,13 @@ const CONFIG_WAIT_MS = 1500;
 export async function opensSimple(pathname: string, load = simpleConfig): Promise<boolean> {
   if (pathname !== "/") return false;
   const stored = safeGetItem(VIEW_KEY);
-  if (stored === "simple") return true;
-  if (stored) return false;
-  try {
-    const got = await Promise.race([
-      load(),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), CONFIG_WAIT_MS)),
-    ]);
-    return !!got && got.enabled && got.default_view === "simple";
-  } catch {
-    return false;
-  }
+  if (stored && stored !== "simple") return false;
+  const got = await Promise.race([
+    load().catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), CONFIG_WAIT_MS)),
+  ]);
+  // Someone who chose the simple view gets it unless the server says it is
+  // off; a server that does not answer is told on its own screen.
+  if (!got) return stored === "simple";
+  return got.enabled && (stored === "simple" || got.default_view === "simple");
 }

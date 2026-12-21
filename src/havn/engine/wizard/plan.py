@@ -17,11 +17,25 @@ import yaml
 MAX_FILES = 8
 MAX_FILE_CHARS = 20_000
 AGGREGATES = ("sum", "avg", "count", "min", "max", "none")
-_PATH_RE = re.compile(r"^(transform/(silver|gold)/[a-z0-9_]+\.sql|metrics/[a-z0-9_]+\.yml|tests/unit/[a-z0-9_]+\.yml)$")
+_PATH_RE = re.compile(r"(transform/(silver|gold)/[a-z0-9_]+\.sql|metrics/[a-z0-9_]+\.yml|tests/unit/[a-z0-9_]+\.yml)")
 _PARAM_RE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
 _COUNT_DISTINCT_RE = re.compile(r"count\s*\(\s*distinct", re.IGNORECASE)
 #: ``"amount >= 0"``: the engine reads the quoted text as the name of a column.
 _QUOTED_ASSERT_RE = re.compile(r'"[^"]*[^"\w][^"]*"')
+#: The directives a plan may use. ``@declassify`` would switch off masking and
+#: row policies for the model's columns, and the others are an engineer's choices.
+DIRECTIVES = ("@config", "@description", "@col", "@assert", "@grain")
+CONFIG_KEYS = ("materialized", "schema")
+_DIRECTIVE_RE = re.compile(r"\s*(@\w*)")
+_LEGACY_DIRECTIVE_RE = re.compile(r"\s*--\s*(config|depends_on|description|col|assert)\s*:")
+#: The assertions the engine evaluates itself; any other is SQL (``quality._evaluate_assertion``).
+_BUILTIN_ASSERT_RE = re.compile(
+    r"row_count\s*(>=|<=|==|!=|>|<|=)\s*\d+|(no_nulls|unique)\(\s*\w+\s*\)"
+    r"|accepted_values\(\w+,\s*\[[^\[\]()]*\]\)")
+_SEVERITY_RE = re.compile(r",?\s*severity\s*=\s*\w+\s*$")
+#: ``error()`` puts a value into the error text, PIVOT turns values into column
+#: names: both carry data past the gate, which only knows about rows.
+_CARRIES_VALUES_RE = re.compile(r"\berror\s*\(|\bpivot(_wider)?\b", re.IGNORECASE)
 
 
 @dataclass
@@ -35,6 +49,8 @@ class PlanContext:
     existing_models: set[str]
     #: Names of every metric the project already has.
     existing_metrics: set[str]
+    #: ``schema.name`` of every silver and gold relation in the warehouse this session did not build.
+    existing_relations: set[str] = field(default_factory=set)
     #: Paths this session created earlier (D11: it may write them again).
     session_files: set[str] = field(default_factory=set)
     #: A playbook may reuse a file that exists with identical content.
@@ -59,6 +75,11 @@ def sql_body(content: str) -> str:
     return strip_config_comments(content).strip().rstrip(";").strip()
 
 
+def _universal(text: str) -> str:
+    """``text`` with the line endings it gets when the project is read back."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def table_refs(sql: str) -> tuple[set[str], list[str]]:
     """Schema-qualified relations ``sql`` reads, and the problems found reading them.
 
@@ -67,6 +88,8 @@ def table_refs(sql: str) -> tuple[set[str], list[str]]:
     """
     import sqlglot
     from sqlglot import exp
+
+    from havn.engine.wizard.warehouse import parser_reads
 
     problems: list[str] = []
     try:
@@ -85,11 +108,20 @@ def table_refs(sql: str) -> tuple[set[str], list[str]]:
                 problems.append(f"{name} is not schema-qualified")
             continue
         refs.add(f"{schema}.{name}")
-    return refs, problems
+    try:
+        hidden = parser_reads(sql)[0] - refs - ctes
+    except Exception:  # noqa: BLE001 - not SQL DuckDB can parse; verification says so
+        hidden = set()
+    problems += [f"{name} is not schema-qualified" for name in sorted(hidden)
+                 if "." not in name and f"{name} is not schema-qualified" not in problems]
+    return refs | {name for name in hidden if "." in name}, problems
 
 
 def _is_read_only(sql: str) -> str | None:
-    from havn.engine.sql_safety import validate_read_only_query
+    from havn.engine.sql_safety import (
+        strip_sql_comments_and_strings,
+        validate_read_only_query,
+    )
 
     if not sql.strip():
         return "is empty"
@@ -100,7 +132,56 @@ def _is_read_only(sql: str) -> str | None:
     head = re.sub(r"\s+", " ", sql.strip()).upper()
     if not (head.startswith("SELECT") or head.startswith("WITH") or head.startswith("FROM")):
         return "is not a SELECT"
+    if _CARRIES_VALUES_RE.search(strip_sql_comments_and_strings(sql)):
+        return "uses error() or PIVOT, which are not allowed"
     return None
+
+
+def _expression_problem(expr: str) -> str | None:
+    """Why ``expr`` may not be a metric's measure or filter, or an assertion.
+
+    These run as the system inside a query the engine writes, so they may use
+    the columns of their own model and nothing else: no subquery, no other
+    table and no function that reads files or settings.
+    """
+    import sqlglot
+    from sqlglot import exp
+
+    from havn.engine.wizard.warehouse import parser_reads
+
+    sql = f"SELECT {expr} FROM own_model"
+    problem = _is_read_only(sql)
+    if problem:
+        return problem
+    try:
+        tree = sqlglot.parse_one(sql, read="duckdb")
+    except sqlglot.errors.SqlglotError:
+        return "is not a SQL expression"
+    one = isinstance(tree, exp.Select) and len(tree.expressions) == 1 and not any(
+        v for k, v in tree.args.items() if k not in ("expressions", "from", "from_"))
+    star = any(not isinstance(s.parent, exp.Count) for s in tree.find_all(exp.Star))
+    queries = len(list(tree.find_all(exp.Query)))
+    tables, subqueries = parser_reads(sql)
+    if not one or star or queries != 1 or subqueries or tables != {"own_model"}:
+        return "may only use the columns of its own model: no subquery and no other table"
+    return None
+
+
+def _directive_problems(path: str, content: str) -> list[str]:
+    """Directive lines a plan may not hold. The engine reads them on any line of the file."""
+    out = []
+    configs = 0
+    for line in content.split("\n"):
+        m = _DIRECTIVE_RE.match(line)
+        if m and m.group(1) not in DIRECTIVES:
+            out.append(f"{path} uses {m.group(1)}; only {', '.join(DIRECTIVES)} are allowed.")
+        elif m and m.group(1) == "@config":
+            configs += 1
+        elif _LEGACY_DIRECTIVE_RE.match(line):
+            out.append(f"{path}: write directives with @, not as comments.")
+    if configs > 1:
+        out.append(f"{path} may hold only one @config line.")
+    return out
 
 
 def _selected_names(sql: str) -> list[str]:
@@ -137,7 +218,7 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
     paths: list[str] = []
     for f in files:
         path = str(f.get("path") or "")
-        if not _PATH_RE.match(path):
+        if not _PATH_RE.fullmatch(path):
             out.append(failure("plan_paths", f"{path or '(empty)'} is not an allowed path: use transform/silver/<name>.sql, "
                                              "transform/gold/<name>.sql, metrics/<name>.yml or tests/unit/<name>.yml."))
             continue
@@ -151,10 +232,16 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
             continue
         paths.append(path)
         on_disk = ctx.project_dir / path
-        if on_disk.exists() and path not in ctx.session_files:
-            if not (ctx.playbook and on_disk.is_file()
-                    and same_content(on_disk.read_text(encoding="utf-8"), str(f.get("content") or ""))):
-                out.append(failure("plan_new_files", f"{path} already exists; the plan may only create new files."))
+        reused = (ctx.playbook and on_disk.is_file()
+                  and same_content(on_disk.read_text(encoding="utf-8"), str(f.get("content") or "")))
+        if reused or path in ctx.session_files:
+            continue
+        name = model_name(path)
+        if on_disk.exists():
+            out.append(failure("plan_new_files", f"{path} already exists; the plan may only create new files."))
+        elif name in ctx.existing_models or name in ctx.existing_relations:
+            out.append(failure("plan_new_files", f"{name} already exists in the warehouse; the plan may only create "
+                                                 "new tables, so give the model another name."))
 
     sql_files = [f for f in files if str(f.get("path") or "") in paths and str(f["path"]).endswith(".sql")]
     plan_models = {model_name(f["path"]) for f in sql_files}
@@ -170,13 +257,16 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
 
     gold_models: set[str] = set()
     for f in sql_files:
-        path, content = f["path"], str(f.get("content") or "")
+        path, content = f["path"], _universal(str(f.get("content") or ""))
         name = model_name(path)
+        out += [failure("plan_sql_config", p) for p in _directive_problems(path, content)]
         folder = path.split("/")[1]
         first = next((ln.strip() for ln in content.splitlines() if ln.strip()), "")
         if not first.startswith("@config"):
             out.append(failure("plan_sql_config", f"{path} must start with an @config line."))
         config = parse_config(content)
+        if set(config) - set(CONFIG_KEYS):
+            out.append(failure("plan_sql_config", f"{path}: @config may only set {' and '.join(CONFIG_KEYS)}."))
         if config.get("materialized") not in ("table", "view"):
             out.append(failure("plan_sql_config", f"{path}: materialized must be table or view."))
         if config.get("schema", "").lower() != folder:
@@ -207,6 +297,11 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
         asserts = [a.strip() for a in parse_assertions(content)]
         if any(_QUOTED_ASSERT_RE.fullmatch(a) for a in asserts):
             out.append(failure("plan_sql_asserts", f"{path}: write @assert expressions without quotes around them."))
+        for a in asserts:
+            problem = None if _BUILTIN_ASSERT_RE.fullmatch(_SEVERITY_RE.sub("", a)) else _expression_problem(
+                _SEVERITY_RE.sub("", a))
+            if problem:
+                out.append(failure("plan_sql_asserts", f"{path}: @assert {a[:80]} {problem}."))
         if folder == "gold":
             gold_models.add(name)
             if not any(re.fullmatch(r"row_count\s*>\s*0", a) for a in asserts):
@@ -247,6 +342,10 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
                 out.append(failure("plan_metrics", f"{path}: a metric named {m.name} already exists."))
             if m.model.lower() not in gold_models:
                 out.append(failure("plan_metrics", f"{path}: metric {m.name} must point at a gold model in this plan."))
+            for label, expr in [("measure", m.measure)] + [("filter", x) for x in m.filters]:
+                problem = _expression_problem(expr)
+                if problem:
+                    out.append(failure("plan_metrics", f"{path}: the {label} of metric {m.name} {problem}."))
             plan_metrics[m.name] = m
 
     # 9. The answer.
@@ -284,8 +383,9 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
         out.append(failure("plan_drill", f"drill.sql {problem}."))
     else:
         refs, _ = table_refs(dsql)
-        if any(r.startswith("_havn.") for r in refs):
-            out.append(failure("plan_drill", "drill.sql may not read _havn."))
+        for ref in sorted(refs - plan_models - ctx.existing_models - ctx.source_tables):
+            out.append(failure("plan_drill", f"drill.sql reads {ref}, which is not a model in this plan, an existing "
+                                             "model or a bronze or landing table that exists."))
         used = set(_PARAM_RE.findall(dsql))
         for p in sorted(used - set(params)):
             out.append(failure("plan_drill", f"drill.sql uses ${p}, which is not in drill.params."))

@@ -1,4 +1,4 @@
-import { useContext, useState, type FormEvent, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useCopy } from "../context";
 import type { Session, Step } from "../types";
 import ActionBar from "../parts/ActionBar";
@@ -7,13 +7,15 @@ import Field from "../parts/Field";
 import Heading from "../parts/Heading";
 import Mark from "../parts/Mark";
 import { LeavingContext } from "../parts/StepFrame";
+import type { Send } from "../useWizard";
+import { useDraft } from "./drafts";
 
 export interface StepProps {
   step: Step;
   session: Session;
   sending: boolean;
   fieldErrors: Record<string, string>;
-  send: (action: string, values?: unknown, text?: string | null) => void;
+  send: Send;
   cancel: () => void;
   /** Lines above the actions that belong to the session, not to the step. */
   note?: ReactNode;
@@ -39,24 +41,46 @@ export default function StepShell(props: ShellProps) {
   const { t } = useCopy();
   const leaving = useContext(LeavingContext);
   const [asking, setAsking] = useState(false);
-  const [text, setText] = useState("");
+  const [text, setText] = useDraft(step.id, "ask", "");
   const off = sending || leaving;
   const primary = step.actions.find((a) => a.kind === "primary" && !a.href);
   const ask = asking && asks ? step.actions.find((a) => a.id === asks.action) : undefined;
 
+  // What the form holds when the answer is sent, also when it is sent again.
+  const now = useRef({ answer, text });
+  now.current = { answer, text };
+
+  // A step that comes back with an error, or with no connection, had its
+  // fields and buttons disabled meanwhile, and the keyboard fell to the page.
+  const form = useRef<HTMLFormElement>(null);
+  const held = useRef<Element | null>(null);
+  const wasSending = useRef(false);
+  useEffect(() => {
+    if (wasSending.current && !sending && document.activeElement === document.body) {
+      const to = form.current?.querySelector<HTMLElement>("[aria-invalid]") ?? (held.current?.isConnected ? held.current : null);
+      ((to as HTMLElement | null) ?? form.current?.querySelector<HTMLElement>("h1"))?.focus();
+    }
+    wasSending.current = sending;
+  }, [sending]);
+  const wasAsking = useRef(false);
+  useEffect(() => {
+    if (wasAsking.current && !asking) document.querySelector<HTMLElement>(`[data-sv-action="${asks?.action}"]`)?.focus();
+    wasAsking.current = asking;
+  }, [asking, asks?.action]);
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (off) return;
+    held.current = document.activeElement;
     if (ask) {
-      if (text.trim()) send(ask.id, {}, text.trim());
+      if (text.trim()) send(ask.id, () => ({ text: now.current.text.trim() }));
     } else if (primary && !notReady) {
-      const a = answer?.();
-      send(primary.id, a?.values, a?.text);
+      send(primary.id, () => now.current.answer?.() ?? {});
     }
   };
 
   return (
-    <form id={FORM_ID} className="sv-page" onSubmit={submit} noValidate aria-busy={sending}>
+    <form ref={form} id={FORM_ID} className="sv-page" onSubmit={submit} noValidate aria-busy={sending}>
       <div className="sv-titlerow">
         <Heading name={step.title} />
         {step.progress && <span>{t("step.of", step.progress)}</span>}
@@ -102,7 +126,7 @@ export default function StepShell(props: ShellProps) {
                   {a.label}
                 </Button>
               ) : (
-                <Button key={a.id} kind={a.kind} disabled={off} onClick={() => (a.id === asks?.action ? setAsking(true) : send(a.id))}>
+                <Button key={a.id} kind={a.kind} disabled={off} data-sv-action={a.id} onClick={() => (a.id === asks?.action ? setAsking(true) : send(a.id))}>
                   {a.label}
                 </Button>
               ),

@@ -155,6 +155,7 @@ function Largest({ table, chart }: { table: Table; chart: Chart }) {
 export default function ResultChart({ headline, table, chart }: { headline: Headline | null; table: Table; chart: Chart | null }) {
   const { locale } = useCopy();
   if (headline && headline.periods.length > 1) {
+    if (headline.periods.every((p) => p[1] === null)) return null;
     const label = table.columns.find((c) => c.name === headline.metric)?.label;
     const name = columnLabel(locale, headline.metric, label).toLowerCase();
     return <OverTime headline={headline} name={name} line={chart?.type === "line"} />;

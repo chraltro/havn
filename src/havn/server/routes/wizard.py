@@ -152,11 +152,11 @@ def answer_session(session_id: str, body: AnswerRequest, request: Request):
 
 
 @router.post("/api/wizard/sessions/{session_id}/cancel")
-def cancel_session(session_id: str, request: Request):
+def cancel_session(session_id: str, request: Request, unused: bool = False):
     _require_enabled()
     _check_id(session_id)
     user = _require_user(request)
     from havn.engine.wizard import flows
 
     rt = _runtime()
-    return _session_call(lambda: flows.cancel(rt, session_id, user))
+    return _session_call(lambda: flows.cancel(rt, session_id, user, unused=unused))

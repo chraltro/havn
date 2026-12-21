@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import type { FieldSpec } from "../parts/Field";
+import { draftOf, keepDraft } from "./drafts";
 
 /** Values of a server-described form. What was typed survives a refused answer, secrets do not. */
-export function useFields(fields: FieldSpec[], errors: Record<string, string>) {
+export function useFields(step: string, fields: FieldSpec[], errors: Record<string, string>) {
   const [values, setValues] = useState<Record<string, string>>(() =>
-    Object.fromEntries(fields.map((f) => [f.name, f.type === "secret" ? "" : String(f.value ?? "")])),
+    Object.fromEntries(fields.map((f) => [f.name, f.type === "secret" ? "" : (draftOf(step)[f.name] ?? String(f.value ?? ""))])),
   );
   useEffect(() => {
     if (!Object.keys(errors).length) return;
@@ -12,7 +13,10 @@ export function useFields(fields: FieldSpec[], errors: Record<string, string>) {
     // Only a new set of errors empties the secrets; typing a new one must not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [errors]);
-  const set = (name: string, value: string) => setValues((now) => ({ ...now, [name]: value }));
+  const set = (name: string, value: string) => {
+    if (fields.some((f) => f.name === name && f.type !== "secret")) keepDraft(step, name, value);
+    setValues((now) => ({ ...now, [name]: value }));
+  };
   const answer = () => ({
     values: {
       fields: Object.fromEntries(

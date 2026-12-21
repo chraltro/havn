@@ -396,7 +396,7 @@ class TestRepair:
 
 
 class TestFeedback:
-    def test_wrong_undoes_and_sends_the_feedback(self, project, provider):
+    def test_wrong_sends_the_feedback_and_the_next_build_replaces_the_last(self, project, provider):
         fake = provider["p"] = Scripted(build_plan=[built_plan()])
         with client_for(project) as c:
             connect_sample(c)
@@ -409,6 +409,8 @@ class TestFeedback:
             assert r.status_code == 200 and r.json()["step"]["state"] == "result"
             assert r.json()["step"]["error"]
             body = step_to(c, r.json(), "wrong", text="leave out credit notes", expect="plan_review")
+            assert "revenue_by_customer_month" in relations("gold")
+            step_to(c, body, "build", expect="result")
             assert "revenue_by_customer_month" not in relations("gold")
             assert not (project / "transform/gold/revenue_by_customer_month.sql").exists()
             assert not (project / "transform/silver/sales_invoices.sql").exists()

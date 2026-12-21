@@ -71,7 +71,7 @@ export default function Field({ field, value, onChange, error, disabled, autoFoc
         />
       )}
       {error && (
-        <p id={`${id}-error`} className="sv-field-error">
+        <p id={`${id}-error`} className="sv-field-error" role="alert">
           {error}
         </p>
       )}

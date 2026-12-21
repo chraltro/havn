@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { useCopy } from "../context";
 import Field from "../parts/Field";
+import { useDraft } from "./drafts";
 import StepShell, { type StepProps } from "./StepShell";
 
 interface Option {
@@ -20,7 +21,7 @@ export default function ChoiceStep(p: StepProps) {
   const options: Option[] = step.props.options;
   const multiple = !!step.props.multiple;
   const [selected, setSelected] = useState<string[]>(step.props.selected ?? []);
-  const [text, setText] = useState("");
+  const [text, setText] = useDraft(step.id, "text", step.props.text ?? "");
   const free = step.free_text.enabled;
   const typed = text.trim();
   const toggle = (o: string) => setSelected((now) => (now.includes(o) ? now.filter((x) => x !== o) : [...now, o]));

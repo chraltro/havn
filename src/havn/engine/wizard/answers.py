@@ -128,6 +128,9 @@ def answer_sql(answer: dict, metrics: dict) -> str:
     spec = QuerySpec.from_dict(answer["spec"])
     if spec.grain and not spec.order_by:
         spec.order_by = [OrderTerm(spec.grain), OrderTerm(spec.metrics[0])]
+    if spec.limit and spec.limit >= RESULT_ROW_CAP:
+        # The read stops at the cap by itself, and then says that rows are missing.
+        spec.limit = None
     return compile_spec(spec, metrics)
 
 
@@ -175,23 +178,60 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict
     return out
 
 
+def _policies(conn, project_dir: Path, user: dict):
+    """The masks and row policies that apply to ``user``."""
+    from havn.engine.governance.catalog import get_snapshot
+    from havn.engine.governance.viewer import Viewer
+
+    return get_snapshot(conn, project_dir).for_viewer(
+        Viewer(username=str(user.get("username") or ""), role=str(user.get("role") or "viewer")))
+
+
 def masked_columns(conn, project_dir: Path, sql: str, columns: list[str], user: dict) -> list[str]:
     """Which of ``columns`` hold masked values for ``user``: a mask, explicit or
     inherited, on a column of that name in a table ``sql`` reads."""
     import sqlglot
     from sqlglot import exp
 
-    from havn.engine.governance.catalog import get_snapshot
-    from havn.engine.governance.viewer import Viewer
-
-    policies = get_snapshot(conn, project_dir).for_viewer(
-        Viewer(username=str(user.get("username") or ""), role=str(user.get("role") or "viewer")))
+    policies = _policies(conn, project_dir, user)
     if not policies.masks:
         return []
     read = {(t.db.lower(), t.name.lower()) for t in sqlglot.parse_one(sql, read="duckdb").find_all(exp.Table)}
     hit = {str(m["column_name"]).lower() for m in policies.masks
            if (m["schema_name"].lower(), m["table_name"].lower()) in read}
     return [c for c in columns if c.lower() in hit]
+
+
+def relations_behind(answer: dict) -> set[str]:
+    """Every relation an answer's checks read: its models, their sources and its controls' tables."""
+    from havn.engine.wizard.plan import table_refs
+
+    out = {str(m).lower() for m in [*(answer.get("models") or []), *(answer.get("sources") or [])]}
+    for sql in [(answer.get("drill") or {}).get("sql"), *(c.get("sql") for c in answer.get("controls") or [])]:
+        if sql:
+            out |= table_refs(str(sql))[0]
+    return out
+
+
+def shown_checks(conn, project_dir: Path, checks: list[dict], answer: dict, user: dict, locale: str) -> list[dict]:
+    """``checks`` in ``locale``, as ``user`` may see them.
+
+    The checks compare totals over every row, read as the system. Someone a
+    masking or row policy limits on any table behind the answer gets which
+    checks there are and how they went, without the figures or names in them.
+    """
+    from havn.engine.wizard.reconcile import in_locale
+
+    checks = in_locale(checks, locale)
+    policies = _policies(conn, project_dir, user)
+    if policies.subject_to_policies:
+        limited = policies.masked | set(policies.rows) | set(policies.opaque)
+        for name in relations_behind(answer):
+            schema, _, table = name.partition(".")
+            key = (schema, table)
+            if key in limited or limited & set(policies.snapshot.catalog.closure(key)):
+                return [{k: c[k] for k in ("id", "label", "status") if k in c} for c in checks]
+    return checks
 
 
 def read_rows(conn, sql: str, user: dict, *, params: dict | None = None, limit: int = RESULT_ROW_CAP) -> dict:

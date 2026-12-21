@@ -76,6 +76,35 @@ def drop_relation(conn, schema: str, table: str) -> bool:
     return True
 
 
+def parser_reads(sql: str) -> tuple[set[str], int]:
+    """The tables ``sql`` reads and how many subqueries it has, by DuckDB's own parser.
+
+    sqlglot can read a statement differently from the engine that runs it, so
+    what it finds is compared with this. Nothing is run and no warehouse is opened.
+    """
+    import json
+
+    from havn.engine.sql_safety import _parser_conn
+
+    tree = json.loads(_parser_conn().execute("SELECT json_serialize_sql(?)", [sql]).fetchall()[0][0])
+    tables: set[str] = set()
+    subqueries = 0
+    stack = [tree]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, list):
+            stack += node
+        elif isinstance(node, dict):
+            if node.get("type") == "BASE_TABLE" or "BASE_TABLE" in str(node.get("class") or ""):
+                name = str(node.get("table_name") or "").lower()
+                schema = str(node.get("schema_name") or "").lower()
+                tables.add(f"{schema}.{name}" if schema else name)
+            if node.get("class") == "SUBQUERY":
+                subqueries += 1
+            stack += node.values()
+    return tables, subqueries
+
+
 def last_built(conn, model: str) -> Any:
     try:
         rows = conn.execute(

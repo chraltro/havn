@@ -87,7 +87,7 @@ plan:
     sql: >-
       SELECT invoice_number, invoice_date, due_date, customer_name, amount_outstanding
       FROM silver.open_invoices
-      WHERE customer_name = $customer_name
+      WHERE customer_name IS NOT DISTINCT FROM $customer_name
       ORDER BY due_date, invoice_number
     params: [customer_name]
     measure_column: amount_outstanding

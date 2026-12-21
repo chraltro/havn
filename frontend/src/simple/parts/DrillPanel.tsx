@@ -3,14 +3,14 @@ import { createPortal } from "react-dom";
 import FocusTrap from "../../FocusTrap";
 import { useCopy } from "../context";
 import { amount, when, whole } from "../format";
-import type { Drill } from "../types";
+import type { Drill, DrillParams } from "../types";
 import Button from "./Button";
 import DataTable from "./DataTable";
 import Delayed from "./Delayed";
 import Mark from "./Mark";
 
 export interface DrillAt {
-  params: Record<string, string>;
+  params: DrillParams;
   value: number;
   /** The number's column type: a count has no decimals. */
   type?: string;
@@ -20,7 +20,7 @@ export interface DrillAt {
 
 interface Props {
   at: DrillAt;
-  load: (params: Record<string, string>) => Promise<Drill>;
+  load: (params: DrillParams) => Promise<Drill>;
   onClose: () => void;
 }
 

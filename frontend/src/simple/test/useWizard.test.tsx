@@ -94,6 +94,10 @@ describe("useWizard", () => {
     act(() => result.current.send("continue"));
     await tick();
     expect(result.current.refused).toBe("Bare en administrator kan koble til datakilder.");
+    serve(() => ({ body: review }));
+    act(() => result.current.send("continue"));
+    await tick();
+    expect(result.current.refused).toBeNull();
   });
 
   it("keeps the screen when the network fails, and sends the same answer again on retry", async () => {
@@ -109,6 +113,29 @@ describe("useWizard", () => {
     await tick();
     expect(calls.map((c) => c.body.text)).toEqual(["Fiken", "Fiken"]);
     expect(result.current.offline).toBe(false);
+    expect(result.current.view?.step.id).toBe(review.step.id);
+  });
+
+  it("sends what the form holds by then when it is sent again", async () => {
+    let down = true;
+    let typed = "Fiken";
+    const calls = serve(() => (down ? new TypeError("Failed to fetch") : { body: review }));
+    const { result } = open(choose);
+    act(() => result.current.send("continue", () => ({ text: typed })));
+    await tick();
+    down = false;
+    typed = "Tripletex";
+    act(() => result.current.retry());
+    await tick();
+    expect(calls.map((c) => c.body.text)).toEqual(["Fiken", "Tripletex"]);
+  });
+
+  it("loads the session when it is opened a second time", async () => {
+    const calls = serve(() => ({ body: review }));
+    open(choose).unmount();
+    const { result } = renderHook(() => useWizard(id));
+    await tick();
+    expect(calls.map((c) => c.at)).toEqual([`GET /wizard/sessions/${id}`]);
     expect(result.current.view?.step.id).toBe(review.step.id);
   });
 

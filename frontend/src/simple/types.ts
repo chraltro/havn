@@ -57,7 +57,8 @@ export interface Check {
   id: string;
   label: string;
   status: "pass" | "warn" | "fail";
-  detail: string;
+  /** Absent for a reader who may not see every row the check adds up. */
+  detail?: string;
 }
 
 export interface Headline {
@@ -81,6 +82,9 @@ export interface Chart {
   y: string;
   series: string | null;
 }
+
+/** The drill query's parameters from one row; null where the row's cell is empty. */
+export type DrillParams = Record<string, string | null>;
 
 export interface Drill extends Table {
   aggregate_value: number | null;
@@ -131,7 +135,8 @@ export interface Answer {
   checks: Check[];
   checked_at: string | null;
   freshness: { last_built_at: string | null; last_sync_at: string | null };
-  refresh: { running: boolean };
+  /** `failed`: the newest finished run did not go through. */
+  refresh: { running: boolean; failed: boolean };
   can: { refresh: boolean; delete: boolean };
 }
 

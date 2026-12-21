@@ -3,6 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { STEPS } from "../steps";
 import type { Step } from "../types";
+import type { Answered, Send } from "../useWizard";
 import { fixtures, makeStep, payload, serve, show } from "./helpers";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -12,15 +13,39 @@ const session = payload("goal").session;
 function open(step: Step, over: Record<string, unknown> = {}) {
   const send = vi.fn();
   const cancel = vi.fn();
+  // The hook reads a form when it sends, so what is compared here is what it would read.
+  const answer: Send = (action, values, text) => {
+    const read = typeof values === "function" ? (values as () => Answered)() : { values, text };
+    send(action, read.values ?? {}, read.text ?? null);
+  };
   const Step = STEPS[step.component];
   const ui = (more = {}) => (
-    <Step step={step} session={session} sending={false} fieldErrors={{}} send={send} cancel={cancel} {...over} {...more} />
+    <Step step={step} session={session} sending={false} fieldErrors={{}} send={answer} cancel={cancel} {...over} {...more} />
   );
-  const { rerender } = show(ui());
-  return { user: userEvent.setup(), send, cancel, again: (more: object) => rerender(ui(more)) };
+  const { rerender, unmount } = show(ui());
+  return { user: userEvent.setup(), send, cancel, unmount, again: (more: object) => rerender(ui(more)) };
 }
 const recorded = (name: string) => payload(name).step;
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
+
+describe("the keyboard", () => {
+  it("goes to the field that was refused", async () => {
+    const step = makeStep("form", { fields: [{ name: "token", label: "Nøkkel" }] });
+    const { again } = open(step, { sending: true });
+    (document.activeElement as HTMLElement).blur();
+    again({ sending: false, fieldErrors: { token: "Fyll ut dette feltet." } });
+    expect(document.activeElement).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent("Fyll ut dette feltet.");
+  });
+
+  it("goes back to the button that asked what to change", async () => {
+    const { user } = open(recorded("plan_review"));
+    const name = recorded("plan_review").actions.find((a) => a.id === "change")!.label;
+    await user.click(button(name));
+    await user.click(button("Tilbake til planen"));
+    expect(button(name)).toHaveFocus();
+  });
+});
 
 describe("the registry", () => {
   it("has the server's ten components", () => {
@@ -48,12 +73,31 @@ describe("every step", () => {
   });
 });
 
+describe("a draft", () => {
+  it("is still there when the view is put up again on the same step, and gone on the next", async () => {
+    const { user, unmount } = open({ ...recorded("goal"), id: "st_draft" });
+    await user.type(screen.getByLabelText("Med egne ord"), "snitt per kunde");
+    unmount();
+    const again = open({ ...recorded("goal"), id: "st_draft" });
+    expect(screen.getByLabelText("Med egne ord")).toHaveValue("snitt per kunde");
+    again.unmount();
+    open({ ...recorded("goal"), id: "st_other" });
+    expect(screen.getByLabelText("Med egne ord")).toHaveValue("");
+  });
+
+  it("starts from what the server says was typed before", () => {
+    const step = recorded("goal");
+    open({ ...step, id: "st_typed", props: { ...step.props, text: "omsetning per by" } });
+    expect(screen.getByLabelText("Med egne ord")).toHaveValue("omsetning per by");
+  });
+});
+
 describe("choice", () => {
   it("answers with the pressed option", async () => {
     const { user, send } = open(recorded("choose_source"));
     await user.tab();
     await user.keyboard("{Enter}");
-    expect(send).toHaveBeenCalledWith("continue", { selected: ["demo_accounting"] });
+    expect(send).toHaveBeenCalledWith("continue", { selected: ["demo_accounting"] }, null);
   });
 
   it("sends the free text on Enter, and nothing while it is empty", async () => {
@@ -102,10 +146,10 @@ describe("form", () => {
     expect(send).toHaveBeenCalledWith(
       "test",
       { fields: { company: "Demo AS", token: "s3cret", days: "1000.5", env: "prod" } },
-      undefined,
+      null,
     );
     await user.click(button("Gå tilbake"));
-    expect(send).toHaveBeenLastCalledWith("back");
+    expect(send).toHaveBeenLastCalledWith("back", {}, null);
   });
 
   it("puts each message at its field, keeps what was typed and empties the secret", async () => {
@@ -181,7 +225,7 @@ describe("plan_review", () => {
     const { user, send } = open(recorded("plan_review"));
     expect(screen.getByText("Måned, Kunde, Omsetning")).toBeInTheDocument();
     await user.click(button("Bygg dette"));
-    expect(send).toHaveBeenCalledWith("build", undefined, undefined);
+    expect(send).toHaveBeenCalledWith("build", {}, null);
   });
 
   it("uses the plan's own names for the columns", () => {
@@ -248,7 +292,7 @@ describe("result", () => {
   it("confirms, or asks what is wrong", async () => {
     const { user, send } = open(recorded("result"));
     await user.click(button("Dette stemmer"));
-    expect(send).toHaveBeenLastCalledWith("confirm", undefined, undefined);
+    expect(send).toHaveBeenLastCalledWith("confirm", {}, null);
     await user.click(button("Noe er feil"));
     await user.type(screen.getByLabelText("Noe er feil"), "Mangler kreditnotaer{Enter}");
     expect(send).toHaveBeenLastCalledWith("wrong", {}, "Mangler kreditnotaer");
@@ -263,7 +307,7 @@ describe("schedule", () => {
     daily.focus();
     await user.keyboard("{ArrowDown}");
     await user.click(button("Lagre"));
-    expect(send).toHaveBeenCalledWith("save", { selected: "weekly" }, undefined);
+    expect(send).toHaveBeenCalledWith("save", { selected: "weekly" }, null);
     expect(screen.getByText(/Europe\/Oslo/)).toBeInTheDocument();
   });
 });
@@ -276,9 +320,9 @@ describe("message", () => {
     expect(screen.getByText("HTTP 500")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Til forsiden" })).toHaveAttribute("href", "/simple");
     await user.click(button("Koble til en kilde til"));
-    expect(send).toHaveBeenLastCalledWith("another");
+    expect(send).toHaveBeenLastCalledWith("another", {}, null);
     await user.click(button("Still det første spørsmålet"));
-    expect(send).toHaveBeenLastCalledWith("ask", undefined, undefined);
+    expect(send).toHaveBeenLastCalledWith("ask", {}, null);
   });
 
   it("makes the engineer view the one / opens when it is followed", async () => {
@@ -310,6 +354,6 @@ describe("compose", () => {
     expect(screen.getByText("Se i hovedboken.")).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "3000" })).toBeInTheDocument();
     await user.type(screen.getByLabelText("Konto"), "3100{Enter}");
-    expect(send).toHaveBeenCalledWith("continue", { fields: { account: "3100" } }, undefined);
+    expect(send).toHaveBeenCalledWith("continue", { fields: { account: "3100" } }, null);
   });
 });

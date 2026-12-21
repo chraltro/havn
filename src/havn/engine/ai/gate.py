@@ -13,8 +13,9 @@ Two things protect a value:
   its values (``_havn.ai_column_visibility``). A column with no decision is
   hidden: :func:`is_visible` is the default-deny rule and the only place it
   is written down.
-- **Masking.** Sample rows are read through the governed read path as the
-  role ``ai``. No masking policy exempts that role, so every policy applies.
+- **Governance.** Sample rows and statistics are read through the governed
+  read path as the role ``ai``. No masking policy exempts that role, so every
+  masking and row policy applies.
 
 Column and table names are always sent; the visibility screen says so.
 """
@@ -169,6 +170,10 @@ _PERSON_TABLE_WORDS = (
     "employee", "ansatt", "staff", "contact", "kontakt", "person", "people",
     "user", "bruker", "member", "medlem",
 )
+_FREE_TEXT_TOKENS = {
+    "description", "beskrivelse", "comment", "comments", "kommentar", "note", "notes", "notat", "memo",
+    "message", "melding", "remark", "remarks", "merknad",
+}
 _CONTACT_PARTS = (
     "email", "epost", "e_post", "phone", "telefon", "mobil", "address", "adresse",
     "birth", "fodsel", "ssn", "fnr", "personnummer", "iban", "kontonummer", "account_number",
@@ -213,6 +218,12 @@ def _name_contact(column: str, table: str) -> bool:
             continue
         return True
     return False
+
+
+def _name_free_text(column: str) -> bool:
+    """A column people write in. ``Faktura 10023 Kari Nordmann`` is too short for the value check."""
+    tokens = column.lower().split("_")
+    return tokens[-1] in _FREE_TEXT_TOKENS and "credit" not in tokens
 
 
 def _mod11(digits: str, weights: tuple[int, ...]) -> int | None:
@@ -290,6 +301,8 @@ def detect_columns(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> 
             reason = "name_person"
         elif _name_contact(column, table):
             reason = "name_contact"
+        elif col_type.upper().startswith("VARCHAR") and _name_free_text(column):
+            reason = "free_text"
         elif col_type.upper().startswith("VARCHAR"):
             values = [
                 str(r[0]) for r in conn.execute(
@@ -330,6 +343,55 @@ def _plain(value: Any) -> Any:
     return text[:SAMPLE_STRING_CHARS]
 
 
+def _number(value: Any) -> Any:
+    """A figure as a number: the read path returns DECIMAL as text. A masked one stays text."""
+    try:
+        return _plain(value) if value is None or not isinstance(value, str) else float(value)
+    except ValueError:
+        return _plain(value)
+
+
+def _type_name(col_type: str) -> str:
+    """The type without the values an ENUM lists: they are rows of the column."""
+    return re.sub(r"ENUM\(.*\)", "ENUM", col_type, flags=re.IGNORECASE | re.DOTALL)
+
+
+#: Columns per statistics query: each needs a distinct count, and those hold their values in memory.
+_STATS_BATCH = 8
+
+
+def _statistics(conn, rel: str, cols: list[tuple[str, str]], visible: set[str], project_dir) -> tuple[int | None, dict]:
+    """``(row count, {column: (non-null, distinct, min, max)})`` as :data:`AI_IDENTITY` may see them.
+
+    Empty when governance refuses the reading: a model may then know the
+    columns' names and types only.
+    """
+    from havn.engine.governed_query import GovernedQueryError, run_governed_query
+
+    row_count: int | None = None
+    stats: dict[str, tuple] = {}
+    for start in range(0, max(len(cols), 1), _STATS_BATCH):
+        batch = cols[start:start + _STATS_BATCH]
+        parts, take = ["count(*)"], []
+        for name, col_type in batch:
+            ranged = name in visible and (_is_numeric(col_type) or _is_date(col_type))
+            parts += [f"count({_q(name)})", f"count(DISTINCT {_q(name)})"]
+            parts += [f"min({_q(name)})", f"max({_q(name)})"] if ranged else ["NULL", "NULL"]
+            take.append(name)
+        select = ", ".join(f"{p} AS s{i}" for i, p in enumerate(parts))
+        try:
+            result = run_governed_query(conn, f"SELECT {select} FROM {rel}", AI_IDENTITY, row_cap=1,
+                                        project_dir=project_dir, task_label="ai:statistics")
+        except GovernedQueryError as e:
+            logger.info("No statistics on %s for the model: %s", rel, e)
+            continue
+        row = result["rows"][0]
+        row_count = int(row[0])
+        for i, name in enumerate(take):
+            stats[name] = tuple(row[1 + 4 * i:5 + 4 * i])
+    return row_count, stats
+
+
 def table_context(
     conn: duckdb.DuckDBPyConnection,
     schema: str,
@@ -346,43 +408,36 @@ def table_context(
     columns one by one and are read as :data:`AI_IDENTITY`; with no visible
     column no sample query runs.
     """
-    from havn.engine.governed_query import run_governed_query
+    from havn.engine.governed_query import GovernedQueryError, run_governed_query
 
     rel = _relation(schema, table)
     visibility = get_visibility(conn, schema, table)
     cols = _columns(conn, schema, table)
-    row_count = int(conn.execute(f"SELECT count(*) FROM {rel}").fetchall()[0][0])
+    visible_cols = [name for name, _ in cols if is_visible(visibility, name)]
+    row_count, stats = _statistics(conn, rel, cols, set(visible_cols), project_dir)
     columns: list[dict] = []
-    visible_cols: list[str] = []
     for name, col_type in cols:
-        visible = is_visible(visibility, name)
-        stats = conn.execute(
-            f"SELECT count(*) - count({_q(name)}), count(DISTINCT {_q(name)}) FROM {rel}"
-        ).fetchall()[0]
-        entry: dict[str, Any] = {
-            "name": name,
-            "type": col_type,
-            "visible": visible,
-            "null_fraction": round(float(stats[0]) / row_count, 4) if row_count else 0.0,
-            "distinct": int(stats[1]),
-        }
-        if visible:
-            visible_cols.append(name)
-            if _is_numeric(col_type) or _is_date(col_type):
-                lo, hi = conn.execute(f"SELECT min({_q(name)}), max({_q(name)}) FROM {rel}").fetchall()[0]
-                entry["min"] = _plain(lo)
-                entry["max"] = _plain(hi)
+        entry: dict[str, Any] = {"name": name, "type": _type_name(col_type), "visible": name in visible_cols}
+        if name in stats:
+            filled, distinct, lo, hi = stats[name]
+            entry["null_fraction"] = round(1 - float(filled) / row_count, 4) if row_count else 0.0
+            entry["distinct"] = int(distinct)
+            if entry["visible"] and (_is_numeric(col_type) or _is_date(col_type)):
+                as_shown = _number if _is_numeric(col_type) else _plain
+                entry["min"], entry["max"] = as_shown(lo), as_shown(hi)
         columns.append(entry)
 
     samples: list[dict] = []
     if visible_cols and sample_rows > 0:
         sql = f"SELECT {', '.join(_q(c) for c in visible_cols)} FROM {rel} LIMIT {int(sample_rows)}"
-        result = run_governed_query(
-            conn, sql, AI_IDENTITY, row_cap=int(sample_rows), project_dir=project_dir,
-            task_label="ai:samples",
-        )
-        names = result["columns"]
-        samples = [{c: _plain(v) for c, v in zip(names, row)} for row in result["rows"]]
+        try:
+            result = run_governed_query(
+                conn, sql, AI_IDENTITY, row_cap=int(sample_rows), project_dir=project_dir,
+                task_label="ai:samples",
+            )
+            samples = [{c: _plain(v) for c, v in zip(result["columns"], row)} for row in result["rows"]]
+        except GovernedQueryError as e:
+            logger.info("No sample rows of %s for the model: %s", rel, e)
     return {
         "table": f"{schema}.{table}".lower(),
         "row_count": row_count,
@@ -395,19 +450,50 @@ def table_context(
 # Error text
 # ---------------------------------------------------------------------------
 
-_QUOTED_RE = re.compile(r"'([^']*)'|\"([^\"]*)\"")
+_QUOTED_RE = re.compile(r"'((?:[^']|'')*)'|\"((?:[^\"]|\"\")*)\"")
 _DIGITS_RE = re.compile(r"\d{6,}")
+_ENUM_TYPE_RE = re.compile(r"ENUM\((?:[^()']|'(?:[^']|'')*')*\)", re.IGNORECASE)
+#: ``Conversion Error:``, ``ConversionException:``: what stands before a DuckDB message.
+_ERROR_CLASS_RE = re.compile(r"\b(\w+?) ?(Error|Exception)\s*:")
+#: Errors raised before any row is read. Their message is about the SQL.
+_COMPILE_ERRORS = frozenset({"binder", "catalog", "parser", "syntax", "permission", "dependency"})
+#: Names of the others, as far as they tell a model what to correct.
+_RUN_ERRORS = ("Conversion", "Invalid Input", "InvalidInput", "Out of Range", "OutOfRange", "Constraint",
+               "Out of Memory", "OutOfMemory", "Not implemented", "NotImplemented", "Interrupt")
+_TYPE_WORDS = frozenset({
+    "BOOLEAN", "TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT", "INT8", "INT16", "INT32", "INT64", "INT128",
+    "FLOAT", "DOUBLE", "DECIMAL", "VARCHAR", "DATE", "TIME", "TIMESTAMP", "INTERVAL", "UUID", "BLOB", "STRUCT",
+    "LIST", "MAP", "ENUM", "JSON",
+})
+
+
+def _run_error(text: str) -> tuple[int, int, str] | None:
+    """Where the first error raised while rows were read stands in ``text``, and what to call it."""
+    import builtins
+
+    for m in _ERROR_CLASS_RE.finditer(text):
+        word = m.group(1)
+        if word.lower() in _COMPILE_ERRORS or hasattr(builtins, word + m.group(2)):
+            continue
+        before = text[:m.end(1)]
+        name = next((n for n in _RUN_ERRORS if before.endswith(n)), None)
+        start = m.end(1) - len(name) if name else m.start()
+        return start, m.end(), f"{name} Error" if name else "Error"
+    return None
 
 
 def scrub_text(text: str, identifiers) -> str:
     """Remove values from ``text`` before it can enter a prompt.
 
-    DuckDB puts row values into conversion errors (``Could not convert
-    string 'Kari Nordmann' to INT32``). Quoted spans that are not a known
-    schema, table, column or model name become ``<value>``, runs of six or
-    more digits become ``<number>``, and the result is cut to 2000
+    An error raised while rows are read holds row values, quoted or not
+    (``Could not convert string 'Kari O'Brien' to INT32``, ``decimal value
+    665``). Of such an error only its class is kept, with the known names and
+    the types it mentions. In any other text, quoted spans that are not a
+    known schema, table, column or model name become ``<value>`` and runs of
+    six or more digits become ``<number>``. The result is cut to 2000
     characters.
     """
+    text = str(text or "")
     known = set()
     for ident in identifiers or ():
         s = str(ident).lower()
@@ -421,6 +507,15 @@ def scrub_text(text: str, identifiers) -> str:
             return m.group(0)
         return f"{quote}<value>{quote}"
 
-    out = _QUOTED_RE.sub(quoted, str(text or ""))
+    raised = _run_error(text)
+    if raised:
+        start, end, kind = raised
+        words = dict.fromkeys(re.findall(r"\w+", text[end:]))
+        kept = [w for w in words if w.lower() in known] + [w for w in words if w in _TYPE_WORDS]
+        text = text[:start] + kind + (f" ({', '.join(kept)})" if kept else "")
+    elif _ERROR_CLASS_RE.search(text) and text.count("'") % 2:
+        # An apostrophe in a value: which quotes belong together cannot be told.
+        text = text[:text.index("'")] + "'<value>'" + text[text.rindex("'") + 1:]
+    out = _QUOTED_RE.sub(quoted, _ENUM_TYPE_RE.sub("ENUM", text))
     out = _DIGITS_RE.sub("<number>", out)
     return out[:2000]

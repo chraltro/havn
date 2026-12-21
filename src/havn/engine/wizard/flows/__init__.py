@@ -122,6 +122,8 @@ class Flow:
     #: Copy key shown when a permission is missing.
     forbidden_key: str = "needs_editor"
     identifiers: Callable[[Ctx], list[str]] = field(default=lambda ctx: [])
+    #: Removes what a session built and nobody confirmed. Runs in the background when it is cancelled.
+    abandon: Callable[[Ctx], None] | None = None
 
 
 FLOWS: dict[str, Flow] = {}
@@ -265,18 +267,18 @@ def _start_job(rt: Runtime, session_id: str, user: dict) -> None:
         with sessions.lock_for(session_id):
             s = sessions.load(rt.project_dir, session_id)
         job = dict(s.job or {})
-        if job.get("status") != "running":
-            return  # cancelled before the thread got going
         flow = flow_for(s.kind)
-        state = flow.states[job["state"]]
         ctx = Ctx(rt, s, user)
+        if job.get("status") != "running":
+            return _abandon(ctx)  # cancelled before the thread got going
+        state = flow.states[job["state"]]
         handle = jobs.JobHandle(rt.project_dir, session_id, job["id"])
         next_state: str | None = None
         problem: str | None = None
         try:
             next_state = state.job(ctx, handle)
         except jobs.JobCancelled:
-            return
+            return _abandon(ctx)
         except WizardProblem as e:
             problem = e.message
         except GateBusyError:
@@ -288,29 +290,58 @@ def _start_job(rt: Runtime, session_id: str, user: dict) -> None:
             problem = scrub_text(f"{type(e).__name__}: {e}", flow.identifiers(ctx)) or ctx.t("problem.unexpected")
         with sessions.lock_for(session_id):
             fresh = sessions.load(rt.project_dir, session_id)
-            if not fresh.job or fresh.job.get("id") != job["id"] or fresh.job.get("status") != "running":
-                return  # cancelled or replaced meanwhile
-            fresh.data = ctx.session.data
-            fresh.job["status"] = "failed" if problem else "done"
-            fresh.job["error"] = problem
-            fresh.job["finished_at"] = sessions.now()
-            fresh.job["tasks"] = [dict(x) for x in (fresh.step.get("props") or {}).get("tasks", fresh.job.get("tasks", []))]
-            ctx.session = fresh
-            try:
-                if problem:
-                    _to_problem(ctx, job["state"], problem)
-                else:
-                    enter(ctx, next_state or "problem")
-            except Exception as e:  # a step builder failed: never leave the session pending
-                logger.exception("Entering the next wizard state failed")
-                from havn.engine.ai.gate import scrub_text
-
-                _to_problem(ctx, job["state"], scrub_text(str(e), flow.identifiers(ctx)))
-            fresh.revision += 1
-            sessions.save(rt.project_dir, fresh)
-        _after_enter(rt, fresh, user)
+            stopped = not fresh.job or fresh.job.get("id") != job["id"] or fresh.job.get("status") != "running"
+            if not stopped:
+                _end_job(ctx, fresh, next_state, problem)
+        if not stopped:
+            _after_enter(rt, fresh, user)
+        elif fresh.state == "cancelled":
+            _abandon(ctx)
 
     jobs.start(session_id, run)
+
+
+def _end_job(ctx: Ctx, fresh: Session, next_state: str | None, problem: str | None) -> None:
+    """Close the job on ``fresh``, with the data the job left, and enter the next state. Under the session's lock."""
+    failed = fresh.job["state"]
+    fresh.data = ctx.session.data
+    fresh.job["status"] = "failed" if problem else "done"
+    fresh.job["error"] = problem
+    fresh.job["finished_at"] = sessions.now()
+    fresh.job["tasks"] = [dict(x) for x in (fresh.step.get("props") or {}).get("tasks", fresh.job.get("tasks", []))]
+    ctx.session = fresh
+    if problem:
+        _to_problem(ctx, failed, problem)
+    else:
+        _enter_safely(ctx, next_state or "problem", failed)
+    fresh.revision += 1
+    sessions.save(ctx.rt.project_dir, fresh)
+
+
+def _enter_safely(ctx: Ctx, state_name: str, came_from: str, *, error: str | None = None) -> None:
+    """``enter``; a step that cannot be built becomes ``problem``, never a pending session or a server error."""
+    from havn.engine.ai.gate import scrub_text
+
+    try:
+        enter(ctx, state_name, error=error)
+    except Exception as e:  # noqa: BLE001 - logged, and shown scrubbed
+        logger.exception("Entering the wizard state %s failed", state_name)
+        _to_problem(ctx, came_from, scrub_text(f"{type(e).__name__}: {e}", flow_for(ctx.session.kind).identifiers(ctx)))
+
+
+def _abandon(ctx: Ctx) -> None:
+    """Run the flow's ``abandon`` for a cancelled session, and save what it left of the session's data."""
+    flow, s = flow_for(ctx.session.kind), ctx.session
+    if flow.abandon is None:
+        return
+    try:
+        flow.abandon(ctx)
+        with sessions.lock_for(s.id):
+            fresh = sessions.load(ctx.rt.project_dir, s.id)
+            fresh.data = s.data
+            sessions.save(ctx.rt.project_dir, fresh)
+    except Exception:
+        logger.exception("Could not remove what wizard session %s built", s.id)
 
 
 def _to_problem(ctx: Ctx, failed_state: str, message: str) -> None:
@@ -345,7 +376,11 @@ def mark_interrupted(rt: Runtime) -> None:
         s.revision += 1
         sessions.save(rt.project_dir, s)
 
-    sessions.interrupted_once(rt.project_dir, mark)
+    def abandoned(s: Session) -> None:
+        ctx = Ctx(rt, s, {"username": s.user, "role": "admin"})
+        jobs.start(s.id, lambda: _abandon(ctx), after=True)
+
+    sessions.interrupted_once(rt.project_dir, mark, abandoned)
 
 
 def create(rt: Runtime, kind: str, user: dict, locale: str) -> Session:
@@ -410,26 +445,34 @@ def answer(rt: Runtime, session_id: str, body: dict, user: dict) -> Session:
         go = state.handle(ctx, Answer(str(body.get("action")), values, text))
         if go.session is not None:
             return go.session
-        enter(ctx, go.state, error=go.error)
+        _enter_safely(ctx, go.state, s.state, error=go.error)
         s.revision += 1
         sessions.save(rt.project_dir, s)
     _after_enter(rt, s, user)
     return s
 
 
-def cancel(rt: Runtime, session_id: str, user: dict) -> Session:
+def cancel(rt: Runtime, session_id: str, user: dict, *, unused: bool = False) -> Session:
+    """Cancel a session. ``unused`` only one that is still on its first step: the
+    caller read the list of sessions a while ago, and another tab may have gone on since."""
+    mark_interrupted(rt)
+    running = False
     with sessions.lock_for(session_id):
         s = sessions.load(rt.project_dir, session_id)
         _check_owner(s, user)
-        if s.finished:
+        if s.finished or (unused and s.state != flow_for(s.kind).start):
             return s
         if s.job and s.job.get("status") == "running":
+            running = True  # the job itself removes what it built, when it notices
             jobs.cancel_event(s.id).set()
             s.job["status"] = "cancelled"
         ctx = Ctx(rt, s, user)
         enter(ctx, "cancelled")
         s.revision += 1
         sessions.save(rt.project_dir, s)
+    if not running and flow_for(s.kind).abandon is not None and s.data.get("build"):
+        ctx = Ctx(rt, sessions.load(rt.project_dir, session_id), user)
+        jobs.start(session_id, lambda: _abandon(ctx), after=True)
     return s
 
 

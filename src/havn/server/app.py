@@ -168,7 +168,16 @@ async def simple_only_lock(request, call_next):
     from starlette.concurrency import run_in_threadpool
     from starlette.responses import JSONResponse
 
-    if is_simple_only(await run_in_threadpool(_get_user, request)):
+    try:
+        user = await run_in_threadpool(_get_user, request)
+    except Exception:  # the warehouse is busy or gone
+        # The API would look the user up again, and must not succeed there for
+        # someone this check could not recognise. Other paths take no havn
+        # user: /metrics has its own token.
+        if path.startswith("/api/"):
+            raise
+        return await call_next(request)
+    if is_simple_only(user):
         return JSONResponse(status_code=403, content={"detail": "This account can only use the simple view"})
     return await call_next(request)
 

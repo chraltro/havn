@@ -8,6 +8,7 @@ shared directory, so nothing here may carry a workspace's data or names.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import threading
@@ -38,9 +39,13 @@ def append_request(project_dir: Path, kind: str, text: str | None) -> None:
         "text": scrub_text(text or "", [])[:MAX_REQUEST_TEXT],
     }
     path = requests_path(project_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with _append_lock, path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(line, ensure_ascii=False) + "\n")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with _append_lock, path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(line, ensure_ascii=False) + "\n")
+    except OSError:
+        # The registry may be a shared folder that is gone; the user's own work goes on.
+        logging.getLogger("havn.wizard").warning("Could not write to %s", path, exc_info=True)
 
 
 def playbooks_dir(project_dir: Path) -> Path:
@@ -53,8 +58,6 @@ def candidates_dir(project_dir: Path) -> Path:
 
 def _load_dir(folder: Path) -> dict:
     """Every readable playbook in ``folder``; a broken file is skipped, never fatal."""
-    import logging
-
     import yaml
 
     from havn.engine.wizard.library import LibraryError, parse_playbook
@@ -178,7 +181,8 @@ def all_playbooks(project_dir: Path) -> dict:
 # Candidates
 # ---------------------------------------------------------------------------
 
-_YAML_STRING_RE = re.compile(r"'((?:[^']|'')*)'|\"((?:[^\"\\]|\\.)*)\"")
+# An apostrophe inside a word ("the customer's name") opens nothing, and no string runs over a line's end.
+_YAML_STRING_RE = re.compile(r"(?<!\w)'((?:[^'\n]|'')*)'(?!\w)|\"((?:[^\"\\]|\\.)*)\"")
 _LONG_NUMBER_RE = re.compile(r"\d{5,}")
 
 
@@ -218,7 +222,8 @@ def derive_requires(plan: dict, columns: dict[str, set[str]]) -> list[dict]:
 
 
 def review_items(plan: dict) -> list[str]:
-    """Every string literal and every number of five or more digits in the plan's SQL and metrics.
+    """Every string literal and every number of five or more digits in the plan's SQL, assertions and
+    metrics, and the same in its texts: quoted words, long numbers and column docs.
 
     A literal may be one customer's data; a person reads each before the
     candidate is offered to anyone else.
@@ -240,11 +245,33 @@ def review_items(plan: dict) -> list[str]:
             elif _LONG_NUMBER_RE.search(str(lit.this)):
                 items.append(str(lit.this))
     for f in plan.get("files") or []:
-        if str(f.get("path") or "").endswith(".yml"):
-            text = str(f.get("content") or "")
-            items += [m.group(1) if m.group(1) is not None else m.group(2) for m in _YAML_STRING_RE.finditer(text)]
-            items += _LONG_NUMBER_RE.findall(text)
-    return list(dict.fromkeys(items))
+        text = str(f.get("content") or "")
+        if not str(f.get("path") or "").endswith(".yml"):
+            directives = [ln.strip() for ln in text.splitlines() if ln.strip().startswith("@")]
+            items += [ln.partition(":")[2].strip() for ln in directives if ln.startswith("@col")]
+            text = "\n".join(ln for ln in directives if not ln.startswith(("@col", "@config")))
+        items += _quoted_and_long(text)
+    items += _quoted_and_long("\n".join(_texts(plan)))
+    return [i for i in dict.fromkeys(items) if i.strip()]
+
+
+def _quoted_and_long(text: str) -> list[str]:
+    return ([m.group(1) if m.group(1) is not None else m.group(2) for m in _YAML_STRING_RE.finditer(text)]
+            + _LONG_NUMBER_RE.findall(text))
+
+
+def _texts(plan: dict) -> list[str]:
+    """The plan's own words in every language: what a person in another workspace would read."""
+    def strings(value) -> list[str]:
+        if isinstance(value, dict):
+            return [s for v in value.values() for s in strings(v)]
+        if isinstance(value, list):
+            return [s for v in value for s in strings(v)]
+        return [value] if isinstance(value, str) else []
+
+    labels = [c.get("label") for c in plan.get("controls") or []]
+    return strings([plan.get(k) for k in ("title", "summary", "steps", "assumptions")] + labels
+                   + [(plan.get("answer") or {}).get("labels")])
 
 
 def with_models_it_reads(plan: dict, models: list, project_dir: Path) -> dict:

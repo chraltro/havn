@@ -26,6 +26,7 @@ from typing import Any
 TOLERANCE = Decimal("0.005")
 TOP_ROWS = 5
 SAMPLE_ROWS = 20
+LOCALES = ("nb", "en")
 
 
 def _dec(value: Any) -> Decimal | None:
@@ -71,11 +72,12 @@ def _fmt(value: Decimal | None, locale: str) -> str:
     return text
 
 
-def _check(cid: str, label: str, status: str, detail: str, summary: str | None = None, **extra) -> dict:
+def _check(cid: str, label: str | dict, status: str, detail: str | dict, summary: str | None = None, **extra) -> dict:
     """``detail`` is for the person (it may hold numbers and names); ``summary``
     is what a repair call may see, and holds neither."""
-    out = {"id": cid, "label": label, "status": status, "detail": detail,
-           "summary": summary if summary is not None else detail}
+    if summary is None:
+        summary = detail["en"] if isinstance(detail, dict) else detail
+    out = {"id": cid, "label": label, "status": status, "detail": detail, "summary": summary}
     out.update({k: v for k, v in extra.items() if v is not None})
     return out
 
@@ -86,15 +88,39 @@ def answer_sql(plan: dict, metrics: dict) -> str:
     return compile_spec(QuerySpec.from_dict(plan["answer"]["spec"]), metrics)
 
 
-def reconcile(conn, plan: dict, metrics: dict, *, seed: str, locale: str) -> list[dict]:
-    """The three kinds of check for a built plan, in order."""
+def reconcile(conn, plan: dict, metrics: dict, *, seed: str, locale: str | None = None) -> list[dict]:
+    """The three kinds of check for a built plan, in order.
+
+    Without a ``locale`` every text is ``{nb, en}``: checks are stored, and
+    read later by someone who may use the other language.
+    """
+    checks = _reconcile(conn, plan, metrics, seed)
+    return checks if locale is None else in_locale(checks, locale)
+
+
+def in_locale(checks: list[dict], locale: str) -> list[dict]:
+    from havn.engine.wizard.copy import pick
+
+    return [{k: pick(v, locale) for k, v in c.items()} for c in checks]
+
+
+def _t(key: str, **fmt) -> dict[str, str]:
+    from havn.engine.wizard.copy import pick, t
+
+    return {lo: t(key, lo, **{k: pick(v, lo) for k, v in fmt.items()}) for lo in LOCALES}
+
+
+def _f(value: Decimal | None) -> dict[str, str]:
+    return {lo: _fmt(value, lo) for lo in LOCALES}
+
+
+def _reconcile(conn, plan: dict, metrics: dict, seed: str) -> list[dict]:
     from havn.engine.ai.gate import scrub_text
     from havn.engine.ai.spec import QuerySpec
     from havn.engine.semantic import compile_metric
-    from havn.engine.wizard.copy import pick, t
     from havn.engine.wizard.plan import column_labels
 
-    labels = column_labels(plan["answer"], locale)
+    named = {lo: column_labels(plan["answer"], lo) for lo in LOCALES}
     checks: list[dict] = []
     spec = QuerySpec.from_dict(plan["answer"]["spec"])
     metric_name = spec.metrics[0]
@@ -105,32 +131,32 @@ def reconcile(conn, plan: dict, metrics: dict, *, seed: str, locale: str) -> lis
         columns = [d[0] for d in cur.description]
         rows = cur.fetchall()
     except Exception as e:  # noqa: BLE001 - the summary is scrubbed below
-        checks.append(_check("answer_runs", t("check.answer_runs", locale), "fail",
+        checks.append(_check("answer_runs", _t("check.answer_runs"), "fail",
                              scrub_text(f"{type(e).__name__}: {e}", [])))
         return checks
     if not rows:
-        checks.append(_check("answer_runs", t("check.answer_runs", locale), "fail", t("check.empty", locale),
+        checks.append(_check("answer_runs", _t("check.answer_runs"), "fail", _t("check.empty"),
                              "the answer query returned no rows"))
         return checks
     at = {c.lower(): i for i, c in enumerate(columns)}
     empty = [m for m in spec.metrics if all(r[at[m.lower()]] is None for r in rows)]
     if empty:
-        named = ", ".join(labels.get(m.lower(), m) for m in empty)
+        names = {lo: ", ".join(named[lo].get(m.lower(), m) for m in empty) for lo in LOCALES}
         checks.append(_check(
-            "answer_runs", t("check.answer_runs", locale), "fail", t("check.empty_column", locale, name=named),
+            "answer_runs", _t("check.answer_runs"), "fail", _t("check.empty_column", name=names),
             f"{', '.join(empty)} is null on every row: the tables do not hold what it is calculated from. Leave it out "
             "of the answer, and say in assumptions what the data does not hold"))
         return checks
-    checks.append(_check("answer_runs", t("check.answer_runs", locale), "pass",
-                         t("check.rows", locale, rows=len(rows))))
+    checks.append(_check("answer_runs", _t("check.answer_runs"), "pass",
+                         _t("check.rows", rows=len(rows))))
 
     # R2
     drill = plan.get("drill") or {}
-    label = t("check.drill_sums_match", locale)
+    label = _t("check.drill_sums_match")
     if drill.get("aggregate") == "none":
-        checks.append(_check("drill_sums_match", label, "warn", t("check.not_row_by_row", locale)))
+        checks.append(_check("drill_sums_match", label, "warn", _t("check.not_row_by_row")))
     else:
-        checks.append(_drill_check(conn, columns, rows, spec, metric_name, drill, seed, label, locale))
+        checks.append(_drill_check(conn, columns, rows, spec, metric_name, drill, seed, label))
 
     # R3
     try:
@@ -143,7 +169,7 @@ def reconcile(conn, plan: dict, metrics: dict, *, seed: str, locale: str) -> lis
         total_error = None
     for control in plan.get("controls") or []:
         cid = f"control_{control.get('id')}"
-        clabel = pick(control.get("label"), locale) or str(control.get("id"))
+        clabel = control.get("label") or str(control.get("id"))
         strict = bool(control.get("strict"))
         if total_error:
             checks.append(_check(cid, clabel, "fail", total_error))
@@ -160,23 +186,21 @@ def reconcile(conn, plan: dict, metrics: dict, *, seed: str, locale: str) -> lis
             continue
         diff = (total or Decimal(0)) - (value or Decimal(0))
         if _same(total, value):
-            checks.append(_check(cid, clabel, "pass", t("check.control_pass", locale, value=_fmt(value, locale)),
-                                 left=_fmt(total, locale), right=_fmt(value, locale), difference=_fmt(diff, locale)))
+            checks.append(_check(cid, clabel, "pass", _t("check.control_pass", value=_f(value)),
+                                 left=_f(total), right=_f(value), difference=_f(diff)))
         else:
             checks.append(_check(cid, clabel, "fail" if strict else "warn",
-                                 t("check.warn", locale, difference=_fmt(diff, locale))
-                                 + " " + t("check.both", locale, left=_fmt(total, locale), right=_fmt(value, locale)),
+                                 _t("check.warn_both", difference=_f(diff), left=_f(total), right=_f(value)),
                                  f"the metric's grand total differs from control {control.get('id')}",
-                                 left=_fmt(total, locale), right=_fmt(value, locale), difference=_fmt(diff, locale)))
+                                 left=_f(total), right=_f(value), difference=_f(diff)))
     for extra in spec.metrics[1:]:
-        checks.append(_check(f"metric_{extra}", labels.get(extra.lower(), extra), "warn",
-                             t("check.not_checked", locale)))
+        checks.append(_check(f"metric_{extra}", {lo: named[lo].get(extra.lower(), extra) for lo in LOCALES}, "warn",
+                             _t("check.not_checked")))
     return checks
 
 
-def _drill_check(conn, columns, rows, spec, metric_name, drill, seed, label, locale) -> dict:
+def _drill_check(conn, columns, rows, spec, metric_name, drill, seed, label) -> dict:
     from havn.engine.ai.gate import scrub_text
-    from havn.engine.wizard.copy import t
 
     lower = [c.lower() for c in columns]
     if metric_name.lower() not in lower:
@@ -215,10 +239,10 @@ def _drill_check(conn, columns, rows, spec, metric_name, drill, seed, label, loc
         if not _same(shown, got):
             where = ", ".join(f"{p}={row[i]}" for p, i in keys.items())
             return _check("drill_sums_match", label, "fail",
-                          t("check.drill_differs", locale, where=where, left=_fmt(shown, locale), right=_fmt(got, locale)),
+                          _t("check.drill_differs", where=where, left=_f(shown), right=_f(got)),
                           "for at least one answer row the drill rows do not add up to the number shown",
-                          left=_fmt(shown, locale), right=_fmt(got, locale), difference=_fmt((shown or Decimal(0)) - (got or Decimal(0)), locale))
-    return _check("drill_sums_match", label, "pass", t("check.drill_checked", locale, rows=len(chosen)))
+                          left=_f(shown), right=_f(got), difference=_f((shown or Decimal(0)) - (got or Decimal(0))))
+    return _check("drill_sums_match", label, "pass", _t("check.drill_checked", rows=len(chosen)))
 
 
 def failures(checks: list[dict]) -> list[dict]:

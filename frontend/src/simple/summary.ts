@@ -33,7 +33,10 @@ export interface CheckLine {
 export function checksLine(locale: Locale, checks: Check[], status: string, checking: boolean): CheckLine {
   if (checking) return { tone: "wait", text: tr(locale, "checks.running") };
   const bad = checks.find((c) => c.status === "fail") ?? checks.find((c) => c.status === "warn");
-  if (bad) return { tone: bad.status as "warn" | "fail", text: `${bad.label}: ${bad.detail}.`.replace(/\.\.$/, ".") };
+  if (bad) {
+    const tone = bad.status as "warn" | "fail";
+    return { tone, text: `${bad.label}: ${bad.detail ?? tr(locale, `check.${tone}`)}.`.replace(/\.\.$/, ".") };
+  }
   if (status === "stale") return { tone: "wait", text: tr(locale, "checks.stale") };
   if (!checks.length) return { tone: "wait", text: tr(locale, "checks.none") };
   const control = checks.find((c) => c.id.startsWith("control_"));

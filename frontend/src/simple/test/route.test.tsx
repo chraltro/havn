@@ -53,13 +53,15 @@ describe("opensSimple", () => {
     expect(await opensSimple("/", says({ default_view: "simple", enabled: false }))).toBe(false);
   });
 
-  it("lets the person's own choice win, without asking the server", async () => {
+  it("lets the person's own choice win, unless the simple view is off", async () => {
     const load = vi.fn(says({ default_view: "simple" }));
     localStorage.setItem(VIEW_KEY, "engineer");
     expect(await opensSimple("/", load)).toBe(false);
-    localStorage.setItem(VIEW_KEY, "simple");
-    expect(await opensSimple("/", load)).toBe(true);
     expect(load).not.toHaveBeenCalled();
+    localStorage.setItem(VIEW_KEY, "simple");
+    expect(await opensSimple("/", says({}))).toBe(true);
+    expect(await opensSimple("/", says({ enabled: false }))).toBe(false);
+    expect(await opensSimple("/", () => Promise.reject(new Error("down")))).toBe(true);
   });
 
   it("leaves every other path alone", async () => {

@@ -94,7 +94,7 @@ export default function Home() {
     setProblem(null);
     try {
       const unused = data.open_sessions.filter((s) => s.state === FIRST_STATE[s.kind]);
-      await Promise.all(unused.map((s) => simple.cancel(s.id).catch(() => null)));
+      await Promise.all(unused.map((s) => simple.cancelUnused(s.id).catch(() => null)));
       const payload = await simple.create(kind, locale);
       seedSession(payload);
       navigate(`/simple/new/${encodeURIComponent(payload.session.id)}`);

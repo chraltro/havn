@@ -1,5 +1,5 @@
 import { request, StatusError } from "../api";
-import type { Answer, Check, Decisions, Drill, Home, Locale, Payload, ReviewTable } from "./types";
+import type { Answer, Check, Decisions, Drill, DrillParams, Home, Locale, Payload, ReviewTable } from "./types";
 
 export { StatusError };
 
@@ -7,6 +7,12 @@ const body = (data: unknown) => ({ method: "POST", body: JSON.stringify(data) })
 const at = (id: string) => `/wizard/sessions/${encodeURIComponent(id)}`;
 const answerAt = (slug: string) => `/simple/answers/${encodeURIComponent(slug)}`;
 const lang = (locale: Locale) => `locale=${locale}`;
+/** A query string has no null: `null=customer_name` says the row's own cell is empty. */
+const drillQuery = (params: DrillParams, locale: Locale) =>
+  new URLSearchParams([
+    ...Object.entries(params).map(([k, v]) => (v === null ? ["null", k] : [k, v])),
+    ["locale", locale],
+  ]);
 
 export const simple = {
   create: (kind: string, locale: Locale) =>
@@ -16,8 +22,10 @@ export const simple = {
   answer: (id: string, data: { step_id: string; action: string; values?: unknown; text?: string | null }) =>
     request<Payload>(`${at(id)}/answer`, { ...body(data), accept: [400, 403, 404, 409] }),
   cancel: (id: string) => request<Payload>(`${at(id)}/cancel`, { ...body({}), accept: [404] }),
-  sessionDrill: (id: string, params: Record<string, string>, locale: Locale) =>
-    request<Drill>(`${at(id)}/drill?${new URLSearchParams({ ...params, locale })}`, { accept: [403, 409] }),
+  /** Cancel a session unless it has left its first step, in another tab for instance. */
+  cancelUnused: (id: string) => request<Payload>(`${at(id)}/cancel?unused=true`, { ...body({}), accept: [404] }),
+  sessionDrill: (id: string, params: DrillParams, locale: Locale) =>
+    request<Drill>(`${at(id)}/drill?${drillQuery(params, locale)}`, { accept: [403, 409] }),
 
   home: (locale: Locale) => request<Home>(`/simple/home?${lang(locale)}`),
   getAnswer: (slug: string, locale: Locale) =>
@@ -26,8 +34,8 @@ export const simple = {
     request<{ checked_at: string; checks: Check[] }>(`${answerAt(slug)}/check?${lang(locale)}`, { method: "POST" }),
   refresh: (slug: string) => request(`${answerAt(slug)}/refresh`, { method: "POST", accept: [409] }),
   remove: (slug: string) => request(answerAt(slug), { method: "DELETE" }),
-  drill: (slug: string, params: Record<string, string>, locale: Locale) =>
-    request<Drill>(`${answerAt(slug)}/drill?${new URLSearchParams({ ...params, locale })}`, { accept: [403] }),
+  drill: (slug: string, params: DrillParams, locale: Locale) =>
+    request<Drill>(`${answerAt(slug)}/drill?${drillQuery(params, locale)}`, { accept: [403] }),
 
   visibility: (name: string, locale: Locale) =>
     request<{ tables: ReviewTable[] }>(`/simple/sources/${encodeURIComponent(name)}/visibility?${lang(locale)}`, {

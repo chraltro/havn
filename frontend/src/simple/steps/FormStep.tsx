@@ -10,7 +10,7 @@ interface Guide {
 export default function FormStep(p: StepProps) {
   const fields: FieldSpec[] = p.step.props.fields;
   const guide: Guide | undefined = p.step.props.guide;
-  const { values, set, answer } = useFields(fields, p.fieldErrors);
+  const { values, set, answer } = useFields(p.step.id, fields, p.fieldErrors);
   return (
     <StepShell {...p} answer={answer}>
       {guide && (

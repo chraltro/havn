@@ -92,7 +92,7 @@ plan:
     sql: >-
       SELECT invoice_number, invoice_date, customer_name, is_credit_note, amount_ex_vat
       FROM silver.sales_invoices
-      WHERE customer_name = $customer_name AND date_trunc('month', invoice_date) = $period
+      WHERE customer_name IS NOT DISTINCT FROM $customer_name AND date_trunc('month', invoice_date) = $period
       ORDER BY invoice_date, invoice_number
     params: [customer_name, period]
     measure_column: amount_ex_vat

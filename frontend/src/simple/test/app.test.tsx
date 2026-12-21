@@ -171,6 +171,9 @@ describe("an answer", () => {
     await user.click(await screen.findByRole("button", { name: "Slett svaret" }));
     expect(calls.some((c) => c.at.startsWith("DELETE"))).toBe(false);
     expect(screen.getByRole("button", { name: "Behold som det er" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "Slett svaret" })).toHaveFocus();
+    await user.keyboard("{Enter}");
     await user.click(screen.getByRole("button", { name: "Slett svaret" }));
     await waitFor(() => expect(window.location.pathname).toBe("/simple"));
     expect(calls.map((c) => c.at)).toContain(`DELETE /simple/answers/${SLUG}`);
@@ -184,7 +187,7 @@ describe("an answer", () => {
       if (at.includes("/check")) return { body: { checked_at: "2026-12-22T05:01:00+00:00", checks: fixtures.answer.checks } };
       if (!calls.some((c) => c.at.endsWith("/refresh"))) return answer();
       polls += 1;
-      return polls < 2 ? answer({ refresh: { running: true } }) : answer({ freshness: fresh });
+      return polls < 2 ? answer({ refresh: { running: true, failed: false } }) : answer({ freshness: fresh });
     });
     await user.click(await screen.findByRole("button", { name: "Oppdater tallene" }));
     expect(await screen.findByText(/^Oppdaterer/)).toBeInTheDocument();
@@ -193,10 +196,35 @@ describe("an answer", () => {
   }, 10_000);
 
   it("says when an update did not go through", async () => {
-    const { calls, user } = await visit(`/simple/a/${SLUG}`, (at) => (at.endsWith("/refresh") ? { body: {} } : answer()));
+    const { calls, user } = await visit(`/simple/a/${SLUG}`, (at) =>
+      at.endsWith("/refresh") ? { body: {} } : answer({ refresh: { running: false, failed: true } }),
+    );
     await user.click(await screen.findByRole("button", { name: "Oppdater tallene" }));
     expect(await screen.findByText(/ble ikke fullført/, {}, { timeout: 4000 })).toBeInTheDocument();
     expect(calls.some((c) => c.at.includes("/check"))).toBe(false);
+  });
+
+  it("has no chart when no period has a number", async () => {
+    const empty = answer();
+    empty.body.headline.periods = empty.body.headline.periods.map(([p]: [string]) => [p, null]);
+    await visit(`/simple/a/${SLUG}`, () => empty);
+    expect(await screen.findByRole("button", { name: "Oppdater tallene" })).toBeInTheDocument();
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
+  it("opens the rows behind a number whose customer has no name", async () => {
+    const got = answer();
+    const { columns, rows } = got.body.table;
+    rows[0][columns.findIndex((c: { name: string }) => c.name === "customer_name")] = null;
+    const { calls, user } = await visit(`/simple/a/${SLUG}`, (at) => (at.includes("/drill") ? { status: 403, body: { detail: "x" } } : got));
+    await user.click((await screen.findAllByRole("button", { name: /raden|rader/i }))[0]);
+    await waitFor(() => expect(calls.some((c) => c.at.includes("/drill?") && c.at.includes("null=customer_name"))).toBe(true));
+  });
+
+  it("shows how a check went when its figures are not for this reader", async () => {
+    await visit(`/simple/a/${SLUG}`, () => answer({ checks: [{ id: "a", label: "Alle fakturaer", status: "warn" }] }));
+    expect(await screen.findByText("Alle fakturaer")).toBeInTheDocument();
+    expect(screen.queryByText(/undefined/)).toBeNull();
   });
 
   it("says when another run holds the warehouse", async () => {

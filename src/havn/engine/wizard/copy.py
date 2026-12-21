@@ -46,6 +46,10 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "Språkmodellen svarte ikke slik den skulle.",
         "en": "The language model did not answer as expected.",
     },
+    "model_failed_because": {
+        "nb": "Språkmodellen svarte ikke slik den skulle. Teknisk melding, på engelsk: {error}",
+        "en": "The language model did not answer as expected. Technical message: {error}",
+    },
     "needs_admin": {
         "nb": "Bare en administrator kan koble til datakilder. Be en administrator om å gjøre det, eller om å gi deg tilgang.",
         "en": "Only an administrator can connect data sources. Ask an administrator to do it, or to give you access.",
@@ -63,6 +67,16 @@ COPY: dict[str, dict[str, str]] = {
     "choose_source.placeholder": {
         "nb": "Eller skriv hva du bruker, for eksempel Fiken",
         "en": "Or type what you use, for example Fiken",
+    },
+    "choose_source.engineer_made": {
+        "nb": "{source} er allerede koblet til fra ingeniørvisningen. Tilkoblingen må endres der.",
+        "en": "{source} is already connected from the engineer view. Change the connection there.",
+    },
+    "credentials.again": {
+        "nb": "{source} er allerede koblet til. Fortsetter du, erstatter den nye tilkoblingen den gamle, "
+              "og svarene du har bygger på dataene du kobler til nå.",
+        "en": "{source} is already connected. If you continue, the new connection replaces the old one, "
+              "and the answers you have will use the data you connect now.",
     },
     "credentials.title": {"nb": "Logg inn hos {source}", "en": "Sign in to {source}"},
     "credentials.body": {
@@ -172,7 +186,6 @@ COPY: dict[str, dict[str, str]] = {
     "task.build": {"nb": "Bygger tabellene", "en": "Building the tables"},
     "task.reconcile": {"nb": "Avstemmer mot kildene", "en": "Reconciling against the sources"},
     "task.repair": {"nb": "Retter feil", "en": "Fixing what failed"},
-    "task.undo": {"nb": "Fjerner forrige forsøk", "en": "Removing the previous attempt"},
     "plan_review.needs_text": {"nb": "Skriv hva som skal være annerledes.", "en": "Write what should be different."},
     "result.needs_text": {"nb": "Skriv hva som er feil.", "en": "Write what is wrong."},
     "clarify.needs_text": {"nb": "Velg et svar eller skriv med egne ord.", "en": "Pick an answer or say it in your own words."},
@@ -193,8 +206,10 @@ COPY: dict[str, dict[str, str]] = {
         "en": "The row {where} shows {left}, but the rows behind it give {right}",
     },
     "check.control_pass": {"nb": "Begge gir {value}", "en": "Both give {value}"},
-    "check.warn": {"nb": "Totalen avviker fra kontrollen med {difference}", "en": "The total differs from the control by {difference}"},
-    "check.both": {"nb": "Svaret gir {left}, kontrollen gir {right}.", "en": "The answer gives {left}, the control gives {right}."},
+    "check.warn_both": {
+        "nb": "Totalen avviker fra kontrollen med {difference}. Svaret gir {left}, kontrollen gir {right}.",
+        "en": "The total differs from the control by {difference}. The answer gives {left}, the control gives {right}.",
+    },
     "check.empty": {"nb": "Svaret har ingen rader", "en": "The answer has no rows"},
     "check.empty_column": {"nb": "{name} er tom på alle rader", "en": "{name} is empty on every row"},
     "check.not_checked": {"nb": "ikke kontrollert mot kilden", "en": "not checked against the source"},
