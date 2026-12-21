@@ -11,6 +11,7 @@ at most ``max_repair_rounds`` times, then everything it wrote is undone.
 from __future__ import annotations
 
 import logging
+import threading
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -32,6 +33,10 @@ from havn.engine.wizard.flows import (
 from havn.engine.wizard.steps import action, make_step
 
 logger = logging.getLogger("havn.wizard")
+
+#: Held while a session decides which files it may write, reuse or remove, and
+#: does it: two sessions can build the same question at the same moment.
+_files_lock = threading.RLock()
 
 MAX_PLAYBOOK_OPTIONS = 6
 MAX_CLARIFY_ROUNDS = 2
@@ -94,7 +99,7 @@ def _plan_context(ctx: Ctx, columns: dict[str, set[str]], *, playbook: bool) -> 
     # What the session built last is removed before the next build, so a new
     # plan may use its names again and may not read its models.
     build = ctx.data.get("build") or {}
-    own = set(build.get("created_files") or []) - _used_elsewhere(ctx, build)
+    own = _owned(build) - _used_elsewhere(ctx, build)
     own_models = {plans.model_name(p) for p in own}
     return plans.PlanContext(
         project_dir=ctx.rt.project_dir,
@@ -183,35 +188,40 @@ def _digest(content: str) -> str:
     return hashlib.sha256(content.replace("\r\n", "\n").encode("utf-8")).hexdigest()
 
 
+def _owned(build: dict) -> set[str]:
+    """The files ``build`` answers for: those it wrote, and those it took over from another session's build."""
+    return set(build.get("created_files") or []) | set(build.get("adopted") or [])
+
+
 def _used_elsewhere(ctx: Ctx, build: dict) -> set[str]:
     """Which files of ``build`` something else needs by now: a saved answer, another
     session's build, or a model or metric that is not part of the build. A file needed by
     one of those is needed too."""
     from havn.engine.semantic import load_metrics
-    from havn.engine.wizard import answers, sessions
+    from havn.engine.wizard import answers
 
-    created = set(build.get("created_files") or [])
-    if not created:
+    owned = _owned(build)
+    if not owned:
         return set()
     project_dir = ctx.rt.project_dir
-    models = {plans.model_name(p): p for p in created if plans.model_name(p)}
+    models = {plans.model_name(p): p for p in owned if plans.model_name(p)}
     metrics, _ = load_metrics(project_dir)
     metric_file = {n: f"metrics/{m.source_path}" for n, m in metrics.items()}
     used: set[str] = set()
     for a in answers.list_answers(project_dir):
-        used |= {models[m] for m in a.get("models") or [] if m in models}
+        used |= {models[m] for m in answers.relations_behind(a) if m in models}
         used |= {metric_file.get(m, "") for m in (a.get("spec") or {}).get("metrics") or []}
-    for s in sessions.all_sessions(project_dir):
-        if s.id != ctx.session.id and s.data.get("build"):
-            used |= {str(f.get("path")) for f in (s.data.get("plan") or {}).get("files") or []}
+    for other, plan in _other_builds(ctx):
+        used |= _owned(other) | set(other.get("reused") or [])
+        used |= {models[m] for m in answers.relations_behind(plan) if m in models}
     reads = {m.full_name.lower(): {d.lower() for d in m.depends_on} for m in _models(ctx)}
     for name, deps in reads.items():
         if name not in models:
             used |= {models[d] for d in deps if d in models}
     for n, m in metrics.items():
-        if metric_file[n] not in created and m.model.lower() in models:
+        if metric_file[n] not in owned and m.model.lower() in models:
             used.add(models[m.model.lower()])
-    used &= created
+    used &= owned
     queue = list(used)
     while queue:
         path = queue.pop()
@@ -223,16 +233,32 @@ def _used_elsewhere(ctx: Ctx, build: dict) -> set[str]:
     return used
 
 
+def _other_builds(ctx: Ctx) -> list[tuple[dict, dict]]:
+    """The build and the plan of every other session that has one."""
+    from havn.engine.wizard import sessions
+
+    return [(s.data["build"], s.data.get("plan") or {}) for s in sessions.all_sessions(ctx.rt.project_dir)
+            if s.id != ctx.session.id and s.data.get("build")]
+
+
 def undo_build(ctx: Ctx) -> None:
     """Remove what this session's last build created: files, then relations.
 
     The files go through a change set applied with force; the tables and views
-    of the models whose files the session created are dropped through the
-    server's write path. A model that existed before the session is never
-    touched, because only ``create`` entries of the session's change set are
-    recorded. A file something else uses by now, or that someone has edited
-    since, stays, and so does its table.
+    of the models whose files it removes are dropped through the server's
+    write path. A model that existed before the session is never touched,
+    because only ``create`` entries of the session's change set are recorded.
+    A file something else uses by now, or that someone has edited since,
+    stays, and so does its table.
     """
+    if not ctx.data.get("build"):
+        return
+    with _files_lock:
+        _undo(ctx, ctx.data["build"])
+    ctx.data["build"] = None
+
+
+def _undo(ctx: Ctx, build: dict) -> None:
     from havn.engine.changesets import (
         ChangeSetError,
         apply_change_set,
@@ -241,27 +267,28 @@ def undo_build(ctx: Ctx) -> None:
     )
     from havn.engine.wizard import warehouse
 
-    build = ctx.data.get("build")
-    if not build:
-        return
     rt = ctx.rt
     if build.get("applied"):
         kept = _used_elsewhere(ctx, build)
         written = build.get("digests") or {}
-        present = []
-        for p in build.get("created_files") or []:
-            path = rt.project_dir / p
-            if path.is_file() and p not in kept:
-                if _digest(path.read_text(encoding="utf-8")) == written.get(p):
-                    present.append(p)
-                else:
-                    kept.add(p)
+        # A model of the same name in another file is somebody else's, and so is its table.
+        elsewhere = {m.full_name.lower() for m in _models(ctx)}
+        present, gone = [], []
+        for p in sorted(_owned(build) - kept):
+            path, name = rt.project_dir / p, plans.model_name(p)
+            if path.is_file():
+                if _digest(path.read_text(encoding="utf-8")) != written.get(p):
+                    continue
+                present.append(p)
+            elif name in elsewhere:
+                continue
+            if name:
+                gone.append(name)
         if present:
             cs = create_change_set(rt.project_dir, [{"path": p, "content": None} for p in present],
                                    source="wizard", title="Undo", session=ctx.session.id)
             apply_change_set(rt.project_dir, cs.id, force=True, user=_username(ctx))
         # Gold before silver, so a relation goes before the ones it reads.
-        gone = [m for p in build.get("created_files") or [] if p not in kept and (m := plans.model_name(p))]
         order = sorted(gone, key=lambda m: (not m.startswith("gold."), m))
         with rt.write_cursor() as cur:
             for model in order:
@@ -274,7 +301,6 @@ def undo_build(ctx: Ctx) -> None:
             discard_change_set(rt.project_dir, build["cs"])
         except ChangeSetError:
             pass
-    ctx.data["build"] = None
 
 
 # ---------------------------------------------------------------------------
@@ -608,6 +634,24 @@ def _failed(ctx: Ctx, handle: jobs.JobHandle, task: str, check: str, message: An
     return {"ok": False, "checks": [], "failures": [{"check": check, "summary": summary, "detail": summary}]}
 
 
+def _recheck(ctx: Ctx, plan: dict, playbook: bool) -> list[dict]:
+    """The static checks against the project as it is now: another session can have taken a name since."""
+    found = plans.check_plan(plan, _plan_context(ctx, _workspace(ctx), playbook=playbook))
+    return [dict(f, detail=f["summary"]) for f in found]
+
+
+def _build_problem(run: dict) -> str:
+    """Which models did not build and the kind of error.
+
+    The text itself may hold rows: a failed ``accepted_values`` lists the
+    values it found, and a cast quotes the one it could not read.
+    """
+    from havn.engine.ai.gate import error_class
+
+    kind = error_class(run.get("error")) or "an assertion that did not hold, or an error while it ran"
+    return f"{', '.join(run.get('failed') or []) or 'a model'} did not build: {kind}"
+
+
 def _attempt(ctx: Ctx, handle: jobs.JobHandle, plan: dict) -> dict:
     """Write, check, build and reconcile ``plan`` once."""
     from havn.engine.changesets import (
@@ -622,16 +666,22 @@ def _attempt(ctx: Ctx, handle: jobs.JobHandle, plan: dict) -> dict:
     for tid, _ in BUILD_TASKS:
         handle.task(tid, "waiting")
     handle.task("write", "running")
-    proposals = [{"path": f["path"], "content": f["content"]} for f in plan.get("files") or []
-                 if not _same_on_disk(rt.project_dir, f)]
-    build: dict = {"cs": None, "applied": False, "created_files": [], "digests": {}}
-    ctx.data["build"] = build
-    built = _built_relations(ctx)
-    for p in proposals:
+    playbook = ctx.data.get("plan_source") != "model"
+    with _files_lock:
         # The plan was checked against the project as it was then.
-        name = plans.model_name(p["path"])
-        if (rt.project_dir / p["path"]).exists() or name in built:
-            return _failed(ctx, handle, "write", "plan_new_files", f"{name or p['path']} already exists")
+        if found := _recheck(ctx, plan, playbook):
+            handle.task("write", "failed")
+            return {"ok": False, "checks": [], "failures": found}
+        files = [{"path": f["path"], "content": f["content"]} for f in plan.get("files") or []]
+        proposals = [f for f in files if not _same_on_disk(rt.project_dir, f)]
+        reused = [f["path"] for f in files if f not in proposals]
+        theirs = {p for other, _ in _other_builds(ctx) for p in _owned(other)}
+        build: dict = {"cs": None, "applied": bool(reused), "created_files": [], "reused": reused,
+                       "adopted": [p for p in reused if p in theirs],
+                       "digests": {f["path"]: _digest(f["content"]) for f in files}}
+        ctx.data["build"] = build
+        # Saved now, so that a session that is undone meanwhile leaves what this one reuses.
+        handle.checkpoint(build=build, plan=plan)
     cs = None
     if proposals:
         try:
@@ -639,9 +689,7 @@ def _attempt(ctx: Ctx, handle: jobs.JobHandle, plan: dict) -> dict:
                                    title=pick(plan.get("title"), ctx.locale), session=ctx.session.id)
         except ChangeSetError as e:
             return _failed(ctx, handle, "write", "write", e)
-        created = [f.path for f in cs.files if f.action == "create"]
-        build.update({"cs": cs.id, "created_files": created,
-                      "digests": {f.path: _digest(f.content or "") for f in cs.files}})
+        build["cs"] = cs.id
     handle.task("write", "done")
 
     handle.check()
@@ -663,20 +711,25 @@ def _attempt(ctx: Ctx, handle: jobs.JobHandle, plan: dict) -> dict:
     handle.check()
     handle.task("build", "running")
     if cs is not None:
-        # Saved before the files are written: after a restart the session must
-        # still know what to remove.
-        build["applied"] = True
-        handle.checkpoint(build=build, plan=plan)
-        try:
-            apply_change_set(rt.project_dir, cs.id, user=_username(ctx))
-        except ChangeSetError as e:
-            build["applied"] = False
-            return _failed(ctx, handle, "build", "build", e)
+        with _files_lock:
+            # Verification takes a while, and another session may have built meanwhile.
+            if found := _recheck(ctx, plan, playbook):
+                handle.task("build", "failed")
+                return {"ok": False, "checks": [], "failures": found}
+            # Saved before the files are written: after a restart the session must
+            # still know what to remove.
+            build.update(applied=True, created_files=[f.path for f in cs.files if f.action == "create"])
+            handle.checkpoint(build=build, plan=plan)
+            try:
+                apply_change_set(rt.project_dir, cs.id, user=_username(ctx))
+            except ChangeSetError as e:
+                build.update(applied=bool(reused), created_files=[])
+                return _failed(ctx, handle, "build", "build", e)
         rt.invalidate()
     targets = affected or plans.plan_models(plan)
     run = handle.wait_for_gate(lambda: rt.run_transform(targets), ctx.t("progress.waiting_gate"), "build")
     if run.get("status") != "success":
-        return _failed(ctx, handle, "build", "build", run.get("error") or ", ".join(run.get("failed") or []))
+        return _failed(ctx, handle, "build", "build", _build_problem(run))
     handle.task("build", "done")
 
     handle.check()

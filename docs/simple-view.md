@@ -163,8 +163,10 @@ The model answers with JSON that is checked against a schema. It may propose
 SQL models and metric definitions, which go through a
 [verified change set](ask.md) before they are applied. It cannot propose
 Python, and it cannot change a file or replace a table that already exists.
-Settings beyond `materialized` and `schema`, reads of files, settings or
-`_havn`, and subqueries in assertions and metrics are refused.
+Settings beyond `materialized` and `schema`, reads of files, settings, the
+catalog or `_havn`, and subqueries in assertions and metrics are refused. So is
+SQL that DuckDB and havn's lineage would read differently, because masking
+follows the lineage.
 
 ```yaml
 # project.yml
@@ -219,7 +221,7 @@ The rules behind that:
   so a masked column is masked for the model even when it is marked visible.
 - Database errors can quote a value. Quoted text that is not a known name, and
   any run of six or more digits, is removed before an error is sent. Of an error
-  raised while reading rows, only its kind and the names in it are sent.
+  raised while reading rows, only its kind is sent.
 - Every call is recorded in `_havn.ai_calls`: when, who, which model, how many
   tokens, and which visible columns had values in it. The prompt itself is
   stored only as a hash.

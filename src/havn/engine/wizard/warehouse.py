@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections import Counter
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
@@ -76,8 +78,23 @@ def drop_relation(conn, schema: str, table: str) -> bool:
     return True
 
 
-def parser_reads(sql: str) -> tuple[set[str], int]:
-    """The tables ``sql`` reads and how many subqueries it has, by DuckDB's own parser.
+@dataclass
+class Reads:
+    """What a statement reads, by DuckDB's own parser."""
+
+    #: Every table named in a FROM, as often as it is named: ``schema.table``, or ``table`` when no schema is given.
+    tables: Counter = field(default_factory=Counter)
+    #: Names without a schema that no CTE in scope defines, so the catalog or a file would answer for them.
+    unbound: set[str] = field(default_factory=set)
+    functions: set[str] = field(default_factory=set)
+    table_functions: set[str] = field(default_factory=set)
+    subqueries: int = 0
+    #: DESCRIBE, SHOW or SUMMARIZE inside the statement.
+    shows: bool = False
+
+
+def parser_reads(sql: str) -> Reads | None:
+    """What ``sql`` reads, by DuckDB's own parser; None when it does not take ``sql`` for one SELECT.
 
     sqlglot can read a statement differently from the engine that runs it, so
     what it finds is compared with this. Nothing is run and no warehouse is opened.
@@ -86,23 +103,45 @@ def parser_reads(sql: str) -> tuple[set[str], int]:
 
     from havn.engine.sql_safety import _parser_conn
 
-    tree = json.loads(_parser_conn().execute("SELECT json_serialize_sql(?)", [sql]).fetchall()[0][0])
-    tables: set[str] = set()
-    subqueries = 0
-    stack = [tree]
+    try:
+        tree = json.loads(_parser_conn().execute("SELECT json_serialize_sql(?)", [sql]).fetchall()[0][0])
+    except Exception:  # noqa: BLE001 - a serializer that gives up on the statement
+        return None
+    if tree.get("error") or len(tree.get("statements") or []) != 1:
+        return None
+    out = Reads()
+    # Each node with the CTE names that are in scope where it stands.
+    stack: list[tuple[Any, frozenset[str]]] = [(tree["statements"][0], frozenset())]
     while stack:
-        node = stack.pop()
+        node, scope = stack.pop()
         if isinstance(node, list):
-            stack += node
-        elif isinstance(node, dict):
-            if node.get("type") == "BASE_TABLE" or "BASE_TABLE" in str(node.get("class") or ""):
-                name = str(node.get("table_name") or "").lower()
-                schema = str(node.get("schema_name") or "").lower()
-                tables.add(f"{schema}.{name}" if schema else name)
-            if node.get("class") == "SUBQUERY":
-                subqueries += 1
-            stack += node.values()
-    return tables, subqueries
+            stack += [(n, scope) for n in node]
+            continue
+        if not isinstance(node, dict):
+            continue
+        kind = node.get("type")
+        if kind == "BASE_TABLE":
+            name = str(node.get("table_name") or "").lower()
+            parts = [str(node.get(k) or "").lower() for k in ("catalog_name", "schema_name")]
+            out.tables[".".join([*(p for p in parts if p), name])] += 1
+            if not any(parts) and name not in scope:
+                out.unbound.add(name)
+        elif kind == "SHOW_REF":
+            out.shows = True
+        elif kind == "TABLE_FUNCTION":
+            out.table_functions.add(str((node.get("function") or {}).get("function_name") or "").lower())
+        elif kind == "RECURSIVE_CTE_NODE":
+            scope = scope | {str(node.get("cte_name") or node.get("ctename") or "").lower()}
+        if node.get("class") == "SUBQUERY":
+            out.subqueries += 1
+        elif node.get("class") == "FUNCTION":
+            out.functions.add(str(node.get("function_name") or "").lower())
+        for cte in (node.get("cte_map") or {}).get("map") or []:
+            # A CTE sees the ones before it, and itself only when it is recursive.
+            stack.append((cte.get("value"), scope))
+            scope = scope | {str(cte.get("key") or "").lower()}
+        stack += [(v, scope) for k, v in node.items() if k != "cte_map"]
+    return out
 
 
 def last_built(conn, model: str) -> Any:

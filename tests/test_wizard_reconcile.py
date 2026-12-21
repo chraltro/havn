@@ -200,7 +200,7 @@ def test_a_failing_query_is_scrubbed(conn):
     checks = reconcile(conn, plan, metrics, seed="ws_1", locale="en")
     control = next(c for c in checks if c["id"] == "control_invoices_total")
     assert control["status"] == "fail"
-    assert control["summary"] == "Conversion Error (INT32, INTEGER)"
+    assert control["summary"] == "Conversion Error"
 
 
 def test_amounts_stay_decimal_until_serialised():

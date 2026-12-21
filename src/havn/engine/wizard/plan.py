@@ -8,6 +8,7 @@ back to the model as it is: it names paths, models and rules, never data.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -15,6 +16,7 @@ from typing import Any
 import yaml
 
 MAX_FILES = 8
+MAX_CONTROLS = 5
 MAX_FILE_CHARS = 20_000
 AGGREGATES = ("sum", "avg", "count", "min", "max", "none")
 _PATH_RE = re.compile(r"(transform/(silver|gold)/[a-z0-9_]+\.sql|metrics/[a-z0-9_]+\.yml|tests/unit/[a-z0-9_]+\.yml)")
@@ -32,10 +34,15 @@ _LEGACY_DIRECTIVE_RE = re.compile(r"\s*--\s*(config|depends_on|description|col|a
 _BUILTIN_ASSERT_RE = re.compile(
     r"row_count\s*(>=|<=|==|!=|>|<|=)\s*\d+|(no_nulls|unique)\(\s*\w+\s*\)"
     r"|accepted_values\(\w+,\s*\[[^\[\]()]*\]\)")
+_WARN_RE = re.compile(r"severity\s*=\s*warn", re.IGNORECASE)
 _SEVERITY_RE = re.compile(r",?\s*severity\s*=\s*\w+\s*$")
 #: ``error()`` puts a value into the error text, PIVOT turns values into column
 #: names: both carry data past the gate, which only knows about rows.
 _CARRIES_VALUES_RE = re.compile(r"\berror\s*\(|\bpivot(_wider)?\b", re.IGNORECASE)
+#: What may stand in FROM besides a table. The others read the catalog, settings or files.
+TABLE_FUNCTIONS = ("generate_series", "range", "unnest")
+#: sqlglot takes ``{# ... #}`` for a comment and DuckDB does not.
+_TEMPLATE_MARKS = ("{#", "#}", "{%", "%}", "{{")
 
 
 @dataclass
@@ -83,38 +90,33 @@ def _universal(text: str) -> str:
 def table_refs(sql: str) -> tuple[set[str], list[str]]:
     """Schema-qualified relations ``sql`` reads, and the problems found reading them.
 
-    Unlike the DAG extractor this keeps ``_havn`` and reports unqualified
-    names that are not CTEs, because both must be refused here.
+    DuckDB's parser says what is read. sqlglot has to agree, because the DAG,
+    lineage and the masking that follows it are built from what sqlglot sees.
     """
     import sqlglot
     from sqlglot import exp
 
     from havn.engine.wizard.warehouse import parser_reads
 
-    problems: list[str] = []
+    reads = parser_reads(sql)
+    if reads is None:
+        return set(), ["it is not a SELECT that can be checked (UNPIVOT, DESCRIBE and SHOW are not allowed)"]
     try:
         tree = sqlglot.parse_one(sql, read="duckdb")
     except sqlglot.errors.SqlglotError:
         return set(), ["the SQL does not parse"]
-    ctes = {c.alias.lower() for c in tree.find_all(exp.CTE) if c.alias}
-    refs: set[str] = set()
-    for t in tree.find_all(exp.Table):
-        name = (t.name or "").lower()
-        schema = (t.db or "").lower()
-        if not name:
-            continue
-        if not schema:
-            if name not in ctes:
-                problems.append(f"{name} is not schema-qualified")
-            continue
-        refs.add(f"{schema}.{name}")
-    try:
-        hidden = parser_reads(sql)[0] - refs - ctes
-    except Exception:  # noqa: BLE001 - not SQL DuckDB can parse; verification says so
-        hidden = set()
-    problems += [f"{name} is not schema-qualified" for name in sorted(hidden)
-                 if "." not in name and f"{name} is not schema-qualified" not in problems]
-    return refs | {name for name in hidden if "." in name}, problems
+    refs = {name for name in reads.tables if "." in name}
+    problems = [f"{name} is not schema-qualified" for name in sorted(reads.unbound)]
+    problems += [f"{name} names a database; use schema.table" for name in sorted(refs) if name.count(".") > 1]
+    seen = Counter(".".join(p.name.lower() for p in t.parts) for t in tree.find_all(exp.Table)
+                   if isinstance(t.this, exp.Identifier))
+    if seen != reads.tables or any(mark in sql for mark in _TEMPLATE_MARKS):
+        problems.append("the SQL can be read in two ways; write it without template marks and with plain table names")
+    if reads.shows:
+        problems.append("DESCRIBE, SHOW and SUMMARIZE are not allowed")
+    problems += [f"{name}() is not allowed in FROM; only {', '.join(TABLE_FUNCTIONS)} are"
+                 for name in sorted(reads.table_functions - set(TABLE_FUNCTIONS))]
+    return refs, problems
 
 
 def _is_read_only(sql: str) -> str | None:
@@ -122,6 +124,7 @@ def _is_read_only(sql: str) -> str | None:
         strip_sql_comments_and_strings,
         validate_read_only_query,
     )
+    from havn.engine.wizard.warehouse import parser_reads
 
     if not sql.strip():
         return "is empty"
@@ -129,10 +132,11 @@ def _is_read_only(sql: str) -> str | None:
         validate_read_only_query(sql)
     except Exception as e:  # noqa: BLE001 - the validator's message names the rule, not data
         return f"is not one read-only SELECT ({str(e)[:160]})"
-    head = re.sub(r"\s+", " ", sql.strip()).upper()
-    if not (head.startswith("SELECT") or head.startswith("WITH") or head.startswith("FROM")):
+    bare = strip_sql_comments_and_strings(sql)
+    if not re.match(r"[\s(]*(SELECT|WITH|FROM)\b", bare, re.IGNORECASE):
         return "is not a SELECT"
-    if _CARRIES_VALUES_RE.search(strip_sql_comments_and_strings(sql)):
+    reads = parser_reads(sql)
+    if _CARRIES_VALUES_RE.search(bare) or (reads and "error" in reads.functions):
         return "uses error() or PIVOT, which are not allowed"
     return None
 
@@ -161,8 +165,9 @@ def _expression_problem(expr: str) -> str | None:
         v for k, v in tree.args.items() if k not in ("expressions", "from", "from_"))
     star = any(not isinstance(s.parent, exp.Count) for s in tree.find_all(exp.Star))
     queries = len(list(tree.find_all(exp.Query)))
-    tables, subqueries = parser_reads(sql)
-    if not one or star or queries != 1 or subqueries or tables != {"own_model"}:
+    reads = parser_reads(sql)
+    if (not one or star or queries != 1 or reads is None or reads.subqueries or set(reads.tables) != {"own_model"}
+            or reads.table_functions or any(mark in sql for mark in _TEMPLATE_MARKS)):
         return "may only use the columns of its own model: no subquery and no other table"
     return None
 
@@ -182,6 +187,20 @@ def _directive_problems(path: str, content: str) -> list[str]:
     if configs > 1:
         out.append(f"{path} may hold only one @config line.")
     return out
+
+
+def _plain_yaml(text: str) -> Any:
+    """The one document in ``text``, or None when it is not valid or uses aliases.
+
+    A few hundred characters of nested aliases expand to gigabytes as soon as
+    something prints the value.
+    """
+    try:
+        if any(isinstance(e, yaml.AliasEvent) for e in yaml.parse(text, Loader=yaml.SafeLoader)):
+            return None
+        return yaml.safe_load(text) or {}
+    except (yaml.YAMLError, ValueError, RecursionError):
+        return None
 
 
 def _selected_names(sql: str) -> list[str]:
@@ -304,13 +323,19 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
                 out.append(failure("plan_sql_asserts", f"{path}: @assert {a[:80]} {problem}."))
         if folder == "gold":
             gold_models.add(name)
-            if not any(re.fullmatch(r"row_count\s*>\s*0", a) for a in asserts):
+            firm = [_SEVERITY_RE.sub("", a) for a in asserts if not _WARN_RE.search(a)]
+            if not any(re.fullmatch(r"row_count\s*(>\s*0|>=\s*1)", a) for a in firm):
                 out.append(failure("plan_gold_asserts", f"{path} needs @assert row_count > 0."))
-            unique = any(re.fullmatch(r"unique\(\s*\w+\s*\)", a) for a in asserts)
-            counted = any(_COUNT_DISTINCT_RE.search(a) for a in asserts)
+            unique = any(re.fullmatch(r"unique\(\s*\w+\s*\)", a) for a in firm)
+            counted = any(_COUNT_DISTINCT_RE.search(a) for a in firm)
             if not (unique or counted or parse_grain(content)):
                 out.append(failure("plan_gold_asserts", f"{path} needs a uniqueness check on its grain: "
                                                         "@assert unique(col) or @grain a, b."))
+
+    for f in files:
+        path = str(f.get("path") or "")
+        if path in paths and path.endswith(".yml") and _plain_yaml(str(f.get("content") or "")) is None:
+            out.append(failure("plan_metrics" if path.startswith("metrics/") else "plan_tests", f"{path} is not valid YAML: write one plain document, without anchors or aliases."))
 
     # 8. Metrics.
     from havn.engine.semantic import SemanticError, _parse_metric
@@ -320,11 +345,9 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
         path = str(f.get("path") or "")
         if path not in paths or not path.startswith("metrics/"):
             continue
-        try:
-            raw = yaml.safe_load(str(f.get("content") or "")) or {}
-        except yaml.YAMLError:
-            out.append(failure("plan_metrics", f"{path} is not valid YAML."))
-            continue
+        raw = _plain_yaml(str(f.get("content") or ""))
+        if raw is None:
+            continue  # said above
         entries = raw.get("metrics") if isinstance(raw, dict) else None
         if not isinstance(entries, list) or not entries:
             out.append(failure("plan_metrics", f"{path} must hold a metrics: list."))
@@ -382,7 +405,8 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
     if problem:
         out.append(failure("plan_drill", f"drill.sql {problem}."))
     else:
-        refs, _ = table_refs(dsql)
+        refs, ref_problems = table_refs(dsql)
+        out += [failure("plan_drill", f"drill.sql: {p}.") for p in ref_problems]
         for ref in sorted(refs - plan_models - ctx.existing_models - ctx.source_tables):
             out.append(failure("plan_drill", f"drill.sql reads {ref}, which is not a model in this plan, an existing "
                                              "model or a bronze or landing table that exists."))
@@ -396,7 +420,7 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
                                                  + (" or period." if grain else ".")))
         measure = str(drill.get("measure_column") or "").lower()
         names = _selected_names(_PARAM_RE.sub("NULL", dsql))
-        if not measure or (names and measure not in names):
+        if not measure or (names and "*" not in names and measure not in names):
             out.append(failure("plan_drill", "drill.sql must select drill.measure_column."))
     if drill.get("aggregate") not in AGGREGATES:
         out.append(failure("plan_drill", f"drill.aggregate must be one of {', '.join(AGGREGATES)}."))
@@ -405,6 +429,8 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
     controls = plan.get("controls") if isinstance(plan.get("controls"), list) else []
     if not controls:
         out.append(failure("plan_controls", "The plan needs at least one control."))
+    if len(controls) > MAX_CONTROLS:
+        out.append(failure("plan_controls", f"The plan has {len(controls)} controls; at most {MAX_CONTROLS} are allowed."))
     for c in controls:
         cid = str(c.get("id") or "?")
         csql = str(c.get("sql") or "")
@@ -424,10 +450,8 @@ def _control_shape(sql: str, ctx: PlanContext) -> list[str]:
         tree = sqlglot.parse_one(sql, read="duckdb")
     except sqlglot.errors.SqlglotError:
         return ["the SQL does not parse."]
-    problems = []
-    ctes = {c.alias.lower() for c in tree.find_all(exp.CTE) if c.alias}
-    tables = {f"{(t.db or '').lower()}.{t.name.lower()}" for t in tree.find_all(exp.Table)
-              if t.db or t.name.lower() not in ctes}
+    tables, problems = table_refs(sql)
+    problems = [f"{p}." for p in problems]
     if list(tree.find_all(exp.Join)) or len(tables) != 1:
         problems.append("must read exactly one table with no join.")
     elif not next(iter(tables)).startswith(("bronze.", "landing.")):

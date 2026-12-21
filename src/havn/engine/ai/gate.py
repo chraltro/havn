@@ -460,14 +460,9 @@ _COMPILE_ERRORS = frozenset({"binder", "catalog", "parser", "syntax", "permissio
 #: Names of the others, as far as they tell a model what to correct.
 _RUN_ERRORS = ("Conversion", "Invalid Input", "InvalidInput", "Out of Range", "OutOfRange", "Constraint",
                "Out of Memory", "OutOfMemory", "Not implemented", "NotImplemented", "Interrupt")
-_TYPE_WORDS = frozenset({
-    "BOOLEAN", "TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT", "INT8", "INT16", "INT32", "INT64", "INT128",
-    "FLOAT", "DOUBLE", "DECIMAL", "VARCHAR", "DATE", "TIME", "TIMESTAMP", "INTERVAL", "UUID", "BLOB", "STRUCT",
-    "LIST", "MAP", "ENUM", "JSON",
-})
 
 
-def _run_error(text: str) -> tuple[int, int, str] | None:
+def _run_error(text: str) -> tuple[int, str] | None:
     """Where the first error raised while rows were read stands in ``text``, and what to call it."""
     import builtins
 
@@ -478,8 +473,14 @@ def _run_error(text: str) -> tuple[int, int, str] | None:
         before = text[:m.end(1)]
         name = next((n for n in _RUN_ERRORS if before.endswith(n)), None)
         start = m.end(1) - len(name) if name else m.start()
-        return start, m.end(), f"{name} Error" if name else "Error"
+        return start, f"{name} Error" if name else "Error"
     return None
+
+
+def error_class(text: str) -> str | None:
+    """``Conversion Error`` for a message that holds one, and nothing else of it."""
+    raised = _run_error(str(text or ""))
+    return raised[1] if raised else None
 
 
 def scrub_text(text: str, identifiers) -> str:
@@ -487,8 +488,8 @@ def scrub_text(text: str, identifiers) -> str:
 
     An error raised while rows are read holds row values, quoted or not
     (``Could not convert string 'Kari O'Brien' to INT32``, ``decimal value
-    665``). Of such an error only its class is kept, with the known names and
-    the types it mentions. In any other text, quoted spans that are not a
+    665``). Of such an error only its class is kept: which known names or types
+    it mentions can itself be made to depend on a value. In any other text, quoted spans that are not a
     known schema, table, column or model name become ``<value>`` and runs of
     six or more digits become ``<number>``. The result is cut to 2000
     characters.
@@ -509,10 +510,8 @@ def scrub_text(text: str, identifiers) -> str:
 
     raised = _run_error(text)
     if raised:
-        start, end, kind = raised
-        words = dict.fromkeys(re.findall(r"\w+", text[end:]))
-        kept = [w for w in words if w.lower() in known] + [w for w in words if w in _TYPE_WORDS]
-        text = text[:start] + kind + (f" ({', '.join(kept)})" if kept else "")
+        start, kind = raised
+        text = text[:start] + kind
     elif _ERROR_CLASS_RE.search(text) and text.count("'") % 2:
         # An apostrophe in a value: which quotes belong together cannot be told.
         text = text[:text.index("'")] + "'<value>'" + text[text.rindex("'") + 1:]

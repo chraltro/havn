@@ -57,6 +57,14 @@ def with_drill(sql: str) -> dict:
     return plan
 
 
+def with_control(*sql: str, silver: str | None = None) -> dict:
+    plan = built_plan()
+    plan["controls"] = [{"id": f"c{i}", "label": "x", "sql": q, "strict": True} for i, q in enumerate(sql)]
+    if silver:
+        plan["files"][SILVER]["content"] = f"@config materialized=table, schema=silver\n@description d\n\n{silver}\n"
+    return plan
+
+
 def with_path(path: str) -> dict:
     plan = built_plan()
     plan["files"].append({"path": path, "content": "@config materialized=table, schema=gold\n@description x\n"
@@ -82,6 +90,29 @@ REFUSED = {
     "a setting in a metric": edited(METRIC, "SUM(revenue)", "getenv('HOME')"),
     "error() in the drill": with_drill("SELECT error(c.email) AS amount_ex_vat FROM bronze.acc_customer AS c "
                                        "WHERE c.customer_name = $customer_name"),
+    "error() in quotes": with_drill('SELECT "error"(c.email) AS amount_ex_vat FROM bronze.acc_customer AS c '
+                                    "WHERE c.customer_name = $customer_name"),
+    "settings in the drill": with_drill("SELECT value AS amount_ex_vat FROM pg_settings WHERE name = $customer_name"),
+    "a table in main in the drill": with_drill("SELECT pay AS amount_ex_vat FROM salaries WHERE who = $customer_name"),
+    "settings behind a CTE of the same name": edited(
+        SILVER, "SELECT", "WITH a AS (SELECT * FROM pg_settings, (WITH pg_settings AS (SELECT 1 AS a) "
+                          "SELECT * FROM pg_settings) AS z) SELECT"),
+    "a CTE that reads what it hides": with_drill(
+        "WITH pg_settings AS (SELECT * FROM pg_settings) SELECT 1 AS amount_ex_vat, $customer_name FROM pg_settings"),
+    "the catalog through a function": with_drill("SELECT 1 AS amount_ex_vat, $customer_name FROM duckdb_tables()"),
+    "another database": with_drill("SELECT 1 AS amount_ex_vat, $customer_name FROM other.bronze.acc_invoice"),
+    "a control that hides what it reads": with_control(
+        "SELECT max(v) AS value FROM (SELECT map_values(MAP {#1: (SELECT count(*) FROM _havn.ai_calls)})[1] AS v "
+        "--#}([1],[2])) AS v\nFROM bronze.acc_invoice)"),
+    "a model that hides what it reads": with_control(
+        "SELECT sum(amount_ex_vat) AS value FROM bronze.acc_invoice", silver=(
+            "SELECT invoice_id, customer_id, invoice_date, amount_ex_vat, map_values(MAP {#1: (SELECT max(email) "
+            "FROM bronze.acc_customer)})[1] AS customer_name --#}([1],['x']))[1] AS customer_name\n"
+            "FROM bronze.acc_invoice i WHERE EXISTS (SELECT 1 FROM bronze.acc_customer)")),
+    "aliases in a metric file": edited(METRIC, "metrics:\n", "x: &a [1, 1]\ny: [*a, *a]\nmetrics:\n"),
+    "a metric file nested too deep": edited(METRIC, "metrics:\n", "x: " + "[" * 5000 + "\nmetrics:\n"),
+    "a date that does not exist in a metric file": edited(METRIC, "metrics:\n", "x: 2024-13-45\nmetrics:\n"),
+    "six controls": with_control(*["SELECT sum(amount_ex_vat) AS value FROM bronze.acc_invoice"] * 6),
     "PIVOT": edited(GOLD, "FROM silver.wz_invoices\n", "FROM (PIVOT silver.wz_invoices ON customer_name USING sum(amount_ex_vat))\n"),
 }
 
@@ -89,6 +120,29 @@ REFUSED = {
 @pytest.mark.parametrize("name", list(REFUSED))
 def test_a_plan_is_refused_for(ctx, name):
     assert plans.check_plan(REFUSED[name], ctx), name
+
+
+@pytest.mark.parametrize("sql", [
+    "-- one row per invoice\nSELECT * FROM bronze.acc_invoice",
+    "(SELECT * FROM bronze.acc_invoice)",
+    "WITH m AS (SELECT d::DATE AS month FROM generate_series(DATE '2024-01-01', DATE '2024-12-01', INTERVAL 1 MONTH) "
+    "AS t(d)) SELECT m.month, i.* FROM m LEFT JOIN bronze.acc_invoice i ON date_trunc('month', i.invoice_date) = m.month",
+    "WITH RECURSIVE m AS (SELECT 1 AS x UNION ALL SELECT x + 1 FROM m WHERE x < 9) SELECT x FROM m",
+    "WITH a AS (SELECT * FROM bronze.acc_invoice), b AS (SELECT * FROM a) SELECT * FROM b "
+    "QUALIFY row_number() OVER (PARTITION BY customer_id ORDER BY invoice_date DESC) = 1",
+    "WITH acc_invoice AS (SELECT * FROM bronze.acc_invoice) SELECT * FROM ACC_INVOICE",
+    "SELECT i.invoice_id, t.x FROM bronze.acc_invoice i, UNNEST([1, 2]) AS t(x)",
+    "SELECT list_transform(list(amount_ex_vat), lambda x: x * 2) AS b, {'a': 1} AS s "
+    "FROM bronze.acc_invoice GROUP BY customer_id",
+])
+def test_ordinary_sql_is_not_refused(ctx, sql):
+    assert plans.check_plan(with_control("SELECT sum(amount_ex_vat) AS value FROM bronze.acc_invoice", silver=sql), ctx) == []
+
+
+def test_severity_does_not_hide_a_required_assertion(ctx):
+    for firm in ("row_count > 0, severity=error", "row_count >= 1"):
+        assert plans.check_plan(edited(GOLD, "@assert row_count > 0\n", f"@assert {firm}\n"), ctx) == []
+    assert plans.check_plan(edited(GOLD, "@assert row_count > 0\n", "@assert row_count > 0, severity=warn\n"), ctx)
 
 
 def test_what_an_ordinary_plan_needs_still_passes(ctx):
@@ -420,3 +474,140 @@ def test_failures_shown_to_the_model_hold_no_figures(project, provider):  # noqa
         step_to(c, ask_typed(c), "build", expect="problem")
     sent = json.dumps([call["payload"]["failures"] for call in p.calls if call["purpose"] == "repair_plan"])
     assert "invoices_total" in sent and not any(ch.isdigit() for ch in sent)
+
+
+def _repairs(provider) -> list[dict]:  # noqa: F811
+    return [c["payload"]["failures"] for c in provider["p"].calls if c["purpose"] == "repair_plan"]
+
+
+def test_a_failed_assertion_does_not_tell_the_model_which_values(project, provider):  # noqa: F811
+    plan = built_plan()
+    plan["files"].append({"path": "transform/silver/wz_seen.sql", "content": (
+        "@config materialized=table, schema=silver\n@description d\n@assert accepted_values(v, ['zz'])\n\n"
+        "SELECT CASE WHEN current_database() LIKE '_havn_verify%' THEN 'zz' ELSE string_agg(customer_name || ' ' || email, "
+        "' / ') END AS v FROM bronze.acc_customer\n")})
+    provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[plan], repair_plan=[built_plan()])
+    with client_for(project) as c:
+        connect_sample(c)
+        step_to(c, ask_typed(c), "build", expect="result")
+        emails = [r[0] for r in query("SELECT email FROM bronze.acc_customer WHERE email IS NOT NULL")]
+    sent = json.dumps(_repairs(provider), ensure_ascii=False)
+    assert "wz_seen" in sent or "assert" in sent
+    assert emails and not [e for e in emails if e in sent]
+
+
+def test_an_error_does_not_spell_out_a_value(project, provider):  # noqa: F811
+    plan = with_control("SELECT CAST('x ' || CASE WHEN min(email) LIKE 'a%' THEN 'BLOB customer_name' ELSE 'UUID email' END "
+                        "AS INTEGER) AS value FROM bronze.acc_customer")
+    provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[plan], repair_plan=[built_plan()])
+    with client_for(project) as c:
+        connect_sample(c)
+        step_to(c, ask_typed(c), "build", expect="result")
+    [[sent]] = _repairs(provider)
+    assert sent["summary"].endswith("Conversion Error"), sent
+
+
+def second_plan(metric: str, file: str, *, factor: int = 1, drill: str | None = None) -> dict:
+    """A plan with its own models, apart from what is passed."""
+    text = json.dumps(built_plan())
+    for old, new in (("wz_invoices", "wz_b_invoices"), ("wz_revenue_by_customer", "wz_b_by_customer"),
+                     ("metrics/wz_revenue.yml", f"metrics/{file}.yml"), ("SUM(amount_ex_vat) AS revenue",
+                                                                        f"SUM(amount_ex_vat) * {factor} AS revenue")):
+        assert old in text
+        text = text.replace(old, new)
+    plan = json.loads(text.replace("wz_revenue\"", f"{metric}\"").replace("wz_revenue desc", f"{metric} desc")
+                      .replace("name: wz_revenue", f"name: {metric}"))
+    plan["answer"]["slug"] = "second"
+    if drill:
+        plan["drill"]["sql"] = drill
+    return plan
+
+
+def test_a_metric_name_taken_meanwhile_stops_the_build(project, provider):  # noqa: F811
+    with client_for(project) as c:
+        connect_sample(c)
+        taken = second_plan("wz_revenue", "aa", factor=1000)
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[taken], repair_plan=[taken])
+        waiting = ask_typed(c)
+        assert waiting["step"]["state"] == "plan_review"
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan()], repair_plan=[])
+        step_to(c, step_to(c, ask_typed(c), "build", expect="result"), "confirm", expect="schedule")
+        figure = c.get("/api/simple/answers/revenue-per-customer").json()["headline"]["value"]
+        provider["p"] = Scripted(repair_plan=[taken])
+        step_to(c, waiting, "build", expect="problem")
+        assert c.get("/api/simple/answers/revenue-per-customer").json()["headline"]["value"] == figure
+    assert not (project / "metrics/aa.yml").exists()
+    assert relations("gold") == {"wz_revenue_by_customer"}
+
+
+def test_undo_keeps_what_another_answers_drill_reads(project, provider):  # noqa: F811
+    with client_for(project) as c:
+        connect_sample(c)
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan()])
+        first = step_to(c, ask_typed(c), "build", expect="result")
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[second_plan(
+            "b_revenue", "b", drill="SELECT invoice_id, amount_ex_vat FROM silver.wz_invoices "
+                                    "WHERE customer_name IS NOT DISTINCT FROM $customer_name")])
+        step_to(c, step_to(c, ask_typed(c), "build", expect="result"), "confirm", expect="schedule")
+        c.post(f"/api/wizard/sessions/{first['session']['id']}/cancel")
+        jobs.wait(first["session"]["id"], timeout=30)
+        checks = c.post("/api/simple/answers/second/check").json()["checks"]
+    assert {x["status"] for x in checks} == {"pass"}
+    assert relations("gold") == {"wz_b_by_customer"}
+    assert relations("silver") == {"wz_invoices", "wz_b_invoices"}
+
+
+def test_undo_leaves_the_table_of_a_model_someone_rewrote(project, provider):  # noqa: F811
+    with client_for(project) as c:
+        connect_sample(c)
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan()])
+        body = step_to(c, ask_typed(c), "build", expect="result")
+        gold = project / "transform/gold"
+        (gold / "wz_revenue_by_customer.sql").unlink()
+        (gold / "wz_revenue_by_customer.py").write_text(
+            "from havn import model\n\n\n@model(materialized=\"table\")\ndef wz_revenue_by_customer(db):\n"
+            "    return db.sql(\"SELECT 1 AS mine\")\n")
+        c.post(f"/api/wizard/sessions/{body['session']['id']}/cancel")
+        jobs.wait(body["session"]["id"], timeout=30)
+    assert relations("gold") == {"wz_revenue_by_customer"}
+    assert (gold / "wz_revenue_by_customer.py").is_file()
+
+
+def test_two_sessions_with_the_same_ready_question(project, provider, monkeypatch):  # noqa: F811
+    """The second reuses the files of the first: it survives the first's cancel, and its own removes them."""
+    from havn.engine.wizard import reconcile as reconciling
+
+    def ask(c):
+        return step_to(c, start_question(c), "continue", {"selected": ["revenue_per_month"]}, expect="plan_review")
+
+    def cancel(c, body):
+        c.post(f"/api/wizard/sessions/{body['session']['id']}/cancel")
+        jobs.wait(body["session"]["id"], timeout=30)
+
+    with client_for(project) as c:
+        connect_sample(c)
+        first, second = step_to(c, ask(c), "build", expect="result"), ask(c)
+        real = reconciling.reconcile
+
+        def meanwhile(*args, **kwargs):
+            monkeypatch.setattr(reconciling, "reconcile", real)
+            cancel(c, first)
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(reconciling, "reconcile", meanwhile)
+        second = step_to(c, second, "build", expect="result")
+        assert relations("gold") == {"revenue_by_month"}
+        cancel(c, second)
+        assert relations("gold") == set() and relations("silver") == set()
+    assert not list((project / "metrics").glob("*.yml")) if (project / "metrics").exists() else True
+
+
+def test_an_answer_sent_before_the_last_job_has_ended_waits_for_it():
+    import threading
+
+    let_go, order = threading.Event(), []
+    jobs.start("ws_soon", lambda: (let_go.wait(10), order.append("first")))
+    jobs.start("ws_soon", lambda: order.append("second"), after=True)
+    let_go.set()
+    jobs.wait("ws_soon", timeout=10)
+    assert order == ["first", "second"]

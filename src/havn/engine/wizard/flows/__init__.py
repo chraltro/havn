@@ -298,7 +298,8 @@ def _start_job(rt: Runtime, session_id: str, user: dict) -> None:
         elif fresh.state == "cancelled":
             _abandon(ctx)
 
-    jobs.start(session_id, run)
+    # The job before this one saves its last step a moment before its thread ends.
+    jobs.start(session_id, run, after=True)
 
 
 def _end_job(ctx: Ctx, fresh: Session, next_state: str | None, problem: str | None) -> None:

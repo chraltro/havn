@@ -277,8 +277,9 @@ def test_scrub_text_on_a_real_conversion_error(conn):
     )
     assert "Kari Nordmann" not in text
     assert "12345678901" not in text
-    assert text.startswith("Conversion Error (contact_person")
-    assert "INTEGER" in text or "INT32" in text
+    assert text == "Conversion Error"
+    assert gate.error_class("silver.x: " + message) == "Conversion Error"
+    assert gate.error_class("assert accepted_values(x): unexpected values: Kari") is None
 
 
 def test_scrub_text_drops_unquoted_and_oddly_quoted_values(conn):

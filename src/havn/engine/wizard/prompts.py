@@ -111,9 +111,9 @@ Rules the plan must follow:
    with <name> in lower case letters, digits and underscores.
 3. Never a path or a model name that already exists: only new files.
 4. Each SQL file starts with an @config line with materialized table or view and schema equal to its folder,
-   has an @description, and is one read-only SELECT. No PIVOT (use conditional aggregation) and no error().
+   has an @description, and is one read-only SELECT. No PIVOT or UNPIVOT (use conditional aggregation or UNION ALL) and no error().
 5. SQL reads only bronze and landing tables that exist, models in this plan, and models that already exist.
-   Never _havn.
+   Never _havn. Every table is written schema.table; in FROM the only functions are generate_series, range and unnest.
 6. Gold models read silver or bronze models only, never landing.
 7. Each gold model has @assert row_count > 0 and a uniqueness check on its grain (@assert unique(col) or @grain a, b).
 8. Each metric has a new name and points at a gold model in this plan.
@@ -126,7 +126,7 @@ Rules the plan must follow:
     date_trunc('<grain>', <date column>) = $period), lists them in drill.params, and selects
     measure_column. drill.aggregate (sum, avg, count, min, max) applied to measure_column over those rows
     gives the number; use none only when the metric is a ratio that rows cannot recompute.
-11. At least one control. Each control is one read-only SELECT returning one row with one numeric column named
+11. One to five controls. Each control is one read-only SELECT returning one row with one numeric column named
     value, read from exactly one bronze or landing table with no join (subqueries on that table are fine). It must compute the metric's grand total
     (no dimensions, no grain) independently of your models. strict is true when it must match to the cent.
 Answer with the plan object only."""
