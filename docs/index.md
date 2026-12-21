@@ -82,6 +82,6 @@ Ingest Scripts (.py / .dpnb)
 | Refactoring | [Refactoring](refactoring.md) -- rename a column, find column references |
 | Security | [Auth](auth.md), [Masking](masking.md), [Governance](governance.md) -- row-level security, lineage-following masking, governed Python |
 | Sharing and Reports | [Dashboards and Sharing](dashboards-sharing.md) -- published dashboards, scheduled reports |
-| AI | [Ask](ask.md) -- ask questions of your metrics, verified agent changes; [MCP Server](mcp.md) |
+| AI | [Ask](ask.md) -- ask questions of your metrics, verified agent changes; [Simple View](simple-view.md) -- answers for people who do not write SQL; [MCP Server](mcp.md) |
 | Advanced | [Scheduler](scheduler.md), [Notebooks](notebooks.md), [Versioning](versioning.md), [Performance](performance.md), [Telemetry](telemetry.md) |
 | Reference | [What havn Supports](limitations.md), [CLI Reference](cli-reference.md), [API Reference](api-reference.md) |

@@ -34,6 +34,7 @@ nav:
   - Packages: packages.md
   - Semantic Layer: semantic-layer.md
   - Ask: ask.md
+  - Simple View: simple-view.md
   - Lineage: lineage.md
   - Masking: masking.md
   - Governance: governance.md
