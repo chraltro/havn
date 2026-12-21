@@ -37,6 +37,14 @@ def write_ingest(root: Path) -> Path:
     return path
 
 
+def test_the_dag_finds_the_tables_the_script_creates(tmp_path):
+    from havn.connectors.demo_accounting_data import TABLES
+    from havn.server.routes.dag import _scan_ingest_targets
+
+    write_ingest(_scaffold(tmp_path))
+    assert _scan_ingest_targets(tmp_path) == {f"landing.{t}": ["ingest/connector_sample.py"] for t in TABLES}
+
+
 def run_ingest(root: Path) -> dict:
     from havn.engine.runner import run_script
 

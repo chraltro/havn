@@ -127,7 +127,10 @@ export const STRINGS = {
   "task.failed": { nb: "Feilet", en: "Failed" },
 
   "columns.hidden": { nb: "Skjult", en: "Hidden" },
-  "columns.hidden_text": { nb: "Språkmodellen ser bare navnene på disse.", en: "The language model only sees the names of these." },
+  "columns.hidden_text": {
+    nb: "Språkmodellen får navn, type, andel tomme og antall ulike verdier. Aldri selve verdiene.",
+    en: "The language model gets the name, the type, the share of empty values and the number of different values. Never the values themselves.",
+  },
   "columns.none_hidden": { nb: "Ingen kolonner er skjult.", en: "No columns are hidden." },
   "columns.visible": { nb: "Synlig", en: "Visible" },
   "columns.visible_text": {
@@ -137,7 +140,7 @@ export const STRINGS = {
   "columns.hide": { nb: "Skjul", en: "Hide" },
   "columns.show": { nb: "Gjør synlig", en: "Make visible" },
   "columns.hide_named": { nb: "Skjul {column} i {table}", en: "Hide {column} in {table}" },
-  "columns.show_named": { nb: "Gjør {column} i {table} synlig", en: "Make {column} in {table} visible" },
+  "columns.show_named": { nb: "Gjør synlig {column} i {table}", en: "Make visible {column} in {table}" },
   "columns.because": { nb: "I {table}. Skjult fordi: {reason}.", en: "In {table}. Hidden because: {reason}." },
   "columns.by_you": { nb: "I {table}. Skjult av deg.", en: "In {table}. Hidden by you." },
   "columns.count": { nb: "{hidden} av {total} kolonner er skjult", en: "{hidden} of {total} columns are hidden" },

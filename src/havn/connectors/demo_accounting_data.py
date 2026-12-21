@@ -246,22 +246,14 @@ def build(end: _dt.date | None = None) -> dict[str, list[tuple]]:
     }
 
 
-def load(db, tables: list[str], schema: str = "landing", end: _dt.date | None = None) -> dict[str, int]:
-    """Write ``tables`` with CREATE OR REPLACE TABLE; returns the row counts."""
-    data = build(end)
-    db.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
-    counts = {}
-    for name in tables:
-        cols = TABLES[name]
-        ddl = ", ".join(f"{c} {t}" for c, t in cols)
-        db.execute(f"CREATE OR REPLACE TABLE {schema}.{name} ({ddl})")
-        rows = data[name]
-        row_marks = "(" + ", ".join("?" for _ in cols) + ")"
-        # One statement per chunk: executemany runs a statement per row,
-        # which takes seconds for the postings.
-        for start in range(0, len(rows), 500):
-            chunk = rows[start:start + 500]
-            params = [v for r in chunk for v in r]
-            db.execute(f"INSERT INTO {schema}.{name} VALUES " + ", ".join([row_marks] * len(chunk)), params)
-        counts[name] = len(rows)
-    return counts
+def fill(db, table: str, rows: list[tuple]) -> None:
+    """Insert ``rows`` into ``table`` and print how many there were.
+
+    One statement per chunk: executemany runs a statement per row, which
+    takes seconds for the postings.
+    """
+    for start in range(0, len(rows), 500):
+        chunk = rows[start:start + 500]
+        marks = "(" + ", ".join("?" for _ in chunk[0]) + ")"
+        db.execute(f"INSERT INTO {table} VALUES " + ", ".join([marks] * len(chunk)), [v for r in chunk for v in r])
+    print(f"Loaded {len(rows)} rows into {table}")

@@ -145,7 +145,7 @@ describe("column_review", () => {
     expect(screen.getByText("I demo_customer. Skjult av deg.")).toBeInTheDocument();
     // The keyboard stays in the list being worked in.
     expect(button("Skjul is_inactive i demo_customer")).toHaveFocus();
-    await user.click(button("Gjør email i demo_customer synlig"));
+    await user.click(button("Gjør synlig email i demo_customer"));
     await user.click(button("Lagre og fortsett"));
     const { decisions } = send.mock.calls[0][1];
     expect(decisions["landing.demo_customer"]).toMatchObject({ city: false, email: true, name: false, id: true });
