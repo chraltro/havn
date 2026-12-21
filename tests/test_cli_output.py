@@ -359,7 +359,8 @@ def test_macros_name_prints_the_full_docstring(macro_project):
 
     assert "shout_with_a_long_name(text: VARCHAR) -> VARCHAR" in out
     assert "The long part of the docstring, which belongs in the detail view." in out
-    assert "shout.py" in out
+    # A long temp path wraps at 80 columns, sometimes inside the file name.
+    assert "shout.py" in out.replace("\n", "")
 
 
 def test_macros_unknown_name_is_an_error_that_lists_the_macros(macro_project):
