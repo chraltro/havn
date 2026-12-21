@@ -235,6 +235,27 @@ class TestReady:
             assert r.status_code == 200 and r.json()["session"]["kind"] == "new_source"
 
 
+class TestResultDrill:
+    def test_a_number_can_be_opened_before_the_answer_is_confirmed(self, project, provider):
+        with client_for(project) as c:
+            connect_sample(c)
+            body = step_to(c, start_question(c), "continue", {"selected": ["revenue_per_customer_month"]},
+                           expect="plan_review")
+            url = f"/api/wizard/sessions/{body['session']['id']}/drill"
+            assert c.get(url, params={"customer_name": "x", "period": "2026-11-01"}).status_code == 409
+            body = step_to(c, body, "build", expect="result")
+            props = body["step"]["props"]
+            assert props["drill"] is True and props["drill_params"] == ["customer_name", "period"]
+            assert props["headline"]["period"].startswith("2026-11")
+            month, customer, value = props["table"]["rows"][0]
+            r = c.get(url, params={"customer_name": customer, "period": month})
+            assert r.status_code == 200, r.text
+            assert r.json()["aggregate_value"] == pytest.approx(value, abs=0.005)
+            assert {n["kind"] for n in r.json()["chain"]} == {"model", "source"}
+            assert c.get(url, params={"customer_name": customer}).status_code == 400
+            assert c.get("/api/wizard/sessions/ws_000000000000/drill").status_code == 404
+
+
 class TestBuilt:
     def test_built_plan_makes_two_calls_and_a_candidate(self, project, provider):
         fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan()])

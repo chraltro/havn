@@ -55,10 +55,13 @@ def _same(a: Decimal | None, b: Decimal | None) -> bool:
     return abs(a - b) <= TOLERANCE
 
 
-def _fmt(value: Decimal | None) -> str:
+def _fmt(value: Decimal | None, locale: str) -> str:
     if value is None:
         return "null"
-    return f"{value.quantize(Decimal('0.01')):,}"
+    text = f"{value.quantize(Decimal('0.01')):,}"
+    if locale == "nb":
+        text = text.replace(",", "\u00a0").replace(".", ",")
+    return text
 
 
 def _check(cid: str, label: str, status: str, detail: str, summary: str | None = None, **extra) -> dict:
@@ -139,14 +142,14 @@ def reconcile(conn, plan: dict, metrics: dict, *, seed: str, locale: str) -> lis
             continue
         diff = (total or Decimal(0)) - (value or Decimal(0))
         if _same(total, value):
-            checks.append(_check(cid, clabel, "pass", t("check.control_pass", locale, value=_fmt(value)),
-                                 left=_fmt(total), right=_fmt(value), difference=_fmt(diff)))
+            checks.append(_check(cid, clabel, "pass", t("check.control_pass", locale, value=_fmt(value, locale)),
+                                 left=_fmt(total, locale), right=_fmt(value, locale), difference=_fmt(diff, locale)))
         else:
             checks.append(_check(cid, clabel, "fail" if strict else "warn",
-                                 t("check.warn", locale, difference=_fmt(diff))
-                                 + " " + t("check.both", locale, left=_fmt(total), right=_fmt(value)),
+                                 t("check.warn", locale, difference=_fmt(diff, locale))
+                                 + " " + t("check.both", locale, left=_fmt(total, locale), right=_fmt(value, locale)),
                                  f"the metric's grand total differs from control {control.get('id')}",
-                                 left=_fmt(total), right=_fmt(value), difference=_fmt(diff)))
+                                 left=_fmt(total, locale), right=_fmt(value, locale), difference=_fmt(diff, locale)))
     return checks
 
 
@@ -191,9 +194,9 @@ def _drill_check(conn, columns, rows, spec, metric_name, drill, seed, label, loc
         if not _same(shown, got):
             where = ", ".join(f"{p}={row[i]}" for p, i in keys.items())
             return _check("drill_sums_match", label, "fail",
-                          t("check.drill_differs", locale, where=where, left=_fmt(shown), right=_fmt(got)),
+                          t("check.drill_differs", locale, where=where, left=_fmt(shown, locale), right=_fmt(got, locale)),
                           "for at least one answer row the drill rows do not add up to the number shown",
-                          left=_fmt(shown), right=_fmt(got), difference=_fmt((shown or Decimal(0)) - (got or Decimal(0))))
+                          left=_fmt(shown, locale), right=_fmt(got, locale), difference=_fmt((shown or Decimal(0)) - (got or Decimal(0)), locale))
     return _check("drill_sums_match", label, "pass", t("check.drill_checked", locale, rows=len(chosen)))
 
 

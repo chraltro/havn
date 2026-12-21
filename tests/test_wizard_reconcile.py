@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+from decimal import Decimal
 
 import duckdb
 import pytest
@@ -171,8 +172,6 @@ def test_amounts_stay_decimal_until_serialised():
     """DECIMAL(38,2) holds more digits than a float. Read through the simple
     view, the values stay Decimal, so a drill sum equals DuckDB's SUM to the
     cent; summed as floats the same rows would look 0.07 off."""
-    from decimal import Decimal
-
     from havn.engine.wizard import answers
     from havn.engine.wizard.flows.new_question import _json_value
     from havn.engine.wizard.reconcile import _aggregate, _same
@@ -187,3 +186,10 @@ def test_amounts_stay_decimal_until_serialised():
     assert _aggregate(values, "sum") == exact == Decimal("3703703670370368.07")
     assert not _same(exact, _aggregate([float(v) for v in values], "sum"))
     assert isinstance(_json_value(values[0]), float)
+
+
+def test_numbers_in_checks_follow_the_language():
+    from havn.engine.wizard.reconcile import _fmt
+
+    assert _fmt(Decimal("32244933"), "en") == "32,244,933.00"
+    assert _fmt(Decimal("32244933"), "nb") == "32\u00a0244\u00a0933,00"

@@ -11,6 +11,7 @@ as parameters.
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
@@ -53,24 +54,44 @@ def _json(value: Any) -> Any:
     return _json_value(value)
 
 
+def _stamp(value: Any) -> str | None:
+    """A run or build time with its offset. The warehouse stores these in the
+    server's local time without one, and a browser would read that as its own."""
+    if isinstance(value, datetime):
+        return (value.astimezone() if value.tzinfo is None else value).isoformat(timespec="seconds")
+    return _json(value)
+
+
 def _table(got: dict) -> dict:
-    return {
-        "columns": [{"name": n, "type": t} for n, t in zip(got["columns"], got["column_types"])],
-        "rows": [[_json(v) for v in row] for row in got["rows"]],
-        "row_count": got["row_count"],
-        "truncated": got["truncated"],
-    }
+    from havn.engine.wizard.flows.new_question import table_payload
+
+    return table_payload(got)
 
 
 def _read(conn, sql: str, user: dict, **kw) -> dict:
-    """``answers.read_rows``, with a governance refusal answered as 403 in plain words."""
+    """``answers.read_rows`` with the masked columns named, and a governance
+    refusal answered as 403 in plain words."""
     from havn.engine.masking_rewriter import MaskedColumnAccessError
     from havn.engine.wizard import answers
 
     try:
-        return answers.read_rows(conn, sql, user, **kw)
+        got = answers.read_rows(conn, sql, user, **kw)
     except MaskedColumnAccessError as e:
         raise HTTPException(403, str(e))
+    got["masked"] = answers.masked_columns(conn, _get_project_dir(), sql, got["columns"], user)
+    return got
+
+
+def _headline(conn, a: dict, metrics: dict, user: dict, got: dict) -> dict | None:
+    """The answer's figure, or None when this user may not read it on its own."""
+    from havn.engine.wizard import answers
+    from havn.engine.wizard.flows.new_question import headline_payload
+
+    try:
+        return headline_payload(answers.headline(conn, a, metrics, user, got))
+    except Exception:  # noqa: BLE001 - the rows still show; the reason is logged for the engineer
+        logger.warning("No headline for answer %s", a.get("slug"), exc_info=True)
+        return None
 
 
 def _answer_or_404(slug: str) -> dict:
@@ -150,7 +171,7 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
             "label": pick(src.label, locale) if src else name,
             "tables": list(entry.get("tables") or []),
             "rows": rows,
-            "last_sync_at": _json(synced),
+            "last_sync_at": _stamp(synced),
             "status": "ok" if status == "success" else ("failed" if status else "never"),
         })
 
@@ -158,14 +179,17 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
     items = []
     for a in answers.list_answers(project_dir):
         item = {"slug": a["slug"], "title": pick(a.get("title"), locale), "updated_at": a.get("created_at"),
-                "status": "ok", "preview": None}
+                "status": "ok", "preview": None, "headline": None, "checks": []}
         stored = answers.load_checks(project_dir, a["slug"])
         try:
-            got = _read(conn, answers.answer_sql(a, metrics), user, limit=PREVIEW_ROWS)
-            item["preview"] = {"columns": got["columns"], "rows": [[_json(v) for v in r] for r in got["rows"]]}
+            got = _read(conn, answers.answer_sql(a, metrics), user)
+            item["preview"] = {"columns": got["columns"],
+                               "rows": [[_json(v) for v in r] for r in got["rows"][:PREVIEW_ROWS]]}
+            item["headline"] = _headline(conn, a, metrics, user, got)
         except Exception:  # noqa: BLE001 - shown as a failed answer, logged for the engineer
             logger.warning("Answer %s does not run", a["slug"], exc_info=True)
             item["status"] = "failed"
+        item["checks"] = stored.get("checks") or []
         if item["status"] == "ok":
             if any(c.get("status") == "fail" for c in stored.get("checks") or []):
                 item["status"] = "failed"
@@ -173,7 +197,7 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
                 models = list(a.get("models") or [])
                 if not stored.get("checked_at") or answers.built_at(conn, models) != stored.get("built_at"):
                     item["status"] = "stale"
-                item["updated_at"] = _json(_last_built(conn, models)) or item["updated_at"]
+                item["updated_at"] = _stamp(_last_built(conn, models)) or item["updated_at"]
         items.append(item)
 
     return {
@@ -204,7 +228,8 @@ def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
 
     a = _answer_or_404(slug)
     locale = _locale(request)
-    got = _read(conn, answers.answer_sql(a, _metrics()), user)
+    metrics = _metrics()
+    got = _read(conn, answers.answer_sql(a, metrics), user)
     stored = answers.load_checks(_get_project_dir(), slug)
     synced = []
     for entry in connections(_get_project_dir()).values():
@@ -221,15 +246,32 @@ def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
             "origin": a.get("origin"),
             "created_at": a.get("created_at"),
         },
+        "headline": _headline(conn, a, metrics, user, got),
         "table": _table(got),
         "chart": a.get("chart"),
+        "drill_params": list((a.get("drill") or {}).get("params") or []) if (a.get("drill") or {}).get("sql") else None,
         "checks": stored.get("checks") or [],
         "checked_at": stored.get("checked_at"),
         "freshness": {
-            "last_built_at": _json(_last_built(conn, list(a.get("models") or []))),
-            "last_sync_at": _json(max(synced)) if synced else None,
+            "last_built_at": _stamp(_last_built(conn, list(a.get("models") or []))),
+            "last_sync_at": _stamp(max(synced)) if synced else None,
         },
+        "refresh": {"running": _job_running(a)},
+        "can": {"refresh": _has(user, "execute"), "delete": _has(user, "write")},
     }
+
+
+def _jobs(a: dict) -> list[str]:
+    job = a.get("job")
+    return [job] if isinstance(job, str) else list(job or [])
+
+
+def _job_running(a: dict) -> bool:
+    """Whether the run going on now is this answer's job (the label ``run_job`` gives it)."""
+    from havn.server.routes.pipeline import _pipeline_state
+
+    return bool(_pipeline_state["running"]) and _pipeline_state["operation_label"] in {
+        f"Job: {name}" for name in _jobs(a)}
 
 
 @router.post("/api/simple/answers/{slug}/check")
@@ -300,7 +342,7 @@ def _chain(conn, a: dict, locale: str) -> list[dict]:
             label = table_label.get(name, name)
         count = warehouse.row_count(conn, schema, table) if warehouse.table_exists(conn, schema, table) else None
         out.append({"name": name, "kind": node["kind"], "label": label, "row_count": count,
-                    "last_built_at": _json(warehouse.last_built(conn, name)) if node["kind"] == "model" else None})
+                    "last_built_at": _stamp(warehouse.last_built(conn, name)) if node["kind"] == "model" else None})
     return out
 
 
@@ -308,9 +350,13 @@ def _chain(conn, a: dict, locale: str) -> list[dict]:
 def drill_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
     _require_enabled()
     user = _require_permission(request, "read")
+    return drill_payload(conn, _answer_or_404(slug), user, request)
+
+
+def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
+    """The rows behind one number of ``a``: a confirmed answer, or the one a wizard session shows."""
     from havn.engine.wizard import answers
 
-    a = _answer_or_404(slug)
     drill = a.get("drill") or {}
     if not drill.get("sql"):
         raise HTTPException(404, "This answer has no drill")
@@ -336,8 +382,7 @@ def refresh_answer(slug: str, request: Request, conn: DbConn) -> dict:
     from havn.server.routes.jobs import run_job
 
     a = _answer_or_404(slug)
-    job = a.get("job")
-    names = [job] if isinstance(job, str) else list(job or [])
+    names = _jobs(a)
     if not names:
         raise HTTPException(409, "This answer has no job")
     return run_job(names[0], request, conn)

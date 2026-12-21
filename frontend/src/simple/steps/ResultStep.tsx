@@ -1,0 +1,26 @@
+import { useCallback } from "react";
+import { simple } from "../api";
+import { useCopy } from "../context";
+import ResultView from "../parts/ResultView";
+import StepShell, { type StepProps } from "./StepShell";
+
+export default function ResultStep(p: StepProps) {
+  const { locale, t } = useCopy();
+  const { answer, headline, table, chart, checks, drill, drill_params } = p.step.props;
+  const id = p.session.id;
+  const loadDrill = useCallback((params: Record<string, string>) => simple.sessionDrill(id, params, locale), [id, locale]);
+  return (
+    <StepShell {...p} asks={{ action: "wrong", back: t("change.back_result") }}>
+      <h2 className="sv-answer-title">{answer.title}</h2>
+      <ResultView
+        title={answer.title}
+        headline={headline}
+        table={table}
+        chart={chart}
+        checks={checks}
+        drillParams={drill ? (drill_params ?? []) : null}
+        loadDrill={loadDrill}
+      />
+    </StepShell>
+  );
+}

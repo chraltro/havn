@@ -608,33 +608,64 @@ def _attempt(ctx: Ctx, handle: jobs.JobHandle, plan: dict) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def _answer_table(ctx: Ctx, plan: dict) -> dict:
-    from havn.engine.semantic import load_metrics
-    from havn.engine.wizard import answers
-
-    metrics, _ = load_metrics(ctx.rt.project_dir)
-    with ctx.rt.read_cursor() as cur:
-        got = answers.read_rows(cur, answers.answer_sql({"spec": plan["answer"]["spec"]}, metrics), ctx.user)
+def table_payload(got: dict) -> dict:
+    """What :func:`answers.read_rows` returned, as the client gets it."""
+    masked = set(got.get("masked") or [])
     return {
-        "columns": [{"name": n, "type": t} for n, t in zip(got["columns"], got["column_types"])],
+        "columns": [{"name": n, "type": t, **({"hidden": True} if n in masked else {})}
+                    for n, t in zip(got["columns"], got["column_types"])],
         "rows": [[_json_value(v) for v in row] for row in got["rows"]],
         "row_count": got["row_count"],
         "truncated": got["truncated"],
     }
 
 
+def headline_payload(head: dict) -> dict:
+    out = {k: _json_value(v) for k, v in head.items() if k not in ("top", "periods")}
+    top = head.get("top")
+    out["top"] = {k: _json_value(v) for k, v in top.items()} if top else None
+    out["periods"] = [[_json_value(v) for v in p] for p in head.get("periods") or []]
+    return out
+
+
+def _answer_table(ctx: Ctx, plan: dict) -> tuple[dict, dict]:
+    """The answer's rows and its headline figure, read as the person asking."""
+    from havn.engine.semantic import load_metrics
+    from havn.engine.wizard import answers
+
+    metrics, _ = load_metrics(ctx.rt.project_dir)
+    answer = {"spec": plan["answer"]["spec"]}
+    with ctx.rt.read_cursor() as cur:
+        got = answers.read_rows(cur, answers.answer_sql(answer, metrics), ctx.user)
+        head = answers.headline(cur, answer, metrics, ctx.user, got)
+    return table_payload(got), headline_payload(head)
+
+
+def result_answer(session) -> dict:
+    """The answer a session is showing, before it is confirmed, in the answer file's shape."""
+    from havn.engine.wizard import flows
+
+    if session.state != "result":
+        raise flows.Conflict(session)
+    plan = session.data["plan"]
+    return {"spec": plan["answer"]["spec"], "drill": plan.get("drill"), "models": plans.plan_models(plan)}
+
+
 def _result_step(ctx: Ctx) -> dict:
     plan = ctx.data["plan"]
+    table, head = _answer_table(ctx, plan)
     checks = [{k: c[k] for k in ("id", "label", "status", "detail", "left", "right", "difference") if k in c}
               for c in ctx.data.get("checks") or []]
     return make_step(
         "result", "result", ctx.t("result.title"),
         props={
             "answer": {"title": pick(plan.get("title"), ctx.locale), "summary": pick(plan.get("summary"), ctx.locale)},
-            "table": _answer_table(ctx, plan),
+            "headline": head,
+            "table": table,
             "chart": (plan.get("answer") or {}).get("chart"),
             "checks": checks,
-            "drill": False,
+            "drill": bool((plan.get("drill") or {}).get("sql")),
+            "drill_params": list((plan.get("drill") or {}).get("params") or []),
         },
         actions=[action("confirm", ctx.t("result.confirm"), "primary"),
                  action("wrong", ctx.t("result.wrong"), "secondary")],

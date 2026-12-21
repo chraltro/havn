@@ -1,0 +1,1870 @@
+{
+ "home_empty": {
+  "workspace": {
+   "name": "demo"
+  },
+  "can_connect": true,
+  "can_ask": true,
+  "sources": [],
+  "answers": [],
+  "open_sessions": []
+ },
+ "choose_source": {
+  "session": {
+   "id": "ws_91dddbcd78d9",
+   "kind": "new_source",
+   "user": "local",
+   "locale": "nb",
+   "state": "choose_source",
+   "revision": 1,
+   "created_at": "2026-12-21T20:12:49+00:00",
+   "updated_at": "2026-12-21T20:12:49+00:00",
+   "finished": false,
+   "job": null
+  },
+  "step": {
+   "id": "st_20a3ab59",
+   "state": "choose_source",
+   "component": "choice",
+   "title": "Hvor ligger dataene?",
+   "body": null,
+   "props": {
+    "options": [
+     {
+      "id": "demo_accounting",
+      "label": "Eksempelfirma",
+      "description": "Et oppdiktet firma med kunder, fakturaer og hovedbok. Krever ingen innlogging."
+     }
+    ],
+    "multiple": false,
+    "selected": []
+   },
+   "actions": [
+    {
+     "id": "continue",
+     "label": "Fortsett",
+     "kind": "primary"
+    }
+   ],
+   "free_text": {
+    "enabled": true,
+    "placeholder": "Eller skriv hva du bruker, for eksempel Fiken"
+   },
+   "progress": {
+    "index": 1,
+    "total": 6
+   },
+   "pending": false,
+   "poll_ms": 0,
+   "error": null
+  }
+ },
+ "loading_pending": {
+  "session": {
+   "id": "ws_91dddbcd78d9",
+   "kind": "new_source",
+   "user": "local",
+   "locale": "nb",
+   "state": "loading",
+   "revision": 2,
+   "created_at": "2026-12-21T20:12:49+00:00",
+   "updated_at": "2026-12-21T20:12:49+00:00",
+   "finished": false,
+   "job": {
+    "status": "running"
+   }
+  },
+  "step": {
+   "id": "st_116cce25",
+   "state": "loading",
+   "component": "progress",
+   "title": "Henter data",
+   "body": null,
+   "props": {
+    "tasks": [
+     {
+      "id": "setup",
+      "label": "Setter opp tilkoblingen",
+      "status": "waiting"
+     },
+     {
+      "id": "load",
+      "label": "Henter radene",
+      "status": "waiting"
+     },
+     {
+      "id": "count",
+      "label": "Teller radene",
+      "status": "waiting"
+     }
+    ]
+   },
+   "actions": [],
+   "free_text": {
+    "enabled": false,
+    "placeholder": null
+   },
+   "progress": {
+    "index": 4,
+    "total": 6
+   },
+   "pending": true,
+   "poll_ms": 800,
+   "error": null
+  }
+ },
+ "loading_mid": {
+  "session": {
+   "id": "ws_91dddbcd78d9",
+   "kind": "new_source",
+   "user": "local",
+   "locale": "nb",
+   "state": "loading",
+   "revision": 5,
+   "created_at": "2026-12-21T20:12:49+00:00",
+   "updated_at": "2026-12-21T20:12:49+00:00",
+   "finished": false,
+   "job": {
+    "status": "running"
+   }
+  },
+  "step": {
+   "id": "st_116cce25",
+   "state": "loading",
+   "component": "progress",
+   "title": "Henter data",
+   "body": null,
+   "props": {
+    "tasks": [
+     {
+      "id": "setup",
+      "label": "Setter opp tilkoblingen",
+      "status": "done"
+     },
+     {
+      "id": "load",
+      "label": "Henter radene",
+      "status": "running"
+     },
+     {
+      "id": "count",
+      "label": "Teller radene",
+      "status": "waiting"
+     }
+    ]
+   },
+   "actions": [],
+   "free_text": {
+    "enabled": false,
+    "placeholder": null
+   },
+   "progress": {
+    "index": 4,
+    "total": 6
+   },
+   "pending": true,
+   "poll_ms": 800,
+   "error": null
+  }
+ },
+ "column_review": {
+  "session": {
+   "id": "ws_91dddbcd78d9",
+   "kind": "new_source",
+   "user": "local",
+   "locale": "nb",
+   "state": "column_review",
+   "revision": 9,
+   "created_at": "2026-12-21T20:12:49+00:00",
+   "updated_at": "2026-12-21T20:12:51+00:00",
+   "finished": false,
+   "job": {
+    "status": "done"
+   }
+  },
+  "step": {
+   "id": "st_a8998967",
+   "state": "column_review",
+   "component": "column_review",
+   "title": "Hva får språkmodellen se?",
+   "body": "En språkmodell skriver beregningene for deg. Den får alltid se navnene på tabeller og kolonner. Innhold får den bare se fra kolonnene du lar stå som synlige, og da noen få eksempelrader. Kolonner som ser ut som personopplysninger er skjult på forhånd. Skjulte kolonner lastes fortsatt inn og kan brukes i tabellene dine.",
+   "props": {
+    "tables": [
+     {
+      "schema": "landing",
+      "name": "demo_customer",
+      "label": "demo_customer",
+      "row_count": 40,
+      "columns": [
+       {
+        "name": "id",
+        "type": "INTEGER",
+        "suggested": "show",
+        "visible": true
+       },
+       {
+        "name": "name",
+        "type": "VARCHAR",
+        "suggested": "hide",
+        "visible": false,
+        "reason": "navnet tyder på personopplysninger",
+        "reason_code": "name_person"
+       },
+       {
+        "name": "organization_number",
+        "type": "VARCHAR",
+        "suggested": "show",
+        "visible": true
+       },
+       {
+        "name": "contact_person",
+        "type": "VARCHAR",
+        "suggested": "hide",
+        "visible": false,
+        "reason": "navnet tyder på personopplysninger",
+        "reason_code": "name_person"
+       },
+       {
+        "name": "email",
+        "type": "VARCHAR",
+        "suggested": "hide",
+        "visible": false,
+        "reason": "navnet tyder på personopplysninger",
+        "reason_code": "name_contact"
+       },
+       {
+        "name": "phone",
+        "type": "VARCHAR",
+        "suggested": "hide",
+        "visible": false,
+        "reason": "navnet tyder på personopplysninger",
+        "reason_code": "name_contact"
+       },
+       {
+        "name": "postal_address",
+        "type": "VARCHAR",
+        "suggested": "hide",
+        "visible": false,
+        "reason": "navnet tyder på personopplysninger",
+        "reason_code": "name_contact"
+       },
+       {
+        "name": "city",
+        "type": "VARCHAR",
+        "suggested": "show",
+        "visible": true
+       },
+       {
+        "name": "is_inactive",
+        "type": "BOOLEAN",
+        "suggested": "show",
+        "visible": true
+       }
+      ]
+     },
+     {
+      "schema": "landing",
+      "name": "demo_invoice",
+      "label": "demo_invoice",
+      "row_count": 1495,
+      "columns": [
+       {
+        "name": "id",
+        "type": "INTEGER",
+        "suggested": "show",
+        "visible": true
+       },
+       {
+        "name": "invoice_number",
+        "type": "INTEGER",
+        "suggested": "show",
+        "visible": true
+       },
+       {
+        "name": "customer_id",
+        "type": "INTEGER",
+        "suggested": "show",
+        "visible": true
+       },
+       {
+        "name": "invoice_date",
+        "type": "DATE",
+        "suggested": "show",
+        "visible": true
+       },
+       {
+        "name": "due_date",
+        "type": "DATE",
+        "suggested": "show",
+        "visible": true
+       },
+       {
+        "name": "is_credit_note",
+        "type": "BOOLEAN",
+        "suggested": "show",
+        "visible": true
+       },
+       {
+        "name": "currency",
+        "type": "VARCHAR",
+        "suggested": "show",
+        "visible": true
+       },
+       {
+        "name": "amount_excl_vat",
+        "type": "DECIMAL(18,2)",
+        "suggested": "show",
+        "visible": true
+       },
+       {
+        "name": "amount_incl_vat",
+        "type": "DECIMAL(18,2)",
+        "suggested": "show",
+        "visible": true
+       },
+       {
+        "name": "amount_outstanding",
+        "type": "DECIMAL(18,2)",
+        "suggested": "show",
+        "visible": true
+       },
+       {
+        "name": "comment",
+        "type": "VARCHAR",
+        "suggested": "hide",
+        "visible": false,
+        "reason": "fritekst som kan inneholde navn",
+        "reason_code": "free_text"
+       }
+      ]
+     },
+     {
+      "schema": "landing",
+      "name": "demo_ledger_account",
+      "label": "demo_ledger_account",
+      "row_count": 6,
+      "columns": [
+       {
+        "name": "number",
+        "type": "INTEGER",
+        "suggested": "show",
+        "visible": true
+       },
+       {
+        "name": "name",
+        "type": "VARCHAR",
+        "suggested": "show",
+        "visible": true
+       }
+      ]
+     },
+     {
+      "schema": "landing",
+      "name": "demo_ledger_posting",
+      "label": "demo_ledger_posting",
+      "row_count": 4581,
+      "columns": [
+       {
+        "name": "id",
+        "type": "INTEGER",
+        "suggested": "show",
+        "visible": true
+       },
+       {
+        "name": "voucher_number",
+        "type": "INTEGER",
+        "suggested": "show",
+        "visible": true
+       },
+       {
+        "name": "date",
+        "type": "DATE",
+        "suggested": "show",
+        "visible": true
+       },
+       {
+        "name": "account_number",
+        "type": "INTEGER",
+        "suggested": "show",
+        "visible": true
+       },
+       {
+        "name": "customer_id",
+        "type": "INTEGER",
+        "suggested": "show",
+        "visible": true
+       },
+       {
+        "name": "amount",
+        "type": "DECIMAL(18,2)",
+        "suggested": "show",
+        "visible": true
+       },
+       {
+        "name": "description",
+        "type": "VARCHAR",
+        "suggested": "show",
+        "visible": true
+       }
+      ]
+     }
+    ],
+    "labels": {
+     "visible": "Synlig",
+     "hidden": "Skjult"
+    }
+   },
+   "actions": [
+    {
+     "id": "save",
+     "label": "Lagre og fortsett",
+     "kind": "primary"
+    }
+   ],
+   "free_text": {
+    "enabled": false,
+    "placeholder": null
+   },
+   "progress": {
+    "index": 5,
+    "total": 6
+   },
+   "pending": false,
+   "poll_ms": 0,
+   "error": null
+  }
+ },
+ "preparing_pending": {
+  "session": {
+   "id": "ws_91dddbcd78d9",
+   "kind": "new_source",
+   "user": "local",
+   "locale": "nb",
+   "state": "preparing",
+   "revision": 10,
+   "created_at": "2026-12-21T20:12:49+00:00",
+   "updated_at": "2026-12-21T20:12:51+00:00",
+   "finished": false,
+   "job": {
+    "status": "running"
+   }
+  },
+  "step": {
+   "id": "st_2587391b",
+   "state": "preparing",
+   "component": "progress",
+   "title": "Gjør dataene klare",
+   "body": null,
+   "props": {
+    "tasks": [
+     {
+      "id": "visibility",
+      "label": "Lagrer hva språkmodellen får se",
+      "status": "waiting"
+     },
+     {
+      "id": "pack",
+      "label": "Legger dataene i felles form",
+      "status": "waiting"
+     },
+     {
+      "id": "pack_build",
+      "label": "Bygger tabellene",
+      "status": "waiting"
+     },
+     {
+      "id": "pack_visibility",
+      "label": "Overfører synlighet",
+      "status": "waiting"
+     }
+    ]
+   },
+   "actions": [],
+   "free_text": {
+    "enabled": false,
+    "placeholder": null
+   },
+   "progress": {
+    "index": 6,
+    "total": 6
+   },
+   "pending": true,
+   "poll_ms": 800,
+   "error": null
+  }
+ },
+ "source_done": {
+  "session": {
+   "id": "ws_91dddbcd78d9",
+   "kind": "new_source",
+   "user": "local",
+   "locale": "nb",
+   "state": "source_done",
+   "revision": 19,
+   "created_at": "2026-12-21T20:12:49+00:00",
+   "updated_at": "2026-12-21T20:12:52+00:00",
+   "finished": true,
+   "job": {
+    "status": "done"
+   }
+  },
+  "step": {
+   "id": "st_670c18e7",
+   "state": "source_done",
+   "component": "message",
+   "title": "Kilden er klar",
+   "body": null,
+   "props": {
+    "tone": "success",
+    "text": "6 122 rader fra 4 tabeller er hentet fra Eksempelfirma."
+   },
+   "actions": [
+    {
+     "id": "ask",
+     "label": "Still det første spørsmålet",
+     "kind": "primary"
+    },
+    {
+     "id": "another",
+     "label": "Koble til en kilde til",
+     "kind": "secondary"
+    },
+    {
+     "id": "home",
+     "label": "Til forsiden",
+     "kind": "quiet",
+     "href": "/simple"
+    }
+   ],
+   "free_text": {
+    "enabled": false,
+    "placeholder": null
+   },
+   "progress": null,
+   "pending": false,
+   "poll_ms": 0,
+   "error": null
+  }
+ },
+ "goal": {
+  "session": {
+   "id": "ws_d20815f94e78",
+   "kind": "new_question",
+   "user": "local",
+   "locale": "nb",
+   "state": "goal",
+   "revision": 1,
+   "created_at": "2026-12-21T20:12:52+00:00",
+   "updated_at": "2026-12-21T20:12:52+00:00",
+   "finished": false,
+   "job": null
+  },
+  "step": {
+   "id": "st_9377a4b9",
+   "state": "goal",
+   "component": "choice",
+   "title": "Hva vil du vite?",
+   "body": null,
+   "props": {
+    "options": [
+     {
+      "id": "outstanding_per_customer",
+      "label": "Utestående per kunde",
+      "description": "Ubetalt beløp per kunde, summert over fakturaer som ikke er gjort opp."
+     },
+     {
+      "id": "revenue_per_customer_month",
+      "label": "Omsetning per kunde per måned",
+      "description": "Summen av fakturert beløp uten mva per kunde og fakturamåned. Kreditnotaer trekkes fra."
+     },
+     {
+      "id": "revenue_per_month",
+      "label": "Omsetning per måned",
+      "description": "Summen av fakturert beløp uten mva per fakturamåned. Kreditnotaer trekkes fra."
+     }
+    ],
+    "multiple": false,
+    "selected": []
+   },
+   "actions": [
+    {
+     "id": "continue",
+     "label": "Fortsett",
+     "kind": "primary"
+    }
+   ],
+   "free_text": {
+    "enabled": true,
+    "placeholder": "Skriv det med egne ord, for eksempel: snittbeløp per faktura per kunde"
+   },
+   "progress": {
+    "index": 1,
+    "total": 6
+   },
+   "pending": false,
+   "poll_ms": 0,
+   "error": null
+  }
+ },
+ "planning_pending": {
+  "session": {
+   "id": "ws_d20815f94e78",
+   "kind": "new_question",
+   "user": "local",
+   "locale": "nb",
+   "state": "planning",
+   "revision": 2,
+   "created_at": "2026-12-21T20:12:52+00:00",
+   "updated_at": "2026-12-21T20:12:52+00:00",
+   "finished": false,
+   "job": {
+    "status": "running"
+   }
+  },
+  "step": {
+   "id": "st_387c8397",
+   "state": "planning",
+   "component": "progress",
+   "title": "Lager en plan",
+   "body": null,
+   "props": {
+    "tasks": [
+     {
+      "id": "plan_check",
+      "label": "Sjekker planen",
+      "status": "waiting"
+     }
+    ]
+   },
+   "actions": [],
+   "free_text": {
+    "enabled": false,
+    "placeholder": null
+   },
+   "progress": {
+    "index": 2,
+    "total": 6
+   },
+   "pending": true,
+   "poll_ms": 800,
+   "error": null
+  }
+ },
+ "plan_review": {
+  "session": {
+   "id": "ws_d20815f94e78",
+   "kind": "new_question",
+   "user": "local",
+   "locale": "nb",
+   "state": "plan_review",
+   "revision": 5,
+   "created_at": "2026-12-21T20:12:52+00:00",
+   "updated_at": "2026-12-21T20:12:52+00:00",
+   "finished": false,
+   "job": {
+    "status": "done"
+   }
+  },
+  "step": {
+   "id": "st_8bc6d948",
+   "state": "plan_review",
+   "component": "plan_review",
+   "title": "Slik blir det regnet ut",
+   "body": "Omsetning per kunde per måned",
+   "props": {
+    "summary": "Summen av fakturert beløp uten mva per kunde og fakturamåned. Kreditnotaer trekkes fra.",
+    "sources": [
+     "bronze.acc_customer",
+     "bronze.acc_invoice"
+    ],
+    "steps": [
+     "Slår sammen fakturaer og kreditnotaer med kundenavn.",
+     "Summerer beløp uten mva per kunde og måned.",
+     "Sammenligner totalen med salgsinntektene i hovedboken."
+    ],
+    "assumptions": [
+     "Omsetning er fakturert beløp uten mva, ikke innbetalt beløp.",
+     "Måneden er fakturadatoens måned."
+    ],
+    "result_columns": [
+     "month",
+     "customer_name",
+     "customer_revenue"
+    ],
+    "origin": "ready"
+   },
+   "actions": [
+    {
+     "id": "build",
+     "label": "Bygg dette",
+     "kind": "primary"
+    },
+    {
+     "id": "change",
+     "label": "Endre noe",
+     "kind": "secondary"
+    }
+   ],
+   "free_text": {
+    "enabled": true,
+    "placeholder": "Hva skal være annerledes?"
+   },
+   "progress": {
+    "index": 3,
+    "total": 6
+   },
+   "pending": false,
+   "poll_ms": 0,
+   "error": null
+  }
+ },
+ "building_pending": {
+  "session": {
+   "id": "ws_d20815f94e78",
+   "kind": "new_question",
+   "user": "local",
+   "locale": "nb",
+   "state": "building",
+   "revision": 6,
+   "created_at": "2026-12-21T20:12:52+00:00",
+   "updated_at": "2026-12-21T20:12:52+00:00",
+   "finished": false,
+   "job": {
+    "status": "running"
+   }
+  },
+  "step": {
+   "id": "st_41afd5fe",
+   "state": "building",
+   "component": "progress",
+   "title": "Bygger svaret",
+   "body": null,
+   "props": {
+    "tasks": [
+     {
+      "id": "write",
+      "label": "Skriver beregningene",
+      "status": "waiting"
+     },
+     {
+      "id": "check",
+      "label": "Kontrollerer dem",
+      "status": "waiting"
+     },
+     {
+      "id": "build",
+      "label": "Bygger tabellene",
+      "status": "waiting"
+     },
+     {
+      "id": "reconcile",
+      "label": "Avstemmer mot kildene",
+      "status": "waiting"
+     }
+    ]
+   },
+   "actions": [],
+   "free_text": {
+    "enabled": false,
+    "placeholder": null
+   },
+   "progress": {
+    "index": 4,
+    "total": 6
+   },
+   "pending": true,
+   "poll_ms": 800,
+   "error": null
+  }
+ },
+ "result": {
+  "session": {
+   "id": "ws_d20815f94e78",
+   "kind": "new_question",
+   "user": "local",
+   "locale": "nb",
+   "state": "result",
+   "revision": 19,
+   "created_at": "2026-12-21T20:12:52+00:00",
+   "updated_at": "2026-12-21T20:12:53+00:00",
+   "finished": false,
+   "job": {
+    "status": "done"
+   }
+  },
+  "step": {
+   "id": "st_03a805e5",
+   "state": "result",
+   "component": "result",
+   "title": "Svaret",
+   "body": null,
+   "props": {
+    "answer": {
+     "title": "Omsetning per kunde per måned",
+     "summary": "Summen av fakturert beløp uten mva per kunde og fakturamåned. Kreditnotaer trekkes fra."
+    },
+    "headline": {
+     "value": 1230111.78,
+     "metric": "customer_revenue",
+     "grain": "month",
+     "period": "2026-11-01 00:00:00",
+     "previous": 1488150.57,
+     "previous_period": "2026-10-01 00:00:00",
+     "count": 17,
+     "top": {
+      "label": "Aasen Landskap AS",
+      "value": 293333.74
+     },
+     "periods": [
+      [
+       "2026-11-01 00:00:00",
+       1230111.78
+      ],
+      [
+       "2026-10-01 00:00:00",
+       1488150.57
+      ],
+      [
+       "2026-09-01 00:00:00",
+       1128664.86
+      ],
+      [
+       "2026-08-01 00:00:00",
+       1126921.94
+      ],
+      [
+       "2026-07-01 00:00:00",
+       1341827.7
+      ],
+      [
+       "2026-06-01 00:00:00",
+       1990411.95
+      ],
+      [
+       "2026-05-01 00:00:00",
+       1089018.76
+      ],
+      [
+       "2026-04-01 00:00:00",
+       1423554.7
+      ],
+      [
+       "2026-03-01 00:00:00",
+       1473600.11
+      ],
+      [
+       "2026-02-01 00:00:00",
+       1399036.67
+      ],
+      [
+       "2026-01-01 00:00:00",
+       1217221.47
+      ],
+      [
+       "2025-12-01 00:00:00",
+       1165603.58
+      ],
+      [
+       "2025-11-01 00:00:00",
+       1427677.66
+      ],
+      [
+       "2025-10-01 00:00:00",
+       1665353.02
+      ],
+      [
+       "2025-09-01 00:00:00",
+       1311591.16
+      ],
+      [
+       "2025-08-01 00:00:00",
+       982447.21
+      ],
+      [
+       "2025-07-01 00:00:00",
+       1445405.66
+      ],
+      [
+       "2025-06-01 00:00:00",
+       1492378.46
+      ],
+      [
+       "2025-05-01 00:00:00",
+       1361981.17
+      ],
+      [
+       "2025-04-01 00:00:00",
+       1511415.79
+      ],
+      [
+       "2025-03-01 00:00:00",
+       1152606.87
+      ],
+      [
+       "2025-02-01 00:00:00",
+       1403703.85
+      ],
+      [
+       "2025-01-01 00:00:00",
+       1188237.48
+      ],
+      [
+       "2024-12-01 00:00:00",
+       1228010.58
+      ]
+     ]
+    },
+    "table": {
+     "columns": [
+      {
+       "name": "month",
+       "type": "TIMESTAMP"
+      },
+      {
+       "name": "customer_name",
+       "type": "VARCHAR"
+      },
+      {
+       "name": "customer_revenue",
+       "type": "DECIMAL(38,2)"
+      }
+     ],
+     "rows": [
+      [
+       "2026-11-01 00:00:00",
+       "Aasen Landskap AS",
+       293333.74
+      ],
+      [
+       "2026-11-01 00:00:00",
+       "Kvam Interiør AS",
+       162356.12
+      ],
+      [
+       "2026-11-01 00:00:00",
+       "Bråten Trykkeri AS",
+       147553.36
+      ],
+      [
+       "2026-11-01 00:00:00",
+       "Fjell Trykkeri AS",
+       101507.16
+      ]
+     ],
+     "row_count": 453,
+     "truncated": false
+    },
+    "chart": {
+     "type": "bar",
+     "x": "month",
+     "y": "customer_revenue",
+     "series": "customer_name"
+    },
+    "checks": [
+     {
+      "id": "answer_runs",
+      "label": "Svaret har rader",
+      "status": "pass",
+      "detail": "453 rader"
+     },
+     {
+      "id": "drill_sums_match",
+      "label": "Hver sum stemmer med radene bak",
+      "status": "pass",
+      "detail": "25 rader kontrollert mot radene bak dem"
+     },
+     {
+      "id": "control_ledger_revenue",
+      "label": "Salgsinntekter i hovedboken (konto 3000 til 3999)",
+      "status": "pass",
+      "detail": "Begge gir 32 244 933,00",
+      "left": "32 244 933,00",
+      "right": "32 244 933,00",
+      "difference": "0,00"
+     }
+    ],
+    "drill": true,
+    "drill_params": [
+     "customer_name",
+     "period"
+    ]
+   },
+   "actions": [
+    {
+     "id": "confirm",
+     "label": "Dette stemmer",
+     "kind": "primary"
+    },
+    {
+     "id": "wrong",
+     "label": "Noe er feil",
+     "kind": "secondary"
+    }
+   ],
+   "free_text": {
+    "enabled": true,
+    "placeholder": "Hva er feil?"
+   },
+   "progress": {
+    "index": 5,
+    "total": 6
+   },
+   "pending": false,
+   "poll_ms": 0,
+   "error": null
+  }
+ },
+ "drill": {
+  "columns": [
+   {
+    "name": "invoice_number",
+    "type": "VARCHAR"
+   },
+   {
+    "name": "invoice_date",
+    "type": "DATE"
+   },
+   {
+    "name": "customer_name",
+    "type": "VARCHAR"
+   },
+   {
+    "name": "is_credit_note",
+    "type": "BOOLEAN"
+   },
+   {
+    "name": "amount_ex_vat",
+    "type": "DECIMAL(18,2)"
+   }
+  ],
+  "rows": [
+   [
+    "11439",
+    "2026-11-03",
+    "Aasen Landskap AS",
+    true,
+    -2609.59
+   ],
+   [
+    "11440",
+    "2026-11-04",
+    "Aasen Landskap AS",
+    false,
+    9911.04
+   ],
+   [
+    "11446",
+    "2026-11-05",
+    "Aasen Landskap AS",
+    false,
+    30952.7
+   ],
+   [
+    "11449",
+    "2026-11-06",
+    "Aasen Landskap AS",
+    false,
+    16460.63
+   ]
+  ],
+  "row_count": 21,
+  "truncated": false,
+  "aggregate_value": 293333.74,
+  "chain": [
+   {
+    "name": "gold.revenue_by_customer_month",
+    "kind": "model",
+    "label": "Revenue excluding VAT per customer and invoice month, credit notes included",
+    "row_count": 453,
+    "last_built_at": "2026-12-21T20:12:53.401867"
+   },
+   {
+    "name": "silver.sales_invoices",
+    "kind": "model",
+    "label": "Invoices and credit notes with the customer's name, one row per invoice",
+    "row_count": 1495,
+    "last_built_at": "2026-12-21T20:12:53.237650"
+   },
+   {
+    "name": "bronze.acc_invoice",
+    "kind": "model",
+    "label": "Invoices and credit notes of the sample company in the shared accounting shape (accounting.v1)",
+    "row_count": 1495,
+    "last_built_at": "2026-12-21T20:12:52.324415"
+   },
+   {
+    "name": "landing.demo_invoice",
+    "kind": "source",
+    "label": "Eksempelfirma",
+    "row_count": 1495,
+    "last_built_at": null
+   },
+   {
+    "name": "bronze.acc_customer",
+    "kind": "model",
+    "label": "Customers of the sample company in the shared accounting shape (accounting.v1)",
+    "row_count": 40,
+    "last_built_at": "2026-12-21T20:12:52.294265"
+   },
+   {
+    "name": "landing.demo_customer",
+    "kind": "source",
+    "label": "Eksempelfirma",
+    "row_count": 40,
+    "last_built_at": null
+   }
+  ]
+ },
+ "schedule": {
+  "session": {
+   "id": "ws_d20815f94e78",
+   "kind": "new_question",
+   "user": "local",
+   "locale": "nb",
+   "state": "schedule",
+   "revision": 20,
+   "created_at": "2026-12-21T20:12:52+00:00",
+   "updated_at": "2026-12-21T20:12:54+00:00",
+   "finished": false,
+   "job": {
+    "status": "done"
+   }
+  },
+  "step": {
+   "id": "st_d298caa6",
+   "state": "schedule",
+   "component": "schedule",
+   "title": "Hvor ofte skal tallene oppdateres?",
+   "body": null,
+   "props": {
+    "options": [
+     {
+      "id": "daily",
+      "label": "Hver morgen kl. 06"
+     },
+     {
+      "id": "weekly",
+      "label": "Hver mandag kl. 06"
+     },
+     {
+      "id": "hourly",
+      "label": "Hver time"
+     },
+     {
+      "id": "manual",
+      "label": "Bare når jeg ber om det"
+     }
+    ],
+    "selected": "daily",
+    "timezone": "Europe/Oslo"
+   },
+   "actions": [
+    {
+     "id": "save",
+     "label": "Lagre",
+     "kind": "primary"
+    }
+   ],
+   "free_text": {
+    "enabled": false,
+    "placeholder": null
+   },
+   "progress": {
+    "index": 6,
+    "total": 6
+   },
+   "pending": false,
+   "poll_ms": 0,
+   "error": null
+  }
+ },
+ "question_done": {
+  "session": {
+   "id": "ws_d20815f94e78",
+   "kind": "new_question",
+   "user": "local",
+   "locale": "nb",
+   "state": "question_done",
+   "revision": 21,
+   "created_at": "2026-12-21T20:12:52+00:00",
+   "updated_at": "2026-12-21T20:12:54+00:00",
+   "finished": true,
+   "job": {
+    "status": "done"
+   }
+  },
+  "step": {
+   "id": "st_022293fb",
+   "state": "question_done",
+   "component": "message",
+   "title": "Ferdig",
+   "body": null,
+   "props": {
+    "tone": "success",
+    "text": "Ferdig. Tallene ligger på forsiden."
+   },
+   "actions": [
+    {
+     "id": "open",
+     "label": "Åpne svaret",
+     "kind": "primary",
+     "href": "/simple/a/revenue-per-customer-per-month"
+    },
+    {
+     "id": "another",
+     "label": "Still et nytt spørsmål",
+     "kind": "secondary"
+    },
+    {
+     "id": "home",
+     "label": "Til forsiden",
+     "kind": "quiet",
+     "href": "/simple"
+    }
+   ],
+   "free_text": {
+    "enabled": false,
+    "placeholder": null
+   },
+   "progress": null,
+   "pending": false,
+   "poll_ms": 0,
+   "error": null
+  }
+ },
+ "home": {
+  "workspace": {
+   "name": "demo"
+  },
+  "can_connect": true,
+  "can_ask": true,
+  "sources": [
+   {
+    "name": "demo_accounting",
+    "connector": "demo_accounting",
+    "label": "Eksempelfirma",
+    "tables": [
+     "demo_customer",
+     "demo_invoice",
+     "demo_ledger_account",
+     "demo_ledger_posting"
+    ],
+    "rows": 6122,
+    "last_sync_at": "2026-12-21T20:12:50.056698",
+    "status": "ok"
+   }
+  ],
+  "answers": [
+   {
+    "slug": "revenue-per-customer-per-month",
+    "title": "Omsetning per kunde per måned",
+    "updated_at": "2026-12-21T20:12:53.401867",
+    "status": "ok",
+    "preview": {
+     "columns": [
+      "month",
+      "customer_name",
+      "customer_revenue"
+     ],
+     "rows": [
+      [
+       "2026-11-01 00:00:00",
+       "Aasen Landskap AS",
+       293333.74
+      ],
+      [
+       "2026-11-01 00:00:00",
+       "Kvam Interiør AS",
+       162356.12
+      ],
+      [
+       "2026-11-01 00:00:00",
+       "Bråten Trykkeri AS",
+       147553.36
+      ],
+      [
+       "2026-11-01 00:00:00",
+       "Fjell Trykkeri AS",
+       101507.16
+      ]
+     ]
+    },
+    "headline": {
+     "value": 1230111.78,
+     "metric": "customer_revenue",
+     "grain": "month",
+     "period": "2026-11-01 00:00:00",
+     "previous": 1488150.57,
+     "previous_period": "2026-10-01 00:00:00",
+     "count": 17,
+     "top": {
+      "label": "Aasen Landskap AS",
+      "value": 293333.74
+     },
+     "periods": [
+      [
+       "2026-11-01 00:00:00",
+       1230111.78
+      ],
+      [
+       "2026-10-01 00:00:00",
+       1488150.57
+      ],
+      [
+       "2026-09-01 00:00:00",
+       1128664.86
+      ],
+      [
+       "2026-08-01 00:00:00",
+       1126921.94
+      ],
+      [
+       "2026-07-01 00:00:00",
+       1341827.7
+      ],
+      [
+       "2026-06-01 00:00:00",
+       1990411.95
+      ],
+      [
+       "2026-05-01 00:00:00",
+       1089018.76
+      ],
+      [
+       "2026-04-01 00:00:00",
+       1423554.7
+      ],
+      [
+       "2026-03-01 00:00:00",
+       1473600.11
+      ],
+      [
+       "2026-02-01 00:00:00",
+       1399036.67
+      ],
+      [
+       "2026-01-01 00:00:00",
+       1217221.47
+      ],
+      [
+       "2025-12-01 00:00:00",
+       1165603.58
+      ],
+      [
+       "2025-11-01 00:00:00",
+       1427677.66
+      ],
+      [
+       "2025-10-01 00:00:00",
+       1665353.02
+      ],
+      [
+       "2025-09-01 00:00:00",
+       1311591.16
+      ],
+      [
+       "2025-08-01 00:00:00",
+       982447.21
+      ],
+      [
+       "2025-07-01 00:00:00",
+       1445405.66
+      ],
+      [
+       "2025-06-01 00:00:00",
+       1492378.46
+      ],
+      [
+       "2025-05-01 00:00:00",
+       1361981.17
+      ],
+      [
+       "2025-04-01 00:00:00",
+       1511415.79
+      ],
+      [
+       "2025-03-01 00:00:00",
+       1152606.87
+      ],
+      [
+       "2025-02-01 00:00:00",
+       1403703.85
+      ],
+      [
+       "2025-01-01 00:00:00",
+       1188237.48
+      ],
+      [
+       "2024-12-01 00:00:00",
+       1228010.58
+      ]
+     ]
+    },
+    "checks": [
+     {
+      "id": "answer_runs",
+      "label": "Svaret har rader",
+      "status": "pass",
+      "detail": "453 rader"
+     },
+     {
+      "id": "drill_sums_match",
+      "label": "Hver sum stemmer med radene bak",
+      "status": "pass",
+      "detail": "25 rader kontrollert mot radene bak dem"
+     },
+     {
+      "id": "control_ledger_revenue",
+      "label": "Salgsinntekter i hovedboken (konto 3000 til 3999)",
+      "status": "pass",
+      "detail": "Begge gir 32 244 933,00",
+      "left": "32 244 933,00",
+      "right": "32 244 933,00",
+      "difference": "0,00"
+     }
+    ]
+   }
+  ],
+  "open_sessions": []
+ },
+ "answer": {
+  "answer": {
+   "slug": "revenue-per-customer-per-month",
+   "title": "Omsetning per kunde per måned",
+   "summary": "Summen av fakturert beløp uten mva per kunde og fakturamåned. Kreditnotaer trekkes fra.",
+   "steps": [
+    "Slår sammen fakturaer og kreditnotaer med kundenavn.",
+    "Summerer beløp uten mva per kunde og måned.",
+    "Sammenligner totalen med salgsinntektene i hovedboken."
+   ],
+   "assumptions": [
+    "Omsetning er fakturert beløp uten mva, ikke innbetalt beløp.",
+    "Måneden er fakturadatoens måned."
+   ],
+   "origin": "playbook:revenue_per_customer_month",
+   "created_at": "2026-12-21T20:12:54+00:00"
+  },
+  "headline": {
+   "value": 1230111.78,
+   "metric": "customer_revenue",
+   "grain": "month",
+   "period": "2026-11-01 00:00:00",
+   "previous": 1488150.57,
+   "previous_period": "2026-10-01 00:00:00",
+   "count": 17,
+   "top": {
+    "label": "Aasen Landskap AS",
+    "value": 293333.74
+   },
+   "periods": [
+    [
+     "2026-11-01 00:00:00",
+     1230111.78
+    ],
+    [
+     "2026-10-01 00:00:00",
+     1488150.57
+    ],
+    [
+     "2026-09-01 00:00:00",
+     1128664.86
+    ],
+    [
+     "2026-08-01 00:00:00",
+     1126921.94
+    ],
+    [
+     "2026-07-01 00:00:00",
+     1341827.7
+    ],
+    [
+     "2026-06-01 00:00:00",
+     1990411.95
+    ],
+    [
+     "2026-05-01 00:00:00",
+     1089018.76
+    ],
+    [
+     "2026-04-01 00:00:00",
+     1423554.7
+    ],
+    [
+     "2026-03-01 00:00:00",
+     1473600.11
+    ],
+    [
+     "2026-02-01 00:00:00",
+     1399036.67
+    ],
+    [
+     "2026-01-01 00:00:00",
+     1217221.47
+    ],
+    [
+     "2025-12-01 00:00:00",
+     1165603.58
+    ],
+    [
+     "2025-11-01 00:00:00",
+     1427677.66
+    ],
+    [
+     "2025-10-01 00:00:00",
+     1665353.02
+    ],
+    [
+     "2025-09-01 00:00:00",
+     1311591.16
+    ],
+    [
+     "2025-08-01 00:00:00",
+     982447.21
+    ],
+    [
+     "2025-07-01 00:00:00",
+     1445405.66
+    ],
+    [
+     "2025-06-01 00:00:00",
+     1492378.46
+    ],
+    [
+     "2025-05-01 00:00:00",
+     1361981.17
+    ],
+    [
+     "2025-04-01 00:00:00",
+     1511415.79
+    ],
+    [
+     "2025-03-01 00:00:00",
+     1152606.87
+    ],
+    [
+     "2025-02-01 00:00:00",
+     1403703.85
+    ],
+    [
+     "2025-01-01 00:00:00",
+     1188237.48
+    ],
+    [
+     "2024-12-01 00:00:00",
+     1228010.58
+    ]
+   ]
+  },
+  "table": {
+   "columns": [
+    {
+     "name": "month",
+     "type": "TIMESTAMP"
+    },
+    {
+     "name": "customer_name",
+     "type": "VARCHAR"
+    },
+    {
+     "name": "customer_revenue",
+     "type": "DECIMAL(38,2)"
+    }
+   ],
+   "rows": [
+    [
+     "2026-11-01 00:00:00",
+     "Aasen Landskap AS",
+     293333.74
+    ],
+    [
+     "2026-11-01 00:00:00",
+     "Kvam Interiør AS",
+     162356.12
+    ],
+    [
+     "2026-11-01 00:00:00",
+     "Bråten Trykkeri AS",
+     147553.36
+    ],
+    [
+     "2026-11-01 00:00:00",
+     "Fjell Trykkeri AS",
+     101507.16
+    ]
+   ],
+   "row_count": 453,
+   "truncated": false
+  },
+  "chart": {
+   "type": "bar",
+   "x": "month",
+   "y": "customer_revenue",
+   "series": "customer_name"
+  },
+  "drill_params": [
+   "customer_name",
+   "period"
+  ],
+  "checks": [
+   {
+    "id": "answer_runs",
+    "label": "Svaret har rader",
+    "status": "pass",
+    "detail": "453 rader"
+   },
+   {
+    "id": "drill_sums_match",
+    "label": "Hver sum stemmer med radene bak",
+    "status": "pass",
+    "detail": "25 rader kontrollert mot radene bak dem"
+   },
+   {
+    "id": "control_ledger_revenue",
+    "label": "Salgsinntekter i hovedboken (konto 3000 til 3999)",
+    "status": "pass",
+    "detail": "Begge gir 32 244 933,00",
+    "left": "32 244 933,00",
+    "right": "32 244 933,00",
+    "difference": "0,00"
+   }
+  ],
+  "checked_at": "2026-12-21T20:12:54+00:00",
+  "freshness": {
+   "last_built_at": "2026-12-21T20:12:53.401867",
+   "last_sync_at": "2026-12-21T20:12:50.056698"
+  },
+  "refresh": {
+   "running": false
+  },
+  "can": {
+   "refresh": true,
+   "delete": true
+  }
+ },
+ "visibility": {
+  "tables": [
+   {
+    "schema": "landing",
+    "name": "demo_customer",
+    "label": "demo_customer",
+    "row_count": 40,
+    "columns": [
+     {
+      "name": "id",
+      "type": "INTEGER",
+      "suggested": "show",
+      "visible": true
+     },
+     {
+      "name": "name",
+      "type": "VARCHAR",
+      "suggested": "hide",
+      "visible": false,
+      "reason": "navnet tyder på personopplysninger",
+      "reason_code": "name_person"
+     },
+     {
+      "name": "organization_number",
+      "type": "VARCHAR",
+      "suggested": "show",
+      "visible": true
+     },
+     {
+      "name": "contact_person",
+      "type": "VARCHAR",
+      "suggested": "hide",
+      "visible": false,
+      "reason": "navnet tyder på personopplysninger",
+      "reason_code": "name_person"
+     },
+     {
+      "name": "email",
+      "type": "VARCHAR",
+      "suggested": "hide",
+      "visible": false,
+      "reason": "navnet tyder på personopplysninger",
+      "reason_code": "name_contact"
+     },
+     {
+      "name": "phone",
+      "type": "VARCHAR",
+      "suggested": "hide",
+      "visible": false,
+      "reason": "navnet tyder på personopplysninger",
+      "reason_code": "name_contact"
+     },
+     {
+      "name": "postal_address",
+      "type": "VARCHAR",
+      "suggested": "hide",
+      "visible": false,
+      "reason": "navnet tyder på personopplysninger",
+      "reason_code": "name_contact"
+     },
+     {
+      "name": "city",
+      "type": "VARCHAR",
+      "suggested": "show",
+      "visible": true
+     },
+     {
+      "name": "is_inactive",
+      "type": "BOOLEAN",
+      "suggested": "show",
+      "visible": true
+     }
+    ]
+   },
+   {
+    "schema": "landing",
+    "name": "demo_invoice",
+    "label": "demo_invoice",
+    "row_count": 1495,
+    "columns": [
+     {
+      "name": "id",
+      "type": "INTEGER",
+      "suggested": "show",
+      "visible": true
+     },
+     {
+      "name": "invoice_number",
+      "type": "INTEGER",
+      "suggested": "show",
+      "visible": true
+     },
+     {
+      "name": "customer_id",
+      "type": "INTEGER",
+      "suggested": "show",
+      "visible": true
+     },
+     {
+      "name": "invoice_date",
+      "type": "DATE",
+      "suggested": "show",
+      "visible": true
+     },
+     {
+      "name": "due_date",
+      "type": "DATE",
+      "suggested": "show",
+      "visible": true
+     },
+     {
+      "name": "is_credit_note",
+      "type": "BOOLEAN",
+      "suggested": "show",
+      "visible": true
+     },
+     {
+      "name": "currency",
+      "type": "VARCHAR",
+      "suggested": "show",
+      "visible": true
+     },
+     {
+      "name": "amount_excl_vat",
+      "type": "DECIMAL(18,2)",
+      "suggested": "show",
+      "visible": true
+     },
+     {
+      "name": "amount_incl_vat",
+      "type": "DECIMAL(18,2)",
+      "suggested": "show",
+      "visible": true
+     },
+     {
+      "name": "amount_outstanding",
+      "type": "DECIMAL(18,2)",
+      "suggested": "show",
+      "visible": true
+     },
+     {
+      "name": "comment",
+      "type": "VARCHAR",
+      "suggested": "hide",
+      "visible": false,
+      "reason": "fritekst som kan inneholde navn",
+      "reason_code": "free_text"
+     }
+    ]
+   },
+   {
+    "schema": "landing",
+    "name": "demo_ledger_account",
+    "label": "demo_ledger_account",
+    "row_count": 6,
+    "columns": [
+     {
+      "name": "number",
+      "type": "INTEGER",
+      "suggested": "show",
+      "visible": true
+     },
+     {
+      "name": "name",
+      "type": "VARCHAR",
+      "suggested": "show",
+      "visible": true
+     }
+    ]
+   },
+   {
+    "schema": "landing",
+    "name": "demo_ledger_posting",
+    "label": "demo_ledger_posting",
+    "row_count": 4581,
+    "columns": [
+     {
+      "name": "id",
+      "type": "INTEGER",
+      "suggested": "show",
+      "visible": true
+     },
+     {
+      "name": "voucher_number",
+      "type": "INTEGER",
+      "suggested": "show",
+      "visible": true
+     },
+     {
+      "name": "date",
+      "type": "DATE",
+      "suggested": "show",
+      "visible": true
+     },
+     {
+      "name": "account_number",
+      "type": "INTEGER",
+      "suggested": "show",
+      "visible": true
+     },
+     {
+      "name": "customer_id",
+      "type": "INTEGER",
+      "suggested": "show",
+      "visible": true
+     },
+     {
+      "name": "amount",
+      "type": "DECIMAL(18,2)",
+      "suggested": "show",
+      "visible": true
+     },
+     {
+      "name": "description",
+      "type": "VARCHAR",
+      "suggested": "show",
+      "visible": true
+     }
+    ]
+   }
+  ],
+  "labels": {
+   "visible": "Synlig",
+   "hidden": "Skjult"
+  }
+ }
+}

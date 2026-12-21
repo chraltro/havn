@@ -1,0 +1,262 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { Handler } from "./helpers";
+import { fixtures, payload, serve } from "./helpers";
+
+const CONFIG = { enabled: true, default_view: "engineer", locale: "nb" };
+const SLUG = "revenue-per-customer-per-month";
+
+beforeEach(() => {
+  window.scrollTo = vi.fn() as any;
+  vi.resetModules();
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  localStorage.clear();
+  window.history.replaceState(null, "", "/");
+});
+
+/** The whole view at `path`, against a server that answers with the recorded payloads. */
+async function visit(path: string, handler: Handler = () => ({ status: 404, body: {} }), config = CONFIG) {
+  window.history.replaceState(null, "", path);
+  const calls = serve((at, init) => {
+    if (at === "GET /simple/config") return { body: config };
+    if (at === "GET /auth/status") return { body: { auth_enabled: false } };
+    return handler(at, init);
+  });
+  // A fresh copy per test: the config is read once per page load.
+  const { default: SimpleApp } = await import("../SimpleApp");
+  const { AuthProvider: Auth } = await import("../../AuthContext");
+  render(
+    <Auth>
+      <SimpleApp />
+    </Auth>,
+  );
+  return { calls, user: userEvent.setup() };
+}
+const home = (over = {}): Handler => (at) =>
+  at.startsWith("GET /simple/home") ? { body: { ...structuredClone(fixtures.home), ...over } } : { status: 404, body: {} };
+
+describe("the first page", () => {
+  it("has one sentence and one action before any data is connected", async () => {
+    const { calls, user } = await visit("/simple", (at) => {
+      if (at.startsWith("GET /simple/home")) return { body: fixtures.home_empty };
+      if (at === "POST /wizard/sessions") return { body: payload("choose_source") };
+      return { status: 404, body: {} };
+    });
+    expect(await screen.findByRole("heading", { name: "Ingen data er koblet til ennå." })).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Still et nytt spørsmål" })).toBeNull();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("heading", { name: "Hvor ligger dataene?" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe(`/simple/new/${fixtures.choose_source.session.id}`);
+    expect(calls.find((c) => c.at.startsWith("POST"))?.body).toEqual({ kind: "new_source", locale: "nb" });
+    // The page opened on the step it was handed.
+    expect(calls.some((c) => c.at.startsWith("GET /wizard"))).toBe(false);
+  });
+
+  it("shows each answer as one figure with its check, linked to its page", async () => {
+    await visit("/simple", home());
+    const plate = await screen.findByRole("link", { name: /Omsetning per kunde per måned/ });
+    expect(plate).toHaveAttribute("href", `/simple/a/${SLUG}`);
+    expect(plate).toHaveTextContent(/1.230.112 i november 2026/);
+    expect(plate).toHaveTextContent("Stemmer med: Salgsinntekter i hovedboken");
+    expect(screen.getByRole("link", { name: "Ingeniørvisning" })).toHaveAttribute("href", "/");
+    expect(document.documentElement.lang).toBe("nb");
+  });
+
+  it("checks an answer again when it was built after its last check", async () => {
+    const answers = structuredClone(fixtures.home.answers);
+    answers[0].status = "stale";
+    const failed = [{ id: "control_x", label: "Totalen", status: "fail", detail: "Avviker med 10,00" }];
+    const { calls } = await visit("/simple", (at) =>
+      at.startsWith("GET /simple/home")
+        ? { body: { ...fixtures.home, answers } }
+        : { body: { checked_at: "2026-12-21T10:00:00+00:00", checks: failed } },
+    );
+    expect(await screen.findByText("Totalen: Avviker med 10,00.")).toBeInTheDocument();
+    expect(calls.filter((c) => c.at.startsWith("POST")).map((c) => c.at)).toEqual([
+      `POST /simple/answers/${SLUG}/check?locale=nb`,
+    ]);
+  });
+
+  it("offers work left half done, and hides sessions still on their first question", async () => {
+    const open = (id: string, state: string) => ({ id, kind: "new_question", state, updated_at: "2026-12-21T10:00:00+00:00" });
+    await visit("/simple", home({ open_sessions: [open("ws_a", "goal"), open("ws_b", "plan_review")] }));
+    expect(await screen.findAllByRole("button", { name: "Fortsett" })).toHaveLength(1);
+  });
+
+  it("offers nothing a reader may not do", async () => {
+    await visit("/simple", home({ can_ask: false, can_connect: false }));
+    await screen.findByRole("link", { name: /Omsetning/ });
+    expect(screen.queryAllByRole("button")).toEqual([]);
+  });
+
+  it("says when the server cannot be reached, and loads on retry", async () => {
+    let down = true;
+    const { user } = await visit("/simple", (at, init) => (down ? { status: 400, body: { detail: "x" } } : home()(at, init)));
+    const retry = await screen.findByRole("button", { name: "Prøv igjen" });
+    down = false;
+    await user.click(retry);
+    expect(await screen.findByRole("link", { name: /Omsetning/ })).toBeInTheDocument();
+  });
+});
+
+describe("a wizard session", () => {
+  const at = (name: string) => `/simple/new/${fixtures[name].session.id}`;
+
+  it("never flashes the progress screen for work that is done within 300 ms", async () => {
+    let step = "goal";
+    const { user } = await visit(at("goal"), (path) => {
+      if (path.startsWith("POST")) step = "planning_pending";
+      else if (step === "planning_pending") step = "plan_review";
+      return { body: payload(step) };
+    });
+    const seen: string[] = [];
+    new MutationObserver(() => {
+      const h = document.querySelector("h1")?.textContent;
+      if (h && h !== seen[seen.length - 1]) seen.push(h);
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    await user.click(await screen.findByRole("button", { name: "Omsetning per måned" }));
+    expect(await screen.findByRole("heading", { name: "Slik blir det regnet ut" })).toBeInTheDocument();
+    expect(seen).not.toContain("Lager en plan");
+  });
+
+  it("shows the progress screen when the work takes longer", async () => {
+    let step = "goal";
+    const { user } = await visit(at("goal"), (path) => {
+      if (path.startsWith("POST")) step = "planning_pending";
+      return { body: payload(step) };
+    });
+    await user.click(await screen.findByRole("button", { name: "Omsetning per måned" }));
+    expect(await screen.findByRole("heading", { name: "Lager en plan" })).toBeInTheDocument();
+  });
+
+  it("follows an answer that starts another session, in the address too", async () => {
+    const { user } = await visit(at("source_done"), (path) => ({ body: payload(path.startsWith("POST") ? "goal" : "source_done") }));
+    await user.click(await screen.findByRole("button", { name: "Still det første spørsmålet" }));
+    expect(await screen.findByRole("heading", { name: "Hva vil du vite?" })).toBeInTheDocument();
+    await waitFor(() => expect(window.location.pathname).toBe(at("goal")));
+  });
+
+  it("names a component it does not know instead of guessing", async () => {
+    const odd = payload("goal");
+    odd.step.component = "hologram";
+    await visit(at("goal"), () => ({ body: odd }));
+    expect(await screen.findByText(/hologram/)).toBeInTheDocument();
+  });
+
+  it("keeps the screen and what was typed when the connection drops", async () => {
+    let down = false;
+    const { user } = await visit(at("goal"), () => (down ? new TypeError("Failed to fetch") : { body: payload("goal") }));
+    const field = await screen.findByLabelText("Med egne ord");
+    down = true;
+    await user.type(field, "snittbeløp{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Fikk ikke kontakt med serveren");
+    expect(field).toHaveValue("snittbeløp");
+  });
+});
+
+describe("an answer", () => {
+  const answer = (over = {}) => ({ body: { ...structuredClone(fixtures.answer), ...over } });
+
+  it("deletes only after a second press, and goes to the first page", async () => {
+    const { calls, user } = await visit(`/simple/a/${SLUG}`, (at, init) =>
+      at.startsWith("GET /simple/answers") ? answer() : at.startsWith("DELETE") ? { body: {} } : home()(at, init),
+    );
+    await user.click(await screen.findByRole("button", { name: "Slett svaret" }));
+    expect(calls.some((c) => c.at.startsWith("DELETE"))).toBe(false);
+    expect(screen.getByRole("button", { name: "Behold som det er" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Slett svaret" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/simple"));
+    expect(calls.map((c) => c.at)).toContain(`DELETE /simple/answers/${SLUG}`);
+  });
+
+  it("follows an update to its end, then checks the new numbers", async () => {
+    const fresh = { last_built_at: "2026-12-22T06:00:00+01:00", last_sync_at: "2026-12-22T06:00:00+01:00" };
+    let polls = 0;
+    const { calls, user } = await visit(`/simple/a/${SLUG}`, (at) => {
+      if (at.endsWith("/refresh")) return { body: { status: "started" } };
+      if (at.includes("/check")) return { body: { checked_at: "2026-12-22T05:01:00+00:00", checks: fixtures.answer.checks } };
+      if (!calls.some((c) => c.at.endsWith("/refresh"))) return answer();
+      polls += 1;
+      return polls < 2 ? answer({ refresh: { running: true } }) : answer({ freshness: fresh });
+    });
+    await user.click(await screen.findByRole("button", { name: "Oppdater tallene" }));
+    expect(await screen.findByText(/^Oppdaterer/)).toBeInTheDocument();
+    await waitFor(() => expect(calls.some((c) => c.at.includes("/check"))).toBe(true), { timeout: 6000 });
+    expect(screen.queryByText(/ble ikke fullført/)).toBeNull();
+  }, 10_000);
+
+  it("says when an update did not go through", async () => {
+    const { calls, user } = await visit(`/simple/a/${SLUG}`, (at) => (at.endsWith("/refresh") ? { body: {} } : answer()));
+    await user.click(await screen.findByRole("button", { name: "Oppdater tallene" }));
+    expect(await screen.findByText(/ble ikke fullført/, {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(calls.some((c) => c.at.includes("/check"))).toBe(false);
+  });
+
+  it("says when another run holds the warehouse", async () => {
+    const { user } = await visit(`/simple/a/${SLUG}`, (at) => (at.endsWith("/refresh") ? { status: 409, body: { detail: "busy" } } : answer()));
+    await user.click(await screen.findByRole("button", { name: "Oppdater tallene" }));
+    expect(await screen.findByText(/En annen kjøring pågår/)).toBeInTheDocument();
+  });
+
+  it("has a page for an address that points at nothing", async () => {
+    await visit("/simple/a/gone");
+    expect(await screen.findByRole("heading", { name: "Denne siden finnes ikke" })).toBeInTheDocument();
+  });
+});
+
+describe("sources", () => {
+  it("saves changed visibility and says so", async () => {
+    const { calls, user } = await visit("/simple/sources", (at, init) => {
+      if (at.startsWith("PUT")) {
+        const { decisions } = JSON.parse(String(init.body));
+        const tables = structuredClone(fixtures.visibility.tables);
+        for (const t of tables) for (const c of t.columns) c.visible = decisions[`${t.schema}.${t.name}`][c.name];
+        return { body: { tables } };
+      }
+      return at.includes("/visibility") ? { body: structuredClone(fixtures.visibility) } : home()(at, init);
+    });
+    await user.click(await screen.findByRole("link", { name: "Velg hva språkmodellen får se" }));
+    expect(await screen.findByRole("button", { name: "Lagre valgene" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Skjul city i demo_customer" }));
+    await user.click(screen.getByRole("button", { name: "Lagre valgene" }));
+    expect(await screen.findByText("Valgene er lagret.")).toBeInTheDocument();
+    const put = calls.find((c) => c.at.startsWith("PUT"))!;
+    expect(put.body.decisions["landing.demo_customer"].city).toBe(false);
+  });
+
+  it("shows a refusal in the server's words", async () => {
+    await visit("/simple/sources?columns=demo_accounting", (at, init) =>
+      at.includes("/visibility") ? { status: 403, body: { detail: "Du trenger administratortilgang." } } : home()(at, init),
+    );
+    expect(await screen.findByText("Du trenger administratortilgang.")).toBeInTheDocument();
+  });
+});
+
+describe("the shell", () => {
+  it("asks for a login when the server has users", async () => {
+    window.history.replaceState(null, "", "/simple");
+    serve((at) => {
+      if (at === "GET /simple/config") return { body: CONFIG };
+      if (at === "GET /auth/status") return { body: { auth_enabled: true, needs_setup: false } };
+      return { status: 401, body: {} };
+    });
+    const { default: SimpleApp } = await import("../SimpleApp");
+    const { AuthProvider: Auth } = await import("../../AuthContext");
+    render(
+      <Auth>
+        <SimpleApp />
+      </Auth>,
+    );
+    expect(await screen.findByRole("form", { name: "Sign in" })).toBeInTheDocument();
+  });
+
+  it("says how to turn it on when it is off", async () => {
+    const { calls } = await visit("/simple", undefined, { ...CONFIG, enabled: false });
+    expect(await screen.findByText(/simple_view.enabled/)).toBeInTheDocument();
+    expect(calls.some((c) => c.at.startsWith("GET /simple/home"))).toBe(false);
+  });
+});

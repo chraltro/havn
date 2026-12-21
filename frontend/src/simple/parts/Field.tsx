@@ -1,0 +1,80 @@
+import { useId } from "react";
+import { useCopy } from "../context";
+
+export interface FieldSpec {
+  name: string;
+  label: string;
+  type?: string;
+  help?: string;
+  required?: boolean;
+  placeholder?: string;
+  options?: ({ id: string; label: string } | string)[];
+  value?: string | number;
+}
+
+interface Props {
+  field: FieldSpec;
+  value: string;
+  onChange: (value: string) => void;
+  error?: string;
+  disabled?: boolean;
+  autoFocus?: boolean;
+}
+
+export default function Field({ field, value, onChange, error, disabled, autoFocus }: Props) {
+  const { t } = useCopy();
+  const id = useId();
+  const described = [field.help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
+  const common = {
+    id,
+    name: field.name,
+    value,
+    disabled,
+    autoFocus,
+    "aria-describedby": described,
+    "aria-invalid": error ? true : undefined,
+    "aria-required": field.required || undefined,
+  };
+  return (
+    <div className="sv-field">
+      <label htmlFor={id}>
+        {field.label}
+        {field.required === false && <span className="sv-optional"> ({t("field.optional")})</span>}
+      </label>
+      {field.help && (
+        <p id={`${id}-help`} className="sv-small">
+          {field.help}
+        </p>
+      )}
+      {field.type === "select" ? (
+        <select {...common} onChange={(e) => onChange(e.target.value)}>
+          <option value="">{t("field.select")}</option>
+          {(field.options ?? []).map((o) => {
+            const option = typeof o === "string" ? { id: o, label: o } : o;
+            return (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            );
+          })}
+        </select>
+      ) : (
+        <input
+          {...common}
+          maxLength={2000}
+          type={field.type === "secret" ? "password" : "text"}
+          inputMode={field.type === "number" ? "decimal" : field.type === "url" ? "url" : undefined}
+          autoComplete={field.type === "secret" ? "new-password" : "off"}
+          spellCheck={field.type === "secret" || field.type === "url" ? false : undefined}
+          placeholder={field.placeholder}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
+      {error && (
+        <p id={`${id}-error`} className="sv-field-error">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}

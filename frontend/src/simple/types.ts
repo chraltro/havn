@@ -1,0 +1,149 @@
+export type Locale = "nb" | "en";
+
+export interface Action {
+  id: string;
+  label: string;
+  kind: "primary" | "secondary" | "quiet";
+  href?: string;
+}
+
+export interface Step {
+  id: string;
+  state: string;
+  component: string;
+  title: string;
+  body: string | null;
+  props: any;
+  actions: Action[];
+  free_text: { enabled: boolean; placeholder: string | null };
+  progress: { index: number; total: number } | null;
+  pending: boolean;
+  poll_ms: number;
+  error: string | null;
+}
+
+export interface Session {
+  id: string;
+  kind: string;
+  state: string;
+  locale: Locale;
+  revision: number;
+  updated_at: string;
+  finished?: boolean;
+}
+
+export interface Payload {
+  session: Session;
+  step: Step;
+}
+
+export interface Column {
+  name: string;
+  type?: string;
+  /** Masked for this reader: the header says so in words. */
+  hidden?: boolean;
+}
+
+export interface Table {
+  columns: Column[];
+  rows: any[][];
+  row_count: number;
+  truncated: boolean;
+}
+
+export interface Check {
+  id: string;
+  label: string;
+  status: "pass" | "warn" | "fail";
+  detail: string;
+}
+
+export interface Headline {
+  value: number | null;
+  metric: string;
+  grain: string | null;
+  period: string | null;
+  previous: number | null;
+  previous_period: string | null;
+  count: number | null;
+  top: { label: string; value: number } | null;
+  /** Newest first. */
+  periods: [string, number | null][];
+}
+
+export interface Chart {
+  type: string;
+  x: string;
+  y: string;
+  series: string | null;
+}
+
+export interface Drill extends Table {
+  aggregate_value: number | null;
+  chain: { name: string; kind: string; label: string; row_count: number | null; last_built_at: string | null }[];
+}
+
+export interface AnswerCard {
+  slug: string;
+  title: string;
+  updated_at: string | null;
+  status: "ok" | "stale" | "failed";
+  preview: { columns: string[]; rows: any[][] } | null;
+  headline: Headline | null;
+  checks: Check[];
+}
+
+export interface Source {
+  name: string;
+  connector: string;
+  label: string;
+  tables: string[];
+  rows: number;
+  last_sync_at: string | null;
+  status: "ok" | "failed" | "never";
+}
+
+export interface Home {
+  workspace: { name: string };
+  can_connect: boolean;
+  can_ask: boolean;
+  sources: Source[];
+  answers: AnswerCard[];
+  open_sessions: { id: string; kind: string; state: string; updated_at: string }[];
+}
+
+export interface Answer {
+  answer: {
+    slug: string;
+    title: string;
+    summary: string;
+    steps: string[];
+    assumptions: string[];
+  };
+  headline: Headline | null;
+  table: Table;
+  chart: Chart | null;
+  drill_params: string[] | null;
+  checks: Check[];
+  checked_at: string | null;
+  freshness: { last_built_at: string | null; last_sync_at: string | null };
+  refresh: { running: boolean };
+  can: { refresh: boolean; delete: boolean };
+}
+
+export interface ReviewColumn {
+  name: string;
+  type: string;
+  visible: boolean;
+  reason?: string;
+}
+
+export interface ReviewTable {
+  schema: string;
+  name: string;
+  label: string;
+  row_count: number;
+  columns: ReviewColumn[];
+}
+
+export type Decisions = Record<string, Record<string, boolean>>;

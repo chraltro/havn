@@ -110,6 +110,16 @@ def test_home(world):
         assert ans["slug"] == SLUG and ans["title"] == "Revenue per customer per month"
         assert ans["status"] == "ok", ans
         assert len(ans["preview"]["rows"]) == 5
+        # Newest month first, largest customer first within it.
+        months = [r[0] for r in ans["preview"]["rows"]]
+        assert months[0].startswith("2026-11") and months == sorted(months, reverse=True)
+        head = ans["headline"]
+        assert head["metric"] == "customer_revenue" and head["grain"] == "month"
+        assert head["period"].startswith("2026-11") and head["previous_period"].startswith("2026-10")
+        assert head["value"] == pytest.approx(1230111.78) and head["count"] == 17
+        assert head["top"] == {"label": ans["preview"]["rows"][0][1], "value": ans["preview"]["rows"][0][2]}
+        assert len(head["periods"]) == 24
+        assert {ch["status"] for ch in ans["checks"]} == {"pass"}
         assert body["open_sessions"] == []
 
         viewer = c.get("/api/simple/home", headers=h(world, "vi")).json()
@@ -127,6 +137,8 @@ def test_answer_and_check(world):
         assert [col["name"] for col in body["table"]["columns"]] == ["month", "customer_name", "customer_revenue"]
         assert {ch["status"] for ch in body["checks"]} == {"pass"} and body["checked_at"]
         assert all("summary" not in ch for ch in body["checks"])
+        assert body["drill_params"] == ["customer_name", "period"]
+        assert body["refresh"] == {"running": False} and body["can"] == {"refresh": False, "delete": False}
         assert body["freshness"]["last_built_at"] and body["freshness"]["last_sync_at"]
         assert c.get("/api/simple/answers/nope", headers=h(world, "vi")).status_code == 404
         assert c.get("/api/simple/answers/..%2Fx", headers=h(world, "vi")).status_code == 404
@@ -189,6 +201,8 @@ def test_viewer_sees_masked_values(world):
             body = c.get(f"/api/simple/answers/{SLUG}", headers=h(world, "vi")).json()
             names = {r[1] for r in body["table"]["rows"]}
             assert names == {"***"}
+            assert [col["name"] for col in body["table"]["columns"] if col.get("hidden")] == ["customer_name"]
+            assert body["headline"]["value"] and body["headline"]["top"] is None
             r = c.get(f"/api/simple/answers/{SLUG}/drill", headers=h(world, "vi"),
                       params={"customer_name": row["customer_name"], "period": row["month"]})
             assert r.status_code == 200, r.text
@@ -200,6 +214,7 @@ def test_viewer_sees_masked_values(world):
             assert {r[at] for r in admin_drill["rows"]} <= {True, False} and admin_drill["rows"]
             admin = c.get(f"/api/simple/answers/{SLUG}", headers=h(world, "admin")).json()
             assert row["customer_name"] in {r[1] for r in admin["table"]["rows"]}
+            assert not any(col.get("hidden") for col in admin["table"]["columns"])
 
             create_policy(cur := _get_shared_conn().cursor(), schema_name="silver", table_name="sales_invoices",
                           column_name="customer_name", method="redact", exempted_roles=["admin"])

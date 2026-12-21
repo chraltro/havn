@@ -121,9 +121,76 @@ def list_answers(project_dir: Path) -> list[dict]:
 
 
 def answer_sql(answer: dict, metrics: dict) -> str:
-    from havn.engine.ai.spec import QuerySpec, compile_spec
+    """The answer's query. A spec over time that names no order reads newest first."""
+    from havn.engine.ai.spec import OrderTerm, QuerySpec, compile_spec
 
-    return compile_spec(QuerySpec.from_dict(answer["spec"]), metrics)
+    spec = QuerySpec.from_dict(answer["spec"])
+    if spec.grain and not spec.order_by:
+        spec.order_by = [OrderTerm(spec.grain), OrderTerm(spec.metrics[0])]
+    return compile_spec(spec, metrics)
+
+
+#: Periods a headline carries, newest first: enough for a two-year chart.
+HEADLINE_PERIODS = 24
+
+
+def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict:
+    """The one figure that stands for the answer, and the facts a sentence about it may use.
+
+    The figure is the metric itself with the dimensions taken away (per period
+    when the answer has one), so it is right for an average as well as a sum.
+    ``table`` is what :func:`read_rows` returned for :func:`answer_sql`; the
+    number of rows behind the figure and the largest of them come from it.
+    """
+    from havn.engine.ai.spec import OrderTerm, QuerySpec, compile_spec
+
+    spec = QuerySpec.from_dict(answer["spec"])
+    metric, grain, dims = spec.metrics[0], spec.grain, spec.dimensions
+    spec.metrics, spec.dimensions = [metric], []
+    spec.order_by = [OrderTerm(grain)] if grain else []
+    spec.limit = HEADLINE_PERIODS if grain else None
+    totals = read_rows(conn, compile_spec(spec, metrics), user)["rows"]
+    out: dict[str, Any] = {"value": None, "metric": metric, "grain": grain, "period": None, "previous": None,
+                           "previous_period": None, "count": None, "top": None, "periods": []}
+    if not totals:
+        return out
+    out["value"] = totals[0][-1]
+    if grain:
+        out["period"] = totals[0][0]
+        out["periods"] = [[r[0], r[-1]] for r in totals]
+        if len(totals) > 1:
+            out["previous_period"], out["previous"] = totals[1][0], totals[1][-1]
+
+    names = [c.lower() for c in table["columns"]]
+    if not dims or metric.lower() not in names or table["truncated"]:
+        return out
+    at = names.index(metric.lower())
+    rows = [r for r in table["rows"] if r[at] is not None and (not grain or r[0] == out["period"])]
+    out["count"] = len(rows)
+    label_at = names.index(dims[0].lower()) if len(dims) == 1 and dims[0].lower() in names else None
+    if rows and label_at is not None and dims[0].lower() not in {m.lower() for m in table.get("masked") or []}:
+        best = max(rows, key=lambda r: r[at])
+        out["top"] = {"label": best[label_at], "value": best[at]}
+    return out
+
+
+def masked_columns(conn, project_dir: Path, sql: str, columns: list[str], user: dict) -> list[str]:
+    """Which of ``columns`` hold masked values for ``user``: a mask, explicit or
+    inherited, on a column of that name in a table ``sql`` reads."""
+    import sqlglot
+    from sqlglot import exp
+
+    from havn.engine.governance.catalog import get_snapshot
+    from havn.engine.governance.viewer import Viewer
+
+    policies = get_snapshot(conn, project_dir).for_viewer(
+        Viewer(username=str(user.get("username") or ""), role=str(user.get("role") or "viewer")))
+    if not policies.masks:
+        return []
+    read = {(t.db.lower(), t.name.lower()) for t in sqlglot.parse_one(sql, read="duckdb").find_all(exp.Table)}
+    hit = {str(m["column_name"]).lower() for m in policies.masks
+           if (m["schema_name"].lower(), m["table_name"].lower()) in read}
+    return [c for c in columns if c.lower() in hit]
 
 
 def read_rows(conn, sql: str, user: dict, *, params: dict | None = None, limit: int = RESULT_ROW_CAP) -> dict:

@@ -1,0 +1,90 @@
+import { tr } from "./strings";
+import type { Column, Locale } from "./types";
+
+const TAG: Record<Locale, string> = { nb: "nb-NO", en: "en-GB" };
+
+const cache = new Map<string, Intl.NumberFormat>();
+function numberFormat(locale: Locale, min: number, max: number) {
+  const key = `${locale}${min}${max}`;
+  let f = cache.get(key);
+  if (!f) cache.set(key, (f = new Intl.NumberFormat(TAG[locale], { minimumFractionDigits: min, maximumFractionDigits: max })));
+  return f;
+}
+
+export function isNumeric(type = ""): boolean {
+  return /^(U?(TINY|SMALL|BIG|HUGE)INT|U?INTEGER|DECIMAL|DOUBLE|FLOAT|REAL)/i.test(type);
+}
+
+/** Whether `name` identifies a row and is not an amount: 2026 invoices and invoice 2026 read differently. */
+function isIdentifier(name = "") {
+  return /(^|_)(id|number|no|nr|code)$/i.test(name);
+}
+
+export const whole = (locale: Locale, v: number) => numberFormat(locale, 0, 0).format(v);
+
+/** An amount as a table shows it: decimals when the type has them. */
+export function amount(locale: Locale, v: number, type = "DECIMAL"): string {
+  if (/INT/i.test(type)) return whole(locale, v);
+  return /^DECIMAL/i.test(type) ? numberFormat(locale, 2, 2).format(v) : numberFormat(locale, 0, 2).format(v);
+}
+
+/** The same amount at sign size: whole from a thousand up. */
+export function figure(locale: Locale, v: number): string {
+  return Math.abs(v) >= 1000 || Number.isInteger(v) ? whole(locale, v) : numberFormat(locale, 2, 2).format(v);
+}
+
+// Dates without an offset are calendar dates: read and written in UTC, so no
+// reader's time zone can move them to the day before.
+function calendarDate(v: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v);
+  return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null;
+}
+
+export function dateText(locale: Locale, v: string): string {
+  const d = calendarDate(v);
+  if (!d) return v;
+  return new Intl.DateTimeFormat(TAG[locale], { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(d);
+}
+
+export function period(locale: Locale, v: string, grain: string | null): string {
+  const d = calendarDate(v);
+  if (!d) return v;
+  const year = d.getUTCFullYear();
+  if (grain === "year") return String(year);
+  if (grain === "quarter") return tr(locale, "period.quarter", { quarter: Math.floor(d.getUTCMonth() / 3) + 1, year });
+  if (grain === "month")
+    return new Intl.DateTimeFormat(TAG[locale], { month: "long", year: "numeric", timeZone: "UTC" }).format(d);
+  if (grain === "week") return tr(locale, "period.week", { date: dateText(locale, v) });
+  return dateText(locale, v);
+}
+
+/** A moment, near ones in words. */
+export function when(locale: Locale, v: string | null | undefined, now = new Date()): string {
+  const d = v ? new Date(v) : null;
+  if (!d || isNaN(d.getTime())) return tr(locale, "when.never");
+  const clock = new Intl.DateTimeFormat(TAG[locale], { hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
+  const time = locale === "nb" ? clock.replace(":", ".") : clock;
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(now) - day(d)) / 86_400_000);
+  if (days === 0) return tr(locale, "when.today", { time });
+  if (days === 1) return tr(locale, "when.yesterday", { time });
+  const date = new Intl.DateTimeFormat(TAG[locale], { day: "numeric", month: "short", year: "numeric" }).format(d);
+  return tr(locale, "when.date", { date, time });
+}
+
+const GRAINS = ["day", "week", "month", "quarter", "year"];
+
+/** One table cell in words. */
+export function cell(locale: Locale, v: unknown, column: Column): string {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "boolean") return tr(locale, v ? "value.yes" : "value.no");
+  if (typeof v === "number") return isIdentifier(column.name) ? String(v) : amount(locale, v, column.type);
+  const text = String(v);
+  if (/^(DATE|TIMESTAMP)/i.test(column.type ?? "")) {
+    const name = column.name.toLowerCase();
+    return GRAINS.includes(name) ? period(locale, text, name) : dateText(locale, text);
+  }
+  return text;
+}
+
+export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

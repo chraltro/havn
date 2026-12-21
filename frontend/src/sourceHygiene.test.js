@@ -3,15 +3,17 @@ import fs from "node:fs";
 import path from "node:path";
 
 const SRC = path.resolve(__dirname);
-const sources = fs
-  .readdirSync(SRC)
-  .filter((f) => /\.jsx$/.test(f) && !/\.test\./.test(f))
+const files = fs
+  .readdirSync(SRC, { recursive: true, withFileTypes: true })
+  .filter((f) => f.isFile())
+  .map((f) => path.relative(SRC, path.join(f.parentPath, f.name)));
+const sources = files
+  .filter((f) => /\.[jt]sx$/.test(f) && !/\.test\./.test(f))
   .map((f) => [f, fs.readFileSync(path.join(SRC, f), "utf8")]);
 
 describe("source hygiene", () => {
   it("keeps NUL bytes out of the sources, so git can diff them", () => {
-    const withNul = fs
-      .readdirSync(SRC)
+    const withNul = files
       .filter((f) => !f.endsWith(".png"))
       .filter((f) => fs.readFileSync(path.join(SRC, f)).includes(0));
     expect(withNul).toEqual([]);

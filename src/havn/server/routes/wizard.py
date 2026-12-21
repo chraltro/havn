@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from havn.server.deps import _get_config, _require_user
+from havn.server.deps import DbConnReadOnly, _get_config, _require_user
 
 router = APIRouter()
 
@@ -117,6 +117,27 @@ def get_session(session_id: str, request: Request):
 
     rt = _runtime()
     return _session_call(lambda: flows.get(rt, session_id, user))
+
+
+@router.get("/api/wizard/sessions/{session_id}/drill")
+def drill_session(session_id: str, request: Request, conn: DbConnReadOnly):
+    """The rows behind one number on the result step, before the answer is confirmed
+    and has a slug to drill by. Same parameters and response as an answer's drill."""
+    _require_enabled()
+    _check_id(session_id)
+    user = _require_user(request)
+    from havn.engine.wizard import flows, sessions
+    from havn.engine.wizard.flows.new_question import result_answer
+    from havn.server.routes.simple import drill_payload
+
+    try:
+        session = flows.get(_runtime(), session_id, user)
+        answer = result_answer(session)
+    except sessions.SessionNotFound:
+        raise HTTPException(404, "Session not found")
+    except flows.Conflict as e:
+        return JSONResponse(status_code=409, content=_payload(e.session))
+    return drill_payload(conn, answer, user, request)
 
 
 @router.post("/api/wizard/sessions/{session_id}/answer")

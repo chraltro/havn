@@ -1,0 +1,112 @@
+import { useEffect, useState } from "react";
+import { simple } from "../api";
+import { useCopy } from "../context";
+import { when, whole } from "../format";
+import ActionBar from "../parts/ActionBar";
+import Button, { ButtonLink } from "../parts/Button";
+import ColumnPicker, { ColumnCount, decisionsOf } from "../parts/ColumnPicker";
+import Heading from "../parts/Heading";
+import LoadState from "../parts/LoadState";
+import Mark from "../parts/Mark";
+import type { Decisions, Home, ReviewTable } from "../types";
+import { useLoad } from "./useLoad";
+
+function Visibility({ source, label }: { source: string; label: string }) {
+  const { locale, t } = useCopy();
+  const { data, setData, failure, reload } = useLoad<{ tables: ReviewTable[] }>(
+    () => simple.visibility(source, locale),
+    [source, locale],
+  );
+  const [decisions, setDecisions] = useState<Decisions | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    if (data) setDecisions(decisionsOf(data.tables));
+  }, [data]);
+  if (!data || !decisions) return <LoadState failure={failure} retry={reload} />;
+
+  const changed = JSON.stringify(decisions) !== JSON.stringify(decisionsOf(data.tables));
+  const save = async () => {
+    setSaving(true);
+    setProblem(null);
+    try {
+      setData(await simple.saveVisibility(source, decisions, locale));
+      setSaved(true);
+    } catch (e) {
+      setProblem((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="sv-page">
+      <Heading name={t("sources.columns_title", { source: label })} />
+      <ColumnPicker
+        tables={data.tables}
+        decisions={decisions}
+        disabled={saving}
+        onChange={(d) => {
+          setSaved(false);
+          setDecisions(d);
+        }}
+      />
+      <ActionBar
+        note={problem ?? undefined}
+        left={saved && !changed ? <span role="status">{t("sources.saved")}</span> : <ColumnCount decisions={decisions} />}
+      >
+        <ButtonLink href="/simple/sources">{t("sources.back")}</ButtonLink>
+        <Button kind="primary" disabled={saving || !changed} onClick={save}>
+          {t("sources.save")}
+        </Button>
+      </ActionBar>
+    </div>
+  );
+}
+
+export default function Sources({ source }: { source: string | null }) {
+  const { locale, t } = useCopy();
+  const { data, failure, reload } = useLoad<Home>(() => simple.home(locale), [locale]);
+  if (!data) return <LoadState failure={failure} retry={reload} />;
+  if (source) {
+    const label = data.sources.find((s) => s.name === source)?.label ?? source;
+    return <Visibility key={source} source={source} label={label} />;
+  }
+  return (
+    <div className="sv-page">
+      <Heading name={t("sources.title")} />
+      {data.sources.length === 0 ? (
+        <p className="sv-lead">{t("home.empty")}</p>
+      ) : (
+        <ul className="sv-rows sv-sources">
+          {data.sources.map((s) => (
+            <li key={s.name}>
+              <span className="sv-col">{s.label}</span>
+              <span className="sv-line">
+                <Mark tone={s.status === "ok" ? "pass" : s.status === "failed" ? "fail" : "wait"} />
+                <span>
+                  {t(s.status === "ok" ? "sources.loaded" : s.status === "failed" ? "sources.failed" : "sources.never", {
+                    when: when(locale, s.last_sync_at),
+                  })}
+                </span>
+              </span>
+              <span className="sv-small">
+                {t("sources.rows", { tables: s.tables.length, rows: whole(locale, s.rows) })}
+              </span>
+              {data.can_connect && (
+                <ButtonLink small href={`/simple/sources?columns=${encodeURIComponent(s.name)}`}>
+                  {t("sources.columns")}
+                </ButtonLink>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <ActionBar>
+        <ButtonLink kind="primary" href="/simple">
+          {t("action.home")}
+        </ButtonLink>
+      </ActionBar>
+    </div>
+  );
+}

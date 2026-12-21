@@ -283,7 +283,9 @@ def test_missing_asset_is_404(client, path):
     assert b"<html" not in r.content.lower()
 
 
-@pytest.mark.parametrize("path", ["/develop", "/explore/dag", "/p/s8b7xYz2"])
+@pytest.mark.parametrize("path", ["/develop", "/explore/dag", "/p/s8b7xYz2",
+                                  "/simple", "/simple/new/ws_3f9a1c2b7d10", "/simple/a/revenue-per-month",
+                                  "/simple/sources"])
 def test_route_like_paths_fall_back(client, path):
     r = client.get(path, headers={"Accept-Encoding": "identity"})
     assert r.status_code == 200
