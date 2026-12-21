@@ -20,6 +20,21 @@ hides (the customer's `name` among them: a customer can be a private person or a
 proprietorship named after its owner). Copy is the section 7 copy in Norwegian; strings not in section 7 are written in the same
 register.
 
+## The pick
+
+**B, Kaiskilt**, 2026-12-21. Christian handed the choice to the agent that drew the three; it was
+a judgement, not a draw.
+
+- B opens with the number and one line that says what it agrees with. A puts four columns of
+  detail beside it, which suits the engineer view's reader. C fills the first phone screen with
+  source details and actions before any answer.
+- B's column review starts with the six hidden columns and why. In A and C they are spread
+  through 29 rows.
+- Known weaknesses, handled in `docs/internal/simple-view-design.md`: visible columns fall below
+  the fold, so the bar counts them and links to them; wide tables outgrow the text column, so
+  they take A's ruled rows at up to 1200 px; the sentence under a figure may only use facts the
+  API returns.
+
 ## Mode sheet
 
 Three fresh agents with no context were each asked for an eight-line plan for "a wizard UI for
