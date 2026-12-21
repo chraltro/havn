@@ -39,6 +39,35 @@ never runs on its own. Schedules follow the workspace's timezone.
 To try it without data of your own, pick the sample company as the source. It
 is 24 months of invented invoices and ledger postings for a Norwegian company.
 
+## Connect Tripletex
+
+Pick Tripletex as the source. The form shows how to create an API token in
+Tripletex and asks for it, and for the first date to load. havn then loads
+customers, outgoing invoices, the chart of accounts and the ledger postings
+dated from that day until today.
+
+- The user who creates the token must see every voucher in Tripletex, payroll
+  included. Tripletex leaves out what a user may not see without saying so,
+  which would make totals too low, so havn checks this and refuses the token.
+- havn only reads. It stores the token in `.env`.
+- Unpaid amounts on invoices in another currency are converted at the invoice's
+  own rate.
+- Historical project invoices are left out: they were sent before the company
+  used Tripletex and are not in its ledger.
+- Revenue is compared with accounts 3000 to 3999. Income posted there without
+  an invoice, such as cash sales, makes the check fail, and the answer is then
+  not shown.
+- A single day with more than 10,000 postings or invoices, or a company with more
+  than 10,000 customers, is more than Tripletex returns for one request. The
+  load then stops with an error.
+
+A commercial integration with a consumer token and an employee token, or a
+Tripletex test account, is set up from the engineer view or with
+`havn connect tripletex --set auth_mode=consumer_token --set environment=test`.
+
+The connector is built from Tripletex's API document and has not yet been run
+against a real account.
+
 ## Who can do what
 
 | Action | Permissions |

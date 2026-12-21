@@ -12,6 +12,7 @@ Connectors automate data ingestion from external sources. havn includes pre-buil
 | Stripe | `stripe` | Stripe payments data |
 | Shopify | `shopify` | Shopify e-commerce data |
 | HubSpot | `hubspot` | HubSpot CRM data |
+| Tripletex | `tripletex` | Customers, invoices and the general ledger from Tripletex (Norwegian accounting) |
 | Google Sheets | `google_sheets` | Google Spreadsheets |
 | REST API | `rest_api` | Generic REST API endpoints |
 | S3/GCS | `s3_gcs` | Amazon S3 or Google Cloud Storage files |

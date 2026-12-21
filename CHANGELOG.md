@@ -22,6 +22,10 @@ All notable changes to havn are documented in this file.
 - **`simple_only`**, a user attribute that keeps an account in the simple view:
   the server refuses it everywhere else.
 - **`havn ai usage`** prints tokens per day and model for the simple view.
+- **Tripletex connector** (`tripletex`): customers, invoices, the chart of
+  accounts and the general ledger, with the API token a company creates in
+  Tripletex or with a consumer and an employee token. Built from Tripletex's API
+  document and not yet run against a real account.
 - **Sample company connector** (`demo_accounting`): invented invoices and ledger
   postings for a Norwegian company, for trying havn without data of your own.
 

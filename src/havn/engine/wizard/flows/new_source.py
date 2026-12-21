@@ -80,9 +80,9 @@ def _pick_source(ctx: Ctx, connector: str) -> Go:
     ctx.data["source"] = connector
     ctx.data["connection"] = _connection_name(ctx, connector)
     conn = _connector(connector)
-    if any(p.required and p.default is None for p in conn.params):
-        return Go("credentials")
     src = library.source(connector)
+    if (src and src.fields) or any(p.required and p.default is None for p in conn.params):
+        return Go("credentials")
     discovered = [r.name for r in conn.discover({})]
     defaults = [t for t in (src.default_tables if src else []) if t in discovered]
     ctx.data["config"] = {}
@@ -243,6 +243,23 @@ def _field_for(p, locale: str, kept: dict) -> dict:
     return field
 
 
+def _form_fields(ctx: Ctx) -> list[dict]:
+    """The form's fields: the ones the library asks for in its own words, or every param of the connector."""
+    params = {p.name: p for p in _connector(ctx.data["source"]).params}
+    kept = ctx.data.get("kept") or {}
+    src = library.source(ctx.data["source"])
+    if not src or not src.fields:
+        return [_field_for(p, ctx.locale, kept) for p in params.values()]
+    out = []
+    for f in src.fields:
+        field = _field_for(params[f["name"]], ctx.locale, kept)
+        field["label"] = pick(f["label"], ctx.locale)
+        field["help"] = pick(f.get("help"), ctx.locale) if f.get("help") else None
+        field["required"] = bool(f.get("required"))
+        out.append(field)
+    return out
+
+
 def _guide(src: library.SourceDef | None, locale: str) -> dict | None:
     if not src or not src.guide:
         return None
@@ -256,9 +273,7 @@ def _guide(src: library.SourceDef | None, locale: str) -> dict | None:
 
 
 def _credentials_step(ctx: Ctx) -> dict:
-    conn = _connector(ctx.data["source"])
-    kept = ctx.data.get("kept") or {}
-    props = {"fields": [_field_for(p, ctx.locale, kept) for p in conn.params]}
+    props = {"fields": _form_fields(ctx)}
     guide = _guide(library.source(ctx.data["source"]), ctx.locale)
     if guide:
         props["guide"] = guide
@@ -285,6 +300,10 @@ def _credentials_handle(ctx: Ctx, answer: Answer) -> Go:
     values = dict(answer.values.get("fields") or {})
     ctx.data["kept"] = {k: v for k, v in values.items() if k not in secret_names}
     result = test_connector(ctx.data["source"], values)
+    src = library.source(ctx.data["source"])
+    known = src.errors.get(str(result.get("code"))) if src else None
+    if not result.get("success") and known:
+        return Go("credentials", error=pick(known, ctx.locale))
     if not result.get("success"):
         secrets_given = [str(v) for k, v in values.items() if k in secret_names and v]
         message = str(result.get("error") or "")
@@ -310,6 +329,10 @@ def _credentials_handle(ctx: Ctx, answer: Answer) -> Go:
             config[name] = value
     ctx.data["config"] = config
     ctx.data["discovered"] = discovered
+    if src and {r["name"] for r in discovered} <= src.pack_reads():
+        # Without any one of them the pack cannot be built: there is nothing to choose.
+        ctx.data["tables"] = [r["name"] for r in discovered]
+        return Go("loading")
     return Go("choose_tables")
 
 

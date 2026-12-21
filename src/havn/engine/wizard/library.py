@@ -54,6 +54,16 @@ class SourceDef:
     pack_files: list[dict] = field(default_factory=list)
     #: ``{"bronze.view": {"column": ["landing.table.column", ...]}}``
     pack_visibility: dict[str, dict[str, list[str]]] = field(default_factory=dict)
+    #: The connector's params the form asks for, with their words. None: all of
+    #: them, named as in the connector.
+    fields: list[dict] | None = None
+    #: What to say for a ``code`` in the connector's test result.
+    errors: dict[str, dict] = field(default_factory=dict)
+
+    def pack_reads(self) -> set[str]:
+        """The landing tables the pack's views are built from."""
+        origins = (o for cols in self.pack_visibility.values() for refs in cols.values() for o in refs)
+        return {str(o).split(".")[1] for o in origins}
 
 
 @dataclass(frozen=True)
@@ -110,6 +120,8 @@ def _sources() -> dict[str, SourceDef]:
             provides=provides,
             pack_files=list(pack.get("files") or []),
             pack_visibility=dict(pack.get("visibility") or {}),
+            fields=raw.get("fields"),
+            errors=dict(raw.get("errors") or {}),
         )
     return out
 

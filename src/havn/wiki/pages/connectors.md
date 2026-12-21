@@ -44,6 +44,7 @@ The **Overview** tab shows connector health alongside pipeline status, including
 | Stripe | `stripe` | Stripe payments data (charges, customers, subscriptions) |
 | Shopify | `shopify` | Shopify e-commerce data (orders, products, customers) |
 | HubSpot | `hubspot` | HubSpot CRM data (contacts, companies, deals) |
+| Tripletex | `tripletex` | Customers, invoices and the general ledger from Tripletex (Norwegian accounting) |
 | Google Sheets | `google_sheets` | Google Spreadsheets |
 | REST API | `rest_api` | Generic REST API endpoints with pagination support |
 | S3/GCS | `s3_gcs` | Amazon S3 or Google Cloud Storage files (CSV, Parquet, JSON) |
