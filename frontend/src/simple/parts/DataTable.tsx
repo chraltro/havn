@@ -33,7 +33,7 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
             <tr>
               {columns.map((c) => (
                 <th key={c.name} scope="col" className={isNumeric(c.type) ? "sv-num" : undefined}>
-                  {columnLabel(locale, c.name)}
+                  {columnLabel(locale, c.name, c.label)}
                   {c.hidden && <span className="sv-th-note">{t(hiddenWords)}</span>}
                 </th>
               ))}

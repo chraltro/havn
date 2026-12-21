@@ -1,11 +1,16 @@
 """Reconciliation: prove a built answer against its own rows and an independent source.
 
-R1 ``answer_runs``: the answer query returns rows.
+R1 ``answer_runs``: the answer query returns rows, and no metric is empty on
+every one of them: a model that looks for data the source does not hold
+still builds.
 R2 ``drill_sums_match``: for the largest rows and a seeded sample of the
 rest, the drill query's rows add up to the number shown.
 R3 one check per control: the metric's grand total equals a number read
 straight from a bronze or landing table, so a join that repeats rows is
 caught even when the model's own rows agree with themselves.
+
+R2 and R3 are about the first metric, the one the answer's figure shows. Any
+other metric gets a warning that says it was not checked.
 
 These queries run as the system on a read cursor. Their numbers are shown to
 the person who asked; only check ids, statuses and scrubbed summaries may go
@@ -58,7 +63,9 @@ def _same(a: Decimal | None, b: Decimal | None) -> bool:
 def _fmt(value: Decimal | None, locale: str) -> str:
     if value is None:
         return "null"
-    text = f"{value.quantize(Decimal('0.01')):,}"
+    # A count has no decimals to show; an amount keeps its two even when they are zero.
+    whole = value.as_tuple().exponent == 0
+    text = f"{value:,}" if whole else f"{value.quantize(Decimal('0.01')):,}"
     if locale == "nb":
         text = text.replace(",", "\u00a0").replace(".", ",")
     return text
@@ -85,7 +92,9 @@ def reconcile(conn, plan: dict, metrics: dict, *, seed: str, locale: str) -> lis
     from havn.engine.ai.spec import QuerySpec
     from havn.engine.semantic import compile_metric
     from havn.engine.wizard.copy import pick, t
+    from havn.engine.wizard.plan import column_labels
 
+    labels = column_labels(plan["answer"], locale)
     checks: list[dict] = []
     spec = QuerySpec.from_dict(plan["answer"]["spec"])
     metric_name = spec.metrics[0]
@@ -102,6 +111,15 @@ def reconcile(conn, plan: dict, metrics: dict, *, seed: str, locale: str) -> lis
     if not rows:
         checks.append(_check("answer_runs", t("check.answer_runs", locale), "fail", t("check.empty", locale),
                              "the answer query returned no rows"))
+        return checks
+    at = {c.lower(): i for i, c in enumerate(columns)}
+    empty = [m for m in spec.metrics if all(r[at[m.lower()]] is None for r in rows)]
+    if empty:
+        named = ", ".join(labels.get(m.lower(), m) for m in empty)
+        checks.append(_check(
+            "answer_runs", t("check.answer_runs", locale), "fail", t("check.empty_column", locale, name=named),
+            f"{', '.join(empty)} is null on every row: the tables do not hold what it is calculated from. Leave it out "
+            "of the answer, and say in assumptions what the data does not hold"))
         return checks
     checks.append(_check("answer_runs", t("check.answer_runs", locale), "pass",
                          t("check.rows", locale, rows=len(rows))))
@@ -150,6 +168,9 @@ def reconcile(conn, plan: dict, metrics: dict, *, seed: str, locale: str) -> lis
                                  + " " + t("check.both", locale, left=_fmt(total, locale), right=_fmt(value, locale)),
                                  f"the metric's grand total differs from control {control.get('id')}",
                                  left=_fmt(total, locale), right=_fmt(value, locale), difference=_fmt(diff, locale)))
+    for extra in spec.metrics[1:]:
+        checks.append(_check(f"metric_{extra}", labels.get(extra.lower(), extra), "warn",
+                             t("check.not_checked", locale)))
     return checks
 
 

@@ -59,7 +59,8 @@ also open the engineer view, where scripts run as code on the server.
 
 An answer is shown only after these checks have run on the real tables:
 
-1. **It has rows.** The answer query returns at least one.
+1. **It has rows.** The answer query returns at least one, and no number is
+   empty on every one of them.
 2. **Each sum matches the rows behind it.** The 5 largest rows and 20 more are
    recomputed from the underlying records. The tolerance is 0.005. A figure
    that cannot be rebuilt from single rows, such as a ratio of two sums, is
@@ -67,6 +68,10 @@ An answer is shown only after these checks have run on the real tables:
 3. **The total matches a control.** A control reads one source table, with no
    join, so it cannot share a faulty join with the models. For revenue it is
    the ledger's revenue accounts.
+
+The second and third check are about the answer's first number, the one shown
+large. A further number in the same table is marked "not checked against the
+source".
 
 If the first or second check fails, the build is undone and the user is told. A
 plan the language model wrote gets one attempt at repair first. A control that

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amount, cell, figure, period, when } from "../format";
+import { amount, cell, figure, measured, period, when } from "../format";
 import { columnLabel, STRINGS } from "../strings";
 import { checksLine, headlineSentence } from "../summary";
 import { fixtures } from "./helpers";
@@ -29,6 +29,8 @@ describe("format", () => {
   it("writes numbers the way each language does", () => {
     expect(plain(amount("nb", 1230111.78, "DECIMAL(38,2)"))).toBe("1 230 111,78");
     expect(amount("en", 1230111.78, "DECIMAL(38,2)")).toBe("1,230,111.78");
+    expect(amount("nb", 7.3, "DOUBLE")).toBe("7,30");
+    expect(amount("nb", 7, "DOUBLE")).toBe("7");
     expect(plain(figure("nb", 1230111.78))).toBe("1 230 112");
     expect(figure("nb", 12.345)).toBe("12,35");
   });
@@ -57,6 +59,14 @@ describe("format", () => {
   it("names a column it does not know by its own words", () => {
     expect(columnLabel("nb", "customer_name")).toBe("Kunde");
     expect(columnLabel("nb", "average_amount")).toBe("Average amount");
+    expect(columnLabel("nb", "average_amount", "Snittbeløp")).toBe("Snittbeløp");
+  });
+
+  it("writes what a figure counts after it", () => {
+    expect(plain(measured("nb", 84.5, "%"))).toBe("84,50 %");
+    expect(measured("en", 84.5, "%")).toBe("84.50%");
+    expect(plain(measured("nb", 31, "dager"))).toBe("31 dager");
+    expect(measured("nb", 31, null)).toBe("31");
   });
 });
 
@@ -67,6 +77,7 @@ describe("the lines under a figure", () => {
     expect(plain(headlineSentence("nb", headline, preview.columns))).toBe(
       "17 kunder. Størst er Aasen Landskap AS med 293 334. Oktober 2026 viste 1 488 151.",
     );
+    expect(plain(headlineSentence("nb", { ...headline, unit: "kr" }, preview.columns))).toContain("med 293 334 kr.");
     const bare = { ...headline, top: null, previous: null, count: null };
     expect(headlineSentence("nb", bare, preview.columns)).toBe("");
   });

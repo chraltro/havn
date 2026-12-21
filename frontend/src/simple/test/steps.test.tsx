@@ -184,6 +184,13 @@ describe("plan_review", () => {
     expect(send).toHaveBeenCalledWith("build", undefined, undefined);
   });
 
+  it("uses the plan's own names for the columns", () => {
+    const step = recorded("plan_review");
+    step.props.labels = { customer_revenue: "Solgt for" };
+    open(step);
+    expect(screen.getByText("Måned, Kunde, Solgt for")).toBeInTheDocument();
+  });
+
   it("asks what to change before it sends a change", async () => {
     const { user, send } = open(recorded("plan_review"));
     await user.click(button("Endre noe"));
@@ -212,6 +219,15 @@ describe("result", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(number).toHaveFocus();
+  });
+
+  it("uses the answer's own column names and unit", () => {
+    const step = recorded("result");
+    step.props.table.columns[2].label = "Solgt for";
+    step.props.headline.unit = "kr";
+    open(step);
+    expect(screen.getByRole("columnheader", { name: "Solgt for" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /^Diagram over solgt for\. Høyest er .+\skr \(/ })).toBeInTheDocument();
   });
 
   it("says when the rows give another sum", async () => {

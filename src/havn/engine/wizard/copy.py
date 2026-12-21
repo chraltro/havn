@@ -192,6 +192,8 @@ COPY: dict[str, dict[str, str]] = {
     "check.warn": {"nb": "Totalen avviker fra kontrollen med {difference}", "en": "The total differs from the control by {difference}"},
     "check.both": {"nb": "Svaret gir {left}, kontrollen gir {right}.", "en": "The answer gives {left}, the control gives {right}."},
     "check.empty": {"nb": "Svaret har ingen rader", "en": "The answer has no rows"},
+    "check.empty_column": {"nb": "{name} er tom på alle rader", "en": "{name} is empty on every row"},
+    "check.not_checked": {"nb": "ikke kontrollert mot kilden", "en": "not checked against the source"},
     "schedule.title": {"nb": "Hvor ofte skal tallene oppdateres?", "en": "How often should the numbers be updated?"},
     "schedule.daily": {"nb": "Hver morgen kl. 06", "en": "Every morning at 06:00"},
     "schedule.weekly": {"nb": "Hver mandag kl. 06", "en": "Every Monday at 06:00"},

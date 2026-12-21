@@ -65,6 +65,7 @@ def write_answer(project_dir: Path, plan: dict, *, origin: str, user: str, sessi
         "assumptions": plan.get("assumptions"),
         "spec": plan["answer"]["spec"],
         "chart": plan["answer"].get("chart"),
+        **{k: plan["answer"][k] for k in ("unit", "labels") if plan["answer"].get(k)},
         "drill": plan.get("drill"),
         "controls": plan.get("controls"),
         "models": models,
@@ -285,5 +286,5 @@ def delete_checks(project_dir: Path, slug: str) -> None:
 
 def as_plan(answer: dict) -> dict:
     """The answer file in the shape :func:`havn.engine.wizard.reconcile.reconcile` reads."""
-    return {"answer": {"spec": answer["spec"], "chart": answer.get("chart")},
+    return {"answer": {"spec": answer["spec"], "chart": answer.get("chart"), "labels": answer.get("labels")},
             "drill": answer.get("drill") or {}, "controls": answer.get("controls") or []}

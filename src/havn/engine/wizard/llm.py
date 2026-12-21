@@ -17,8 +17,8 @@ from typing import Any, Callable
 
 from havn.engine.ai.providers import LLMProvider
 from havn.engine.wizard import warehouse
-from havn.engine.wizard.flows import WizardProblem
 from havn.engine.wizard.copy import t
+from havn.engine.wizard.flows import WizardProblem
 
 logger = logging.getLogger("havn.wizard.llm")
 

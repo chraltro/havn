@@ -23,7 +23,14 @@ from havn.engine.wizard import jobs, sessions
 from havn.engine.wizard.copy import t
 from havn.engine.wizard.runtime import GateBusyError, Runtime
 from havn.engine.wizard.sessions import Session
-from havn.engine.wizard.steps import FieldErrors, action, check_step, make_step, new_step_id, validate_answer
+from havn.engine.wizard.steps import (
+    FieldErrors,
+    action,
+    check_step,
+    make_step,
+    new_step_id,
+    validate_answer,
+)
 
 logger = logging.getLogger("havn.wizard")
 

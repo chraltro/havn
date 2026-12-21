@@ -76,6 +76,41 @@ def test_empty_answer_fails_first_and_stops(conn):
     assert failures(checks) == [{"check": "answer_runs", "summary": "the answer query returned no rows"}]
 
 
+def two_metrics(measure: str) -> dict:
+    """The correct plan with a second metric over a column the model computes as ``measure``."""
+    plan = built_plan()
+    gold, metric = plan["files"][1], plan["files"][2]
+    gold["content"] = gold["content"].replace("AS revenue\n", f"AS revenue, {measure} AS days_to_pay\n")
+    metric["content"] += ("  - name: wz_days\n    model: gold.wz_revenue_by_customer\n"
+                          "    measure: AVG(days_to_pay)\n    dimensions: [customer_name]\n")
+    plan["answer"]["spec"]["metrics"].append("wz_days")
+    plan["answer"]["labels"] = {"en": {"wz_days": "Days to pay"}}
+    return plan
+
+
+def test_a_metric_that_is_empty_everywhere_fails(conn):
+    plan = two_metrics("CAST(NULL AS INTEGER)")
+    checks = reconcile(conn, plan, build(conn, plan), seed="ws_1", locale="en")
+    assert statuses(checks) == {"answer_runs": "fail"}
+    assert checks[0]["detail"] == "Days to pay is empty on every row"
+    assert "wz_days is null on every row" in checks[0]["summary"]
+
+
+def test_a_metric_with_some_empty_rows_passes(conn):
+    plan = two_metrics("NULLIF(COUNT(*), 14)")
+    checks = reconcile(conn, plan, build(conn, plan), seed="ws_1", locale="en")
+    assert statuses(checks)["answer_runs"] == "pass"
+
+
+def test_a_second_metric_is_said_to_be_unchecked(conn):
+    plan = two_metrics("COUNT(*)")
+    checks = reconcile(conn, plan, build(conn, plan), seed="ws_1", locale="en")
+    assert statuses(checks)["control_invoices_total"] == "pass"
+    assert checks[-1] | {"summary": ""} == {"id": "metric_wz_days", "label": "Days to pay", "status": "warn",
+                                            "detail": "not checked against the source", "summary": ""}
+    assert failures(checks) == []
+
+
 def test_a_row_that_does_not_add_up_fails_without_naming_it_to_the_model(conn):
     plan = built_plan()
     metrics = build(conn, plan)
@@ -191,5 +226,6 @@ def test_amounts_stay_decimal_until_serialised():
 def test_numbers_in_checks_follow_the_language():
     from havn.engine.wizard.reconcile import _fmt
 
-    assert _fmt(Decimal("32244933"), "en") == "32,244,933.00"
-    assert _fmt(Decimal("32244933"), "nb") == "32\u00a0244\u00a0933,00"
+    assert _fmt(Decimal("32244933.00"), "en") == "32,244,933.00"
+    assert _fmt(Decimal("32244933.00"), "nb") == "32\u00a0244\u00a0933,00"
+    assert _fmt(Decimal("40"), "nb") == "40"

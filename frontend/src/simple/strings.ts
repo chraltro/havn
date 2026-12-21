@@ -219,8 +219,9 @@ export function tr(locale: Locale, id: StringId, values?: Record<string, string 
   return values ? text.replace(/\{(\w+)\}/g, (whole, key) => (key in values ? String(values[key]) : whole)) : text;
 }
 
-/** A column's name in words: known ones translated, the rest read as written. */
-export function columnLabel(locale: Locale, name: string): string {
+/** A column's name in words: the answer's own word for it, else a known one translated, else the name as written. */
+export function columnLabel(locale: Locale, name: string, label?: string): string {
+  if (label) return label;
   const id = `column.${name.toLowerCase()}`;
   if (id in STRINGS) return tr(locale, id as StringId);
   const words = name.replace(/_/g, " ").trim();

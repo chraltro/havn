@@ -53,6 +53,14 @@ def test_a_correct_plan_passes(ctx):
     assert run(built_plan(), ctx) == []
 
 
+def test_a_control_may_read_its_table_in_steps(ctx):
+    plan = built_plan()
+    plan["controls"][0]["sql"] = (
+        "WITH dated AS (SELECT * FROM bronze.acc_invoice WHERE invoice_date <= (SELECT MAX(invoice_date) FROM bronze.acc_invoice)) "
+        "SELECT SUM(amount_ex_vat) AS value FROM dated")
+    assert run(plan, ctx) == []
+
+
 @pytest.mark.parametrize("pb_id", ["revenue_per_customer_month", "revenue_per_month", "outstanding_per_customer"])
 def test_every_playbook_passes(tmp_path, pb_id):
     ctx = PlanContext(project_dir=tmp_path, source_tables=set(library.ACCOUNTING_V1), existing_models=set(),
@@ -194,6 +202,9 @@ def _mutations():
         ("gold_reads_landing", gold_reads_landing, "plan_gold_layer", "never landing"),
         ("no_row_count", no_row_count, "plan_gold_asserts", "needs @assert row_count > 0"),
         ("no_unique", no_unique, "plan_gold_asserts", "needs a uniqueness check on its grain"),
+        ("quoted_assert", lambda p: replace_in(p, "gold/", "@assert row_count > 0\n",
+                                               '@assert row_count > 0\n@assert "revenue >= 0"\n'),
+         "plan_sql_asserts", "without quotes"),
         ("bad_yaml", bad_yaml, "plan_metrics", "is not valid YAML"),
         ("old_metric", old_metric, "plan_metrics", "a metric named kept_metric already exists"),
         ("metric_off_plan", metric_off_plan, "plan_metrics", "must point at a gold model in this plan"),
@@ -208,6 +219,9 @@ def _mutations():
         ("no_controls", no_controls, "plan_controls", "needs at least one control"),
         ("control_join", control("SELECT SUM(i.amount_ex_vat) AS value FROM bronze.acc_invoice i "
                                  "JOIN bronze.acc_customer c ON c.customer_id = i.customer_id"),
+         "plan_controls", "must read exactly one table with no join"),
+        ("control_two_tables", control("SELECT SUM(amount_ex_vat) AS value FROM bronze.acc_invoice "
+                                       "WHERE customer_id IN (SELECT customer_id FROM bronze.acc_customer)"),
          "plan_controls", "must read exactly one table with no join"),
         ("control_silver", control("SELECT SUM(amount_ex_vat) AS value FROM silver.wz_invoices"),
          "plan_controls", "must read a bronze or landing table"),

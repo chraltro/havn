@@ -19,7 +19,9 @@ MAX_FILE_CHARS = 20_000
 AGGREGATES = ("sum", "avg", "count", "min", "max", "none")
 _PATH_RE = re.compile(r"^(transform/(silver|gold)/[a-z0-9_]+\.sql|metrics/[a-z0-9_]+\.yml|tests/unit/[a-z0-9_]+\.yml)$")
 _PARAM_RE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
-_QUOTED_UNIQUE_RE = re.compile(r"count\s*\(\s*distinct", re.IGNORECASE)
+_COUNT_DISTINCT_RE = re.compile(r"count\s*\(\s*distinct", re.IGNORECASE)
+#: ``"amount >= 0"``: the engine reads the quoted text as the name of a column.
+_QUOTED_ASSERT_RE = re.compile(r'"[^"]*[^"\w][^"]*"')
 
 
 @dataclass
@@ -159,7 +161,12 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
     plan_models.discard(None)
 
     # 4. to 7. SQL files.
-    from havn.engine.sql_analysis import parse_assertions, parse_config, parse_description, parse_grain
+    from havn.engine.sql_analysis import (
+        parse_assertions,
+        parse_config,
+        parse_description,
+        parse_grain,
+    )
 
     gold_models: set[str] = set()
     for f in sql_files:
@@ -197,14 +204,16 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
                 out.append(failure("plan_gold_layer", f"{path} reads {ref}; gold models read silver or bronze, never landing."))
             elif folder == "gold" and schema not in ("silver", "bronze", "_havn") and ref != name:
                 out.append(failure("plan_gold_layer", f"{path} reads {ref}; gold models read silver or bronze models only."))
+        asserts = [a.strip() for a in parse_assertions(content)]
+        if any(_QUOTED_ASSERT_RE.fullmatch(a) for a in asserts):
+            out.append(failure("plan_sql_asserts", f"{path}: write @assert expressions without quotes around them."))
         if folder == "gold":
             gold_models.add(name)
-            asserts = [a.strip() for a in parse_assertions(content)]
             if not any(re.fullmatch(r"row_count\s*>\s*0", a) for a in asserts):
                 out.append(failure("plan_gold_asserts", f"{path} needs @assert row_count > 0."))
             unique = any(re.fullmatch(r"unique\(\s*\w+\s*\)", a) for a in asserts)
-            quoted = any(_QUOTED_UNIQUE_RE.search(a) for a in asserts)
-            if not (unique or quoted or parse_grain(content)):
+            counted = any(_COUNT_DISTINCT_RE.search(a) for a in asserts)
+            if not (unique or counted or parse_grain(content)):
                 out.append(failure("plan_gold_asserts", f"{path} needs a uniqueness check on its grain: "
                                                         "@assert unique(col) or @grain a, b."))
 
@@ -316,12 +325,14 @@ def _control_shape(sql: str, ctx: PlanContext) -> list[str]:
     except sqlglot.errors.SqlglotError:
         return ["the SQL does not parse."]
     problems = []
-    tables = list(tree.find_all(exp.Table))
+    ctes = {c.alias.lower() for c in tree.find_all(exp.CTE) if c.alias}
+    tables = {f"{(t.db or '').lower()}.{t.name.lower()}" for t in tree.find_all(exp.Table)
+              if t.db or t.name.lower() not in ctes}
     if list(tree.find_all(exp.Join)) or len(tables) != 1:
         problems.append("must read exactly one table with no join.")
-    elif (tables[0].db or "").lower() not in ("bronze", "landing"):
+    elif not next(iter(tables)).startswith(("bronze.", "landing.")):
         problems.append("must read a bronze or landing table.")
-    elif f"{(tables[0].db or '').lower()}.{tables[0].name.lower()}" not in ctx.source_tables:
+    elif not tables <= ctx.source_tables:
         problems.append("reads a table that does not exist.")
     names = _selected_names(sql)
     if names != ["value"]:
@@ -345,6 +356,13 @@ def localise(plan: dict, locale: str) -> dict:
             c["label"] = {locale: c["label"]}
         controls.append(c)
     out["controls"] = controls
+    if isinstance(out.get("answer"), dict):
+        answer = dict(out["answer"])
+        if isinstance(answer.get("unit"), str):
+            answer["unit"] = {locale: answer["unit"].strip()}
+        if isinstance(answer.get("labels"), dict):
+            answer["labels"] = {locale: dict(answer["labels"])}
+        out["answer"] = answer
     return out
 
 
@@ -357,7 +375,24 @@ def plain(plan: dict) -> dict:
         if isinstance(out.get(key), dict):
             out[key] = pick(out[key], "en")
     out["controls"] = [{**c, "label": pick(c.get("label"), "en")} for c in out.get("controls") or []]
+    if isinstance(out.get("answer"), dict):
+        out["answer"] = {k: pick(v, "en") if k in ("unit", "labels") else v for k, v in out["answer"].items()}
     return out
+
+
+def column_labels(answer: dict, locale: str) -> dict[str, str]:
+    """What the answer calls its columns in words, by lower-cased column name; empty for a ready question."""
+    from havn.engine.wizard.copy import pick
+
+    return {str(k).lower(): str(v).strip() for k, v in (pick(answer.get("labels"), locale) or {}).items()
+            if str(v or "").strip()}
+
+
+def unit(answer: dict, locale: str) -> str | None:
+    """What the answer's figure counts ("%", "days"), or None."""
+    from havn.engine.wizard.copy import pick
+
+    return str(pick(answer.get("unit"), locale) or "").strip() or None
 
 
 def gold_models(plan: dict) -> list[str]:

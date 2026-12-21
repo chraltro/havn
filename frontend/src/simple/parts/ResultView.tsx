@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useCopy } from "../context";
-import { cell, figure, period } from "../format";
+import { cell, measured, period } from "../format";
 import { headlineSentence } from "../summary";
 import type { Chart, Check, Drill, Headline, Table } from "../types";
 import ChecksList from "./ChecksList";
@@ -13,7 +13,7 @@ export function Figure({ headline }: { headline: Headline }) {
   if (headline.value === null) return null;
   return (
     <p className="sv-figure">
-      {figure(locale, headline.value)}
+      {measured(locale, headline.value, headline.unit)}
       {headline.period && <small> {t("figure.in", { period: period(locale, headline.period, headline.grain) })}</small>}
     </p>
   );
@@ -52,6 +52,7 @@ export default function ResultView({ title, headline, table, chart, checks, dril
     setAt({
       params: Object.fromEntries(from.map((f) => [f.param, String(row[f.at])])),
       value: row[measureAt],
+      type: table.columns[measureAt].type,
       where: [...from]
         .sort((a, b) => a.at - b.at)
         .map((f) => cell(locale, row[f.at], table.columns[f.at]))

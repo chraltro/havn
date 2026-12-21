@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { niceScale } from "../../chartUtils";
 import { useCopy } from "../context";
-import { figure, period, sentence, whole } from "../format";
+import { figure, measured, period, sentence, whole } from "../format";
 import { columnLabel } from "../strings";
 import type { Chart, Headline, Locale, Table } from "../types";
 
@@ -42,7 +42,7 @@ function useWidth() {
   return [ref, width] as const;
 }
 
-function OverTime({ headline, line }: { headline: Headline; line: boolean }) {
+function OverTime({ headline, name, line }: { headline: Headline; name: string; line: boolean }) {
   const { locale, t } = useCopy();
   const [ref, width] = useWidth();
   const [at, setAt] = useState<number | null>(null);
@@ -70,15 +70,15 @@ function OverTime({ headline, line }: { headline: Headline; line: boolean }) {
   return (
     <figure className="sv-chart" ref={ref}>
       <figcaption aria-hidden="true">
-        {t("chart.at", { period: sentence(period(locale, points[read][0], headline.grain)), value: figure(locale, points[read][1]) })}
+        {t("chart.at", { period: sentence(period(locale, points[read][0], headline.grain)), value: measured(locale, points[read][1], headline.unit) })}
       </figcaption>
       <svg
         width={width}
         height={HEIGHT}
         role="img"
         aria-label={t("chart.label", {
-          name: columnLabel(locale, headline.metric).toLowerCase(),
-          max: figure(locale, values[highest]),
+          name,
+          max: measured(locale, values[highest], headline.unit),
           at: period(locale, points[highest][0], headline.grain),
         })}
         onPointerMove={move}
@@ -153,6 +153,11 @@ function Largest({ table, chart }: { table: Table; chart: Chart }) {
 
 /** One series: over time when the answer has periods, else the largest rows. */
 export default function ResultChart({ headline, table, chart }: { headline: Headline | null; table: Table; chart: Chart | null }) {
-  if (headline && headline.periods.length > 1) return <OverTime headline={headline} line={chart?.type === "line"} />;
+  const { locale } = useCopy();
+  if (headline && headline.periods.length > 1) {
+    const label = table.columns.find((c) => c.name === headline.metric)?.label;
+    const name = columnLabel(locale, headline.metric, label).toLowerCase();
+    return <OverTime headline={headline} name={name} line={chart?.type === "line"} />;
+  }
   return chart && !headline?.grain ? <Largest table={table} chart={chart} /> : null;
 }

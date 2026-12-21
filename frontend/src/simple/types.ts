@@ -42,6 +42,8 @@ export interface Column {
   type?: string;
   /** Masked for this reader: the header says so in words. */
   hidden?: boolean;
+  /** What the answer calls the column; a ready question's columns are named by the dictionary. */
+  label?: string;
 }
 
 export interface Table {
@@ -67,6 +69,8 @@ export interface Headline {
   previous_period: string | null;
   count: number | null;
   top: { label: string; value: number } | null;
+  /** What the figure counts: "%", "dager". */
+  unit?: string | null;
   /** Newest first. */
   periods: [string, number | null][];
 }

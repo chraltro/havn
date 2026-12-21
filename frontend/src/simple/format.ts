@@ -24,13 +24,18 @@ export const whole = (locale: Locale, v: number) => numberFormat(locale, 0, 0).f
 
 /** An amount as a table shows it: decimals when the type has them. */
 export function amount(locale: Locale, v: number, type = "DECIMAL"): string {
-  if (/INT/i.test(type)) return whole(locale, v);
-  return /^DECIMAL/i.test(type) ? numberFormat(locale, 2, 2).format(v) : numberFormat(locale, 0, 2).format(v);
+  return /^DECIMAL/i.test(type) || !Number.isInteger(v) ? numberFormat(locale, 2, 2).format(v) : whole(locale, v);
 }
 
 /** The same amount at sign size: whole from a thousand up. */
 export function figure(locale: Locale, v: number): string {
   return Math.abs(v) >= 1000 || Number.isInteger(v) ? whole(locale, v) : numberFormat(locale, 2, 2).format(v);
+}
+
+/** A figure with what it counts. English sets the percent sign against the number, Norwegian apart. */
+export function measured(locale: Locale, v: number, unit?: string | null): string {
+  if (!unit) return figure(locale, v);
+  return figure(locale, v) + (unit === "%" && locale === "en" ? "" : "\u00a0") + unit;
 }
 
 // Dates without an offset are calendar dates: read and written in UTC, so no

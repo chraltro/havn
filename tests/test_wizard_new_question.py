@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from havn.engine.ai.providers import LLMProvider
+from havn.engine.wizard import plan as plans
 from havn.engine.wizard import prompts
 from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
     answer,
@@ -291,6 +292,30 @@ class TestBuilt:
         assert cand["review"] == []
         text = candidates[0].read_text()
         assert "local" not in text.split("plan:")[0] and str(project) not in text
+
+    def test_labels_and_unit_follow_the_answer(self, project, provider):
+        plan = built_plan()
+        plan["answer"].update(unit="kr", labels={"customer_name": "Buyer", "WZ_Revenue": "Bought for", "invoice_id": "Invoice"})
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[plan])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = ask_typed(c, "how much did each customer buy?")
+            assert body["step"]["props"]["labels"]["wz_revenue"] == "Bought for"
+            body = step_to(c, body, "build", expect="result")
+            props = body["step"]["props"]
+            assert [col["label"] for col in props["table"]["columns"]] == ["Buyer", "Bought for"]
+            assert props["headline"]["unit"] == "kr"
+            customer = {"customer_name": props["table"]["rows"][0][0]}
+            drill = c.get(f"/api/wizard/sessions/{body['session']['id']}/drill", params=customer).json()
+            # A column the plan did not name falls back to its own name in the client.
+            assert [col.get("label") for col in drill["columns"]] == ["Invoice", None]
+            step_to(c, body, "confirm", expect="schedule")
+
+            saved = c.get("/api/simple/answers/revenue-per-customer").json()
+            assert [col["label"] for col in saved["table"]["columns"]] == ["Buyer", "Bought for"]
+            assert saved["headline"]["unit"] == "kr"
+            assert c.get("/api/simple/home").json()["answers"][0]["headline"]["unit"] == "kr"
+        assert plans.plain(plans.localise(plan, "en")) == plan
 
     def test_routing_to_a_playbook_uses_it(self, project, provider):
         fake = provider["p"] = Scripted(route_question=[

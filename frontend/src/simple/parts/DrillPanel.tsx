@@ -12,6 +12,8 @@ import Mark from "./Mark";
 export interface DrillAt {
   params: Record<string, string>;
   value: number;
+  /** The number's column type: a count has no decimals. */
+  type?: string;
   /** The parameters in words: "november 2026, Aasen Landskap AS". */
   where: string;
 }
@@ -60,7 +62,7 @@ export default function DrillPanel({ at, load, onClose }: Props) {
       <FocusTrap className="sv-sheet" labelledBy={title} onEscape={onClose} style={undefined} onClick={undefined}>
         <header className="sv-sheet-head">
           <div>
-            <h2 id={title}>{t("drill.title", { value: amount(locale, at.value) })}</h2>
+            <h2 id={title}>{t("drill.title", { value: amount(locale, at.value, at.type) })}</h2>
             {at.where && <p>{at.where}</p>}
           </div>
           <Button small onClick={onClose}>
@@ -88,13 +90,13 @@ export default function DrillPanel({ at, load, onClose }: Props) {
                 <Mark tone={same ? "pass" : "fail"} />
                 <span>
                   {t(same ? "drill.sum_same" : "drill.sum_differs", {
-                    value: amount(locale, sum),
-                    shown: amount(locale, at.value),
+                    value: amount(locale, sum, at.type),
+                    shown: amount(locale, at.value, at.type),
                   })}
                 </span>
               </p>
             )}
-            <DataTable table={without(got, Object.keys(at.params))} label={t("drill.title", { value: amount(locale, at.value) })} />
+            <DataTable table={without(got, Object.keys(at.params))} label={t("drill.title", { value: amount(locale, at.value, at.type) })} />
             {got.chain.length > 0 && (
               <section className="sv-section">
                 <h3>{t("drill.chain")}</h3>

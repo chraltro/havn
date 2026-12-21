@@ -496,7 +496,11 @@ def _preparing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
 
 def _apply_pack(ctx: Ctx, handle: jobs.JobHandle, src: library.SourceDef, username: str) -> None:
     from havn.engine.ai.gate import scrub_text
-    from havn.engine.changesets import ChangeSetError, apply_change_set, create_change_set
+    from havn.engine.changesets import (
+        ChangeSetError,
+        apply_change_set,
+        create_change_set,
+    )
 
     rt = ctx.rt
     handle.task("pack", "running")

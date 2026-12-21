@@ -67,7 +67,7 @@ Model files. Every SQL model file starts with directive lines, then one SELECT:
   @assert row_count > 0
   @assert unique(<column>)                 (one column; for a key of several columns write @grain a, b)
   @assert no_nulls(<column>)
-  @assert "<SQL boolean expression over the model's rows>"
+  @assert <SQL boolean expression>         (true for every row, such as amount >= 0; never in quotes)
 materialized is table or view, nothing else. schema is the folder: transform/silver/<name>.sql has
 schema=silver, transform/gold/<name>.sql has schema=gold. No Jinja, no templating: plain SQL. Refer to
 tables as schema.table. Silver models read bronze (or landing where no bronze exists); gold models read
@@ -82,12 +82,24 @@ Metric file, metrics/<name>.yml:
       dimensions: [customer_name]       # columns callers may group by
       time_dimension: invoice_month     # the column used for the time grain, if any
 
+How the answer reads. answer.labels names every column of the answer (grain, dimensions, metrics) and every
+column drill.sql returns, in the language given by locale, two or three words each, with the unit in brackets
+where the numbers need one: {"days_overdue": "Days overdue", "share": "Share of revenue (%)"}.
+answer.unit is what the first metric's number counts, at most 12 characters, written after the figure: "%"
+or "days". Leave it out when the numbers are amounts in the company's currency, or count something. A share is
+calculated in percent (84.5, not 0.845). drill.sql returns only columns a person can read: names, numbers of
+documents, dates and amounts, not internal ids, ranks or flags used for the calculation.
+Only the first metric is checked against the source, so use one metric unless the question asks for more.
+A question per day, week, month, quarter or year uses spec.grain with a DATE time_dimension, not a text column.
+When the tables do not hold what part of the question needs, leave that part out and say so in assumptions.
+
 The plan is one JSON object:
 {"title", "summary", "steps": [short sentences], "assumptions": [short sentences],
  "files": [{"path", "content"}],
  "answer": {"slug": "kebab-case-name", "spec": {"metrics": [name], "dimensions": [...], "grain": "month" or null,
-            "filters": [], "start": null, "end": null, "order_by": [], "limit": 5000},
-            "chart": {"type": "bar" or "line" or "table", "x", "y", "series"}},
+            "filters": [], "start": null, "end": null, "order_by": ["<metric> desc"] or [], "limit": 5000},
+            "chart": {"type": "bar" or "line" or "table", "x", "y", "series"},
+            "unit": "%", "labels": {column: text}},
  "drill": {"sql", "params", "measure_column", "aggregate"},
  "controls": [{"id", "label", "sql", "strict"}]}
 
@@ -104,14 +116,15 @@ Rules the plan must follow:
 7. Each gold model has @assert row_count > 0 and a uniqueness check on its grain (@assert unique(col) or @grain a, b).
 8. Each metric has a new name and points at a gold model in this plan.
 9. answer.spec names only metrics in this plan and only dimensions those metrics declare. filters is empty and
-   start and end are null: filtering belongs in the models.
+   start and end are null: filtering belongs in the models. order_by names a metric, a dimension of the answer
+   or the grain word itself, never another column; with a grain, leave it empty for newest first.
 10. drill.sql is one read-only SELECT that returns the rows behind one number of the answer. It may use
     $name parameters for the answer's dimensions and $period for the grain bucket
     (compare date_trunc('<grain>', <date column>) = $period), lists them in drill.params, and selects
     measure_column. drill.aggregate (sum, avg, count, min, max) applied to measure_column over those rows
     gives the number; use none only when the metric is a ratio that rows cannot recompute.
 11. At least one control. Each control is one read-only SELECT returning one row with one numeric column named
-    value, read from exactly one bronze or landing table with no join. It must compute the metric's grand total
+    value, read from exactly one bronze or landing table with no join (subqueries on that table are fine). It must compute the metric's grand total
     (no dimensions, no grain) independently of your models. strict is true when it must match to the cent.
 Answer with the plan object only."""
 
@@ -119,7 +132,9 @@ REPAIR_PLAN = BUILD_PLAN + """
 
 The user message also holds "previous_plan", the plan you wrote, and "failures": [{"check", "summary"}],
 what went wrong when it was checked, built or reconciled. Return a corrected plan that fixes every failure.
-A failed control usually means a join that repeats rows or a filter that drops some."""
+A failed control usually means a join that repeats rows or a filter that drops some.
+The user has not seen the previous plan and does not know that anything failed: title, summary, steps,
+assumptions and labels describe the plan as it now stands, and never mention a correction or an earlier version."""
 
 CONVENTIONS = """\
 Amounts are in the company's currency as DECIMAL(18,2). In the accounting.v1 tables (bronze.acc_*), credit
@@ -149,7 +164,8 @@ PLAN_SCHEMA = {
         "answer": {
             "type": "object", "required": ["slug", "spec", "chart"],
             "properties": {"slug": {"type": "string", "maxLength": 80}, "spec": {"type": "object"},
-                           "chart": {"type": "object"}},
+                           "chart": {"type": "object"}, "unit": {"type": ["string", "null"], "maxLength": 12},
+                           "labels": {"type": "object", "additionalProperties": {"type": "string", "maxLength": 60}}},
         },
         "drill": {
             "type": "object", "required": ["sql", "params", "measure_column", "aggregate"],

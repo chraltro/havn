@@ -171,7 +171,12 @@ def undo_build(ctx: Ctx) -> None:
     touched, because only ``create`` entries of the session's change set are
     recorded.
     """
-    from havn.engine.changesets import ChangeSetError, apply_change_set, create_change_set, discard_change_set
+    from havn.engine.changesets import (
+        ChangeSetError,
+        apply_change_set,
+        create_change_set,
+        discard_change_set,
+    )
     from havn.engine.wizard import warehouse
 
     build = ctx.data.get("build")
@@ -448,6 +453,7 @@ def _plan_review_step(ctx: Ctx) -> dict:
             "steps": list(pick(plan.get("steps"), ctx.locale) or []),
             "assumptions": list(pick(plan.get("assumptions"), ctx.locale) or []),
             "result_columns": _result_columns(plan),
+            "labels": plans.column_labels(plan["answer"], ctx.locale),
             "origin": "ready" if ctx.data.get("plan_source") == "playbook" else "built",
         },
         actions=[action("build", ctx.t("plan_review.build"), "primary"),
@@ -533,7 +539,11 @@ def _failed(ctx: Ctx, handle: jobs.JobHandle, task: str, check: str, message: An
 
 def _attempt(ctx: Ctx, handle: jobs.JobHandle, plan: dict) -> dict:
     """Write, check, build and reconcile ``plan`` once."""
-    from havn.engine.changesets import ChangeSetError, apply_change_set, create_change_set
+    from havn.engine.changesets import (
+        ChangeSetError,
+        apply_change_set,
+        create_change_set,
+    )
     from havn.engine.semantic import load_metrics
     from havn.engine.wizard.reconcile import reconcile
 
@@ -608,11 +618,12 @@ def _attempt(ctx: Ctx, handle: jobs.JobHandle, plan: dict) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def table_payload(got: dict) -> dict:
-    """What :func:`answers.read_rows` returned, as the client gets it."""
-    masked = set(got.get("masked") or [])
+def table_payload(got: dict, labels: dict[str, str] | None = None) -> dict:
+    """What :func:`answers.read_rows` returned, as the client gets it; ``labels`` from :func:`plan.column_labels`."""
+    masked, labels = set(got.get("masked") or []), labels or {}
     return {
-        "columns": [{"name": n, "type": t, **({"hidden": True} if n in masked else {})}
+        "columns": [{"name": n, "type": t, **({"hidden": True} if n in masked else {}),
+                     **({"label": labels[n.lower()]} if n.lower() in labels else {})}
                     for n, t in zip(got["columns"], got["column_types"])],
         "rows": [[_json_value(v) for v in row] for row in got["rows"]],
         "row_count": got["row_count"],
@@ -620,11 +631,12 @@ def table_payload(got: dict) -> dict:
     }
 
 
-def headline_payload(head: dict) -> dict:
+def headline_payload(head: dict, unit: str | None = None) -> dict:
     out = {k: _json_value(v) for k, v in head.items() if k not in ("top", "periods")}
     top = head.get("top")
     out["top"] = {k: _json_value(v) for k, v in top.items()} if top else None
     out["periods"] = [[_json_value(v) for v in p] for p in head.get("periods") or []]
+    out["unit"] = unit
     return out
 
 
@@ -638,7 +650,8 @@ def _answer_table(ctx: Ctx, plan: dict) -> tuple[dict, dict]:
     with ctx.rt.read_cursor() as cur:
         got = answers.read_rows(cur, answers.answer_sql(answer, metrics), ctx.user)
         head = answers.headline(cur, answer, metrics, ctx.user, got)
-    return table_payload(got), headline_payload(head)
+    return (table_payload(got, plans.column_labels(plan["answer"], ctx.locale)),
+            headline_payload(head, plans.unit(plan["answer"], ctx.locale)))
 
 
 def result_answer(session) -> dict:
@@ -648,7 +661,8 @@ def result_answer(session) -> dict:
     if session.state != "result":
         raise flows.Conflict(session)
     plan = session.data["plan"]
-    return {"spec": plan["answer"]["spec"], "drill": plan.get("drill"), "models": plans.plan_models(plan)}
+    return {"spec": plan["answer"]["spec"], "labels": plan["answer"].get("labels"), "drill": plan.get("drill"),
+            "models": plans.plan_models(plan)}
 
 
 def _result_step(ctx: Ctx) -> dict:

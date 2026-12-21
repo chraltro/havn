@@ -1,4 +1,4 @@
-import { figure, period } from "./format";
+import { figure, measured, period } from "./format";
 import { STRINGS, tr, type StringId } from "./strings";
 import type { Check, Headline, Locale } from "./types";
 
@@ -11,13 +11,13 @@ export function headlineSentence(locale: Locale, h: Headline, columns: string[])
     const known = by.length === 1 && id in STRINGS;
     parts.push(tr(locale, known ? (id as StringId) : "count.other", { count: figure(locale, h.count) }));
   }
-  if (h.top) parts.push(tr(locale, "figure.largest", { label: h.top.label, value: figure(locale, h.top.value) }));
+  if (h.top) parts.push(tr(locale, "figure.largest", { label: h.top.label, value: measured(locale, h.top.value, h.unit) }));
   if (h.previous !== null && h.previous_period) {
     const before = period(locale, h.previous_period, h.grain);
     parts.push(
       tr(locale, "figure.previous", {
         period: before.charAt(0).toUpperCase() + before.slice(1),
-        value: figure(locale, h.previous),
+        value: measured(locale, h.previous, h.unit),
       }),
     );
   }

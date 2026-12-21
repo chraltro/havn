@@ -62,10 +62,11 @@ def _stamp(value: Any) -> str | None:
     return _json(value)
 
 
-def _table(got: dict) -> dict:
+def _table(got: dict, a: dict, locale: str) -> dict:
     from havn.engine.wizard.flows.new_question import table_payload
+    from havn.engine.wizard.plan import column_labels
 
-    return table_payload(got)
+    return table_payload(got, column_labels(a, locale))
 
 
 def _read(conn, sql: str, user: dict, **kw) -> dict:
@@ -82,13 +83,14 @@ def _read(conn, sql: str, user: dict, **kw) -> dict:
     return got
 
 
-def _headline(conn, a: dict, metrics: dict, user: dict, got: dict) -> dict | None:
+def _headline(conn, a: dict, metrics: dict, user: dict, got: dict, locale: str) -> dict | None:
     """The answer's figure, or None when this user may not read it on its own."""
     from havn.engine.wizard import answers
     from havn.engine.wizard.flows.new_question import headline_payload
+    from havn.engine.wizard.plan import unit
 
     try:
-        return headline_payload(answers.headline(conn, a, metrics, user, got))
+        return headline_payload(answers.headline(conn, a, metrics, user, got), unit(a, locale))
     except Exception:  # noqa: BLE001 - the rows still show; the reason is logged for the engineer
         logger.warning("No headline for answer %s", a.get("slug"), exc_info=True)
         return None
@@ -185,7 +187,7 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
             got = _read(conn, answers.answer_sql(a, metrics), user)
             item["preview"] = {"columns": got["columns"],
                                "rows": [[_json(v) for v in r] for r in got["rows"][:PREVIEW_ROWS]]}
-            item["headline"] = _headline(conn, a, metrics, user, got)
+            item["headline"] = _headline(conn, a, metrics, user, got, locale)
         except Exception:  # noqa: BLE001 - shown as a failed answer, logged for the engineer
             logger.warning("Answer %s does not run", a["slug"], exc_info=True)
             item["status"] = "failed"
@@ -246,8 +248,8 @@ def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
             "origin": a.get("origin"),
             "created_at": a.get("created_at"),
         },
-        "headline": _headline(conn, a, metrics, user, got),
-        "table": _table(got),
+        "headline": _headline(conn, a, metrics, user, got, locale),
+        "table": _table(got, a, locale),
         "chart": a.get("chart"),
         "drill_params": list((a.get("drill") or {}).get("params") or []) if (a.get("drill") or {}).get("sql") else None,
         "checks": stored.get("checks") or [],
@@ -368,9 +370,10 @@ def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
     if drill.get("aggregate") not in (None, "none") and measure in names and not got["truncated"]:
         at = names.index(measure)
         aggregate_value = _aggregate([r[at] for r in got["rows"]], str(drill["aggregate"]))
-    out = _table(got)
+    locale = _locale(request)
+    out = _table(got, a, locale)
     out["aggregate_value"] = _json(aggregate_value)
-    out["chain"] = _chain(conn, a, _locale(request))
+    out["chain"] = _chain(conn, a, locale)
     return out
 
 
