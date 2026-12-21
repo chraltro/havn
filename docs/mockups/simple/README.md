@@ -1,6 +1,6 @@
 # Simple view: three directions
 
-Static HTML for the design gate in front of the simple view (work package 7). Open a file in a
+Static HTML from before the simple view was built. Open a file in a
 browser. The dashed strip at the top is mockup chrome: it switches between the two screens, the
 placement of the "Simple view" link in the engineer rail, and the theme (Auto follows the OS).
 "Designnotater" shows numbered pins and the reasoning for each.
@@ -17,13 +17,11 @@ Every number is from the sample company workspace built through the wizard with
 `HAVN_DEMO_END_MONTH=2026-11`: revenue per customer per month, outstanding per customer, the
 reconciliation figures, and the 29 columns of the four loaded tables with the six the detector
 hides (the customer's `name` among them: a customer can be a private person or a sole
-proprietorship named after its owner). Copy is the section 7 copy in Norwegian; strings not in section 7 are written in the same
-register.
+proprietorship named after its owner). The copy is in Norwegian.
 
 ## The pick
 
-**B, Kaiskilt**, 2026-12-21. Christian handed the choice to the agent that drew the three; it was
-a judgement, not a draw.
+**B, Kaiskilt**, 2026-12-21.
 
 - B opens with the number and one line that says what it agrees with. A puts four columns of
   detail beside it, which suits the engineer view's reader. C fills the first phone screen with
@@ -35,11 +33,9 @@ a judgement, not a draw.
   they take A's ruled rows at up to 1200 px; the sentence under a figure may only use facts the
   API returns.
 
-## Mode sheet
+## The default look
 
-Three fresh agents with no context were each asked for an eight-line plan for "a wizard UI for
-non-technical users to set up data pipelines". All three converged; what repeats is the default
-and is off limits:
+What a wizard for non-technical users looks like when nobody decides anything. Off limits:
 
 1. One centred column of 560 to 640 px, one question per screen.
 2. A persistent numbered step rail on the left that names every step.
@@ -54,20 +50,19 @@ and is off limits:
 11. A "nothing leaves this machine" reassurance next to credential fields.
 12. Autosave with a "Saved" indicator.
 
-Where the prompt fixes something the sheet also lists (one step on screen at a time, a fade
-between steps), the fixed input wins and the directions vary everything around it. None of the
+One step on screen at a time and a fade between steps were given; the directions vary everything
+around them. None of the
 three uses a left step rail, a centred column, selectable cards, an icon set or a preview table.
 
 ## Directions considered
 
-Generated as one list with an estimate of how likely a generic model given the same brief would
-produce each; everything above 0.10 or on the mode sheet was dropped.
+Listed with an estimate of how common each is for a brief like this; everything above 0.10 or on the list of defaults was dropped.
 
 | Direction | Estimate | Kept |
 | --- | --- | --- |
 | Centred column with a step rail | 0.45 | No, the mode |
 | Bento grid of answer tiles | 0.20 | No |
-| Split pane: question left, live preview right | 0.15 | No, preview is on the mode sheet |
+| Split pane: question left, live preview right | 0.15 | No, a preview is a default |
 | Pilot's checklist: each step a checklist card | 0.12 | No |
 | Conversation-style steps | 0.12 | No, banned |
 | Harbour log book: answers as dated log entries | 0.07 | No, the first page is not a timeline |
@@ -87,7 +82,7 @@ produce each; everything above 0.10 or on the mode sheet was dropped.
   phone; the simple view is reached there through `/simple` or `default_view`. See "Plassering".
 - `/api/simple/home` returns the first five rows of an answer, which for a monthly answer is the
   oldest month. Every direction shows the latest month, so the preview needs ordering by the
-  grain column, newest first (WP8).
+  grain column, newest first.
 - The linter from the anti-slop skill passes on all three files except one rule: it fails Outfit
   as a default typeface. Outfit is havn's default font theme and the prompt forbids adding a
   typeface, so that rule is overridden here.

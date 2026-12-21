@@ -6,10 +6,10 @@ of the state and names the next state when it ends. No state outside the
 table can be entered, and the language model never picks the next state: a
 flow's code does, from what the model returned.
 
-The engine here is the protocol of section 5.2 of the simple view design:
-stale step ids and answers during a job get 409 with the current step,
-invalid values get 400 with field errors, a job that fails ends in the
-``problem`` state with a message that has passed through ``scrub_text``.
+The engine here holds the protocol every flow shares: stale step ids and
+answers during a job get 409 with the current step, invalid values get 400 with
+field errors, a job that fails ends in the ``problem`` state with a message
+that has passed through ``scrub_text``.
 """
 
 from __future__ import annotations

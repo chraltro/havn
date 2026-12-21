@@ -111,7 +111,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
 
       await test.step("1. the first user arrives at an empty simple view", async () => {
         await page.goto(workspace.url);
-        await page.getByLabel("Username").fill("christian");
+        await page.getByLabel("Username").fill("kari");
         await page.getByLabel("Password").fill("a-long-password");
         await button(page, "Create account").click();
         await expect(heading(page, /Ingen data er koblet/)).toBeVisible();

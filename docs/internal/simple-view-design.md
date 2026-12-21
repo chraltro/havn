@@ -1,8 +1,7 @@
 # Simple view: design file
 
-Direction B, *Kaiskilt* (quay sign), from `docs/mockups/simple/b.html`. Christian delegated the
-pick on 2026-12-21; the reasons are under "The pick" in `docs/mockups/simple/README.md`. Read
-this file before building or changing a page under `frontend/src/simple/`.
+Direction B, *Kaiskilt* (quay sign), from `docs/mockups/simple/b.html`. The reasons
+for the pick are under "The pick" in `docs/mockups/simple/README.md`. Read this file before building or changing a page under `frontend/src/simple/`.
 
 The reference is the sign on a quay: one number, readable from the water, with the small print
 under it.
@@ -74,9 +73,9 @@ The travelling column row is the one element that moves on its own account. With
 - Failed check: the square turns red and the sentence states the difference. Words carry the
   meaning; colour repeats it.
 
-## Mode sheet
+## The default look
 
-What three agents without context drew for the same brief. Off limits:
+What a wizard like this looks like when nobody decides anything. Off limits:
 
 1. A centred column of 560 to 640 px.
 2. A numbered step rail on the left that names every step.

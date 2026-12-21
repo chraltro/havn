@@ -1,7 +1,7 @@
 """Plans: the static checks every plan passes before a change set is made.
 
-A plan is what a playbook holds and what the builder returns (section 5.7
-of the simple view design). Each failure is one short sentence that can go
+A plan is what a playbook holds and what the builder returns.
+Each failure is one short sentence that can go
 back to the model as it is: it names paths, models and rules, never data.
 """
 
