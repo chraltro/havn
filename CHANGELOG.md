@@ -19,6 +19,9 @@ All notable changes to havn are documented in this file.
   sees values only from columns someone has marked visible; every other column
   is hidden, including ones added to a source later. Each call is recorded in
   `_havn.ai_calls`.
+- **`simple_only`**, a user attribute that keeps an account in the simple view:
+  the server refuses it everywhere else.
+- **`havn ai usage`** prints tokens per day and model for the simple view.
 - **Sample company connector** (`demo_accounting`): invented invoices and ledger
   postings for a Norwegian company, for trying havn without data of your own.
 

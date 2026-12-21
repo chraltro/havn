@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
+import { api } from "../api";
 import { useAuth } from "../AuthContext";
 import LoginPage from "../LoginPage";
 import { BarContext, LocaleContext, useCopy } from "./context";
-import { simpleConfig, type SimpleConfig } from "./entry";
+import { rememberView, simpleConfig, type SimpleConfig } from "./entry";
 import Heading from "./parts/Heading";
 import Link from "./parts/Link";
 import Notice from "./parts/Notice";
@@ -44,9 +45,37 @@ function useEnterKey() {
   }, []);
 }
 
+/**
+ * Whether this account may open the engineer view. False until the server has
+ * said so: a link that appears a moment late is better than one that answers 403.
+ */
+function useEngineerLink(): boolean {
+  const { authEnabled } = useAuth();
+  const [open, setOpen] = useState(!authEnabled);
+  useEffect(() => {
+    if (!authEnabled) return;
+    let stopped = false;
+    api.getMe().then(
+      (me) => {
+        if (stopped) return;
+        const locked = /^(true|1)$/i.test(String(me.attributes?.simple_only));
+        setOpen(!locked);
+        // "/" must not send them to a view where every request is refused.
+        if (locked) rememberView("simple");
+      },
+      () => {},
+    );
+    return () => {
+      stopped = true;
+    };
+  }, [authEnabled]);
+  return open;
+}
+
 function Shell({ off }: { off: boolean }) {
   const { t } = useCopy();
   const [bar, setBar] = useState<HTMLElement | null>(null);
+  const engineer = useEngineerLink();
   useEnterKey();
   return (
     <div className="sv">
@@ -54,9 +83,11 @@ function Shell({ off }: { off: boolean }) {
         <Link href="/simple" aria-label={`havn, ${t("nav.home").toLowerCase()}`}>
           havn
         </Link>
-        <Link href="/" className="sv-top-right">
-          {t("nav.engineer")}
-        </Link>
+        {engineer && (
+          <Link href="/" className="sv-top-right">
+            {t("nav.engineer")}
+          </Link>
+        )}
       </header>
       <main>
         {off ? (

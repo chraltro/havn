@@ -52,8 +52,29 @@ is 24 months of invented invoices and ledger postings for a Norwegian company.
 Answers and the rows behind them are read as the signed-in user, so masking and
 row policies apply here as they do everywhere else.
 
-The simple view does not restrict anyone. A user who can connect a source can
-also open the engineer view, where scripts run as code on the server.
+### Keep a user in the simple view
+
+Connecting a source needs an admin, and an admin can also open the engineer
+view, where scripts run as code on the server. To let someone connect sources
+without that, give them the attribute `simple_only`: under Settings, Users,
+Attributes, add `simple_only` with the value `true`, or
+
+```bash
+curl -X PUT http://localhost:3000/api/users/kari/attributes \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"attributes": {"simple_only": true}}'
+```
+
+The request replaces all of the user's attributes, so include the ones to keep.
+
+The server then answers that user on the simple view and its API, and refuses
+every other request with 403, the assistant's connection included. They cannot
+remove the attribute themselves. The change applies to sessions already signed
+in. Things to know:
+
+- The lock needs `havn serve --auth`. Without it there are no users to lock.
+- It covers the web server. Flight SQL, if you turn it on, is a separate port
+  that still accepts the user's token for reading.
 
 ## How an answer is checked
 

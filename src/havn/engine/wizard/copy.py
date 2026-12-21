@@ -21,6 +21,10 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "Noe stoppet underveis. Du kan prøve igjen, gå et steg tilbake eller se på det i ingeniørvisningen.",
         "en": "Something stopped on the way. You can try again, go back one step or look at it in the engineer view.",
     },
+    "problem.text_locked": {
+        "nb": "Noe stoppet underveis. Du kan prøve igjen eller gå et steg tilbake.",
+        "en": "Something stopped on the way. You can try again or go back one step.",
+    },
     "problem.interrupted": {
         "nb": "Serveren startet på nytt mens dette pågikk.",
         "en": "The server restarted while this was running.",

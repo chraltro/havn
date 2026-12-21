@@ -1,0 +1,28 @@
+"""Users who may only use the simple view.
+
+Connecting a source needs an admin of the workspace, and an admin's token can
+also run scripts on the server through the engineer view. The attribute
+``simple_only`` takes that part away: the server answers such a user on the
+paths below and nowhere else. A path that is not listed is refused, so a new
+endpoint is closed to them until someone lists it here.
+"""
+
+from __future__ import annotations
+
+ATTRIBUTE = "simple_only"
+
+_PATHS = frozenset({
+    "/simple", "/favicon.svg", "/logo.svg",
+    "/api/auth/login", "/api/auth/me", "/api/auth/status", "/api/health",
+})
+_PREFIXES = ("/simple/", "/assets/", "/api/simple/", "/api/wizard/")
+
+
+def is_simple_only(user: dict | None) -> bool:
+    """Whether ``user`` is locked to the simple view. ``"true"`` typed as text counts: it was meant to lock."""
+    value = ((user or {}).get("attributes") or {}).get(ATTRIBUTE)
+    return str(value).strip().lower() in ("true", "1")
+
+
+def simple_only_may_open(path: str) -> bool:
+    return path in _PATHS or path.startswith(_PREFIXES)

@@ -9,6 +9,7 @@ export interface UserInfo {
   username: string;
   role: string;
   display_name?: string;
+  attributes?: Record<string, unknown>;
 }
 
 export interface LoginResult {

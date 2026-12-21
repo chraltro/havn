@@ -166,16 +166,23 @@ def _load_builtin_flows() -> None:
 
 
 def _problem_step(ctx: Ctx) -> dict:
+    from havn.engine.wizard.access import is_simple_only
+
     p = ctx.data.get("_problem") or {}
+    locked = is_simple_only(ctx.user)
     actions = []
     if p.get("from"):
         actions.append(action("retry", ctx.t("action.retry"), "primary"))
     if p.get("back"):
         actions.append(action("back", ctx.t("action.back"), "secondary"))
-    actions.append(action("engineer", ctx.t("action.engineer"), "quiet", href="/"))
+    if not locked:
+        actions.append(action("engineer", ctx.t("action.engineer"), "quiet", href="/"))
+    elif not actions:
+        actions.append(action("home", ctx.t("action.home"), "primary", href="/simple"))
     return make_step(
         "problem", "message", ctx.t("problem.title"),
-        props={"tone": "problem", "text": ctx.t("problem.text"), "details": p.get("message")},
+        props={"tone": "problem", "text": ctx.t("problem.text_locked" if locked else "problem.text"),
+               "details": p.get("message")},
         actions=actions,
     )
 
@@ -361,6 +368,11 @@ def get(rt: Runtime, session_id: str, user: dict) -> Session:
     with sessions.lock_for(session_id):
         s = sessions.load(rt.project_dir, session_id)
     _check_owner(s, user)
+    if s.state == "problem":
+        # Written for whoever ran the job, which after a restart is nobody:
+        # what a locked user may be offered depends on the one reading.
+        fresh = _problem_step(Ctx(rt, s, user))
+        s.step = {**s.step, "props": fresh["props"], "actions": fresh["actions"]}
     return s
 
 

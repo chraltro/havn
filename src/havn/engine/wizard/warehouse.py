@@ -128,11 +128,8 @@ def record_call(conn, row: dict) -> str:
     return call_id
 
 
-def usage_by(conn, month: str | None = None, *, by_day: bool = False) -> list[dict]:
+def usage_sql(month: str | None = None, *, by_day: bool = False) -> str:
     """Token use grouped by model (and day), for a ``YYYY-MM`` month or this one."""
-    from havn.engine.ai.gate import ensure_ai_tables
-
-    ensure_ai_tables(conn)
     if month:
         start = datetime.strptime(month, "%Y-%m")
     else:
@@ -140,12 +137,23 @@ def usage_by(conn, month: str | None = None, *, by_day: bool = False) -> list[di
     end = datetime(start.year + (start.month // 12), start.month % 12 + 1, 1)
     day = "CAST(called_at AS DATE) AS day, " if by_day else ""
     group = "1, 2" if by_day else "1"
-    rows = conn.execute(
-        f"SELECT {day}model, count(*), coalesce(sum(input_tokens), 0), coalesce(sum(output_tokens), 0), "
-        "bool_or(estimated) FROM _havn.ai_calls WHERE called_at >= ? AND called_at < ? "
-        f"GROUP BY {group} ORDER BY {group}",
-        [start, end],
-    ).fetchall()
+    return (
+        f"SELECT {day}model, count(*) AS calls, coalesce(sum(input_tokens), 0) AS input_tokens, "
+        "coalesce(sum(output_tokens), 0) AS output_tokens, bool_or(estimated) AS estimated FROM _havn.ai_calls "
+        f"WHERE called_at >= TIMESTAMP '{start:%Y-%m-%d}' AND called_at < TIMESTAMP '{end:%Y-%m-%d}' "
+        f"GROUP BY {group} ORDER BY {group}"
+    )
+
+
+def usage_by(conn, month: str | None = None, *, by_day: bool = False) -> list[dict]:
+    """The rows of :func:`usage_sql` as dicts."""
+    from havn.engine.ai.gate import ensure_ai_tables
+
+    ensure_ai_tables(conn)
+    return usage_rows(conn.execute(usage_sql(month, by_day=by_day)).fetchall(), by_day=by_day)
+
+
+def usage_rows(rows: list, *, by_day: bool = False) -> list[dict]:
     out = []
     for r in rows:
         if by_day:

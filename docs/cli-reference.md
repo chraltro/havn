@@ -1072,6 +1072,16 @@ havn registry approve ID [--reviewed] # offer it; refused while values wait for 
 havn registry reject ID               # delete the candidate
 ```
 
+### havn ai usage
+
+Tokens used by the simple view's language model, per day and model. A `~` marks a figure estimated from the length of the text, for providers that report no count.
+
+```bash
+havn ai usage                    # this month (UTC)
+havn ai usage --month 2026-12    # another month
+havn ai usage --csv
+```
+
 ### havn version
 
 Manage warehouse versions with Parquet-based time travel. `havn version` (or `havn version list`) lists tracked versions; other actions create, diff, restore, show a table timeline, or clean up old versions.

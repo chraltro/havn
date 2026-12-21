@@ -218,6 +218,10 @@ class TestEngine:
         assert SECRET not in details and "123456789" not in details
         assert "RuntimeError" in details
         assert [a["id"] for a in s.step["actions"]] == ["retry", "back", "engineer"]
+        # A user locked to the simple view is not offered a page that refuses them.
+        locked = flows.get(rt, s.id, {**ADMIN, "attributes": {"simple_only": True}})
+        assert [a["id"] for a in locked.step["actions"]] == ["retry", "back"]
+        assert "engineer" not in locked.step["props"]["text"]
         # Back returns to the form; the user can then succeed.
         s = flows.answer(rt, s.id, {"step_id": s.step["id"], "action": "back", "values": {}}, ADMIN)
         assert s.state == "ask"

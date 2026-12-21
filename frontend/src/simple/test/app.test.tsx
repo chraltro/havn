@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, configure, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Handler } from "./helpers";
 import { fixtures, payload, serve } from "./helpers";
 
 const CONFIG = { enabled: true, default_view: "engineer", locale: "nb" };
 const SLUG = "revenue-per-customer-per-month";
+
+// Each test loads the view afresh, which can take more than the default second on a busy machine.
+configure({ asyncUtilTimeout: 5000 });
 
 beforeEach(() => {
   window.scrollTo = vi.fn() as any;
@@ -19,11 +22,11 @@ afterEach(() => {
 });
 
 /** The whole view at `path`, against a server that answers with the recorded payloads. */
-async function visit(path: string, handler: Handler = () => ({ status: 404, body: {} }), config = CONFIG) {
+async function visit(path: string, handler: Handler = () => ({ status: 404, body: {} }), config = CONFIG, auth = false) {
   window.history.replaceState(null, "", path);
   const calls = serve((at, init) => {
     if (at === "GET /simple/config") return { body: config };
-    if (at === "GET /auth/status") return { body: { auth_enabled: false } };
+    if (at === "GET /auth/status") return { body: { auth_enabled: auth, needs_setup: false } };
     return handler(at, init);
   });
   // A fresh copy per test: the config is read once per page load.
@@ -252,6 +255,28 @@ describe("the shell", () => {
       </Auth>,
     );
     expect(await screen.findByRole("form", { name: "Sign in" })).toBeInTheDocument();
+  });
+
+  it("links to the engineer view only for an account that may open it", async () => {
+    const as = async (attributes: Record<string, unknown>) => {
+      localStorage.setItem("havn_token", "t");
+      const { calls } = await visit(
+        "/simple",
+        (at, init) => (at === "GET /auth/me" ? { body: { username: "kari", role: "admin", attributes } } : home()(at, init)),
+        CONFIG,
+        true,
+      );
+      await screen.findByRole("link", { name: /Omsetning per kunde per måned/ });
+      await waitFor(() => expect(calls.filter((c) => c.at === "GET /auth/me")).toHaveLength(2));
+    };
+    await as({ region: "nord" });
+    expect(await screen.findByRole("link", { name: "Ingeniørvisning" })).toBeInTheDocument();
+    expect(localStorage.getItem("havn_view")).toBeNull();
+    cleanup();
+    vi.resetModules();
+    await as({ simple_only: true });
+    await waitFor(() => expect(localStorage.getItem("havn_view")).toBe("simple"));
+    expect(screen.queryByRole("link", { name: "Ingeniørvisning" })).toBeNull();
   });
 
   it("says how to turn it on when it is off", async () => {

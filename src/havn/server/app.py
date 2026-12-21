@@ -153,6 +153,26 @@ app.add_middleware(
 )
 
 # ---------------------------------------------------------------------------
+# Users who may only use the simple view
+# ---------------------------------------------------------------------------
+
+@app.middleware("http")
+async def simple_only_lock(request, call_next):
+    """Refuse a user with the ``simple_only`` attribute everywhere but the simple view."""
+    from havn.engine.wizard.access import is_simple_only, simple_only_may_open
+    from havn.server.deps import _get_auth_enabled, _get_user
+
+    path = request.scope["path"]
+    if simple_only_may_open(path) or not _get_auth_enabled() or "authorization" not in request.headers:
+        return await call_next(request)
+    from starlette.concurrency import run_in_threadpool
+    from starlette.responses import JSONResponse
+
+    if is_simple_only(await run_in_threadpool(_get_user, request)):
+        return JSONResponse(status_code=403, content={"detail": "This account can only use the simple view"})
+    return await call_next(request)
+
+# ---------------------------------------------------------------------------
 # Security headers
 # ---------------------------------------------------------------------------
 
