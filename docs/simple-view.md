@@ -176,8 +176,20 @@ directory between workspaces.
 
 When a user confirms an answer the model built, its plan is saved as a
 candidate. Nothing makes a candidate available on its own. A person reads it and
-moves the file into `playbooks/`; from then on it is a ready question, checked
-the same way, and costs no tokens.
+approves it; from then on it is a ready question in every workspace that uses
+the registry and has the data for it. It is checked the same way each time and
+costs no tokens.
+
+```bash
+havn registry list                    # candidates, approved questions, requests
+havn registry show <id>               # everything approving it would share
+havn registry approve <id>            # refused while there is something to review
+havn registry approve <id> --reviewed # you have read the values it names
+havn registry reject <id>             # delete the candidate
+```
+
+Approval also checks that the plan builds from the tables it names and nothing
+else. A plan that reads a model from an earlier answer carries that model along.
 
 A candidate holds the plan, the tables and columns it needs, the question as it
 was typed, and a `review` list. The list names every text literal and every

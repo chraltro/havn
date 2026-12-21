@@ -14,6 +14,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
+_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,119}")
 _append_lock = threading.Lock()
 MAX_REQUEST_TEXT = 500
 
@@ -72,6 +73,91 @@ def _load_dir(folder: Path) -> dict:
             continue
         out[pb.id] = pb
     return out
+
+
+def _find(folder: Path, playbook_id: str) -> Path | None:
+    path = folder / f"{playbook_id}.yml"
+    return path if _ID_RE.fullmatch(playbook_id or "") and path.is_file() else None
+
+
+def candidates(project_dir: Path) -> dict:
+    """``inbox/playbooks/``: offered to nobody until a person approves them."""
+    return _load_dir(candidates_dir(project_dir))
+
+
+def entry(project_dir: Path, playbook_id: str) -> tuple[str, dict]:
+    """A registry file as ``("candidate" | "approved", its contents)``; KeyError when there is none."""
+    import yaml
+
+    for state, folder in (("candidate", candidates_dir(project_dir)), ("approved", playbooks_dir(project_dir))):
+        path = _find(folder, playbook_id)
+        if path:
+            return state, yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    raise KeyError(playbook_id)
+
+
+def requests(project_dir: Path) -> list[dict]:
+    """What people asked for that could not be done, oldest first."""
+    path = requests_path(project_dir)
+    if not path.is_file():
+        return []
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            continue
+    return out
+
+
+def problems_elsewhere(raw: dict) -> list[str]:
+    """Why a candidate would not build in a workspace that has only the data it requires."""
+    import tempfile
+
+    from havn.engine.wizard.library import LibraryError, parse_playbook
+    from havn.engine.wizard.plan import PlanContext, check_plan
+
+    try:
+        pb = parse_playbook(raw, f"{raw.get('id')}.yml", "the candidate")
+    except (LibraryError, ValueError, TypeError) as e:
+        return [str(e)]
+    with tempfile.TemporaryDirectory() as empty:
+        ctx = PlanContext(project_dir=Path(empty), source_tables={str(r["table"]).lower() for r in pb.requires},
+                          existing_models=set(), existing_metrics=set(), playbook=True)
+        return [f["summary"] for f in check_plan(pb.plan, ctx)]
+
+
+class NotApproved(Exception):
+    """The candidate stays in the inbox; the message says why."""
+
+
+def approve(project_dir: Path, playbook_id: str, *, reviewed: bool = False) -> Path:
+    """Move a candidate into ``playbooks/``, where every workspace that has its data is offered it."""
+    import yaml
+
+    path = _find(candidates_dir(project_dir), playbook_id)
+    if path is None:
+        raise KeyError(playbook_id)
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    # Recomputed, not read: someone may have edited the plan since it was written.
+    review = review_items(raw.get("plan") or {})
+    if review and not reviewed:
+        raise NotApproved(f"These values in the plan may be one customer's data: {', '.join(review)}.")
+    problems = problems_elsewhere(raw)
+    if problems:
+        raise NotApproved("It would not build in another workspace. " + " ".join(problems))
+    target = playbooks_dir(project_dir) / path.name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(path, target)
+    return target
+
+
+def reject(project_dir: Path, playbook_id: str) -> None:
+    """Delete a candidate. An approved playbook is not touched."""
+    path = _find(candidates_dir(project_dir), playbook_id)
+    if path is None:
+        raise KeyError(playbook_id)
+    path.unlink()
 
 
 def approved_playbooks(project_dir: Path) -> dict:
@@ -159,6 +245,33 @@ def review_items(plan: dict) -> list[str]:
             items += [m.group(1) if m.group(1) is not None else m.group(2) for m in _YAML_STRING_RE.finditer(text)]
             items += _LONG_NUMBER_RE.findall(text)
     return list(dict.fromkeys(items))
+
+
+def with_models_it_reads(plan: dict, models: list, project_dir: Path) -> dict:
+    """``plan`` with the project's own models it builds on, and theirs, added to its files.
+
+    A plan may read a model an earlier answer left behind. Another workspace
+    does not have that model, so the candidate brings it along. A bronze table
+    is not copied: it is in ``requires``.
+    """
+    from havn.engine.wizard.plan import model_name, sql_body, table_refs
+
+    by_name = {m.full_name.lower(): m for m in models if not getattr(m, "is_python", False)}
+    files = list(plan.get("files") or [])
+    have = {model_name(str(f.get("path") or "")) for f in files}
+    queue = _plan_sql(plan)
+    added = []
+    while queue:
+        refs, _ = table_refs(re.sub(r"\$([A-Za-z_]\w*)", "NULL", queue.pop()))
+        for ref in sorted(refs - have):
+            m = by_name.get(ref)
+            if m is None or ref.split(".")[0] in ("bronze", "landing"):
+                continue
+            have.add(ref)
+            content = m.path.read_text(encoding="utf-8")
+            added.append({"path": m.path.relative_to(project_dir).as_posix(), "content": content})
+            queue.append(sql_body(content))
+    return {**plan, "files": added + files} if added else plan
 
 
 def write_candidate(project_dir: Path, plan: dict, *, goal: str, locale: str, session_id: str,

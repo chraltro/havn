@@ -62,6 +62,8 @@ havn packages install --upgrade # re-resolve each rev instead of using the lock
 havn packages list              # installed packages: rev, commit, model + macro counts
 havn packages remove crm        # delete a package checkout and its lock entry
 havn ls package:crm             # package: selector (package: alone = your own models)
+havn registry list              # questions the simple view has learned, for review
+havn registry approve <id>      # offer one to every workspace on the registry
 havn test                       # run model unit tests (tests/unit/*.yml)
 havn test --model silver.customers -v   # one model, with row diffs
 havn check                      # validate + assertions + contracts + unit tests
@@ -347,7 +349,7 @@ A second front end at `/simple` for people who do not write SQL, off unless
 
 - `engine/wizard/` holds the flows (`flows/new_source.py`, `flows/new_question.py`),
   plan checks (`plan.py`), reconciliation (`reconcile.py`), the ready questions
-  (`library/`) and the registry. Routes: `server/routes/wizard.py` and `simple.py`.
+  (`library/`) and the registry (`registry.py`, `havn registry`). Routes: `server/routes/wizard.py` and `simple.py`.
 - `engine/ai/gate.py` is the only code that may turn table contents into model
   input. A column with no decision is hidden. `tests/test_ai_gate.py` and `tests/test_wizard_core.py` check this.
 - The model is called only through `engine/wizard/llm.py`, from a session's

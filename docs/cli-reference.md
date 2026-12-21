@@ -1061,6 +1061,17 @@ or `{name, path}`, installed into `havn_packages/`, and pinned by
 `havn_packages.lock`. A package's models are namespaced into `<pkg>_<schema>`
 and selectable with `package:<name>`.
 
+### havn registry
+
+Review the questions the [simple view](simple-view.md) has learned, and offer them to every workspace that shares the registry (`HAVN_REGISTRY_DIR`, default `.havn/registry`).
+
+```bash
+havn registry list                    # candidates, approved questions, and requests it could not handle
+havn registry show ID                 # the question, its plan and every value to review
+havn registry approve ID [--reviewed] # offer it; refused while values wait for review, unless --reviewed
+havn registry reject ID               # delete the candidate
+```
+
 ### havn version
 
 Manage warehouse versions with Parquet-based time travel. `havn version` (or `havn version list`) lists tracked versions; other actions create, diff, restore, show a table timeline, or clean up old versions.

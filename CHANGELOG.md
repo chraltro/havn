@@ -12,6 +12,9 @@ All notable changes to havn are documented in this file.
   The models, metric and job it writes are ordinary project files. Off by
   default; turn it on with `simple_view.enabled` in `project.yml`. See
   `docs/simple-view.md`.
+- **`havn registry`** lists, shows, approves and rejects the questions the
+  simple view has learned. An approved question is offered to every workspace
+  that shares the registry, and needs no language model.
 - **Column visibility for the language model.** In the simple view the model
   sees values only from columns someone has marked visible; every other column
   is hidden, including ones added to a source later. Each call is recorded in

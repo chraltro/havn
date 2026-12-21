@@ -722,7 +722,8 @@ def _confirm(ctx: Ctx) -> None:
         built = answers.built_at(cur, plans.plan_models(plan))
     answers.save_checks(ctx.rt.project_dir, slug, ctx.data.get("checks") or [], built=built)
     if not from_playbook:
-        registry.write_candidate(ctx.rt.project_dir, plan, goal=ctx.data.get("goal") or "", locale=ctx.locale,
+        portable = registry.with_models_it_reads(plan, models, ctx.rt.project_dir)
+        registry.write_candidate(ctx.rt.project_dir, portable, goal=ctx.data.get("goal") or "", locale=ctx.locale,
                                  session_id=ctx.session.id, columns=_workspace(ctx))
     ctx.data.update({"answer_slug": slug, "sources": sorted(sources), "build": None, "confirmed": True})
 
