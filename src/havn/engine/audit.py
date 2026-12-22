@@ -28,6 +28,7 @@ VALID_ACTIONS = frozenset({
     "masking_policy_create",
     "masking_policy_update",
     "masking_policy_delete",
+    "ai_visibility_change",
     "user_create",
     "user_update",
     "user_delete",

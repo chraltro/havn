@@ -4,6 +4,31 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Simple view**, a second front end at `/simple` for people who do not write
+  SQL. It connects a source, asks what they want to know, and shows a number
+  that has been checked against the rows behind it and against a control total.
+  The models, metric and job it writes are ordinary project files. Off by
+  default; turn it on with `simple_view.enabled` in `project.yml`. See
+  `docs/simple-view.md`.
+- **`havn registry`** lists, shows, approves and rejects the questions the
+  simple view has learned. An approved question is offered to every workspace
+  that shares the registry, and needs no language model.
+- **Column visibility for the language model.** In the simple view the model
+  sees values only from columns someone has marked visible; every other column
+  is hidden, including ones added to a source later. Each call is recorded in
+  `_havn.ai_calls`.
+- **`simple_only`**, a user attribute that keeps an account in the simple view:
+  the server refuses it everywhere else.
+- **`havn ai usage`** prints tokens per day and model for the simple view.
+- **Tripletex connector** (`tripletex`): customers, invoices, the chart of
+  accounts and the general ledger, with the API token a company creates in
+  Tripletex or with a consumer and an employee token. Built from Tripletex's API
+  document and not yet run against a real account.
+- **Sample company connector** (`demo_accounting`): invented invoices and ledger
+  postings for a Norwegian company, for trying havn without data of your own.
+
 ## [0.4.1] - 2026-12-11
 
 ### Changed

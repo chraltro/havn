@@ -1,0 +1,338 @@
+"""The Tripletex connector and its pack, against a local stand-in with made-up data.
+
+Nothing here has been answered by Tripletex itself. The last test does that,
+when HAVN_TRIPLETEX_LIVE=1 and the tokens of a test account are set.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import duckdb
+import pytest
+
+from havn.connectors import tripletex_client
+from havn.connectors.tripletex_client import TABLES, Tripletex, TripletexError
+from havn.engine.connector import get_connector
+from havn.engine.wizard import library, sessions
+from tests.test_wizard_library import _scaffold, apply_files
+from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
+    answer,
+    client_for,
+    decisions_of,
+    project,
+    provider,
+    query,
+    settle,
+)
+from tests.tripletex_fake import (
+    API_TOKEN,
+    CONSUMER,
+    EMPLOYEE,
+    FakeTripletex,
+    Refused,
+    books,
+)
+
+START, END = date(2025, 1, 1), date(2027, 1, 1)
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    server = FakeTripletex()
+    monkeypatch.setitem(tripletex_client.BASE_URLS, "production", server.base)
+    yield server
+    server.close()
+
+
+def client(fake, **kw) -> Tripletex:
+    waits: list[float] = kw.pop("waits", [])
+    return Tripletex(fake.base, **({"api_token": API_TOKEN} | kw), sleep=waits.append)
+
+
+class TestSession:
+    def test_api_token(self, fake):
+        client(fake).check()
+        assert dict(fake.made) == {"/token/session/:createFromRefreshToken": 1}
+        # Nothing secret in an address, which servers and proxies log.
+        assert not any(API_TOKEN in json.dumps(p) for path, p in fake.calls if not path.startswith("/token/session/:"))
+
+    def test_consumer_and_employee_token(self, fake):
+        client(fake, api_token="", consumer_token=CONSUMER, employee_token=EMPLOYEE).check()
+        assert dict(fake.made) == {"/token/session/:create": 1}
+
+    def test_an_expired_session_is_replaced_once(self, fake):
+        c = client(fake)
+        c.get("/token/session/>whoAmI")
+        fake.sessions.clear()
+        c.get("/token/session/>whoAmI")
+        assert sum(fake.made.values()) == 2
+        fake.trouble = [Refused(401, 3000, "no"), Refused(401, 3000, "no")]
+        with pytest.raises(TripletexError) as e:
+            c.get("/token/session/>whoAmI")
+        assert e.value.status == 401
+
+    def test_a_refused_token_is_not_repeated_in_the_message(self, fake):
+        with pytest.raises(TripletexError) as e:
+            client(fake, api_token="tlxr_wrong").check()
+        assert e.value.reason == "token_refused" and "tlxr_wrong" not in str(e.value)
+        assert len(fake.calls) == 1
+
+    def test_a_redirect_is_not_followed(self, fake):
+        """urllib would send the session along to the new address."""
+        fake.trouble = [Refused(302, 0, "", {"Location": fake.base.replace("/v2", "/elsewhere")})]
+        with pytest.raises(TripletexError) as e:
+            client(fake).get("/token/session/>whoAmI")
+        assert e.value.status == 302 and "/elsewhere" not in fake.paths()
+
+
+class TestReading:
+    def test_waits_as_long_as_it_is_told(self, fake):
+        fake.trouble = [Refused(429, 0, "slow down", {"Retry-After": "7"}),
+                        Refused(429, 0, "slow down", {"X-Rate-Limit-Reset": "3"}), Refused(503, 0, "down")]
+        waits: list[float] = []
+        client(fake, waits=waits).get("/token/session/>whoAmI")
+        assert waits == [7, 3, 4]
+
+    def test_gives_up_instead_of_waiting_too_long(self, fake):
+        fake.trouble = [Refused(429, 0, "slow down", {"Retry-After": "600"})]
+        with pytest.raises(TripletexError) as e:
+            client(fake, max_wait=5).get("/token/session/>whoAmI")
+        assert e.value.reason == "busy"
+
+    def test_gives_up_after_five_failures(self, fake):
+        fake.trouble = [Refused(500, 1000, "x")] * 9
+        with pytest.raises(TripletexError):
+            client(fake).get("/token/session/>whoAmI")
+        assert len(fake.trouble) == 4
+
+    def test_a_client_error_is_not_retried(self, fake):
+        fake.trouble = [Refused(403, 9000, "no")] * 2
+        with pytest.raises(TripletexError) as e:
+            client(fake).get("/token/session/>whoAmI")
+        assert e.value.reason == "forbidden" and len(fake.trouble) == 1
+
+    def test_nobody_there(self):
+        waits: list[float] = []
+        with pytest.raises(TripletexError) as e:
+            Tripletex("http://127.0.0.1:9/v2", api_token="x", sleep=waits.append).check()
+        assert e.value.reason == "unreachable" and len(waits) == 4
+
+    def test_every_page(self, fake, monkeypatch):
+        monkeypatch.setattr(tripletex_client, "PAGE", 7)
+        assert len(client(fake).rows("tripletex_invoice", START, END)) == 261
+        assert len(client(fake).rows("tripletex_customer", START, END)) == 12
+
+    def test_a_full_last_page_is_followed_by_an_empty_one(self, fake, monkeypatch):
+        monkeypatch.setattr(tripletex_client, "PAGE", 5)
+        assert len(client(fake).rows("tripletex_ledger_account", START, END)) == 5
+
+    def test_a_month_over_the_limit_is_split(self, fake):
+        everything = client(fake).rows("tripletex_ledger_posting", START, END)
+        fake.limit = 9
+        assert sorted(client(fake).rows("tripletex_ledger_posting", START, END)) == sorted(everything)
+        assert fake.too_large > 0
+
+    def test_a_day_over_the_limit_is_an_error_and_not_a_part_of_the_day(self, fake):
+        fake.limit = 2
+        with pytest.raises(TripletexError) as e:
+            client(fake).rows("tripletex_ledger_posting", START, END)
+        assert e.value.code == tripletex_client.TOO_LARGE
+
+    def test_first_and_last_day(self, fake):
+        days = sorted(r[1] for r in client(fake).rows("tripletex_ledger_posting", START, END))
+        first, last = date.fromisoformat(days[0]), date.fromisoformat(days[-1])
+        got = {r[1] for r in client(fake).rows("tripletex_ledger_posting", first, last)}
+        assert days[0] in got and days[-1] not in got
+
+    def test_inactive_customers_are_included(self, fake):
+        rows = client(fake).rows("tripletex_customer", START, END)
+        assert sum(r[-1] for r in rows) == 2
+
+    def test_amounts_are_decimals(self, fake):
+        amounts = [r[8] for r in client(fake).rows("tripletex_ledger_posting", START, END)]
+        assert all(isinstance(a, (Decimal, int)) for a in amounts) and sum(amounts) == 0
+
+    @pytest.mark.parametrize("field,table", [("amountExcludingVat", "tripletex_invoice"), ("amount", "tripletex_ledger_posting"),
+                                             ("name", "tripletex_customer")])
+    def test_a_field_left_out_is_an_error(self, fake, field, table):
+        fake.hidden = {field}
+        with pytest.raises(TripletexError, match=field):
+            client(fake).rows(table, START, END)
+
+
+class TestConnector:
+    def test_connection_results(self, fake):
+        c = get_connector("tripletex")
+        assert c.test_connection({"api_token": API_TOKEN}) == {"success": True}
+        assert c.test_connection({"auth_mode": "consumer_token", "consumer_token": CONSUMER, "employee_token": EMPLOYEE})["success"]
+        assert c.test_connection({})["code"] == "token_missing"
+        assert c.test_connection({"auth_mode": "consumer_token", "consumer_token": CONSUMER})["error"] == "employee_token is required"
+        assert c.test_connection({"api_token": API_TOKEN, "start_date": "1. januar"})["code"] == "bad_date"
+        assert c.test_connection({"api_token": "wrong"})["code"] == "token_refused"
+        fake.sees_all_vouchers = False
+        assert c.test_connection({"api_token": API_TOKEN})["code"] == "not_all_vouchers"
+
+    def test_every_reason_has_words(self):
+        """The wizard shows these in the user's language; any other result shows the connector's English."""
+        errors = library.source("tripletex").errors
+        assert set(errors) == {"token_missing", "token_refused", "not_all_vouchers", "forbidden", "busy", "unreachable", "bad_date"}
+        assert all(e["nb"] and e["en"] for e in errors.values())
+
+    def test_the_script_holds_no_token(self):
+        script = get_connector("tripletex").generate_script({"api_token": API_TOKEN, "start_date": "2025-01-01"}, [])
+        assert API_TOKEN not in script and 'os.environ.get("TRIPLETEX_API_TOKEN", "")' in script
+        assert "https://tripletex.no/v2" in script and "date(2025, 1, 1)" in script
+        script = get_connector("tripletex").generate_script(
+            {"auth_mode": "consumer_token", "consumer_token": "${A_B}", "employee_token": "x", "environment": "test"},
+            ["tripletex_customer"])
+        assert 'consumer_token=os.environ.get("A_B", "")' in script and "https://api-test.tripletex.tech/v2" in script
+        assert "CREATE OR REPLACE TABLE landing.tripletex_customer" in script
+        assert "CREATE OR REPLACE TABLE landing.tripletex_invoice" not in script
+
+    def test_the_default_start_is_two_whole_years_back(self):
+        script = get_connector("tripletex").generate_script({}, [])
+        assert f"start = date({date.today().year - 2}, 1, 1)" in script
+
+    def test_the_dag_finds_the_tables(self, tmp_path):
+        from havn.server.routes.dag import _scan_ingest_targets
+
+        root = _scaffold(tmp_path)
+        (root / "ingest/connector_tripletex.py").write_text(get_connector("tripletex").generate_script({}, []))
+        assert set(_scan_ingest_targets(root)) == {f"landing.{t}" for t in TABLES}
+
+
+def load(root: Path, monkeypatch) -> dict:
+    from havn.engine.runner import run_script
+
+    monkeypatch.setenv("TRIPLETEX_API_TOKEN", API_TOKEN)
+    path = root / "ingest" / "connector_tripletex.py"
+    path.write_text(get_connector("tripletex").generate_script({"start_date": "2025-01-01"}, []), encoding="utf-8")
+    conn = duckdb.connect(str(root / "warehouse.duckdb"))
+    try:
+        return run_script(conn, path, "ingest", force=True)
+    finally:
+        conn.close()
+
+
+def value(root: Path, sql: str):
+    conn = duckdb.connect(str(root / "warehouse.duckdb"), read_only=True)
+    try:
+        return conn.execute(sql).fetchone()[0]
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("credit_sign", [-1, 1])
+def test_the_three_playbooks_pass(tmp_path, fake, monkeypatch, credit_sign):
+    """Through the generated script and the pack, whichever sign credit notes come with."""
+    from havn.engine.ai.spec import QuerySpec, compile_spec
+    from havn.engine.semantic import compile_metric, load_metrics
+
+    fake.data = books(credit_sign)
+    root = _scaffold(tmp_path)
+    result = load(root, monkeypatch)
+    assert result["status"] == "success", result.get("error")
+    apply_files(root, library.source("tripletex").pack_files, "Tripletex")
+    conn = duckdb.connect(str(root / "warehouse.duckdb"), read_only=True)
+    for view, expected in library.ACCOUNTING_V1.items():
+        assert [r[:2] for r in conn.execute(f"DESCRIBE {view}").fetchall()] == expected, view
+    conn.close()
+    for pb in library.playbooks().values():
+        plan = library.plan_of(pb)
+        apply_files(root, plan["files"], pb.id)
+        metrics, errors = load_metrics(root)
+        assert not errors
+        spec = QuerySpec.from_dict(plan["answer"]["spec"])
+        conn = duckdb.connect(str(root / "warehouse.duckdb"), read_only=True)
+        try:
+            assert conn.execute(compile_spec(spec, metrics)).fetchall()
+            total = conn.execute(compile_metric(metrics[spec.metrics[0]])).fetchone()[0]
+            for control in plan["controls"]:
+                assert conn.execute(control["sql"]).fetchone()[0] == total, control["id"]
+        finally:
+            conn.close()
+
+    # The same totals, worked out from the made-up books and not from the warehouse.
+    kept = [i for i in fake.data["/invoice"] if not i["isHistorical"]]
+    def signed(i, field):
+        amount = round(abs(i[field]) * 100)
+        return -amount if i["isCreditNote"] else amount
+    revenue = value(root, "SELECT SUM(revenue) FROM gold.revenue_by_month")
+    assert revenue == Decimal(sum(signed(i, "amountExcludingVat") for i in kept)) / 100
+    # An unpaid invoice in euro counts with its amount in kroner.
+    unpaid = value(root, "SELECT SUM(outstanding) FROM gold.outstanding_by_customer")
+    assert unpaid == Decimal(sum(signed(i, "amount") for i in kept if i["amountCurrencyOutstanding"])) / 100
+    assert value(root, "SELECT COUNT(*) FROM bronze.acc_invoice WHERE currency = 'EUR' AND amount_outstanding > 0") == 2
+
+
+def test_a_failed_load_leaves_the_last_one(tmp_path, fake, monkeypatch):
+    root = _scaffold(tmp_path)
+    assert load(root, monkeypatch)["status"] == "success"
+    before = value(root, "SELECT COUNT(*) FROM landing.tripletex_ledger_posting")
+    fake.hidden = {"account"}  # met last, after the other tables have been read
+    fake.data["/customer"] = fake.data["/customer"][:1]
+    result = load(root, monkeypatch)
+    assert result["status"] != "success" and "account" in str(result.get("error"))
+    assert API_TOKEN not in json.dumps(result, default=str)
+    assert value(root, "SELECT COUNT(*) FROM landing.tripletex_ledger_posting") == before
+    assert value(root, "SELECT COUNT(*) FROM landing.tripletex_customer") == 12
+
+
+def test_through_the_wizard(project, provider, fake):  # noqa: F811
+    with client_for(project) as c:
+        body = c.post("/api/wizard/sessions", json={"kind": "new_source", "locale": "nb"}).json()
+        assert [o["id"] for o in body["step"]["props"]["options"]] == ["demo_accounting", "tripletex"]
+        body = answer(c, body, "continue", {"selected": ["tripletex"]}).json()
+        step = body["step"]
+        assert step["state"] == "credentials"
+        # Two questions in the user's language, not the connector's six parameters.
+        assert [(f["name"], f["label"], f["required"]) for f in step["props"]["fields"]] == [
+            ("api_token", "API-nøkkel", True), ("start_date", "Hent data fra og med", False)]
+        assert "Selskap, API-nøkler" in step["props"]["guide"]["steps"][2]["text"]
+
+        r = answer(c, body, "test", {"fields": {"api_token": "", "start_date": ""}})
+        assert r.status_code == 400 and "api_token" in r.json()["field_errors"]
+        body = answer(c, body, "test", {"fields": {"api_token": "tlxr_wrong", "start_date": "2025-01-01"}}).json()
+        assert body["step"]["error"].startswith("Tripletex godtok ikke nøkkelen")
+        assert "tlxr_wrong" not in json.dumps(body) and not (project / ".env").exists()
+
+        # The pack needs all four tables, so there is no table to choose.
+        body = answer(c, body, "test", {"fields": {"api_token": API_TOKEN, "start_date": "2025-01-01"}}).json()
+        sid = body["session"]["id"]
+        body = settle(c, body)
+        assert body["step"]["state"] == "column_review", body["step"]
+        assert {t["name"] for t in body["step"]["props"]["tables"]} == set(TABLES)
+        hidden = {c["name"] for t in body["step"]["props"]["tables"] for c in t["columns"] if not c["visible"]}
+        assert {"name", "email", "phone_number"} <= hidden
+        for path in (sessions.store_dir(project) / f"{sid}.json", project / "project.yml",
+                     project / "ingest/connector_tripletex.py"):
+            assert API_TOKEN not in path.read_text(encoding="utf-8"), path.name
+        assert API_TOKEN in (project / ".env").read_text()
+
+        body = settle(c, answer(c, body, "save", {"decisions": decisions_of(body["step"])}).json())
+        assert body["step"]["state"] == "source_done", body["step"]
+        assert query("SELECT COUNT(*) FROM bronze.acc_invoice") == [(260,)]
+        shown = dict(query("SELECT column_name, visible FROM _havn.ai_column_visibility "
+                           "WHERE schema_name = 'bronze' AND table_name = 'acc_customer'"))
+        assert shown["customer_name"] is False and shown["customer_id"] is True
+
+
+@pytest.mark.skipif(os.environ.get("HAVN_TRIPLETEX_LIVE") != "1", reason="set HAVN_TRIPLETEX_LIVE=1 and the test account's tokens")
+def test_live():
+    """Against Tripletex's test environment: the parts of the format its document leaves open."""
+    env = os.environ
+    config = {"environment": "test", "auth_mode": "api_token" if env.get("TRIPLETEX_API_TOKEN") else "consumer_token",
+              **{k: env.get(f"TRIPLETEX_{k.upper()}", "") for k in ("api_token", "consumer_token", "employee_token")}}
+    assert get_connector("tripletex").test_connection(config) == {"success": True}
+    c = Tripletex(tripletex_client.BASE_URLS["test"], config["api_token"], config["consumer_token"], config["employee_token"])
+    rows = {t: c.rows(t, date(date.today().year - 1, 1, 1), date.today()) for t in TABLES}
+    assert rows["tripletex_ledger_account"]
+    per_voucher: dict = {}
+    for r in rows["tripletex_ledger_posting"]:
+        per_voucher[r[2]] = per_voucher.get(r[2], 0) + r[8]
+    assert not any(per_voucher.values()), "postings do not sum to zero per voucher"

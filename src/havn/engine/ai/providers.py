@@ -39,6 +39,9 @@ class LLMProvider:
 
     name = "base"
     model = ""
+    #: Tokens of the last call when the provider reports them:
+    #: ``{"input_tokens": int, "output_tokens": int}``, else None.
+    last_usage: dict | None = None
 
     def complete_json(
         self,
@@ -129,6 +132,15 @@ def _post_json(url: str, body: dict, headers: dict[str, str], timeout: float) ->
         raise ProviderError(f"{url} returned something that is not JSON") from None
 
 
+def _usage(raw, input_key: str, output_key: str) -> dict | None:
+    if not isinstance(raw, dict) or raw.get(input_key) is None:
+        return None
+    try:
+        return {"input_tokens": int(raw.get(input_key) or 0), "output_tokens": int(raw.get(output_key) or 0)}
+    except (TypeError, ValueError):
+        return None
+
+
 class _HTTPStatusError(ProviderError):
     def __init__(self, status: int, detail: str) -> None:
         super().__init__(f"HTTP {status}: {detail}")
@@ -181,6 +193,7 @@ class AnthropicProvider(LLMProvider):
                 data = _post_json(url, self._body(system, messages, None), headers, self.config.timeout)
             else:
                 raise
+        self.last_usage = _usage(data.get("usage"), "input_tokens", "output_tokens")
         if data.get("stop_reason") == "refusal":
             raise ProviderError("the model declined to answer this question")
         text = "".join(
@@ -235,6 +248,7 @@ class OpenAICompatibleProvider(LLMProvider):
                 data = _post_json(url, self._body(system, messages), headers, self.config.timeout)
             else:
                 raise
+        self.last_usage = _usage(data.get("usage"), "prompt_tokens", "completion_tokens")
         try:
             text = data["choices"][0]["message"]["content"] or ""
         except (KeyError, IndexError, TypeError):

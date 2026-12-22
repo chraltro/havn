@@ -1,0 +1,96 @@
+import { useEffect, useRef, useState } from "react";
+import { useCopy } from "../context";
+import { PENDING_AFTER_MS } from "../motion";
+import Button from "../parts/Button";
+import Delayed from "../parts/Delayed";
+import Notice from "../parts/Notice";
+import StepFrame from "../parts/StepFrame";
+import { navigate } from "../route";
+import { STEPS } from "../steps";
+import type { Payload } from "../types";
+import { seedSession, useWizard } from "../useWizard";
+
+/**
+ * The step to show now. A pending step is held back for a moment while the old
+ * one stays, so work that is already done never flashes a progress screen.
+ */
+function useSettled(view: Payload | null) {
+  const [shown, setShown] = useState<Payload | null>(view?.step.pending ? null : view);
+  const latest = useRef(view);
+  latest.current = view;
+  const id = view?.step.id;
+  const wait = !!view?.step.pending && shown?.step.id !== id;
+  useEffect(() => {
+    if (!id) return;
+    if (!wait) {
+      setShown(latest.current);
+      return;
+    }
+    const timer = setTimeout(() => setShown(latest.current), PENDING_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [id, wait]);
+  return { settled: wait ? shown : view, waiting: wait };
+}
+
+export default function Wizard({ id }: { id: string }) {
+  const { t } = useCopy();
+  const w = useWizard(id);
+  const { settled, waiting } = useSettled(w.view);
+  const now = w.view?.session.id;
+
+  // "Connect another" and "ask" answer with a new session's first step.
+  useEffect(() => {
+    if (!w.view || !now || now === id || w.sending) return;
+    seedSession(w.view);
+    navigate(`/simple/new/${encodeURIComponent(now)}`, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [now, w.sending]);
+
+  if (w.gone) return <Notice title={t("state.missing_title")}>{t("state.gone_text")}</Notice>;
+  if (!settled) {
+    if (w.offline)
+      return (
+        <Notice title={t("nav.home")} retry={w.retry}>
+          {t("state.load_failed")}
+        </Notice>
+      );
+    return (
+      <Delayed>
+        <p className="sv-page" role="status">
+          {t("state.loading")}
+        </p>
+      </Delayed>
+    );
+  }
+
+  const { step, session } = settled;
+  const Step = STEPS[step.component];
+  if (!Step)
+    return <Notice title={t("state.unknown_title")}>{t("state.unknown_text", { component: step.component })}</Notice>;
+
+  const note = w.offline ? (
+    <>
+      <span>{t("state.offline")}</span>
+      <Button small onClick={w.retry}>
+        {t("action.retry")}
+      </Button>
+    </>
+  ) : w.refused ? (
+    <span>{w.refused}</span>
+  ) : undefined;
+
+  return (
+    <StepFrame id={step.id}>
+      <Step
+        key={step.id}
+        step={step}
+        session={session}
+        sending={w.sending || waiting}
+        fieldErrors={w.fieldErrors}
+        send={w.send}
+        cancel={w.cancel}
+        note={note}
+      />
+    </StepFrame>
+  );
+}

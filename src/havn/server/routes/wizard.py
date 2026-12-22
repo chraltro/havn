@@ -1,0 +1,162 @@
+"""Wizard sessions for the simple view: create, read, answer, cancel.
+
+Every handler here returns at once. Work that calls a language model or
+writes to the warehouse runs in the session's job thread, and the handler
+answers with the pending step the client polls.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from havn.server.deps import DbConnReadOnly, _get_config, _require_user
+
+router = APIRouter()
+
+
+class CreateRequest(BaseModel):
+    kind: str
+    locale: str | None = None
+
+
+class AnswerRequest(BaseModel):
+    step_id: str
+    action: str
+    values: dict[str, Any] | None = None
+    text: str | None = Field(default=None, max_length=20000)
+
+
+def _wizard_config():
+    from havn.engine.wizard.config import load_wizard_config
+
+    return load_wizard_config(_get_config())
+
+
+def _require_enabled() -> None:
+    if not _wizard_config().enabled:
+        raise HTTPException(404, "Not found")
+
+
+def _runtime():
+    from havn.server.wizard_runtime import ServerRuntime
+
+    return ServerRuntime()
+
+
+def _payload(session) -> dict:
+    return {"session": session.public(), "step": session.step}
+
+
+def _locale(requested: str | None) -> str:
+    return requested if requested in ("nb", "en") else _wizard_config().locale
+
+
+def _session_call(fn):
+    """Run ``fn`` and map the flow engine's exceptions onto HTTP answers."""
+    from havn.engine.wizard import flows, sessions
+    from havn.engine.wizard.steps import FieldErrors
+
+    try:
+        return _payload(fn())
+    except sessions.SessionNotFound:
+        raise HTTPException(404, "Session not found")
+    except flows.Forbidden as e:
+        raise HTTPException(403, e.message)
+    except flows.Conflict as e:
+        return JSONResponse(status_code=409, content=_payload(e.session))
+    except FieldErrors as e:
+        return JSONResponse(status_code=400, content={"field_errors": e.errors})
+
+
+def _check_id(session_id: str) -> None:
+    from havn.engine.wizard import sessions
+
+    if not sessions.valid_id(session_id):
+        raise HTTPException(404, "Session not found")
+
+
+@router.post("/api/wizard/sessions")
+def create_session(body: CreateRequest, request: Request):
+    _require_enabled()
+    user = _require_user(request)
+    from havn.engine.wizard import flows
+
+    try:
+        flows.flow_for(body.kind)
+    except KeyError:
+        raise HTTPException(400, f"Unknown wizard kind: {body.kind}")
+    rt = _runtime()
+    return _session_call(lambda: flows.create(rt, body.kind, user, _locale(body.locale)))
+
+
+@router.get("/api/wizard/sessions")
+def list_sessions(request: Request, open: bool = True):
+    _require_enabled()
+    user = _require_user(request)
+    from havn.engine.wizard import flows, sessions
+
+    rt = _runtime()
+    flows.mark_interrupted(rt)
+    if open:
+        found = sessions.list_open(rt.project_dir, str(user.get("username")))
+    else:
+        found = [s for s in sessions.all_sessions(rt.project_dir) if s.user == user.get("username")]
+    return {"sessions": [s.public() for s in found]}
+
+
+@router.get("/api/wizard/sessions/{session_id}")
+def get_session(session_id: str, request: Request):
+    _require_enabled()
+    _check_id(session_id)
+    user = _require_user(request)
+    from havn.engine.wizard import flows
+
+    rt = _runtime()
+    return _session_call(lambda: flows.get(rt, session_id, user))
+
+
+@router.get("/api/wizard/sessions/{session_id}/drill")
+def drill_session(session_id: str, request: Request, conn: DbConnReadOnly):
+    """The rows behind one number on the result step, before the answer is confirmed
+    and has a slug to drill by. Same parameters and response as an answer's drill."""
+    _require_enabled()
+    _check_id(session_id)
+    user = _require_user(request)
+    from havn.engine.wizard import flows, sessions
+    from havn.engine.wizard.flows.new_question import result_answer
+    from havn.server.routes.simple import drill_payload
+
+    try:
+        session = flows.get(_runtime(), session_id, user)
+        answer = result_answer(session)
+    except sessions.SessionNotFound:
+        raise HTTPException(404, "Session not found")
+    except flows.Conflict as e:
+        return JSONResponse(status_code=409, content=_payload(e.session))
+    return drill_payload(conn, answer, user, request)
+
+
+@router.post("/api/wizard/sessions/{session_id}/answer")
+def answer_session(session_id: str, body: AnswerRequest, request: Request):
+    _require_enabled()
+    _check_id(session_id)
+    user = _require_user(request)
+    from havn.engine.wizard import flows
+
+    rt = _runtime()
+    return _session_call(lambda: flows.answer(rt, session_id, body.model_dump(), user))
+
+
+@router.post("/api/wizard/sessions/{session_id}/cancel")
+def cancel_session(session_id: str, request: Request, unused: bool = False):
+    _require_enabled()
+    _check_id(session_id)
+    user = _require_user(request)
+    from havn.engine.wizard import flows
+
+    rt = _runtime()
+    return _session_call(lambda: flows.cancel(rt, session_id, user, unused=unused))

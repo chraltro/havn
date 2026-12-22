@@ -239,6 +239,10 @@ def register_agent_websocket(app) -> None:
             if not has_permission(ws_user.get("role", ""), "write"):
                 await websocket.close(code=4003, reason="Permission denied")
                 return
+            from havn.engine.wizard.access import is_simple_only
+            if is_simple_only(ws_user):
+                await websocket.close(code=4003, reason="This account can only use the simple view")
+                return
             # A coding agent has a shell as the server's OS user, which no
             # masking or row policy can follow; refuse it to users they apply to.
             try:
@@ -269,7 +273,8 @@ def register_agent_websocket(app) -> None:
                     # user deletion since must end this socket too, and a
                     # demotion below "write" ends the agent's access.
                     current = _revalidate_websocket(websocket, ws_user)
-                    if current is None or not has_permission(current.get("role", ""), "write"):
+                    if (current is None or not has_permission(current.get("role", ""), "write")
+                            or is_simple_only(current)):
                         await websocket.close(code=WS_SESSION_ENDED, reason="Session ended")
                         return
                     session = _active_sessions.get(ws_id)

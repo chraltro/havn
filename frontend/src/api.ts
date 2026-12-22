@@ -9,6 +9,7 @@ export interface UserInfo {
   username: string;
   role: string;
   display_name?: string;
+  attributes?: Record<string, unknown>;
 }
 
 export interface LoginResult {
@@ -736,7 +737,16 @@ function isRetryable(method: string | undefined, retryable: boolean | undefined)
   return m === "GET" || m === "HEAD" || m === "OPTIONS";
 }
 
+/** A 4xx a caller asked to handle itself (see `RequestOptions.accept`), with its parsed body. */
+export class StatusError extends Error {
+  constructor(public status: number, public body: any) {
+    super(typeof body?.detail === "string" ? body.detail : `Error (${status})`);
+  }
+}
+
 interface RequestOptions extends RequestInit {
+  /** 4xx statuses to throw as a StatusError carrying the body, instead of a plain message. */
+  accept?: number[];
   /** Whether this request can be retried on transient failure. Default: true for GET, false for POST/PUT/DELETE. */
   retryable?: boolean;
 }
@@ -751,8 +761,8 @@ function getTimeoutForPath(path: string): number {
   return REQUEST_TIMEOUT_MS;
 }
 
-async function request<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { retryable, ...fetchOptions } = options;
+export async function request<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { retryable, accept, ...fetchOptions } = options;
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...(fetchOptions.headers as Record<string, string> || {}),
@@ -802,6 +812,10 @@ async function request<T = unknown>(path: string, options: RequestOptions = {}):
         localStorage.removeItem("havn_token");
         window.dispatchEvent(new Event("havn_auth_required"));
         throw new Error("Authentication required");
+      }
+
+      if (accept?.includes(res.status)) {
+        throw new StatusError(res.status, await res.json().catch(() => null));
       }
 
       // 4xx — client error, don't retry

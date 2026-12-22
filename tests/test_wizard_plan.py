@@ -1,0 +1,283 @@
+"""The static plan checks: each rule has a failing example and the sentence it produces."""
+
+from __future__ import annotations
+
+import copy
+
+import pytest
+
+from havn.engine.wizard import library
+from havn.engine.wizard.plan import (
+    PlanContext,
+    check_plan,
+    gold_models,
+    localise,
+    plain,
+    plan_models,
+    source_tables_read,
+    table_refs,
+)
+from tests.test_wizard_new_question import built_plan
+
+SOURCES = {"bronze.acc_invoice", "bronze.acc_customer", "bronze.acc_ledger_posting", "landing.demo_invoice"}
+
+
+@pytest.fixture
+def ctx(tmp_path):
+    return PlanContext(project_dir=tmp_path, source_tables=set(SOURCES), existing_models={"silver.kept"},
+                       existing_metrics={"kept_metric"})
+
+
+def file_of(plan: dict, path_part: str) -> dict:
+    return next(f for f in plan["files"] if path_part in f["path"])
+
+
+def replace_in(plan: dict, path_part: str, old: str, new: str) -> dict:
+    plan = copy.deepcopy(plan)
+    f = file_of(plan, path_part)
+    assert old in f["content"], (old, f["content"])
+    f["content"] = f["content"].replace(old, new)
+    return plan
+
+
+def sql_file(path: str, body: str, schema: str | None = None, extra: str = "") -> dict:
+    schema = schema or path.split("/")[1]
+    return {"path": path, "content": f"@config materialized=table, schema={schema}\n@description x\n{extra}{body}\n"}
+
+
+def run(plan: dict, ctx: PlanContext) -> list[dict]:
+    return check_plan(plan, ctx)
+
+
+def test_a_correct_plan_passes(ctx):
+    assert run(built_plan(), ctx) == []
+
+
+def test_a_control_may_read_its_table_in_steps(ctx):
+    plan = built_plan()
+    plan["controls"][0]["sql"] = (
+        "WITH dated AS (SELECT * FROM bronze.acc_invoice WHERE invoice_date <= (SELECT MAX(invoice_date) FROM bronze.acc_invoice)) "
+        "SELECT SUM(amount_ex_vat) AS value FROM dated")
+    assert run(plan, ctx) == []
+
+
+@pytest.mark.parametrize("pb_id", ["revenue_per_customer_month", "revenue_per_month", "outstanding_per_customer"])
+def test_every_playbook_passes(tmp_path, pb_id):
+    ctx = PlanContext(project_dir=tmp_path, source_tables=set(library.ACCOUNTING_V1), existing_models=set(),
+                      existing_metrics=set(), playbook=True)
+    assert run(library.plan_of(library.playbook(pb_id)), ctx) == []
+
+
+def _mutations():
+    def too_many(p):
+        p = copy.deepcopy(p)
+        p["files"] += [{"path": f"tests/unit/t{i}.yml", "content": "x: 1\n"} for i in range(6)]
+        return p
+
+    def too_long(p):
+        p = copy.deepcopy(p)
+        p["files"][0]["content"] += "-- " + "x" * 20_000
+        return p
+
+    def bad_path(p):
+        p = copy.deepcopy(p)
+        p["files"].append(sql_file("transform/bronze/sneaky.sql", "SELECT 1 AS a"))
+        return p
+
+    def upper_path(p):
+        p = copy.deepcopy(p)
+        p["files"][0]["path"] = "transform/silver/WzInvoices.sql"
+        return p
+
+    def no_config(p):
+        return replace_in(p, "silver/", "@config materialized=table, schema=silver\n", "")
+
+    def incremental(p):
+        return replace_in(p, "silver/", "materialized=table", "materialized=incremental")
+
+    def wrong_schema(p):
+        return replace_in(p, "silver/", "schema=silver", "schema=gold")
+
+    def no_description(p):
+        return replace_in(p, "silver/", "@description One row per invoice with the customer's name\n", "")
+
+    def writes(p):
+        p = copy.deepcopy(p)
+        p["files"][0]["content"] = ("@config materialized=table, schema=silver\n@description x\n"
+                                    "DELETE FROM bronze.acc_invoice")
+        return p
+
+    def reads_havn(p):
+        return replace_in(p, "silver/", "FROM bronze.acc_invoice AS i", "FROM _havn.model_state AS i")
+
+    def reads_missing(p):
+        return replace_in(p, "silver/", "FROM bronze.acc_invoice AS i", "FROM bronze.acc_nothing AS i")
+
+    def unqualified(p):
+        return replace_in(p, "silver/", "FROM bronze.acc_invoice AS i", "FROM acc_invoice AS i")
+
+    def gold_reads_landing(p):
+        return replace_in(p, "gold/", "FROM silver.wz_invoices", "FROM landing.demo_invoice")
+
+    def no_row_count(p):
+        return replace_in(p, "gold/", "@assert row_count > 0\n", "")
+
+    def no_unique(p):
+        return replace_in(p, "gold/", "@assert unique(customer_id)\n", "")
+
+    def bad_yaml(p):
+        p = copy.deepcopy(p)
+        file_of(p, "metrics/")["content"] = "metrics: [unclosed"
+        return p
+
+    def old_metric(p):
+        return replace_in(p, "metrics/", "name: wz_revenue", "name: kept_metric")
+
+    def metric_off_plan(p):
+        return replace_in(p, "metrics/", "model: gold.wz_revenue_by_customer", "model: silver.kept")
+
+    def answer_unknown_metric(p):
+        p = copy.deepcopy(p)
+        p["answer"]["spec"]["metrics"] = ["kept_metric"]
+        return p
+
+    def answer_filters(p):
+        p = copy.deepcopy(p)
+        p["answer"]["spec"]["start"] = "2025-01-01"
+        return p
+
+    def answer_bad_dimension(p):
+        p = copy.deepcopy(p)
+        p["answer"]["spec"]["dimensions"] = ["city"]
+        return p
+
+    def drill_unlisted_param(p):
+        p = copy.deepcopy(p)
+        p["drill"]["sql"] += " AND invoice_date > $since"
+        return p
+
+    def drill_param_not_dimension(p):
+        p = copy.deepcopy(p)
+        p["drill"]["params"].append("period")
+        return p
+
+    def drill_no_measure(p):
+        p = copy.deepcopy(p)
+        p["drill"]["sql"] = p["drill"]["sql"].replace(", amount_ex_vat", "")
+        return p
+
+    def drill_bad_aggregate(p):
+        p = copy.deepcopy(p)
+        p["drill"]["aggregate"] = "median"
+        return p
+
+    def drill_writes(p):
+        p = copy.deepcopy(p)
+        p["drill"]["sql"] = "UPDATE silver.wz_invoices SET amount_ex_vat = 0"
+        return p
+
+    def no_controls(p):
+        return {**copy.deepcopy(p), "controls": []}
+
+    def control(sql):
+        def f(p):
+            p = copy.deepcopy(p)
+            p["controls"][0]["sql"] = sql
+            return p
+        return f
+
+    return [
+        ("too_many_files", too_many, "plan_files", "at most 8 are allowed"),
+        ("too_long", too_long, "plan_files", "longer than 20000 characters"),
+        ("bad_path", bad_path, "plan_paths", "transform/bronze/sneaky.sql is not an allowed path"),
+        ("upper_path", upper_path, "plan_paths", "is not an allowed path"),
+        ("no_config", no_config, "plan_sql_config", "must start with an @config line"),
+        ("incremental", incremental, "plan_sql_config", "materialized must be table or view"),
+        ("wrong_schema", wrong_schema, "plan_sql_config", "schema must be silver"),
+        ("no_description", no_description, "plan_sql_description", "needs an @description line"),
+        ("writes", writes, "plan_sql_select", "is not one read-only SELECT"),
+        ("reads_havn", reads_havn, "plan_sql_reads", "_havn is never allowed"),
+        ("reads_missing", reads_missing, "plan_sql_reads", "reads bronze.acc_nothing, which is not"),
+        ("unqualified", unqualified, "plan_sql_reads", "acc_invoice is not schema-qualified"),
+        ("gold_reads_landing", gold_reads_landing, "plan_gold_layer", "never landing"),
+        ("no_row_count", no_row_count, "plan_gold_asserts", "needs @assert row_count > 0"),
+        ("no_unique", no_unique, "plan_gold_asserts", "needs a uniqueness check on its grain"),
+        ("quoted_assert", lambda p: replace_in(p, "gold/", "@assert row_count > 0\n",
+                                               '@assert row_count > 0\n@assert "revenue >= 0"\n'),
+         "plan_sql_asserts", "without quotes"),
+        ("bad_yaml", bad_yaml, "plan_metrics", "is not valid YAML"),
+        ("old_metric", old_metric, "plan_metrics", "a metric named kept_metric already exists"),
+        ("metric_off_plan", metric_off_plan, "plan_metrics", "must point at a gold model in this plan"),
+        ("answer_unknown_metric", answer_unknown_metric, "plan_answer", "names metric kept_metric, which is not in this plan"),
+        ("answer_filters", answer_filters, "plan_answer", "must have no filters and null start and end"),
+        ("answer_bad_dimension", answer_bad_dimension, "plan_answer", "city"),
+        ("drill_unlisted_param", drill_unlisted_param, "plan_drill", "uses $since, which is not in drill.params"),
+        ("drill_param_not_dimension", drill_param_not_dimension, "plan_drill", "drill param period is not a dimension"),
+        ("drill_no_measure", drill_no_measure, "plan_drill", "must select drill.measure_column"),
+        ("drill_bad_aggregate", drill_bad_aggregate, "plan_drill", "drill.aggregate must be one of"),
+        ("drill_writes", drill_writes, "plan_drill", "drill.sql is not one read-only SELECT"),
+        ("no_controls", no_controls, "plan_controls", "needs at least one control"),
+        ("control_join", control("SELECT SUM(i.amount_ex_vat) AS value FROM bronze.acc_invoice i "
+                                 "JOIN bronze.acc_customer c ON c.customer_id = i.customer_id"),
+         "plan_controls", "must read exactly one table with no join"),
+        ("control_two_tables", control("SELECT SUM(amount_ex_vat) AS value FROM bronze.acc_invoice "
+                                       "WHERE customer_id IN (SELECT customer_id FROM bronze.acc_customer)"),
+         "plan_controls", "must read exactly one table with no join"),
+        ("control_silver", control("SELECT SUM(amount_ex_vat) AS value FROM silver.wz_invoices"),
+         "plan_controls", "must read a bronze or landing table"),
+        ("control_missing", control("SELECT SUM(amount) AS value FROM landing.nothing"),
+         "plan_controls", "reads a table that does not exist"),
+        ("control_column", control("SELECT SUM(amount_ex_vat) AS total FROM bronze.acc_invoice"),
+         "plan_controls", "must return one column named value"),
+        ("control_writes", control("DROP TABLE bronze.acc_invoice"), "plan_controls", "is not one read-only SELECT"),
+    ]
+
+
+@pytest.mark.parametrize("name,mutate,check,fragment", _mutations(), ids=[m[0] for m in _mutations()])
+def test_each_rule_fails_with_its_sentence(ctx, name, mutate, check, fragment):
+    found = run(mutate(built_plan()), ctx)
+    assert any(f["check"] == check and fragment in f["summary"] for f in found), found
+
+
+def test_only_new_files_unless_this_session_wrote_them(ctx):
+    path = ctx.project_dir / "transform/gold/wz_revenue_by_customer.sql"
+    path.parent.mkdir(parents=True)
+    path.write_text("@config materialized=table, schema=gold\nSELECT 1\n")
+    found = run(built_plan(), ctx)
+    assert any(f["check"] == "plan_new_files" and "already exists" in f["summary"] for f in found)
+    ctx.session_files = {"transform/gold/wz_revenue_by_customer.sql"}
+    assert run(built_plan(), ctx) == []
+
+
+def test_a_playbook_may_reuse_an_identical_file(tmp_path):
+    ctx = PlanContext(project_dir=tmp_path, source_tables=set(library.ACCOUNTING_V1), existing_models=set(),
+                      existing_metrics={"customer_revenue"}, playbook=True)
+    plan = library.plan_of(library.playbook("revenue_per_customer_month"))
+    for f in plan["files"]:
+        (tmp_path / f["path"]).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f["path"]).write_text(f["content"].replace("\n", "\r\n"))
+    assert run(plan, ctx) == []
+    (tmp_path / plan["files"][0]["path"]).write_text("-- changed\n" + plan["files"][0]["content"])
+    assert [f["check"] for f in run(plan, ctx)] == ["plan_new_files"]
+
+
+def test_messages_carry_no_data(ctx):
+    """A failure names paths and rules; the SQL's literals never reach the sentence."""
+    p = replace_in(built_plan(), "silver/", "FROM bronze.acc_invoice AS i",
+                   "FROM bronze.acc_nothing AS i WHERE i.customer_id = 'Kari Nordmann'")
+    text = " ".join(f["summary"] for f in run(p, ctx))
+    assert "Kari" not in text
+
+
+def test_helpers():
+    p = built_plan()
+    assert plan_models(p) == ["silver.wz_invoices", "gold.wz_revenue_by_customer"]
+    assert gold_models(p) == ["gold.wz_revenue_by_customer"]
+    assert source_tables_read(p) == ["bronze.acc_customer", "bronze.acc_invoice"]
+    refs, problems = table_refs("WITH x AS (SELECT 1) SELECT * FROM x JOIN bronze.a USING (id)")
+    assert refs == {"bronze.a"} and problems == []
+    local = localise(p, "nb")
+    assert local["title"] == {"nb": "Revenue per customer"} and local["steps"]["nb"][0] == "Joins invoices to customers."
+    assert local["controls"][0]["label"] == {"nb": "All invoices"}
+    back = plain(local)
+    assert back["title"] == "Revenue per customer" and back["controls"][0]["label"] == "All invoices"

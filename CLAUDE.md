@@ -62,6 +62,9 @@ havn packages install --upgrade # re-resolve each rev instead of using the lock
 havn packages list              # installed packages: rev, commit, model + macro counts
 havn packages remove crm        # delete a package checkout and its lock entry
 havn ls package:crm             # package: selector (package: alone = your own models)
+havn registry list              # questions the simple view has learned, for review
+havn registry approve <id>      # offer one to every workspace on the registry
+havn ai usage --month 2026-12   # simple view: model tokens per day and model
 havn test                       # run model unit tests (tests/unit/*.yml)
 havn test --model silver.customers -v   # one model, with row diffs
 havn check                      # validate + assertions + contracts + unit tests
@@ -339,6 +342,26 @@ packages:
   `havn_macros.<pkg>.<stem>`.
 
 See `docs/packages.md`.
+
+### Simple View
+
+A second front end at `/simple` for people who do not write SQL, off unless
+`simple_view.enabled` is true in `project.yml`. See `docs/simple-view.md`.
+
+- `engine/wizard/` holds the flows (`flows/new_source.py`, `flows/new_question.py`),
+  plan checks (`plan.py`), reconciliation (`reconcile.py`), the ready questions
+  (`library/`) and the registry (`registry.py`, `havn registry`). Routes: `server/routes/wizard.py` and `simple.py`.
+- `engine/ai/gate.py` is the only code that may turn table contents into model
+  input. A column with no decision is hidden. `tests/test_ai_gate.py` and `tests/test_wizard_core.py` check this.
+- The model is called only through `engine/wizard/llm.py`, from a session's
+  background job, never from a request handler. It returns JSON; SQL from it reaches
+  the warehouse through a change set. Python from a model is never run.
+- A user with the attribute `simple_only: true` gets 403 outside the simple view.
+  `engine/wizard/access.py` lists the paths they may open; a new one is closed until listed.
+- `frontend/src/simple/` imports nothing from `App.jsx` and calls only
+  `/api/simple/`, `/api/wizard/` and `/api/auth/`. All its text is in `strings.ts`,
+  in nb and en.
+- End to end: `cd frontend && npx playwright test simple-view` starts its own server.
 
 ### Python Script Convention
 

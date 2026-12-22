@@ -1,0 +1,191 @@
+"""The one function that calls a language model for the simple view.
+
+Four purposes and no others. Each call checks the monthly cap, sends one
+JSON payload as one user message, records one row in ``_havn.ai_calls``
+(tokens as the provider reports them, or estimated at four characters a
+token), and returns the model's object after checking it against its JSON
+schema. Whatever goes into ``payload`` was built by the flow from names,
+the user's own text and :func:`havn.engine.ai.gate.table_context`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+from typing import Any, Callable
+
+from havn.engine.ai.providers import LLMProvider
+from havn.engine.wizard import warehouse
+from havn.engine.wizard.copy import t
+from havn.engine.wizard.flows import WizardProblem
+
+logger = logging.getLogger("havn.wizard.llm")
+
+PURPOSES = ("route_source", "route_question", "build_plan", "repair_plan")
+
+
+class CapReached(WizardProblem):
+    """This month's token cap for the wizard is used up."""
+
+
+class InvalidModelOutput(WizardProblem):
+    """The model's object does not fit its schema."""
+
+    def __init__(self, message: str, errors: list[str]) -> None:
+        super().__init__(message)
+        self.errors = errors
+
+
+def validate_json(value: Any, schema: dict, path: str = "$") -> list[str]:
+    """The ways ``value`` breaks ``schema`` (the subset of JSON Schema the wizard uses)."""
+    errors: list[str] = []
+    types = schema.get("type")
+    if types is not None:
+        allowed = types if isinstance(types, list) else [types]
+        if not any(_is_type(value, ty) for ty in allowed):
+            return [f"{path}: expected {'/'.join(allowed)}"]
+    if "enum" in schema and value not in schema["enum"]:
+        errors.append(f"{path}: must be one of {schema['enum']}")
+    if isinstance(value, str) and "maxLength" in schema and len(value) > schema["maxLength"]:
+        errors.append(f"{path}: longer than {schema['maxLength']}")
+    if isinstance(value, list):
+        if "maxItems" in schema and len(value) > schema["maxItems"]:
+            errors.append(f"{path}: more than {schema['maxItems']} items")
+        if "minItems" in schema and len(value) < schema["minItems"]:
+            errors.append(f"{path}: fewer than {schema['minItems']} items")
+        if isinstance(schema.get("items"), dict):
+            for i, item in enumerate(value):
+                errors += validate_json(item, schema["items"], f"{path}[{i}]")
+    if isinstance(value, dict):
+        props = schema.get("properties") or {}
+        for key in schema.get("required") or []:
+            if key not in value:
+                errors.append(f"{path}.{key}: required")
+        for key, sub in props.items():
+            if key in value:
+                errors += validate_json(value[key], sub, f"{path}.{key}")
+        if schema.get("additionalProperties") is False:
+            extra = sorted(set(value) - set(props))
+            if extra:
+                errors.append(f"{path}: unexpected keys {', '.join(extra)}")
+        elif isinstance(schema.get("additionalProperties"), dict):
+            for key in set(value) - set(props):
+                errors += validate_json(value[key], schema["additionalProperties"], f"{path}.{key}")
+    return errors
+
+
+def _is_type(value: Any, ty: str) -> bool:
+    if ty == "object":
+        return isinstance(value, dict)
+    if ty == "array":
+        return isinstance(value, list)
+    if ty == "string":
+        return isinstance(value, str)
+    if ty == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if ty == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if ty == "boolean":
+        return isinstance(value, bool)
+    if ty == "null":
+        return value is None
+    return False
+
+
+def columns_sent(payload: Any) -> list[str]:
+    """``table.column`` for every visible column whose samples are in ``payload``."""
+    out: list[str] = []
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            if "table" in node and "columns" in node and "sample_rows" in node:
+                if node.get("sample_rows"):
+                    for c in node["columns"]:
+                        if c.get("visible"):
+                            out.append(f"{node['table']}.{c['name']}")
+                return
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(payload)
+    return out
+
+
+def call(
+    purpose: str,
+    *,
+    system: str,
+    payload: dict,
+    schema: dict,
+    session,
+    conn,
+    tier: str,
+    provider: Callable[[str], LLMProvider],
+    cap: int = 0,
+) -> dict:
+    """Ask the model for one object. Raises CapReached or a WizardProblem.
+
+    ``conn`` is a cursor on the server's shared write path: the cap is read
+    and the call is recorded through it. ``provider`` builds the provider for
+    ``tier``.
+    """
+    if purpose not in PURPOSES:
+        raise ValueError(f"unknown model call purpose {purpose!r}")
+    locale = getattr(session, "locale", "en")
+    if cap and warehouse.month_tokens(conn) >= cap:
+        raise CapReached(t("cap_reached", locale))
+
+    message = json.dumps(payload, ensure_ascii=False, default=str, sort_keys=True)
+    sha = hashlib.sha256((system + "\n" + message).encode("utf-8")).hexdigest()
+    sent = columns_sent(payload)
+    row: dict[str, Any] = {
+        "username": getattr(session, "user", None),
+        "session_id": getattr(session, "id", None),
+        "purpose": purpose,
+        "prompt_sha256": sha,
+        "columns_sent": ",".join(sent) or None,
+        "provider": "unknown",
+        "model": "unknown",
+    }
+    result: dict | None = None
+    error: str | None = None
+    try:
+        prov = provider(tier)
+        row["provider"] = getattr(prov, "name", "unknown")
+        row["model"] = getattr(prov, "model", "") or "unknown"
+        prov.last_usage = None
+        result = prov.complete_json(
+            system=system, messages=[{"role": "user", "content": message}], schema=schema
+        )
+        usage = getattr(prov, "last_usage", None)
+        if usage and usage.get("input_tokens") is not None:
+            row["input_tokens"] = int(usage.get("input_tokens") or 0)
+            row["output_tokens"] = int(usage.get("output_tokens") or 0)
+            row["estimated"] = False
+        else:
+            row["input_tokens"] = (len(system) + len(message)) // 4
+            row["output_tokens"] = len(json.dumps(result, ensure_ascii=False)) // 4
+            row["estimated"] = True
+    except Exception as e:  # noqa: BLE001 - recorded, then raised as a WizardProblem
+        from havn.engine.ai.gate import scrub_text
+
+        error = scrub_text(str(e), [])
+        row["input_tokens"] = (len(system) + len(message)) // 4
+        row["output_tokens"] = 0
+        row["estimated"] = True
+    row["ok"] = error is None
+    row["error"] = error
+    try:
+        warehouse.record_call(conn, row)
+    except Exception:
+        logger.exception("Could not record a language model call")
+    if error is not None:
+        raise WizardProblem(t("model_failed_because", locale, error=error))
+    problems = validate_json(result, schema)
+    if problems:
+        raise InvalidModelOutput(t("model_failed", locale), problems)
+    return result

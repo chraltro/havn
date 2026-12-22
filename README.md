@@ -127,7 +127,7 @@ havn serve --auth   # with role-based access control
 ```
 
 ### 14 Data Connectors
-Connect to Postgres, MySQL, BigQuery, Snowflake, Redshift, Databricks, Stripe, HubSpot, Shopify, Google Sheets, CSV, S3/GCS, REST APIs, and webhooks - from the CLI or the web UI.
+Connect to Postgres, MySQL, BigQuery, Snowflake, Redshift, Databricks, Stripe, HubSpot, Shopify, Tripletex, Google Sheets, CSV, S3/GCS, REST APIs, and webhooks - from the CLI or the web UI.
 
 ```bash
 havn connect postgres --host localhost --database mydb --user admin

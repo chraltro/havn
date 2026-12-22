@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
+import { rememberView, simpleConfig } from "./simple/entry";
 
 /*
  * The app's primary navigation: one icon per destination down the left edge,
@@ -25,6 +26,7 @@ const ICONS = {
     </>
   ),
   agent: <path d="M12 3l2.2 4.8L19 9l-3.5 3.6.9 5.4-4.4-2.5-4.4 2.5.9-5.4L5 9l4.8-1.2z" />,
+  sign: <path d="M4 5h16v9H4zM8 14v6M16 14v6M8 9.5h8" />,
   gear: (
     <>
       <circle cx="12" cy="12" r="3" />
@@ -52,6 +54,7 @@ const CSS = `
   width: 54px; padding: 7px 0 5px; border-radius: var(--havn-radius); border: none; background: none;
   display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer;
   color: var(--havn-text-secondary); font: 500 10.5px var(--havn-font); position: relative;
+  text-decoration: none; text-align: center;
 }
 .havn-rail-item svg { width: 18px; height: 18px; }
 .havn-rail-item:hover { background: var(--havn-bg-secondary); color: var(--havn-text); }
@@ -99,6 +102,7 @@ export default function NavRail({ sections, activeSection, onNavigate, onPreload
                   badge={badges[s.id]} onClick={() => onNavigate(s.id)} onPreload={() => onPreload?.(s.id)} />
       ))}
       <div className="havn-rail-spacer" />
+      <SimpleViewLink />
       <button
         className="havn-rail-item"
         data-secondary="true"
@@ -116,6 +120,26 @@ export default function NavRail({ sections, activeSection, onNavigate, onPreload
                   secondary onClick={() => onNavigate(s.id)} onPreload={() => onPreload?.(s.id)} />
       ))}
     </nav>
+  );
+}
+
+// Only where the project has the simple view on (`simple_view.enabled`).
+function SimpleViewLink() {
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => {
+    let stopped = false;
+    simpleConfig().then((c) => !stopped && setEnabled(!!c?.enabled), () => {});
+    return () => {
+      stopped = true;
+    };
+  }, []);
+  if (!enabled) return null;
+  return (
+    <a className="havn-rail-item" data-secondary="true" href="/simple" onClick={() => rememberView("simple")}
+       title="Open the simple view">
+      <Icon name="sign" />
+      Simple view
+    </a>
   );
 }
 

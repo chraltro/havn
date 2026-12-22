@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import { amount, cell, figure, measured, period, when } from "../format";
+import { columnLabel, STRINGS } from "../strings";
+import { checksLine, headlineSentence } from "../summary";
+import { fixtures } from "./helpers";
+
+const plain = (s: string) => s.replace(/[\u00a0\u202f]/g, " ");
+
+describe("strings", () => {
+  const entries = Object.entries(STRINGS) as [string, { nb: string; en: string }][];
+
+  it("has both languages for every key, with the same placeholders", () => {
+    const holes = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join();
+    for (const [key, { nb, en }] of entries) {
+      expect(nb?.trim(), key).toBeTruthy();
+      expect(en?.trim(), key).toBeTruthy();
+      expect(holes(nb), key).toBe(holes(en));
+    }
+  });
+
+  it("keeps the copy rules", () => {
+    for (const [key, { nb, en }] of entries) {
+      expect(`${nb} ${en}`, key).not.toMatch(/!|—|\bAI\b|\bKI\b|assist|Get started|Learn more|Submit|Oops/i);
+    }
+  });
+});
+
+describe("format", () => {
+  it("writes numbers the way each language does", () => {
+    expect(plain(amount("nb", 1230111.78, "DECIMAL(38,2)"))).toBe("1 230 111,78");
+    expect(amount("en", 1230111.78, "DECIMAL(38,2)")).toBe("1,230,111.78");
+    expect(amount("nb", 7.3, "DOUBLE")).toBe("7,30");
+    expect(amount("nb", 7, "DOUBLE")).toBe("7");
+    expect(plain(figure("nb", 1230111.78))).toBe("1 230 112");
+    expect(figure("nb", 12.345)).toBe("12,35");
+  });
+
+  it("reads a period without letting a time zone move it", () => {
+    expect(period("nb", "2026-11-01 00:00:00", "month")).toBe("november 2026");
+    expect(period("en", "2026-10-01", "quarter")).toBe("Q4 2026");
+    expect(period("nb", "2026-01-01", "year")).toBe("2026");
+  });
+
+  it("writes cells by type, and leaves identifiers unspaced", () => {
+    expect(cell("nb", "2026-11-01 00:00:00", { name: "month", type: "TIMESTAMP" })).toBe("november 2026");
+    expect(cell("nb", "2026-11-03", { name: "invoice_date", type: "DATE" })).toBe("3. nov. 2026");
+    expect(cell("nb", 11439, { name: "invoice_number", type: "INTEGER" })).toBe("11439");
+    expect(cell("nb", false, { name: "is_credit_note", type: "BOOLEAN" })).toBe("Nei");
+    expect(cell("nb", null, { name: "x" })).toBe("");
+  });
+
+  it("says near times in words", () => {
+    const now = new Date(2026, 11, 21, 15, 0);
+    expect(when("nb", new Date(2026, 11, 21, 6, 5).toISOString(), now)).toBe("i dag kl. 06.05");
+    expect(when("en", new Date(2026, 11, 20, 23, 59).toISOString(), now)).toBe("yesterday at 23:59");
+    expect(when("nb", null)).toBe("aldri");
+  });
+
+  it("names a column it does not know by its own words", () => {
+    expect(columnLabel("nb", "customer_name")).toBe("Kunde");
+    expect(columnLabel("nb", "average_amount")).toBe("Average amount");
+    expect(columnLabel("nb", "average_amount", "Snittbeløp")).toBe("Snittbeløp");
+  });
+
+  it("writes what a figure counts after it", () => {
+    expect(plain(measured("nb", 84.5, "%"))).toBe("84,50 %");
+    expect(measured("en", 84.5, "%")).toBe("84.50%");
+    expect(plain(measured("nb", 31, "dager"))).toBe("31 dager");
+    expect(measured("nb", 31, null)).toBe("31");
+  });
+});
+
+describe("the lines under a figure", () => {
+  const { headline, preview, checks } = fixtures.home.answers[0];
+
+  it("states the headline's own facts", () => {
+    expect(plain(headlineSentence("nb", headline, preview.columns))).toBe(
+      "17 kunder. Størst er Aasen Landskap AS med 293 334. Oktober 2026 viste 1 488 151.",
+    );
+    expect(plain(headlineSentence("nb", { ...headline, unit: "kr" }, preview.columns))).toContain("med 293 334 kr.");
+    const bare = { ...headline, top: null, previous: null, count: null };
+    expect(headlineSentence("nb", bare, preview.columns)).toBe("");
+  });
+
+  it("names the check against the source, and puts bad news first", () => {
+    expect(checksLine("nb", checks, "ok", false)).toEqual({
+      tone: "pass",
+      text: "Stemmer med: Salgsinntekter i hovedboken (konto 3000 til 3999).",
+    });
+    const failed = [...checks, { id: "x", label: "Totalen", status: "fail", detail: "Avviker med 10,00" }];
+    expect(checksLine("nb", failed, "failed", false)).toEqual({ tone: "fail", text: "Totalen: Avviker med 10,00." });
+    expect(checksLine("nb", checks, "stale", false).tone).toBe("wait");
+    expect(checksLine("nb", [], "ok", false).tone).toBe("wait");
+  });
+});

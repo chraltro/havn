@@ -1,0 +1,291 @@
+"""A local stand-in for the Tripletex API, for tests.
+
+The field and parameter names are copied from Tripletex's OpenAPI document,
+version 2.75.25, and a request that uses any other name is refused. Every
+company, person, number and token is made up.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import random
+import re
+import threading
+from collections import Counter
+from datetime import date, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlsplit
+
+API_TOKEN = "tlxr_made-up-refresh-token"
+CONSUMER, EMPLOYEE = "made-up-consumer", "made-up-employee"
+
+FIELDS = {
+    "Customer": """
+        accountManager bankAccountPresentation bankAccounts canBeMarkedAsIntercompany category1 category2
+        category3 changes currency customerNumber deliveryAddress department description discountPercentage
+        displayName email emailAttachmentType globalLocationNumber id invoiceEmail
+        invoiceSMSNotificationNumber invoiceSendMethod invoiceSendSMSNotification invoicesDueIn
+        invoicesDueInType isAutomaticNoticeOfDebtCollectionEnabled isAutomaticReminderEnabled
+        isAutomaticSoftReminderEnabled isCustomer isFactoring isInactive isPrivateIndividual isSupplier
+        language ledgerAccount name organizationNumber overdueNoticeEmail phoneNumber phoneNumberMobile
+        physicalAddress postalAddress singleCustomerInvoice supplierNumber unitCompanyId url version website
+    """.split(),
+    "Address": """
+        addressAsString addressLine1 addressLine2 bnr changes city country displayName
+        displayNameInklMatrikkel fnr gnr id knr postalCode snr unitNumber url version
+    """.split(),
+    "Invoice": """
+        amount amountCurrency amountCurrencyOutstanding amountCurrencyOutstandingTotal amountExcludingVat
+        amountExcludingVatCurrency amountOutstanding amountOutstandingTotal amountRoundoff
+        amountRoundoffCurrency changes comment creditedInvoice currency customer deliveryDate documentId
+        ehfSendStatus id invoiceComment invoiceDate invoiceDueDate invoiceNumber invoiceRemark invoiceRemarks
+        isApproved isCharged isCreditNote isCredited isHistorical isPeriodizationPossible isPlanned kid
+        orderLines orders paidAmount paymentTypeId postings projectInvoiceDetails reminders sumRemits
+        travelReports url version voucher
+    """.split(),
+    "Currency": """
+        changes code description displayName factor id isDisabled url version
+    """.split(),
+    "Account": """
+        balanceGroup bankAccountCountry bankAccountIBAN bankAccountNumber bankAccountSWIFT bankName changes
+        currency department description displayName groupingCode id invoicingDepartment
+        isApplicableForSupplierInvoice isBankAccount isCloseable isInactive isInvoiceAccount isPostingsExist
+        ledgerType legalVatTypes name number numberPretty quantityType1 quantityType2 requireReconciliation
+        requiresDepartment requiresFreeDimension1 requiresFreeDimension2 requiresFreeDimension3
+        requiresProject saftCode type url vatLocked vatType version
+    """.split(),
+    "Posting": """
+        account amortizationAccount amortizationEndDate amortizationStartDate amount amountCurrency
+        amountGross amountGrossCurrency asset changes closeGroup currency customer date department description
+        employee externalRef freeAccountingDimension1 freeAccountingDimension2 freeAccountingDimension3 id
+        intercompanyId invoiceNumber isAmountVatClosed isVatReadonly matched postingRuleId product project
+        quantityAmount1 quantityAmount2 quantityType1 quantityType2 row supplier systemGenerated
+        taxTransactionType taxTransactionTypeId termOfPayment type url vatType version voucher
+    """.split(),
+    "Voucher": """
+        attachment changes date description displayName document ediDocument externalVoucherNumber id number
+        numberAsString postings reverseVoucher supplierVoucherType tempNumber url vendorInvoiceNumber version
+        voucherType wasAutoMatched year
+    """.split(),
+}
+REFS = {"postalAddress": "Address", "customer": "Customer", "currency": "Currency", "account": "Account",
+        "voucher": "Voucher"}
+# path -> (every parameter, the required ones)
+PARAMS = {
+    "/customer": ("""
+        id customerAccountNumber organizationNumber email invoiceEmail customerName phoneNumberMobile
+        isInactive accountManagerId changedSince category1Id category2Id category3Id onlyAnonymizable from
+        count sorting fields
+    """.split(), ()),
+    "/invoice": ("""
+        id invoiceDateFrom invoiceDateTo invoiceNumber kid voucherId customerId status from count sorting
+        fields
+    """.split(), ('invoiceDateFrom', 'invoiceDateTo')),
+    "/ledger/account": ("""
+        id number isBankAccount isInactive isApplicableForSupplierInvoice ledgerType isBalanceAccount saftCode
+        query accountNumberFrom accountNumberTo from count sorting fields
+    """.split(), ()),
+    "/ledger/posting": ("""
+        dateFrom dateTo openPostings accountId supplierId customerId employeeId departmentId projectId
+        productId accountNumberFrom accountNumberTo type accountingDimensionValue1Id
+        accountingDimensionValue2Id accountingDimensionValue3Id voucherId from count sorting fields
+    """.split(), ('dateFrom', 'dateTo')),
+    "/ledger/postingByDate": ("""
+        dateFrom dateTo from count sorting fields
+    """.split(), ('dateFrom', 'dateTo')),
+    "/token/session/>whoAmI": ("""
+        fields
+    """.split(), ()),
+}
+SCHEMA = {"/customer": "Customer", "/invoice": "Invoice", "/ledger/account": "Account", "/ledger/posting": "Posting",
+          "/ledger/postingByDate": "Posting"}
+
+
+def books(credit_sign: int = -1) -> dict:
+    """A made-up company: 12 customers, two years of invoices, and a ledger that agrees with them.
+
+    ``credit_sign`` is the sign credit notes are reported with: the document does not say which it is.
+    """
+    rng = random.Random(7)
+    customers = [{"id": 100 + i, "customerNumber": 10000 + i, "name": f"Prøvekunde {i} AS", "organizationNumber": f"00000000{i % 10}",
+                  "email": f"post{i}@example.com", "phoneNumber": "00000000", "isPrivateIndividual": i == 3,
+                  "isInactive": i in (4, 9), "postalAddress": {"id": 900 + i, "city": "Bergen"} if i != 5 else None}
+                 for i in range(12)]
+    accounts = [{"id": 5000 + n, "number": n, "name": name, "type": kind, "isInactive": False} for n, name, kind in (
+        (1500, "Kundefordringer", "ASSETS"), (2700, "Utgående merverdiavgift", "LIABILITIES"),
+        (3000, "Salgsinntekt, avgiftspliktig", "OPERATING_REVENUES"), (5000, "Lønn", "OPERATING_EXPENSES"),
+        (1920, "Bankinnskudd", "ASSETS"))]
+    invoices, postings = [], []
+
+    def post(day: date, voucher: int, number: int, ore: int, customer: int | None) -> None:
+        postings.append({"id": 700000 + len(postings), "date": day.isoformat(), "amount": ore / 100,
+                         "voucher": {"id": 40000 + voucher, "number": voucher, "year": day.year},
+                         "account": {"id": 5000 + number, "number": number}, "customer": customer and {"id": customer},
+                         "description": f"Bilag {voucher}"})
+
+    for i in range(260):
+        day = date(2025, 1, 2) + timedelta(days=i * 2 + rng.randrange(2))
+        net = rng.randrange(10_000, 9_000_000)
+        vat = round(net * 0.25)
+        credit = i % 20 == 19
+        euro = i % 25 == 7
+        customer = 100 + rng.randrange(12)
+        sign = -1 if credit else 1
+        shown = credit_sign if credit else 1
+        rate = 11.5 if euro else 1
+        gross_currency = round((net + vat) / rate)
+        open_ = i > 240 or i == 7
+        invoices.append({
+            "id": 20000 + i, "invoiceNumber": 1 + i, "customer": {"id": customer}, "invoiceDate": day.isoformat(),
+            "invoiceDueDate": (day + timedelta(days=14)).isoformat(), "isCreditNote": credit, "isHistorical": False,
+            "currency": {"id": 2 if euro else 1, "code": "EUR" if euro else "NOK"},
+            "amount": shown * (net + vat) / 100, "amountCurrency": shown * gross_currency / 100,
+            "amountExcludingVat": shown * net / 100, "amountCurrencyOutstanding": shown * gross_currency / 100 if open_ else 0,
+        })
+        for number, ore in ((1500, net + vat), (3000, -net), (2700, -vat)):
+            post(day, 1 + i, number, sign * ore, customer)
+        if i % 12 == 0:
+            post(day, 5000 + i, 5000, 4_000_000, None)
+            post(day, 5000 + i, 1920, -4_000_000, None)
+    # Invoiced before the company used Tripletex: number 0 and no posting.
+    invoices.append({**invoices[0], "id": 29999, "invoiceNumber": 0, "isHistorical": True, "invoiceDate": "2025-03-01"})
+    return {"/customer": customers, "/invoice": invoices, "/ledger/account": accounts, "/ledger/posting": postings,
+            "/ledger/postingByDate": postings}
+
+
+class Refused(Exception):
+    def __init__(self, status: int, code: int, message: str, headers: dict | None = None) -> None:
+        self.status, self.code, self.message, self.headers = status, code, message, headers or {}
+
+
+class FakeTripletex:
+    """Serve ``data`` on localhost. ``limit`` is the most rows a request may match."""
+
+    def __init__(self, data: dict | None = None, limit: int = 10_000) -> None:
+        self.data = data or books()
+        self.limit = limit
+        self.calls: list[tuple[str, dict]] = []
+        self.too_large = 0
+        self.sessions: set[str] = set()
+        self.made = Counter()
+        self.trouble: list[Refused] = []      # answered first, one per request
+        self.hidden: set[str] = set()         # fields the user may not see
+        self.sees_all_vouchers = True
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args) -> None:
+                pass
+
+            def do_GET(self) -> None:
+                self._reply(lambda: fake.get(self.path, self.headers))
+
+            def do_POST(self) -> None:
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                self._reply(lambda: fake.post(self.path, json.loads(body)), 201)
+
+            def _reply(self, make, status: int = 200) -> None:
+                headers: dict = {}
+                try:
+                    body = make()
+                except Refused as e:
+                    status, headers = e.status, e.headers
+                    body = {"status": e.status, "code": e.code, "message": e.message, "validationMessages": None}
+                raw = json.dumps(body).encode()
+                self.send_response(status)
+                for k, v in {"Content-Type": "application/json", "Content-Length": str(len(raw)), **headers}.items():
+                    self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(raw)
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.base = f"http://127.0.0.1:{self._server.server_port}/v2"
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+
+    def paths(self) -> set[str]:
+        return {p for p, _ in self.calls}
+
+    def post(self, path: str, body: dict) -> dict:
+        path = unquote(path).removeprefix("/v2")
+        self.calls.append((path, body))
+        if path == "/token/session/:createFromRefreshToken":
+            ok = body.get("refreshToken") == API_TOKEN and 300 <= body["ttlSeconds"] <= 28800
+        elif path == "/token/session/:create":
+            ok = (body.get("consumerToken"), body.get("employeeToken")) == (CONSUMER, EMPLOYEE)
+            ok = ok and body["expirationDate"] > date.today().isoformat()
+        else:
+            raise Refused(404, 6000, "Not Found")
+        if not ok:
+            raise Refused(401, 3000, "Unauthorized")
+        self.made[path] += 1
+        token = f"session-{sum(self.made.values())}"
+        self.sessions.add(token)
+        return {"value": {"id": 1, "token": token}}
+
+    def get(self, target: str, headers) -> dict:
+        parts = urlsplit(target)
+        path = unquote(parts.path).removeprefix("/v2")
+        params = {k: v[0] for k, v in parse_qs(parts.query, keep_blank_values=True).items()}
+        self.calls.append((path, params))
+        if self.trouble:
+            raise self.trouble.pop(0)
+        user, _, token = base64.b64decode(headers["Authorization"].removeprefix("Basic ")).decode().partition(":")
+        if user != "0" or token not in self.sessions:
+            raise Refused(401, 3000, "Unauthorized")
+        if path not in PARAMS:
+            raise Refused(404, 6000, "Not Found")
+        known, required = PARAMS[path]
+        if set(params) - set(known) or set(required) - set(params):
+            raise Refused(422, 21000, "Validation failed")
+        if path == "/token/session/>whoAmI":
+            return {"value": {"companyId": 1, "employeeId": 1}}
+        if path == "/ledger/postingByDate" and not self.sees_all_vouchers:
+            raise Refused(422, 18000, "Validation failed")
+        rows = self._matching(path, params)
+        if len(rows) > self.limit:
+            self.too_large += 1
+            raise Refused(422, 23000, "Limit reached")
+        first, count = int(params.get("from", 0)), int(params.get("count", 1000))
+        wanted = parse_fields(params.get("fields", "*"), SCHEMA[path])
+        page = sorted(rows, key=lambda r: r["id"])[first:first + count]
+        return {"fullResultSize": min(len(rows), count) + 1, "from": first, "count": len(page),
+                "values": [self._shape(r, wanted) for r in page]}
+
+    def _matching(self, path: str, params: dict) -> list[dict]:
+        rows = self.data[path]
+        if path == "/customer":
+            return [r for r in rows if r["isInactive"] == (params.get("isInactive", "false") == "true")]
+        names = {"/invoice": ("invoiceDate", "invoiceDateFrom", "invoiceDateTo")}.get(path, ("date", "dateFrom", "dateTo"))
+        if path == "/ledger/account":
+            return rows
+        if params[names[1]] >= params[names[2]]:
+            raise Refused(422, 18000, "Validation failed")
+        return [r for r in rows if params[names[1]] <= r[names[0]] < params[names[2]]]
+
+    def _shape(self, row: dict, wanted: dict) -> dict:
+        out = {}
+        for field, inner in wanted.items():
+            if field in self.hidden or field not in row:
+                continue
+            value = row[field]
+            if isinstance(value, dict):
+                value = self._shape(value, inner) if inner else {"id": value["id"], "url": "x"}
+            out[field] = value
+        return out
+
+
+def parse_fields(text: str, schema: str) -> dict:
+    """``id,customer(id)`` as a tree; a name the schema does not have is refused, as Tripletex does."""
+    if text == "*":
+        return dict.fromkeys(FIELDS[schema])
+    out = {}
+    for name, inner in re.findall(r"(\w+)(?:\(([^()]*)\))?", text):
+        if name not in FIELDS[schema]:
+            raise Refused(422, 16000, f"Illegal field {name}")
+        out[name] = parse_fields(inner, REFS[name]) if inner else None
+    return out

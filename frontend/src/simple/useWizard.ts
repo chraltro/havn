@@ -1,0 +1,181 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { simple, StatusError } from "./api";
+import type { Payload } from "./types";
+
+// Quicker than `poll_ms`: work that is already done by now never needs its
+// progress screen (Wizard holds that back for 300 ms).
+export const FIRST_POLL_MS = 200;
+export const BACKOFF_MS = [2000, 5000];
+
+let seed: Payload | null = null;
+
+/** Hand over a session just created, so its page opens on the first step without loading it again. */
+export function seedSession(payload: Payload) {
+  seed = payload;
+}
+
+export type Answered = { values?: unknown; text?: string | null };
+export type Send = (action: string, values?: unknown | (() => Answered), text?: string | null) => void;
+
+export interface Wizard {
+  view: Payload | null;
+  /** An answer is on its way: every action is disabled. */
+  sending: boolean;
+  fieldErrors: Record<string, string>;
+  /** The last request did not reach the server. `retry` sends it again. */
+  offline: boolean;
+  retry: () => void;
+  /** The session does not exist, or belongs to someone else. */
+  gone: boolean;
+  /** A refusal in the server's words (403). */
+  refused: string | null;
+  /**
+   * Answer the step. `values` may be a function that reads the form: sending
+   * again after a lost connection then sends what stands there by then.
+   */
+  send: Send;
+  cancel: () => void;
+}
+
+export function useWizard(id: string): Wizard {
+  const [view, setView] = useState<Payload | null>(() => (seed?.session.id === id ? seed : null));
+  const [sending, setSending] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [offline, setOffline] = useState(false);
+  const [gone, setGone] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const again = useRef<(() => void) | null>(null);
+  const busy = useRef(false);
+  const current = useRef(view);
+  current.current = view;
+
+  // The payload is for the first screen only. Coming back to this session
+  // later must load it: other steps may have been answered since.
+  useEffect(() => {
+    if (seed?.session.id === id) seed = null;
+  }, [id]);
+
+  const show = useCallback((next: Payload) => {
+    const now = current.current;
+    // A poll that left before the last answer came back must not bring the old step back.
+    if (now && now.session.id === next.session.id && next.session.revision < now.session.revision) return;
+    if (now?.step.id !== next.step.id) setFieldErrors({});
+    current.current = next;
+    setView(next);
+  }, []);
+
+  useEffect(() => {
+    if (current.current?.session.id === id) return;
+    let stopped = false;
+    setGone(false);
+    simple.session(id).then(
+      (p) => {
+        if (stopped) return;
+        setOffline(false);
+        current.current = null;
+        show(p);
+      },
+      (e) => {
+        if (stopped) return;
+        if (e instanceof StatusError) setGone(true);
+        else {
+          again.current = () => setAttempt((n) => n + 1);
+          setOffline(true);
+        }
+      },
+    );
+    return () => {
+      stopped = true;
+    };
+  }, [id, attempt, show]);
+
+  const sessionId = view?.session.id;
+  const pending = !!view?.step.pending;
+  const stepId = view?.step.id;
+  useEffect(() => {
+    if (!pending || !sessionId) return;
+    let stopped = false;
+    let fails = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      clearTimeout(timer);
+      try {
+        const p = await simple.session(sessionId);
+        if (stopped) return;
+        fails = 0;
+        setOffline(false);
+        show(p);
+        if (p.step.pending) timer = setTimeout(poll, p.step.poll_ms || 800);
+      } catch (e) {
+        if (stopped) return;
+        if (e instanceof StatusError) {
+          setGone(true);
+          return;
+        }
+        again.current = poll;
+        setOffline(true);
+        timer = setTimeout(poll, BACKOFF_MS[Math.min(fails, BACKOFF_MS.length - 1)]);
+        fails += 1;
+      }
+    };
+    timer = setTimeout(poll, FIRST_POLL_MS);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [sessionId, stepId, pending, show]);
+
+  const post = useCallback(
+    async (call: () => Promise<Payload>) => {
+      if (busy.current) return;
+      busy.current = true;
+      setSending(true);
+      setOffline(false);
+      setRefused(null);
+      try {
+        show(await call());
+      } catch (e) {
+        if (e instanceof StatusError) {
+          if (e.status === 409 && e.body?.step) show(e.body);
+          else if (e.status === 400) setFieldErrors(e.body?.field_errors ?? {});
+          else if (e.status === 403) setRefused(e.message);
+          else setGone(true);
+        } else {
+          // The answer may have arrived although the reply did not. Sending it
+          // again is safe: the server answers a stale step id with the current step.
+          again.current = () => post(call);
+          setOffline(true);
+        }
+      } finally {
+        busy.current = false;
+        setSending(false);
+      }
+    },
+    [show],
+  );
+
+  const send = useCallback(
+    (action: string, values?: unknown | (() => Answered), text?: string | null) => {
+      const now = current.current;
+      if (!now || now.step.pending) return;
+      setFieldErrors({});
+      post(() => {
+        const a: Answered = typeof values === "function" ? values() : { values, text };
+        return simple.answer(now.session.id, { step_id: now.step.id, action, values: a.values ?? {}, text: a.text ?? null });
+      });
+    },
+    [post],
+  );
+
+  const cancel = useCallback(() => {
+    const now = current.current;
+    if (now) post(() => simple.cancel(now.session.id));
+  }, [post]);
+
+  const retry = useCallback(() => {
+    again.current?.();
+  }, []);
+
+  return { view, sending, fieldErrors, offline, retry, gone, refused, send, cancel };
+}

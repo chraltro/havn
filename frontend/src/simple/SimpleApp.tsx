@@ -1,0 +1,146 @@
+import { useCallback, useEffect, useState } from "react";
+import { api } from "../api";
+import { useAuth } from "../AuthContext";
+import LoginPage from "../LoginPage";
+import { BarContext, LocaleContext, useCopy } from "./context";
+import { rememberView, simpleConfig, type SimpleConfig } from "./entry";
+import Heading from "./parts/Heading";
+import Link from "./parts/Link";
+import Notice from "./parts/Notice";
+import Answer from "./pages/Answer";
+import Home from "./pages/Home";
+import Sources from "./pages/Sources";
+import Wizard from "./pages/Wizard";
+import { useRoute } from "./route";
+import "./simple.css";
+
+function Page() {
+  const { t } = useCopy();
+  const route = useRoute();
+  switch (route.page) {
+    case "home":
+      return <Home />;
+    case "wizard":
+      return <Wizard id={route.id} />;
+    case "answer":
+      return <Answer key={route.slug} slug={route.slug} />;
+    case "sources":
+      return <Sources source={route.source} />;
+    default:
+      return <Notice title={t("state.missing_title")}>{t("state.missing_text")}</Notice>;
+  }
+}
+
+/** Enter presses the screen's primary action while nothing else has the keyboard. */
+function useEnterKey() {
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || e.repeat || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      const at = e.target as HTMLElement;
+      if (at !== document.body && at.tagName !== "H1") return;
+      document.querySelector<HTMLElement>(".sv-bar [data-sv-primary]")?.click();
+    };
+    document.addEventListener("keydown", press);
+    return () => document.removeEventListener("keydown", press);
+  }, []);
+}
+
+/**
+ * Whether this account may open the engineer view. False until the server has
+ * said so: a link that appears a moment late is better than one that answers 403.
+ */
+function useEngineerLink(): boolean {
+  const { authEnabled } = useAuth();
+  const [open, setOpen] = useState(!authEnabled);
+  useEffect(() => {
+    if (!authEnabled) return;
+    let stopped = false;
+    api.getMe().then(
+      (me) => {
+        if (stopped) return;
+        const locked = /^(true|1)$/i.test(String(me.attributes?.simple_only));
+        setOpen(!locked);
+        // "/" must not send them to a view where every request is refused.
+        if (locked) rememberView("simple");
+      },
+      () => {},
+    );
+    return () => {
+      stopped = true;
+    };
+  }, [authEnabled]);
+  return open;
+}
+
+function Shell({ off }: { off: boolean }) {
+  const { t } = useCopy();
+  const [bar, setBar] = useState<HTMLElement | null>(null);
+  const engineer = useEngineerLink();
+  useEnterKey();
+  return (
+    <div className="sv">
+      <header className="sv-top">
+        <Link href="/simple" aria-label={`havn, ${t("nav.home").toLowerCase()}`}>
+          havn
+        </Link>
+        {engineer && (
+          <Link href="/" className="sv-top-right">
+            {t("nav.engineer")}
+          </Link>
+        )}
+      </header>
+      <main>
+        {off ? (
+          <div className="sv-page">
+            <Heading name={t("state.off_title")} />
+            <p className="sv-lead">{t("state.off_text")}</p>
+          </div>
+        ) : (
+          bar && (
+            <BarContext.Provider value={bar}>
+              <Page />
+            </BarContext.Provider>
+          )
+        )}
+      </main>
+      <div className="sv-bar" ref={setBar} />
+    </div>
+  );
+}
+
+export default function SimpleApp() {
+  const auth = useAuth();
+  const [config, setConfig] = useState<SimpleConfig | null>(null);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => {
+    setFailed(false);
+    simpleConfig().then(setConfig, () => setFailed(true));
+  }, []);
+  useEffect(load, [load]);
+  useEffect(() => {
+    const root = document.documentElement;
+    const before = root.lang;
+    root.classList.add("sv-root");
+    if (config) root.lang = config.locale;
+    return () => {
+      root.lang = before;
+      root.classList.remove("sv-root");
+    };
+  }, [config]);
+
+  if (failed)
+    return (
+      <div className="sv">
+        <Notice title="havn" retry={load}>
+          Fikk ikke kontakt med serveren. Could not reach the server.
+        </Notice>
+      </div>
+    );
+  if (!config || !auth.authChecked) return null;
+  if (auth.authRequired && config.enabled) return <LoginPage onLogin={auth.handleLogin} needsSetup={auth.needsSetup} />;
+  return (
+    <LocaleContext.Provider value={config.locale}>
+      <Shell off={!config.enabled} />
+    </LocaleContext.Provider>
+  );
+}

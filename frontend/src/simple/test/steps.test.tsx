@@ -1,0 +1,359 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { STEPS } from "../steps";
+import type { Step } from "../types";
+import type { Answered, Send } from "../useWizard";
+import { fixtures, makeStep, payload, serve, show } from "./helpers";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const session = payload("goal").session;
+
+function open(step: Step, over: Record<string, unknown> = {}) {
+  const send = vi.fn();
+  const cancel = vi.fn();
+  // The hook reads a form when it sends, so what is compared here is what it would read.
+  const answer: Send = (action, values, text) => {
+    const read = typeof values === "function" ? (values as () => Answered)() : { values, text };
+    send(action, read.values ?? {}, read.text ?? null);
+  };
+  const Step = STEPS[step.component];
+  const ui = (more = {}) => (
+    <Step step={step} session={session} sending={false} fieldErrors={{}} send={answer} cancel={cancel} {...over} {...more} />
+  );
+  const { rerender, unmount } = show(ui());
+  return { user: userEvent.setup(), send, cancel, unmount, again: (more: object) => rerender(ui(more)) };
+}
+const recorded = (name: string) => payload(name).step;
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+
+describe("the keyboard", () => {
+  it("goes to the field that was refused", async () => {
+    const step = makeStep("form", { fields: [{ name: "token", label: "Nøkkel" }] });
+    const { again } = open(step, { sending: true });
+    (document.activeElement as HTMLElement).blur();
+    again({ sending: false, fieldErrors: { token: "Fyll ut dette feltet." } });
+    expect(document.activeElement).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent("Fyll ut dette feltet.");
+  });
+
+  it("goes back to the button that asked what to change", async () => {
+    const { user } = open(recorded("plan_review"));
+    const name = recorded("plan_review").actions.find((a) => a.id === "change")!.label;
+    await user.click(button(name));
+    await user.click(button("Tilbake til planen"));
+    expect(button(name)).toHaveFocus();
+  });
+});
+
+describe("the registry", () => {
+  it("has the server's ten components", () => {
+    expect(Object.keys(STEPS).sort()).toEqual(
+      ["choice", "column_review", "compose", "form", "message", "plan_review", "progress", "result", "schedule", "table_preview"],
+    );
+  });
+});
+
+describe("every step", () => {
+  it("focuses its title, and says where in the flow it stands", () => {
+    open(recorded("goal"));
+    expect(screen.getByRole("heading", { level: 1, name: "Hva vil du vite?" })).toHaveFocus();
+    expect(screen.getByText("1 av 6")).toBeInTheDocument();
+  });
+
+  it("disables every action while an answer is on its way", () => {
+    open(recorded("choose_source"), { sending: true });
+    for (const b of screen.getAllByRole("button")) expect(b).toBeDisabled();
+  });
+
+  it("shows the server's error above the step", () => {
+    open({ ...recorded("choose_source"), error: "Tilkoblingen virket ikke." });
+    expect(screen.getByRole("alert")).toHaveTextContent("Tilkoblingen virket ikke.");
+  });
+});
+
+describe("a draft", () => {
+  it("is still there when the view is put up again on the same step, and gone on the next", async () => {
+    const { user, unmount } = open({ ...recorded("goal"), id: "st_draft" });
+    await user.type(screen.getByLabelText("Med egne ord"), "snitt per kunde");
+    unmount();
+    const again = open({ ...recorded("goal"), id: "st_draft" });
+    expect(screen.getByLabelText("Med egne ord")).toHaveValue("snitt per kunde");
+    again.unmount();
+    open({ ...recorded("goal"), id: "st_other" });
+    expect(screen.getByLabelText("Med egne ord")).toHaveValue("");
+  });
+
+  it("starts from what the server says was typed before", () => {
+    const step = recorded("goal");
+    open({ ...step, id: "st_typed", props: { ...step.props, text: "omsetning per by" } });
+    expect(screen.getByLabelText("Med egne ord")).toHaveValue("omsetning per by");
+  });
+});
+
+describe("choice", () => {
+  it("answers with the pressed option", async () => {
+    const { user, send } = open(recorded("choose_source"));
+    await user.tab();
+    await user.keyboard("{Enter}");
+    expect(send).toHaveBeenCalledWith("continue", { selected: ["demo_accounting"] }, null);
+  });
+
+  it("sends the free text on Enter, and nothing while it is empty", async () => {
+    const { user, send } = open(recorded("choose_source"));
+    expect(button("Fortsett")).toBeDisabled();
+    await user.type(screen.getByLabelText("Med egne ord"), " Fiken {Enter}");
+    expect(send).toHaveBeenCalledExactlyOnceWith("continue", { selected: [] }, "Fiken");
+  });
+
+  it("collects several options before it answers", async () => {
+    const options = [
+      { id: "a", label: "Kunder" },
+      { id: "b", label: "Fakturaer" },
+    ];
+    const { user, send } = open(makeStep("choice", { options, multiple: true, selected: ["a"] }));
+    await user.click(screen.getByRole("checkbox", { name: "Fakturaer" }));
+    await user.click(screen.getByRole("checkbox", { name: "Kunder" }));
+    await user.click(button("Fortsett"));
+    expect(send).toHaveBeenCalledWith("continue", { selected: ["b"] }, null);
+  });
+});
+
+describe("form", () => {
+  const step = makeStep(
+    "form",
+    {
+      fields: [
+        { name: "company", label: "Firma", type: "text", required: true, value: "Demo AS" },
+        { name: "token", label: "Nøkkel", type: "secret", required: true },
+        { name: "days", label: "Dager", type: "number", required: false },
+        { name: "env", label: "Miljø", type: "select", required: true, options: [{ id: "prod", label: "Produksjon" }] },
+      ],
+      guide: { title: "Slik finner du nøkkelen", steps: [{ text: "Åpne", link: { label: "innstillingene", url: "https://example.com/" } }] },
+    },
+    { actions: [{ id: "test", label: "Test tilkoblingen", kind: "primary" }, { id: "back", label: "Gå tilbake", kind: "quiet" }] },
+  );
+
+  it("returns every field, numbers in a form the server reads", async () => {
+    const { user, send } = open(step);
+    expect(screen.getByLabelText("Nøkkel")).toHaveAttribute("type", "password");
+    expect(screen.getByRole("link", { name: "innstillingene" })).toHaveAttribute("href", "https://example.com/");
+    await user.type(screen.getByLabelText("Nøkkel"), "s3cret");
+    await user.type(screen.getByLabelText(/^Dager/), "1 000,5");
+    await user.selectOptions(screen.getByLabelText("Miljø"), "prod");
+    await user.click(button("Test tilkoblingen"));
+    expect(send).toHaveBeenCalledWith(
+      "test",
+      { fields: { company: "Demo AS", token: "s3cret", days: "1000.5", env: "prod" } },
+      null,
+    );
+    await user.click(button("Gå tilbake"));
+    expect(send).toHaveBeenLastCalledWith("back", {}, null);
+  });
+
+  it("puts each message at its field, keeps what was typed and empties the secret", async () => {
+    const { user, again } = open(step);
+    await user.clear(screen.getByLabelText("Firma"));
+    await user.type(screen.getByLabelText("Firma"), "Nordvik");
+    await user.type(screen.getByLabelText("Nøkkel"), "s3cret");
+    const fieldErrors = { env: "Velg et av alternativene." };
+    again({ fieldErrors });
+    expect(screen.getByLabelText("Miljø")).toHaveAccessibleDescription("Velg et av alternativene.");
+    expect(screen.getByLabelText("Firma")).toHaveValue("Nordvik");
+    expect(screen.getByLabelText("Nøkkel")).toHaveValue("");
+    await user.type(screen.getByLabelText("Nøkkel"), "new");
+    again({ fieldErrors });
+    expect(screen.getByLabelText("Nøkkel")).toHaveValue("new");
+  });
+});
+
+describe("progress", () => {
+  it("says each task's state in words and can be cancelled", async () => {
+    const { user, cancel } = open(recorded("loading_mid"));
+    const row = screen.getAllByRole("listitem");
+    expect(row.map((r) => within(r).getByText(/Ferdig|Pågår|Venter/).textContent)).toEqual(["Ferdig", "Pågår", "Venter"]);
+    expect(screen.getByRole("status")).toHaveTextContent("Henter radene");
+    await user.click(button("Avbryt"));
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+});
+
+describe("column_review", () => {
+  it("counts the hidden ones and returns a decision for every column", async () => {
+    const step = recorded("column_review");
+    const { user, send } = open(step);
+    expect(screen.getByText("6 av 29 kolonner er skjult")).toBeInTheDocument();
+    await user.click(button("Skjul city i demo_customer"));
+    expect(screen.getByText("7 av 29 kolonner er skjult")).toBeInTheDocument();
+    expect(screen.getByText("I demo_customer. Skjult av deg.")).toBeInTheDocument();
+    // The keyboard stays in the list being worked in.
+    expect(button("Skjul is_inactive i demo_customer")).toHaveFocus();
+    await user.click(button("Gjør synlig email i demo_customer"));
+    await user.click(button("Lagre og fortsett"));
+    const { decisions } = send.mock.calls[0][1];
+    expect(decisions["landing.demo_customer"]).toMatchObject({ city: false, email: true, name: false, id: true });
+    for (const t of step.props.tables)
+      expect(Object.keys(decisions[`${t.schema}.${t.name}`])).toEqual(t.columns.map((c: any) => c.name));
+  });
+
+  it("leads to the visible ones", async () => {
+    const { user } = open(recorded("column_review"));
+    await user.click(button("Se de 23 synlige"));
+    expect(screen.getByRole("heading", { name: "Synlig" })).toHaveFocus();
+  });
+});
+
+describe("table_preview", () => {
+  it("says in words which columns are hidden from the language model", () => {
+    open(makeStep("table_preview", { columns: [{ name: "email", type: "VARCHAR", hidden: true }], rows: [["x"]], row_count: 1, truncated: false }));
+    expect(screen.getByRole("columnheader")).toHaveTextContent("skjult for språkmodellen");
+  });
+
+  it("shows fifty rows at a time", async () => {
+    const rows = Array.from({ length: 120 }, (_, i) => [i]);
+    const { user } = open(makeStep("table_preview", { columns: [{ name: "n", type: "INTEGER" }], rows, row_count: 120, truncated: false }));
+    expect(screen.getAllByRole("row")).toHaveLength(51);
+    await user.click(button("Vis 50 til"));
+    await user.click(button("Vis 20 til"));
+    expect(screen.getAllByRole("row")).toHaveLength(121);
+  });
+});
+
+describe("plan_review", () => {
+  it("builds on the primary action", async () => {
+    const { user, send } = open(recorded("plan_review"));
+    expect(screen.getByText("Måned, Kunde, Omsetning")).toBeInTheDocument();
+    await user.click(button("Bygg dette"));
+    expect(send).toHaveBeenCalledWith("build", {}, null);
+  });
+
+  it("uses the plan's own names for the columns", () => {
+    const step = recorded("plan_review");
+    step.props.labels = { customer_revenue: "Solgt for" };
+    open(step);
+    expect(screen.getByText("Måned, Kunde, Solgt for")).toBeInTheDocument();
+  });
+
+  it("asks what to change before it sends a change", async () => {
+    const { user, send } = open(recorded("plan_review"));
+    await user.click(button("Endre noe"));
+    expect(send).not.toHaveBeenCalled();
+    const field = screen.getByLabelText("Endre noe");
+    expect(field).toHaveFocus();
+    await user.type(field, "Bare 2026{Enter}");
+    expect(send).toHaveBeenCalledExactlyOnceWith("change", {}, "Bare 2026");
+    await user.click(button("Tilbake til planen"));
+    expect(button("Bygg dette")).toBeInTheDocument();
+  });
+});
+
+describe("result", () => {
+  it("opens the rows behind a number and compares their sum with it", async () => {
+    const calls = serve(() => ({ body: fixtures.drill }));
+    const { user } = open(recorded("result"));
+    const number = button(/^293.333,74, vis radene bak$/);
+    await user.click(number);
+    const panel = await screen.findByRole("dialog", { name: /Radene bak 293.333,74/ });
+    await within(panel).findByText(/det samme som tallet du trykket på/);
+    expect(within(panel).getByText("november 2026, Aasen Landskap AS")).toBeInTheDocument();
+    expect(decodeURIComponent(calls[0].at).replace(/\+/g, " ")).toBe(
+      `GET /wizard/sessions/${session.id}/drill?customer_name=Aasen Landskap AS&period=2026-11-01 00:00:00&locale=nb`,
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(number).toHaveFocus();
+  });
+
+  it("uses the answer's own column names and unit", () => {
+    const step = recorded("result");
+    step.props.table.columns[2].label = "Solgt for";
+    step.props.headline.unit = "kr";
+    open(step);
+    expect(screen.getByRole("columnheader", { name: "Solgt for" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /^Diagram over solgt for\. Høyest er .+\skr \(/ })).toBeInTheDocument();
+  });
+
+  it("says when the rows give another sum", async () => {
+    serve(() => ({ body: { ...fixtures.drill, aggregate_value: 1 } }));
+    const { user } = open(recorded("result"));
+    await user.click(button(/^293.333,74/));
+    expect(await screen.findByText(/men tallet du trykket på er/)).toBeInTheDocument();
+  });
+
+  it("does not open rows by a value the reader cannot see", () => {
+    const step = recorded("result");
+    step.props.table.columns[1].hidden = true;
+    open(step);
+    expect(screen.queryByRole("button", { name: /vis radene bak/ })).toBeNull();
+    expect(screen.getByRole("columnheader", { name: /Kunde/ })).toHaveTextContent("skjult for deg");
+  });
+
+  it("confirms, or asks what is wrong", async () => {
+    const { user, send } = open(recorded("result"));
+    await user.click(button("Dette stemmer"));
+    expect(send).toHaveBeenLastCalledWith("confirm", {}, null);
+    await user.click(button("Noe er feil"));
+    await user.type(screen.getByLabelText("Noe er feil"), "Mangler kreditnotaer{Enter}");
+    expect(send).toHaveBeenLastCalledWith("wrong", {}, "Mangler kreditnotaer");
+  });
+});
+
+describe("schedule", () => {
+  it("returns the chosen one, starting from the server's", async () => {
+    const { user, send } = open(recorded("schedule"));
+    const daily = screen.getByRole("radio", { name: "Hver morgen kl. 06" });
+    expect(daily).toBeChecked();
+    daily.focus();
+    await user.keyboard("{ArrowDown}");
+    await user.click(button("Lagre"));
+    expect(send).toHaveBeenCalledWith("save", { selected: "weekly" }, null);
+    expect(screen.getByText(/Europe\/Oslo/)).toBeInTheDocument();
+  });
+});
+
+describe("message", () => {
+  it("shows text and details, links as links and the rest as answers", async () => {
+    const step = recorded("source_done");
+    step.props.details = "HTTP 500";
+    const { user, send } = open(step);
+    expect(screen.getByText("HTTP 500")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Til forsiden" })).toHaveAttribute("href", "/simple");
+    await user.click(button("Koble til en kilde til"));
+    expect(send).toHaveBeenLastCalledWith("another", {}, null);
+    await user.click(button("Still det første spørsmålet"));
+    expect(send).toHaveBeenLastCalledWith("ask", {}, null);
+  });
+
+  it("makes the engineer view the one / opens when it is followed", async () => {
+    const step = makeStep("message", { tone: "problem", text: "x" }, {
+      actions: [{ id: "engineer", label: "Åpne ingeniørvisningen", kind: "quiet", href: "/" }],
+    });
+    const { user } = open(step);
+    const link = screen.getByRole("link");
+    document.body.addEventListener("click", (e) => e.preventDefault(), { once: true });
+    await user.click(link);
+    expect(localStorage.getItem("havn_view")).toBe("engineer");
+    localStorage.clear();
+  });
+});
+
+describe("compose", () => {
+  it("lays out its children and returns the fields", async () => {
+    const { user, send } = open(
+      makeStep("compose", {
+        children: [
+          { kind: "text", value: "Hvilken konto?" },
+          { kind: "note", tone: "info", value: "Se i hovedboken." },
+          { kind: "table", columns: ["account"], rows: [["3000"]] },
+          { kind: "field", name: "account", label: "Konto", type: "text", required: true },
+        ],
+      }),
+    );
+    expect(screen.getByText("Hvilken konto?")).toBeInTheDocument();
+    expect(screen.getByText("Se i hovedboken.")).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "3000" })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Konto"), "3100{Enter}");
+    expect(send).toHaveBeenCalledWith("continue", { fields: { account: "3100" } }, null);
+  });
+});

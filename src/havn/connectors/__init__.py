@@ -19,6 +19,8 @@ from havn.connectors.databricks import DatabricksConnector
 from havn.connectors.snowflake import SnowflakeConnector
 from havn.connectors.bigquery import BigQueryConnector
 from havn.connectors.redshift import RedshiftConnector
+from havn.connectors.demo_accounting import DemoAccountingConnector
+from havn.connectors.tripletex import TripletexConnector
 
 __all__ = [
     "PostgresConnector",
@@ -35,4 +37,6 @@ __all__ = [
     "SnowflakeConnector",
     "BigQueryConnector",
     "RedshiftConnector",
+    "DemoAccountingConnector",
+    "TripletexConnector",
 ]

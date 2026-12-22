@@ -1,0 +1,103 @@
+id: revenue_per_month
+version: 1
+provider: accounting.v1
+requires:
+  - table: bronze.acc_invoice
+    columns: [invoice_id, invoice_number, customer_id, invoice_date, is_credit_note, amount_ex_vat]
+  - table: bronze.acc_customer
+    columns: [customer_id, customer_name]
+  - table: bronze.acc_ledger_posting
+    columns: [account_number, amount]
+examples:
+  nb:
+    - Omsetning per måned
+    - Hvordan har salget utviklet seg måned for måned?
+    - Hva var omsetningen i fjor?
+  en:
+    - Revenue per month
+    - How have sales developed month by month?
+    - What was revenue last year?
+plan:
+  title: {nb: Omsetning per måned, en: Revenue per month}
+  summary:
+    nb: Summen av fakturert beløp uten mva per fakturamåned. Kreditnotaer trekkes fra.
+    en: The invoiced amount excluding VAT per invoice month. Credit notes are subtracted.
+  steps:
+    nb:
+      - Slår sammen fakturaer og kreditnotaer med kundenavn.
+      - Summerer beløp uten mva per måned.
+      - Sammenligner totalen med salgsinntektene i hovedboken.
+    en:
+      - Joins invoices and credit notes to customer names.
+      - Adds up the amounts excluding VAT per month.
+      - Compares the total with the sales revenue in the general ledger.
+  assumptions:
+    nb:
+      - Omsetning er fakturert beløp uten mva, ikke innbetalt beløp.
+      - Måneden er fakturadatoens måned.
+    en:
+      - Revenue is the invoiced amount excluding VAT, not the amount paid.
+      - The month is the month of the invoice date.
+  files:
+    - path: transform/silver/sales_invoices.sql
+      content: |
+        @config materialized=table, schema=silver
+        @description Invoices and credit notes with the customer's name, one row per invoice
+        @col amount_ex_vat: Amount excluding VAT; credit notes are negative
+        @col invoice_month: First day of the month of the invoice date
+        @assert unique(invoice_id)
+
+        SELECT
+            i.invoice_id,
+            i.invoice_number,
+            i.invoice_date,
+            CAST(date_trunc('month', i.invoice_date) AS DATE) AS invoice_month,
+            i.is_credit_note,
+            i.customer_id,
+            c.customer_name,
+            i.amount_ex_vat
+        FROM bronze.acc_invoice AS i
+        LEFT JOIN bronze.acc_customer AS c ON c.customer_id = i.customer_id
+    - path: transform/gold/revenue_by_month.sql
+      content: |
+        @config materialized=table, schema=gold
+        @description Revenue excluding VAT per invoice month, credit notes included
+        @col revenue: Sum of the amounts excluding VAT
+        @col invoices: Number of invoices and credit notes
+        @assert row_count > 0
+        @assert unique(invoice_month)
+
+        SELECT
+            invoice_month,
+            SUM(amount_ex_vat) AS revenue,
+            COUNT(*) AS invoices
+        FROM silver.sales_invoices
+        GROUP BY invoice_month
+    - path: metrics/monthly_revenue.yml
+      content: |
+        metrics:
+          - name: monthly_revenue
+            description: Revenue excluding VAT, credit notes included
+            model: gold.revenue_by_month
+            measure: SUM(revenue)
+            time_dimension: invoice_month
+  answer:
+    slug: revenue-per-month
+    spec: {metrics: [monthly_revenue], dimensions: [], grain: month, filters: [], start: null, end: null, order_by: [], limit: 5000}
+    chart: {type: bar, x: month, y: monthly_revenue, series: null}
+  drill:
+    sql: >-
+      SELECT invoice_number, invoice_date, customer_name, is_credit_note, amount_ex_vat
+      FROM silver.sales_invoices
+      WHERE date_trunc('month', invoice_date) = $period
+      ORDER BY invoice_date, invoice_number
+    params: [period]
+    measure_column: amount_ex_vat
+    aggregate: sum
+  controls:
+    - id: ledger_revenue
+      label:
+        nb: Salgsinntekter i hovedboken (konto 3000 til 3999)
+        en: Sales revenue in the general ledger (accounts 3000 to 3999)
+      sql: SELECT -SUM(amount) AS value FROM bronze.acc_ledger_posting WHERE account_number BETWEEN 3000 AND 3999
+      strict: true

@@ -153,6 +153,35 @@ app.add_middleware(
 )
 
 # ---------------------------------------------------------------------------
+# Users who may only use the simple view
+# ---------------------------------------------------------------------------
+
+@app.middleware("http")
+async def simple_only_lock(request, call_next):
+    """Refuse a user with the ``simple_only`` attribute everywhere but the simple view."""
+    from havn.engine.wizard.access import is_simple_only, simple_only_may_open
+    from havn.server.deps import _get_auth_enabled, _get_user
+
+    path = request.scope["path"]
+    if simple_only_may_open(path) or not _get_auth_enabled() or "authorization" not in request.headers:
+        return await call_next(request)
+    from starlette.concurrency import run_in_threadpool
+    from starlette.responses import JSONResponse
+
+    try:
+        user = await run_in_threadpool(_get_user, request)
+    except Exception:  # the warehouse is busy or gone
+        # The API would look the user up again, and must not succeed there for
+        # someone this check could not recognise. Other paths take no havn
+        # user: /metrics has its own token.
+        if path.startswith("/api/"):
+            raise
+        return await call_next(request)
+    if is_simple_only(user):
+        return JSONResponse(status_code=403, content={"detail": "This account can only use the simple view"})
+    return await call_next(request)
+
+# ---------------------------------------------------------------------------
 # Security headers
 # ---------------------------------------------------------------------------
 
@@ -388,6 +417,8 @@ from havn.server.routes.sharing import router as sharing_router  # noqa: E402
 from havn.server.routes.reports import router as reports_router  # noqa: E402
 from havn.server.routes.ask import router as ask_router  # noqa: E402
 from havn.server.routes.changesets import router as changesets_router  # noqa: E402
+from havn.server.routes.wizard import router as wizard_router  # noqa: E402
+from havn.server.routes.simple import router as simple_router  # noqa: E402
 
 app.include_router(auth_router)
 app.include_router(files_router)
@@ -435,6 +466,8 @@ app.include_router(sharing_router)
 app.include_router(reports_router)
 app.include_router(ask_router)
 app.include_router(changesets_router)
+app.include_router(wizard_router)
+app.include_router(simple_router)
 
 # Register WebSocket endpoints (can't use APIRouter for WebSocket)
 register_websocket(app)
