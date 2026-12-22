@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>havn forenklet visning, retning C: Sjøkart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Tokens mirror frontend/src/themes.js (havn-dark / havn-light). The simple view adds none. */
+
+@font-face { font-family: 'Outfit'; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url(../../../frontend/node_modules/@fontsource-variable/outfit/files/outfit-latin-ext-wght-normal.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Outfit'; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url(../../../frontend/node_modules/@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
+
+:root {
+  --havn-bg: #0C1014; --havn-bg-secondary: #111A1E; --havn-bg-tertiary: #090D10;
+  --havn-border: #1A2B2E; --havn-border-light: #243B3E;
+  --havn-text: #D2DCD8; --havn-text-secondary: #6A8580; --havn-text-dim: #384E4A;
+  --havn-accent: #3ECFB4; --havn-green: #34D399; --havn-red: #F87171; --havn-yellow: #FBBF24;
+  --havn-radius: 6px; --havn-radius-lg: 10px;
+  --havn-btn-bg: #152224; --havn-btn-border: #1E3234; --havn-on-accent: #0B0E14;
+  --havn-font: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { 
+  --havn-bg: #F4F6F8; --havn-bg-secondary: #E8ECF0; --havn-bg-tertiary: #FFFFFF;
+  --havn-border: #D0D7DF; --havn-border-light: #BCC5D0;
+  --havn-text: #0B0E14; --havn-text-secondary: #5A6878; --havn-text-dim: #94A0B0;
+  --havn-accent: #2BA88E; --havn-green: #22A06B; --havn-red: #DC2626; --havn-yellow: #B45309;
+  --havn-btn-bg: #E8ECF0; --havn-btn-border: #D0D7DF; --havn-on-accent: #0B0E14;
+  color-scheme: light;
+ } }
+:root[data-theme="light"] { 
+  --havn-bg: #F4F6F8; --havn-bg-secondary: #E8ECF0; --havn-bg-tertiary: #FFFFFF;
+  --havn-border: #D0D7DF; --havn-border-light: #BCC5D0;
+  --havn-text: #0B0E14; --havn-text-secondary: #5A6878; --havn-text-dim: #94A0B0;
+  --havn-accent: #2BA88E; --havn-green: #22A06B; --havn-red: #DC2626; --havn-yellow: #B45309;
+  --havn-btn-bg: #E8ECF0; --havn-btn-border: #D0D7DF; --havn-on-accent: #0B0E14;
+  color-scheme: light;
+ }
+
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--havn-bg); color: var(--havn-text); font: 15px/1.5 var(--havn-font);
+  font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; cursor: pointer; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--havn-accent); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+[data-screen] { display: none; }
+body[data-show="forside"] [data-screen="forside"],
+body[data-show="kolonner"] [data-screen="kolonner"],
+body[data-show="plassering"] [data-screen="plassering"] { display: block; }
+
+/* Mockup chrome: not part of the design. Dashed so it never reads as product UI. */
+.mk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 16px;
+  border-bottom: 1px dashed var(--havn-border-light); font-size: 12.5px; color: var(--havn-text-secondary);
+  background: var(--havn-bg-tertiary); }
+.mk b { color: var(--havn-text); font-weight: 500; }
+.mk .grp { display: inline-flex; gap: 2px; }
+.mk button { background: none; border: 1px solid transparent; border-radius: 4px; padding: 2px 8px;
+  font-size: 12.5px; color: var(--havn-text-secondary); }
+.mk button[aria-pressed="true"] { border-color: var(--havn-border-light); color: var(--havn-text); }
+.mk .push { margin-left: auto; }
+.pin { display: none; position: absolute; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--havn-text); color: var(--havn-bg); font: 600 11px/20px var(--havn-font);
+  text-align: center; z-index: 5; pointer-events: none; }
+body.notes .pin { display: block; }
+.notes-panel { display: none; position: fixed; right: 16px; top: 52px; width: min(400px, calc(100vw - 32px));
+  max-height: calc(100vh - 72px); overflow: auto; z-index: 30; background: var(--havn-bg-tertiary);
+  border: 1px dashed var(--havn-border-light); border-radius: var(--havn-radius-lg); padding: 14px 18px; font-size: 13px; }
+body.notes .notes-panel { display: block; }
+.notes-panel h2 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+.notes-panel p { margin: 0 0 8px; color: var(--havn-text-secondary); }
+.notes-panel ol { padding-left: 18px; margin: 8px 0 0; }
+.notes-panel li { margin-bottom: 8px; color: var(--havn-text-secondary); }
+.notes-panel li b { color: var(--havn-text); font-weight: 500; }
+.rel { position: relative; }
+
+/* Placement of the "Simple view" link in the engineer rail (same in every direction). */
+.place { padding: 32px; display: flex; gap: 40px; flex-wrap: wrap; align-items: flex-start; }
+.place .rail { width: 64px; height: 420px; background: var(--havn-bg-tertiary); border: 1px solid var(--havn-border);
+  border-radius: var(--havn-radius-lg); display: flex; flex-direction: column; align-items: center; padding: 10px 0; gap: 4px; }
+.place .ri { width: 52px; padding: 7px 0 5px; border-radius: var(--havn-radius); display: flex; flex-direction: column;
+  align-items: center; gap: 3px; color: var(--havn-text-secondary); font: 500 10.5px var(--havn-font); text-align: center; }
+.place .ri svg { width: 18px; height: 18px; }
+.place .ri.new { color: var(--havn-text); outline: 1px dashed var(--havn-accent); outline-offset: 1px; }
+.place .sp { flex: 1; }
+.place .logo { width: 28px; height: 28px; border-radius: 7px; background: var(--havn-accent); margin-bottom: 12px; }
+.place .txt { max-width: 520px; font-size: 14px; color: var(--havn-text-secondary); }
+.place .txt h2 { color: var(--havn-text); font-size: 16px; font-weight: 500; margin: 0 0 8px; }
+.place .txt p { margin: 0 0 10px; }
+
+
+.sheet { display: grid; grid-template-columns: 340px minmax(0, 1fr); min-height: calc(100vh - 37px); }
+.legend { background: var(--havn-bg-secondary); border-right: 1px solid var(--havn-border); padding: 22px 24px 24px;
+  display: flex; flex-direction: column; gap: 18px; position: sticky; top: 0; height: calc(100vh - 37px); overflow: auto; }
+.legend .ws { display: flex; align-items: baseline; gap: 10px; }
+.legend .ws b { font-weight: 500; font-size: 15px; }
+.legend .ws a { margin-left: auto; font-size: 13.5px; color: var(--havn-text-secondary); text-decoration: none; padding: 3px 6px; border-radius: var(--havn-radius); }
+.legend .ws a:hover { color: var(--havn-text); background: var(--havn-bg); }
+.legend h1 { font-size: 24px; line-height: 1.2; font-weight: 500; margin: 6px 0 0; }
+.legend p { margin: 0; color: var(--havn-text-secondary); font-size: 14px; }
+.legend .acts { display: grid; gap: 8px; }
+.legend .end { margin-top: auto; display: grid; gap: 10px; }
+.surface { padding: 24px 28px 48px; min-width: 0; }
+.btn { height: 40px; padding: 0 16px; border-radius: var(--havn-radius); border: 1px solid var(--havn-btn-border);
+  background: var(--havn-btn-bg); font-size: 14.5px; font-weight: 500; text-align: left; transition: background-color 120ms, border-color 120ms; }
+.btn:hover { border-color: var(--havn-border-light); }
+.btn:active { transform: translateY(1px); }
+.btn.pri { background: var(--havn-accent); border-color: var(--havn-accent); color: var(--havn-on-accent); }
+.btn.pri:hover { filter: brightness(1.06); }
+.kv { font-size: 13.5px; border-top: 1px solid var(--havn-border-light); }
+.kv div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--havn-border); }
+.kv dt { color: var(--havn-text-secondary); } .kv dd { margin: 0; text-align: right; }
+.legend h2 { font-size: 13.5px; font-weight: 500; margin: 0 0 6px; color: var(--havn-text); }
+
+/* Answer cards on the working surface; the figure on top is a sounding chart: values written
+   where a line would have been, as depths are written on a sea chart. */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 16px; }
+.card { display: block; text-decoration: none; color: inherit; background: var(--havn-bg-tertiary); border: 1px solid var(--havn-border);
+  border-radius: var(--havn-radius-lg); overflow: hidden; transition: border-color 120ms; }
+.card:hover { border-color: var(--havn-border-light); }
+.card .fig { padding: 16px 18px 10px; border-bottom: 1px solid var(--havn-border); }
+.card .body { padding: 14px 18px 16px; }
+.card h3 { font-size: 16px; font-weight: 500; margin: 0 0 4px; }
+.card .sum { color: var(--havn-text-secondary); font-size: 13.5px; margin: 0 0 12px; }
+.card .chk { display: grid; grid-template-columns: 10px 1fr; gap: 8px; font-size: 13.5px; align-items: baseline; }
+.card .chk + .chk { margin-top: 4px; }
+.card .chk .m { width: 8px; height: 8px; background: var(--havn-green); border-radius: 2px; }
+.card .chk span.d { color: var(--havn-text-secondary); }
+.card .when { color: var(--havn-text-secondary); font-size: 12.5px; margin-top: 12px; }
+.sound { position: relative; height: 104px; }
+.sound span { position: absolute; transform: translate(-50%, 50%); font-size: 11.5px; color: var(--havn-text-secondary); white-space: nowrap; }
+.sound span.now { color: var(--havn-text); font-weight: 600; font-size: 13px; }
+.sound .base { position: absolute; left: 0; right: 0; bottom: 0; border-top: 1px dashed var(--havn-border-light); }
+.sx { display: flex; justify-content: space-between; color: var(--havn-text-secondary); font-size: 11.5px; margin-top: 6px; }
+.figcap { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; gap: 12px; }
+.figcap b { font-size: 22px; font-weight: 500; letter-spacing: -0.01em; }
+.figcap span { color: var(--havn-text-secondary); font-size: 12.5px; text-align: right; }
+.quay { display: grid; gap: 8px; padding: 2px 0 6px; }
+.quay div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; font-size: 13px; }
+.quay div i { grid-column: 1 / -1; grid-row: 2; height: 4px; background: var(--havn-border-light); border-radius: 1px; }
+.quay div:first-child i { background: var(--havn-text-secondary); }
+
+/* Column review: four table blocks laid side by side on the surface. */
+.scale { position: relative; height: 22px; margin-top: 4px; }
+.scale .line { position: absolute; left: 0; right: 0; top: 10px; border-top: 1px solid var(--havn-border-light); }
+.scale .tick { position: absolute; top: 5px; width: 1px; height: 11px; background: var(--havn-border-light); }
+.scale .mark { position: absolute; top: 3px; width: 15px; height: 15px; margin-left: -7px; border-radius: 3px;
+  background: var(--havn-accent); left: var(--x, 0%); transition: left 300ms cubic-bezier(0.2, 0, 0, 1); }
+@media (prefers-reduced-motion: reduce) { .scale .mark { transition: none; } }
+.scale-x { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--havn-text-secondary); }
+.blocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 16px; align-items: start; }
+.block { background: var(--havn-bg-tertiary); border: 1px solid var(--havn-border); border-radius: var(--havn-radius-lg); }
+.block h3 { margin: 0; padding: 12px 16px 10px; font-size: 15px; font-weight: 500; border-bottom: 1px solid var(--havn-border);
+  display: flex; justify-content: space-between; gap: 10px; }
+.block h3 span { color: var(--havn-text-secondary); font-weight: 400; font-size: 13px; }
+.block ul { list-style: none; margin: 0; padding: 4px 0; }
+.block li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 7px 16px; align-items: center; }
+.block li + li { border-top: 1px solid var(--havn-border); }
+.block li .c { font-size: 14px; overflow-wrap: anywhere; }
+.block li .t { grid-column: 1; font-size: 12.5px; color: var(--havn-text-secondary); }
+.block li.hid .t { color: var(--havn-text); }
+.sw { grid-column: 2; grid-row: 1 / span 2; display: inline-flex; align-items: center; gap: 8px; background: none; border: 0; padding: 4px 0; font-size: 13px; color: var(--havn-text-secondary); }
+.sw .tr { width: 30px; height: 18px; border-radius: 9px; background: var(--havn-border-light); position: relative; transition: background-color 120ms; }
+.sw .tr::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--havn-bg-tertiary); transition: transform 120ms; }
+.sw[aria-checked="true"] .tr { background: var(--havn-accent); }
+.sw[aria-checked="true"] .tr::after { transform: translateX(12px); }
+.sw .l { width: 44px; text-align: left; }
+.sw:hover .l { color: var(--havn-text); }
+.count { font-size: 14px; }
+.count b { font-size: 28px; font-weight: 500; display: block; line-height: 1.1; }
+
+@media (max-width: 860px) {
+  .sheet { grid-template-columns: 1fr; }
+  .legend { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--havn-border); padding: 16px 20px 20px; }
+  .surface { padding: 16px 16px 120px; }
+  .cards, .blocks { grid-template-columns: 1fr; }
+  .legend .end.step { position: fixed; left: 0; right: 0; bottom: 0; background: var(--havn-bg-secondary); border-top: 1px solid var(--havn-border-light);
+    padding: 12px 20px calc(12px + env(safe-area-inset-bottom)); grid-template-columns: 1fr auto; align-items: center; z-index: 10; }
+  .legend .end.step .count b { font-size: 20px; }
+  .sound span.alt { display: none; } .sound span.now { font-size: 12px; }
+}
+
+</style>
+</head>
+<body data-show="forside">
+<div class="mk" role="region" aria-label="Mockup-kontroller">
+  <span><b>Retning C</b>: Sjøkart</span>
+  <span class="grp"><button data-go="forside">Forside</button><button data-go="kolonner">Kolonner</button><button data-go="plassering">Plassering</button></span>
+  <span class="grp"><button data-theme-set="auto">Auto</button><button data-theme-set="dark">Mørk</button><button data-theme-set="light">Lys</button></span>
+  <button class="push" id="notes-btn">Designnotater</button>
+</div>
+
+<main data-screen="forside">
+  <div class="sheet">
+    <aside class="legend rel"><span class="pin" style="right:12px;top:56px">1</span>
+      <div class="ws"><b>demo</b><a href="#plassering">Ingeniørvisning</a></div>
+      <div class="acts"><button class="btn pri">Still et nytt spørsmål</button><button class="btn">Koble til en datakilde</button></div>
+      <section><h2>Datakilder</h2>
+        <dl class="kv"><div><dt>Eksempelfirma</dt><dd>6 122 rader</dd></div>
+        <div><dt>Tabeller</dt><dd>4</dd></div><div><dt>Sist hentet</dt><dd>i dag kl. 13.06</dd></div></dl></section>
+      <section><h2>Oppdatering</h2><p>Begge svarene bygges hver morgen kl. 06 etter at dataene er hentet.</p></section>
+    </aside>
+    <div class="surface">
+      <div class="cards">
+        <a class="card rel" href="#kolonner"><span class="pin" style="left:8px;top:8px">2</span>
+          <div class="fig"><div class="figcap"><b>1 230 112 kr</b><span>november 2026</span></div><div class="sound" role="img" aria-label="Omsetning per måned, desember 2025 til november 2026, i tusen kroner"><span class="alt" style="left:4.00%;bottom:49.2%" title="des 2025: 1 165 604 kr">1 166</span><span class="" style="left:12.36%;bottom:51.4%" title="jan 2026: 1 217 221 kr">1 217</span><span class="alt" style="left:20.73%;bottom:59.0%" title="feb 2026: 1 399 037 kr">1 399</span><span class="" style="left:29.09%;bottom:62.2%" title="mar 2026: 1 473 600 kr">1 474</span><span class="alt" style="left:37.45%;bottom:60.1%" title="apr 2026: 1 423 555 kr">1 424</span><span class="" style="left:45.82%;bottom:46.0%" title="mai 2026: 1 089 019 kr">1 089</span><span class="alt" style="left:54.18%;bottom:84.0%" title="jun 2026: 1 990 412 kr">1 990</span><span class="" style="left:62.55%;bottom:56.6%" title="jul 2026: 1 341 828 kr">1 342</span><span class="alt" style="left:70.91%;bottom:47.6%" title="aug 2026: 1 126 922 kr">1 127</span><span class="" style="left:79.27%;bottom:47.6%" title="sep 2026: 1 128 665 kr">1 129</span><span class="alt" style="left:87.64%;bottom:62.8%" title="okt 2026: 1 488 151 kr">1 488</span><span class="now" style="left:96.00%;bottom:51.9%" title="nov 2026: 1 230 112 kr">1 230</span><div class="base"></div></div><div class="sx"><span>des 2025</span><span>tusen kr per måned</span><span>nov 2026</span></div></div>
+          <div class="body"><h3>Omsetning per kunde per måned</h3><p class="sum">Summen av fakturert beløp uten mva per kunde og fakturamåned. Kreditnotaer trekkes fra.</p>
+            <div class="chk"><span class="m" aria-hidden="true"></span><span>Hver sum stemmer med radene bak. <span class="d">25 rader kontrollert mot radene bak dem.</span></span></div><div class="chk"><span class="m" aria-hidden="true"></span><span>Salgsinntekter i hovedboken, konto 3000 til 3999. <span class="d">Begge gir 32 244 933,00.</span></span></div>
+            <div class="when">Sist bygget i dag kl. 13.06.</div></div></a>
+        <a class="card rel" href="#kolonner"><span class="pin" style="left:8px;top:8px">3</span>
+          <div class="fig"><div class="figcap"><b>2 529 544 kr</b><span>20 kunder, fem største</span></div><div class="quay"><div><i style="width:100.0%"></i><span>Aasen Landskap AS</span><span>786 424 kr</span></div><div><i style="width:34.2%"></i><span>Bråten Trykkeri AS</span><span>268 979 kr</span></div><div><i style="width:27.2%"></i><span>Sande Revisjon AS</span><span>214 287 kr</span></div><div><i style="width:18.3%"></i><span>Tangen Eiendom AS</span><span>143 549 kr</span></div><div><i style="width:16.1%"></i><span>Fjell Trykkeri AS</span><span>126 884 kr</span></div></div></div>
+          <div class="body"><h3>Utestående per kunde</h3><p class="sum">Ubetalt beløp per kunde, summert over fakturaer som ikke er gjort opp.</p>
+            <div class="chk"><span class="m" aria-hidden="true"></span><span>Hver sum stemmer med radene bak. <span class="d">20 rader kontrollert mot radene bak dem.</span></span></div><div class="chk"><span class="m" aria-hidden="true"></span><span>Utestående på alle fakturaer. <span class="d">Begge gir 2 529 543,95.</span></span></div>
+            <div class="when">Sist bygget i dag kl. 13.06.</div></div></a>
+      </div>
+    </div>
+  </div>
+</main>
+
+<main data-screen="kolonner">
+  <div class="sheet">
+    <aside class="legend">
+      <div class="ws"><b>demo</b><a href="#plassering">Ingeniørvisning</a></div>
+      <div class="rel"><span class="pin" style="right:-8px;top:-4px">4</span>
+        <div class="scale" aria-hidden="true"><span class="line"></span><span class="tick" style="left:0%"></span><span class="tick" style="left:20%"></span><span class="tick" style="left:40%"></span><span class="tick" style="left:60%"></span><span class="tick" style="left:80%"></span><span class="tick" style="left:100%"></span><span class="mark" id="mark" style="--x:60%"></span></div>
+        <div class="scale-x"><span>Ny datakilde</span><span>steg 5 av 6</span></div></div>
+      <h1 tabindex="-1">Hva får språkmodellen se?</h1>
+      <p>En språkmodell skriver beregningene for deg. Den får alltid se navnene på tabeller og kolonner. Innhold får den bare se fra kolonnene du lar stå som synlige, og da noen få eksempelrader. Kolonner som ser ut som personopplysninger er skjult på forhånd. Skjulte kolonner lastes fortsatt inn og kan brukes i tabellene dine.</p>
+      <div class="end step rel"><span class="pin" style="right:-8px;top:-4px">5</span>
+        <div class="count" id="cnt"></div><button class="btn pri">Lagre og fortsett</button></div>
+    </aside>
+    <div class="surface"><div class="blocks"><section class="block"><h3>demo_customer<span>40 rader</span></h3><ul><li class="" data-type="heltall" data-why=""><span class="c">id</span><span class="t">heltall</span><button class="sw" role="switch" aria-checked="true" aria-label="id synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li><li class="hid" data-type="tekst" data-why="navnet tyder på personopplysninger"><span class="c">name</span><span class="t">Skjult: navnet tyder på personopplysninger</span><button class="sw" role="switch" aria-checked="false" aria-label="name synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Skjult</span></button></li><li class="" data-type="tekst" data-why=""><span class="c">organization_number</span><span class="t">tekst</span><button class="sw" role="switch" aria-checked="true" aria-label="organization_number synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li><li class="hid" data-type="tekst" data-why="navnet tyder på personopplysninger"><span class="c">contact_person</span><span class="t">Skjult: navnet tyder på personopplysninger</span><button class="sw" role="switch" aria-checked="false" aria-label="contact_person synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Skjult</span></button></li><li class="hid" data-type="tekst" data-why="navnet tyder på personopplysninger"><span class="c">email</span><span class="t">Skjult: navnet tyder på personopplysninger</span><button class="sw" role="switch" aria-checked="false" aria-label="email synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Skjult</span></button></li><li class="hid" data-type="tekst" data-why="navnet tyder på personopplysninger"><span class="c">phone</span><span class="t">Skjult: navnet tyder på personopplysninger</span><button class="sw" role="switch" aria-checked="false" aria-label="phone synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Skjult</span></button></li><li class="hid" data-type="tekst" data-why="navnet tyder på personopplysninger"><span class="c">postal_address</span><span class="t">Skjult: navnet tyder på personopplysninger</span><button class="sw" role="switch" aria-checked="false" aria-label="postal_address synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Skjult</span></button></li><li class="" data-type="tekst" data-why=""><span class="c">city</span><span class="t">tekst</span><button class="sw" role="switch" aria-checked="true" aria-label="city synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li><li class="" data-type="ja eller nei" data-why=""><span class="c">is_inactive</span><span class="t">ja eller nei</span><button class="sw" role="switch" aria-checked="true" aria-label="is_inactive synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li></ul></section><section class="block"><h3>demo_invoice<span>1 495 rader</span></h3><ul><li class="" data-type="heltall" data-why=""><span class="c">id</span><span class="t">heltall</span><button class="sw" role="switch" aria-checked="true" aria-label="id synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li><li class="" data-type="heltall" data-why=""><span class="c">invoice_number</span><span class="t">heltall</span><button class="sw" role="switch" aria-checked="true" aria-label="invoice_number synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li><li class="" data-type="heltall" data-why=""><span class="c">customer_id</span><span class="t">heltall</span><button class="sw" role="switch" aria-checked="true" aria-label="customer_id synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li><li class="" data-type="dato" data-why=""><span class="c">invoice_date</span><span class="t">dato</span><button class="sw" role="switch" aria-checked="true" aria-label="invoice_date synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li><li class="" data-type="dato" data-why=""><span class="c">due_date</span><span class="t">dato</span><button class="sw" role="switch" aria-checked="true" aria-label="due_date synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li><li class="" data-type="ja eller nei" data-why=""><span class="c">is_credit_note</span><span class="t">ja eller nei</span><button class="sw" role="switch" aria-checked="true" aria-label="is_credit_note synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li><li class="" data-type="tekst" data-why=""><span class="c">currency</span><span class="t">tekst</span><button class="sw" role="switch" aria-checked="true" aria-label="currency synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li><li class="" data-type="desimaltall" data-why=""><span class="c">amount_excl_vat</span><span class="t">desimaltall</span><button class="sw" role="switch" aria-checked="true" aria-label="amount_excl_vat synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li><li class="" data-type="desimaltall" data-why=""><span class="c">amount_incl_vat</span><span class="t">desimaltall</span><button class="sw" role="switch" aria-checked="true" aria-label="amount_incl_vat synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li><li class="" data-type="desimaltall" data-why=""><span class="c">amount_outstanding</span><span class="t">desimaltall</span><button class="sw" role="switch" aria-checked="true" aria-label="amount_outstanding synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li><li class="hid" data-type="tekst" data-why="fritekst som kan inneholde navn"><span class="c">comment</span><span class="t">Skjult: fritekst som kan inneholde navn</span><button class="sw" role="switch" aria-checked="false" aria-label="comment synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Skjult</span></button></li></ul></section><section class="block"><h3>demo_ledger_account<span>6 rader</span></h3><ul><li class="" data-type="heltall" data-why=""><span class="c">number</span><span class="t">heltall</span><button class="sw" role="switch" aria-checked="true" aria-label="number synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li><li class="" data-type="tekst" data-why=""><span class="c">name</span><span class="t">tekst</span><button class="sw" role="switch" aria-checked="true" aria-label="name synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li></ul></section><section class="block"><h3>demo_ledger_posting<span>4 581 rader</span></h3><ul><li class="" data-type="heltall" data-why=""><span class="c">id</span><span class="t">heltall</span><button class="sw" role="switch" aria-checked="true" aria-label="id synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li><li class="" data-type="heltall" data-why=""><span class="c">voucher_number</span><span class="t">heltall</span><button class="sw" role="switch" aria-checked="true" aria-label="voucher_number synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li><li class="" data-type="dato" data-why=""><span class="c">date</span><span class="t">dato</span><button class="sw" role="switch" aria-checked="true" aria-label="date synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li><li class="" data-type="heltall" data-why=""><span class="c">account_number</span><span class="t">heltall</span><button class="sw" role="switch" aria-checked="true" aria-label="account_number synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li><li class="" data-type="heltall" data-why=""><span class="c">customer_id</span><span class="t">heltall</span><button class="sw" role="switch" aria-checked="true" aria-label="customer_id synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li><li class="" data-type="desimaltall" data-why=""><span class="c">amount</span><span class="t">desimaltall</span><button class="sw" role="switch" aria-checked="true" aria-label="amount synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li><li class="" data-type="tekst" data-why=""><span class="c">description</span><span class="t">tekst</span><button class="sw" role="switch" aria-checked="true" aria-label="description synlig for språkmodellen"><span class="tr" aria-hidden="true"></span><span class="l">Synlig</span></button></li></ul></section></div></div>
+  </div>
+</main>
+
+<section data-screen="plassering" aria-label="Plassering i ingeniørvisningen">
+  <div class="place">
+    <nav class="rail" aria-label="Utdrag av navigasjonen i ingeniørvisningen">
+      <div class="logo"></div>
+      <div class="ri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 11l8-6 8 6v8h-5v-5H9v5H4z"/></svg>Home</div>
+      <div class="ri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/></svg>Data</div>
+      <div class="sp"></div>
+      <div class="ri new rel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="4" width="16" height="10" rx="1.5"/><path d="M12 14v6M8 9h8"/></svg>Simple view<span class="pin" style="left:-10px;top:-10px">1</span></div>
+      <div class="ri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="5" width="16" height="13" rx="2"/><path d="M8 10h8M8 13h5"/></svg>Agent</div>
+      <div class="ri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>Settings</div>
+    </nav>
+    <div class="txt">
+      <h2>Lenken «Simple view» i ingeniørvisningen</h2>
+      <p>Den står først i den nedre gruppen i <code>NavRail.jsx</code>, over Agent og Settings, med samme
+      knappstil som de andre. Den vises bare når <code>GET /api/simple/config</code> sier at funksjonen er på,
+      og setter <code>havn_view</code> til <code>simple</code> før den går til <code>/simple</code>.</p>
+      <p>Under 760 px blir navigasjonen en bunnlinje som skjuler den nedre gruppen. Lenken følger gruppen og
+      vises ikke på telefon. Der når man forenklet visning på <code>/simple</code> eller via
+      <code>default_view</code>. Alternativet er en sjette knapp i bunnlinjen, som tar plass fra de fem
+      hovedmålene. Jeg anbefaler å la den følge gruppen.</p>
+    </div>
+  </div>
+</section>
+
+<aside class="notes-panel" aria-label="Designnotater">
+<h2>Retning C: Sjøkart</h2>
+
+<p>Middels tett. To flater, som et sjøkart: en tegnforklaring til venstre som bærer steget, handlingene og
+konteksten, og en arbeidsflate til høyre med innholdet. Det eneste som beveger seg er merket på målestokken.</p>
+<ol>
+<li><b>Tegnforklaringen</b> er 340 px og står fast mens flaten ruller. På forsiden holder den handlingene,
+kilden og når svarene oppdateres. Under 860 px legger den seg over flaten.</li>
+<li><b>Loddskudd i stedet for en linje</b>: de siste tolv månedene står som tall i tusen kroner, plassert i
+høyde etter verdien fra null, slik dybder skrives på et sjøkart. Siste måned står i full tekstfarge og halvfet.</li>
+<li><b>Utestående vises som kailengder</b>: fem kunder, lengden etter beløp, navn og beløp skrevet på linjen.</li>
+<li><b>Målestokken</b> med seks streker viser hvor i økten man er. Merket glir til neste strek over 300 ms med
+cubic-bezier(0.2, 0, 0, 1) når steget skifter, og det er den ene bevegelsen.</li>
+<li><b>Hovedhandlingen og tellingen</b> står nederst i tegnforklaringen. På telefon blir de en fast linje i
+bunnen av vinduet. Kolonnene ligger i én blokk per kildetabell med en bryter som sier Synlig eller Skjult i ord.</li>
+</ol>
+
+
+<p><b>Felles for alle tre.</b> Farger, radius og skrift er havn-dark og havn-light fra
+<code>themes.js</code>, med Outfit, som er standard skrift. Tallene er hentet fra eksempelfirmaet, bygget gjennom
+veiviseren med HAVN_DEMO_END_MONTH=2026-11. Havneillustrasjonene i <code>public/onboarding/</code> er ikke brukt:
+de er tegnet for mørk bakgrunn med lysende lykter, og glød står på forbudslisten. Motivet er hentet fra
+tidevannstabeller, kaiskilt og sjøkart i stedet.</p>
+<p><code>/api/simple/home</code> gir i dag de fem første radene i svaret, som for omsetning er
+desember 2024. Kortene viser siste måned, så forhåndsvisningen må sorteres synkende på tidskolonnen.</p>
+
+</aside>
+<script>
+
+const N = 29;
+function recount() {
+  const h = document.querySelectorAll('.sw[aria-checked="false"]').length;
+  document.getElementById('cnt').innerHTML = '<b>' + h + ' skjult</b>av ' + N + ' kolonner';
+}
+document.querySelectorAll('.sw').forEach(sw => sw.addEventListener('click', () => {
+  const on = sw.getAttribute('aria-checked') !== 'true';
+  sw.setAttribute('aria-checked', String(on));
+  sw.querySelector('.l').textContent = on ? 'Synlig' : 'Skjult';
+  const li = sw.closest('li'); li.classList.toggle('hid', !on);
+  li.querySelector('.t').textContent = on ? li.dataset.type : 'Skjult' + (li.dataset.why ? ': ' + li.dataset.why : ' av deg');
+  recount();
+}));
+recount();
+window.onScreen = s => {
+  const m = document.getElementById('mark');
+  if (s === 'kolonner') { m.style.setProperty('--x', '60%'); requestAnimationFrame(() => requestAnimationFrame(() => m.style.setProperty('--x', '80%'))); }
+};
+
+
+(function () {
+  const b = document.body, root = document.documentElement;
+  const screens = ['forside', 'kolonner', 'plassering'];
+  function show(s) {
+    if (!screens.includes(s)) s = 'forside';
+    b.dataset.show = s;
+    document.querySelectorAll('[data-go]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.go === s)));
+    if (window.onScreen) window.onScreen(s);
+  }
+  document.querySelectorAll('[data-go]').forEach(x => x.addEventListener('click', () => { location.hash = x.dataset.go; }));
+  window.addEventListener('hashchange', () => show(location.hash.slice(1)));
+  const q = new URLSearchParams(location.search);
+  function theme(t) {
+    if (t === 'auto') delete root.dataset.theme; else root.dataset.theme = t;
+    document.querySelectorAll('[data-theme-set]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.themeSet === t)));
+  }
+  document.querySelectorAll('[data-theme-set]').forEach(x => x.addEventListener('click', () => theme(x.dataset.themeSet)));
+  theme(q.get('theme') || 'auto');
+  if (q.get('notes')) b.classList.add('notes');
+  document.getElementById('notes-btn').addEventListener('click', () => b.classList.toggle('notes'));
+  show(location.hash.slice(1));
+})();
+
+</script>
+</body>
+</html>

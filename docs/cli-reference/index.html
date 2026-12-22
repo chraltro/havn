@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -53,7 +53,7 @@
       
     
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -465,6 +465,25 @@
     
   
   Ask
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../simple-view/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Simple View
 
       </a>
     </li>
@@ -1302,6 +1321,33 @@
     
   
     Ask
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../simple-view/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Simple View
   
 
     
@@ -3004,6 +3050,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#havn-registry" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        havn registry
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#havn-ai-usage" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        havn ai usage
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#havn-version" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4375,6 +4443,28 @@
     <span class="md-ellipsis">
       
         havn packages
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#havn-registry" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        havn registry
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#havn-ai-usage" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        havn ai usage
       
     </span>
   </a>
@@ -6085,6 +6175,19 @@ havn<span class="w"> </span>packages<span class="w"> </span>remove<span class="w
 or <code>{name, path}</code>, installed into <code>havn_packages/</code>, and pinned by
 <code>havn_packages.lock</code>. A package's models are namespaced into <code>&lt;pkg&gt;_&lt;schema&gt;</code>
 and selectable with <code>package:&lt;name&gt;</code>.</p>
+<h3 id="havn-registry">havn registry<a class="headerlink" href="#havn-registry" title="Permanent link">&para;</a></h3>
+<p>Review the questions the <a href="../simple-view/">simple view</a> has learned, and offer them to every workspace that shares the registry (<code>HAVN_REGISTRY_DIR</code>, default <code>.havn/registry</code>).</p>
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>registry<span class="w"> </span>list<span class="w">                    </span><span class="c1"># candidates, approved questions, and requests it could not handle</span>
+havn<span class="w"> </span>registry<span class="w"> </span>show<span class="w"> </span>ID<span class="w">                 </span><span class="c1"># the question, its plan and every value to review</span>
+havn<span class="w"> </span>registry<span class="w"> </span>approve<span class="w"> </span>ID<span class="w"> </span><span class="o">[</span>--reviewed<span class="o">]</span><span class="w"> </span><span class="c1"># offer it; refused while values wait for review, unless --reviewed</span>
+havn<span class="w"> </span>registry<span class="w"> </span>reject<span class="w"> </span>ID<span class="w">               </span><span class="c1"># delete the candidate</span>
+</code></pre></div>
+<h3 id="havn-ai-usage">havn ai usage<a class="headerlink" href="#havn-ai-usage" title="Permanent link">&para;</a></h3>
+<p>Tokens used by the simple view's language model, per day and model. A <code>~</code> marks a figure estimated from the length of the text, for providers that report no count.</p>
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>ai<span class="w"> </span>usage<span class="w">                    </span><span class="c1"># this month (UTC)</span>
+havn<span class="w"> </span>ai<span class="w"> </span>usage<span class="w"> </span>--month<span class="w"> </span><span class="m">2026</span>-12<span class="w">    </span><span class="c1"># another month</span>
+havn<span class="w"> </span>ai<span class="w"> </span>usage<span class="w"> </span>--csv
+</code></pre></div>
 <h3 id="havn-version">havn version<a class="headerlink" href="#havn-version" title="Permanent link">&para;</a></h3>
 <p>Manage warehouse versions with Parquet-based time travel. <code>havn version</code> (or <code>havn version list</code>) lists tracked versions; other actions create, diff, restore, show a table timeline, or clean up old versions.</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>version<span class="w"> </span>list<span class="w">                          </span><span class="c1"># list tracked versions (default action)</span>
