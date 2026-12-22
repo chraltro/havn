@@ -3,6 +3,8 @@ name: Publish to PyPI
 on:
   release:
     types: [published]
+  # Publish the version in pyproject.toml from main by hand, without a release.
+  workflow_dispatch:
 
 permissions:
   id-token: write
