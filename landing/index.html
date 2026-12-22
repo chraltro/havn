@@ -270,7 +270,7 @@ footer a { color: var(--muted); }
   <dl class="facts">
     <div><dt>1 file</dt><dd>holds the whole warehouse</dd></div>
     <div><dt>1 package</dt><dd>no services to run beside it</dd></div>
-    <div><dt>14 connectors</dt><dd>databases, SaaS APIs, files</dd></div>
+    <div><dt>15 connectors</dt><dd>databases, SaaS APIs, files</dd></div>
     <div><dt>~3 seconds</dt><dd>to load and build the sample project</dd></div>
   </dl>
 </div>
@@ -324,6 +324,35 @@ footer a { color: var(--muted); }
   </div>
 </section>
 
+<section id="simple">
+  <div class="wrap fit">
+    <div>
+      <h2>Answers without writing SQL</h2>
+      <p>
+        The simple view, new in 0.5, is a second front end at <code>/simple</code>.
+        You connect a source and type a question in Norwegian or English. havn
+        shows how it will be calculated before anything is built, then builds it
+        and shows the number.
+      </p>
+      <p>
+        What it builds is ordinary SQL files and a metric in your project, so
+        whoever looks after havn can read and change them. It is off until you
+        <a href="./docs/simple-view/">turn it on in project.yml</a>. An invented
+        Norwegian company with two years of invoices is included to try it on.
+      </p>
+    </div>
+    <div>
+      <h2>How the number is checked</h2>
+      <ul>
+        <li>Up to 25 rows of the answer are added up again from the records behind them. If one differs, the build is undone. A figure that cannot be rebuilt that way, such as a ratio, is marked as not checked.</li>
+        <li>The total is compared with a figure read straight from one source table. A difference is shown next to the answer, and a control marked strict undoes the build.</li>
+        <li>Clicking a figure opens the invoices or postings behind it.</li>
+        <li>Questions in your own words go to a language model, through Claude Code or an API key. It gets values only from columns someone has marked visible. The three ready questions about invoices use no model.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
 <section>
   <div class="wrap">
     <h2>What comes with it</h2>
@@ -332,7 +361,7 @@ footer a { color: var(--muted); }
       the command line and the web UI.
     </p>
     <table class="contents">
-      <tr><th scope="row">Loading data</th><td>Python scripts with a database connection ready to use, plus connectors for Postgres, MySQL, Snowflake, BigQuery, Redshift, Databricks, Stripe, HubSpot, Shopify, Google Sheets, S3, CSV, REST and webhooks.</td><td><code>havn connect</code><br><code>havn run</code></td></tr>
+      <tr><th scope="row">Loading data</th><td>Python scripts with a database connection ready to use, plus connectors for Postgres, MySQL, Snowflake, BigQuery, Redshift, Databricks, Stripe, HubSpot, Shopify, Tripletex, Google Sheets, S3, CSV, REST and webhooks. Tripletex is new and has not yet been run against a real account.</td><td><code>havn connect</code><br><code>havn run</code></td></tr>
       <tr><th scope="row">Modelling</th><td>SQL or Python models as views, tables, incremental tables (merge, append, delete+insert, microbatch) or SCD2 snapshots. Graph selectors such as <code>+gold.orders</code> and <code>tag:daily</code>.</td><td><code>havn transform</code></td></tr>
       <tr><th scope="row">Testing</th><td>Inline assertions, YAML contracts, unit tests with fixture rows, and a bind pass that catches unknown columns and type errors before anything runs.</td><td><code>havn check</code><br><code>havn test</code></td></tr>
       <tr><th scope="row">Shipping</th><td>Environments with their own warehouse file. Deploy plans that show what will rebuild, a pre-deploy snapshot, and rollback when a deploy fails.</td><td><code>havn deploy prod --plan</code></td></tr>

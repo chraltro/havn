@@ -63,6 +63,9 @@ GROUP BY 1, 2
 
 havn picks up `silver.customers` and `silver.orders` as upstream models from the SQL itself. Add `@depends_on` only when you reference a dependency through a function or string that the parser can't see. Other directives: `@description`, `@assert <expr>` for data-quality assertions, `@col <name>: <doc>` for column-level docs.
 
+### Simple View
+A second front end at `/simple` for people who do not write SQL. They connect a source, type a question, and approve a plan in plain words. havn builds the models and the metric, checks the number against the rows behind it and against a control total from the source, and undoes the build if the rows do not add up. Off by default; see [Simple view](docs/simple-view.md).
+
 ### Python Models
 A `.py` file in `transform/` with an `@model` function is a DAG node like a `.sql` file. It builds as a table, incremental or snapshot, with the same assertions, selectors, change detection and run log. `ref("schema.name")` declares dependencies, and `havn validate` checks the file without running it. See [Python models](docs/python-models.md).
 

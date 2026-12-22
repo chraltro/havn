@@ -38,7 +38,7 @@ Plain SQL with `@config` directives. Dependencies are auto-extracted from `FROM`
 Inline assertions (`@assert row_count > 0`, `@assert unique(id)`), YAML contracts, column profiling, and freshness monitoring.
 
 ### Connectors
-Pre-built connectors for PostgreSQL, MySQL, Stripe, Shopify, HubSpot, Google Sheets, REST APIs, S3/GCS, CSV, webhooks, and the warehouses BigQuery, Snowflake, Redshift and Databricks.
+Pre-built connectors for PostgreSQL, MySQL, Stripe, Shopify, HubSpot, Tripletex, Google Sheets, REST APIs, S3/GCS, CSV, webhooks, and the warehouses BigQuery, Snowflake, Redshift and Databricks.
 
 ### Web UI
 React SPA with Monaco code editor, interactive DAG visualization, table browser, query runner, and notebook support.

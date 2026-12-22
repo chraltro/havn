@@ -4,6 +4,8 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-22
+
 ### Added
 
 - **Simple view**, a second front end at `/simple` for people who do not write
@@ -28,6 +30,12 @@ All notable changes to havn are documented in this file.
   document and not yet run against a real account.
 - **Sample company connector** (`demo_accounting`): invented invoices and ledger
   postings for a Norwegian company, for trying havn without data of your own.
+
+### Changed
+
+- The first time 0.5.0 opens a warehouse for writing it adds two tables to
+  `_havn`, `ai_column_visibility` and `ai_calls`. Both stay empty unless the
+  simple view is used.
 
 ## [0.4.1] - 2026-12-11
 
