@@ -184,7 +184,8 @@ All notable changes to havn are documented in this file.
 - A model that is a view can be restored in Rewind. It failed with an error.
 - **A contract with `severity: warn` failed the command.** `havn contracts` and
   `havn check` exited with 1 for it. They now print a warning and exit with 0,
-  unless `escalate_after` has made it an error.
+  unless `escalate_after` has made it an error. `havn check` did the same for an
+  `@assert` with `severity=warn`, which is now a warning too.
 - The **Scheduler** section in the web UI's settings was always empty. It lists
   the streams that have a schedule.
 - A `.dpnb` file made with **+** on a folder in the file list was empty and did
