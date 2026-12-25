@@ -1,6 +1,8 @@
 # CLI Reference
 
-Complete reference for all `havn` CLI commands. Run `havn --help` or `havn <command> --help` for built-in help.
+Every `havn` command. `havn --help` and `havn <command> --help` print the same options.
+
+Most commands take `--project, -p` with the folder of the project (the current one if you leave it out), and many take `--env, -e` with an [environment](environments.md).
 
 ## Project Management
 
@@ -23,7 +25,7 @@ havn init [NAME] [--dir PATH] [--empty] [--backend duckdb|ducklake] [--from SOUR
 
 A target directory that already has files in it (other than `.git/`) is refused. With `--force`, only the scaffold files that do not exist yet are written; existing files, `.env` and `project.yml` included, are never overwritten.
 
-Creates project structure with sample earthquake data pipeline, seeds, contracts, and notebooks.
+The project gets a sample pipeline with earthquake data, seeds, contracts and a notebook, and instructions for AI assistants. [Getting Started](getting-started.md) lists the files.
 
 ### havn validate
 
@@ -41,10 +43,9 @@ havn validate [--project PATH] [--bind | --no-bind] [--schema-drift | --no-schem
 
 Checks `project.yml` parsing, directory structure, stream actions, model dependencies, circular dependencies, environment variable references and each model's `@config` header: an unknown key or materialization is an error, and a key that has no effect on the model's materialization (such as `incremental_strategy` on a table) is a warning. `havn check` runs the same header checks.
 
-With the bind pass on, each model is also created as a view inside a throwaway
-shadow catalog -- a private in-memory database with no attachment to the
-warehouse and no file access -- and described, which resolves output types and
-reports **bind errors** with a line number:
+With the bind pass on, each model is also created as a view in a temporary
+database in memory, which has no access to the warehouse or to files. That
+resolves the output types and reports **bind errors** with a line number:
 
 ```
   error gold.summary:4: bind error: Referenced column "no_such_column" not found in FROM clause!
@@ -127,19 +128,23 @@ havn backup-verify BACKUP_PATH [--project PATH]
 
 ### havn clear
 
-Remove the sample project files and leave an empty project.
+Turn the sample project into an empty one.
 
 ```bash
 havn clear [--project PATH]
 ```
+
+It asks first, and then deletes **everything** in `ingest/`, `transform/`, `export/`, `macros/`, `seeds/`, `contracts/` and `notebooks/`, files of your own included, together with the warehouse, `.havn/`, `_snapshots/` and `output/`. It also writes a new `project.yml`, so connections you have added are gone. It only runs in a project whose `project.yml` says `sample: true`.
 
 ### havn backup-restore
 
 Restore the warehouse database from a backup.
 
 ```bash
-havn backup-restore BACKUP_PATH [--project PATH]
+havn backup-restore BACKUP_PATH [--no-verify] [--project PATH]
 ```
+
+`--no-verify` skips the check before the restore.
 
 The backup is verified first (including its manifest checksum), copied to a temporary file beside the warehouse and swapped in with an atomic rename, so a failure part-way leaves the original warehouse and its WAL untouched. A warehouse held open by another process (such as `havn serve`) is reported as such; stop that process and retry.
 
@@ -249,18 +254,18 @@ havn transform gold.orders --defer-snapshot    # prod is busy; read a copy
 other environment's warehouse file directly, so that file must not be open
 for writing anywhere else. When it is, the run stops with the holder's PID
 and `--defer-snapshot` is the way through. See
-[Environments: Defer](environments#defer).
+[Environments: Defer](environments.md#defer).
 
 `--event-time-start` / `--event-time-end` process exactly that range of
 windows instead of resuming from recorded state; either may be given alone,
 and the end is exclusive. `--force` on a microbatch model reprocesses every
 window from its `begin`. See
-[Microbatch incremental models](transforms#microbatch-incremental-models).
+[Microbatch incremental models](transforms.md#microbatch-incremental-models).
 
 A selector that matched nothing is a warning; a run that selected nothing at
 all exits non-zero. The exception is a selection made only of `state:modified`
 selectors: when nothing has changed it prints a message and exits 0, so a CI
-run with nothing to build passes. Full grammar: [Selecting models](transforms#selecting-models).
+run with nothing to build passes. Full grammar: [Selecting models](transforms.md#selecting-models).
 
 ### havn ls
 
@@ -291,10 +296,10 @@ matched.
 
 ### havn jobs
 
-Manage orchestration jobs, the YAML files in `orchestration/` (see [Pipelines](pipelines.md#orchestration-jobs)). `NAME` is the job's `name:` or its file name without the extension. A stream defined under `streams:` in `project.yml` is run with `havn stream NAME` instead.
+Manage orchestration jobs, the YAML files in `orchestration/` (see [Orchestration Jobs](orchestration-jobs.md)). `NAME` is the job's `name:` or its file name without the extension. A stream defined under `streams:` in `project.yml` is run with `havn stream NAME` instead.
 
 ```bash
-havn jobs [--project PATH]                       # list jobs with last and next run
+havn jobs list [--project PATH]                  # jobs with last and next run; the default
 havn jobs preview NAME [--project PATH]          # the resolved plan, nothing runs
 havn jobs run NAME [--force] [--env NAME] [--project PATH]
 havn jobs history [--job NAME] [--limit N] [--project PATH]
@@ -371,7 +376,7 @@ Rows for models that change detection found unchanged (`skipped`) are hidden; `-
 
 ## Semantic Layer
 
-Metrics are defined as YAML in the project's `metrics/` directory. See [Semantic Layer](semantic-layer) for the definition format.
+Metrics are defined as YAML in the project's `metrics/` directory. See [Semantic Layer](semantic-layer.md) for the definition format.
 
 ### havn metrics
 
@@ -453,13 +458,13 @@ in `tests/unit/`. Pass `--no-unit-tests` to skip the last step.
 Run model unit tests: fixture rows in, expected rows out.
 
 ```bash
-havn test [--model NAME] [-v] [--env NAME] [--project PATH]
+havn test [--model NAME] [--verbose] [--env NAME] [--project PATH]
 ```
 
 Each test runs its model against the mock rows declared in `tests/unit/*.yml`
 on a throwaway in-memory DuckDB, so nothing is read from or written to the
-warehouse. `-v` prints the rows that differ. Exits 1 if any test fails.
-See [Unit Tests](unit-tests).
+warehouse. `--verbose, -v` prints the rows that differ. Exits 1 if any test fails.
+See [Unit Tests](unit-tests.md).
 
 ### havn freshness
 
@@ -562,6 +567,15 @@ Promote SQL to a transform model file.
 havn promote SQL_SOURCE [--name NAME] [--schema NAME] [--desc TEXT] [--file PATH] [--overwrite] [--project PATH]
 ```
 
+| Flag | Default | Description |
+|------|---------|-------------|
+| `SQL_SOURCE` | none | SQL, or the path of a `.sql` file or a `.dpnb` notebook. Of a notebook, the last SQL cell is used. |
+| `--name, -n` | none | Model name |
+| `--schema, -s` | `bronze` | Target schema |
+| `--desc` | none | Description of the model |
+| `--file, -f` | none | Read the SQL from this file instead |
+| `--overwrite` | false | Replace a model file that exists |
+
 ### havn debug
 
 Generate a debug notebook for a failed model.
@@ -586,18 +600,7 @@ havn snapshot delete NAME [--project PATH]
 
 ### havn diff
 
-Compare model SQL output against materialized tables. Three modes:
-
-```bash
-# Single model: diff one specific table
-havn diff gold.orders
-
-# Changed + downstream (default): only diff models with SQL changes
-havn diff
-
-# Full database: diff everything
-havn diff --full
-```
+Run the SQL of the models and compare the result with the tables, without changing anything.
 
 ```bash
 havn diff [TARGETS...] [--target SCHEMA] [--format FMT] [--rows] [--full] [--against REF] [--snapshot NAME] [--exit-nonzero-on-change] [--project PATH]
@@ -605,75 +608,59 @@ havn diff [TARGETS...] [--target SCHEMA] [--format FMT] [--rows] [--full] [--aga
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `TARGETS` | none | Specific models to diff (single mode) |
-| `--target, -t` | none | Diff all models in a schema |
+| `TARGETS` | every model | Models to compare |
+| `--target, -t` | none | Only the models in one schema |
 | `--format, -f` | `table` | Output format: `table` or `json` |
-| `--rows` | false | Include sample rows |
-| `--full` | false | Show all changed rows, not just samples |
-| `--against` | none | Git-aware: only diff models changed vs a branch/ref |
-| `--snapshot` | none | Compare against a named snapshot |
-| `--exit-nonzero-on-change` | false | Exit with code 2 if any model has added/removed/modified rows or schema changes (for CI) |
+| `--rows` | false | Print sample rows |
+| `--full` | false | Print every changed row |
+| `--against` | none | Only models whose files differ from a git branch, tag or commit |
+| `--snapshot` | none | Compare with a snapshot made by `havn snapshot create` |
+| `--exit-nonzero-on-change` | false | Exit with code 2 when a model has changed rows or columns, or cannot be compared (for CI) |
 
-When no targets are given, diff uses change detection to only diff models whose SQL (or upstream) actually changed, plus their downstream dependents. This is much faster than diffing the entire database.
+```bash
+havn diff                    # every model
+havn diff gold.orders        # one model, with details
+havn diff --against main     # models you have changed on this branch
+```
+
+See [Versioning](versioning.md) for how rows are matched.
 
 ## Connectors
 
 ### havn connect
 
-Set up a data connector.
+Set up a data source: test the connection, write the ingest script and add it to `project.yml`.
 
 ```bash
-havn connect TYPE [--name NAME] [--tables LIST] [--schema NAME] [--schedule CRON] [--test] [--discover] [--config JSON] [--set KEY=VALUE] [--host H] [--port P] [--database D] [--user U] [--password P] [--url U] [--api-key K] [--token T] [--path P] [--project PATH]
+havn connect TYPE [OPTIONS] [--project PATH]
+havn connect list              # the types there are
 ```
 
-Use `havn connect list` to show available connector types.
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--name, -n` | made from the type | Name of the connection |
+| `--tables, -t` | all | Tables to fetch, separated by commas |
+| `--schema, -s` | `landing` | Schema to put them in |
+| `--schedule` | none | Cron expression |
+| `--test` | false | Only test the connection |
+| `--discover` | false | Only list the tables that can be fetched |
+| `--config, -c` | none | Settings as JSON, or a file with JSON |
+| `--set KEY=VALUE` | none | One setting; repeat for more |
+| `--host`, `--port`, `--database`, `--user`, `--password`, `--url`, `--api-key`, `--token`, `--path` | none | Short forms of common settings |
 
-### havn connectors list
+[Connectors](connectors.md) lists the settings of each type.
 
-List configured connectors.
+### havn connectors
 
-```bash
-havn connectors list [--project PATH]
-```
-
-### havn connectors test
-
-Test a configured connector.
-
-```bash
-havn connectors test CONNECTION_NAME [--project PATH]
-```
-
-### havn connectors sync
-
-Run sync for a connector.
+Work with the connections that are set up. The name is the one in `project.yml`.
 
 ```bash
-havn connectors sync CONNECTION_NAME [--project PATH]
-```
-
-### havn connectors regenerate
-
-Regenerate the ingest script for a connector.
-
-```bash
-havn connectors regenerate CONNECTION_NAME [--project PATH]
-```
-
-### havn connectors remove
-
-Remove a connector (script and config).
-
-```bash
-havn connectors remove CONNECTION_NAME [--project PATH]
-```
-
-### havn connectors available
-
-List all available connector types.
-
-```bash
-havn connectors available
+havn connectors list                  # connections in this project
+havn connectors available             # types there are
+havn connectors test NAME             # test the connection
+havn connectors sync NAME             # run its ingest script
+havn connectors regenerate NAME       # write the script again from the settings
+havn connectors remove NAME           # delete the script and the settings
 ```
 
 ## CDC
@@ -687,8 +674,9 @@ havn cdc ACTION [--connector NAME] [--table NAME] [--project PATH]
 ```
 
 Actions:
-- `status` -- Show CDC state for all connectors
-- `reset` -- Reset watermarks (requires `--connector`)
+
+- `status`: show the state of each table
+- `reset`: forget how far a connector has come, so the next sync starts over. Needs `--connector`; `--table` limits it to one table.
 
 ## Scheduling
 
@@ -715,31 +703,24 @@ havn watch [--route GLOB] [--project PATH]
 
 ## Masking
 
-### havn mask list
+### havn mask
 
-List all masking policies.
-
-```bash
-havn mask list [--project PATH]
-```
-
-### havn mask add
-
-Add a masking policy. Supports all 14 methods (`hash`, `redact`, `null`,
-`partial`, `truncate`, `email`, `phone`, `first_initial`, `ip_address`,
-`credit_card`, `range`, `noise`, `date_shift`, `consistent_hash`).
+Manage masking policies. See [Masking](masking.md).
 
 ```bash
-havn mask add --schema S --table T --column C --method M [--show-first N] [--show-last N] [--project PATH]
+havn mask list
+havn mask add --schema S --table T --column C --method M [OPTIONS]
+havn mask remove --id POLICY_ID
 ```
 
-### havn mask remove
-
-Remove a masking policy by ID.
-
-```bash
-havn mask remove --id POLICY_ID [--project PATH]
-```
+| Flag | Description |
+|------|-------------|
+| `--schema, -s`, `--table, -t`, `--column, -c` | The column to mask |
+| `--method, -m` | `hash`, `redact`, `null`, `partial`, `truncate`, `email`, `phone`, `first_initial`, `ip_address`, `credit_card`, `range`, `noise`, `date_shift` or `consistent_hash` |
+| `--show-first`, `--show-last` | With `partial`: how many characters to leave at the start and the end |
+| `--condition-column`, `--condition-value` | Only mask rows where this column has this value |
+| `--id` | For `remove`: the full id, as `GET /api/masking/policies` shows it. `havn mask list` prints only the start of it. |
+| `--env, -e` | Environment override |
 
 ## Governance
 
@@ -786,7 +767,12 @@ havn pii [RELATION] [--env NAME] [--project PATH]
 A warehouse per git branch: build what the branch changed, diff it against the base. Requires `branches: {enabled: true}` in `project.yml`; see [Branches](branches.md).
 
 ```bash
-havn branch status|build|diff|list|reset|clean
+havn branch status
+havn branch build
+havn branch diff [MODELS...]
+havn branch list
+havn branch reset
+havn branch clean
 ```
 
 | Subcommand | Description |
@@ -986,38 +972,43 @@ The password must be at least 8 characters. `--role, -r` defaults to `viewer`.
 Start the web UI server.
 
 ```bash
-havn serve [--port PORT] [--host HOST] [--auth] [--env NAME] [--project PATH]
+havn serve [--port PORT] [--host HOST] [--auth] [--schedule] [--watch] [--env NAME] [--project PATH]
 ```
 
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--port` | 3000 | Server port |
 | `--host` | 127.0.0.1 | Server host |
-| `--auth` | false | Enable authentication |
-| `--env` | none | Environment to use |
+| `--auth` | false | Require [sign-in](auth.md) |
+| `--schedule, -s` | false | Run [schedules](scheduler.md) in the server |
+| `--watch, -w` | false | Rebuild models when their files change |
+| `--env, -e` | none | Environment to use |
 
-## Version
+## Environments and Packages
 
 ### havn env
 
-Manage active environment.
+Choose the environment that commands use when they have no `--env`.
 
 ```bash
 havn env ACTION [NAME]
 ```
 
 Actions:
-- `list` — Show all environments, mark active with star
-- `use <name>` — Set active environment (writes `.havn-env`)
-- `show` — Show current active environment, plus its defer target and whether
+
+- `list`: Show all environments, mark active with star
+- `use <name>`: Set active environment (writes `.havn-env`)
+- `show`: Show current active environment, plus its defer target and whether
   that target's file can be opened right now
-- `reset` — Clear active environment
+- `reset`: Clear active environment
 
 ### havn deploy
 
 Build a git ref in an environment's warehouse, rolling back on failure.
 
 ```bash
+havn deploy ENV [--ref REF] [--plan] [--project PATH]
+
 havn deploy prod --plan              # what would rebuild; changes nothing
 havn deploy prod                     # deploy main to prod
 havn deploy staging --ref release-3  # any branch, tag or commit
@@ -1084,7 +1075,7 @@ havn ai usage --csv
 
 ### havn version
 
-Manage warehouse versions with Parquet-based time travel. `havn version` (or `havn version list`) lists tracked versions; other actions create, diff, restore, show a table timeline, or clean up old versions.
+Copies of the tables that you can go back to. See [Versioning](versioning.md).
 
 ```bash
 havn version list                          # list tracked versions (default action)
@@ -1092,7 +1083,7 @@ havn version create --desc "Before migration"
 havn version diff --from run-5 --id run-8
 havn version restore --id run-5
 havn version timeline --table gold.customers
-havn version cleanup --keep 5
+havn version cleanup --keep 5              # keeps 10 if you do not say
 ```
 
 To print the installed havn package version instead, use `havn --version` (or `havn -V`).
@@ -1105,19 +1096,24 @@ Open an interactive SQL REPL connected to the warehouse. Supports multi-line
 queries, history, and tab completion.
 
 ```bash
-havn shell [--env NAME] [--project PATH]
+havn shell [--no-history] [--env NAME] [--project PATH]
 ```
+
+`--no-history` does not save what you type.
 
 ### havn explain
 
-Print a model's query plan with operator timings.
+Print the query plan of a model.
 
 ```bash
-havn explain MODEL [--analyze] [--project PATH]
+havn explain MODEL [--analyze] [--raw] [--json] [--project PATH]
 ```
 
-`--analyze` runs the model's query with `EXPLAIN ANALYZE` and reports
-operator-level wall-clock times.
+| Flag | Description |
+|------|-------------|
+| `--analyze, -a` | Run the query and show how long each step took |
+| `--raw` | Print the text from DuckDB instead of a tree |
+| `--json` | Print the tree as JSON |
 
 ## Pipeline Rewind
 
@@ -1133,46 +1129,75 @@ havn restore MODEL --run RUN_ID [--cascade | --no-cascade] [--env NAME] [--proje
 
 ### havn rewind
 
-Inspect rewind metadata.
+Look at what Pipeline Rewind has saved. See [Versioning](versioning.md).
 
 ```bash
-havn rewind runs [--limit N] [--project PATH]
-havn rewind snapshot --run RUN_ID [--limit N] [--project PATH]
-havn rewind sample --run RUN_ID --model NAME [--limit N] [--project PATH]
-havn rewind gc [--project PATH]
+havn rewind runs [--limit N]
+havn rewind snapshot --run RUN_ID [--limit N]
+havn rewind sample --run RUN_ID --model NAME [--limit N]
+havn rewind gc
 ```
+
+| Subcommand | Description |
+|------------|-------------|
+| `runs` | Recent runs (the default) |
+| `snapshot` | What was saved for each model in a run |
+| `sample` | Rows of one model as they were |
+| `gc` | Delete what is older than the retention setting |
+
+All accept `--env, -e` and `--project, -p`.
 
 ## Schema Sentinel
 
 ### havn sentinel
 
-Detect upstream schema drift and analyze impact.
+Find changes in the columns of the sources, and the models they touch. See [Sentinel](sentinel.md).
 
 ```bash
-havn sentinel check [--source NAME] [--project PATH]
-havn sentinel diffs [--limit N] [--project PATH]
-havn sentinel impacts --diff DIFF_ID [--limit N] [--project PATH]
-havn sentinel history --source NAME [--limit N] [--project PATH]
+havn sentinel check [--source NAME]
+havn sentinel diffs [--limit N]
+havn sentinel impacts --diff DIFF_ID
+havn sentinel history --source NAME [--limit N]
 ```
 
-## Pull Requests (GitHub)
+All accept `--env, -e` and `--project, -p`. `check` is the default. It exits with 0 also when something has changed.
+
+## Pull Requests
 
 ### havn pr
 
-Create and review havn pipeline changes via GitHub pull requests.
+Pull requests inside the project, without GitHub. They need a git repository. See [Pull Requests](pull-requests.md).
 
 ```bash
-havn pr open                    # open the current branch as a PR
-havn pr review NUMBER           # local data diff for a PR
+havn pr [--status open|merged|closed]
+havn pr create [--branch NAME] [--title TEXT] [--description TEXT] [--base main] [--author NAME] [--no-approval]
+havn pr show ID
+havn pr diff ID
+havn pr build ID
+havn pr review ID [--ai]
+havn pr comment ID "TEXT" [--author NAME]
+havn pr approve ID [--reviewer NAME]
+havn pr request-changes ID [--reviewer NAME] [--reason TEXT]
+havn pr merge ID [--user NAME]
+havn pr close ID [--user NAME]
 ```
+
+| Subcommand | Description |
+|------------|-------------|
+| (none) | List pull requests |
+| `create` | Make one from the current branch, or from `--branch`. `--no-approval` lets it be merged without an approval |
+| `show` | Status, result of the last build, comments |
+| `diff` | The files that differ |
+| `build` | Build the branch in a folder of its own and compare the data |
+| `review` | A text to give to an AI assistant. `--ai` prints only that text, for use in a pipe |
+| `merge`, `close` | Finish it, with or without the changes |
 
 ## Arrow Flight SQL
 
 ### havn flight
 
-Start an Arrow Flight SQL server that exposes the warehouse to Flight-aware
-clients (BI tools, Python `pyarrow.flight`, etc.). There is no subcommand:
-`havn flight` starts the server.
+Start an Arrow Flight server, for clients that use `pyarrow.flight`. It cannot
+run at the same time as `havn serve`. See [Flight](flight-sql.md) for what works.
 
 ```bash
 havn flight [--host HOST] [--port PORT] [--token TOKEN]
@@ -1208,9 +1233,15 @@ havn poll status [--project PATH]
 
 ### havn migrate
 
-Convert between backends (DuckDB to DuckLake or vice versa). Reads the
-current backend, writes to the target.
+Move the warehouse from DuckDB to DuckLake, or back.
 
 ```bash
-havn migrate --to ducklake [--project PATH]
+havn migrate --to ducklake [--catalog PATH] [--data-path DIR] [--project PATH]
+havn migrate --to duckdb [--path FILE] [--project PATH]
 ```
+
+| Flag | Description |
+|------|-------------|
+| `--to` | `ducklake` or `duckdb` |
+| `--catalog`, `--data-path` | With `ducklake`: where the catalog and the data go |
+| `--path` | With `duckdb`: the new warehouse file |

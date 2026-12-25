@@ -96,3 +96,57 @@ def test_agent_prompt_carries_the_wiki_index(tmp_path):
     prompt = _build_system_prompt(str(tmp_path))
     assert PAGES["index"] in prompt
     assert "simple-view, dashboards-sharing" in prompt
+
+
+# --- The references list everything there is ---
+
+
+def _commands():
+    """Every command a user can see, as (name, command)."""
+    import typer
+
+    from havn.cli import app
+
+    def walk(group, prefix):
+        for name, command in group.commands.items():
+            if command.hidden:
+                continue
+            if hasattr(command, "commands"):
+                yield from walk(command, f"{prefix} {name}")
+                if command.invoke_without_command:
+                    yield f"{prefix} {name}", command
+            else:
+                yield f"{prefix} {name}", command
+
+    return dict(walk(typer.main.get_command(app), "havn"))
+
+
+def test_cli_reference_names_every_command():
+    page = (DOCS / "cli-reference.md").read_text(encoding="utf-8")
+    missing = [name for name in _commands() if not re.search(re.escape(name) + r"(?![\w-])", page)]
+    assert not missing, f"Not in docs/cli-reference.md: {missing}"
+
+
+def test_cli_reference_names_every_option():
+    """An option counts when it is in the section of its command."""
+    page = (DOCS / "cli-reference.md").read_text(encoding="utf-8")
+    sections: dict[str, str] = {}
+    for block in re.split(r"^### ", page, flags=re.MULTILINE)[1:]:
+        title, _, body = block.partition("\n")
+        sections[title.strip()] = body
+
+    missing = []
+    for name, command in _commands().items():
+        words = name.split()
+        body = next(
+            (sections[" ".join(words[:n])] for n in range(len(words), 1, -1) if " ".join(words[:n]) in sections),
+            None,
+        )
+        assert body is not None, f"docs/cli-reference.md has no section for {name}"
+        for param in command.params:
+            long = [o for o in param.opts if o.startswith("--")]
+            if param.param_type_name != "option" or not long or long[0] in ("--project", "--help"):
+                continue
+            if not any(re.search(re.escape(o) + r"(?![\w-])", body) for o in long):
+                missing.append(f"{name} {long[0]}")
+    assert not missing, f"Not in docs/cli-reference.md: {missing}"
