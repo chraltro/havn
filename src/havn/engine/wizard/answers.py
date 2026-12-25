@@ -185,7 +185,9 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict
 
     if answer.get("comparison"):
         # The question is about one period, which need not be the newest.
-        found = compare.result(answer, read_rows(conn, compare.sql(answer, metrics), user)["rows"])
+        by_group = (read_rows(conn, compare.sql(answer, metrics, by=True), user)["rows"]
+                    if answer["comparison"].get("by") else None)
+        found = compare.result(answer, read_rows(conn, compare.sql(answer, metrics), user)["rows"], by_group)
         out["comparison"] = found
         out.update({k: found[k] for k in ("value", "period", "previous", "previous_period")})
         out["period"] = next((p for p, _ in out["periods"] if str(p)[:10] == str(found["period"])), found["period"])

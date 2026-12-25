@@ -30,7 +30,11 @@ All notable changes to havn are documented in this file.
   same money as the other, such as webshop orders that are also invoiced.
 - **Simple view: "why did it change" gets an answer.** The page shows the period
   the question is about, says when the number did not move the way the question
-  assumed, and lists what each part of it did to the change.
+  assumed, and lists what each part of it did to the change. When the data has
+  product groups or the like, it names the one that moved the number the most.
+- **Simple view: the wizard says what the data lacks.** When the data does not
+  hold something the question needs, such as a cost of goods for a gross margin,
+  the user is told and can pick something the data can show instead.
 - **Simple view: what differs from the question stands at the number**, on the
   result, the saved answer and the first page, together with what the answer
   takes for granted.
@@ -86,7 +90,11 @@ All notable changes to havn are documented in this file.
 - **Simple view: shares and margins are checked row by row.** They used to
   carry the warning "not checked row by row".
 - **Simple view: an impossible number is refused**, such as a negative number of
-  days.
+  days. When only a few rows are outside what is possible, the answer is shown
+  with a warning that names them.
+- **Simple view: a number with a part that is zero over all the data is not
+  shown as an answer**, and neither is one that is more than a quarter off a
+  control total.
 - **The sample company has complete books.** Its ledger had sales, salary and
   rent; it now also has stock, suppliers, payroll tax, VAT, running costs, a bank
   account and opening balances on 28 accounts, and invoices have the day they
@@ -116,6 +124,9 @@ All notable changes to havn are documented in this file.
   choice was used to pick a way forward and then forgotten, so the plan could
   use another definition.
 - Simple view: a plan may have five controls, as its rules say. Four was the limit.
+- Simple view: a question keeps its subject when the wizard asks back. "How long
+  does our money last?" could turn into a question about customer payments.
+- Simple view: every number in a column has the same number of decimals.
 - Simple view: one row is no longer "1 rows", and negative numbers in the checks
   use the minus sign.
 - **A scheduled report was dropped when its minute passed unseen**, because

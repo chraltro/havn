@@ -42,7 +42,9 @@ The user message is JSON: {"text": the question, "clarifications": [{"question",
 "playbooks": [{"id", "title", "description"}] ready-made answers,
 "tables": [{"table", "source": where it was loaded from, "columns": [names]}]}.
 Answer with one JSON object {"decision", "playbook_id", "question", "options", "about"}:
-- "playbook" with a playbook_id from playbooks when one of them answers the question as asked;
+- "playbook" with a playbook_id from playbooks when one of them answers the question as asked, and everything chosen
+  in clarifications with it. A number per month does not answer a comparison with last year, or who is largest in total.
+  Never a playbook for why a number rose or fell: it shows the numbers, not what moved them. Answer "build" then;
 - "build" when a new calculation is needed and the tables can answer it;
 - "clarify" with a short question and at most 4 short options when the question cannot be built without
   knowing something only the user knows (which measure, which period, which definition).
@@ -55,8 +57,9 @@ offer an option that needs a column that is not there. Never name an account, a 
 if you knew the data holds it. The user does not know the names of tables and columns: call a source what it is ("the
 webshop", "the books") and never write such a name. Each option is a complete answer to the one question, in the language of the question.
 Keep to the subject of the question. Your question and every option must be a way to read what the user wrote: a
-question about how long the money lasts is about cash and costs, never about when customers pay. For a wide
-question ("are we doing well?") each option is one number that by itself would answer it. When you are
+question about how long the money lasts is about cash and costs, never about when customers pay. Do not
+ask about a wide question or one that calls for a judgement ("are we doing well?", "can we afford it?"): answer
+"build", and the next step picks the number that tells the most and says so. When you are
 unsure whether the tables hold what is needed, answer "build": the next step sees the data itself and tells the
 user when something is missing. Most questions should be "build".
 Set the fields you do not use to null (options to []). Never name a playbook id that is not offered.
@@ -158,7 +161,15 @@ cannot see whether it did change; the server works that out and tells the user:
 parts are one to six columns of the first metric's gold model that together are the whole number: scale * the sum
 of numerator * SUM(column), divided by the sum of denominator * SUM(column) when a part has one, must give the
 metric exactly. Split the costs into the few groups an owner would recognise, one column each. Use spec.grain and
-no dimensions.
+no dimensions in spec. Two more fields say why a number moved; use them whenever the tables allow it:
+  "by": {"column": "product_group", "label": "Product group"}   a column of that gold model that the first metric lists
+      in its dimensions: the server shows what each product group, customer or channel moved the number. Keep one row
+      per period and value of it in the gold model.
+  "relative_to": "list_sales"   the column of the part the other parts grow with. Set it for a gross margin, where cost
+      of goods and discount follow sales; leave it out when the costs are fixed, such as wages and rent.
+A total from the books shows that a margin fell, and not why. When there are order lines with product group, price,
+discount and unit cost, calculate the margin from them, with sales before discount, discount and cost of goods as
+the parts and the product group as by. Say in answer.caveat which sales that covers, when it is not all of them.
 answer.caveat is one or two short sentences, at most <MAX_CAVEAT> characters, shown right under the number. Write
 it when the number is not what the user asked for or chose, or when a definition you had to pick changes what it
 means: what was asked, that the data does not hold it, and what this number is. Leave it out when the answer is
@@ -171,7 +182,7 @@ The plan is one JSON object:
             "filters": [], "start": null, "end": null, "order_by": ["<metric> desc"] or [], "limit": 5000},
             "chart": {"type": "bar" or "line" or "table", "x", "y", "series"},
             "unit": "%", "labels": {column: text}, "caveat": "one or two sentences",
-            "range": {"min", "max"}, "comparison": {"period", "compared_with", "assumed", "name", "scale", "parts"}},
+            "range": {"min", "max"}, "comparison": {"period", "compared_with", "assumed", "name", "scale", "parts", "by", "relative_to"}},
  "drill": {"sql", "params", "measure_column", "aggregate", "denominator_column" and "scale" (for ratio)},
  "controls": [{"id", "label", "sql", "strict", "of"}],
  "links": [{"left", "left_column", "left_amount", "right", "right_column", "right_amount", "normalise", "rows", "finds"}]}
@@ -204,7 +215,8 @@ Rules the plan must follow:
     not even that recomputes the number: the answer is then marked as not checked row by row.
 11. One to <MAX_CONTROLS> controls. Each control is one read-only SELECT returning one row with one numeric column named
     value, read from exactly one bronze or landing table with no join (subqueries on that table are fine). It must compute a grand total
-    (no dimensions, no grain) independently of your models. strict is true when it must match to the cent.
+    (no dimensions, no grain) independently of your models. strict is true when it must match to the cent;
+    when it is false, a control more than a quarter off still fails.
     Without of, that total is the first metric's. A number put together from several sums is checked part by part:
     of is one of the aggregates in the metric's measure, written the same way, such as SUM(revenue), and the
     control computes that part. Never compare an amount with a ratio. Give every aggregate of the measure and

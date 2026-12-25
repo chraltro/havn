@@ -10,13 +10,20 @@
     parts:                          # columns of the metric's gold model
       - {column: revenue, label: Salgsinntekt, numerator: 1, denominator: 1}
       - {column: wages, label: Lønn, numerator: -1, denominator: 0}
+    relative_to: revenue            # optional; the part the others follow, such as sales for a discount
+    by: {column: product_group, label: Varegruppe}   # optional; a dimension of the metric
 
 The number is ``scale * sum(numerator * SUM(column)) / sum(denominator * SUM(column))``, without the
 division when no part has a denominator. A part's effect is how much the number
 moves when that part alone goes from the compared period to the asked one,
 taken in the order of the list, with the parts before it already moved. The
 effects add up to the whole change, whatever the order; how a joint effect
-is shared between two parts depends on it.
+is shared between two parts depends on it. With ``relative_to`` every part is
+first divided by that one, so selling more at the same prices moves nothing.
+
+``by`` asks which group moved the number. A group's effect is what it added to
+the sum above the line beyond what the old number would have given on what it
+added below it. These add up to the whole change too, and have no order.
 
 This module writes SQL and does arithmetic. :mod:`answers` reads the rows as
 the person looking, :mod:`reconcile` as the system.
@@ -30,10 +37,12 @@ from decimal import Decimal
 from typing import Any
 
 MAX_PARTS = 6
+#: Groups shown one by one; the rest are one line.
+MAX_GROUPS = 6
 GRAINS = ("day", "week", "month", "quarter", "year")
 DIRECTIONS = ("up", "down")
 _CENT = Decimal("0.01")
-_KEYS = {"period", "compared_with", "assumed", "name", "scale", "parts"}
+_KEYS = {"period", "compared_with", "assumed", "name", "scale", "parts", "by", "relative_to"}
 _PART_KEYS = {"column", "label", "numerator", "denominator"}
 
 
@@ -62,7 +71,7 @@ def periods(comparison: dict, grain: str) -> tuple[date, date]:
     return asked, bucket(before or date.min, grain)
 
 
-def problems(comparison: Any, grain: str | None, columns: list[str]) -> list[str]:
+def problems(comparison: Any, grain: str | None, columns: list[str], dimensions: list[str] | None = None) -> list[str]:
     """Why a plan's comparison cannot be computed. ``columns`` are the gold model's, empty when unknown."""
     from havn.engine.wizard.plan import _in_words, _limit
 
@@ -97,11 +106,24 @@ def problems(comparison: Any, grain: str | None, columns: list[str]) -> list[str
             out.append(f"part {column}: numerator and denominator must be -1, 0 or 1, and one of them not 0.")
     if not any(p.get("numerator") for p in parts):
         out.append("answer.comparison needs a part with a numerator.")
+    if base := comparison.get("relative_to"):
+        if str(base).lower() not in {str(p.get("column")).lower() for p in parts} or not any(p.get("denominator") for p in parts):
+            out.append("answer.comparison.relative_to must be the column of a part, and the number a sum divided by a sum.")
+    if (by := comparison.get("by")) is not None:
+        words = _in_words(by.get("label")) if isinstance(by, dict) else []
+        if not isinstance(by, dict) or set(by) != {"column", "label"} or not words or not all(
+                isinstance(w, str) and 0 < len(w.strip()) <= 60 for w in words):
+            out.append("answer.comparison.by must be {column, label}.")
+        elif str(by["column"]).lower() not in {str(d).lower() for d in dimensions or []}:
+            out.append(f"answer.comparison.by names {by['column']}, which is not one of the first metric's dimensions.")
     return out
 
 
-def sql(answer: dict, metrics: dict) -> str:
-    """The number and each part's sum in the two periods: the period, the metric, then the parts in order."""
+def sql(answer: dict, metrics: dict, *, by: bool = False) -> str:
+    """The number and each part's sum in the two periods: the period, the metric, then the parts in order.
+
+    ``by`` gives a row per period and group, with the group after the period.
+    """
     from havn.engine.ai.spec import QuerySpec, compile_spec
     from havn.engine.wizard.warehouse import _q
 
@@ -110,7 +132,9 @@ def sql(answer: dict, metrics: dict) -> str:
     metric = metrics[spec.metrics[0]]
     parts = {f"part_{i}": replace(metric, name=f"part_{i}", measure=f"SUM({_q(str(p['column']).lower())})")
              for i, p in enumerate(comparison["parts"])}
-    query = QuerySpec(metrics=[metric.name, *parts], grain=spec.grain, start=spec.start, end=spec.end,
+    query = QuerySpec(metrics=[metric.name, *parts], grain=spec.grain,
+                      dimensions=[str(comparison["by"]["column"])] if by else [],
+                      start=spec.start, end=spec.end,
                       filters=spec.filters)
     days = ", ".join(f"DATE '{d.isoformat()}'" for d in periods(comparison, spec.grain))
     return (f"SELECT * FROM ({compile_spec(query, {metric.name: metric, **parts})}) AS q "
@@ -135,6 +159,11 @@ def formula(comparison: dict, sums: list[Decimal]) -> Decimal | None:
 
 def effects(comparison: dict, before: list[Decimal], after: list[Decimal]) -> list[Decimal] | None:
     """What each part moved the number, in the order of the parts; None when a step on the way has no value."""
+    if base := comparison.get("relative_to"):
+        at = next(i for i, p in enumerate(comparison["parts"]) if str(p["column"]).lower() == str(base).lower())
+        if not before[at] or not after[at]:
+            return None
+        before, after = ([v / s[at] for v in s] for s in (before, after))
     now, out = list(before), []
     value = formula(comparison, now)
     for i, new in enumerate(after):
@@ -162,8 +191,53 @@ def rows_by_period(answer: dict, rows: list) -> tuple[list | None, list | None]:
     return found.get(asked), found.get(before)
 
 
-def result(answer: dict, rows: list) -> dict:
-    """What a page shows, from the rows :func:`sql` gave.
+def groups(comparison: dict, asked: date, before: date, rows: list, sums: list[list[Decimal]], change: Decimal) -> list[dict]:
+    """What each group moved the number, largest first, from the rows ``sql(by=True)`` gave.
+
+    ``sums`` are the parts' sums in the two periods for everything. Empty when
+    the groups do not add up to them, or two have the same name, which is so
+    for someone who may not read the column.
+    """
+    parts = comparison["parts"]
+    zero = [Decimal(0)] * len(parts)
+    found: dict[Any, dict[date, list[Decimal]]] = {}
+    for r in rows:
+        day, values = _day(r[0]), [Decimal(0) if v is None else _number(v) for v in r[3:]]
+        mine = found.setdefault(r[1], {})
+        if day is None or day in mine or None in values:
+            return []
+        mine[day] = values
+    for day, total in ((before, sums[0]), (asked, sums[1])):
+        for i, whole in enumerate(total):
+            if abs(sum((g.get(day, zero)[i] for g in found.values()), Decimal(0)) - whole) > _CENT:
+                return []
+
+    def line(values: list[Decimal], key: str) -> Decimal:
+        return sum((Decimal(p.get(key) or 0) * v for p, v in zip(parts, values)), Decimal(0))
+
+    ratio = any(p.get("denominator") for p in parts)
+    scale = Decimal(str(comparison.get("scale") or 1))
+    old = line(sums[0], "numerator") / line(sums[0], "denominator") if ratio else Decimal(0)
+    below = line(sums[1], "denominator") if ratio else Decimal(1)
+    exact = []
+    for g in found.values():
+        a, b = g.get(before, zero), g.get(asked, zero)
+        moved = line(b, "numerator") - line(a, "numerator") - old * (line(b, "denominator") - line(a, "denominator"))
+        exact.append(scale * moved / below)
+    out = []
+    for (label, g), effect in zip(found.items(), _rounded(exact, change) if exact else []):
+        a, b = g.get(before), g.get(asked)
+        was, now = (formula(comparison, v) if v else None for v in (a, b))
+        out.append({"label": label, "from": was, "to": now, "effect": effect, "part": None})
+        moved = effects(comparison, a, b) if was is not None and now is not None else None
+        if moved and now != was:
+            most = max(range(len(moved)), key=lambda i: moved[i] if now > was else -moved[i])
+            out[-1]["part"] = parts[most]["label"]
+    return sorted(out, key=lambda g: abs(g["effect"]), reverse=True)
+
+
+def result(answer: dict, rows: list, by_group: list | None = None) -> dict:
+    """What a page shows, from the rows :func:`sql` gave, and those it gave with ``by``.
 
     ``missing`` when either period has no number (any more). The parts are
     left out when they do not give the number shown, which is so for someone
@@ -175,7 +249,8 @@ def result(answer: dict, rows: list) -> dict:
     asked, before = periods(comparison, answer["spec"]["grain"])
     out: dict[str, Any] = {"name": comparison["name"], "period": asked, "previous_period": before,
                            "assumed": comparison.get("assumed"), "missing": True, "value": None, "previous": None,
-                           "change": None, "holds": None, "parts": []}
+                           "change": None, "holds": None, "parts": [], "by": None, "groups": [], "rest": None,
+                           "relative_to": None}
     now, then = rows_by_period(answer, rows)
     value, previous = (_number(r[0]) if r else None for r in (now, then))
     if value is None or previous is None:
@@ -195,4 +270,11 @@ def result(answer: dict, rows: list) -> dict:
     parts = [{"label": p["label"], "from": a, "to": b, "effect": e}
              for p, a, b, e in zip(comparison["parts"], *sums, shown)]
     out["parts"] = sorted(parts, key=lambda p: abs(p["effect"] or Decimal(0)), reverse=True)
+    out["relative_to"] = next((p["label"] for p in comparison["parts"]
+                               if str(p["column"]).lower() == str(comparison.get("relative_to")).lower()), None)
+    if by_group is not None:
+        found = groups(comparison, asked, before, by_group, sums, change)
+        out.update(by=comparison["by"]["label"], groups=found[:MAX_GROUPS])
+        if rest := found[MAX_GROUPS:]:
+            out["rest"] = {"count": len(rest), "effect": sum((g["effect"] for g in rest), Decimal(0))}
     return out

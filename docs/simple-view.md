@@ -270,11 +270,34 @@ An answer is shown only after these checks have run on the real tables:
    join, so it cannot share a faulty join with the models. For revenue it is
    the ledger's revenue accounts.
 4. **The number is possible.** A plan may state limits: a number of days is
-   never below 0, a share of a whole is between 0 and 100. A row outside them
-   fails the check. The data then usually lacks something the calculation
-   needs, so when nothing else is wrong the answer is refused, and no attempt
-   is made to repair it. If a refresh makes a saved number impossible, the page
-   says so in place of the number.
+   never below 0, a share of a whole is between 0 and 100. When the number as a
+   whole or more than half of the rows are outside them, the data usually lacks
+   something the calculation needs. If nothing else is wrong the answer is then
+   refused, and no attempt is made to repair it. If a refresh makes a saved
+   number impossible, the page says so in place of the number. When only a few
+   rows are outside, the answer is shown with a warning that names up to three
+   of them with their values.
+5. **Every part is in the data.** A part of the number that is 0 or empty over
+   all the data is usually one the data does not have: books without a cost of
+   goods give a gross margin of 100 percent every month, and every other check
+   agrees. Such a number is not shown as an answer. A part that is 0 in some
+   periods is ordinary. This check is listed only when it finds something.
+
+### When the data cannot answer
+
+The language model may say that the data lacks something the question needs, and
+name one to four things it can show instead. The user sees the reason and picks
+one, or writes something else. The choice is binding for the plan. This does not
+count as one of the two questions the simple view may ask back, and it is asked
+once: if the choice cannot be answered either, the reason is shown and the
+wizard stops.
+
+The fifth check leads to the same question without depending on the model. If
+the model offers nothing, the ready questions are offered. The user can also
+answer that zero is right, and then gets the number with a warning. What could
+not be answered is written to `inbox/requests.jsonl` in the registry.
+
+### What a failed check does
 
 The second and third check are about the answer's first number, the one shown
 large. A further number in the same table is marked "not checked against the
@@ -283,7 +306,8 @@ source".
 If the first or second check fails, the build is undone and the user is told. A
 plan the language model wrote gets one attempt at repair first. A control that
 differs is shown on the answer with both numbers and the difference; a control
-marked `strict` undoes the build instead. The user confirms the result before it
+marked `strict`, or one that is more than a quarter off, undoes the build
+instead. The user confirms the result before it
 is saved.
 
 Saying that a result is wrong keeps it until a new plan has been approved, and
@@ -309,7 +333,8 @@ recomputed from either of them alone. Its controls check one part each:
   in the books", with the amount on the rest. It is a warning when fewer than 98
   percent of the rows, or of the amount on them, found a partner, and a failure
   when none did. The count the other way is shown and not judged, because a
-  customer without an order is no error. The whole tables are counted, also when
+  customer without an order is no error. A join inside one source is not listed.
+  The whole tables are counted, also when
   the answer uses only some of their rows.
 
 havn cannot see whether two sources hold the same money, such as webshop orders
@@ -328,7 +353,17 @@ of, with what each of them moved it.
 The effects are worked out by moving one part at a time from the compared period
 to the one asked about, in the order the plan lists them, and add up to the whole
 change. When two parts changed together, the order decides how their joint effect
-is shared. A check recomputes the number from the parts in both periods. All of it
+is shared. For a gross margin the discount and the cost of goods are measured
+against sales before discount, so that selling more at the same prices moves
+nothing. A check recomputes the number from the parts in both periods.
+
+When the tables hold it, the answer also shows which product group, customer or
+channel moved the number, and the sentence at the figure names the largest one:
+"Power tools moved it the most, going from 30.96% to 3.40%. What moved it most
+there: Discount." The groups' effects add up to the same change; six are listed
+and the rest are one line. Such an answer covers what the table it is read from
+covers. The order lines of a webshop are not every sale in the books, and the
+page says so. All of it
 is computed by the server, from the same query as the answer, and again after
 every refresh. No row of an answer is sent to the model.
 

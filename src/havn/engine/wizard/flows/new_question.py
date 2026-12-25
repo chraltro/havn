@@ -906,8 +906,12 @@ def table_payload(got: dict, labels: dict[str, str] | None = None) -> dict:
 
 
 def _comparison_payload(found: dict, locale: str) -> dict:
-    out = {k: _json_value(v) for k, v in found.items() if k != "parts"}
-    out["name"] = pick(found["name"], locale)
+    out = {k: _json_value(v) for k, v in found.items() if k not in ("parts", "groups", "rest")}
+    out.update({k: pick(found[k], locale) if found.get(k) else None for k in ("name", "by", "relative_to")})
+    # A group's label is a value from the data, and the part that moved it is a text of the plan.
+    out["groups"] = [{**{k: _json_value(v) for k, v in g.items()}, "part": pick(g["part"], locale) if g["part"] else None}
+                     for g in found.get("groups") or []]
+    out["rest"] = {k: _json_value(v) for k, v in found["rest"].items()} if found.get("rest") else None
     out["parts"] = [{**{k: _json_value(v) for k, v in p.items()}, "label": pick(p["label"], locale)}
                     for p in found["parts"]]
     return out

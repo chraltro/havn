@@ -52,6 +52,9 @@ LOCALES = ("nb", "en")
 #: The share of rows, and of the amount on them, that must find a partner in the other source. A few
 #: orders without a customer are normal in real books; more than one in fifty changes what a number says.
 LINK_SHARE = Decimal("0.98")
+#: How far a control that need not match to the cent may be off, as a share of the control. Beyond it the two are
+#: not the same number.
+FAR_OFF = Decimal("0.25")
 #: The check a repair may not answer: the data gives an impossible number.
 BOUNDS_CHECK = "within_bounds"
 #: The check that asks the user what to show instead, when a repair does not find the missing part.
@@ -243,10 +246,13 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | 
             checks.append(_check(cid, clabel, "pass", _t("check.control_pass", value=_f(value)),
                                  left=_f(total), right=_f(value), difference=_f(diff)))
         else:
-            checks.append(_check(cid, clabel, "fail" if strict else "warn",
+            far = abs(diff) > FAR_OFF * abs(value or Decimal(0))
+            checks.append(_check(cid, clabel, "fail" if strict or far else "warn",
                                  _t("check.warn_both", difference=_f(diff), left=_f(total), right=_f(value)),
                                  f"{'the part ' + str(control['of']) if control.get('of') else 'the metric'}"
-                                 f"'s grand total differs from control {control.get('id')}",
+                                 f"'s grand total differs from control {control.get('id')}"
+                                 + (" by more than a quarter of it: they do not measure the same, or the data lacks some of "
+                                    "the postings the number needs; answer with cannot when it does" if far else ""),
                                  left=_f(total), right=_f(value), difference=_f(diff)))
     checks += _empty_check(conn, metrics[metric_name], controls, [r[at[metric_name.lower()]] for r in rows], named,
                            plan)
@@ -272,15 +278,18 @@ def _comparison_check(conn, answer: dict, metrics: dict) -> dict:
     label = _t("check.comparison")
     try:
         rows = conn.execute(compare.sql(answer, metrics)).fetchall()
+        by = answer["comparison"].get("by")
+        by_group = conn.execute(compare.sql(answer, metrics, by=True)).fetchall() if by else None
     except Exception as e:  # noqa: BLE001
         return _check("comparison", label, "fail", scrub_text(f"{type(e).__name__}: {e}", []))
-    found = compare.result(answer, rows)
+    found = compare.result(answer, rows, by_group)
     if found["missing"]:
         return _check("comparison", label, "fail", _t("check.comparison_missing"),
                       "the answer has no number for answer.comparison.period or for the period it is compared with")
-    if not found["parts"]:
+    if not found["parts"] or (by and not found["groups"]):
         return _check("comparison", label, "fail", _t("check.comparison_differs"),
-                      "scale * numerators / denominators over answer.comparison.parts does not give the metric in both periods")
+                      "scale * numerators / denominators over answer.comparison.parts does not give the metric in both periods, "
+                      "or the groups of answer.comparison.by do not add up to it")
     return _check("comparison", label, "pass",
                   _t("check.comparison_pass", left=_f(found["previous"]), right=_f(found["value"]), change=_f(found["change"])))
 
