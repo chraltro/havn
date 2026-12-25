@@ -812,6 +812,7 @@ def restore_with_cascade(
             force=True,
             db_path=db_path,
             db_config=db_config,
+            project_dir=project_dir,
         )
 
         # Capture snapshots for rebuilt downstream models
@@ -830,7 +831,7 @@ def restore_with_cascade(
 
     # 6. Finish the cascade run
     all_models = [model_name] + list(cascade_results.keys())
-    has_errors = any(s in ("error", "assertion_failed") for s in cascade_results.values())
+    has_errors = any(s in ("error", "assertion_failed", "policy_denied") for s in cascade_results.values())
     status = "partial" if has_errors else "success"
     finish_run(project_dir, cascade_run_id, status, all_models)
 

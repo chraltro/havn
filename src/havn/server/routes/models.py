@@ -217,6 +217,7 @@ def run_transform_endpoint(
                 force=req.force,
                 batch_range=batch_range,
                 defer=defer_spec,
+                project_dir=_get_project_dir(),
             )
     except HTTPException:
         raise

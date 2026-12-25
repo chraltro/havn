@@ -166,6 +166,11 @@ All notable changes to havn are documented in this file.
 - **Webhook events were never deleted from `_havn.webhook_staging`** after they
   had been moved to `landing`, so the table kept growing. They now go about an
   hour after they arrived. An event that has not been moved is never deleted.
+- **A model that `policies.deny` refuses was built all the same** by
+  `POST /api/transform`, by a Rewind restore that rebuilds what is downstream, by
+  the live runner, and in the scratch check of a change set. It is now refused
+  there too. `havn transform` ends with exit code 1 and sends the failure alert
+  when a model is refused; it ended as a success.
 - A user with the attribute `simple_only` got 403 on public dashboard links that
   open for anyone who is not signed in. A dashboard link that needs an account
   still refuses them.

@@ -1060,7 +1060,7 @@ class MCPServer:
             try:
                 from havn.engine.snapshots import finish_run
 
-                errors = sum(1 for s in results.values() if s == "error")
+                errors = sum(1 for s in results.values() if s in ("error", "policy_denied"))
                 status = "failed" if errors else "success"
                 finish_run(self.project_dir, run_id, status, list(results.keys()))
             except Exception as e:
@@ -1071,6 +1071,7 @@ class MCPServer:
             "skipped": sum(1 for s in results.values() if str(s).startswith("skipped")),
             "inlined": sum(1 for s in results.values() if s == "inlined"),
             "errors": sum(1 for s in results.values() if s == "error"),
+            "policy_denied": sum(1 for s in results.values() if s == "policy_denied"),
         }
         return {"summary": summary, "results": results}
 

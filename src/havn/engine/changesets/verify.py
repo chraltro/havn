@@ -211,9 +211,14 @@ def verify_change_set(
         report["removed_models"] = removed
 
         from havn.engine.transform import validate_models
+        from havn.engine.transform.orchestration import _evaluate_deny_rules
 
+        denied = _evaluate_deny_rules(ordered, project_dir)
         try:
-            v_errors = validate_models(conn, ordered, bind=False, project_dir=overlay)
+            v_errors = validate_models(
+                conn, ordered, bind=False, project_dir=overlay,
+                deny_rules=list(config.policies.deny) or None,
+            )
         except Exception as e:
             v_errors = []
             checks.append(_check("validate", "warn", f"Name-level checks could not run: {e}"))
@@ -255,7 +260,7 @@ def verify_change_set(
                 checks.append(_check(name, "skip", "No warehouse yet; run a pipeline first"))
             return finish()
         _scratch_checks(
-            conn, cs, ordered, affected, unsafe_models, changed, removed,
+            conn, cs, ordered, affected, unsafe_models, denied, changed, removed,
             overlay, files, config, report, timeout,
         )
     return finish()
@@ -337,7 +342,7 @@ def _unit_test_check(conn, overlay, files, affected, unsafe_models) -> dict:
 
 
 def _scratch_checks(
-    conn, cs, ordered, affected, unsafe_models, changed, removed,
+    conn, cs, ordered, affected, unsafe_models, denied, changed, removed,
     overlay, files, config, report, timeout,
 ) -> None:
     from havn.engine.contracts import discover_contracts, evaluate_contract
@@ -379,6 +384,10 @@ def _scratch_checks(
             blocked = [d for d in m.depends_on if d in not_built]
             if m.full_name in unsafe_models:
                 entry.update(status="skipped", error="rejected by the safety check")
+                not_built.add(m.full_name)
+                continue
+            if m.full_name in denied:
+                entry.update(status="skipped", error=f"policy_denied: {denied[m.full_name]}")
                 not_built.add(m.full_name)
                 continue
             if blocked:
