@@ -131,6 +131,16 @@ All notable changes to havn are documented in this file.
 
 ### Fixed
 
+- **Editor: Ctrl+S right after typing saves the last characters too.** Within a
+  few milliseconds of the last keystroke the file was written without them.
+- Hints no longer cover the buttons of a page they are not about, or the tabs
+  above the one they are about, and no longer keep the page rendering while they
+  are shown. The hints about the DAG and the Alt+number keys say what these do.
+- Table cells coloured by a rule have text that can be read in every theme.
+- Agent sidebar: code inside bold and in table cells is shown as code, and a
+  long command wraps instead of running off the edge.
+- The first page of the tour no longer says that data never leaves your network:
+  it can, when you choose a hosted model or run havn on a server.
 - A user with the attribute `simple_only` got 403 on public dashboard links that
   open for anyone who is not signed in. A dashboard link that needs an account
   still refuses them.
