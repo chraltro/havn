@@ -123,12 +123,19 @@ An answer is shown only after these checks have run on the real tables:
 1. **It has rows.** The answer query returns at least one, and no number is
    empty on every one of them.
 2. **Each sum matches the rows behind it.** The 5 largest rows and 20 more are
-   recomputed from the underlying records. The tolerance is 0.005. A figure
-   that cannot be rebuilt from single rows, such as a ratio of two sums, is
+   recomputed from the underlying records. The tolerance is 0.005. A share or
+   a margin is recomputed as one sum divided by another over the same records.
+   A figure that cannot be rebuilt from single rows, such as a median, is
    marked "not checked row by row".
 3. **The total matches a control.** A control reads one source table, with no
    join, so it cannot share a faulty join with the models. For revenue it is
    the ledger's revenue accounts.
+4. **The number is possible.** A plan may state limits: a number of days is
+   never below 0, a share of a whole is between 0 and 100. A row outside them
+   fails the check. The data then usually lacks something the calculation
+   needs, so when nothing else is wrong the answer is refused, and no attempt
+   is made to repair it. If a refresh makes a saved number impossible, the page
+   says so in place of the number.
 
 The second and third check are about the answer's first number, the one shown
 large. A further number in the same table is marked "not checked against the
@@ -143,6 +150,58 @@ is saved.
 Saying that a result is wrong keeps it until a new plan has been approved, and
 the new build then replaces it. Cancelling removes it. Files another answer or
 another model has come to use stay, and so does a file someone has edited.
+
+### Numbers from two sources
+
+A margin with revenue from the books and cost of goods from a webshop cannot be
+recomputed from either of them alone. Its controls check one part each:
+
+- **Each part against its own source.** The control names the part (`of:
+  SUM(revenue)`) and is compared with that part, never with the finished
+  ratio. A plan that compares an amount with a ratio is refused before it is
+  built.
+- **The parts give the number.** The controls' own values are put into the
+  metric's formula, and the result must be the number shown.
+- **Every source is checked.** The sources are read from the lineage of the
+  columns in the formula. One without a control that agrees is named, and the
+  check gets a warning.
+- **The rows found each other.** The plan declares which columns the two sources
+  are joined on, and the check counts: "1 040 of 1 055 orders found a customer
+  in the books", with the amount on the rest. It is a warning when fewer than 98
+  percent of the rows, or of the amount on them, found a partner, and a failure
+  when none did. The count the other way is shown and not judged, because a
+  customer without an order is no error. The whole tables are counted, also when
+  the answer uses only some of their rows.
+
+havn cannot see whether two sources hold the same money, such as webshop orders
+that are also invoiced. When a number combines amounts from two sources, the user
+is asked before it is built, once per question. The question is triggered by the
+plan's SQL, so it does not depend on the model thinking of it.
+
+### Questions about a change
+
+"Why did the margin fall in October?" is about one period and assumes a
+direction. The answer then shows the number for October, not the newest one, and
+says what happened: "The margin did not fall in October 2026. It rose from
+79.61% in September 2026 to 84.54%." Below it stand the parts the number is made
+of, with what each of them moved it.
+
+The effects are worked out by moving one part at a time from the compared period
+to the one asked about, in the order the plan lists them, and add up to the whole
+change. When two parts changed together, the order decides how their joint effect
+is shared. A check recomputes the number from the parts in both periods. All of it
+is computed by the server, from the same query as the answer, and again after
+every refresh. No row of an answer is sent to the model.
+
+### What differs from the question
+
+When the data cannot give what was asked, the plan says so in one or two
+sentences ("The books have no cost of goods, so this is the operating margin").
+They stand right under the number on the result, the saved answer and the first
+page. What the answer takes for granted is listed on the same page.
+
+What the user chose when asked is binding for the plan and for every later change
+to it.
 
 "Check again" on an answer runs the same checks on the tables as they are now.
 
@@ -195,7 +254,8 @@ provider, it leaves the machine.
 **Always sent:** the text the user typed, the names of sources, tables, columns,
 models and metrics, and row counts. Column names are sent for hidden columns
 too. A repair also sends the plan the model wrote and the names and outcomes of
-the checks it failed.
+the checks it failed, and for a failed link between two sources how many rows
+matched.
 
 **For a column marked visible:** its type, share of empty values, number of
 distinct values, up to `sample_rows` example values with text cut to 80

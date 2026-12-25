@@ -386,8 +386,7 @@ def _link_check(conn, i: int, link: dict, sources: SourceMap | None) -> dict:
                 finds={lo: pick(link.get("finds"), lo) for lo in LOCALES})]
     if lost:
         parts.append(_t("check.link_lost", value=_f(lost)))
-    parts.append(_t("check.link_back", found=number["back"], all=number["others"],
-                    name={lo: name(link["right"], lo) for lo in LOCALES}))
+    parts.append(_t("check.link_back", found=number["back"], all=number["others"]))
     if other_lost:
         parts.append(_t("check.link_lost", value=_f(other_lost)))
     status = "fail" if not found else "pass" if share >= LINK_SHARE else "warn"

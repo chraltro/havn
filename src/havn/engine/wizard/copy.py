@@ -270,8 +270,8 @@ COPY: dict[str, dict[str, str]] = {
     "check.link_found": {"nb": "{found} av {all} {rows} fant {finds}.", "en": "{found} of {all} {rows} found {finds}."},
     "check.link_lost": {"nb": "Beløp uten treff: {value}.", "en": "Amount without a match: {value}."},
     "check.link_back": {
-        "nb": "Motsatt vei har {found} av {all} rader i {name} treff.",
-        "en": "The other way, {found} of {all} rows in {name} have a match.",
+        "nb": "Motsatt vei har {found} av {all} rader treff.",
+        "en": "The other way, {found} of {all} rows have a match.",
     },
     "check.not_checked": {"nb": "ikke kontrollert mot kilden", "en": "not checked against the source"},
     "schedule.title": {"nb": "Hvor ofte skal tallene oppdateres?", "en": "How often should the numbers be updated?"},
