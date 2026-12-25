@@ -109,7 +109,7 @@ havn pr review <pr-id>
 havn pr review <pr-id> --ai | claude
 ```
 
-In the web UI, click the **AI Review** button on any PR. The prompt is sent to the connected agent in the sidebar. The AI response is posted as a comment on the PR.
+In the web UI, click the **AI Review** button on any PR. The prompt goes to the agent in the sidebar, and its answer stays there. Copy what you want to keep into a comment.
 
 ### File Diff
 

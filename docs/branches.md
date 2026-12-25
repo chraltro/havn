@@ -75,7 +75,7 @@ havn branch diff           # rows and schema of every branch model vs prod
 havn branch status         # what is built here, what is read from prod, what is stale
 ```
 
-`havn branch build` builds `state:modified+` *judged against the base*: every
+`havn branch build` builds `state:modified+`, judged against the base: every
 model whose SQL or upstream differs from what the base last built, plus
 everything downstream of those. Everything else is read from the base. Two
 details keep the branch honest:
@@ -144,7 +144,7 @@ its warehouse only held main's code anyway.
 and moves to the new branch's warehouse when nothing is using the current
 one: no pipeline, deploy or change build running and no other request open.
 Until then the top bar shows the branch in amber ("switching…") and the
-switch happens on a later request. A checkout from the Git panel switches at
+switch happens on a later request. A checkout from the **Git** tab switches at
 once.
 
 The top bar names the checked-out branch: in the accent colour on a branch
@@ -220,3 +220,9 @@ if no branch were checked out.
 - **Scheduled jobs follow the checkout.** `havn serve --schedule` without
   `--env` runs jobs against whatever the checkout resolves to. Start a
   production scheduler with `--env prod`.
+
+## Related Pages
+
+- [Environments](environments.md)
+- [Pull Requests](pull-requests.md)
+- [CLI Reference](cli-reference.md)
