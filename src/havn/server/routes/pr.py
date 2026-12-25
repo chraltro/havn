@@ -410,20 +410,19 @@ def pr_review_endpoint(pr_id: str, request: Request, conn: DbConnReadOnly):
     ``required``, plus whether a build of the branch's current head passed.
     """
     _require_permission(request, "read")
-    from havn.engine.pr import pr_changed_files
+    from havn.engine.git import _run_git, is_dirty
     from havn.engine.pr import (
         _compute_lineage_impact,
-        _run_git,
         can_merge,
         ensure_pr_builds_table,
         get_latest_build,
         get_pr,
         independent_approvers,
+        merge_ignored_paths,
+        pr_changed_files,
         pr_head_sha,
         stale_approval_message,
         stale_approvers,
-        is_dirty,
-        merge_ignored_paths,
     )
     from havn.engine.transform.discovery import discover_all_models
 

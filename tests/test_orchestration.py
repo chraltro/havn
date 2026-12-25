@@ -1040,10 +1040,10 @@ def test_job_timeout_bounds_a_running_script(project, conn, monkeypatch):
     job runs out of time, not after run_script's 2-hour default."""
     import time
 
-    from havn.engine import runner as runner_mod
+    from havn.engine import script_supervisor
 
-    monkeypatch.setattr(runner_mod, "SCRIPT_POLL_INTERVAL_SECONDS", 0.05)
-    monkeypatch.setattr(runner_mod, "SCRIPT_STOP_GRACE_SECONDS", 2)
+    monkeypatch.setattr(script_supervisor, "SCRIPT_POLL_INTERVAL_SECONDS", 0.05)
+    monkeypatch.setattr(script_supervisor, "SCRIPT_STOP_GRACE_SECONDS", 2)
     (project / "ingest" / "slow.py").write_text(
         "import time\nfor _ in range(1000):\n    time.sleep(0.01)\n"
     )

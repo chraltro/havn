@@ -130,7 +130,7 @@ def resolve_defer(
         return None
 
     # A branch warehouse always defers to its base: that is what makes it
-    # cheap. The base is whatever engine/branches.py resolved (an
+    # cheap. The base is whatever engine/branches resolved (an
     # environment's warehouse, the top-level one, or a --base file).
     branch = getattr(config, "branch", None)
     if branch is not None and getattr(branch, "active", False):

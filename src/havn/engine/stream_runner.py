@@ -119,7 +119,8 @@ def run_stream(
     [count] before the run and ``finished`` [ok, duration_s, error] when it
     ends; ``step_start`` / ``step_end`` / ``retry`` carry ``action``.
     """
-    from havn.engine.pipeline_engine import run_pipeline, stream_spec
+    from havn.engine.pipeline_engine import run_pipeline
+    from havn.engine.pipeline_plan import stream_spec
 
     stream_config = config.streams.get(name)
     if stream_config is None:
