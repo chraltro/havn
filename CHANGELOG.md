@@ -178,8 +178,8 @@ All notable changes to havn are documented in this file.
   the older data. All of the data is compared now. Runs recorded by an earlier
   version may still have the wrong file.
 - **Whole-number totals came back as decimals.** A `HUGEINT` column, which is
-  what `SUM` of whole numbers gives, was restored as a rounded `DOUBLE` by
-  Rewind, `havn version restore` and the rollback of a failed deploy. It keeps
+  what `SUM` of whole numbers gives, came out as a rounded `DOUBLE` of Rewind,
+  `havn version restore`, the rollback of a failed deploy and `havn migrate`. It keeps
   its type and every digit, and so do enums, intervals and the like.
 - A model that is a view can be restored in Rewind. It failed with an error.
 - **A contract with `severity: warn` failed the command.** `havn contracts` and

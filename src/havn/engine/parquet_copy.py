@@ -27,6 +27,9 @@ _TYPE_TOKENS = re.compile(
     r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"|\b(?:U?HUGEINT|INTERVAL)\b(?=[,)\[]|$)"
 )
 
+# DuckDB types that a DuckLake table cannot have; Parquet stores them as text.
+_DUCKDB_ONLY = re.compile(r"\bENUM\((?:'(?:[^']|'')*'(?:,\s*)?)+\)|\b(?:BIT|BIGNUM)\b(?=[,)\[]|$)")
+
 Columns = list[tuple[str, str]]
 
 
@@ -92,15 +95,20 @@ def stored_types(conn: duckdb.DuckDBPyConnection, path: Path) -> Columns | None:
         return None
 
 
-def select_copy(conn: duckdb.DuckDBPyConnection, path: Path, columns: Columns | None = None) -> str:
+def select_copy(
+    conn: duckdb.DuckDBPyConnection, path: Path, columns: Columns | None = None, *, to_ducklake: bool = False,
+) -> str:
     """The SELECT that reads a file back with the types the table had.
 
     ``columns`` are the types to use for a file written before they were
     stored in it; without them such a file is read as it is.
+    ``to_ducklake`` leaves the types a DuckLake table cannot have as text.
     """
     source = f"read_parquet({_literal(str(path))})"
     wanted = stored_types(conn, path) or columns or []
     in_file = [(r[0], r[1]) for r in conn.execute(f"DESCRIBE SELECT * FROM {source}").fetchall()]
+    if to_ducklake:
+        wanted = [(c, _DUCKDB_ONLY.sub("VARCHAR", t)) for c, t in wanted]
     if [c for c, _ in wanted] != [c for c, _ in in_file]:
         return f"SELECT * FROM {source}"
     select = ", ".join(
