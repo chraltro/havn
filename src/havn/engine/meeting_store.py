@@ -155,6 +155,10 @@ def set_refresh(conn, report_id: str, status: str) -> None:
            [status, _now(), report_id])
 
 
+def set_schedule(conn, report_id: str, schedule_id: str) -> None:
+    _write(conn, "UPDATE _havn.meeting_reports SET schedule_id = ? WHERE id = ? RETURNING id", [schedule_id, report_id])
+
+
 def freeze(conn, report_id: str, content: dict, prepared_by: str) -> bool:
     """Store ``content`` and close the draft."""
     now = _now()

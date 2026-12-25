@@ -97,10 +97,10 @@ def _known(slugs: list[str]) -> list[str]:
 
 
 def _closed_period(text: str):
-    from havn.engine.wizard import meeting
+    from havn.engine.wizard import meeting, periods
 
     try:
-        p = meeting.parse_period(text)
+        p = periods.parse_period(text)
     except ValueError as e:
         raise HTTPException(400, str(e))
     if p.end > meeting.workspace_today(_get_config()).replace(day=1):
@@ -128,9 +128,9 @@ def _card(report: dict) -> dict:
 
     return {"id": report["id"], "title": report["title"], "company": report["company"],
             "period": meeting.report_period(report).to_dict(), "state": report["state"],
-            "prepared_at": report["prepared_at"], "created_at": report["created_at"],
-            "scheduled": bool(report["schedule_id"]),
-            "review": report["state"] == store.DRAFT and bool(report["schedule_id"]) and not report["prepared_at"]}
+            "prepared_at": report["prepared_at"],
+            # Only a job sets refresh_status, also on a draft a person had started for the period.
+            "review": report["state"] == store.DRAFT and bool(report["refresh_status"]) and not report["prepared_at"]}
 
 
 def drafts_to_review(conn, user: dict) -> list[dict]:
@@ -185,18 +185,19 @@ def _shown(conn, report: dict, user: dict, locale: str) -> dict:
         "prepared_at": report["prepared_at"],
         "prepared_by": report["prepared_by"],
         "newer_data": bool(not draft and can_edit and meeting.newer_data(conn, project_dir, report)),
-        "schedule": _schedule(schedule) if schedule and can_edit else None,
+        "schedule": _schedule(conn, schedule) if schedule and can_edit else None,
         "links": store.list_links(conn, report["id"]) if can_edit else [],
         "sharing": _sharing(),
         "can": {"edit": can_edit, "schedule": _has(user, "write", "execute")},
     }
 
 
-def _schedule(schedule: dict) -> dict:
+def _schedule(conn, schedule: dict) -> dict:
     from havn.engine.wizard import meeting_schedule
 
     return {**{k: schedule[k] for k in ("id", "title", "period_kind", "day", "hour")},
-            "next_run_at": meeting_schedule.next_run(_get_project_dir(), _get_config(), schedule)}
+            "next_run_at": meeting_schedule.next_run(_get_project_dir(), _get_config(), schedule),
+            "scheduler_runs": meeting_schedule.scheduler_runs(conn)}
 
 
 # ---------------------------------------------------------------------------
@@ -214,7 +215,7 @@ def list_reports(request: Request, conn: DbConnReadOnly) -> dict:
     edit = _has(user, "write")
     return {
         "reports": [_card(r) for r in store.list_reports(conn) if edit or r["prepared_at"]],
-        "schedules": [_schedule(s) for s in store.list_schedules(conn)] if edit else [],
+        "schedules": [_schedule(conn, s) for s in store.list_schedules(conn)] if edit else [],
         "has_answers": bool(answers.list_answers(_get_project_dir())),
         "can": {"edit": edit, "schedule": _has(user, "write", "execute")},
     }
@@ -224,15 +225,15 @@ def list_reports(request: Request, conn: DbConnReadOnly) -> dict:
 def new_report_choices(request: Request) -> dict:
     """What the form for a new report starts from."""
     _editor(request)
-    from havn.engine.wizard import meeting
+    from havn.engine.wizard import meeting, periods
 
     today = meeting.workspace_today(_get_config())
     locale = _locale(request)
     return {
         "title": _title("", locale),
         "company": _company(),
-        "period": meeting.last_closed("month", today).id,
-        "periods": [p.to_dict() for p in meeting.period_choices(today)],
+        "period": periods.last_closed("month", today).id,
+        "periods": [p.to_dict() for p in periods.period_choices(today)],
         "answers": meeting.offered_answers(_get_project_dir(), locale),
     }
 
@@ -355,9 +356,12 @@ def schedule_report(report_id: str, body: NewSchedule, request: Request, conn: D
     _require_enabled()
     user = _require_permission(request, "write")
     _require_permission(request, "execute")
+    from havn.engine import meeting_store as store
     from havn.engine.wizard import meeting_schedule
 
     report = _report_or_404(conn, report_id)
+    if report["schedule_id"] and store.get_schedule(conn, report["schedule_id"]):
+        raise HTTPException(409, "The report already has a schedule")
     try:
         made = meeting_schedule.create(
             conn, _get_project_dir(), _get_config(), title=report["title"], company=report["company"],
@@ -365,7 +369,8 @@ def schedule_report(report_id: str, body: NewSchedule, request: Request, conn: D
             user=str(user.get("username") or "local"))
     except ValueError as e:
         raise HTTPException(400, str(e))
-    return _schedule(made)
+    store.set_schedule(conn, report_id, made["id"])
+    return _schedule(conn, made)
 
 
 @router.delete("/api/simple/report-schedules/{schedule_id}")

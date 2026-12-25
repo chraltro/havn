@@ -12,7 +12,7 @@ import yaml
 from havn.engine import meeting_store as store
 from havn.engine.database import ensure_meta_table
 from havn.engine.semantic import load_metrics
-from havn.engine.wizard import answers, meeting, meeting_schedule
+from havn.engine.wizard import answers, meeting, meeting_schedule, periods
 
 ADMIN = {"username": "admin", "role": "admin", "permissions": ["read", "write", "execute"]}
 
@@ -35,14 +35,14 @@ ADMIN = {"username": "admin", "role": "admin", "permissions": ["read", "write", 
     ("ytd", "2027-02-01", "ytd:2027-01", "2027-01-01", "2027-02-01"),
 ])
 def test_last_closed_period(kind, today, expected, start, end):
-    p = meeting.last_closed(kind, dt.date.fromisoformat(today))
+    p = periods.last_closed(kind, dt.date.fromisoformat(today))
     assert (p.id, p.start.isoformat(), p.end.isoformat()) == (expected, start, end)
-    assert meeting.parse_period(p.id) == p
+    assert periods.parse_period(p.id) == p
 
 
 def test_compared_periods_cross_the_year_end():
     def ids(text):
-        return {k: v.id for k, v in meeting.compared_with(meeting.parse_period(text)).items()}
+        return {k: v.id for k, v in periods.compared_with(periods.parse_period(text)).items()}
 
     assert ids("month:2026-01") == {"previous": "month:2025-12", "year_ago": "month:2025-01"}
     assert ids("quarter:2026-01") == {"previous": "quarter:2025-10", "year_ago": "quarter:2025-01"}
@@ -54,14 +54,14 @@ def test_compared_periods_cross_the_year_end():
                                   "month:2026-11; DROP", "ytd:26-01"])
 def test_not_a_period(text):
     with pytest.raises(ValueError):
-        meeting.parse_period(text)
+        periods.parse_period(text)
 
 
 def test_every_period_offered_is_closed_and_can_be_sent_back():
     today = dt.date(2027, 1, 1)
-    offered = meeting.period_choices(today)
+    offered = periods.period_choices(today)
     assert len({p.id for p in offered}) == len(offered)
-    assert all(p.end <= today and meeting.parse_period(p.id) == p for p in offered)
+    assert all(p.end <= today and periods.parse_period(p.id) == p for p in offered)
 
 
 # ---------------------------------------------------------------------------
@@ -111,7 +111,7 @@ def shop(tmp_path):
 def one(shop, slug: str, period: str, user: dict = ADMIN) -> dict:
     project, conn = shop
     return meeting.section(conn, project, answers.load_answer(project, slug), load_metrics(project)[0], user,
-                           meeting.parse_period(period), "en")
+                           periods.parse_period(period), "en")
 
 
 def test_a_month_with_both_comparisons(shop):
@@ -127,7 +127,9 @@ def test_a_month_with_both_comparisons(shop):
 
 def test_the_month_that_is_not_over_is_not_in_the_chart(shop):
     answer(shop[0], "rev", "revenue")
-    points = one(shop, "rev", "month:2026-11")["chart"]["points"]
+    chart = one(shop, "rev", "month:2026-11")["chart"]
+    points = chart["points"]
+    assert (chart["form"], chart["grain"]) == ("columns", "month")
     assert points[-1] == ["2026-11-01", 210] and points[0][0] == "2025-01-01"
     assert dict(map(tuple, points))["2026-06-01"] is None, "a month without rows is a gap, not a zero"
 
@@ -223,7 +225,7 @@ def test_one_broken_answer_does_not_take_the_report_down(shop):
     project, conn = shop
     answer(project, "rev", "revenue")
     answer(project, "gone", "no_such_metric")
-    p = meeting.parse_period("month:2026-11")
+    p = periods.parse_period("month:2026-11")
     r = store.create_report(conn, title="T", company="C", period_kind=p.kind, period_start=p.start, period_end=p.end,
                             answers=["gone", "rev", "deleted"], created_by="admin")
     got = meeting.content(conn, project, r, load_metrics(project)[0], ADMIN, "en")["sections"]
@@ -257,7 +259,7 @@ def test_policies_and_masks_follow_the_reader(shop):
 def report(shop):
     project, conn = shop
     answer(project, "rev", "revenue")
-    p = meeting.parse_period("month:2026-11")
+    p = periods.parse_period("month:2026-11")
     return store.create_report(conn, title="T", company="C", period_kind=p.kind, period_start=p.start, period_end=p.end,
                                answers=["rev"], created_by="admin")
 

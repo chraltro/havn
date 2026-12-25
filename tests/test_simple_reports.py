@@ -58,11 +58,11 @@ def share(c, who: dict, rid: str, days: int = 30) -> tuple[dict, str]:
 
 
 def test_a_new_report_starts_from_the_last_closed_month(c, team):
-    from havn.engine.wizard import meeting
+    from havn.engine.wizard import meeting, periods
 
     body = c.get("/api/simple/reports/new", headers=h(team, "ed")).json()
     assert body["title"] == "Meeting report" and body["company"] == "shop"
-    assert body["period"] == meeting.last_closed("month", meeting.workspace_today(None)).id
+    assert body["period"] == periods.last_closed("month", meeting.workspace_today(None)).id
     assert body["period"] in [p["id"] for p in body["periods"]]
     assert body["answers"] == [{"slug": SLUG, "title": "Revenue per customer per month", "kind": "period", "split": True,
                                 "failed": False, "selected": True}]
@@ -332,6 +332,7 @@ def test_a_schedule_writes_a_job_and_its_draft_is_on_the_first_page(c, team):
     assert r.status_code == 200, r.text
     made = r.json()
     assert (made["day"], made["hour"], made["period_kind"]) == (10, 6, "month") and made["next_run_at"]
+    assert c.post(f"/api/simple/reports/{rid}/schedule", json={"day": 1, "hour": 6}, headers=ed).status_code == 409
     job = _find_job(project, f"simple-report-{made['id']}")
     assert job.targets[0].startswith("ingest/") and job.targets[-1] == "gold.revenue_by_customer_month"
     assert c.get("/api/simple/home", headers=ed).json()["review"] == []
@@ -342,7 +343,8 @@ def test_a_schedule_writes_a_job_and_its_draft_is_on_the_first_page(c, team):
     assert plan.steps[0].type == "ingest"
     assert execute_job(job, plan, cur, project).status == "success"
     (card,) = c.get("/api/simple/home", headers=ed).json()["review"]
-    assert card["title"] == "Monthly" and card["review"] and card["refresh_failed"] is False
+    # The draft someone had started for the same month is the one to review.
+    assert card["id"] == rid and card["title"] == "Monthly" and card["review"] and card["refresh_failed"] is False
     assert c.get("/api/simple/home", headers=h(team, "vi")).json()["review"] == []
     draft = read(c, ed, card["id"])
     assert draft["schedule"]["id"] == made["id"] and draft["state"] == "draft"

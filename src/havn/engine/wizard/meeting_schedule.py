@@ -14,12 +14,14 @@ import logging
 from pathlib import Path
 
 from havn.engine import meeting_store as store
-from havn.engine.wizard import answers, meeting
+from havn.engine.wizard import answers, meeting, periods
 
 logger = logging.getLogger("havn.wizard.meeting")
 
 #: The kind of an ``after:`` entry (see ``orchestration.AFTER_JOB``).
 AFTER = "meeting_report"
+#: The scheduler writes its heartbeat about every minute.
+SILENT_AFTER = _dt.timedelta(minutes=5)
 
 
 def cron(period_kind: str, day: int, hour: int) -> str:
@@ -95,6 +97,14 @@ def next_run(project_dir: Path, config, schedule: dict) -> str | None:
     return min(fires).isoformat(timespec="seconds") if fires else None
 
 
+def scheduler_runs(conn) -> bool:
+    """Whether a scheduler has been heard from lately. ``havn serve`` starts one only with ``--schedule``."""
+    from havn.engine.schedule_history import last_heartbeat
+
+    seen = last_heartbeat(conn)
+    return seen is not None and _dt.datetime.now(_dt.timezone.utc) - seen < SILENT_AFTER
+
+
 def after_job(conn, project_dir: Path, schedule_id: str, result) -> None:
     """Make the draft, or say on the one already made how the load went."""
     from havn.config import load_project
@@ -104,7 +114,7 @@ def after_job(conn, project_dir: Path, schedule_id: str, result) -> None:
     if schedule is None:
         logger.warning("Job %s drafts a report for a schedule that is gone", result.job_name)
         return
-    p = meeting.last_closed(schedule["period_kind"], meeting.workspace_today(load_project(project_dir)))
+    p = periods.last_closed(schedule["period_kind"], meeting.workspace_today(load_project(project_dir)))
     metrics, _ = load_metrics(project_dir)
     for slug in schedule["answers"]:
         try:

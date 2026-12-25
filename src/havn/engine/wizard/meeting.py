@@ -6,9 +6,9 @@ are all recomputed from the model's rows and never from other figures. An
 answer that has no time in it is shown as it stands, with the date the data
 was loaded. No language model takes part.
 
-A period is written ``month:2026-11``, ``quarter:2026-10`` or ``ytd:2026-11``
-(January up to and including that month), and its ``end`` is the first day
-after it.
+Which periods there are is :mod:`havn.engine.wizard.periods`' business. What is
+made here is data: a chart is its form and its points, and drawing it is left
+to whoever shows it.
 """
 
 from __future__ import annotations
@@ -17,96 +17,22 @@ import datetime as _dt
 import hashlib
 import json
 import logging
-import re
-from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 from havn.engine.wizard import answers, warehouse
+from havn.engine.wizard.periods import MONTHS_IN, Period, add_months, aligned, compared_with
 
 logger = logging.getLogger("havn.wizard.meeting")
 
-KINDS = ("month", "quarter", "ytd")
 #: Rows of the short table under a figure.
 TABLE_ROWS = 5
 #: Months a chart goes back, counted from the period's end.
 CHART_MONTHS = 24
-MONTHS_OFFERED, QUARTERS_OFFERED = 15, 6
 MAX_ANSWERS = 20
 #: Answers already ticked on a new report.
 PRESELECTED = 8
-
-_PERIOD_RE = re.compile(r"^(month|quarter|ytd):(\d{4})-(\d{2})$")
-_STEP = {"month": 1, "week": 1, "quarter": 3, "year": 12}
-
-
-# ---------------------------------------------------------------------------
-# Periods
-# ---------------------------------------------------------------------------
-
-
-def add_months(day: _dt.date, months: int) -> _dt.date:
-    """The first of the month ``months`` away from ``day``'s."""
-    at = day.year * 12 + day.month - 1 + months
-    return _dt.date(at // 12, at % 12 + 1, 1)
-
-
-@dataclass(frozen=True)
-class Period:
-    kind: str
-    start: _dt.date
-    end: _dt.date
-
-    @property
-    def id(self) -> str:
-        named = add_months(self.end, -1) if self.kind == "ytd" else self.start
-        return f"{self.kind}:{named:%Y-%m}"
-
-    def shifted(self, months: int) -> "Period":
-        return Period(self.kind, add_months(self.start, months), add_months(self.end, months))
-
-    def to_dict(self) -> dict:
-        return {"id": self.id, "kind": self.kind, "start": self.start.isoformat(), "end": self.end.isoformat()}
-
-
-def parse_period(text: str) -> Period:
-    """Raises ValueError for anything that is not a whole month, quarter or run of months from January."""
-    m = _PERIOD_RE.match(str(text))
-    if not m or not 1 <= int(m[3]) <= 12 or not 1900 <= int(m[2]) <= 2200:
-        raise ValueError(f"not a period: {text!r}")
-    kind, first = m[1], _dt.date(int(m[2]), int(m[3]), 1)
-    if kind == "month":
-        return Period(kind, first, add_months(first, 1))
-    if kind == "quarter":
-        if first.month % 3 != 1:
-            raise ValueError(f"a quarter starts in January, April, July or October: {text!r}")
-        return Period(kind, first, add_months(first, 3))
-    return Period(kind, _dt.date(first.year, 1, 1), add_months(first, 1))
-
-
-def last_closed(kind: str, today: _dt.date) -> Period:
-    """The newest period of ``kind`` that had ended when ``today`` began."""
-    this_month = today.replace(day=1)
-    if kind == "quarter":
-        quarter = add_months(this_month, -((this_month.month - 1) % 3))
-        return Period(kind, add_months(quarter, -3), quarter)
-    last = add_months(this_month, -1)
-    return Period(kind, last if kind == "month" else last.replace(month=1), this_month)
-
-
-def period_choices(today: _dt.date) -> list[Period]:
-    """What a new report can be about, newest first within each kind."""
-    month, quarter, ytd = (last_closed(k, today) for k in KINDS)
-    years = [ytd] + [Period("ytd", _dt.date(y, 1, 1), _dt.date(y + 1, 1, 1)) for y in (ytd.start.year - 1,)]
-    return ([month.shifted(-n) for n in range(MONTHS_OFFERED)]
-            + [quarter.shifted(-3 * n) for n in range(QUARTERS_OFFERED)] + years)
-
-
-def compared_with(p: Period) -> dict[str, Period]:
-    """The period before and the same one a year earlier. For a year so far they are the same."""
-    before = {"month": -1, "quarter": -3}.get(p.kind)
-    return {**({"previous": p.shifted(before)} if before else {}), "year_ago": p.shifted(-12)}
 
 
 def workspace_today(config) -> _dt.date:
@@ -187,12 +113,6 @@ def _buckets(conn, answer: dict, metrics: dict, user: dict, grain: str, end: _dt
     return [(_day(r[0]), r[-1]) for r in reversed(rows) if r[0] is not None and r[-1] is not None]
 
 
-def _aligned(day: _dt.date, unit: str) -> bool:
-    if unit == "week":
-        return day.weekday() == 0
-    return day.day == 1 and (day.month - 1) % _STEP[unit] == 0
-
-
 def _unit(conn, answer: dict, metrics: dict, user: dict, end: _dt.date) -> str:
     """The longest stretch of time one row of the answer's model covers.
 
@@ -204,7 +124,7 @@ def _unit(conn, answer: dict, metrics: dict, user: dict, end: _dt.date) -> str:
     if not candidates:
         return "month"
     days = [d for d, _ in _buckets(conn, answer, metrics, user, "day", end)]
-    return next((u for u in candidates if days and all(_aligned(d, u) for d in days)), "month")
+    return next((u for u in candidates if days and all(aligned(d, u) for d in days)), "month")
 
 
 def _changes(conn, answer: dict, metrics: dict, user: dict, p: Period, value: Any, first: _dt.date) -> list[dict]:
@@ -223,9 +143,9 @@ def _changes(conn, answer: dict, metrics: dict, user: dict, p: Period, value: An
     return out
 
 
-def _chart(points: list[tuple[_dt.date, Any]], unit: str, p: Period) -> dict | None:
+def _chart(answer: dict, points: list[tuple[_dt.date, Any]], unit: str, p: Period) -> dict | None:
     """The numbers up to the period's end, with None where the data has no row."""
-    step = _STEP[unit]
+    step = MONTHS_IN[unit]
     at = max(points[0][0], add_months(p.end, -CHART_MONTHS))
     if (at.month - 1) % step:
         at = add_months(at, step - (at.month - 1) % step)
@@ -236,7 +156,8 @@ def _chart(points: list[tuple[_dt.date, Any]], unit: str, p: Period) -> dict | N
         at = add_months(at, step)
     if sum(v is not None for _, v in series) < 2:
         return None
-    return {"grain": "month" if unit == "week" else unit, "points": series}
+    form = "line" if (answer.get("chart") or {}).get("type") == "line" else "columns"
+    return {"form": form, "grain": "month" if unit == "week" else unit, "points": series}
 
 
 def _table(conn, answer: dict, metrics: dict, user: dict, project_dir: Path, bounds: dict, locale: str) -> dict | None:
@@ -306,15 +227,15 @@ def _figures(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p
                 "table": _table(conn, answer, metrics, user, project_dir, own, locale)}
     unit = _unit(conn, answer, metrics, user, p.end)
     out: dict[str, Any] = {"kind": "period", "by_week": unit == "week"}
-    if unit != "week" and not (_aligned(p.start, unit) and _aligned(p.end, unit)):
+    if unit != "week" and not (aligned(p.start, unit) and aligned(p.end, unit)):
         return {**out, "problem": "coarser", "grain": unit}
     points = _buckets(conn, answer, metrics, user, "month" if unit == "week" else unit, p.end)
     bounds = _within(answer, p.start, p.end)
     out["value"] = _total(conn, answer, metrics, user, bounds)
     if points:
-        covered = add_months(points[-1][0], _STEP[unit])
+        covered = add_months(points[-1][0], MONTHS_IN[unit])
         out["data_until"] = add_months(covered, -1) if covered < p.end else None
-        out["chart"] = _chart(points, unit, p)
+        out["chart"] = _chart(answer, points, unit, p)
     if out["value"] is None:
         return out
     out["changes"] = _changes(conn, answer, metrics, user, p, out["value"], points[0][0].replace(day=1))
@@ -337,7 +258,6 @@ def section(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p:
         "slug": answer["slug"], "title": pick(answer.get("title"), locale), "metric": metric,
         "label": column_labels(answer, locale).get(metric.lower()), "unit": unit(answer, locale),
         "kind": "period" if answer["spec"].get("grain") else "as_of",
-        "line": (answer.get("chart") or {}).get("type") == "line",
         "value": None, "changes": [], "chart": None, "table": None, "problem": None, "data_until": None,
         "loaded_early": False, "by_week": False, "limited": False, "checks": [], "checked_at": None,
         "loaded_at": _stamp(loaded), "built_at": _stamp(built_at(conn, answer)),
