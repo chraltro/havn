@@ -131,6 +131,21 @@ def test_home(world):
         assert not editor["can_connect"] and editor["can_ask"]
 
 
+def test_a_ready_question_whose_file_name_is_taken_is_not_offered(world):
+    from havn.engine.wizard import library
+
+    with serve(world["project"]) as c:
+        first = c.get("/api/simple/home", headers=h(world, "ed")).json()["ready"][0]["id"]
+        taken = next(f["path"] for f in library.playbook(first).plan["files"]
+                     if not (world["project"] / f["path"]).exists())
+        (world["project"] / taken).write_text("SELECT 1 AS something_else")
+        try:
+            ready = c.get("/api/simple/home", headers=h(world, "ed")).json()["ready"]
+        finally:
+            (world["project"] / taken).unlink()
+        assert ready and first not in [q["id"] for q in ready]
+
+
 def test_answer_and_check(world):
     with serve(world["project"]) as c:
         r = c.get(f"/api/simple/answers/{SLUG}", headers=h(world, "vi"))
