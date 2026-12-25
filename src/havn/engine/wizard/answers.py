@@ -157,6 +157,7 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict
     number of rows behind the figure and the largest of them come from it.
     """
     from havn.engine.ai.spec import OrderTerm, QuerySpec, compile_spec
+    from havn.engine.wizard.reconcile import out_of_bounds
 
     spec = QuerySpec.from_dict(answer["spec"])
     metric, grain, dims = spec.metrics[0], spec.grain, spec.dimensions
@@ -165,7 +166,11 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict
     spec.limit = HEADLINE_PERIODS if grain else None
     totals = read_rows(conn, compile_spec(spec, metrics), user)["rows"]
     out: dict[str, Any] = {"value": None, "metric": metric, "grain": grain, "period": None, "previous": None,
-                           "previous_period": None, "count": None, "top": None, "periods": []}
+                           "previous_period": None, "count": None, "top": None, "periods": [], "impossible": False}
+    names = [c.lower() for c in table["columns"]]
+    if metric.lower() in names and any(out_of_bounds(r[names.index(metric.lower())], answer) for r in table["rows"]):
+        # New data can make a number that was right impossible. It is then no answer to show.
+        return {**out, "impossible": True}
     if not totals:
         return out
     out["value"] = totals[0][-1]
@@ -175,7 +180,6 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict
         if len(totals) > 1:
             out["previous_period"], out["previous"] = totals[1][0], totals[1][-1]
 
-    names = [c.lower() for c in table["columns"]]
     if not dims or metric.lower() not in names or table["truncated"]:
         return out
     at = names.index(metric.lower())

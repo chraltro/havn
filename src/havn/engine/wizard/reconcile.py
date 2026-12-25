@@ -3,6 +3,9 @@
 R1 ``answer_runs``: the answer query returns rows, and no metric is empty on
 every one of them: a model that looks for data the source does not hold
 still builds.
+``within_bounds``: every row of the first metric is inside ``answer.range``,
+when the plan states one. A number outside it is a nonsense answer that the
+other checks can miss, because a control repeats the same formula.
 R2 ``drill_sums_match``: for the largest rows and a seeded sample of the
 rest, the drill query's rows add up to the number shown.
 R3 one check per control: the metric's grand total equals a number read
@@ -27,6 +30,8 @@ TOLERANCE = Decimal("0.005")
 TOP_ROWS = 5
 SAMPLE_ROWS = 20
 LOCALES = ("nb", "en")
+#: The check a repair may not answer: the data gives an impossible number.
+BOUNDS_CHECK = "within_bounds"
 
 
 def _dec(value: Any) -> Decimal | None:
@@ -150,6 +155,9 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str) -> list[dict]:
     checks.append(_check("answer_runs", _t("check.answer_runs"), "pass",
                          _t("check.rows", rows=len(rows))))
 
+    if (outside := _bounds_check(rows, at.get(metric_name.lower()), plan["answer"], named, metric_name)) is not None:
+        checks.append(outside)
+
     # R2
     drill = plan.get("drill") or {}
     label = _t("check.drill_sums_match")
@@ -197,6 +205,40 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str) -> list[dict]:
         checks.append(_check(f"metric_{extra}", {lo: named[lo].get(extra.lower(), extra) for lo in LOCALES}, "warn",
                              _t("check.not_checked")))
     return checks
+
+
+def out_of_bounds(value: Any, answer: dict) -> bool:
+    """Whether ``value`` is a number the answer's range says cannot be."""
+    from havn.engine.wizard.plan import bounds
+
+    low, high = bounds(answer)
+    v = _dec(value)
+    return v is not None and ((low is not None and v < low - TOLERANCE) or (high is not None and v > high + TOLERANCE))
+
+
+def _bounds_check(rows: list, at: int | None, answer: dict, named: dict, metric: str) -> dict | None:
+    from havn.engine.wizard.plan import bounds
+
+    low, high = bounds(answer)
+    if (low is None and high is None) or at is None:
+        return None
+    label = _t("check.within_bounds")
+    outside = [_dec(r[at]) for r in rows if out_of_bounds(r[at], answer)]
+    if outside:
+        # The value furthest out says it most clearly.
+        worst = max(outside, key=lambda v: (low - v) if low is not None and v < low else (v - high))
+        under = low is not None and worst < low
+        name = {lo: named[lo].get(metric.lower(), metric) for lo in LOCALES}
+        return _check(BOUNDS_CHECK, label, "fail",
+                      _t("check.too_low" if under else "check.too_high", name=name, value=_f(worst),
+                         limit=_f(low if under else high)),
+                      "the first metric leaves answer.range on at least one row; correct the calculation if another "
+                      "failure explains it, and never clamp, filter or hide the value")
+    if low is not None and high is not None:
+        detail = _t("check.between", min=_f(low), max=_f(high))
+    else:
+        detail = _t("check.no_lower", min=_f(low)) if low is not None else _t("check.no_higher", max=_f(high))
+    return _check(BOUNDS_CHECK, label, "pass", detail)
 
 
 def _drill_check(conn, columns, rows, spec, metric_name, drill, seed, label) -> dict:

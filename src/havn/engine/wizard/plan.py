@@ -7,9 +7,11 @@ back to the model as it is: it names paths, models and rules, never data.
 
 from __future__ import annotations
 
+import math
 import re
 from collections import Counter
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -20,7 +22,7 @@ MAX_CONTROLS = 5
 MAX_FILE_CHARS = 20_000
 MAX_CAVEAT = 240
 #: What ``answer`` may hold beyond its query and chart; each is optional, and an answer file has the same keys.
-ANSWER_EXTRAS = ("unit", "labels", "caveat")
+ANSWER_EXTRAS = ("unit", "labels", "caveat", "range")
 #: Those of them that hold words in the session's language.
 _ANSWER_TEXTS = ("unit", "labels", "caveat")
 AGGREGATES = ("sum", "avg", "count", "min", "max", "none")
@@ -403,6 +405,8 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
         out.append(failure("plan_answer", "answer.slug must be lower case letters, digits and dashes."))
 
     out += _caveat_problems(answer.get("caveat"))
+    if _bad_range(answer.get("range")):
+        out.append(failure("plan_answer", "answer.range must be {min, max}: numbers or null, with min below max."))
 
     # 10. The drill.
     drill = plan.get("drill") if isinstance(plan.get("drill"), dict) else {}
@@ -463,6 +467,50 @@ def _caveat_problems(caveat: Any) -> list[dict]:
     if any(len(t) > MAX_CAVEAT for t in texts):
         return [failure("plan_answer", f"answer.caveat is longer than {MAX_CAVEAT} characters; say it in one or two sentences.")]
     return []
+
+
+def _limit(value: Any) -> Decimal | None:
+    ok = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    if not ok:
+        return None
+    return Decimal(int(value)) if float(value).is_integer() else Decimal(str(value))
+
+
+def _bad_range(raw: Any) -> bool:
+    if raw is None:
+        return False
+    if not isinstance(raw, dict) or set(raw) - {"min", "max"}:
+        return True
+    if any(v is not None and _limit(v) is None for v in raw.values()):
+        return True
+    low, high = bounds({"range": raw})
+    return low is not None and high is not None and low >= high
+
+
+def bounds(answer: dict) -> tuple[Decimal | None, Decimal | None]:
+    """What the first metric can never go below and above; None where nothing is stated."""
+    raw = answer.get("range")
+    raw = raw if isinstance(raw, dict) else {}
+    return _limit(raw.get("min")), _limit(raw.get("max"))
+
+
+def keep_range(plan: dict, earlier: dict) -> dict:
+    """``plan`` with bounds at least as narrow as those of ``earlier``.
+
+    A repair must not get a number through by moving the limits it broke.
+    """
+    before, answer = earlier.get("answer"), plan.get("answer")
+    if not isinstance(before, dict) or not isinstance(answer, dict) or _bad_range(before.get("range")):
+        return plan
+    if not before.get("range") or _bad_range(answer.get("range")):
+        return plan
+    kept = {}
+    for key, tighter, old, new in zip(("min", "max"), (max, min), bounds(before), bounds(answer)):
+        stated = [v for v in (old, new) if v is not None]
+        if stated:
+            limit = tighter(stated)
+            kept[key] = int(limit) if limit == int(limit) else float(limit)
+    return {**plan, "answer": {**answer, "range": kept}}
 
 
 def _control_shape(sql: str, ctx: PlanContext) -> list[str]:

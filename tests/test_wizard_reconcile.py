@@ -111,6 +111,30 @@ def test_a_second_metric_is_said_to_be_unchecked(conn):
     assert failures(checks) == []
 
 
+@pytest.mark.parametrize("limits,status,detail", [
+    ({"min": 0}, "pass", "no row is below 0"),
+    ({"min": 0, "max": 10_000_000}, "pass", "every row is between 0 and 10,000,000"),
+    ({"min": None, "max": 1.5}, "fail", "cannot be above 1.50"),
+])
+def test_every_row_is_held_to_the_bounds(conn, limits, status, detail):
+    plan = built_plan()
+    plan["answer"]["range"] = limits
+    checks = {c["id"]: c for c in reconcile(conn, plan, build(conn, plan), seed="ws_1", locale="en")}
+    assert checks["within_bounds"]["status"] == status
+    assert detail in checks["within_bounds"]["detail"]
+
+
+def test_one_impossible_row_is_enough(conn):
+    plan = built_plan()
+    plan["answer"]["range"] = {"min": 0}
+    metrics = build(conn, plan)
+    conn.execute("UPDATE gold.wz_revenue_by_customer SET revenue = -23.9 WHERE customer_name = 'Customer 7'")
+    checks = reconcile(conn, plan, metrics, seed="ws_1", locale="nb")
+    found = next(c for c in checks if c["id"] == "within_bounds")
+    assert found["status"] == "fail" and "23,90, og kan ikke være under 0" in found["detail"]
+    assert "23" not in found["summary"] and "never clamp" in found["summary"]
+
+
 def test_a_row_that_does_not_add_up_fails_without_naming_it_to_the_model(conn):
     plan = built_plan()
     metrics = build(conn, plan)

@@ -66,7 +66,9 @@ export default function ResultView({ title, headline, caveat, table, chart, chec
       {headline && (
         <>
           <Figure headline={headline} />
-          <p className="sv-cap">{headlineSentence(locale, headline, table.columns.map((c) => c.name))}</p>
+          <p className="sv-cap">
+            {headline.impossible ? t("figure.impossible") : headlineSentence(locale, headline, table.columns.map((c) => c.name))}
+          </p>
         </>
       )}
       <Caveat text={caveat} />
@@ -77,7 +79,7 @@ export default function ResultView({ title, headline, caveat, table, chart, chec
       {children}
       <section className="sv-section sv-wide">
         <h2>{t("answer.rows")}</h2>
-        <ResultChart headline={headline} table={table} chart={chart} />
+        {!headline?.impossible && <ResultChart headline={headline} table={table} chart={chart} />}
         {table.rows.some(canOpen) && <p className="sv-small sv-hint">{t("answer.drill_hint")}</p>}
         <DataTable table={table} label={title} openColumn={measure} canOpen={canOpen} onOpen={open} />
       </section>

@@ -464,6 +464,7 @@ def _ask_for_plan(ctx: Ctx, purpose: str, payload: dict, pctx: plans.PlanContext
     system = prompts.BUILD_PLAN if purpose == "build_plan" else prompts.REPAIR_PLAN
     try:
         raw = _call(ctx, purpose, system, payload, prompts.PLAN_SCHEMA, "builder")
+        raw = plans.keep_range(raw, payload.get("previous_plan") or {})
     except InvalidModelOutput as e:
         return {}, [plans.failure("plan_schema", "; ".join(e.errors[:10]))]
     return raw, plans.check_plan(raw, pctx)
@@ -594,6 +595,7 @@ def _building_step(ctx: Ctx) -> dict:
 def _building_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     from havn.engine.wizard import registry
     from havn.engine.wizard.config import load_wizard_config
+    from havn.engine.wizard.reconcile import BOUNDS_CHECK
 
     # A build the user rejected, or one that a restart or a busy gate cut off.
     # It is removed here and not when a new plan is asked for: until there is
@@ -611,6 +613,12 @@ def _building_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
                 ctx.data["checks"] = outcome["checks"]
                 return "result"
             pending = outcome["failures"]
+        if all(f["check"] == BOUNDS_CHECK for f in pending):
+            # Everything else agrees, so the calculation does what it says and the data gives an
+            # impossible number. A model could only hide that.
+            undo_build(ctx)
+            registry.append_request(ctx.rt.project_dir, "question", ctx.data.get("goal"))
+            raise WizardProblem(_fail_message(ctx, "problem.impossible", pending), final=True)
         if ctx.data.get("plan_source") != "model" or rounds >= wizard.max_repair_rounds:
             undo_build(ctx)
             registry.append_request(ctx.rt.project_dir, "question", ctx.data.get("goal"))

@@ -25,6 +25,10 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "Noe stoppet underveis. Du kan prøve igjen eller gå et steg tilbake.",
         "en": "Something stopped on the way. You can try again or go back one step.",
     },
+    "problem.text_final": {
+        "nb": "Å prøve på nytt gir det samme. Gå tilbake og endre planen, eller still spørsmålet på en annen måte.",
+        "en": "Trying again gives the same. Go back and change the plan, or ask the question in another way.",
+    },
     "problem.interrupted": {
         "nb": "Serveren startet på nytt mens dette pågikk.",
         "en": "The server restarted while this was running.",
@@ -212,6 +216,18 @@ COPY: dict[str, dict[str, str]] = {
     },
     "check.empty": {"nb": "Svaret har ingen rader", "en": "The answer has no rows"},
     "check.empty_column": {"nb": "{name} er tom på alle rader", "en": "{name} is empty on every row"},
+    "check.within_bounds": {"nb": "Tallet er mulig", "en": "The number is possible"},
+    "check.no_lower": {"nb": "ingen rad er under {min}", "en": "no row is below {min}"},
+    "check.no_higher": {"nb": "ingen rad er over {max}", "en": "no row is above {max}"},
+    "check.between": {"nb": "alle rader er mellom {min} og {max}", "en": "every row is between {min} and {max}"},
+    "check.too_low": {
+        "nb": "{name} ble {value}, og kan ikke være under {limit}. Som regel mangler dataene da noe beregningen trenger.",
+        "en": "{name} came out as {value}, and cannot be below {limit}. The data then usually lacks something the calculation needs.",
+    },
+    "check.too_high": {
+        "nb": "{name} ble {value}, og kan ikke være over {limit}. Som regel mangler dataene da noe beregningen trenger.",
+        "en": "{name} came out as {value}, and cannot be above {limit}. The data then usually lacks something the calculation needs.",
+    },
     "check.not_checked": {"nb": "ikke kontrollert mot kilden", "en": "not checked against the source"},
     "schedule.title": {"nb": "Hvor ofte skal tallene oppdateres?", "en": "How often should the numbers be updated?"},
     "schedule.daily": {"nb": "Hver morgen kl. 06", "en": "Every morning at 06:00"},
@@ -230,6 +246,10 @@ COPY: dict[str, dict[str, str]] = {
     "problem.build_failed": {
         "nb": "Tallene kunne ikke bekreftes mot kildene, så ingenting ble lagret.",
         "en": "The numbers could not be confirmed against the sources, so nothing was kept.",
+    },
+    "problem.impossible": {
+        "nb": "Dataene kan ikke svare på dette spørsmålet, så ingenting ble lagret.",
+        "en": "The data cannot answer this question, so nothing was kept.",
     },
     "problem.too_many_changes": {
         "nb": "Planen er endret for mange ganger. Start et nytt spørsmål.",

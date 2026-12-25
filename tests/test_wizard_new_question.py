@@ -422,6 +422,61 @@ class TestRepair:
         assert fake.purposes() == ["route_question", "build_plan", "repair_plan"]
 
 
+def negative(plan: dict) -> dict:
+    """``plan`` with its amounts turned around everywhere, so every check but the bounds agrees."""
+    plan = replace_files(plan, "i.amount_ex_vat\n", "-i.amount_ex_vat AS amount_ex_vat\n")
+    plan["controls"][0]["sql"] = "SELECT -SUM(amount_ex_vat) AS value FROM bronze.acc_invoice"
+    plan["answer"]["range"] = {"min": 0, "max": None}
+    return plan
+
+
+class TestImpossible:
+    def test_an_impossible_number_is_not_an_answer_and_not_for_the_model_to_repair(self, project, provider):
+        fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[negative(built_plan())])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = step_to(c, ask_typed(c, "how long does the money last?"), "build", expect="problem")
+            props = body["step"]["props"]
+            assert props["details"].startswith("The data cannot answer this question")
+            assert "cannot be below 0" in props["details"]
+            assert [a["id"] for a in body["step"]["actions"]][0] == "back"
+            assert "retry" not in [a["id"] for a in body["step"]["actions"]]
+            assert "wz_revenue_by_customer" not in relations("gold")
+            body = step_to(c, body, "back", expect="plan_review")
+        assert fake.purposes() == ["route_question", "build_plan"]
+
+    def test_a_repair_of_something_else_keeps_the_bounds(self, project, provider):
+        fan_out = copy.deepcopy(FAN_OUT)
+        fan_out["answer"]["range"] = {"min": 0}
+        widened = negative(built_plan())
+        widened["answer"]["range"] = {"min": -1e9}
+        fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[fan_out], repair_plan=[widened])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = step_to(c, ask_typed(c), "build", expect="problem")
+            assert "cannot be below 0" in body["step"]["props"]["details"]
+        assert fake.purposes() == ["route_question", "build_plan", "repair_plan"]
+
+    def test_a_saved_number_that_becomes_impossible_is_taken_down(self, project, provider):
+        plan = built_plan()
+        plan["answer"]["range"] = {"max": 1e9}
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[plan])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = step_to(c, ask_typed(c), "build", expect="result")
+            step_to(c, body, "confirm", expect="schedule")
+            at = "/api/simple/answers/revenue-per-customer"
+            assert c.get(at).json()["headline"]["value"] > 0
+            query("UPDATE gold.wz_revenue_by_customer SET revenue = 2e9 WHERE customer_id = "
+                  "(SELECT min(customer_id) FROM gold.wz_revenue_by_customer)")
+            head = c.get(at).json()["headline"]
+            assert head["impossible"] is True and head["value"] is None and head["periods"] == []
+            checks = {ch["id"]: ch["status"] for ch in c.post(at + "/check").json()["checks"]}
+            assert checks["within_bounds"] == "fail"
+            card = c.get("/api/simple/home").json()["answers"][0]
+            assert card["status"] == "failed" and card["headline"]["impossible"] is True
+
+
 class TestFeedback:
     def test_wrong_sends_the_feedback_and_the_next_build_replaces_the_last(self, project, provider):
         fake = provider["p"] = Scripted(build_plan=[built_plan()])

@@ -103,6 +103,10 @@ answer.unit is what the first metric's number counts, at most 12 characters, wri
 or "days". Leave it out when the numbers are amounts in the company's currency, or count something. A share is
 calculated in percent (84.5, not 0.845). drill.sql returns only columns a person can read: names, numbers of
 documents, dates and amounts, not internal ids, ranks or flags used for the calculation.
+answer.range is what the first metric can never go outside, on any row: {"min": 0, "max": null} for a duration, an
+age, a number of days or months or a count, {"min": 0, "max": 100} for a share of a whole in percent. A margin, a
+growth or a difference can be negative: leave out the side that has no limit. State it whenever there is one: a
+number outside it is refused as an answer. Never use GREATEST, LEAST, ABS or a filter to keep a value inside.
 Only the first metric is checked against the source, so use one metric unless the question asks for more.
 A question per day, week, month, quarter or year uses spec.grain with a DATE time_dimension, not a text column.
 title and the first metric's label name the number for what it is, not for what was asked: income minus every
@@ -118,7 +122,8 @@ The plan is one JSON object:
  "answer": {"slug": "kebab-case-name", "spec": {"metrics": [name], "dimensions": [...], "grain": "month" or null,
             "filters": [], "start": null, "end": null, "order_by": ["<metric> desc"] or [], "limit": 5000},
             "chart": {"type": "bar" or "line" or "table", "x", "y", "series"},
-            "unit": "%", "labels": {column: text}, "caveat": "one or two sentences"},
+            "unit": "%", "labels": {column: text}, "caveat": "one or two sentences",
+            "range": {"min", "max"}},
  "drill": {"sql", "params", "measure_column", "aggregate"},
  "controls": [{"id", "label", "sql", "strict"}]}
 
@@ -196,6 +201,9 @@ PLAN_SCHEMA = {
             "type": "object", "required": ["slug", "spec", "chart"],
             "properties": {"slug": {"type": "string", "maxLength": 80}, "spec": {"type": "object"},
                            "chart": {"type": "object"}, "unit": {"type": ["string", "null"], "maxLength": 12},
+                           "range": {"type": ["object", "null"], "additionalProperties": False,
+                                     "properties": {"min": {"type": ["number", "null"]},
+                                                    "max": {"type": ["number", "null"]}}},
                            "caveat": {"type": ["string", "null"], "maxLength": 1000},
                            "labels": {"type": "object", "additionalProperties": {"type": "string", "maxLength": 60}}},
         },

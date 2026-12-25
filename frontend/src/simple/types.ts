@@ -72,6 +72,8 @@ export interface Headline {
   top: { label: string; value: number } | null;
   /** What the figure counts: "%", "dager". */
   unit?: string | null;
+  /** The number came out as something that cannot be, and is left out. */
+  impossible?: boolean;
   /** Newest first. */
   periods: [string, number | null][];
 }

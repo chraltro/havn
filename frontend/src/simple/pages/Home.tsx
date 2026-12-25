@@ -33,7 +33,7 @@ function Plate({ answer, checking }: { answer: AnswerCard; checking: boolean }) 
             <p className="sv-cap">{headlineSentence(locale, headline, preview?.columns ?? [])}</p>
           </>
         ) : (
-          <p className="sv-cap">{t(preview ? "home.no_figure" : "home.unreadable")}</p>
+          <p className="sv-cap">{t(headline?.impossible ? "figure.impossible" : preview ? "home.no_figure" : "home.unreadable")}</p>
         )}
         <Caveat text={answer.caveat} />
         {preview && (

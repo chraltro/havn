@@ -70,6 +70,10 @@ export const STRINGS = {
   "home.no_figure": { nb: "Åpne svaret for å se radene.", en: "Open the answer to see the rows." },
   "home.built": { nb: "Sist bygget {when}.", en: "Last built {when}." },
 
+  "figure.impossible": {
+    nb: "Tallet vises ikke, fordi det ble umulig. Kontrollene sier hva som er galt.",
+    en: "The number is not shown, because it came out as something impossible. The checks say what is wrong.",
+  },
   "figure.in": { nb: "i {period}", en: "in {period}" },
   "figure.largest": { nb: "Størst er {label} med {value}.", en: "The largest is {label} with {value}." },
   "figure.previous": { nb: "{period} viste {value}.", en: "{period} showed {value}." },

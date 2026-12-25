@@ -76,6 +76,13 @@ describe("the first page", () => {
     expect(await screen.findByRole("link", { name: /Omsetning per kunde per måned/ })).toHaveTextContent("Dette er driftsmarginen.");
   });
 
+  it("does not show a number that cannot be", async () => {
+    const answers = structuredClone(fixtures.home.answers);
+    Object.assign(answers[0], { status: "failed", headline: { ...answers[0].headline, value: null, periods: [], impossible: true } });
+    await visit("/simple", home({ answers }));
+    expect(await screen.findByRole("link", { name: /Omsetning per kunde per måned/ })).toHaveTextContent(/fordi det ble umulig/);
+  });
+
   it("checks an answer again when it was built after its last check", async () => {
     const answers = structuredClone(fixtures.home.answers);
     answers[0].status = "stale";

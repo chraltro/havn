@@ -156,6 +156,13 @@ def _mutations():
         p["answer"]["caveat"] = "x" * 241
         return p
 
+    def range_of(value):
+        def f(p):
+            p = copy.deepcopy(p)
+            p["answer"]["range"] = value
+            return p
+        return f
+
     def drill_unlisted_param(p):
         p = copy.deepcopy(p)
         p["drill"]["sql"] += " AND invoice_date > $since"
@@ -217,6 +224,9 @@ def _mutations():
         ("answer_filters", answer_filters, "plan_answer", "must have no filters and null start and end"),
         ("answer_bad_dimension", answer_bad_dimension, "plan_answer", "city"),
         ("long_caveat", long_caveat, "plan_answer", "answer.caveat is longer than 240 characters"),
+        ("range_upside_down", range_of({"min": 5, "max": 1}), "plan_answer", "answer.range must be"),
+        ("range_words", range_of({"min": "0"}), "plan_answer", "answer.range must be"),
+        ("range_key", range_of({"low": 0}), "plan_answer", "answer.range must be"),
         ("drill_unlisted_param", drill_unlisted_param, "plan_drill", "uses $since, which is not in drill.params"),
         ("drill_param_not_dimension", drill_param_not_dimension, "plan_drill", "drill param period is not a dimension"),
         ("drill_no_measure", drill_no_measure, "plan_drill", "must select drill.measure_column"),
@@ -301,3 +311,19 @@ def test_the_prompt_the_schema_and_the_checks_agree_on_the_limits(ctx):
     assert validate_json(plan, prompts.PLAN_SCHEMA) and run(plan, ctx)
     assert f"One to {MAX_CONTROLS} controls" in prompts.BUILD_PLAN
     assert "<MAX" not in prompts.REPAIR_PLAN
+
+
+@pytest.mark.parametrize("before,after,kept", [
+    ({"min": 0, "max": 100}, None, {"min": 0, "max": 100}),
+    ({"min": 0}, {"min": -1000, "max": 50}, {"min": 0, "max": 50}),
+    ({"min": 0}, {"min": 2}, {"min": 2}),
+    (None, {"max": 5}, {"max": 5}),
+    ({"min": "x"}, {"max": 5}, {"max": 5}),
+])
+def test_a_repair_cannot_widen_the_bounds(before, after, kept):
+    from havn.engine.wizard.plan import keep_range
+
+    old, new = built_plan(), built_plan()
+    old["answer"]["range"], new["answer"]["range"] = before, after
+    assert keep_range(new, old)["answer"]["range"] == kept
+    assert keep_range(new, {}) == new
