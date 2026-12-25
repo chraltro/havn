@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useCopy } from "../context";
-import { cell, isNumeric, whole } from "../format";
+import { cell, decimals, isNumeric, whole } from "../format";
 import { columnLabel, type StringId } from "../strings";
 import type { Table } from "../types";
 
@@ -24,6 +24,11 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
   const { columns, rows, row_count: total, truncated } = table;
   if (!rows.length) return <p>{t("table.empty")}</p>;
   const shown = rows.slice(0, limit);
+  const places = columns.map((c, j) => decimals(rows.map((r) => r[j]), c.type));
+  // The number a narrow screen keeps in view while the rest scrolls.
+  const kept = columns.findIndex((c) => c.name === openColumn);
+  const numberClass = (type: string | undefined, i: number) =>
+    isNumeric(type) ? (i === (kept < 0 ? columns.length - 1 : kept) ? "sv-num sv-kept" : "sv-num") : undefined;
   const more = Math.min(PAGE, rows.length - shown.length);
   return (
     <>
@@ -31,8 +36,8 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
         <table className="sv-table">
           <thead>
             <tr>
-              {columns.map((c) => (
-                <th key={c.name} scope="col" className={isNumeric(c.type) ? "sv-num" : undefined}>
+              {columns.map((c, j) => (
+                <th key={c.name} scope="col" className={numberClass(c.type, j)}>
                   {columnLabel(locale, c.name, c.label)}
                   {c.hidden && <span className="sv-th-note">{t(hiddenWords)}</span>}
                 </th>
@@ -45,9 +50,9 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
               return (
                 <tr key={i}>
                   {columns.map((c, j) => {
-                    const text = cell(locale, row[j], c);
+                    const text = cell(locale, row[j], c, places[j]);
                     return (
-                      <td key={c.name} className={isNumeric(c.type) ? "sv-num" : undefined}>
+                      <td key={c.name} className={numberClass(c.type, j)}>
                         {text === "" && (row[j] === null || row[j] === undefined) ? (
                           <span className="sv-none">{t("value.none")}</span>
                         ) : opens && c.name === openColumn ? (

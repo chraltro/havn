@@ -4,8 +4,6 @@ PRs are stored as JSON files under ``.havn/prs/`` so their state travels with
 the git repository. Build results and data diffs live in ``_havn.pr_builds``
 because they're local to each developer's warehouse. All AI review runs
 through the developer's own agent adapter via the web UI; no server-side keys.
-
-See ``docs/internal/to-do.md`` for the cloud (hosted) version roadmap.
 """
 
 from __future__ import annotations

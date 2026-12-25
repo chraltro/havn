@@ -51,6 +51,28 @@ def _ai_config():
         raise HTTPException(400, str(e))
 
 
+def _meter(user: dict, cap: int):
+    """Records Ask's token use through cursors of the shared connection."""
+    from havn.engine.ai.metering import AskMeter, ask_month_tokens
+    from havn.engine.wizard.warehouse import record_call
+    from havn.engine.write_queue import cursor_for
+    from havn.server.deps import _get_shared_conn
+
+    def with_cursor(fn):
+        cur = cursor_for(_get_shared_conn())
+        try:
+            return fn(cur)
+        finally:
+            cur.close()
+
+    return AskMeter(
+        user=user.get("username"),
+        cap=cap,
+        used=lambda: with_cursor(ask_month_tokens),
+        record=lambda row: with_cursor(lambda cur: record_call(cur, row)),
+    )
+
+
 def _context(request: Request, conn, user: dict):
     from havn.engine.ai import providers
     from havn.engine.ai.ask import AskContext
@@ -75,6 +97,7 @@ def _context(request: Request, conn, user: dict):
         ai=ai,
         project_config=_get_config(),
         models=list(models),
+        meter=_meter(user, ai.ask_monthly_token_cap),
     )
 
 

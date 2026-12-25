@@ -10,7 +10,7 @@ import yaml
 
 from havn.engine.ai.providers import LLMProvider
 from havn.engine.wizard import plan as plans
-from havn.engine.wizard import prompts
+from havn.engine.wizard import prompts, sessions
 from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
     answer,
     client_for,
@@ -21,6 +21,7 @@ from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
     run_sample_company,
     settle,
 )
+from tests.wizard_plans import WHY_OCTOBER, load_orders, margin_plan, webshop_plan
 
 PURPOSE_BY_SYSTEM = {
     prompts.ROUTE_QUESTION: "route_question",
@@ -161,6 +162,17 @@ def relations(schema: str) -> set[str]:
     return {r[0] for r in query("SELECT table_name FROM information_schema.tables WHERE table_schema = ?", [schema])}
 
 
+def add_orders() -> None:
+    """A webshop's orders next to the sample company's books."""
+    from havn.server.deps import _get_shared_conn
+
+    cur = _get_shared_conn().cursor()
+    try:
+        load_orders(cur)
+    finally:
+        cur.close()
+
+
 def ai_calls() -> list[tuple]:
     return query("SELECT purpose, ok FROM _havn.ai_calls ORDER BY called_at")
 
@@ -174,7 +186,7 @@ class TestReady:
             connect_sample(c)
             body = start_question(c)
             ids = [o["id"] for o in body["step"]["props"]["options"]]
-            assert "revenue_per_customer_month" in ids and len(ids) <= 6
+            assert "revenue_per_customer_month" in ids and "margin_per_product_group_month" not in ids
 
             body = step_to(c, body, "continue", {"selected": ["revenue_per_customer_month"]}, expect="plan_review")
             props = body["step"]["props"]
@@ -317,6 +329,148 @@ class TestBuilt:
             assert c.get("/api/simple/home").json()["answers"][0]["headline"]["unit"] == "kr"
         assert plans.plain(plans.localise(plan, "en")) == plan
 
+    def test_a_caveat_stands_at_the_number_everywhere(self, project, provider):
+        said = "You asked for the contribution margin. The books have no cost of goods, so this is the operating margin."
+        plan = built_plan()
+        plan["answer"]["caveat"] = said
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[plan, built_plan()])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = ask_typed(c, "margin")
+            assert body["step"]["props"]["caveat"] == said
+            body = step_to(c, body, "build", expect="result")
+            shown = body["step"]["props"]["answer"]
+            assert shown["caveat"] == said and shown["assumptions"] == plan["assumptions"]
+            step_to(c, body, "confirm", expect="schedule")
+            path = project / "simple/answers/revenue-per-customer.yml"
+            assert yaml.safe_load(path.read_text())["caveat"] == {"en": said}
+            assert c.get("/api/simple/answers/revenue-per-customer").json()["answer"]["caveat"] == said
+            assert c.get("/api/simple/home").json()["answers"][0]["caveat"] == said
+
+            old = yaml.safe_load(path.read_text())
+            del old["caveat"]
+            path.write_text(yaml.safe_dump(old))
+            assert c.get("/api/simple/answers/revenue-per-customer").json()["answer"]["caveat"] is None
+            assert c.get("/api/simple/home").json()["answers"][0]["caveat"] is None
+        assert plans.plain(plans.localise(plan, "nb")) == plan
+        cand = next((project.parent / "registry/inbox/playbooks").glob("*.yml"))
+        assert yaml.safe_load(cand.read_text())["plan"]["answer"]["caveat"] == {"en": said}
+
+    def test_a_ratio_is_checked_row_by_row_and_opens(self, project, provider):
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[margin_plan()])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = step_to(c, ask_typed(c, "margin per month"), "build", expect="result")
+            props = body["step"]["props"]
+            assert {ch["status"] for ch in props["checks"]} == {"pass"}, props["checks"]
+            month, value = props["table"]["rows"][0]
+            url = f"/api/wizard/sessions/{body['session']['id']}/drill"
+            assert c.get(url, params={"period": month}).json()["aggregate_value"] == pytest.approx(value, abs=0.005)
+            step_to(c, body, "confirm", expect="schedule")
+            at = "/api/simple/answers/driftsmargin-per-maaned"
+            got = c.get(at + "/drill", params={"period": month}).json()
+            assert got["aggregate_value"] == pytest.approx(value, abs=0.005)
+            assert {ch["status"] for ch in c.post(at + "/check").json()["checks"]} == {"pass"}
+        cand = yaml.safe_load(next((project.parent / "registry/inbox/playbooks").glob("*.yml")).read_text())
+        assert cand["plan"]["drill"] == margin_plan()["drill"]
+        from havn.engine.wizard.registry import problems_elsewhere
+
+        assert problems_elsewhere(cand) == []
+
+    def test_a_question_about_a_change_is_answered_for_its_own_period(self, project, provider):
+        plan = margin_plan(comparison=WHY_OCTOBER)
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[plan])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = step_to(c, ask_typed(c, "why did the margin fall in October?"), "build", expect="result")
+            props = body["step"]["props"]
+            months = {r[0][:10]: r[1] for r in props["table"]["rows"]}
+            head = props["headline"]
+            found = head["comparison"]
+            assert head["period"][:10] == found["period"] == "2026-10-01" and max(months) == "2026-11-01"
+            assert head["value"] == found["value"] == pytest.approx(months["2026-10-01"])
+            assert head["previous"] == pytest.approx(months["2026-09-01"])
+            # The margin rose, and the question said it fell.
+            assert found["assumed"] == "down" and found["change"] > 0 and found["holds"] is False
+            assert sum(p["effect"] for p in found["parts"]) == pytest.approx(found["change"], abs=1e-9)
+            sizes = [abs(p["effect"]) for p in found["parts"]]
+            assert sizes == sorted(sizes, reverse=True)
+            checks = {ch["id"]: ch["status"] for ch in props["checks"]}
+            assert checks["comparison"] == "pass" and set(checks.values()) == {"pass"}
+
+            step_to(c, body, "confirm", expect="schedule")
+            at = "/api/simple/answers/driftsmargin-per-maaned"
+            assert c.get(at).json()["headline"]["comparison"] == found
+            assert c.get("/api/simple/home").json()["answers"][0]["headline"]["comparison"] == found
+            assert {ch["status"] for ch in c.post(at + "/check").json()["checks"]} == {"pass"}
+
+            # New data that takes the period away is said, and nothing is computed from what is left.
+            query("DELETE FROM gold.wz_margin_by_month WHERE month_start = DATE '2026-10-01'")
+            head = c.get(at).json()["headline"]
+            assert head["value"] is None and head["comparison"]["missing"] is True
+            assert {ch["id"]: ch["status"] for ch in c.post(at + "/check").json()["checks"]}["comparison"] == "fail"
+        assert plans.plain(plans.localise(plan, "nb")) == plan
+        cand = yaml.safe_load(next((project.parent / "registry/inbox/playbooks").glob("*.yml")).read_text())
+        assert {"2026-10-01", "2026-09-01"} <= set(cand["review"])
+
+    def test_two_sources_with_the_same_money_are_asked_about(self, project, provider):
+        fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[webshop_plan()])
+        with client_for(project) as c:
+            connect_sample(c)
+            add_orders()
+            body = ask_typed(c, "share from the webshop")
+            step = body["step"]
+            assert step["state"] == "clarify", step
+            assert "nettbutikk_ordre" in step["body"] and "Sample company" in step["body"]
+            options = {o["label"]: o["id"] for o in step["props"]["options"]}
+            inside = "Yes, everything in nettbutikk_ordre is also in Sample company"
+            assert inside in options and "I do not know" in options
+            tables = {t["table"]: t for t in fake.calls[0]["payload"]["tables"]}
+            assert tables["bronze.acc_invoice"]["source"] == tables["landing.demo_invoice"]["source"] == "Sample company"
+            assert "kundenavn" in tables["landing.nettbutikk_ordre"]["columns"]
+
+            body = step_to(c, body, "continue", {"selected": [options[inside]]}, expect="plan_review")
+            assert fake.purposes() == ["route_question", "build_plan", "build_plan"]
+            assert fake.calls[-1]["payload"]["clarifications"][-1]["answer"] == inside
+            assert body["step"]["props"]["choices"] == [inside]
+
+            body = step_to(c, body, "build", expect="result")
+            checks = {ch["id"]: ch for ch in body["step"]["props"]["checks"]}
+            assert {ch["status"] for ch in checks.values()} == {"pass"}, checks
+            assert {"control_books_revenue", "control_webshop_orders", "parts", "sources", "link_1"} <= set(checks)
+            # "Change something" builds on the same choice and does not ask again.
+            body = step_to(c, body, "wrong", text="only this year", expect="plan_review")
+            assert fake.calls[-1]["payload"]["clarifications"][-1]["answer"] == inside
+            step_to(c, step_to(c, body, "build", expect="result"), "confirm", expect="schedule")
+            again = c.post("/api/simple/answers/nettbutikkens-andel/check").json()["checks"]
+            assert {ch["id"]: ch["status"] for ch in again} == {k: "pass" for k in checks}
+        cand = yaml.safe_load(next((project.parent / "registry/inbox/playbooks").glob("*.yml")).read_text())
+        assert {"landing.nettbutikk_ordre", "bronze.acc_customer"} <= {r["table"] for r in cand["requires"]}
+        from havn.engine.wizard.registry import problems_elsewhere
+
+        assert problems_elsewhere(cand) == []
+
+    def test_a_repair_that_brings_in_another_source_asks_too(self, project, provider):
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[FAN_OUT], repair_plan=[webshop_plan()])
+        with client_for(project) as c:
+            connect_sample(c)
+            add_orders()
+            body = step_to(c, ask_typed(c), "build", expect="clarify")
+            assert "nettbutikk_ordre" in body["step"]["body"]
+            assert not list((project / "transform/gold").glob("wz_*"))
+
+    def test_the_router_may_ask_about_the_same_money(self, project, provider):
+        asks = {"decision": "clarify", "playbook_id": None, "question": "Are webshop orders invoiced too?",
+                "options": ["Yes", "No"], "about": "overlap"}
+        fake = provider["p"] = Scripted(route_question=[asks, ROUTE_BUILD], build_plan=[webshop_plan()])
+        with client_for(project) as c:
+            connect_sample(c)
+            add_orders()
+            body = ask_typed(c, "share from the webshop")
+            assert body["step"]["body"] == "Are webshop orders invoiced too?"
+            step_to(c, body, "continue", {"selected": ["o1"]}, expect="plan_review")
+        assert fake.purposes() == ["route_question", "route_question", "build_plan"]
+
     def test_routing_to_a_playbook_uses_it(self, project, provider):
         fake = provider["p"] = Scripted(route_question=[
             {"decision": "playbook", "playbook_id": "revenue_per_month", "question": None, "options": []}])
@@ -395,6 +549,144 @@ class TestRepair:
         assert fake.purposes() == ["route_question", "build_plan", "repair_plan"]
 
 
+def negative(plan: dict) -> dict:
+    """``plan`` with its amounts turned around everywhere, so every check but the bounds agrees."""
+    plan = replace_files(plan, "i.amount_ex_vat\n", "-i.amount_ex_vat AS amount_ex_vat\n")
+    plan["controls"][0]["sql"] = "SELECT -SUM(amount_ex_vat) AS value FROM bronze.acc_invoice"
+    plan["answer"]["range"] = {"min": 0, "max": None}
+    return plan
+
+
+class TestImpossible:
+    def test_an_impossible_number_is_not_an_answer_and_not_for_the_model_to_repair(self, project, provider):
+        fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[negative(built_plan())])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = step_to(c, ask_typed(c, "how long does the money last?"), "build", expect="problem")
+            props = body["step"]["props"]
+            assert props["details"].startswith("The data cannot answer this question")
+            assert "cannot be below 0" in props["details"]
+            assert [a["id"] for a in body["step"]["actions"]][0] == "back"
+            assert "retry" not in [a["id"] for a in body["step"]["actions"]]
+            assert "wz_revenue_by_customer" not in relations("gold")
+            body = step_to(c, body, "back", expect="plan_review")
+        assert fake.purposes() == ["route_question", "build_plan"]
+
+    def test_a_repair_of_something_else_keeps_the_bounds(self, project, provider):
+        fan_out = copy.deepcopy(FAN_OUT)
+        fan_out["answer"]["range"] = {"min": 0}
+        widened = negative(built_plan())
+        widened["answer"]["range"] = {"min": -1e9}
+        fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[fan_out], repair_plan=[widened])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = step_to(c, ask_typed(c), "build", expect="problem")
+            assert "cannot be below 0" in body["step"]["props"]["details"]
+        assert fake.purposes() == ["route_question", "build_plan", "repair_plan"]
+
+    def test_a_saved_number_that_becomes_impossible_is_taken_down(self, project, provider):
+        plan = built_plan()
+        plan["answer"]["range"] = {"max": 1e9}
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[plan])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = step_to(c, ask_typed(c), "build", expect="result")
+            step_to(c, body, "confirm", expect="schedule")
+            at = "/api/simple/answers/revenue-per-customer"
+            assert c.get(at).json()["headline"]["value"] > 0
+            query("UPDATE gold.wz_revenue_by_customer SET revenue = 2e9")
+            head = c.get(at).json()["headline"]
+            assert head["impossible"] is True and head["value"] is None and head["periods"] == []
+            checks = {ch["id"]: ch["status"] for ch in c.post(at + "/check").json()["checks"]}
+            assert checks["within_bounds"] == "fail"
+            card = c.get("/api/simple/home").json()["answers"][0]
+            assert card["status"] == "failed" and card["headline"]["impossible"] is True
+
+
+CANNOT = {"cannot": {"reason": "The books have no account for cost of goods",
+                     "alternatives": ["Operating margin per month", "Revenue per month"]}}
+
+
+def hollow_plan() -> dict:
+    """Revenue less a cost of goods the books do not have."""
+    plan = replace_files(built_plan(), "SUM(amount_ex_vat) AS revenue\n", "SUM(amount_ex_vat) AS revenue, 0 AS cogs\n")
+    plan["files"][2]["content"] = plan["files"][2]["content"].replace("SUM(revenue)", "SUM(revenue) - SUM(cogs)")
+    plan["controls"][0]["of"] = "SUM(revenue)"
+    return plan
+
+
+class TestCannot:
+    def test_the_builder_can_say_that_the_data_lacks_something(self, project, provider):
+        fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[CANNOT, built_plan()])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = ask_typed(c, "gross margin per month")
+            step = body["step"]
+            assert step["state"] == "clarify" and step["title"] == "The data does not have this"
+            assert step["body"] == "The books have no account for cost of goods. What do you want to see instead?"
+            assert [o["label"] for o in step["props"]["options"]] == CANNOT["cannot"]["alternatives"]
+            body = step_to(c, body, "continue", {"selected": ["o1"]}, expect="plan_review")
+            assert body["step"]["props"]["choices"] == ["Operating margin per month"]
+            session = sessions.load(project, body["session"]["id"])
+            assert session.data["clarify_rounds"] == 0
+        # The choice is complete, so the router is not asked again.
+        assert fake.purposes() == ["route_question", "build_plan", "build_plan"]
+        assert fake.calls[-1]["payload"]["clarifications"][-1]["answer"] == "Operating margin per month"
+        requests = (project.parent / "registry/inbox/requests.jsonl").read_text()
+        assert "gross margin per month" in requests
+
+    def test_it_is_not_asked_twice(self, project, provider):
+        fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[CANNOT])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = step_to(c, ask_typed(c), "continue", {"selected": ["o1"]}, expect="problem")
+            assert "no account for cost of goods" in body["step"]["props"]["details"]
+            # Back is the same question, where something else can be picked.
+            body = step_to(c, body, "back", expect="clarify")
+            assert len(body["step"]["props"]["options"]) == 2
+        assert fake.purposes() == ["route_question", "build_plan", "build_plan"]
+
+    def test_a_number_with_a_part_missing_goes_the_same_way(self, project, provider):
+        fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[hollow_plan(), built_plan()],
+                                        repair_plan=[CANNOT])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = step_to(c, ask_typed(c), "build", expect="clarify")
+            assert "What do you want to see instead?" in body["step"]["body"]
+            labels = [o["label"] for o in body["step"]["props"]["options"]]
+            assert labels == [*CANNOT["cannot"]["alternatives"], "Zero is right. Show the number anyway."]
+            assert not list((project / "transform/gold").glob("wz_*"))
+            assert fake.calls[-1]["payload"]["failures"][0]["check"] == "empty_part"
+            body = step_to(c, body, "continue", {"selected": ["o2"]}, expect="plan_review")
+            step_to(c, body, "build", expect="result")
+
+    def test_a_model_that_insists_does_not_get_its_number_through(self, project, provider):
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[hollow_plan()], repair_plan=[hollow_plan()])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = step_to(c, ask_typed(c), "build", expect="clarify")
+            assert body["step"]["body"].startswith("cogs is 0 in all the data")
+            options = {o["label"]: o["id"] for o in body["step"]["props"]["options"]}
+            assert "Revenue per month" in options and len(options) == 4
+            ready = step_to(c, body, "continue", {"selected": [options["Revenue per month"]]}, expect="plan_review")
+            assert ready["step"]["props"]["origin"] == "ready"
+
+    def test_the_user_can_say_that_the_zero_is_right(self, project, provider):
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[hollow_plan()], repair_plan=[hollow_plan()])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = step_to(c, ask_typed(c), "build", expect="clarify")
+            anyway = body["step"]["props"]["options"][-1]["id"]
+            body = step_to(c, body, "continue", {"selected": [anyway]}, expect="result")
+            checks = {ch["id"]: ch["status"] for ch in body["step"]["props"]["checks"]}
+            assert checks["empty_part"] == "warn"
+            step_to(c, body, "confirm", expect="schedule")
+            again = c.post("/api/simple/answers/revenue-per-customer/check").json()["checks"]
+            assert {ch["id"]: ch["status"] for ch in again}["empty_part"] == "warn"
+        cand = yaml.safe_load(next((project.parent / "registry/inbox/playbooks").glob("*.yml")).read_text())
+        assert "accepts_zero" not in cand["plan"]
+
+
 class TestFeedback:
     def test_wrong_sends_the_feedback_and_the_next_build_replaces_the_last(self, project, provider):
         fake = provider["p"] = Scripted(build_plan=[built_plan()])
@@ -459,6 +751,41 @@ class TestLimits:
             {"question": "Which amount?", "answer": "Excluding VAT"},
             {"question": "Which amount?", "answer": "per customer"},
         ]
+
+    def test_the_choice_reaches_every_builder_call(self, project, provider):
+        clarify = {"decision": "clarify", "playbook_id": None, "question": "Which costs?",
+                   "options": ["Cost of goods only", "All costs"]}
+        bad = built_plan()
+        bad["files"][1]["content"] = bad["files"][1]["content"].replace("@assert row_count > 0\n", "")
+        fake = provider["p"] = Scripted(route_question=[clarify, ROUTE_BUILD], build_plan=[bad, CAST_FAILS],
+                                        repair_plan=[built_plan()])
+        chosen = [{"question": "Which costs?", "answer": "Cost of goods only"}]
+        with client_for(project) as c:
+            connect_sample(c)
+            body = ask_typed(c, "contribution margin")
+            body = step_to(c, body, "continue", {"selected": ["o1"]}, expect="plan_review")
+            assert body["step"]["props"]["choices"] == ["Cost of goods only"]
+            sessions.forget_scan()  # as after a restart: the session is read from disk
+            body = step_to(c, body, "change", text="per customer", expect="plan_review")
+            step_to(c, body, "build", expect="result")
+        builder = [call for call in fake.calls if call["purpose"] != "route_question"]
+        assert [call["purpose"] for call in builder] == ["build_plan", "repair_plan", "build_plan", "repair_plan"]
+        assert all(call["payload"]["clarifications"] == chosen for call in builder)
+        assert all("clarifications is binding" in call["system"] for call in builder)
+
+    def test_going_back_to_a_question_replaces_its_answer(self, project, provider):
+        clarify = {"decision": "clarify", "playbook_id": None, "question": "Which costs?",
+                   "options": ["Cost of goods only", "All costs"]}
+        bad = built_plan(answer={"slug": "x", "spec": {}, "chart": {}})
+        fake = provider["p"] = Scripted(route_question=[clarify, ROUTE_BUILD], build_plan=[bad, built_plan()],
+                                        repair_plan=[bad])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = step_to(c, ask_typed(c, "margin"), "continue", {"selected": ["o1"]}, expect="problem")
+            body = step_to(c, body, "back", expect="clarify")
+            assert body["step"]["body"] == "Which costs?"
+            step_to(c, body, "continue", {"selected": ["o2"]}, expect="plan_review")
+        assert fake.calls[-1]["payload"]["clarifications"] == [{"question": "Which costs?", "answer": "All costs"}]
 
     def test_clarify_without_options_uses_compose(self, project, provider):
         clarify = {"decision": "clarify", "playbook_id": None, "question": "For which period?", "options": []}

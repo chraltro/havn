@@ -30,6 +30,12 @@ havn serve --auth --schedule
 `--schedule` matters: without it, the refresh a user picks is saved as a job but
 never runs on its own. Schedules follow the workspace's timezone.
 
+The first person to open the page creates the admin account. If others can reach
+the address, start the server with a setup code
+([auth.md](auth.md#servers-others-can-reach)). When `default_view` is `simple`
+and `locale` is `nb`, the pages for signing in and creating that account are in
+Norwegian, and the new admin lands in the simple view.
+
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `simple_view.enabled` | `false` | Off: `/simple` says it is turned off, and its API answers 404 |
@@ -37,7 +43,13 @@ never runs on its own. Schedules follow the workspace's timezone.
 | `simple_view.locale` | `nb` | Language of the steps |
 
 To try it without data of your own, pick the sample company as the source. It
-is 24 months of invented invoices and ledger postings for a Norwegian company.
+is the books of an invented Norwegian trading company over the last 24 full
+months: customers, invoices with the day they were paid, and a ledger with
+purchases, payroll, VAT, running costs and the bank. Every voucher balances.
+In the latest October the gross margin falls, and the reason is in the second
+sample source, the company's webshop: its orders carry the same invoice numbers
+as the books. The month the data ends can be fixed with
+`HAVN_DEMO_END_MONTH=YYYY-MM`.
 
 ## Connect Tripletex
 
@@ -140,8 +152,37 @@ that data. The form says so first. The old login stays in use until the new one
 has loaded. A connection made in the engineer view is
 left alone, and has to be changed there.
 
-A project also has one set of accounts at a time. Picking Tripletex while the
-sample company is connected offers to remove the sample company first.
+Different sources live side by side, each with its own job. Two of the same
+kind, such as two accounting systems, do not: both would fill the same shared
+tables. Picking Tripletex while the sample company is connected offers to remove
+the sample company first.
+
+An answer over two sources is in both their jobs, and each of those jobs loads
+both sources before it builds the answer.
+
+## The ready questions
+
+| Question | Needs |
+|----------|-------|
+| Revenue per month | invoices, ledger |
+| Gross profit per month, with the margin in percent | ledger |
+| Bank balance per month, and how many months it lasts | ledger with opening balances |
+| Overdue per customer, and how many days | invoices |
+| The costs that grow the most, last six full months against the same months a year earlier | ledger covering 18 months |
+| Revenue per customer per month | invoices, ledger |
+| Gross profit per product group and month | webshop orders and invoices |
+| Outstanding per customer | invoices |
+| Days paid late per customer | invoices with the day they were paid |
+
+A question is offered when the connected sources have the tables and columns it
+needs. The sample company and its webshop have them all. Tripletex is not
+offered three of them: the connector loads neither opening balances nor the day
+an invoice was paid, and no real webshop can be
+connected in the simple view yet.
+
+Overdue days are counted to the latest invoice date in the data, not to today,
+so the number and the control it is compared with stay the same between two
+loads.
 
 ## Disconnect a source
 
@@ -173,6 +214,9 @@ decided on. A column that appears in a source later shows up there too.
 | See the front page, an answer, and the rows behind a number | `read` |
 | Refresh an answer now | `execute` |
 | Ask a new question | `write`, `execute` |
+| Read a prepared meeting report | `read` |
+| Write, prepare, share or delete a meeting report | `write` |
+| Have a meeting report drafted on a schedule | `write`, `execute` |
 | Connect or disconnect a source | `write`, `execute`, `manage_secrets`, `manage_users` |
 | Change what the language model may see | `manage_users` |
 
@@ -196,15 +240,20 @@ curl -X PUT http://localhost:3000/api/users/kari/attributes \
 
 The request replaces all of the user's attributes, so include the ones to keep.
 
+On the server, `havn users create kari --password-stdin --attribute simple_only=true`
+creates the account with the attribute in place.
+
 The server then answers that user on the simple view and its API, and refuses
-every other request with 403, the assistant's connection included. They cannot
+every other request with 403, the connections for the assistant and for shared
+editing sessions included. A public
+link to a dashboard opens for them as it does for anyone; a dashboard link that
+needs an account does not. They cannot
 remove the attribute themselves. The change applies to sessions already signed
 in. Things to know:
 
 - The lock needs `havn serve --auth`. Without it there are no users to lock.
 - It covers the web server. Flight SQL, if you turn it on, is a separate port
-  that still accepts the user's token for reading. So is the socket for shared
-  editing sessions, for someone who knows a session's id.
+  that still accepts the user's token for reading.
 
 ## How an answer is checked
 
@@ -213,12 +262,19 @@ An answer is shown only after these checks have run on the real tables:
 1. **It has rows.** The answer query returns at least one, and no number is
    empty on every one of them.
 2. **Each sum matches the rows behind it.** The 5 largest rows and 20 more are
-   recomputed from the underlying records. The tolerance is 0.005. A figure
-   that cannot be rebuilt from single rows, such as a ratio of two sums, is
+   recomputed from the underlying records. The tolerance is 0.005. A share or
+   a margin is recomputed as one sum divided by another over the same records.
+   A figure that cannot be rebuilt from single rows, such as a median, is
    marked "not checked row by row".
 3. **The total matches a control.** A control reads one source table, with no
    join, so it cannot share a faulty join with the models. For revenue it is
    the ledger's revenue accounts.
+4. **The number is possible.** A plan may state limits: a number of days is
+   never below 0, a share of a whole is between 0 and 100. A row outside them
+   fails the check. The data then usually lacks something the calculation
+   needs, so when nothing else is wrong the answer is refused, and no attempt
+   is made to repair it. If a refresh makes a saved number impossible, the page
+   says so in place of the number.
 
 The second and third check are about the answer's first number, the one shown
 large. A further number in the same table is marked "not checked against the
@@ -234,12 +290,127 @@ Saying that a result is wrong keeps it until a new plan has been approved, and
 the new build then replaces it. Cancelling removes it. Files another answer or
 another model has come to use stay, and so does a file someone has edited.
 
+### Numbers from two sources
+
+A margin with revenue from the books and cost of goods from a webshop cannot be
+recomputed from either of them alone. Its controls check one part each:
+
+- **Each part against its own source.** The control names the part (`of:
+  SUM(revenue)`) and is compared with that part, never with the finished
+  ratio. A plan that compares an amount with a ratio is refused before it is
+  built.
+- **The parts give the number.** The controls' own values are put into the
+  metric's formula, and the result must be the number shown.
+- **Every source is checked.** The sources are read from the lineage of the
+  columns in the formula. One without a control that agrees is named, and the
+  check gets a warning.
+- **The rows found each other.** The plan declares which columns the two sources
+  are joined on, and the check counts: "1 040 of 1 055 orders found a customer
+  in the books", with the amount on the rest. It is a warning when fewer than 98
+  percent of the rows, or of the amount on them, found a partner, and a failure
+  when none did. The count the other way is shown and not judged, because a
+  customer without an order is no error. The whole tables are counted, also when
+  the answer uses only some of their rows.
+
+havn cannot see whether two sources hold the same money, such as webshop orders
+that are also invoiced. When a number combines amounts from two sources, the user
+is asked before it is built, once per question. The question is triggered by the
+plan's SQL, so it does not depend on the model thinking of it.
+
+### Questions about a change
+
+"Why did the margin fall in October?" is about one period and assumes a
+direction. The answer then shows the number for October, not the newest one, and
+says what happened: "The margin did not fall in October 2026. It rose from
+79.61% in September 2026 to 84.54%." Below it stand the parts the number is made
+of, with what each of them moved it.
+
+The effects are worked out by moving one part at a time from the compared period
+to the one asked about, in the order the plan lists them, and add up to the whole
+change. When two parts changed together, the order decides how their joint effect
+is shared. A check recomputes the number from the parts in both periods. All of it
+is computed by the server, from the same query as the answer, and again after
+every refresh. No row of an answer is sent to the model.
+
+### What differs from the question
+
+When the data cannot give what was asked, the plan says so in one or two
+sentences ("The books have no cost of goods, so this is the operating margin").
+They stand right under the number on the result, the saved answer and the first
+page. What the answer takes for granted is listed on the same page.
+
+What the user chose when asked is binding for the plan and for every later change
+to it.
+
 "Check again" on an answer runs the same checks on the tables as they are now.
+
+## Meeting reports
+
+A meeting report puts several answers together for one closed period, for
+example when an accountant goes through the month with a client. Open
+**Meeting reports** from the front page.
+
+**Set it up.** Choose a month, a quarter, the year so far or last year. Only
+periods that are over are offered, and the last closed month is chosen
+already. Choose which answers to include and in what order. For the period,
+each answer shows:
+
+- the figure, computed again from the answer's own query. An average or a share
+  is worked out over the whole period, not from other figures;
+- the change from the period before and from the same period last year. A
+  comparison the data does not reach back to is left out, and so is the
+  percentage when the earlier figure is zero or negative;
+- a chart of up to 24 months with the period in colour, and the five largest
+  rows when the answer is split by something;
+- how the figure was checked, or that it was not. The checks cover the whole
+  answer and not only the period.
+
+An answer without time in it, such as what is outstanding, is shown as it
+stands, with the date the data was loaded. An answer whose table has one row
+per quarter has no figure for a single month, and the report says so.
+
+**Write on it.** There is a summary at the top and a comment for each answer.
+Both are plain text and are saved as you type. No language model reads or
+writes them.
+
+**Prepare it.** A draft reads the figures again each time it is opened.
+**Prepare** freezes the figures and the text. After that the report does not
+change when data is refreshed. **Prepare again** opens it as a draft with
+today's figures; readers and links keep the prepared one until the new one is
+ready. Figures are read as the person who prepares the report. If a masking or
+row policy limits that person, the report says that something may be missing.
+A signed-in reader a policy limits does not see the sections it concerns in a
+report someone else prepared, and cannot share that report.
+
+**Share it.** A link opens the prepared report without a login, for 7, 30 or 90
+days. It shows the frozen report and runs no query. Only a hash of the key is
+stored, so copy the link when it is made. A link can be withdrawn at any time,
+and the report lists every link with how many times it was opened.
+`sharing.public_links: false` in `project.yml` turns these links off together
+with public dashboards, and `sharing.max_public_link_days` caps how long they
+last. Set `reports.base_url` when havn is behind another address than the one
+you use yourself.
+
+**Print or save as PDF** opens the browser's print dialog. The page is laid out
+for A4, in light colours and without buttons. Chromium browsers add page
+numbers. havn itself does not write the PDF.
+
+**Have it made automatically.** Under a report, choose a day of the month and a
+time. havn then loads the sources, builds the models and puts a draft for the
+last closed period on the front page as "Ready for review". Nothing is
+prepared or shared by itself. If the load fails, the draft still comes, and says that
+new data was not loaded and which date its data has. This is a job in
+`orchestration/` named `simple-report-...`, and it needs `havn serve
+--schedule`. There is no e-mail.
+
+Reports, comments and link hashes are in the warehouse (`_havn.meeting_reports`,
+`_havn.meeting_report_links`, `_havn.meeting_schedules`), not in project files,
+because they hold the company's figures. They are in `havn backup`.
 
 ## The language model
 
-The three ready questions need no language model. Neither does connecting the
-sample company, or refreshing and checking an answer. A model is used for four
+The ready questions need no language model. Neither does connecting the
+sample sources, or refreshing and checking an answer. A model is used for four
 things:
 
 | Purpose | When | Model |
@@ -275,7 +446,9 @@ ai:
 
 `monthly_token_cap` counts the wizard's input and output tokens over the
 calendar month. At the cap, typed questions stop working until the next month;
-the ready questions, refreshes and existing answers carry on.
+the ready questions, refreshes and existing answers carry on. `havn ask` and the
+Ask page are not counted here; they have a limit of their own,
+`ai.ask_monthly_token_cap` (see [ask.md](ask.md)).
 
 ## What the language model sees
 
@@ -285,7 +458,8 @@ provider, it leaves the machine.
 **Always sent:** the text the user typed, the names of sources, tables, columns,
 models and metrics, and row counts. Column names are sent for hidden columns
 too. A repair also sends the plan the model wrote and the names and outcomes of
-the checks it failed.
+the checks it failed, and for a failed link between two sources how many rows
+matched.
 
 **For a column marked visible:** its type, share of empty values, number of
 distinct values, up to `sample_rows` example values with text cut to 80

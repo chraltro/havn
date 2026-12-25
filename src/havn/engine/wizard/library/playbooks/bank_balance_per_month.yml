@@ -1,0 +1,140 @@
+id: bank_balance_per_month
+version: 1
+order: 30
+provider: accounting.v1
+requires:
+  - table: bronze.acc_ledger_posting
+    columns: [posting_id, voucher_number, posting_date, account_number, amount, description, is_opening_balance]
+examples:
+  nb:
+    - Banksaldo per måned
+    - Hvor lenge rekker pengene?
+    - Hvor mye har vi på konto?
+  en:
+    - Bank balance per month
+    - How long will the money last?
+    - How much do we have in the bank?
+plan:
+  title: {nb: Banksaldo per måned, en: Bank balance per month}
+  summary:
+    nb: Saldo på bankkontoene ved slutten av hver måned, og hvor mange måneder pengene rekker hvis saldoen faller videre som det siste halvåret.
+    en: The balance of the bank accounts at the end of each month, and how many months the money lasts if the balance keeps falling as it has the last half year.
+  steps:
+    nb:
+      - Henter alle posteringer på bankkontoene (konto 1900 til 1999), også inngående saldo.
+      - Regner ut saldoen ved slutten av hver måned.
+      - Finner hvor mye saldoen har endret seg i snitt per måned de siste seks månedene.
+      - Deler saldoen på det månedlige fallet. Feltet er tomt når saldoen har steget eller rekker i mer enn tre år.
+    en:
+      - Reads every posting on the bank accounts (accounts 1900 to 1999), the opening balance included.
+      - Works out the balance at the end of each month.
+      - Finds how much the balance has changed per month on average over the last six months.
+      - Divides the balance by the monthly fall. The field is empty when the balance has risen or lasts for more than three years.
+  assumptions:
+    nb:
+      - Saldoen er den bokførte saldoen i hovedboken. Den kan avvike fra nettbanken til banken er avstemt.
+      - Antall måneder er en enkel framskriving. Ubetalte fakturaer og kommende regninger er ikke regnet med.
+    en:
+      - The balance is the one in the general ledger. It can differ from the online bank until the account is reconciled.
+      - The number of months is a plain projection. Unpaid invoices and upcoming bills are not counted.
+  files:
+    - path: transform/silver/bank_postings.sql
+      content: |
+        @config materialized=table, schema=silver
+        @description Ledger postings on the bank accounts, the opening balance included
+        @col posting_month: First day of the month of the posting date
+        @col amount: Money in is positive and money out is negative
+        @assert unique(posting_id)
+
+        SELECT
+            posting_id,
+            voucher_number,
+            posting_date,
+            CAST(date_trunc('month', posting_date) AS DATE) AS posting_month,
+            account_number,
+            description,
+            amount,
+            is_opening_balance
+        FROM bronze.acc_ledger_posting
+        WHERE account_number BETWEEN 1900 AND 1999
+    - path: transform/gold/bank_balance_by_month.sql
+      content: |
+        @config materialized=table, schema=gold
+        @description Bank balance at the end of each month, and how long it lasts at the last half year's pace
+        @col balance: Sum of every posting up to the end of the month
+        @col fall_per_month: Average fall over the last six months; negative when the balance rose
+        @col months_left: The balance divided by the fall per month; empty when the balance has not fallen or lasts more than 36 months
+        @assert row_count > 0
+        @assert unique(balance_month)
+        @assert MAX(opening_postings) > 0
+
+        WITH months AS (
+            SELECT CAST(unnest(generate_series(MIN(posting_month), MAX(posting_month), INTERVAL 1 MONTH)) AS DATE) AS balance_month
+            FROM silver.bank_postings
+        ),
+        balances AS (
+            SELECT
+                m.balance_month,
+                SUM(SUM(p.amount)) OVER (ORDER BY m.balance_month) AS balance,
+                SUM(COUNT(*) FILTER (WHERE p.is_opening_balance)) OVER (ORDER BY m.balance_month) AS opening_postings
+            FROM months AS m
+            LEFT JOIN silver.bank_postings AS p ON p.posting_month = m.balance_month
+            GROUP BY m.balance_month
+        ),
+        pace AS (
+            SELECT
+                balance_month,
+                balance,
+                opening_postings,
+                (LAG(balance, 6) OVER (ORDER BY balance_month) - balance) / 6 AS fall_per_month
+            FROM balances
+        )
+        SELECT
+            balance_month,
+            balance,
+            opening_postings,
+            fall_per_month,
+            CASE WHEN balance > 0 AND fall_per_month >= balance / 36 THEN ROUND(balance / fall_per_month, 1) END AS months_left
+        FROM pace
+    - path: metrics/bank_balance.yml
+      content: |
+        metrics:
+          - name: bank_balance
+            description: Bank balance at the end of the period
+            model: gold.bank_balance_by_month
+            measure: ARG_MAX(balance, balance_month)
+            time_dimension: balance_month
+          - name: months_left
+            description: Months the balance lasts at the average fall over the last six months
+            model: gold.bank_balance_by_month
+            measure: ARG_MAX(months_left, balance_month)
+            time_dimension: balance_month
+  answer:
+    slug: bank-balance-per-month
+    spec: {metrics: [bank_balance, months_left], dimensions: [], grain: month, filters: [], start: null, end: null, order_by: [], limit: 5000}
+    chart: {type: line, x: month, y: bank_balance, series: null}
+    labels:
+      nb: {month: Måned, bank_balance: Banksaldo, months_left: Rekker i antall måneder, posting_date: Dato, voucher_number: Bilag, description: Tekst, amount: Inn og ut}
+      en: {month: Month, bank_balance: Bank balance, months_left: Lasts for months, posting_date: Date, voucher_number: Voucher, description: Text, amount: In and out}
+  drill:
+    sql: >-
+      SELECT posting_date, voucher_number, description, amount
+      FROM (
+        SELECT CAST($period AS DATE) AS posting_date, NULL AS voucher_number, 'Saldo fra måneden før' AS description,
+          SUM(amount) AS amount, 0 AS place
+        FROM silver.bank_postings WHERE posting_month < $period HAVING COUNT(*) > 0
+        UNION ALL
+        SELECT posting_date, voucher_number, description, amount, 1 AS place
+        FROM silver.bank_postings WHERE posting_month = $period
+      ) AS movements
+      ORDER BY place, posting_date, voucher_number
+    params: [period]
+    measure_column: amount
+    aggregate: sum
+  controls:
+    - id: ledger_bank
+      label:
+        nb: Bankkontoene i hovedboken (konto 1900 til 1999)
+        en: The bank accounts in the general ledger (accounts 1900 to 1999)
+      sql: SELECT SUM(amount) AS value FROM bronze.acc_ledger_posting WHERE account_number BETWEEN 1900 AND 1999
+      strict: true

@@ -272,10 +272,10 @@ havn also provides database-level backup and restore:
 havn backup
 
 # Restore from a backup
-havn backup-restore warehouse.duckdb.backup_20250115_060000
+havn backup-restore _backups/warehouse-20250115_060000_000000.duckdb
 ```
 
-Backups are full copies of the DuckDB file. The backup command flushes the WAL (Write-Ahead Log) first to ensure consistency.
+Backups are full copies of the DuckDB file as of one moment, checked against the warehouse's row counts. With `havn serve` running, the server takes the backup; see [cli-reference.md](cli-reference.md#havn-backup).
 
 ## Related Pages
 

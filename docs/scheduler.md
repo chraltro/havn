@@ -45,6 +45,18 @@ overlap: skip
 catchup: true
 ```
 
+A job can also have `after:`, a list of things havn does when the job has
+ended, whether it succeeded or not. The simple view writes it for a scheduled
+meeting report:
+
+```yaml
+after:
+  - meeting_report:p1a2b3c4d5e6f7081
+```
+
+`meeting_report` is the only kind there is; it does not run code of your own.
+An entry that fails, or a kind havn does not know, marks the run as failed.
+
 Project-wide defaults live under `scheduler:` in `project.yml`:
 
 ```yaml
@@ -154,7 +166,7 @@ The scheduler is a dispatch loop and a pool of worker threads:
 2. Workers run streams through the same pipeline engine as `havn stream` and the web UI (steps in their listed order, the pre-build validation gate, retries, Pipeline Rewind, the stream's `webhook_url`, the `alerts:` success/failure alert) and jobs as `havn jobs run` would. A stream counts as failed when a step fails, including a transform step where a model errored or an error-severity `@assert` rejected it.
 3. Every fire is written to `_havn.schedule_history`, with how late the run started and how it ended. When the warehouse cannot be opened for a history write (another process holds it), the write is kept and retried, in order, on the following ticks, so the fire and its outcome are still recorded. At most 1,000 writes wait; past that the oldest is dropped with an error in the log.
 
-Dashboard reports that are due are checked once per tick, also in the pool.
+Scheduled dashboard reports are dispatched the same way, with the project-wide `overlap`, `catchup` and `timezone` (a report has none of its own). They do not take the run gate described [below](#with-the-web-ui-havn-serve---schedule).
 
 ### Overlap
 
@@ -357,7 +369,8 @@ Run one scheduler per warehouse: either `havn schedule` or `havn serve --schedul
 - `havn schedule --history --status failed` (or `missed`, `skipped_overlap`) shows what did not go to plan
 - Check `havn history` for the step-level log of each run
 - Use `havn freshness` to detect if scheduled pipelines have stopped running
-- Configure webhook notifications on streams for immediate failure alerts
+- Set up [`alerts:`](configuration#alerts) in `project.yml` to be told when a scheduled stream, job or report fails. Without it, a failure is only in the history, and the scheduler says so when it starts
+- Point an uptime monitor at [`/api/health`](api-reference.md#get-apihealth) and have it look for `"healthy":true`. It also notices what an alert cannot: a server that is down, a scheduler that is not running and a run that was missed
 
 ## Related Pages
 

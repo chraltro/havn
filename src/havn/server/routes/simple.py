@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -90,7 +89,7 @@ def _headline(conn, a: dict, metrics: dict, user: dict, got: dict, locale: str) 
     from havn.engine.wizard.plan import unit
 
     try:
-        return headline_payload(answers.headline(conn, a, metrics, user, got), unit(a, locale))
+        return headline_payload(answers.headline(conn, a, metrics, user, got), unit(a, locale), locale)
     except Exception:  # noqa: BLE001 - the rows still show; the reason is logged for the engineer
         logger.warning("No headline for answer %s", a.get("slug"), exc_info=True)
         return None
@@ -114,6 +113,14 @@ def _metrics() -> dict:
     return metrics
 
 
+def _sources(conn) -> Any:
+    from havn.engine.transform.discovery import discover_all_models
+    from havn.engine.wizard import parts, warehouse
+
+    project_dir = _get_project_dir()
+    return parts.source_map(project_dir, discover_all_models(project_dir, _get_config()), warehouse.source_columns(conn))
+
+
 def _has(user: dict, *permissions: str) -> bool:
     from havn.engine.auth import has_permission
 
@@ -128,15 +135,9 @@ def _last_built(conn, models: list[str]) -> Any:
 
 
 def _last_sync(conn, script: str) -> tuple[Any, Any, str | None]:
-    """When the ingest script last loaded data, when it last ran, and how that run ended."""
-    name = script.rsplit("/", 1)[-1]
-    try:
-        row = conn.execute(
-            "SELECT max(coalesce(finished_at, started_at)) FILTER (WHERE status = 'success'), "
-            "max(coalesce(finished_at, started_at)), arg_max(status, started_at) FROM _havn.run_log WHERE target IN (?, ?)", [script, name]).fetchone()
-    except Exception:  # noqa: BLE001 - no run log yet
-        return None, None, None
-    return row
+    from havn.engine.wizard import warehouse
+
+    return warehouse.last_sync(conn, script)
 
 
 # ---------------------------------------------------------------------------
@@ -161,6 +162,8 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
         connections,
         source_label,
     )
+    from havn.engine.wizard.plan import caveat
+    from havn.server.routes.simple_reports import drafts_to_review
 
     project_dir = _get_project_dir()
     locale = _locale(request)
@@ -188,7 +191,7 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
     items = []
     for a in answers.list_answers(project_dir):
         item = {"slug": a["slug"], "title": pick(a.get("title"), locale), "updated_at": a.get("created_at"),
-                "status": "ok", "preview": None, "headline": None, "checks": []}
+                "status": "ok", "preview": None, "headline": None, "caveat": caveat(a, locale), "checks": []}
         stored = answers.load_checks(project_dir, a["slug"])
         try:
             got = _read(conn, answers.answer_sql(a, metrics), user)
@@ -219,6 +222,7 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
             {"id": s.id, "kind": s.kind, "state": s.state, "updated_at": s.updated_at}
             for s in sessions.list_open(project_dir, str(user.get("username")))
         ],
+        "review": drafts_to_review(conn, user),
     }
 
 
@@ -234,6 +238,7 @@ def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
     from havn.engine.wizard import answers
     from havn.engine.wizard.copy import pick
     from havn.engine.wizard.flows.new_source import connections
+    from havn.engine.wizard.plan import caveat
 
     a = _answer_or_404(slug)
     locale = _locale(request)
@@ -250,6 +255,7 @@ def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
             "slug": slug,
             "title": pick(a.get("title"), locale),
             "summary": pick(a.get("summary"), locale),
+            "caveat": caveat(a, locale),
             "steps": list(pick(a.get("steps"), locale) or []),
             "assumptions": list(pick(a.get("assumptions"), locale) or []),
             "origin": a.get("origin"),
@@ -311,7 +317,8 @@ def check_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
     from havn.engine.wizard.reconcile import reconcile
 
     a = _answer_or_404(slug)
-    checks = reconcile(conn, answers.as_plan(a), _metrics(), seed=str(a.get("session_id") or slug))
+    checks = reconcile(conn, answers.as_plan(a), _metrics(), seed=str(a.get("session_id") or slug),
+                       sources=_sources(conn))
     built = answers.built_at(conn, list(a.get("models") or []))
     saved = answers.save_checks(_get_project_dir(), slug, checks, built=built)
     return {**saved, "checks": answers.shown_checks(conn, _get_project_dir(), saved["checks"], a, user, _locale(request))}
@@ -332,13 +339,6 @@ def _drill_params(a: dict, request: Request) -> dict:
     if missing:
         raise HTTPException(400, f"Missing drill parameter: {', '.join(missing)}")
     return {p: given[p] for p in allowed}
-
-
-def _aggregate(values: list, how: str) -> Decimal | None:
-    """Summed in Decimal, like reconciliation; ``_json`` makes it a float on the way out."""
-    from havn.engine.wizard.reconcile import _aggregate as agg
-
-    return agg(values, how)
 
 
 def _chain(conn, a: dict, locale: str) -> list[dict]:
@@ -388,18 +388,19 @@ def drill_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
 def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
     """The rows behind one number of ``a``: a confirmed answer, or the one a wizard session shows."""
     from havn.engine.wizard import answers
+    from havn.engine.wizard.reconcile import drill_value
 
     drill = a.get("drill") or {}
     if not drill.get("sql"):
         raise HTTPException(404, "This answer has no drill")
     params = _drill_params(a, request)
     got = _read(conn, str(drill["sql"]), user, params=params or None, limit=answers.DRILL_ROW_CAP)
-    measure = str(drill.get("measure_column") or "").lower()
-    names = [c.lower() for c in got["columns"]]
     aggregate_value = None
-    if drill.get("aggregate") not in (None, "none") and measure in names and not got["truncated"]:
-        at = names.index(measure)
-        aggregate_value = _aggregate([r[at] for r in got["rows"]], str(drill["aggregate"]))
+    needs = [drill.get("measure_column")] + ([drill.get("denominator_column")] if drill.get("aggregate") == "ratio" else [])
+    has_them = {str(n or "").lower() for n in needs} <= {c.lower() for c in got["columns"]}
+    if drill.get("aggregate") not in (None, "none") and has_them and not got["truncated"]:
+        # Summed in Decimal, like reconciliation; _json makes it a float on the way out.
+        aggregate_value = drill_value(got["columns"], got["rows"], drill)
     locale = _locale(request)
     out = _table(got, a, locale)
     out["aggregate_value"] = _json(aggregate_value)

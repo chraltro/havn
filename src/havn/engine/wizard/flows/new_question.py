@@ -15,7 +15,7 @@ import threading
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from havn.engine.wizard import jobs, library
 from havn.engine.wizard import plan as plans
@@ -32,16 +32,18 @@ from havn.engine.wizard.flows import (
 )
 from havn.engine.wizard.steps import action, make_step
 
+if TYPE_CHECKING:
+    from havn.engine.wizard.parts import SourceMap
+
 logger = logging.getLogger("havn.wizard")
 
 #: Held while a session decides which files it may write, reuse or remove, and
 #: does it: two sessions can build the same question at the same moment.
 _files_lock = threading.RLock()
 
-MAX_PLAYBOOK_OPTIONS = 6
+MAX_PLAYBOOK_OPTIONS = 12
 MAX_CLARIFY_ROUNDS = 2
 MAX_CHANGE_ROUNDS = 3
-SOURCE_SCHEMAS = ("bronze", "landing")
 #: ``(id, copy key, cron)``; ``None`` means the job only runs when asked.
 SCHEDULES = (
     ("daily", "schedule.daily", "0 6 * * *"),
@@ -51,6 +53,15 @@ SCHEDULES = (
 )
 BUILD_TASKS = (("write", "task.write"), ("check", "task.check"), ("build", "task.build"),
                ("reconcile", "task.reconcile"))
+
+
+class CannotAnswer(Exception):
+    """The builder says that the data lacks something the question needs, and what can be asked instead."""
+
+    def __init__(self, reason: str, alternatives: list[str]):
+        super().__init__(reason)
+        self.reason = reason
+        self.alternatives = alternatives
 
 
 # ---------------------------------------------------------------------------
@@ -66,14 +77,14 @@ def _workspace(ctx: Ctx) -> dict[str, set[str]]:
     """``schema.table`` → column names, for every bronze and landing relation."""
     from havn.engine.wizard import warehouse
 
-    out: dict[str, set[str]] = {}
     with ctx.rt.read_cursor() as cur:
-        if cur is None:
-            return out
-        for schema in SOURCE_SCHEMAS:
-            for table in warehouse.tables_in(cur, schema):
-                out[f"{schema}.{table.lower()}"] = {c.lower() for c, _ in warehouse.columns_of(cur, schema, table)}
-    return out
+        return warehouse.source_columns(cur) if cur is not None else {}
+
+
+def _sources(ctx: Ctx, columns: dict[str, set[str]]) -> SourceMap:
+    from havn.engine.wizard.parts import source_map
+
+    return source_map(ctx.rt.project_dir, _models(ctx), columns)
 
 
 def _all_playbooks(ctx: Ctx) -> dict:
@@ -109,6 +120,7 @@ def _plan_context(ctx: Ctx, columns: dict[str, set[str]], *, playbook: bool) -> 
         existing_relations=_built_relations(ctx) - own_models,
         session_files=own,
         playbook=playbook,
+        sources=_sources(ctx, columns),
     )
 
 
@@ -382,8 +394,14 @@ def _planning_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
         handle.task("plan_check", "done")
         ctx.data.update({"plan": plan, "plan_source": "playbook"})
     else:
-        ctx.data["plan"] = _model_plan(ctx, handle, columns)
+        try:
+            ctx.data["plan"] = _model_plan(ctx, handle, columns)
+        except CannotAnswer as e:
+            _ask_instead(ctx, e.reason, e.alternatives)
+            return "clarify"
         ctx.data["plan_source"] = "model"
+        if _ask_about_overlap(ctx, ctx.data["plan"], columns):
+            return "clarify"
     _remember_names(ctx, columns, ctx.data["plan"])
     return "plan_review"
 
@@ -394,11 +412,13 @@ def _route(ctx: Ctx, columns: dict[str, set[str]]) -> str:
     from havn.engine.wizard.llm import InvalidModelOutput
 
     offered = _eligible(ctx, columns)
+    known = _sources(ctx, columns)
     payload = {
         "text": ctx.data.get("goal") or "",
         "clarifications": list(ctx.data.get("clarifications") or []),
         "playbooks": library.describe_for_router(offered, ctx.locale),
-        "tables": sorted(columns),
+        "tables": [{"table": t, "source": known.name(known.source_of[t], ctx.locale), "columns": sorted(columns[t])}
+                   for t in sorted(columns)],
     }
     try:
         out = _call(ctx, "route_question", prompts.ROUTE_QUESTION, payload, prompts.ROUTE_QUESTION_SCHEMA, "router")
@@ -412,10 +432,56 @@ def _route(ctx: Ctx, columns: dict[str, set[str]]) -> str:
     if (decision == "clarify" and out.get("question")
             and int(ctx.data.get("clarify_rounds") or 0) < MAX_CLARIFY_ROUNDS):
         ctx.data["pending_question"] = {"question": str(out["question"])[:300],
-                                        "options": [str(o)[:120] for o in (out.get("options") or [])][:4]}
+                                        "options": [str(o)[:120] for o in (out.get("options") or [])][:4],
+                                        "about": out.get("about")}
         return "clarify"
     ctx.data["mode"] = "build"
     return "build"
+
+
+def _ask_instead(ctx: Ctx, reason: str, alternatives: list[str], *, show_anyway: dict | None = None) -> None:
+    """Sets the question "what do you want to see instead?".
+
+    It is asked once per wording of the question: a second time there is
+    nothing more to offer, and the reason is told as a problem. ``show_anyway``
+    is a plan that is built as it is when the user says its zero is right.
+    """
+    from havn.engine.wizard import registry
+
+    registry.append_request(ctx.rt.project_dir, "question", ctx.data.get("goal"))
+    if ctx.data.get("asked_instead"):
+        raise WizardProblem(reason, final=True)
+    options = list(dict.fromkeys(alternatives))
+    if show_anyway:
+        options.append(ctx.t("instead.show_anyway"))
+    ctx.data["asked_instead"] = True
+    ctx.data["pending_question"] = {"question": f"{reason} {ctx.t('instead.question')}", "options": options,
+                                    "about": "instead", "then": "build", "zero_plan": show_anyway}
+
+
+def _ask_about_overlap(ctx: Ctx, plan: dict, columns: dict[str, set[str]]) -> bool:
+    """Whether the user must first say if two sources hold the same amounts; sets the question.
+
+    Only the user knows whether the webshop's orders are invoiced in the books
+    too. The model cannot see it, and guessing wrong gives a number that
+    passes every check, so this is decided from the plan's SQL and not left
+    to the model. Asked once per question.
+    """
+    from havn.engine.wizard.parts import combined
+
+    if ctx.data.get("overlap_settled"):
+        return False
+    known = _sources(ctx, columns)
+    names = [known.name(s, ctx.locale) for s in combined(plan, known)]
+    if not names:
+        return False
+    a, b = ", ".join(names[:-1]), names[-1]
+    options = [ctx.t("overlap.apart"), ctx.t("overlap.unknown")]
+    if len(names) == 2:
+        options = [ctx.t("overlap.inside", a=a, b=b), ctx.t("overlap.inside", a=b, b=a), *options]
+    ctx.data["pending_question"] = {"question": ctx.t("overlap.question", a=a, b=b), "options": options,
+                                    "about": "overlap", "then": "build"}
+    return True
 
 
 def _playbook_plan(ctx: Ctx, columns: dict[str, set[str]]) -> dict:
@@ -443,9 +509,13 @@ def _build_payload(ctx: Ctx, columns: dict[str, set[str]], pctx: plans.PlanConte
     with ctx.rt.read_cursor() as cur:
         for key in sorted(columns):
             schema, table = key.split(".", 1)
-            tables.append(table_context(cur, schema, table, wizard.sample_rows, project_dir=ctx.rt.project_dir))
+            shown = table_context(cur, schema, table, wizard.sample_rows, project_dir=ctx.rt.project_dir)
+            if pctx.sources:
+                shown["source"] = pctx.sources.name(pctx.sources.source_of[key], ctx.locale)
+            tables.append(shown)
     return {
         "goal": ctx.data.get("goal") or "",
+        "clarifications": list(ctx.data.get("clarifications") or []),
         "feedback": list(ctx.data.get("feedback") or []),
         "locale": ctx.locale,
         "tables": tables,
@@ -455,14 +525,24 @@ def _build_payload(ctx: Ctx, columns: dict[str, set[str]], pctx: plans.PlanConte
     }
 
 
+def _sentence(text: str) -> str:
+    text = text.strip()
+    return text if text.endswith((".", "!", "?")) else text + "."
+
+
 def _ask_for_plan(ctx: Ctx, purpose: str, payload: dict, pctx: plans.PlanContext) -> tuple[dict, list[dict]]:
-    """One builder call and the static checks of what it returned."""
+    """One builder call and the static checks of what it returned. CannotAnswer when it gives alternatives instead."""
     from havn.engine.wizard import prompts
-    from havn.engine.wizard.llm import InvalidModelOutput
+    from havn.engine.wizard.llm import InvalidModelOutput, validate_json
 
     system = prompts.BUILD_PLAN if purpose == "build_plan" else prompts.REPAIR_PLAN
     try:
-        raw = _call(ctx, purpose, system, payload, prompts.PLAN_SCHEMA, "builder")
+        raw = _call(ctx, purpose, system, payload, prompts.BUILD_SCHEMA, "builder")
+        if cannot := raw.pop("cannot", None):
+            raise CannotAnswer(_sentence(cannot["reason"]), [a.strip() for a in cannot["alternatives"] if a.strip()])
+        if errors := validate_json(raw, prompts.PLAN_SCHEMA):
+            raise InvalidModelOutput("", errors)
+        raw = plans.keep_range(raw, payload.get("previous_plan") or {})
     except InvalidModelOutput as e:
         return {}, [plans.failure("plan_schema", "; ".join(e.errors[:10]))]
     return raw, plans.check_plan(raw, pctx)
@@ -497,14 +577,15 @@ def _model_plan(ctx: Ctx, handle: jobs.JobHandle, columns: dict[str, set[str]]) 
 
 def _clarify_step(ctx: Ctx) -> dict:
     q = ctx.data.get("pending_question") or {}
+    title = ctx.t("instead.title" if q.get("about") == "instead" else "clarify.title")
     free = {"enabled": True, "placeholder": ctx.t("clarify.placeholder")}
     actions = [action("continue", ctx.t("action.continue"), "primary")]
     if q.get("options"):
         options = [{"id": f"o{i + 1}", "label": text} for i, text in enumerate(q["options"])]
-        return make_step("clarify", "choice", ctx.t("clarify.title"), body=q.get("question"),
+        return make_step("clarify", "choice", title, body=q.get("question"),
                          props={"options": options, "multiple": False, "selected": []},
                          actions=actions, free_text=free)
-    return make_step("clarify", "compose", ctx.t("clarify.title"),
+    return make_step("clarify", "compose", title,
                      props={"children": [{"kind": "text", "value": q.get("question") or ""}]},
                      actions=actions, free_text=free)
 
@@ -517,10 +598,25 @@ def _clarify_handle(ctx: Ctx, answer: Answer) -> Go:
         reply = q["options"][int(selected[0][1:]) - 1]
     if not reply:
         return Go("clarify", error=ctx.t("clarify.needs_text"))
-    ctx.data.setdefault("clarifications", []).append({"question": q.get("question"), "answer": reply})
-    ctx.data["clarify_rounds"] = int(ctx.data.get("clarify_rounds") or 0) + 1
-    ctx.data.pop("pending_question", None)
-    ctx.data["mode"] = "route"
+    choice = {"question": q.get("question"), "answer": reply}
+    given = ctx.data.setdefault("clarifications", [])
+    if q.get("answered") and given:
+        # "Go back" from a plan that failed shows the last question again; the new answer replaces the old one.
+        given[-1] = choice
+    else:
+        given.append(choice)
+        if q.get("about") != "instead":
+            ctx.data["clarify_rounds"] = int(ctx.data.get("clarify_rounds") or 0) + 1
+    ctx.data["pending_question"] = {**q, "answered": True}
+    if q.get("about") == "overlap":
+        ctx.data["overlap_settled"] = True
+    if q.get("zero_plan") and reply == ctx.t("instead.show_anyway"):
+        ctx.data["plan"] = {**q["zero_plan"], "accepts_zero": True}
+        return Go("building")
+    if reply in (q.get("playbooks") or {}):
+        ctx.data.update({"mode": "ready", "playbook_id": q["playbooks"][reply]})
+        return Go("planning")
+    ctx.data["mode"] = q.get("then") or "route"
     return Go("planning")
 
 
@@ -542,9 +638,11 @@ def _plan_review_step(ctx: Ctx) -> dict:
         body=pick(plan.get("title"), ctx.locale),
         props={
             "summary": pick(plan.get("summary"), ctx.locale),
+            "caveat": plans.caveat(plan["answer"], ctx.locale),
             "sources": plans.source_tables_read(plan),
             "steps": list(pick(plan.get("steps"), ctx.locale) or []),
             "assumptions": list(pick(plan.get("assumptions"), ctx.locale) or []),
+            "choices": [str(c.get("answer")) for c in ctx.data.get("clarifications") or [] if c.get("answer")],
             "result_columns": _result_columns(plan),
             "labels": plans.column_labels(plan["answer"], ctx.locale),
             "origin": "ready" if ctx.data.get("plan_source") == "playbook" else "built",
@@ -561,6 +659,7 @@ def _change_round(ctx: Ctx, text: str) -> Go | None:
         return problem(ctx, ctx.t("problem.too_many_changes"))
     ctx.data["change_rounds"] = int(ctx.data.get("change_rounds") or 0) + 1
     ctx.data.setdefault("feedback", []).append(text)
+    ctx.data["asked_instead"] = False
     ctx.data["mode"] = "build"
     return None
 
@@ -585,6 +684,7 @@ def _building_step(ctx: Ctx) -> dict:
 def _building_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     from havn.engine.wizard import registry
     from havn.engine.wizard.config import load_wizard_config
+    from havn.engine.wizard.reconcile import BOUNDS_CHECK, EMPTY_CHECK
 
     # A build the user rejected, or one that a restart or a busy gate cut off.
     # It is removed here and not when a new plan is asked for: until there is
@@ -595,6 +695,9 @@ def _building_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     plan = ctx.data["plan"]
     rounds = 0
     pending: list[dict] | None = None
+    #: The last plan that built with a part of its number missing from the data: the sentence that says so, and
+    #: the plan itself when that was all that was wrong with it.
+    hollow: tuple[str, dict | None] | None = None
     while True:
         if pending is None:
             outcome = _attempt(ctx, handle, plan)
@@ -602,18 +705,55 @@ def _building_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
                 ctx.data["checks"] = outcome["checks"]
                 return "result"
             pending = outcome["failures"]
+            missing = next((f for f in pending if f["check"] == EMPTY_CHECK), None)
+            hollow = (str(missing["detail"]), plan if len(pending) == 1 else None) if missing else None
+        if all(f["check"] == BOUNDS_CHECK for f in pending):
+            # Everything else agrees, so the calculation does what it says and the data gives an
+            # impossible number. A model could only hide that.
+            undo_build(ctx)
+            registry.append_request(ctx.rt.project_dir, "question", ctx.data.get("goal"))
+            raise WizardProblem(_fail_message(ctx, "problem.impossible", pending), final=True)
         if ctx.data.get("plan_source") != "model" or rounds >= wizard.max_repair_rounds:
             undo_build(ctx)
+            if hollow:
+                return _instead_of_hollow(ctx, hollow, [])
             registry.append_request(ctx.rt.project_dir, "question", ctx.data.get("goal"))
             raise WizardProblem(_fail_message(ctx, "problem.build_failed", pending))
         rounds += 1
         undo_build(ctx)
         handle.task("repair", "running", label=ctx.t("task.repair"))
-        plan, found = _repair(ctx, columns, plan, pending)
+        try:
+            plan, found = _repair(ctx, columns, plan, pending)
+        except CannotAnswer as e:
+            handle.task("repair", "done")
+            if hollow:
+                return _instead_of_hollow(ctx, (e.reason, hollow[1]), e.alternatives)
+            _ask_instead(ctx, e.reason, e.alternatives)
+            return "clarify"
         handle.task("repair", "failed" if found else "done")
         ctx.data["plan"] = plan
         _remember_names(ctx, columns, plan)
+        if not found and _ask_about_overlap(ctx, plan, columns):
+            return "clarify"
         pending = found or None
+
+
+def _instead_of_hollow(ctx: Ctx, hollow: tuple[str, dict | None], alternatives: list[str]) -> str:
+    """The way out for a number one part of which is zero in all the data.
+
+    The ready questions stand in when the model has offered nothing. The user
+    may also say that the zero is right, and gets the number with a warning;
+    not when something else was wrong with it too.
+    """
+    sentence, plan = hollow
+    ready = {}
+    if not alternatives:
+        ready = {pick(pb.plan.get("title"), ctx.locale): pb.id for pb in _eligible(ctx, _workspace(ctx))
+                 if pb.id != ctx.data.get("playbook_id")}
+        ready = dict(list(ready.items())[:3])
+    _ask_instead(ctx, sentence, alternatives or list(ready), show_anyway=plan)
+    ctx.data["pending_question"]["playbooks"] = ready
+    return "clarify"
 
 
 def _repair(ctx: Ctx, columns: dict[str, set[str]], plan: dict, failures: list[dict]) -> tuple[dict, list[dict]]:
@@ -737,7 +877,7 @@ def _attempt(ctx: Ctx, handle: jobs.JobHandle, plan: dict) -> dict:
     metrics, _ = load_metrics(rt.project_dir)
     try:
         with rt.read_cursor() as cur:
-            checks = reconcile(cur, plan, metrics, seed=ctx.session.id)
+            checks = reconcile(cur, plan, metrics, seed=ctx.session.id, sources=_sources(ctx, _workspace(ctx)))
     except Exception as e:  # noqa: BLE001 - a plan whose metric does not load
         return _failed(ctx, handle, "reconcile", "reconcile", f"{type(e).__name__}: {e}")
     shown = {c["id"]: c.get("detail") or c["label"] for c in _shown_checks(ctx, plan, checks)}
@@ -765,8 +905,17 @@ def table_payload(got: dict, labels: dict[str, str] | None = None) -> dict:
     }
 
 
-def headline_payload(head: dict, unit: str | None = None) -> dict:
-    out = {k: _json_value(v) for k, v in head.items() if k not in ("top", "periods")}
+def _comparison_payload(found: dict, locale: str) -> dict:
+    out = {k: _json_value(v) for k, v in found.items() if k != "parts"}
+    out["name"] = pick(found["name"], locale)
+    out["parts"] = [{**{k: _json_value(v) for k, v in p.items()}, "label": pick(p["label"], locale)}
+                    for p in found["parts"]]
+    return out
+
+
+def headline_payload(head: dict, unit: str | None, locale: str) -> dict:
+    out = {k: _json_value(v) for k, v in head.items() if k not in ("top", "periods", "comparison")}
+    out["comparison"] = _comparison_payload(head["comparison"], locale) if head.get("comparison") else None
     top = head.get("top")
     out["top"] = {k: _json_value(v) for k, v in top.items()} if top else None
     out["periods"] = [[_json_value(v) for v in p] for p in head.get("periods") or []]
@@ -780,30 +929,29 @@ def _answer_table(ctx: Ctx, plan: dict) -> tuple[dict, dict]:
     from havn.engine.wizard import answers
 
     metrics, _ = load_metrics(ctx.rt.project_dir)
-    answer = {"spec": plan["answer"]["spec"]}
+    answer = answers.from_plan(plan)
     with ctx.rt.read_cursor() as cur:
         got = answers.read_rows(cur, answers.answer_sql(answer, metrics), ctx.user)
         head = answers.headline(cur, answer, metrics, ctx.user, got)
     return (table_payload(got, plans.column_labels(plan["answer"], ctx.locale)),
-            headline_payload(head, plans.unit(plan["answer"], ctx.locale)))
+            headline_payload(head, plans.unit(plan["answer"], ctx.locale), ctx.locale))
 
 
 def result_answer(session) -> dict:
     """The answer a session is showing, before it is confirmed, in the answer file's shape."""
-    from havn.engine.wizard import flows
+    from havn.engine.wizard import answers, flows
 
     if session.state != "result":
         raise flows.Conflict(session)
     plan = session.data["plan"]
-    return {"spec": plan["answer"]["spec"], "labels": plan["answer"].get("labels"), "drill": plan.get("drill"),
-            "models": plans.plan_models(plan)}
+    return {**answers.from_plan(plan), "models": plans.plan_models(plan)}
 
 
 def _shown_checks(ctx: Ctx, plan: dict, checks: list[dict]) -> list[dict]:
     from havn.engine.wizard import answers
 
-    answer = {"models": plans.plan_models(plan), "sources": plans.source_tables_read(plan),
-              "drill": plan.get("drill"), "controls": plan.get("controls")}
+    answer = {**answers.from_plan(plan), "models": plans.plan_models(plan),
+              "sources": plans.source_tables_read(plan)}
     with ctx.rt.read_cursor() as cur:
         return answers.shown_checks(cur, ctx.rt.project_dir, checks, answer, ctx.user, ctx.locale)
 
@@ -817,7 +965,9 @@ def _result_step(ctx: Ctx) -> dict:
     return make_step(
         "result", "result", ctx.t("result.title"),
         props={
-            "answer": {"title": pick(plan.get("title"), ctx.locale), "summary": pick(plan.get("summary"), ctx.locale)},
+            "answer": {"title": pick(plan.get("title"), ctx.locale), "summary": pick(plan.get("summary"), ctx.locale),
+                       "caveat": plans.caveat(plan["answer"], ctx.locale),
+                       "assumptions": list(pick(plan.get("assumptions"), ctx.locale) or [])},
             "headline": head,
             "table": table,
             "chart": (plan.get("answer") or {}).get("chart"),

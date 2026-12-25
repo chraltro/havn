@@ -1,5 +1,5 @@
 import { tr } from "./strings";
-import type { Column, Locale } from "./types";
+import type { Column, Locale, ReportPeriod } from "./types";
 
 const TAG: Record<Locale, string> = { nb: "nb-NO", en: "en-GB" };
 
@@ -22,14 +22,33 @@ function isIdentifier(name = "") {
 
 export const whole = (locale: Locale, v: number) => numberFormat(locale, 0, 0).format(v);
 
-/** An amount as a table shows it: decimals when the type has them. */
-export function amount(locale: Locale, v: number, type = "DECIMAL"): string {
-  return /^DECIMAL/i.test(type) || !Number.isInteger(v) ? numberFormat(locale, 2, 2).format(v) : whole(locale, v);
+/** Whole at two decimals. A sum of floats is 100.00000000000001 as often as 100. */
+const isWhole = (v: number) => Number.isInteger(Math.round(v * 100) / 100);
+
+/** How many decimals a column of numbers needs: the same for every one of them. */
+export function decimals(values: unknown[], type = "DECIMAL"): 0 | 2 {
+  return /^DECIMAL/i.test(type) || values.some((v) => typeof v === "number" && !isWhole(v)) ? 2 : 0;
+}
+
+/** An amount as a table shows it. Give `places` for a number that stands in a column with others. */
+export function amount(locale: Locale, v: number, type = "DECIMAL", places: number = decimals([v], type)): string {
+  return numberFormat(locale, places, places).format(v);
 }
 
 /** The same amount at sign size: whole from a thousand up. */
 export function figure(locale: Locale, v: number): string {
-  return Math.abs(v) >= 1000 || Number.isInteger(v) ? whole(locale, v) : numberFormat(locale, 2, 2).format(v);
+  return figures(locale, [v])(v);
+}
+
+/** `figure` for numbers that are read together: they all get the decimals the largest one gets. */
+export function figures(locale: Locale, values: number[]): (v: number) => string {
+  const places = values.some((v) => Math.abs(v) >= 1000) ? 0 : decimals(values, "DOUBLE");
+  return (v) => numberFormat(locale, places, places).format(v);
+}
+
+/** A change with its sign: "+4,93". */
+export function signed(locale: Locale, v: number): string {
+  return (v > 0 ? "+" : "") + amount(locale, v);
 }
 
 /** A figure with what it counts. English sets the percent sign against the number, Norwegian apart. */
@@ -77,13 +96,43 @@ export function when(locale: Locale, v: string | null | undefined, now = new Dat
   return tr(locale, "when.date", { date, time });
 }
 
+/** A moment with its date written out, for what is read on another day than it is written. */
+export const moment = (locale: Locale, v: string) => when(locale, v, new Date(0));
+
+/** A difference, with its sign. */
+export function difference(locale: Locale, v: number): string {
+  const digits = Math.abs(v) >= 1000 || Number.isInteger(v) ? 0 : 2;
+  return new Intl.NumberFormat(TAG[locale], {
+    signDisplay: "exceptZero",
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(v);
+}
+
+export function percent(locale: Locale, v: number): string {
+  return new Intl.NumberFormat(TAG[locale], { style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 1 }).format(v / 100);
+}
+
+/** A report's period: "november 2026", "4. kvartal 2026", "januar til november 2026", "2026". */
+export function span(locale: Locale, p: ReportPeriod): string {
+  if (p.kind !== "ytd") return period(locale, p.start, p.kind);
+  const end = calendarDate(p.end);
+  if (!end) return p.start;
+  const months = end.getUTCMonth() || 12;
+  if (months === 12) return period(locale, p.start, "year");
+  if (months === 1) return period(locale, p.start, "month");
+  const from = new Intl.DateTimeFormat(TAG[locale], { month: "long", timeZone: "UTC" }).format(calendarDate(p.start)!);
+  const last = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - 1, 1)).toISOString();
+  return tr(locale, "period.span", { from, to: period(locale, last, "month") });
+}
+
 const GRAINS = ["day", "week", "month", "quarter", "year"];
 
 /** One table cell in words. */
-export function cell(locale: Locale, v: unknown, column: Column): string {
+export function cell(locale: Locale, v: unknown, column: Column, places?: number): string {
   if (v === null || v === undefined) return "";
   if (typeof v === "boolean") return tr(locale, v ? "value.yes" : "value.no");
-  if (typeof v === "number") return isIdentifier(column.name) ? String(v) : amount(locale, v, column.type);
+  if (typeof v === "number") return isIdentifier(column.name) ? String(v) : amount(locale, v, column.type, places);
   const text = String(v);
   if (/^(DATE|TIMESTAMP)/i.test(column.type ?? "")) {
     const name = column.name.toLowerCase();

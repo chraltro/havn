@@ -341,6 +341,40 @@ describe("result", () => {
     expect(screen.getByRole("img", { name: /^Diagram over solgt for\. Høyest er .+\skr \(/ })).toBeInTheDocument();
   });
 
+  it("says at the number how it differs from the question, and what it takes for granted", () => {
+    const step = recorded("result");
+    step.props.answer.caveat = "Dette er driftsmarginen.";
+    step.props.answer.assumptions = ["Kreditnotaer er trukket fra."];
+    open(step);
+    const caveat = screen.getByText("Dette er driftsmarginen.");
+    const checks = screen.getByRole("heading", { name: "Kontroller" });
+    expect(caveat.compareDocumentPosition(checks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Forutsetninger" })).toBeInTheDocument();
+    expect(screen.getByText("Kreditnotaer er trukket fra.")).toBeInTheDocument();
+  });
+
+  it("lists what moved the number, with the whole change last", () => {
+    const step = recorded("result");
+    Object.assign(step.props.headline, {
+      unit: "%",
+      comparison: {
+        name: "marginen", period: "2026-10-01", previous_period: "2026-09-01", value: 84.54, previous: 79.61, change: 4.93,
+        assumed: "down", holds: false, missing: false,
+        parts: [
+          { label: "Salgsinntekt", from: 1000000, to: 1300000, effect: 5.1 },
+          { label: "Lønn", from: 150000, to: 152000, effect: -0.17 },
+        ],
+      },
+    });
+    open(step);
+    const table = screen.getByRole("region", { name: "Hva som endret tallet" });
+    const rows = within(table).getAllByRole("row").map((r) => r.textContent!.replace(/[\u00a0\u202f]/g, " "));
+    expect(rows[0]).toBe("Del av tallet" + "september 2026" + "oktober 2026" + "Virkning, prosentpoeng");
+    expect(rows[1]).toBe("Salgsinntekt" + "1 000 000" + "1 300 000" + "+5,10");
+    expect(rows[2]).toContain("−0,17");
+    expect(rows[3]).toBe("Endring i alt" + "+4,93");
+  });
+
   it("says when the rows give another sum", async () => {
     serve(() => ({ body: { ...fixtures.drill, aggregate_value: 1 } }));
     const { user } = open(recorded("result"));

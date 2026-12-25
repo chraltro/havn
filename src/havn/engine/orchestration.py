@@ -53,6 +53,9 @@ class Job:
     overlap: object = None    # "skip" | "queue"
     catchup: object = None    # bool
     timezone: object = None   # IANA name, or "local"
+    # What havn does once the job has ended, whatever its outcome, as
+    # "<kind>:<id>". The kinds are the keys of AFTER_JOB.
+    after: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         # Mirror target <-> targets for backward compatibility
@@ -230,6 +233,7 @@ def discover_jobs(
                 overlap=data.get("overlap"),
                 catchup=data.get("catchup"),
                 timezone=data.get("timezone"),
+                after=[str(x) for x in data.get("after") or [] if x] if isinstance(data.get("after"), list) else [],
             ))
         except yaml.YAMLError as e:
             mark = getattr(e, "problem_mark", None)
@@ -992,6 +996,7 @@ def execute_job(
         # Final status
         if result.status == "running":
             result.status = "failure" if result.steps_failed > 0 else "success"
+        run_after_job(job, result, conn, project_dir)
         result.duration_ms = int((time.perf_counter() - start) * 1000)
 
         # Update final run row.
@@ -1033,6 +1038,31 @@ def execute_job(
             logger.debug("Job instrumentation failed to close: %s", e)
 
     return result
+
+
+#: What an ``after:`` entry of a job file can start, by the part before the
+#: colon: ``module:function``, called as ``(conn, project_dir, id, result)``.
+#: Job files name entries of this table and never code of their own.
+AFTER_JOB = {
+    "meeting_report": "havn.engine.wizard.meeting_schedule:after_job",
+}
+
+
+def run_after_job(job: Job, result: JobResult, conn, project_dir: Path) -> None:
+    """Run the job's ``after:`` entries. One that fails makes the job a failure, and the others still run."""
+    from importlib import import_module
+
+    for entry in job.after:
+        kind, _, arg = entry.partition(":")
+        try:
+            module, _, name = AFTER_JOB[kind].partition(":")
+            getattr(import_module(module), name)(conn, project_dir, arg, result)
+        except Exception as e:  # noqa: BLE001 - recorded on the run
+            logger.warning("After job %s: %s failed", job.name, entry, exc_info=True)
+            why = "not something havn can do" if isinstance(e, KeyError) and kind not in AFTER_JOB else str(e)
+            if result.status == "success":
+                result.status = "failure"
+            result.error = "; ".join(x for x in (result.error, f"after: {entry}: {why}") if x)
 
 
 def _alert_job_result(job: Job, result: JobResult, conn, project_dir: Path) -> None:

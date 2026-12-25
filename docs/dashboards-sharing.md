@@ -41,6 +41,8 @@ audit log as `dashboard_publish` and `dashboard_unpublish`.
   loaded"), and the freshness line shows when the data was built, not which
   models it came from.
 * Requests are rate-limited per link and client address.
+* A browser signed in as a `simple_only` user (see `simple-view.md`) opens a
+  public link like anyone else. A link for signed-in viewers answers 403.
 * Turn public links off for a project with `sharing.public_links: false`
   (existing links stop working too), and cap their lifetime with
   `sharing.max_public_link_days`.
@@ -116,12 +118,24 @@ until it is recreated.
 Every delivery is recorded (Reports › click the status to see the history)
 and audited as `report_delivery`, with each channel's result.
 
+A report's name is 1 to 100 letters and digits of any language, spaces, `.`,
+`_` and `-`, and starts with a letter or a digit. It becomes the subject of the
+mail and the name of the files unless you give a subject.
+
 ### Schedules
 
 Schedules are standard five-field cron (`0 7 * * 1-5` is weekdays at 07:00),
-in the server's local time, evaluated by the scheduler that also runs
-streams and jobs. Start it with `havn serve --schedule` (or `havn schedule`).
-A report fires at most once per scheduled minute, even across restarts.
+evaluated in `scheduler.timezone` from `project.yml`, or in the server's local
+time when that is not set. The scheduler that runs streams and jobs also sends
+reports; start it with `havn serve --schedule` (or `havn schedule`).
+
+The project's `scheduler:` settings apply to reports as they do to streams and
+jobs (see [scheduler.md](scheduler.md)). A report that comes due while another
+run holds the scheduler is sent when that run is done. One whose time passed
+while no scheduler was running is recorded as `missed`; with
+`scheduler.catchup: true` the newest missed one is sent at the next start.
+`havn schedule --history` lists every fire. A report is sent at most once per
+scheduled minute, also across restarts.
 
 ### Configuration
 

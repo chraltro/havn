@@ -72,8 +72,29 @@ export interface Headline {
   top: { label: string; value: number } | null;
   /** What the figure counts: "%", "dager". */
   unit?: string | null;
+  /** The number came out as something that cannot be, and is left out. */
+  impossible?: boolean;
   /** Newest first. */
   periods: [string, number | null][];
+  /** Set when the question was about a change: `value` and `period` are then the ones asked about. */
+  comparison?: Comparison | null;
+}
+
+export interface Comparison {
+  /** The number as it reads inside a sentence: "marginen". */
+  name: string;
+  period: string;
+  previous_period: string;
+  value: number | null;
+  previous: number | null;
+  change: number | null;
+  assumed: "up" | "down" | null;
+  /** Whether the direction the question took for granted is what happened. */
+  holds: boolean | null;
+  /** One of the periods has no number (any more). */
+  missing: boolean;
+  /** Largest effect first; the effects add up to `change`. */
+  parts: { label: string; from: number; to: number; effect: number | null }[];
 }
 
 export interface Chart {
@@ -98,6 +119,7 @@ export interface AnswerCard {
   status: "ok" | "stale" | "failed";
   preview: { columns: string[]; rows: any[][] } | null;
   headline: Headline | null;
+  caveat?: string | null;
   checks: Check[];
 }
 
@@ -133,6 +155,8 @@ export interface Home {
   sources: Source[];
   answers: AnswerCard[];
   open_sessions: { id: string; kind: string; state: string; updated_at: string }[];
+  /** Drafts a schedule made that nobody has prepared yet. */
+  review?: (ReportCard & { refresh_failed: boolean })[];
 }
 
 export interface Answer {
@@ -140,6 +164,8 @@ export interface Answer {
     slug: string;
     title: string;
     summary: string;
+    /** How the number differs from what was asked; absent from answers that say nothing about it. */
+    caveat?: string | null;
     steps: string[];
     assumptions: string[];
   };
@@ -173,3 +199,126 @@ export interface ReviewTable {
 }
 
 export type Decisions = Record<string, Record<string, boolean>>;
+
+export interface ReportPeriod {
+  id: string;
+  kind: "month" | "quarter" | "ytd";
+  start: string;
+  /** The first day after the period. */
+  end: string;
+}
+
+export interface ReportCard {
+  id: string;
+  title: string;
+  company: string;
+  period: ReportPeriod;
+  state: "draft" | "ready";
+  prepared_at: string | null;
+  review: boolean;
+}
+
+export interface ReportSchedule {
+  id: string;
+  title: string;
+  period_kind: ReportPeriod["kind"];
+  day: number;
+  hour: number;
+  next_run_at: string | null;
+  /** False when nothing on the server starts jobs at their time. */
+  scheduler_runs: boolean;
+}
+
+export interface ReportList {
+  reports: ReportCard[];
+  schedules: ReportSchedule[];
+  has_answers: boolean;
+  can: { edit: boolean; schedule: boolean };
+}
+
+export interface ReportChoices {
+  title: string;
+  company: string;
+  period: string;
+  periods: ReportPeriod[];
+  answers: { slug: string; title: string; kind: "period" | "as_of"; split: boolean; failed: boolean; selected: boolean }[];
+}
+
+export interface ReportChange {
+  kind: "previous" | "year_ago";
+  period: ReportPeriod;
+  value: number;
+  difference: number;
+  percent: number | null;
+}
+
+/** One answer in a report. A section with a `problem` has none of the figures. */
+export interface ReportSection {
+  slug: string;
+  title: string;
+  comment: string;
+  checks: Check[];
+  limited: boolean;
+  problem: "coarser" | "hidden" | "failed" | "deleted" | "withheld" | null;
+  kind?: "period" | "as_of";
+  metric?: string;
+  label?: string | null;
+  unit?: string | null;
+  /** The period one row covers, on a section whose problem is "coarser". */
+  grain?: "quarter" | "year";
+  value?: number | null;
+  changes?: ReportChange[];
+  /** Oldest first; null where the data has no row. */
+  chart?: { form: "columns" | "line"; grain: string; points: [string, number | null][] } | null;
+  table?: Table | null;
+  checked_at?: string | null;
+  loaded_at?: string | null;
+  built_at?: string | null;
+  /** The last month there is data for, when that is before the period's end. */
+  data_until?: string | null;
+  loaded_early?: boolean;
+  by_week?: boolean;
+}
+
+export interface ReportContent {
+  title: string;
+  company: string;
+  period: ReportPeriod;
+  summary: string;
+  locale: Locale;
+  sections: ReportSection[];
+  refresh_failed: { at: string; loaded_at: string | null } | null;
+  prepared_at: string | null;
+}
+
+export interface SharedReportData extends ReportContent {
+  expires_at: string;
+}
+
+export interface ReportLink {
+  id: string;
+  token_hint: string;
+  status: "active" | "expired" | "revoked";
+  created_at: string;
+  created_by: string;
+  expires_at: string;
+  view_count: number;
+  last_viewed_at: string | null;
+}
+
+export interface Report extends ReportContent {
+  id: string;
+  state: "draft" | "ready";
+  digest: string | null;
+  prepared_by: string | null;
+  newer_data: boolean;
+  schedule: ReportSchedule | null;
+  links: ReportLink[];
+  sharing: { enabled: boolean; days: number[] };
+  can: { edit: boolean; schedule: boolean };
+}
+
+export interface ReportText {
+  summary?: string;
+  comments?: Record<string, string>;
+}

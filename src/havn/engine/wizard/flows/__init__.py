@@ -39,11 +39,15 @@ MAX_TEXT = 2000
 
 
 class WizardProblem(Exception):
-    """A failure the user is told about in plain words (already safe to show)."""
+    """A failure the user is told about in plain words (already safe to show).
 
-    def __init__(self, message: str) -> None:
+    ``final``: the same step would end the same way, so it is not offered again.
+    """
+
+    def __init__(self, message: str, *, final: bool = False) -> None:
         super().__init__(message)
         self.message = message
+        self.final = final
 
 
 class Conflict(Exception):
@@ -175,18 +179,20 @@ def _problem_step(ctx: Ctx) -> dict:
 
     p = ctx.data.get("_problem") or {}
     locked = is_simple_only(ctx.user)
+    final = bool(p.get("final") and p.get("back"))
     actions = []
-    if p.get("from"):
+    if p.get("from") and not final:
         actions.append(action("retry", ctx.t("action.retry"), "primary"))
     if p.get("back"):
-        actions.append(action("back", ctx.t("action.back"), "secondary"))
+        actions.append(action("back", ctx.t("action.back"), "primary" if final else "secondary"))
     if not locked:
         actions.append(action("engineer", ctx.t("action.engineer"), "quiet", href="/"))
     elif not actions:
         actions.append(action("home", ctx.t("action.home"), "primary", href="/simple"))
     return make_step(
         "problem", "message", ctx.t("problem.title"),
-        props={"tone": "problem", "text": ctx.t("problem.text_locked" if locked else "problem.text"),
+        props={"tone": "problem",
+               "text": ctx.t("problem.text_final" if final else "problem.text_locked" if locked else "problem.text"),
                "details": p.get("message")},
         actions=actions,
     )
@@ -278,12 +284,13 @@ def _start_job(rt: Runtime, session_id: str, user: dict) -> None:
         handle = jobs.JobHandle(rt.project_dir, session_id, job["id"])
         next_state: str | None = None
         problem: str | None = None
+        final = False
         try:
             next_state = state.job(ctx, handle)
         except jobs.JobCancelled:
             return _abandon(ctx)
         except WizardProblem as e:
-            problem = e.message
+            problem, final = e.message, e.final
         except GateBusyError:
             problem = ctx.t("problem.gate_timeout")
         except Exception as e:
@@ -295,7 +302,7 @@ def _start_job(rt: Runtime, session_id: str, user: dict) -> None:
             fresh = sessions.load(rt.project_dir, session_id)
             stopped = not fresh.job or fresh.job.get("id") != job["id"] or fresh.job.get("status") != "running"
             if not stopped:
-                _end_job(ctx, fresh, next_state, problem)
+                _end_job(ctx, fresh, next_state, problem, final)
         if not stopped:
             _after_enter(rt, fresh, user)
         elif fresh.state == "cancelled":
@@ -305,7 +312,7 @@ def _start_job(rt: Runtime, session_id: str, user: dict) -> None:
     jobs.start(session_id, run, after=True)
 
 
-def _end_job(ctx: Ctx, fresh: Session, next_state: str | None, problem: str | None) -> None:
+def _end_job(ctx: Ctx, fresh: Session, next_state: str | None, problem: str | None, final: bool = False) -> None:
     """Close the job on ``fresh``, with the data the job left, and enter the next state. Under the session's lock."""
     failed = fresh.job["state"]
     fresh.data = ctx.session.data
@@ -315,7 +322,7 @@ def _end_job(ctx: Ctx, fresh: Session, next_state: str | None, problem: str | No
     fresh.job["tasks"] = [dict(x) for x in (fresh.step.get("props") or {}).get("tasks", fresh.job.get("tasks", []))]
     ctx.session = fresh
     if problem:
-        _to_problem(ctx, failed, problem)
+        _to_problem(ctx, failed, problem, final=final)
     else:
         _enter_safely(ctx, next_state or "problem", failed)
     fresh.revision += 1
@@ -348,11 +355,12 @@ def _abandon(ctx: Ctx) -> None:
         logger.exception("Could not remove what wizard session %s built", s.id)
 
 
-def _to_problem(ctx: Ctx, failed_state: str, message: str) -> None:
+def _to_problem(ctx: Ctx, failed_state: str, message: str, *, final: bool = False) -> None:
     ctx.data["_problem"] = {
         "from": failed_state,
         "back": _previous_state(ctx.session, failed_state),
         "message": message,
+        "final": final,
     }
     enter(ctx, "problem")
 

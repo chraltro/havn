@@ -4,7 +4,7 @@ For the DuckDB backend this streams the existing database file directly.
 For the DuckLake backend this materializes a fresh DuckDB snapshot via
 ``ATTACH ... AS plain`` + ``COPY FROM DATABASE`` and streams that.
 
-This is the open-source "escape hatch" — no lock-in, your data comes
+This is the "escape hatch": no lock-in, your data comes
 home with you.
 """
 

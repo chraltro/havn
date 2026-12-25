@@ -40,14 +40,13 @@ _REF_RE = re.compile(r"^\$\{([A-Z0-9_]+)\}$")
 
 
 def _offered() -> list[library.SourceDef]:
-    """Library sources whose connector is installed: the sample company, Tripletex, spreadsheets, the rest."""
+    """Library sources whose connector is installed: the samples, Tripletex, spreadsheets, the rest."""
     from havn.engine.connector import CONNECTORS, _ensure_connectors_loaded
 
     _ensure_connectors_loaded()
     found = [s for s in library.sources().values() if s.connector in CONNECTORS]
-    return sorted(found, key=lambda s: (
-        next((i for i, first in enumerate(("demo_accounting", "tripletex", spreadsheet.CONNECTOR)) if s.connector == first), 9),
-        s.connector))
+    first = ("demo_accounting", "demo_webshop", "tripletex", spreadsheet.CONNECTOR)
+    return sorted(found, key=lambda s: (first.index(s.connector) if s.connector in first else len(first), s.connector))
 
 
 def _connector(name: str):
@@ -150,7 +149,7 @@ def _slot_holder(project_dir: Path, src: library.SourceDef | None) -> dict | Non
         if not path.is_file():
             continue
         text = path.read_text(encoding="utf-8")
-        if library.same_content(text, f["content"]):
+        if library.same_content(text, f["content"]) or library.may_replace(f, text):
             continue
         maker = next((s.connector for s in library.sources().values() for g in s.pack_files
                       if g["path"] == f["path"] and library.same_content(text, g["content"])), None)
@@ -920,8 +919,11 @@ def _apply_pack(ctx: Ctx, handle: jobs.JobHandle, src: library.SourceDef, userna
     holder = _slot_holder(rt.project_dir, src)
     if holder:
         name = holder.get("connection")
-        existing = source_label(name, connections(rt.project_dir)[name], ctx.locale) if name else holder["path"]
-        raise WizardProblem(ctx.t("preparing.second_accounting", existing=existing))
+        if not name:
+            raise WizardProblem(ctx.t("preparing.file_changed", path=holder["path"]))
+        existing = source_label(name, connections(rt.project_dir)[name], ctx.locale)
+        key = "preparing.second_accounting" if src.provides == "accounting.v1" else "preparing.second_provider"
+        raise WizardProblem(ctx.t(key, existing=existing))
     _apply_files(ctx, handle, src.pack_files, [f"bronze.{Path(f['path']).stem}" for f in src.pack_files],
                  pick(src.label, ctx.locale), username)
     handle.task("pack_visibility", "running")

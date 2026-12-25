@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { simple } from "../api";
 import { useCopy } from "../context";
-import { when, whole } from "../format";
+import { span, when, whole } from "../format";
 import ActionBar from "../parts/ActionBar";
-import Button from "../parts/Button";
+import { Caveat } from "../parts/Basis";
+import Button, { ButtonLink } from "../parts/Button";
 import Heading from "../parts/Heading";
 import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
@@ -35,8 +36,9 @@ function Plate({ answer, checking }: { answer: AnswerCard; checking: boolean }) 
             <p className="sv-cap">{headlineSentence(locale, headline, preview?.columns ?? [])}</p>
           </>
         ) : (
-          <p className="sv-cap">{t(preview ? "home.no_figure" : "home.unreadable")}</p>
+          <p className="sv-cap">{t(headline?.impossible ? "figure.impossible" : preview ? "home.no_figure" : "home.unreadable")}</p>
         )}
+        <Caveat text={answer.caveat} />
         {preview && (
           <p className="sv-line">
             <Mark tone={line.tone} />
@@ -51,8 +53,7 @@ function Plate({ answer, checking }: { answer: AnswerCard; checking: boolean }) 
 
 function SourceLine({ source }: { source: Source }) {
   const { locale, t } = useCopy();
-  const loaded = source.tables.length === 1 ? "home.source_one" : "home.source";
-  const id = { ok: loaded, never: "home.source_never", failed: "home.source_failed" } as const;
+  const id = { ok: "home.source", never: "home.source_never", failed: "home.source_failed" } as const;
   return (
     <p>
       <b>{source.label}</b>{" "}
@@ -105,6 +106,21 @@ export default function Home() {
       <Heading name={data.workspace.name} hidden={!empty}>
         {empty ? t("home.empty") : undefined}
       </Heading>
+      {!!data.review?.length && (
+        <ul className="sv-rows sv-open">
+          {data.review.map((r) => (
+            <li key={r.id}>
+              <span>
+                {r.title}, {span(locale, r.period)}
+                <span className="sv-small sv-below">{t(r.refresh_failed ? "reports.review_failed" : "reports.review")}</span>
+              </span>
+              <ButtonLink small href={`/simple/reports/${encodeURIComponent(r.id)}`}>
+                {t("reports.open")}
+              </ButtonLink>
+            </li>
+          ))}
+        </ul>
+      )}
       {open.length > 0 && (
         <ul className="sv-rows sv-open">
           {open.map((s) => (
@@ -146,7 +162,16 @@ export default function Home() {
           </Link>
         </div>
       )}
-      <ActionBar note={problem ?? undefined}>
+      <ActionBar
+        note={problem ?? undefined}
+        left={
+          data.answers.length > 0 && (
+            <Link className="sv-textlink" href="/simple/reports">
+              {t("reports.title")}
+            </Link>
+          )
+        }
+      >
         {data.can_connect && (
           <Button kind={canAsk ? "secondary" : "primary"} disabled={starting} onClick={() => start("new_source")}>
             {t("action.connect")}

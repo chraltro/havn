@@ -11,6 +11,7 @@ from havn.engine.connector import (
     register_connector,
     validate_identifier,
 )
+from havn.engine.connector_script import from_env
 
 HUBSPOT_OBJECTS = [
     ("contacts", "/crm/v3/objects/contacts", "CRM contacts"),
@@ -77,12 +78,7 @@ class HubSpotConnector(BaseConnector):
     ) -> str:
         validate_identifier(target_schema, "target schema")
 
-        api_key_env = config.get("api_key", "")
-        if isinstance(api_key_env, str) and api_key_env.startswith("${") and api_key_env.endswith("}"):
-            env_var = api_key_env[2:-1]
-            key_line = f'api_key = os.environ.get("{env_var}", "")'
-        else:
-            key_line = 'api_key = os.environ.get("HUBSPOT_API_KEY", "")'
+        key_line = "api_key = " + from_env(config.get("api_key"), "HUBSPOT_API_KEY")
 
         objects_str = config.get("objects", "contacts,companies,deals")
         selected = [o.strip() for o in objects_str.split(",")]

@@ -13,9 +13,10 @@ import re
 from pathlib import Path
 
 
-#: Read from the environment the server was started with. A project's .env is
-#: written through the API, so there they are kept as text and never take effect.
-OPERATOR_ONLY = frozenset({"HAVN_TRIPLETEX_URL"})
+#: For the server alone. A project's .env is written through the API, and what is
+#: in os.environ reaches every script, so these are never copied from one to the
+#: other. (server/setup_guard.py reads the setup code from the file itself.)
+OPERATOR_ONLY = frozenset({"HAVN_TRIPLETEX_URL", "HAVN_SETUP_CODE"})
 
 
 def load_env(project_dir: Path) -> dict[str, str]:

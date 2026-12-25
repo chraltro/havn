@@ -251,7 +251,7 @@ const glossaryStyles = {
 
 function Illustration({ id }) {
   const [imgError, setImgError] = useState(false);
-  const imgSrc = `/onboarding/${id}.png`;
+  const imgSrc = `/onboarding/${id}.webp`;
 
   useEffect(() => {
     setImgError(false);

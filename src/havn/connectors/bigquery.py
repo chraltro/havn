@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from havn.engine.connector import (
@@ -11,6 +12,7 @@ from havn.engine.connector import (
     register_connector,
     validate_identifier,
 )
+from havn.engine.connector_script import from_env, literal
 
 
 @register_connector
@@ -120,6 +122,10 @@ class BigQueryConnector(BaseConnector):
             validate_identifier(t, "table name")
 
         project = config.get("project", "")
+        # It stands between backticks in the query. Older projects have a
+        # domain in front: example.com:my-project.
+        if not re.fullmatch(r"[A-Za-z0-9.:_-]*", project):
+            raise ValueError(f"Invalid project: {project!r}")
         dataset = config.get("dataset", "")
         validate_identifier(dataset, "dataset")
         location = config.get("location", "US")
@@ -129,12 +135,7 @@ class BigQueryConnector(BaseConnector):
             validate_identifier(cdc_column, "cdc_column")
 
         # Credentials env var
-        creds_env = config.get("credentials_json", "")
-        if isinstance(creds_env, str) and creds_env.startswith("${") and creds_env.endswith("}"):
-            env_var = creds_env[2:-1]
-        else:
-            env_var = "BIGQUERY_CREDENTIALS_JSON"
-        creds_line = f'credentials_b64 = os.environ.get("{env_var}", "")'
+        creds_line = "credentials_b64 = " + from_env(config.get("credentials_json"), "BIGQUERY_CREDENTIALS_JSON")
 
         table_list = ", ".join(f'"{t}"' for t in tables)
 
@@ -165,9 +166,9 @@ except ImportError:
 
 {creds_line}
 
-project = "{project}"
+project = {literal(project)}
 dataset = "{dataset}"
-location = "{location}"
+location = {literal(location)}
 
 
 def _get_client():

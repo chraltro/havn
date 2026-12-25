@@ -159,6 +159,9 @@ def books(credit_sign: int = -1) -> dict:
         if i % 12 == 0:
             post(day, 5000 + i, 5000, 4_000_000, None)
             post(day, 5000 + i, 1920, -4_000_000, None)
+    # Pay after the last invoice, so the ledger covers the same half year in two years.
+    post(date(2026, 7, 10), 6000, 5000, 4_200_000, None)
+    post(date(2026, 7, 10), 6000, 1920, -4_200_000, None)
     # Invoiced before the company used Tripletex: number 0 and no posting.
     invoices.append({**invoices[0], "id": 29999, "invoiceNumber": 0, "isHistorical": True, "invoiceDate": "2025-03-01"})
     return {"/customer": customers, "/invoice": invoices, "/ledger/account": accounts, "/ledger/posting": postings,

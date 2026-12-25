@@ -11,6 +11,7 @@ from havn.engine.connector import (
     register_connector,
     validate_identifier,
 )
+from havn.engine.connector_script import comment, from_env, literal, sql_text
 
 
 @register_connector
@@ -43,7 +44,7 @@ class S3GCSConnector(BaseConnector):
             # Try to list/read from the path
             fmt = self._detect_format(config)
             reader = self._reader_func(fmt)
-            conn.execute(f"SELECT COUNT(*) FROM {reader}('{path}')")
+            conn.execute(f"SELECT COUNT(*) FROM {reader}('{sql_text(path)}')")
             return {"success": True}
         except Exception as e:
             return {"success": False, "error": str(e)}
@@ -58,11 +59,11 @@ class S3GCSConnector(BaseConnector):
             secret_key = config.get("aws_secret_access_key", "")
             region = config.get("aws_region", "us-east-1")
             if key_id:
-                conn.execute(f"SET s3_access_key_id = '{key_id}'")
+                conn.execute(f"SET s3_access_key_id = '{sql_text(key_id)}'")
             if secret_key:
-                conn.execute(f"SET s3_secret_access_key = '{secret_key}'")
+                conn.execute(f"SET s3_secret_access_key = '{sql_text(secret_key)}'")
             if region:
-                conn.execute(f"SET s3_region = '{region}'")
+                conn.execute(f"SET s3_region = '{sql_text(region)}'")
         elif path.startswith("gs://"):
             conn.execute("INSTALL httpfs; LOAD httpfs;")
 
@@ -114,26 +115,19 @@ class S3GCSConnector(BaseConnector):
         cred_lines = []
         if path.startswith("s3://"):
             cred_lines.append('db.execute("INSTALL httpfs; LOAD httpfs;")')
-            key_env = config.get("aws_access_key_id", "")
-            secret_env = config.get("aws_secret_access_key", "")
-
-            if key_env and key_env.startswith("${"):
-                env_var = key_env[2:-1]
-                cred_lines.append(f'key_id = os.environ.get("{env_var}", "")')
-            else:
-                cred_lines.append('key_id = os.environ.get("AWS_ACCESS_KEY_ID", "")')
-
-            if secret_env and secret_env.startswith("${"):
-                env_var = secret_env[2:-1]
-                cred_lines.append(f'secret_key = os.environ.get("{env_var}", "")')
-            else:
-                cred_lines.append('secret_key = os.environ.get("AWS_SECRET_ACCESS_KEY", "")')
+            cred_lines.append("key_id = " + from_env(config.get("aws_access_key_id"), "AWS_ACCESS_KEY_ID"))
+            cred_lines.append(
+                "secret_key = " + from_env(config.get("aws_secret_access_key"), "AWS_SECRET_ACCESS_KEY")
+            )
 
             cred_lines.append('if key_id:')
-            cred_lines.append(f'    db.execute(f"SET s3_access_key_id = \'{{key_id}}\'")')
+            cred_lines.append('    key_id = key_id.replace("\'", "\'\'")')
+            cred_lines.append('    db.execute(f"SET s3_access_key_id = \'{key_id}\'")')
             cred_lines.append('if secret_key:')
-            cred_lines.append(f'    db.execute(f"SET s3_secret_access_key = \'{{secret_key}}\'")')
-            cred_lines.append(f'db.execute("SET s3_region = \'{region}\'")')
+            cred_lines.append('    secret_key = secret_key.replace("\'", "\'\'")')
+            cred_lines.append('    db.execute(f"SET s3_secret_access_key = \'{secret_key}\'")')
+            set_region = f"SET s3_region = '{sql_text(region)}'"
+            cred_lines.append(f"db.execute({literal(set_region)})")
         elif path.startswith("gs://"):
             cred_lines.append('db.execute("INSTALL httpfs; LOAD httpfs;")')
 
@@ -142,20 +136,21 @@ class S3GCSConnector(BaseConnector):
         return f'''\
 """Auto-generated S3/GCS ingest script.
 
-Imports data from {path} into {target_schema}.{table_name}.
+Imports data from {comment(path)} into {target_schema}.{table_name}.
 """
 
 import os
 
 {cred_block}
 
-bucket_path = "{path}"
+bucket_path = {literal(path)}
+sql_path = bucket_path.replace("'", "''")
 
 print(f"Reading from {{bucket_path}}...")
 db.execute("CREATE SCHEMA IF NOT EXISTS {target_schema}")
 db.execute(f"""
     CREATE OR REPLACE TABLE {target_schema}.{table_name} AS
-    SELECT * FROM {reader}('{{bucket_path}}')
+    SELECT * FROM {reader}('{{sql_path}}')
 """)
 
 rows = db.execute("SELECT COUNT(*) FROM {target_schema}.{table_name}").fetchone()[0]

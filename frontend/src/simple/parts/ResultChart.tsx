@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { niceScale } from "../../chartUtils";
 import { useCopy } from "../context";
-import { figure, measured, period, sentence, whole } from "../format";
+import { figures, measured, period, sentence, whole } from "../format";
 import { columnLabel } from "../strings";
 import type { Chart, Headline, Locale, Table } from "../types";
 
@@ -10,7 +10,7 @@ const PLOT = { left: 72, right: 4, top: 8, bottom: 28 };
 const TOP = 10;
 const LABEL_PX = 68;
 
-function axisNumber(locale: Locale, v: number) {
+export function axisNumber(locale: Locale, v: number) {
   return new Intl.NumberFormat(locale === "nb" ? "nb-NO" : "en-GB", {
     notation: "compact",
     maximumSignificantDigits: 3,
@@ -18,7 +18,7 @@ function axisNumber(locale: Locale, v: number) {
 }
 
 /** A period short enough for the axis; the year only where it is news. */
-function tick(locale: Locale, v: string, grain: string | null, before?: string) {
+export function tick(locale: Locale, v: string, grain: string | null, before?: string) {
   if (grain !== "month") return period(locale, v, grain === "week" ? "day" : grain);
   const d = new Date(Date.UTC(+v.slice(0, 4), +v.slice(5, 7) - 1, 1));
   const tag = locale === "nb" ? "nb-NO" : "en-GB";
@@ -26,7 +26,7 @@ function tick(locale: Locale, v: string, grain: string | null, before?: string) 
   return new Intl.DateTimeFormat(tag, { month: "short", ...year, timeZone: "UTC" }).format(d);
 }
 
-function useWidth() {
+export function useWidth() {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(720);
   useLayoutEffect(() => {
@@ -56,7 +56,9 @@ function OverTime({ headline, name, line }: { headline: Headline; name: string; 
   const thick = Math.max(2, Math.min(24, band - 2));
   const every = Math.max(1, Math.ceil(LABEL_PX / band));
   const lastIndex = points.length - 1;
-  const read = at ?? lastIndex;
+  // At rest the chart reads the period the figure above is about.
+  const own = points.findIndex((p) => p[0] === headline.period);
+  const read = at ?? (own < 0 ? lastIndex : own);
   const highest = values.indexOf(Math.max(...values));
 
   const move = (e: PointerEvent<SVGSVGElement>) => {
@@ -64,7 +66,7 @@ function OverTime({ headline, name, line }: { headline: Headline; name: string; 
     setAt(Math.max(0, Math.min(lastIndex, Math.floor(px / band))));
   };
 
-  // Labels count back from the newest, which is the one the figure above is about.
+  // Labels count back from the newest, which is the one most figures are about.
   const labelled = points.map((_, i) => i).filter((i) => (lastIndex - i) % every === 0);
 
   return (
@@ -130,6 +132,7 @@ function Largest({ table, chart }: { table: Table; chart: Chart }) {
     .sort((a, b) => b[value] - a[value])
     .slice(0, TOP);
   if (rows.length < 2) return null;
+  const write = figures(locale, rows.map((r) => r[value]));
   const most = Math.max(...rows.map((r) => Math.abs(r[value]))) || 1;
   return (
     <figure className="sv-chart">
@@ -143,7 +146,7 @@ function Largest({ table, chart }: { table: Table; chart: Chart }) {
             <span className="sv-bar-track" aria-hidden="true">
               <span style={{ width: `${(Math.abs(r[value]) / most) * 100}%` }} />
             </span>
-            <span className="sv-num">{figure(locale, r[value])}</span>
+            <span className="sv-num">{write(r[value])}</span>
           </li>
         ))}
       </ol>

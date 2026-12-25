@@ -134,7 +134,7 @@ export default function Sources({ source }: { source: string | null }) {
               {s.company && <span>{s.company}</span>}
               {s.test_server && <b>{t("sources.test_server", { source: s.label })}</b>}
               <span className="sv-small">
-                {t(s.tables.length === 1 ? "sources.rows_one" : "sources.rows", { tables: s.tables.length, rows: whole(locale, s.rows) })}
+                {t("sources.rows", { tables: s.tables.length, rows: whole(locale, s.rows) })}
               </span>
               {data.can_connect && (
                 <span className="sv-choices">

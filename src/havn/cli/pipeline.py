@@ -837,7 +837,7 @@ def schedule(
     env: Annotated[Optional[str], typer.Option("--env", "-e", help="Environment to use (e.g. dev, prod)")] = None,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
-    """Show scheduled streams and jobs and start the scheduler.
+    """Show scheduled streams, jobs and reports and start the scheduler.
 
     Scheduled runs build the environment's warehouse, as `havn stream
     --env` does (default: the active environment, see `havn env use`).
@@ -850,6 +850,7 @@ def schedule(
         collect_schedules,
         format_in_zone,
         next_run,
+        report_schedules,
     )
 
     project_dir = _resolve_project(project_dir)
@@ -877,7 +878,19 @@ def schedule(
 
     streams = [s for s in specs if s.kind == "stream"]
     jobs = [s for s in specs if s.kind == "job"]
-    if not streams and not jobs:
+    reports = []
+    if _warehouse_exists(config, project_dir):
+        from havn.engine.database import open_warehouse
+
+        try:
+            conn = open_warehouse(config, project_dir, read_only=True)
+            try:
+                reports = report_schedules(conn, config)
+            finally:
+                conn.close()
+        except Exception as e:
+            console.print(f"[yellow]Warning:[/yellow] could not read the scheduled reports: {escape(str(e))}")
+    if not streams and not jobs and not reports:
         console.print("[yellow]No scheduled streams or jobs found[/yellow]")
         console.print("Add a schedule to a stream in project.yml:")
         console.print('  schedule: "0 6 * * *"  # 6am daily')
@@ -885,7 +898,8 @@ def schedule(
         console.print('  schedules: ["0 6 * * *"]')
         return
 
-    for title, label, group in (("Scheduled Streams", "Stream", streams), ("Scheduled Jobs", "Job", jobs)):
+    for title, label, group in (("Scheduled Streams", "Stream", streams), ("Scheduled Jobs", "Job", jobs),
+                                ("Scheduled Reports", "Report", reports)):
         if not group:
             continue
         table = Table(title=title)
