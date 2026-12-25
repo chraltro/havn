@@ -1,12 +1,25 @@
 # Scheduler
 
-havn includes a built-in scheduler for running streams and orchestration jobs on cron schedules. It also provides a file watcher that automatically rebuilds transforms when SQL files change.
+The scheduler runs [jobs](orchestration-jobs.md), streams and dashboard reports at set times. The file watcher builds models when you save them. Both are off until you start them: `havn schedule` and `havn watch` run them on their own, and `havn serve --schedule --watch` runs them inside the web server.
 
 ## Cron Scheduling
 
 ### Defining Schedules
 
-Add a `schedule:` field to any stream in `project.yml`:
+A job in `orchestration/*.yml` takes `schedules:`, a list of cron expressions or intervals such as `every 2h`:
+
+```yaml
+name: nightly
+targets: [gold.*]
+schedules: ["0 2 * * *"]
+timezone: Europe/Oslo
+overlap: skip
+catchup: true
+```
+
+The job editor under **Build > Orchestration** writes the same file and shows the next runs.
+
+A stream in `project.yml` takes one cron expression in `schedule:`, and the same `overlap`, `catchup` and `timezone`:
 
 ```yaml
 streams:
@@ -22,7 +35,7 @@ streams:
     schedule: "0 * * * *"         # Every hour on the hour
     overlap: queue                # still running at the next hour: run once more after it
     steps:
-      - ingest: [connector_stripe]
+      - ingest: [stripe_sync]
       - transform: [all]
 
   weekly-report:
@@ -32,17 +45,6 @@ streams:
     steps:
       - transform: [all]
       - export: [weekly_report]
-```
-
-Jobs in `orchestration/*.yml` take `schedules:` (a list of cron expressions or intervals such as `every 2h`) and the same `overlap`, `catchup` and `timezone` keys:
-
-```yaml
-name: nightly
-targets: [gold.*]
-schedules: ["0 2 * * *"]
-timezone: Europe/Oslo
-overlap: skip
-catchup: true
 ```
 
 A job can also have `after:`, a list of things havn does when the job has
@@ -177,16 +179,16 @@ What happens when a stream or job is still running, or already waiting to run, a
 | `skip` (default) | The fire is recorded as `skipped_overlap` and nothing more runs. |
 | `queue` | One run waits and starts when the current one finishes. A further fire while one is already waiting is recorded as `skipped_overlap`. |
 
-A run is never started twice at the same time, whatever `max_concurrent` is.
+A stream or job never runs twice at the same time, whatever `max_concurrent` is.
 
 ### Concurrency
 
-`scheduler.max_concurrent` is the number of workers, and it defaults to **1**: scheduled runs execute one at a time, as they always have. Runs that come due together wait in a queue, and their lateness is recorded. Raising it takes effect on the next tick; lowering it takes effect as workers finish the runs queued ahead of the change.
+`scheduler.max_concurrent` is the number of workers, and it defaults to **1**: scheduled runs execute one at a time. Runs that come due together wait in a queue, and their lateness is recorded. Raising it takes effect on the next tick; lowering it takes effect as workers finish the runs queued ahead of the change.
 
-Raising it is possible, but runs that overlap in one warehouse can fail. DuckDB allows one writer process per file and resolves concurrent transactions within that process optimistically, so two runs that write the same catalog object conflict. Measured on this codebase (two streams started together in one process, as the scheduler would):
+Raising it is possible, but runs that overlap in one warehouse can fail. DuckDB allows one writer process per file and resolves concurrent transactions within that process optimistically, so two runs that write the same catalog object conflict. Two streams started together in one process, as the scheduler would, behave like this:
 
-- On a fresh warehouse, both runs create the `landing`, `bronze`, `silver` and `gold` schemas (and register the project's macros), and the second one used to fail with `Catalog write-write conflict on create`. havn now does that under one lock per process and retries a conflict with a writer outside it, so this no longer fails. The `_havn` metadata tables are created by havn's migrations, which take their own lock.
-- Two ingest scripts replacing the same landing table failed in 4 of 10 rounds.
+- On a fresh warehouse, both runs create the `landing`, `bronze`, `silver` and `gold` schemas (and register the project's macros), and havn does that under one lock per process, so they do not conflict. The `_havn` metadata tables are created by havn's migrations, which take their own lock.
+- Two ingest scripts replacing the same landing table often conflict, and one of them fails.
 - Two scripts of your own that each run `CREATE SCHEMA IF NOT EXISTS my_schema` on a warehouse without that schema can still conflict: havn does not see inside scripts.
 - Model builds are safe from each other (havn builds one model at a time per process), and streams that write disjoint tables ran side by side without errors.
 
@@ -275,12 +277,14 @@ With `havn schedule --env`, the history shown is that environment's: each wareho
 
 ## File Watcher
 
-The file watcher monitors `transform/` and `ingest/` for changes and automatically triggers rebuilds.
+The file watcher builds a model when you save its file.
 
 ### Starting the Watcher
 
 ```bash
 havn watch
+havn watch --route 'transform/gold/*.sql'   # only these files, and only the model that changed
+havn serve --watch                          # inside the web server
 ```
 
 Output:
@@ -292,9 +296,9 @@ Watching for changes... (Ctrl+C to stop)
 
 ### How It Works
 
-1. Uses the `watchdog` library to monitor filesystem events
-2. Watches `transform/`, `ingest/` and `macros/` recursively
-3. A saved `.sql` or `.py` file under `transform/` marks a rebuild as pending (`--route` narrows it to the matching model)
+1. A saved `.sql` or `.py` file under `transform/` marks a rebuild as pending (`--route` narrows it to the matching model)
+2. Under `havn serve --watch`, a file saved in `macros/` is loaded again at once
+3. A saved file in `ingest/` is only noted in the output. The script does not run.
 4. The rebuild runs two seconds after the last save, so a burst of saves builds once
 5. It takes the project's run gate, as a web UI run does. While a UI or scheduled run holds the gate, the rebuild stays pending (the watcher prints `Rebuild pending; waiting for the current run (...)` once) and runs as soon as the gate is free, covering every edit made meanwhile. No edit is dropped.
 
@@ -317,11 +321,7 @@ Watcher: Transform completed
 
 ### Via API
 
-```bash
-curl http://localhost:3000/api/scheduler
-```
-
-Returns the scheduled streams with their time zone, overlap policy and next run:
+`GET /api/scheduler` returns the scheduled streams with their time zone, overlap policy and next run. Scheduled jobs are in `GET /api/orchestration/jobs`.
 
 ```json
 {
@@ -342,24 +342,28 @@ Returns the scheduled streams with their time zone, overlap policy and next run:
 }
 ```
 
-```bash
-curl "http://localhost:3000/api/scheduler/history?limit=50&name=daily-etl&status=failed"
-```
-
-returns `{"history": [...]}`, newest first, with `scheduled_for`, `started_at` and `finished_at` as UTC timestamps, `lateness_ms`, `duration_ms`, `status`, `trigger` (`schedule` or `catchup`) and `error`. Both endpoints need read permission.
+`GET /api/scheduler/history?limit=50&name=daily-etl&status=failed` returns `{"history": [...]}`, newest first, with `scheduled_for`, `started_at` and `finished_at` as UTC timestamps, `lateness_ms`, `duration_ms`, `status`, `trigger` (`schedule` or `catchup`) and `error`. Both endpoints need read permission.
 
 ## Deployment Considerations
 
 ### Running as a Service
 
-For production deployments, run the scheduler as a background service:
+On a server, let the system start havn and keep it running. With systemd on Linux:
 
-```bash
-# Using systemd (Linux)
-# Create /etc/systemd/system/havn-scheduler.service
+```ini
+# /etc/systemd/system/havn.service
+[Unit]
+Description=havn
+After=network.target
 
-# Using nohup
-nohup havn schedule > /var/log/havn-scheduler.log 2>&1 &
+[Service]
+User=havn
+WorkingDirectory=/srv/havn/my-project
+ExecStart=/srv/havn/venv/bin/havn serve --auth --schedule --env prod
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
 ```
 
 Run one scheduler per warehouse: either `havn schedule` or `havn serve --schedule`, not both. A second one refuses to start (see [One scheduler per warehouse](#one-scheduler-per-warehouse)).
@@ -369,11 +373,11 @@ Run one scheduler per warehouse: either `havn schedule` or `havn serve --schedul
 - `havn schedule --history --status failed` (or `missed`, `skipped_overlap`) shows what did not go to plan
 - Check `havn history` for the step-level log of each run
 - Use `havn freshness` to detect if scheduled pipelines have stopped running
-- Configure webhook notifications on streams for immediate failure alerts
+- Set `alerts:` in `project.yml`, or `webhook_url` on a stream, to be told when a run fails
 
 ## Related Pages
 
-- [Pipelines](pipelines) -- Stream configuration and execution
-- [Configuration](configuration) -- Scheduler settings in project.yml
-- [Connectors](connectors) -- Scheduling connector syncs
-- [CLI Reference](cli-reference) -- Schedule and watch commands
+- [Orchestration Jobs](orchestration-jobs.md): what a job runs, and the job editor
+- [Pipelines](pipelines.md): streams, retries and notifications
+- [Configuration](configuration.md): the `scheduler:` settings
+- [Dashboards and Sharing](dashboards-sharing.md): scheduled reports
