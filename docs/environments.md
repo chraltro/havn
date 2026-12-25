@@ -385,6 +385,6 @@ When you specify `--env <name>`:
 
 ## Related Pages
 
-- [Configuration](configuration.md) -- Full `project.yml` reference
-- [Getting Started](getting-started.md) -- Project setup
-- [Pipelines](pipelines.md) -- Running streams with environments
+- [Configuration](configuration.md): full `project.yml` reference
+- [Getting Started](getting-started.md): project setup
+- [Pipelines](pipelines.md): running streams with environments

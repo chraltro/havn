@@ -1,7 +1,7 @@
 # MCP Server
 
 `havn mcp` starts a [Model Context Protocol](https://modelcontextprotocol.io)
-server over stdio, exposing your warehouse to AI agents — Claude Code,
+server over stdio, exposing your warehouse to AI agents: Claude Code,
 Codex CLI, or any other MCP client. The agent can explore tables, run
 read-only queries, inspect the transform DAG and lineage, query
 semantic-layer metrics, and (optionally) build models.
@@ -55,7 +55,7 @@ intersect. See [Selecting models](transforms.md#selecting-models).
 ## How it coexists with `havn serve`
 
 DuckDB allows one writing process at a time. When `havn serve` is running,
-it holds the warehouse lock — the MCP server detects this and routes read
+it holds the warehouse lock. The MCP server detects this and routes read
 queries through the server's HTTP API instead of opening the file directly
 (the same strategy the CLI uses). `run_transform` refuses to run while the
 lock is held and tells the agent why.

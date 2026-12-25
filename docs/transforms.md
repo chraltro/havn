@@ -50,7 +50,7 @@ There is no `@depends_on` line: havn parses the `FROM` and `JOIN` clauses with `
 
 ### Directives
 
-Every directive supports two forms -- bare and parenthesised:
+Every directive supports two forms, bare and parenthesised:
 
 ```sql
 @config materialized=table, schema=gold
@@ -214,7 +214,7 @@ On each `havn transform` run a model is **rebuilt** when any of these holds, and
 - a parent was rebuilt earlier in the same run;
 - it is a `table` whose inputs hold newer data than its last build: an input model was built after it (say, by `havn transform silver.x` on its own), or it reads a raw source such as `landing.*` and a successful ingest, import, connector sync or seed was logged since.
 
-The raw-source rule is deliberately coarse: the run log records *that* raw data arrived, not which table changed, so any successful load rebuilds every `table` that reads a source directly. Data written into `landing` outside havn (another tool, an ad-hoc query) is not seen; use `--force` after it. Views always read their inputs live, and a plain `append` incremental is never re-run on new data (it would duplicate rows).
+The raw-source rule is deliberately coarse: the run log records that raw data arrived, not which table changed, so any successful load rebuilds every `table` that reads a source directly. Data written into `landing` outside havn (another tool, an ad-hoc query) is not seen; use `--force` after it. Views always read their inputs live, and a plain `append` incremental is never re-run on new data (it would duplicate rows).
 
 Most `havn transform` runs only rebuild what has actually changed, making iterative development fast.
 
@@ -283,11 +283,10 @@ Uses the database path and settings from the `prod` environment. See [Environmen
 
 ## Selecting models
 
-Everywhere havn takes a set of models -- the positional argument to `havn
+Everywhere havn takes a set of models (the positional argument to `havn
 transform`, `--select`, `havn ls`, `targets:` in a job file, `targets` on
-`POST /api/transform`, `?select=` on `GET /api/models`, the MCP tools -- it
-takes the same grammar. One implementation, so a selector that works in one
-place works in all of them.
+`POST /api/transform`, `?select=` on `GET /api/models`, the MCP tools) it
+takes the same grammar.
 
 ### Names and wildcards
 
@@ -555,7 +554,7 @@ Windows in that range are processed regardless of what state says, and `--event-
 
 `havn transform gold.events --force` reprocesses every window from `begin`.
 
-An explicit range also substitutes `{start}` and `{end}` inside an `incremental_filter` on models that are *not* microbatch, which is a way to scope one ordinary incremental run to a date range without editing the model. Without the flags the placeholders are left alone rather than guessed at.
+An explicit range also substitutes `{start}` and `{end}` inside an `incremental_filter` on models that are not microbatch, which is a way to scope one ordinary incremental run to a date range without editing the model. Without the flags the placeholders are left alone rather than guessed at.
 
 #### What to expect
 
@@ -573,7 +572,7 @@ An explicit range also substitutes `{start}` and `{end}` inside an `incremental_
 
 A snapshot model keeps the history of a source table instead of its current state. Every run compares what the query returns now against what the history table already holds, and writes a new row version for anything that changed. Rows are never updated in place except to close them, so yesterday's answer to "what tier was this customer on?" stays answerable forever.
 
-**Two features share the word "snapshot", and they are not the same thing.** *Snapshot models* (this section) keep row-level history of one table inside the warehouse: a type 2 slowly changing dimension, built by `havn transform` like any other model. `havn snapshot` and `havn rewind` (see [Versioning](versioning.md)) are the other thing: whole-warehouse restore points that let you put the entire project back the way it was after a bad run. One is a modeling pattern, the other is an undo button.
+Two features share the word "snapshot". Snapshot models (this section) keep row-level history of one table inside the warehouse: a type 2 slowly changing dimension, built by `havn transform` like any other model. `havn snapshot` and `havn rewind` (see [Versioning](versioning.md)) are whole-warehouse restore points that let you put the entire project back the way it was after a bad run.
 
 #### What the table looks like
 
@@ -627,7 +626,7 @@ A row is a new version when its `updated_at` is later than the stored `valid_fro
 
 - `ignore` (default): the last version stays current. Absence is treated as "no news", which is the right reading when the query is filtered or the extract is partial.
 - `invalidate`: the current version is closed, with `valid_to` set to the run timestamp and `is_current` false. The key has no current row until it comes back.
-- `new_record`: the current version is closed and a tombstone row is appended with the same values, `is_deleted = true` and `is_current = true`. Downstream models can then see *that* a key was deleted and when, not merely that it stopped being current.
+- `new_record`: the current version is closed and a tombstone row is appended with the same values, `is_deleted = true` and `is_current = true`. Downstream models can then see that a key was deleted and when, not merely that it stopped being current.
 
 A key that returns after a delete opens a fresh live version under every policy.
 
@@ -704,9 +703,9 @@ This validates:
 
 ## Related Pages
 
-- [Pipelines](pipelines.md) -- Run transforms together with ingest and export
-- [Performance](performance.md) -- Slow models and advice
-- [Quality](quality.md) -- Data quality assertions and profiling
-- [Lineage](lineage.md) -- Column-level lineage and impact analysis
-- [Seeds](seeds.md) -- Load CSV reference data
-- [CLI Reference](cli-reference.md) -- Full command reference for `havn transform`
+- [Pipelines](pipelines.md): run transforms together with ingest and export
+- [Performance](performance.md): slow models and advice
+- [Quality](quality.md): data quality assertions and profiling
+- [Lineage](lineage.md): column-level lineage and impact analysis
+- [Seeds](seeds.md): load CSV reference data
+- [CLI Reference](cli-reference.md): full command reference for `havn transform`

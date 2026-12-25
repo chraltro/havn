@@ -162,14 +162,8 @@ If a test seems to need a file read, put the rows it would have read into a
 - **`SELECT *` models are only as wide as the mock.** A mock that declares
   three columns makes a star model produce three columns, and the test then
   passes against a narrower fiction. When a warehouse is available, havn warns
-  about this:
-
-  ```
-  warn  mock for bronze.customers omits 2 column(s) present in the warehouse
-        (name, email); a SELECT * model is being tested against a narrower table
-  ```
-
-  The warning only appears for models that actually project a star.
+  about this ("mock for bronze.customers omits 2 column(s) present in the
+  warehouse"), only for models that select a star.
 - **Unparseable SQL cannot be tested.** Dependency extraction can fall back to
   regex, but rewriting cannot: a partial rewrite would point some references
   at the real warehouse. A model sqlglot cannot parse fails its test with a
@@ -194,7 +188,7 @@ can call the `run_unit_tests` MCP tool.
 
 ## Related Pages
 
-- [Data Quality](quality.md) -- Assertions, profiling, freshness
-- [Contracts](contracts.md) -- Standalone YAML rules against built data
-- [Transforms](transforms.md) -- Model configuration and directives
-- [Macros](macros.md) -- Python functions callable from model SQL
+- [Data Quality](quality.md): assertions, profiling, freshness
+- [Contracts](contracts.md): standalone YAML rules against built data
+- [Transforms](transforms.md): model configuration and directives
+- [Macros](macros.md): python functions callable from model SQL

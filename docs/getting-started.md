@@ -96,9 +96,9 @@ havn jobs run full-refresh
 
 `havn seed` loads `seeds/magnitude_scale.csv` as a reference table. The job is defined in `orchestration/full-refresh.yml` and runs:
 
-1. **Ingest** -- Fetches earthquake data from the USGS API (falls back to sample data offline)
-2. **Transform** -- Builds the gold models and everything upstream of them, in dependency order: `bronze` -> `silver` -> `gold`
-3. **Export** -- Generates a summary report
+1. **Ingest**: fetches earthquake data from the USGS API (falls back to sample data offline)
+2. **Transform**: builds the gold models and everything upstream of them, in dependency order: `bronze` -> `silver` -> `gold`
+3. **Export**: generates a summary report
 
 `orchestration/incremental.yml` is a second job that rebuilds only the models that changed.
 
@@ -255,8 +255,8 @@ A stream defined this way runs with `havn stream full-refresh`. Projects created
 
 ## Next Steps
 
-- [Transforms](transforms.md) -- Learn how to write SQL transform models
-- [Pipelines](pipelines.md) -- Configure multi-step data pipelines
-- [Connectors](connectors.md) -- Connect to external data sources
-- [Quality](quality.md) -- Add data quality checks
-- [CLI Reference](cli-reference.md) -- Full command reference
+- [Transforms](transforms.md): learn how to write SQL transform models
+- [Pipelines](pipelines.md): configure multi-step data pipelines
+- [Connectors](connectors.md): connect to external data sources
+- [Quality](quality.md): add data quality checks
+- [CLI Reference](cli-reference.md): full command reference

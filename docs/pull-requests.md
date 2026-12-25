@@ -193,6 +193,6 @@ If the project is not yet a git repository, both the **Status** and **Reviews** 
 
 ## Related Pages
 
-- [Versioning](versioning.md) -- Pre-merge snapshots and restore
-- [Lineage](lineage.md) -- Column-level impact analysis included in build output
-- [Branches](branches.md) -- A warehouse per git branch, data diff on GitHub pull requests
+- [Versioning](versioning.md): pre-merge snapshots and restore
+- [Lineage](lineage.md): column-level impact analysis included in build output
+- [Branches](branches.md): a warehouse per git branch, data diff on GitHub pull requests

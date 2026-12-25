@@ -173,7 +173,7 @@ Saving a job in the UI writes the YAML file, and editing the file changes the jo
 
 ## Related Pages
 
-- [Pipelines](pipelines.md) -- Streams, ingest scripts and error handling
-- [Scheduler](scheduler.md) -- How schedules fire, time zones, missed runs
-- [Transforms](transforms.md) -- SQL model reference
-- [From Streams to Jobs](streams-to-jobs.md) -- Convert a stream
+- [Pipelines](pipelines.md): streams, ingest scripts and error handling
+- [Scheduler](scheduler.md): how schedules fire, time zones, missed runs
+- [Transforms](transforms.md): SQL model reference
+- [From Streams to Jobs](streams-to-jobs.md): convert a stream

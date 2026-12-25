@@ -54,7 +54,7 @@ Loads CSV files from the `seeds/` directory into DuckDB tables:
 - seed: [all]                     # Load all seeds
 ```
 
-Seeds use change detection -- only modified CSVs are reloaded. See [Seeds](seeds.md).
+Only CSV files that changed are loaded again. See [Seeds](seeds.md).
 
 ### Transform
 
@@ -289,10 +289,10 @@ Shows project health: git info, warehouse stats, and last run status.
 
 ## Related Pages
 
-- [Orchestration Jobs](orchestration-jobs.md) -- Targets, schedules and the job editor
-- [Transforms](transforms.md) -- SQL model details
-- [Configuration](configuration.md) -- Full `project.yml` reference
-- [Scheduler](scheduler.md) -- Cron scheduling details
-- [Connectors](connectors.md) -- Automated data ingestion
-- [Sentinel](sentinel.md) -- Schema changes in the sources
-- [CLI Reference](cli-reference.md) -- All pipeline-related commands
+- [Orchestration Jobs](orchestration-jobs.md): targets, schedules and the job editor
+- [Transforms](transforms.md): SQL model details
+- [Configuration](configuration.md): full `project.yml` reference
+- [Scheduler](scheduler.md): cron scheduling details
+- [Connectors](connectors.md): automated data ingestion
+- [Sentinel](sentinel.md): schema changes in the sources
+- [CLI Reference](cli-reference.md): all pipeline-related commands

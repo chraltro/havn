@@ -99,7 +99,7 @@ CREATE MACRO is_weekend(d) AS
     EXTRACT(DOW FROM d::DATE) IN (0, 6);
 ```
 
-SQL macros are executed directly on connection -- they don't need the `@macro` decorator.
+SQL macros are executed when havn opens the warehouse. They do not need the `@macro` decorator.
 
 ## Listing Macros
 
@@ -126,7 +126,7 @@ curl http://localhost:3000/api/macros
 
 ## Related Pages
 
-- [Transforms](transforms.md) -- Using macros in SQL models
-- [Packages](packages.md) -- Sharing macros (and models) between projects
-- [CLI Reference](cli-reference.md) -- `havn macros` command
-- [Configuration](configuration.md) -- Project structure
+- [Transforms](transforms.md): using macros in SQL models
+- [Packages](packages.md): sharing macros (and models) between projects
+- [CLI Reference](cli-reference.md): the `havn macros` command
+- [Configuration](configuration.md): project structure

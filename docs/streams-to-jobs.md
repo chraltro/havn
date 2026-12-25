@@ -77,6 +77,6 @@ Streams and jobs can live side by side, and a short pipeline with one schedule i
 
 ## Related Pages
 
-- [Orchestration Jobs](orchestration-jobs.md) -- Full job reference
-- [Pipelines](pipelines.md) -- Stream reference
-- [Configuration](configuration.md) -- Full `project.yml` reference
+- [Orchestration Jobs](orchestration-jobs.md): full job reference
+- [Pipelines](pipelines.md): stream reference
+- [Configuration](configuration.md): full `project.yml` reference
