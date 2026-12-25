@@ -19,9 +19,10 @@ interface Props {
   error?: string;
   disabled?: boolean;
   autoFocus?: boolean;
+  maxLength?: number;
 }
 
-export default function Field({ field, value, onChange, error, disabled, autoFocus }: Props) {
+export default function Field({ field, value, onChange, error, disabled, autoFocus, maxLength = 2000 }: Props) {
   const { t } = useCopy();
   const id = useId();
   const described = [field.help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
@@ -61,7 +62,7 @@ export default function Field({ field, value, onChange, error, disabled, autoFoc
       ) : (
         <input
           {...common}
-          maxLength={2000}
+          maxLength={maxLength}
           type={field.type === "secret" ? "password" : "text"}
           inputMode={field.type === "number" ? "decimal" : field.type === "url" ? "url" : undefined}
           autoComplete={field.type === "secret" ? "new-password" : "off"}

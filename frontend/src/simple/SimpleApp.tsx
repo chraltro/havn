@@ -9,6 +9,9 @@ import Link from "./parts/Link";
 import Notice from "./parts/Notice";
 import Answer from "./pages/Answer";
 import Home from "./pages/Home";
+import Report from "./pages/Report";
+import Reports from "./pages/Reports";
+import ReportSetup from "./pages/ReportSetup";
 import Sources from "./pages/Sources";
 import Wizard from "./pages/Wizard";
 import { useRoute } from "./route";
@@ -26,6 +29,12 @@ function Page() {
       return <Answer key={route.slug} slug={route.slug} />;
     case "sources":
       return <Sources source={route.source} />;
+    case "reports":
+      return <Reports />;
+    case "report":
+      return <Report key={route.id} id={route.id} />;
+    case "report_setup":
+      return <ReportSetup key={route.id} id={route.id} />;
     default:
       return <Notice title={t("state.missing_title")}>{t("state.missing_text")}</Notice>;
   }
