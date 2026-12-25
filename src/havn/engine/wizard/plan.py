@@ -18,6 +18,11 @@ import yaml
 MAX_FILES = 8
 MAX_CONTROLS = 5
 MAX_FILE_CHARS = 20_000
+MAX_CAVEAT = 240
+#: What ``answer`` may hold beyond its query and chart; each is optional, and an answer file has the same keys.
+ANSWER_EXTRAS = ("unit", "labels", "caveat")
+#: Those of them that hold words in the session's language.
+_ANSWER_TEXTS = ("unit", "labels", "caveat")
 AGGREGATES = ("sum", "avg", "count", "min", "max", "none")
 _PATH_RE = re.compile(r"(transform/(silver|gold)/[a-z0-9_]+\.sql|metrics/[a-z0-9_]+\.yml|tests/unit/[a-z0-9_]+\.yml)")
 _PARAM_RE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
@@ -397,6 +402,8 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,79}", str(answer.get("slug") or "")):
         out.append(failure("plan_answer", "answer.slug must be lower case letters, digits and dashes."))
 
+    out += _caveat_problems(answer.get("caveat"))
+
     # 10. The drill.
     drill = plan.get("drill") if isinstance(plan.get("drill"), dict) else {}
     dsql = str(drill.get("sql") or "")
@@ -442,6 +449,22 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
     return out
 
 
+def _in_words(value: Any) -> list[Any]:
+    """The texts of ``value``: one from a model, one per language in a playbook."""
+    return list(value.values()) if isinstance(value, dict) else [value]
+
+
+def _caveat_problems(caveat: Any) -> list[dict]:
+    if caveat is None:
+        return []
+    texts = _in_words(caveat)
+    if not all(isinstance(t, str) for t in texts):
+        return [failure("plan_answer", "answer.caveat must be text.")]
+    if any(len(t) > MAX_CAVEAT for t in texts):
+        return [failure("plan_answer", f"answer.caveat is longer than {MAX_CAVEAT} characters; say it in one or two sentences.")]
+    return []
+
+
 def _control_shape(sql: str, ctx: PlanContext) -> list[str]:
     import sqlglot
     from sqlglot import exp
@@ -484,6 +507,8 @@ def localise(plan: dict, locale: str) -> dict:
         answer = dict(out["answer"])
         if isinstance(answer.get("unit"), str):
             answer["unit"] = {locale: answer["unit"].strip()}
+        if isinstance(answer.get("caveat"), str):
+            answer["caveat"] = {locale: answer["caveat"].strip()}
         if isinstance(answer.get("labels"), dict):
             answer["labels"] = {locale: dict(answer["labels"])}
         out["answer"] = answer
@@ -500,7 +525,7 @@ def plain(plan: dict) -> dict:
             out[key] = pick(out[key], "en")
     out["controls"] = [{**c, "label": pick(c.get("label"), "en")} for c in out.get("controls") or []]
     if isinstance(out.get("answer"), dict):
-        out["answer"] = {k: pick(v, "en") if k in ("unit", "labels") else v for k, v in out["answer"].items()}
+        out["answer"] = {k: pick(v, "en") if k in _ANSWER_TEXTS else v for k, v in out["answer"].items()}
     return out
 
 
@@ -517,6 +542,13 @@ def unit(answer: dict, locale: str) -> str | None:
     from havn.engine.wizard.copy import pick
 
     return str(pick(answer.get("unit"), locale) or "").strip() or None
+
+
+def caveat(answer: dict, locale: str) -> str | None:
+    """How the answer differs from what was asked, in one or two sentences, or None."""
+    from havn.engine.wizard.copy import pick
+
+    return str(pick(answer.get("caveat"), locale) or "").strip() or None
 
 
 def gold_models(plan: dict) -> list[str]:

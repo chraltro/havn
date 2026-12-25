@@ -53,6 +53,20 @@ def _write(path: Path, data: dict) -> None:
     os.replace(tmp, path)
 
 
+def from_plan(plan: dict) -> dict:
+    """What an answer file keeps of its plan's calculation: the inverse of :func:`as_plan`."""
+    from havn.engine.wizard.plan import ANSWER_EXTRAS
+
+    answer = plan["answer"]
+    return {
+        "spec": answer["spec"],
+        "chart": answer.get("chart"),
+        **{k: answer[k] for k in ANSWER_EXTRAS if answer.get(k)},
+        "drill": plan.get("drill"),
+        "controls": plan.get("controls"),
+    }
+
+
 def write_answer(project_dir: Path, plan: dict, *, origin: str, user: str, session_id: str,
                  change_set_id: str | None, models: list[str], sources: list[str]) -> str:
     """Write the answer file for a confirmed plan; returns the slug it got."""
@@ -63,11 +77,7 @@ def write_answer(project_dir: Path, plan: dict, *, origin: str, user: str, sessi
         "summary": plan.get("summary"),
         "steps": plan.get("steps"),
         "assumptions": plan.get("assumptions"),
-        "spec": plan["answer"]["spec"],
-        "chart": plan["answer"].get("chart"),
-        **{k: plan["answer"][k] for k in ("unit", "labels") if plan["answer"].get(k)},
-        "drill": plan.get("drill"),
-        "controls": plan.get("controls"),
+        **from_plan(plan),
         "models": models,
         "sources": sources,
         "origin": origin,
@@ -326,5 +336,7 @@ def delete_checks(project_dir: Path, slug: str) -> None:
 
 def as_plan(answer: dict) -> dict:
     """The answer file in the shape :func:`havn.engine.wizard.reconcile.reconcile` reads."""
-    return {"answer": {"spec": answer["spec"], "chart": answer.get("chart"), "labels": answer.get("labels")},
+    from havn.engine.wizard.plan import ANSWER_EXTRAS
+
+    return {"answer": {k: answer.get(k) for k in ("spec", "chart", *ANSWER_EXTRAS)},
             "drill": answer.get("drill") or {}, "controls": answer.get("controls") or []}

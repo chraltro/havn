@@ -3,6 +3,7 @@ import { useCopy } from "../context";
 import { cell, measured, period } from "../format";
 import { headlineSentence } from "../summary";
 import type { Chart, Check, Drill, DrillParams, Headline, Table } from "../types";
+import { Caveat } from "./Basis";
 import ChecksList from "./ChecksList";
 import DataTable from "./DataTable";
 import DrillPanel, { type DrillAt } from "./DrillPanel";
@@ -22,6 +23,7 @@ export function Figure({ headline }: { headline: Headline }) {
 interface Props {
   title: string;
   headline: Headline | null;
+  caveat?: string | null;
   table: Table;
   chart: Chart | null;
   checks: Check[];
@@ -33,7 +35,7 @@ interface Props {
 }
 
 /** An answer's number, checks, chart and rows: the same on the result step and the answer page. */
-export default function ResultView({ title, headline, table, chart, checks, drillParams, loadDrill, children }: Props) {
+export default function ResultView({ title, headline, caveat, table, chart, checks, drillParams, loadDrill, children }: Props) {
   const { locale, t } = useCopy();
   const [at, setAt] = useState<DrillAt | null>(null);
   const measure = headline?.metric ?? chart?.y ?? null;
@@ -67,6 +69,7 @@ export default function ResultView({ title, headline, table, chart, checks, dril
           <p className="sv-cap">{headlineSentence(locale, headline, table.columns.map((c) => c.name))}</p>
         </>
       )}
+      <Caveat text={caveat} />
       <section className="sv-section">
         <h2>{t("checks.title")}</h2>
         <ChecksList checks={checks} />

@@ -3,6 +3,7 @@ import { simple } from "../api";
 import { useCopy } from "../context";
 import { when, whole } from "../format";
 import ActionBar from "../parts/ActionBar";
+import { Caveat } from "../parts/Basis";
 import Button from "../parts/Button";
 import Heading from "../parts/Heading";
 import Link from "../parts/Link";
@@ -34,6 +35,7 @@ function Plate({ answer, checking }: { answer: AnswerCard; checking: boolean }) 
         ) : (
           <p className="sv-cap">{t(preview ? "home.no_figure" : "home.unreadable")}</p>
         )}
+        <Caveat text={answer.caveat} />
         {preview && (
           <p className="sv-line">
             <Mark tone={line.tone} />

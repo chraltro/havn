@@ -317,6 +317,33 @@ class TestBuilt:
             assert c.get("/api/simple/home").json()["answers"][0]["headline"]["unit"] == "kr"
         assert plans.plain(plans.localise(plan, "en")) == plan
 
+    def test_a_caveat_stands_at_the_number_everywhere(self, project, provider):
+        said = "You asked for the contribution margin. The books have no cost of goods, so this is the operating margin."
+        plan = built_plan()
+        plan["answer"]["caveat"] = said
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[plan, built_plan()])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = ask_typed(c, "margin")
+            assert body["step"]["props"]["caveat"] == said
+            body = step_to(c, body, "build", expect="result")
+            shown = body["step"]["props"]["answer"]
+            assert shown["caveat"] == said and shown["assumptions"] == plan["assumptions"]
+            step_to(c, body, "confirm", expect="schedule")
+            path = project / "simple/answers/revenue-per-customer.yml"
+            assert yaml.safe_load(path.read_text())["caveat"] == {"en": said}
+            assert c.get("/api/simple/answers/revenue-per-customer").json()["answer"]["caveat"] == said
+            assert c.get("/api/simple/home").json()["answers"][0]["caveat"] == said
+
+            old = yaml.safe_load(path.read_text())
+            del old["caveat"]
+            path.write_text(yaml.safe_dump(old))
+            assert c.get("/api/simple/answers/revenue-per-customer").json()["answer"]["caveat"] is None
+            assert c.get("/api/simple/home").json()["answers"][0]["caveat"] is None
+        assert plans.plain(plans.localise(plan, "nb")) == plan
+        cand = next((project.parent / "registry/inbox/playbooks").glob("*.yml"))
+        assert yaml.safe_load(cand.read_text())["plan"]["answer"]["caveat"] == {"en": said}
+
     def test_routing_to_a_playbook_uses_it(self, project, provider):
         fake = provider["p"] = Scripted(route_question=[
             {"decision": "playbook", "playbook_id": "revenue_per_month", "question": None, "options": []}])

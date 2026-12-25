@@ -274,6 +274,18 @@ describe("result", () => {
     expect(screen.getByRole("img", { name: /^Diagram over solgt for\. Høyest er .+\skr \(/ })).toBeInTheDocument();
   });
 
+  it("says at the number how it differs from the question, and what it takes for granted", () => {
+    const step = recorded("result");
+    step.props.answer.caveat = "Dette er driftsmarginen.";
+    step.props.answer.assumptions = ["Kreditnotaer er trukket fra."];
+    open(step);
+    const caveat = screen.getByText("Dette er driftsmarginen.");
+    const checks = screen.getByRole("heading", { name: "Kontroller" });
+    expect(caveat.compareDocumentPosition(checks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Forutsetninger" })).toBeInTheDocument();
+    expect(screen.getByText("Kreditnotaer er trukket fra.")).toBeInTheDocument();
+  });
+
   it("says when the rows give another sum", async () => {
     serve(() => ({ body: { ...fixtures.drill, aggregate_value: 1 } }));
     const { user } = open(recorded("result"));

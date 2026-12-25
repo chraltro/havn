@@ -549,6 +549,7 @@ def _plan_review_step(ctx: Ctx) -> dict:
         body=pick(plan.get("title"), ctx.locale),
         props={
             "summary": pick(plan.get("summary"), ctx.locale),
+            "caveat": plans.caveat(plan["answer"], ctx.locale),
             "sources": plans.source_tables_read(plan),
             "steps": list(pick(plan.get("steps"), ctx.locale) or []),
             "assumptions": list(pick(plan.get("assumptions"), ctx.locale) or []),
@@ -788,7 +789,7 @@ def _answer_table(ctx: Ctx, plan: dict) -> tuple[dict, dict]:
     from havn.engine.wizard import answers
 
     metrics, _ = load_metrics(ctx.rt.project_dir)
-    answer = {"spec": plan["answer"]["spec"]}
+    answer = answers.from_plan(plan)
     with ctx.rt.read_cursor() as cur:
         got = answers.read_rows(cur, answers.answer_sql(answer, metrics), ctx.user)
         head = answers.headline(cur, answer, metrics, ctx.user, got)
@@ -798,20 +799,19 @@ def _answer_table(ctx: Ctx, plan: dict) -> tuple[dict, dict]:
 
 def result_answer(session) -> dict:
     """The answer a session is showing, before it is confirmed, in the answer file's shape."""
-    from havn.engine.wizard import flows
+    from havn.engine.wizard import answers, flows
 
     if session.state != "result":
         raise flows.Conflict(session)
     plan = session.data["plan"]
-    return {"spec": plan["answer"]["spec"], "labels": plan["answer"].get("labels"), "drill": plan.get("drill"),
-            "models": plans.plan_models(plan)}
+    return {**answers.from_plan(plan), "models": plans.plan_models(plan)}
 
 
 def _shown_checks(ctx: Ctx, plan: dict, checks: list[dict]) -> list[dict]:
     from havn.engine.wizard import answers
 
-    answer = {"models": plans.plan_models(plan), "sources": plans.source_tables_read(plan),
-              "drill": plan.get("drill"), "controls": plan.get("controls")}
+    answer = {**answers.from_plan(plan), "models": plans.plan_models(plan),
+              "sources": plans.source_tables_read(plan)}
     with ctx.rt.read_cursor() as cur:
         return answers.shown_checks(cur, ctx.rt.project_dir, checks, answer, ctx.user, ctx.locale)
 
@@ -825,7 +825,9 @@ def _result_step(ctx: Ctx) -> dict:
     return make_step(
         "result", "result", ctx.t("result.title"),
         props={
-            "answer": {"title": pick(plan.get("title"), ctx.locale), "summary": pick(plan.get("summary"), ctx.locale)},
+            "answer": {"title": pick(plan.get("title"), ctx.locale), "summary": pick(plan.get("summary"), ctx.locale),
+                       "caveat": plans.caveat(plan["answer"], ctx.locale),
+                       "assumptions": list(pick(plan.get("assumptions"), ctx.locale) or [])},
             "headline": head,
             "table": table,
             "chart": (plan.get("answer") or {}).get("chart"),

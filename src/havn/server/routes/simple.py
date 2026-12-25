@@ -156,6 +156,7 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
     from havn.engine.wizard import answers, library, sessions, warehouse
     from havn.engine.wizard.copy import pick
     from havn.engine.wizard.flows.new_source import connections
+    from havn.engine.wizard.plan import caveat
 
     project_dir = _get_project_dir()
     locale = _locale(request)
@@ -181,7 +182,7 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
     items = []
     for a in answers.list_answers(project_dir):
         item = {"slug": a["slug"], "title": pick(a.get("title"), locale), "updated_at": a.get("created_at"),
-                "status": "ok", "preview": None, "headline": None, "checks": []}
+                "status": "ok", "preview": None, "headline": None, "caveat": caveat(a, locale), "checks": []}
         stored = answers.load_checks(project_dir, a["slug"])
         try:
             got = _read(conn, answers.answer_sql(a, metrics), user)
@@ -227,6 +228,7 @@ def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
     from havn.engine.wizard import answers
     from havn.engine.wizard.copy import pick
     from havn.engine.wizard.flows.new_source import connections
+    from havn.engine.wizard.plan import caveat
 
     a = _answer_or_404(slug)
     locale = _locale(request)
@@ -243,6 +245,7 @@ def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
             "slug": slug,
             "title": pick(a.get("title"), locale),
             "summary": pick(a.get("summary"), locale),
+            "caveat": caveat(a, locale),
             "steps": list(pick(a.get("steps"), locale) or []),
             "assumptions": list(pick(a.get("assumptions"), locale) or []),
             "origin": a.get("origin"),

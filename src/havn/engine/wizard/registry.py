@@ -271,7 +271,7 @@ def _texts(plan: dict) -> list[str]:
 
     labels = [c.get("label") for c in plan.get("controls") or []]
     return strings([plan.get(k) for k in ("title", "summary", "steps", "assumptions")] + labels
-                   + [(plan.get("answer") or {}).get("labels")])
+                   + [(plan.get("answer") or {}).get(k) for k in ("labels", "caveat")])
 
 
 def with_models_it_reads(plan: dict, models: list, project_dir: Path) -> dict:

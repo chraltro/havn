@@ -98,6 +98,7 @@ export interface AnswerCard {
   status: "ok" | "stale" | "failed";
   preview: { columns: string[]; rows: any[][] } | null;
   headline: Headline | null;
+  caveat?: string | null;
   checks: Check[];
 }
 
@@ -125,6 +126,8 @@ export interface Answer {
     slug: string;
     title: string;
     summary: string;
+    /** How the number differs from what was asked; absent from answers that say nothing about it. */
+    caveat?: string | null;
     steps: string[];
     assumptions: string[];
   };

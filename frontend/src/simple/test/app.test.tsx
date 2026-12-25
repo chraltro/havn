@@ -69,6 +69,13 @@ describe("the first page", () => {
     expect(document.documentElement.lang).toBe("nb");
   });
 
+  it("says on the card how the number differs from the question", async () => {
+    const answers = structuredClone(fixtures.home.answers);
+    answers[0].caveat = "Dette er driftsmarginen.";
+    await visit("/simple", home({ answers }));
+    expect(await screen.findByRole("link", { name: /Omsetning per kunde per måned/ })).toHaveTextContent("Dette er driftsmarginen.");
+  });
+
   it("checks an answer again when it was built after its last check", async () => {
     const answers = structuredClone(fixtures.home.answers);
     answers[0].status = "stale";

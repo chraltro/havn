@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from havn.engine.wizard.plan import (
     AGGREGATES,
+    MAX_CAVEAT,
     MAX_CONTROLS,
     MAX_FILE_CHARS,
     MAX_FILES,
@@ -65,8 +66,7 @@ chose when asked, "feedback": [later corrections from the user], "locale", "tabl
 
 What the user chose in clarifications is binding: use that definition, that period and those accounts, and no
 others. Only a later entry in feedback can change a choice. When the tables cannot honour a choice, never put
-something else in its place in silence: say in assumptions what was chosen, that the data does not hold it, and
-what the number is instead.
+something else in its place in silence: say so in answer.caveat.
 
 Hidden columns may be selected, joined on and passed through by name, and their values are not shown to you.
 Write all prose (title, summary, steps, assumptions, control labels) in the language given by locale,
@@ -105,7 +105,12 @@ calculated in percent (84.5, not 0.845). drill.sql returns only columns a person
 documents, dates and amounts, not internal ids, ranks or flags used for the calculation.
 Only the first metric is checked against the source, so use one metric unless the question asks for more.
 A question per day, week, month, quarter or year uses spec.grain with a DATE time_dimension, not a text column.
-When the tables do not hold what part of the question needs, leave that part out and say so in assumptions.
+title and the first metric's label name the number for what it is, not for what was asked: income minus every
+cost is an operating margin, whatever word the question used.
+answer.caveat is one or two short sentences, at most <MAX_CAVEAT> characters, shown right under the number. Write
+it when the number is not what the user asked for or chose, or when a definition you had to pick changes what it
+means: what was asked, that the data does not hold it, and what this number is. Leave it out when the answer is
+what was asked. When the tables do not hold what part of the question needs, leave that part out and say so there.
 
 The plan is one JSON object:
 {"title", "summary", "steps": [short sentences], "assumptions": [short sentences],
@@ -113,7 +118,7 @@ The plan is one JSON object:
  "answer": {"slug": "kebab-case-name", "spec": {"metrics": [name], "dimensions": [...], "grain": "month" or null,
             "filters": [], "start": null, "end": null, "order_by": ["<metric> desc"] or [], "limit": 5000},
             "chart": {"type": "bar" or "line" or "table", "x", "y", "series"},
-            "unit": "%", "labels": {column: text}},
+            "unit": "%", "labels": {column: text}, "caveat": "one or two sentences"},
  "drill": {"sql", "params", "measure_column", "aggregate"},
  "controls": [{"id", "label", "sql", "strict"}]}
 
@@ -146,7 +151,8 @@ Answer with the plan object only."""
 
 def _with_limits(text: str) -> str:
     """The numbers :func:`plan.check_plan` holds a plan to, written into the prompt."""
-    for name, value in (("MAX_FILES", MAX_FILES), ("MAX_FILE_CHARS", MAX_FILE_CHARS), ("MAX_CONTROLS", MAX_CONTROLS)):
+    for name, value in (("MAX_FILES", MAX_FILES), ("MAX_FILE_CHARS", MAX_FILE_CHARS), ("MAX_CONTROLS", MAX_CONTROLS),
+                        ("MAX_CAVEAT", MAX_CAVEAT)):
         text = text.replace(f"<{name}>", str(value))
     return text
 
@@ -190,6 +196,7 @@ PLAN_SCHEMA = {
             "type": "object", "required": ["slug", "spec", "chart"],
             "properties": {"slug": {"type": "string", "maxLength": 80}, "spec": {"type": "object"},
                            "chart": {"type": "object"}, "unit": {"type": ["string", "null"], "maxLength": 12},
+                           "caveat": {"type": ["string", "null"], "maxLength": 1000},
                            "labels": {"type": "object", "additionalProperties": {"type": "string", "maxLength": 60}}},
         },
         "drill": {

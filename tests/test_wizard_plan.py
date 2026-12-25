@@ -151,6 +151,11 @@ def _mutations():
         p["answer"]["spec"]["dimensions"] = ["city"]
         return p
 
+    def long_caveat(p):
+        p = copy.deepcopy(p)
+        p["answer"]["caveat"] = "x" * 241
+        return p
+
     def drill_unlisted_param(p):
         p = copy.deepcopy(p)
         p["drill"]["sql"] += " AND invoice_date > $since"
@@ -211,6 +216,7 @@ def _mutations():
         ("answer_unknown_metric", answer_unknown_metric, "plan_answer", "names metric kept_metric, which is not in this plan"),
         ("answer_filters", answer_filters, "plan_answer", "must have no filters and null start and end"),
         ("answer_bad_dimension", answer_bad_dimension, "plan_answer", "city"),
+        ("long_caveat", long_caveat, "plan_answer", "answer.caveat is longer than 240 characters"),
         ("drill_unlisted_param", drill_unlisted_param, "plan_drill", "uses $since, which is not in drill.params"),
         ("drill_param_not_dimension", drill_param_not_dimension, "plan_drill", "drill param period is not a dimension"),
         ("drill_no_measure", drill_no_measure, "plan_drill", "must select drill.measure_column"),
