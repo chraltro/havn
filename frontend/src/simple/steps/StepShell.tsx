@@ -19,6 +19,8 @@ export interface StepProps {
   cancel: () => void;
   /** Lines above the actions that belong to the session, not to the step. */
   note?: ReactNode;
+  /** A line under the step that belongs to the page around it. */
+  after?: ReactNode;
 }
 
 export const FORM_ID = "sv-step";
@@ -37,7 +39,7 @@ interface ShellProps extends StepProps {
 
 /** What every step shares: title, place in the flow, error, form and the actions in the bar. */
 export default function StepShell(props: ShellProps) {
-  const { step, sending, send, children, left, note, answer, notReady, asks } = props;
+  const { step, sending, send, children, left, note, after, answer, notReady, asks } = props;
   const { t } = useCopy();
   const leaving = useContext(LeavingContext);
   const [asking, setAsking] = useState(false);
@@ -103,6 +105,7 @@ export default function StepShell(props: ShellProps) {
       ) : (
         children
       )}
+      {after}
       {ask ? (
         <ActionBar note={note}>
           <Button disabled={off} onClick={() => setAsking(false)}>

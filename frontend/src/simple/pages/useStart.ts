@@ -5,10 +5,14 @@ import { navigate } from "../route";
 import type { Home } from "../types";
 import { seedSession } from "../useWizard";
 
-// A session still on its first question holds no work worth coming back to.
-const FIRST_STATE: Record<string, string> = { new_source: "choose_source", new_question: "goal", remove_source: "confirm" };
+// A session still on its first question, or waiting for a file, holds no work worth coming back to.
+const FIRST_STATES: Record<string, string[]> = {
+  new_source: ["choose_source", "upload"],
+  new_question: ["goal"],
+  remove_source: ["confirm"],
+};
 
-export const isUnused = (s: Home["open_sessions"][number]) => s.state === FIRST_STATE[s.kind];
+export const isUnused = (s: Home["open_sessions"][number]) => !!FIRST_STATES[s.kind]?.includes(s.state);
 
 /** Start a session and go to it, clearing away the ones nobody got anywhere with. */
 export function useStart(home: Home | null) {
