@@ -161,6 +161,4 @@ All metadata lives inside the warehouse itself:
 
 - Aggregate UDFs and pip-installable macro packs.
 - Live collaboration sessions: multi-user cursor + presence in the editor.
-- Cloud / hosted version on DuckLake with control-plane provisioning,
-  Stripe billing, and tenant-per-container routing.
 
