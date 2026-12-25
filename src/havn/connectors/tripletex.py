@@ -51,11 +51,15 @@ class TripletexConnector(BaseConnector):
                   required=False, secret=True),
         ParamSpec("environment", "production, or test for a Tripletex test account",
                   required=False, default="production", param_type="enum", enum_values=["production", "test"]),
+        ParamSpec("company_id", "For an accounting office: the id of the client whose books to load, as Tripletex lists it "
+                  "for the token. Empty or 0 for the token's own company",
+                  required=False, pattern=r"^\s*\d{1,12}\s*$", example="0"),
         ParamSpec("start_date", "First day to load, YYYY-MM-DD (default: 1 January two years ago)",
                   required=False, example="2024-01-01"),
     ]
 
-    def test_connection(self, config: dict[str, Any]) -> dict:
+    def _checked(self, config: dict[str, Any]) -> tuple[dict, Any]:
+        """The result of :meth:`test_connection`, and the client it used (None when nothing was asked)."""
         from havn.connectors.tripletex_client import (
             BASE_URLS,
             Tripletex,
@@ -65,18 +69,48 @@ class TripletexConnector(BaseConnector):
         try:
             _start_date(config)
         except ValueError:
-            return {"success": False, "code": "bad_date", "error": "start_date must be a date such as 2024-01-31"}
+            return {"success": False, "code": "bad_date", "error": "start_date must be a date such as 2024-01-31"}, None
         needed = ("api_token",) if _mode(config) == "api_token" else ("consumer_token", "employee_token")
         tokens = {name: str(config.get(name) or "") for name in needed}
         missing = [name for name, value in tokens.items() if not value.strip()]
         if missing:
-            return {"success": False, "code": "token_missing", "error": f"{' and '.join(missing)} is required"}
+            return {"success": False, "code": "token_missing", "error": f"{' and '.join(missing)} is required"}, None
+        # Someone is waiting for this answer, so a long rate limit is reported instead of sat out.
+        client = Tripletex(BASE_URLS[config.get("environment") or "production"], **tokens, max_wait=5,
+                           company_id=config.get("company_id") or 0)
         try:
-            # Someone is waiting for this answer, so a long rate limit is reported instead of sat out.
-            Tripletex(BASE_URLS[config.get("environment") or "production"], **tokens, max_wait=5).check()
+            client.check()
         except TripletexError as e:
-            return {"success": False, "code": e.reason, "error": str(e)}
-        return {"success": True}
+            return {"success": False, "code": e.reason, "error": str(e)}, client
+        return {"success": True}, client
+
+    def test_connection(self, config: dict[str, Any]) -> dict:
+        return self._checked(config)[0]
+
+    def account(self, config: dict[str, Any]) -> dict:
+        """:meth:`test_connection`, and whose books the login opens.
+
+        ``company`` is the one ``config`` picks, ``clients`` the ones an
+        accounting office's token opens instead of, or besides, its own. Each is
+        ``{"id", "name", "org_number"}``. What Tripletex refuses to tell is left out.
+        """
+        from havn.connectors.tripletex_client import TripletexError
+
+        result, client = self._checked(config)
+        out = {**result, "company": None, "clients": []}
+        # An office's token may not read the office's own books, and is a working token all the same.
+        if client is None or not (result["success"] or result["code"] in ("forbidden", "not_all_vouchers")):
+            return out
+        for key, ask in (("company", client.company), ("clients", client.clients)):
+            try:
+                out[key] = ask()
+            except TripletexError:
+                continue
+        if client.company_id:
+            wanted = str(client.company_id)
+            out["company"] = next((c for c in out["clients"] if c["id"] == wanted),
+                                  {"id": wanted, "name": None, "org_number": None})
+        return out
 
     def discover(self, config: dict[str, Any]) -> list[DiscoveredResource]:
         return [DiscoveredResource(name=n, schema="landing", description=d) for n, d in _DESCRIPTIONS.items()]
@@ -103,6 +137,9 @@ class TripletexConnector(BaseConnector):
             # Never the value itself, should a caller pass one.
             key = ref.group(1) if ref else f"TRIPLETEX_{name.upper()}"
             login.append(f'    {name}=os.environ.get("{key}", ""),')
+        company = int(str(config.get("company_id") or "").strip() or 0)
+        if company:
+            login.append(f"    company_id={company},")
         lines = [
             "import os",
             "",

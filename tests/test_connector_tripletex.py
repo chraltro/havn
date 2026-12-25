@@ -17,7 +17,7 @@ import pytest
 
 from havn.connectors import tripletex_client
 from havn.connectors.tripletex_client import TABLES, Tripletex, TripletexError
-from havn.engine.connector import get_connector
+from havn.engine.connector import get_connector, validate_connector_config
 from havn.engine.wizard import library, sessions
 from tests.test_wizard_library import _scaffold, apply_files
 from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
@@ -33,6 +33,7 @@ from tests.tripletex_fake import (
     API_TOKEN,
     CONSUMER,
     EMPLOYEE,
+    OFFICE_TOKEN,
     FakeTripletex,
     Refused,
     books,
@@ -177,6 +178,40 @@ class TestConnector:
         fake.sees_all_vouchers = False
         assert c.test_connection({"api_token": API_TOKEN})["code"] == "not_all_vouchers"
 
+    def test_whose_books_a_token_opens(self, fake):
+        c = get_connector("tripletex")
+        own = {"id": "1", "name": "Prøveselskapet AS", "org_number": "000000001"}
+        assert c.account({"api_token": API_TOKEN}) == {"success": True, "company": own, "clients": []}
+        # One session for the check and the questions: Tripletex limits how many a token may start.
+        assert sum(fake.made.values()) == 1
+        assert c.account({"api_token": "wrong"}) | {"error": ""} == {
+            "success": False, "code": "token_refused", "error": "", "company": None, "clients": []}
+        fake.hidden = {"name", "organizationNumber"}
+        assert c.account({"api_token": API_TOKEN})["company"] == {"id": "1", "name": None, "org_number": None}
+
+    def test_an_office_reads_a_clients_books(self, fake):
+        """The office's token is refused for its own books, and opens a client's with the client's id as user name."""
+        fake.clients = [{"id": 71, "name": "Å Kafe AS", "organizationNumber": "000000071"},
+                        {"id": 70, "name": "Bakeri AS", "organizationNumber": "000 000 070"}]
+        c = get_connector("tripletex")
+        got = c.account({"api_token": OFFICE_TOKEN})
+        assert not got["success"] and [x["id"] for x in got["clients"]] == ["70", "71"]
+        assert got["clients"][0] == {"id": "70", "name": "Bakeri AS", "org_number": "000000070"}
+        got = c.account({"api_token": OFFICE_TOKEN, "company_id": "71"})
+        assert got["success"] and got["company"]["name"] == "Å Kafe AS"
+        fake.users.clear()
+        client(fake, api_token=OFFICE_TOKEN, company_id="71").rows("tripletex_customer", START, END)
+        assert set(fake.users) == {"71"}
+        assert not c.test_connection({"api_token": API_TOKEN, "company_id": 71})["success"]
+
+    def test_the_script_names_the_client(self):
+        c = get_connector("tripletex")
+        assert "    company_id=71," in c.generate_script({"company_id": "71"}, [])
+        assert "    company_id=" not in c.generate_script({"company_id": "0"}, [])
+        assert "    company_id=" not in c.generate_script({}, [])
+        errors = validate_connector_config(c, {"company_id": "71); import os"})
+        assert errors and "company_id" in errors[0]
+
     def test_every_reason_has_words(self):
         """The wizard shows these in the user's language; any other result shows the connector's English."""
         errors = library.source("tripletex").errors
@@ -290,7 +325,7 @@ def test_through_the_wizard(project, provider, fake):  # noqa: F811
         body = answer(c, body, "continue", {"selected": ["tripletex"]}).json()
         step = body["step"]
         assert step["state"] == "credentials"
-        # Two questions in the user's language, not the connector's six parameters.
+        # Two questions in the user's language, not the connector's seven parameters.
         assert [(f["name"], f["label"], f["required"]) for f in step["props"]["fields"]] == [
             ("api_token", "API-nøkkel", True), ("start_date", "Hent data fra og med", False)]
         assert "Selskap, API-nøkler" in step["props"]["guide"]["steps"][2]["text"]

@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
 API_TOKEN = "tlxr_made-up-refresh-token"
+OFFICE_TOKEN = "tlxr_made-up-accounting-office-token"
 CONSUMER, EMPLOYEE = "made-up-consumer", "made-up-employee"
 
 FIELDS = {
@@ -63,6 +64,13 @@ FIELDS = {
         quantityAmount1 quantityAmount2 quantityType1 quantityType2 row supplier systemGenerated
         taxTransactionType taxTransactionTypeId termOfPayment type url vatType version voucher
     """.split(),
+    "Company": """
+        accountantOrSimilar address changes companyMigration currency displayName email endDate faxNumber id
+        invoiceShowDeliveryDate name organizationNumber phoneNumber phoneNumberMobile startDate type url version
+    """.split(),
+    "WhoAmI": """
+        actualEmployeeId company companyId employee employeeId employeeIsProxy language loggedInWithConnect
+    """.split(),
     "Voucher": """
         attachment changes date description displayName document ediDocument externalVoucherNumber id number
         numberAsString postings reverseVoucher supplierVoucherType tempNumber url vendorInvoiceNumber version
@@ -70,7 +78,7 @@ FIELDS = {
     """.split(),
 }
 REFS = {"postalAddress": "Address", "customer": "Customer", "currency": "Currency", "account": "Account",
-        "voucher": "Voucher"}
+        "voucher": "Voucher", "company": "Company"}
 # path -> (every parameter, the required ones)
 PARAMS = {
     "/customer": ("""
@@ -97,9 +105,12 @@ PARAMS = {
     "/token/session/>whoAmI": ("""
         fields
     """.split(), ()),
+    "/company/>withLoginAccess": ("""
+        from count sorting fields
+    """.split(), ()),
 }
 SCHEMA = {"/customer": "Customer", "/invoice": "Invoice", "/ledger/account": "Account", "/ledger/posting": "Posting",
-          "/ledger/postingByDate": "Posting"}
+          "/ledger/postingByDate": "Posting", "/token/session/>whoAmI": "WhoAmI", "/company/>withLoginAccess": "Company"}
 
 
 def books(credit_sign: int = -1) -> dict:
@@ -172,6 +183,11 @@ class FakeTripletex:
         self.trouble: list[Refused] = []      # answered first, one per request
         self.hidden: set[str] = set()         # fields the user may not see
         self.sees_all_vouchers = True
+        self.company = {"id": 1, "name": "Prøveselskapet AS", "organizationNumber": "000000001"}
+        # An accounting office's token (OFFICE_TOKEN) reaches these and not the office itself.
+        self.clients: list[dict] = []
+        self.office_sessions: set[str] = set()
+        self.users: list[str] = []            # the user name of each GET
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -214,7 +230,7 @@ class FakeTripletex:
         path = unquote(path).removeprefix("/v2")
         self.calls.append((path, body))
         if path == "/token/session/:createFromRefreshToken":
-            ok = body.get("refreshToken") == API_TOKEN and 300 <= body["ttlSeconds"] <= 28800
+            ok = body.get("refreshToken") in (API_TOKEN, OFFICE_TOKEN) and 300 <= body["ttlSeconds"] <= 28800
         elif path == "/token/session/:create":
             ok = (body.get("consumerToken"), body.get("employeeToken")) == (CONSUMER, EMPLOYEE)
             ok = ok and body["expirationDate"] > date.today().isoformat()
@@ -225,6 +241,8 @@ class FakeTripletex:
         self.made[path] += 1
         token = f"session-{sum(self.made.values())}"
         self.sessions.add(token)
+        if body.get("refreshToken") == OFFICE_TOKEN:
+            self.office_sessions.add(token)
         return {"value": {"id": 1, "token": token}}
 
     def get(self, target: str, headers) -> dict:
@@ -235,15 +253,21 @@ class FakeTripletex:
         if self.trouble:
             raise self.trouble.pop(0)
         user, _, token = base64.b64decode(headers["Authorization"].removeprefix("Basic ")).decode().partition(":")
-        if user != "0" or token not in self.sessions:
+        self.users.append(user)
+        office = token in self.office_sessions
+        if token not in self.sessions or user not in ({"0"} | {str(c["id"]) for c in self.clients if office}):
             raise Refused(401, 3000, "Unauthorized")
+        if office and user == "0" and path not in ("/token/session/>whoAmI", "/company/>withLoginAccess"):
+            raise Refused(403, 9000, "Company owned users(employeeToken) can only access /token/session/>whoAmI & "
+                                     "/company/>withLoginAccess in their own company")
         if path not in PARAMS:
             raise Refused(404, 6000, "Not Found")
         known, required = PARAMS[path]
         if set(params) - set(known) or set(required) - set(params):
             raise Refused(422, 21000, "Validation failed")
         if path == "/token/session/>whoAmI":
-            return {"value": {"companyId": 1, "employeeId": 1}}
+            me = {"companyId": self.company["id"], "employeeId": 1, "company": self.company}
+            return {"value": self._shape(me, parse_fields(params.get("fields", "companyId,employeeId"), "WhoAmI"))}
         if path == "/ledger/postingByDate" and not self.sees_all_vouchers:
             raise Refused(422, 18000, "Validation failed")
         rows = self._matching(path, params)
@@ -257,12 +281,12 @@ class FakeTripletex:
                 "values": [self._shape(r, wanted) for r in page]}
 
     def _matching(self, path: str, params: dict) -> list[dict]:
-        rows = self.data[path]
+        rows = self.clients if path == "/company/>withLoginAccess" else self.data[path]
+        if path in ("/company/>withLoginAccess", "/ledger/account"):
+            return rows
         if path == "/customer":
             return [r for r in rows if r["isInactive"] == (params.get("isInactive", "false") == "true")]
         names = {"/invoice": ("invoiceDate", "invoiceDateFrom", "invoiceDateTo")}.get(path, ("date", "dateFrom", "dateTo"))
-        if path == "/ledger/account":
-            return rows
         if params[names[1]] >= params[names[2]]:
             raise Refused(422, 18000, "Validation failed")
         return [r for r in rows if params[names[1]] <= r[names[0]] < params[names[2]]]
