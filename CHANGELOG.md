@@ -164,6 +164,9 @@ All notable changes to havn are documented in this file.
   Rewind, `havn version restore` and the rollback of a failed deploy. It keeps
   its type and every digit, and so do enums, intervals and the like.
 - A model that is a view can be restored in Rewind. It failed with an error.
+- **A contract with `severity: warn` failed the command.** `havn contracts` and
+  `havn check` exited with 1 for it. They now print a warning and exit with 0,
+  unless `escalate_after` has made it an error.
 - A user with the attribute `simple_only` got 403 on public dashboard links that
   open for anyone who is not signed in. A dashboard link that needs an account
   still refuses them.
