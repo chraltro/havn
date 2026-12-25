@@ -153,15 +153,14 @@ def simple_config() -> dict:
 def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
     _require_enabled()
     user = _require_permission(request, "read")
-    from havn.engine.wizard import answers, library, sessions, warehouse
+    from havn.engine.wizard import answers, sessions, warehouse
     from havn.engine.wizard.copy import pick
-    from havn.engine.wizard.flows.new_source import connections
+    from havn.engine.wizard.flows.new_source import connections, source_label
 
     project_dir = _get_project_dir()
     locale = _locale(request)
     sources = []
     for name, entry in sorted(connections(project_dir).items()):
-        src = library.source(entry.get("connector") or "")
         rows = 0
         for table in entry.get("tables") or []:
             if warehouse.table_exists(conn, "landing", table):
@@ -170,7 +169,7 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
         sources.append({
             "name": name,
             "connector": entry.get("connector"),
-            "label": pick(src.label, locale) if src else name,
+            "label": source_label(name, entry, locale),
             "tables": list(entry.get("tables") or []),
             "rows": rows,
             "last_sync_at": _stamp(ran),

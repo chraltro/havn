@@ -240,6 +240,17 @@ describe("an answer", () => {
 });
 
 describe("sources", () => {
+  it("starts disconnecting the source it stands beside", async () => {
+    const { calls, user } = await visit("/simple/sources", (at, init) =>
+      at === "POST /wizard/sessions" ? { body: payload("choose_source") } : home()(at, init),
+    );
+    await user.click(await screen.findByRole("button", { name: "Koble fra Eksempelfirma" }));
+    expect(await screen.findByRole("heading", { name: "Hvor ligger dataene?" })).toBeInTheDocument();
+    expect(calls.find((c) => c.at === "POST /wizard/sessions")!.body).toEqual({
+      kind: "remove_source", locale: "nb", source: "demo_accounting",
+    });
+  });
+
   it("saves changed visibility and says so", async () => {
     const { calls, user } = await visit("/simple/sources", (at, init) => {
       if (at.startsWith("PUT")) {

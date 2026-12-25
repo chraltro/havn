@@ -6,10 +6,24 @@ All notable changes to havn are documented in this file.
 
 ### Added
 
+- **Disconnect a source** from the simple view's sources page. The confirm step
+  names the answers that go with it. Data, login, script, jobs and the models
+  the wizard made are removed; anything made or changed in the engineer view
+  stays.
 - **`HAVN_TRIPLETEX_URL`** points the Tripletex connector at a stand-in server,
   for demonstrations without an account. Only the environment `havn serve` was
   started with can set it, and the simple view says that the data is from a test
   server.
+
+### Fixed
+
+- After trying the sample company, Tripletex could not be connected in the same
+  workspace, and the wizard said so only after it had loaded the books. It now
+  says so before it asks for a token, and offers to remove the sample company
+  first.
+- Columns that hold a STRUCT, LIST, MAP or JSON value were suggested visible to
+  the language model even when a field inside them held personal data. They are
+  suggested hidden.
 
 ## [0.5.0] - 2026-12-22
 

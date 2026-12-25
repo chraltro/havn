@@ -196,12 +196,15 @@ class TestSampleCompany:
             r = answer(c, body, "save", {"decisions": decisions})
             assert r.status_code == 400 and "decisions" in r.json()["field_errors"]
 
-    def test_second_accounting_provider_fails_in_preparing(self, project, provider):
-        path = project / ".havn/wizard/providers.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"accounting.v1": {"connector": "tripletex", "label": "Tripletex"}}))
+    def test_a_provider_connected_meanwhile_stops_in_preparing(self, project, provider):
         with client_for(project) as c:
             body = run_sample_company(c)
+            other = library.source("tripletex")
+            for f in other.pack_files:
+                (project / f["path"]).write_text(f["content"])
+            path = project / ".havn/wizard/connections.json"
+            path.write_text(json.dumps({**json.loads(path.read_text()), "tripletex": {
+                "connector": "tripletex", "script": "ingest/connector_tripletex.py", "tables": []}}))
             r = answer(c, body, "save", {"decisions": decisions_of(body["step"])})
             done = settle(c, r.json())
             assert done["step"]["state"] == "problem"

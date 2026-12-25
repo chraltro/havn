@@ -360,6 +360,7 @@ label.sv-option .sv-option-text { grid-column: 2; }
 
 .sv-sources > li { display: grid; justify-items: start; gap: var(--sv-1); padding: var(--sv-4) 0; }
 .sv-sources .sv-btn { margin-top: var(--sv-2); }
+.sv-choices { display: flex; flex-wrap: wrap; column-gap: var(--sv-2); }
 
 @media (max-width: 560px) {
   .sv-table { font-size: 13px; }

@@ -15,8 +15,9 @@ const drillQuery = (params: DrillParams, locale: Locale) =>
   ]);
 
 export const simple = {
-  create: (kind: string, locale: Locale) =>
-    request<Payload>("/wizard/sessions", { ...body({ kind, locale }), accept: [403] }),
+  /** `source` is the connection the session is about, for one that changes or removes it. */
+  create: (kind: string, locale: Locale, source?: string) =>
+    request<Payload>("/wizard/sessions", { ...body({ kind, locale, source }), accept: [403] }),
   // The wizard does its own waiting and retrying, so a dropped poll shows at once.
   session: (id: string) => request<Payload>(at(id), { retryable: false, accept: [404] }),
   answer: (id: string, data: { step_id: string; action: string; values?: unknown; text?: string | null }) =>

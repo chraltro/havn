@@ -91,6 +91,23 @@ brings in the new account's data, and the answers already saved are then about
 that data. The form says so first. A connection made in the engineer view is
 left alone, and has to be changed there.
 
+A project also has one set of accounts at a time. Picking Tripletex while the
+sample company is connected offers to remove the sample company first.
+
+## Disconnect a source
+
+"Koble fra" / "Disconnect" on the sources page removes what connecting the
+source made: its landing tables, login, ingest script, connection, update job
+and column choices, and the models and metrics the wizard wrote on top of it.
+Answers that read the source go too, and the confirm step names them. It needs
+the same permissions as connecting.
+
+What someone made or changed in the engineer view stays, and so does a model of
+the wizard's that such a model reads. The confirm step lists what stops working.
+If the ingest script itself was changed, the source has to be disconnected in
+the engineer view. For a source connected with 0.5.0, which kept no record of
+its script, a copy is left in `.havn/wizard/removed/`.
+
 ## Who can do what
 
 | Action | Permissions |
@@ -98,7 +115,7 @@ left alone, and has to be changed there.
 | See the front page, an answer, and the rows behind a number | `read` |
 | Refresh an answer now | `execute` |
 | Ask a new question | `write`, `execute` |
-| Connect a source | `write`, `execute`, `manage_secrets`, `manage_users` |
+| Connect or disconnect a source | `write`, `execute`, `manage_secrets`, `manage_users` |
 | Change what the language model may see | `manage_users` |
 
 Answers and the rows behind them are read as the signed-in user, so masking and

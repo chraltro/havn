@@ -107,10 +107,57 @@ def _secret_key(connection: str, param: str) -> str:
     return f"{_sanitize_name(connection).upper()}_{param.upper()}"
 
 
+def pending_key(key: str) -> str:
+    """Where a new login waits while the connection still loads with the old one."""
+    return f"{key}_PENDING"
+
+
+def source_label(name: str, entry: dict, locale: str) -> str:
+    """What a recorded connection is called on screen."""
+    src = library.source(entry.get("connector") or "")
+    return pick(src.label, locale) if src else name
+
+
+def _slot_holder(project_dir: Path, src: library.SourceDef | None) -> dict | None:
+    """What already fills the shape ``src`` provides: ``{"connection"}`` or ``{"path"}``, or None when it is free.
+
+    The views of a source that was disconnected may still be there because a
+    model reads them. Unedited ones are free to be replaced.
+    """
+    if not src or not src.provides:
+        return None
+    recorded = connections(project_dir)
+    holder = _providers(project_dir).get(src.provides)
+    if holder and holder.get("connector") != src.connector and holder.get("connection") in recorded:
+        return {"connection": holder["connection"]}
+    for f in src.pack_files:
+        path = project_dir / f["path"]
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        if library.same_content(text, f["content"]):
+            continue
+        maker = next((s.connector for s in library.sources().values() for g in s.pack_files
+                      if g["path"] == f["path"] and library.same_content(text, g["content"])), None)
+        if maker is None:
+            return {"path": f["path"]}
+        active = next((n for n, e in recorded.items() if e.get("connector") == maker), None)
+        if active:
+            return {"connection": active}
+    return None
+
+
 def _pick_source(ctx: Ctx, connector: str) -> Go:
     ctx.data.clear()
     ctx.data["source"] = connector
     ctx.data["connection"] = _connection_name(ctx, connector)
+    if _slot_holder(ctx.rt.project_dir, library.source(connector)):
+        return Go("slot_taken")
+    return _start_source(ctx)
+
+
+def _start_source(ctx: Ctx) -> Go:
+    connector = ctx.data["source"]
     conn = _connector(connector)
     src = library.source(connector)
     if (src and src.fields) or any(p.required and p.default is None for p in conn.params):
@@ -137,9 +184,10 @@ def _providers(project_dir: Path) -> dict:
 
 
 def _record_provider(project_dir: Path, shape: str, entry: dict) -> None:
-    data = _providers(project_dir)
-    data[shape] = entry
-    path = _providers_path(project_dir)
+    _write_json(_providers_path(project_dir), {**_providers(project_dir), shape: entry})
+
+
+def _write_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -167,13 +215,17 @@ def connections(project_dir: Path) -> dict:
 
 
 def _record_connection(project_dir: Path, name: str, entry: dict) -> None:
-    data = connections(project_dir)
-    data[name] = entry
-    path = _connections_path(project_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
-    tmp.replace(path)
+    _write_json(_connections_path(project_dir), {**connections(project_dir), name: entry})
+
+
+def forget_connection(project_dir: Path, name: str) -> None:
+    """Drop ``name`` from the wizard's records: what it loaded, and the shape it provided."""
+    recorded = connections(project_dir)
+    connector = (recorded.pop(name, None) or {}).get("connector")
+    left = {shape: e for shape, e in _providers(project_dir).items()
+            if e.get("connection") != name and (e.get("connection") or e.get("connector") != connector)}
+    _write_json(_providers_path(project_dir), left)
+    _write_json(_connections_path(project_dir), recorded)
 
 
 # ---------------------------------------------------------------------------
@@ -204,6 +256,62 @@ def _choose_source_handle(ctx: Ctx, answer: Answer) -> Go:
     ctx.data.clear()
     ctx.data["typed"] = answer.text
     return Go("identify")
+
+
+# ---------------------------------------------------------------------------
+# slot_taken, clearing: one set of accounts at a time
+# ---------------------------------------------------------------------------
+
+
+def _slot_taken_step(ctx: Ctx) -> dict:
+    from havn.engine.wizard import disconnect
+
+    project_dir = ctx.rt.project_dir
+    holder = _slot_holder(project_dir, library.source(ctx.data["source"])) or {}
+    source, back = _source_label(ctx), action("back", ctx.t("action.back"), "quiet")
+    title = ctx.t("slot_taken.title")
+    name = holder.get("connection")
+    if not name:
+        return make_step("slot_taken", "message", title, actions=[back], props={
+            "tone": "info", "text": ctx.t("slot_taken.file", existing=holder.get("path"), source=source)})
+    entry = connections(project_dir)[name]
+    existing = source_label(name, entry, ctx.locale)
+    ctx.data["clear"], ctx.data["clear_label"] = name, existing
+    if not str(entry.get("connector")).startswith("demo_"):
+        return make_step(
+            "slot_taken", "message", title,
+            props={"tone": "info", "text": ctx.t("slot_taken.other", existing=existing, source=source)},
+            actions=[action("sources", ctx.t("slot_taken.sources"), "primary", href="/simple/sources"), back])
+    removal = disconnect.plan(project_dir, ctx.rt.config(), name)
+    if removal.blocked:
+        return make_step("slot_taken", "message", title, actions=[back],
+                         props={"tone": "info", "text": ctx.t(removal.blocked, source=existing)})
+    return make_step(
+        "slot_taken", "message", title,
+        props={"tone": "info", "text": ctx.t("slot_taken.sample", existing=existing, source=source),
+               "groups": disconnect.groups(ctx, removal)},
+        actions=[action("clear", ctx.t("slot_taken.clear", existing=existing), "primary"), back])
+
+
+def _slot_taken_handle(ctx: Ctx, answer: Answer) -> Go:
+    return Go("clearing" if answer.action == "clear" else "choose_source")
+
+
+def _clearing_step(ctx: Ctx) -> dict:
+    return make_step("clearing", "progress", ctx.t("clearing.title", existing=ctx.data["clear_label"]), props={"tasks": []})
+
+
+def _clearing_tasks(ctx: Ctx) -> list[tuple[str, str]]:
+    from havn.engine.wizard.disconnect import TASKS
+
+    return TASKS
+
+
+def _clearing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
+    from havn.engine.wizard import disconnect
+
+    disconnect.remove(ctx, handle, ctx.data["clear"])
+    return _start_source(ctx).state
 
 
 # ---------------------------------------------------------------------------
@@ -445,6 +553,7 @@ def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     from havn.engine.ai.gate import scrub_text
     from havn.engine.connector import _sanitize_name, setup_connector
     from havn.engine.wizard import warehouse
+    from havn.engine.wizard.disconnect import digest
 
     rt = ctx.rt
     handle.task("setup", "running")
@@ -468,6 +577,7 @@ def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
 
     handle.task("load", "running")
     rel = f"ingest/{ctx.data['script']}"
+    script_sha = digest((rt.project_dir / rel).read_text(encoding="utf-8"))
     run = handle.wait_for_gate(lambda: rt.run_script(rel, ctx.user), ctx.t("progress.waiting_gate"), "load")
     if run.get("status") != "success":
         raise WizardProblem(ctx.t("problem.run_failed", message=scrub_text(str(run.get("error") or ""), [])))
@@ -482,7 +592,8 @@ def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     if not loaded:
         raise WizardProblem(ctx.t("problem.run_failed", message="no tables were loaded"))
     ctx.data["loaded"] = loaded
-    entry = {"connector": ctx.data["source"], "script": rel, "tables": [t["name"] for t in loaded]}
+    entry = {"connector": ctx.data["source"], "script": rel, "tables": [t["name"] for t in loaded],
+             "script_sha": script_sha}
     if test_server:
         entry["test_server"] = True
     ctx.data["test_server"] = test_server
@@ -588,14 +699,12 @@ def _apply_pack(ctx: Ctx, handle: jobs.JobHandle, src: library.SourceDef, userna
 
     rt = ctx.rt
     handle.task("pack", "running")
-    if src.provides:
-        existing = _providers(rt.project_dir).get(src.provides)
-        if existing and existing.get("connector") != src.connector:
-            raise WizardProblem(ctx.t("preparing.second_accounting", existing=existing.get("label") or existing.get("connector")))
-        for f in src.pack_files:
-            path = rt.project_dir / f["path"]
-            if path.is_file() and not library.same_content(path.read_text(encoding="utf-8"), f["content"]):
-                raise WizardProblem(ctx.t("preparing.second_accounting", existing=f["path"]))
+    # Asked again: another session may have connected one since the source was picked.
+    holder = _slot_holder(rt.project_dir, src)
+    if holder:
+        name = holder.get("connection")
+        existing = source_label(name, connections(rt.project_dir)[name], ctx.locale) if name else holder["path"]
+        raise WizardProblem(ctx.t("preparing.second_accounting", existing=existing))
     proposals = [
         {"path": f["path"], "content": f["content"]} for f in src.pack_files
         if not ((rt.project_dir / f["path"]).is_file()
@@ -720,6 +829,8 @@ FLOW = register_flow(Flow(
     identifiers=_identifiers,
     states={
         "choose_source": State("choose_source", _choose_source_step, _choose_source_handle, index=1),
+        "slot_taken": State("slot_taken", _slot_taken_step, _slot_taken_handle, index=1),
+        "clearing": State("clearing", _clearing_step, job=_clearing_job, tasks=_clearing_tasks, index=1),
         "identify": State("identify", _identify_step, job=_identify_job,
                           tasks=lambda ctx: [("identify", "task.identify")], index=1),
         "credentials": State("credentials", _credentials_step, _credentials_handle, index=2),

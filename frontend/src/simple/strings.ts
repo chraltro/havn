@@ -63,6 +63,7 @@ export const STRINGS = {
   "home.sources_link": { nb: "Se kilder og synlighet", en: "See sources and visibility" },
   "home.open_new_source": { nb: "Du holdt på å koble til en datakilde", en: "You were connecting a data source" },
   "home.open_new_question": { nb: "Du holdt på med et spørsmål", en: "You were working on a question" },
+  "home.open_remove_source": { nb: "Du holdt på å koble fra en datakilde", en: "You were disconnecting a data source" },
   "home.unreadable": {
     nb: "Svaret kunne ikke leses. Åpne det for å se hvorfor.",
     en: "The answer could not be read. Open it to see why.",
@@ -111,6 +112,8 @@ export const STRINGS = {
   "sources.test_server": { nb: "Testserver, ikke {source}", en: "Test server, not {source}" },
   "sources.never": { nb: "Ikke hentet ennå", en: "Not loaded yet" },
   "sources.columns": { nb: "Velg hva språkmodellen får se", en: "Choose what the language model may see" },
+  "sources.remove": { nb: "Koble fra", en: "Disconnect" },
+  "sources.remove_named": { nb: "Koble fra {source}", en: "Disconnect {source}" },
   "sources.columns_title": { nb: "Hva får språkmodellen se fra {source}?", en: "What may the language model see from {source}?" },
   "sources.save": { nb: "Lagre valgene", en: "Save the choices" },
   "sources.saved": { nb: "Valgene er lagret.", en: "The choices are saved." },

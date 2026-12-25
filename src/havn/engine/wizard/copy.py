@@ -73,6 +73,54 @@ COPY: dict[str, dict[str, str]] = {
         "en": "{source} is already connected from the engineer view. Change the connection there.",
     },
     "source.test_server": {"nb": "Testserver, ikke {source}.", "en": "Test server, not {source}."},
+    "slot_taken.title": {"nb": "Arbeidsområdet har allerede et regnskap", "en": "This workspace already has accounting data"},
+    "slot_taken.sample": {
+        "nb": "Tallene kommer nå fra {existing}. Arbeidsområdet kan bare ha ett regnskap om gangen, "
+              "så {existing} må fjernes før du kobler til {source}.",
+        "en": "The numbers come from {existing} now. A workspace can only have one set of accounts at a time, "
+              "so {existing} has to be removed before you connect {source}.",
+    },
+    "slot_taken.other": {
+        "nb": "Tallene kommer nå fra {existing}. Arbeidsområdet kan bare ha ett regnskap om gangen. "
+              "Koble fra {existing} på siden Datakilder før du kobler til {source}.",
+        "en": "The numbers come from {existing} now. A workspace can only have one set of accounts at a time. "
+              "Disconnect {existing} on the Data sources page before you connect {source}.",
+    },
+    "slot_taken.file": {
+        "nb": "{source} trenger filen {existing}, og den er laget eller endret i ingeniørvisningen. "
+              "Den må flyttes derfra før du kan koble til.",
+        "en": "{source} needs the file {existing}, and it was made or changed in the engineer view. "
+              "It has to be moved there before you can connect.",
+    },
+    "slot_taken.clear": {"nb": "Fjern {existing} og fortsett", "en": "Remove {existing} and continue"},
+    "slot_taken.sources": {"nb": "Gå til Datakilder", "en": "Go to Data sources"},
+    "clearing.title": {"nb": "Fjerner {existing}", "en": "Removing {existing}"},
+    # --- remove_source ---------------------------------------------------------
+    "remove.title": {"nb": "Koble fra {source}?", "en": "Disconnect {source}?"},
+    "remove.text": {
+        "nb": "havn sletter dataene som er hentet, innloggingen og oppdateringene. Ingenting endres hos {source}.",
+        "en": "havn deletes the data it loaded, the login and the updates. Nothing changes at {source}.",
+    },
+    "remove.answers": {"nb": "Disse svarene forsvinner", "en": "These answers go away"},
+    "remove.left": {
+        "nb": "Dette er laget i ingeniørvisningen og slutter å virke",
+        "en": "This was made in the engineer view and stops working",
+    },
+    "remove.edited": {
+        "nb": "Hentingen fra {source} er endret i ingeniørvisningen. Kilden må kobles fra der.",
+        "en": "The way {source} is loaded was changed in the engineer view. Disconnect the source there.",
+    },
+    "remove.confirm": {"nb": "Koble fra", "en": "Disconnect"},
+    "remove.keep": {"nb": "Behold kilden", "en": "Keep the source"},
+    "remove.running": {"nb": "Kobler fra en datakilde", "en": "Disconnecting a data source"},
+    "removing.title": {"nb": "Kobler fra {source}", "en": "Disconnecting {source}"},
+    "task.remove_answers": {"nb": "Fjerner svar og oppdateringer", "en": "Removing answers and updates"},
+    "task.remove_files": {"nb": "Fjerner innloggingen og beregningene", "en": "Removing the login and the calculations"},
+    "task.remove_data": {"nb": "Sletter dataene", "en": "Deleting the data"},
+    "removed.title": {"nb": "Kilden er koblet fra", "en": "The source is disconnected"},
+    "removed.text": {"nb": "Dataene fra {source} er slettet her.", "en": "The data from {source} is deleted here."},
+    "removed.sources": {"nb": "Til datakildene", "en": "Go to the data sources"},
+    "removed.connect": {"nb": "Koble til en datakilde", "en": "Connect a data source"},
     "credentials.again": {
         "nb": "{source} er allerede koblet til. Fortsetter du, erstatter den nye tilkoblingen den gamle, "
               "og svarene du har bygger på dataene du kobler til nå.",

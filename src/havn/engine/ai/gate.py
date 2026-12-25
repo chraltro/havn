@@ -105,6 +105,21 @@ def _visibility_table_ready(conn: duckdb.DuckDBPyConnection) -> bool:
         return False
 
 
+def forget_visibility(conn: duckdb.DuckDBPyConnection, tables: list[tuple[str, str]], username: str) -> None:
+    """Delete the decisions for ``(schema, table)`` pairs that no longer exist."""
+    if not _visibility_table_ready(conn):
+        return
+    from havn.engine.audit import log_audit
+
+    for schema, table in tables:
+        conn.execute("DELETE FROM _havn.ai_column_visibility WHERE schema_name = ? AND table_name = ?",
+                     [schema.lower(), table.lower()])
+        try:
+            log_audit(conn, username, "ai_visibility_change", f"{schema.lower()}.{table.lower()}", "forgotten")
+        except Exception:  # noqa: BLE001 - the audit row is best effort, as in set_visibility
+            continue
+
+
 def set_visibility(
     conn: duckdb.DuckDBPyConnection,
     schema: str,

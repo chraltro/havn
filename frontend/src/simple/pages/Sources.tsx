@@ -10,6 +10,7 @@ import LoadState from "../parts/LoadState";
 import Mark from "../parts/Mark";
 import type { Decisions, Home, ReviewTable } from "../types";
 import { useLoad } from "./useLoad";
+import { useStart } from "./useStart";
 
 function Visibility({ source, label }: { source: string; label: string }) {
   const { locale, t } = useCopy();
@@ -67,6 +68,7 @@ function Visibility({ source, label }: { source: string; label: string }) {
 export default function Sources({ source }: { source: string | null }) {
   const { locale, t } = useCopy();
   const { data, failure, reload } = useLoad<Home>(() => simple.home(locale), [locale]);
+  const { start, starting, problem } = useStart(data);
   if (!data) return <LoadState failure={failure} retry={reload} />;
   if (source) {
     const label = data.sources.find((s) => s.name === source)?.label ?? source;
@@ -95,15 +97,26 @@ export default function Sources({ source }: { source: string | null }) {
                 {t("sources.rows", { tables: s.tables.length, rows: whole(locale, s.rows) })}
               </span>
               {data.can_connect && (
-                <ButtonLink small href={`/simple/sources?columns=${encodeURIComponent(s.name)}`}>
-                  {t("sources.columns")}
-                </ButtonLink>
+                <span className="sv-choices">
+                  <ButtonLink small href={`/simple/sources?columns=${encodeURIComponent(s.name)}`}>
+                    {t("sources.columns")}
+                  </ButtonLink>
+                  <Button
+                    small
+                    kind="quiet"
+                    disabled={starting}
+                    aria-label={t("sources.remove_named", { source: s.label })}
+                    onClick={() => start("remove_source", s.name)}
+                  >
+                    {t("sources.remove")}
+                  </Button>
+                </span>
               )}
             </li>
           ))}
         </ul>
       )}
-      <ActionBar>
+      <ActionBar note={problem ?? undefined}>
         <ButtonLink kind="primary" href="/simple">
           {t("action.home")}
         </ButtonLink>
