@@ -132,7 +132,7 @@
      "checks": [
       {
        "id": "answer_runs",
-       "label": "Svaret har rader",
+       "label": "Svaret er ikke tomt",
        "status": "pass",
        "detail": "24 rader"
       },
@@ -229,7 +229,7 @@
      "checks": [
       {
        "id": "answer_runs",
-       "label": "Svaret har rader",
+       "label": "Svaret er ikke tomt",
        "status": "pass",
        "detail": "20 rader"
       },
@@ -388,7 +388,7 @@
      "checks": [
       {
        "id": "answer_runs",
-       "label": "Svaret har rader",
+       "label": "Svaret er ikke tomt",
        "status": "pass",
        "detail": "453 rader"
       },
@@ -479,7 +479,7 @@
      "checks": [
       {
        "id": "answer_runs",
-       "label": "Svaret har rader",
+       "label": "Svaret er ikke tomt",
        "status": "pass",
        "detail": "40 rader"
       },

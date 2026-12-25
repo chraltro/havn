@@ -207,7 +207,7 @@ describe("a wizard session", () => {
       if (h && h !== seen[seen.length - 1]) seen.push(h);
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
     await user.click(await screen.findByRole("button", { name: "Omsetning per måned" }));
-    expect(await screen.findByRole("heading", { name: "Slik blir det regnet ut" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Omsetning per kunde per måned" })).toBeInTheDocument();
     expect(seen).not.toContain("Lager en plan");
   });
 

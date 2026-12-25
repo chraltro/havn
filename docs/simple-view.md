@@ -207,6 +207,29 @@ sources page lists these tables under "Andre tabeller" / "Other tables" with the
 same choice, and the question page says when a table has columns nobody has
 decided on. A column that appears in a source later shows up there too.
 
+## The pages
+
+The front page asks "What do you want to know?" first. A typed question starts
+at once, and up to four ready questions that have no saved answer yet stand
+under the field. Below are the first dashboard or the saved answers, each with
+its figure, a small chart, its caveat and whether it is checked. One line says
+how many sources there are and when the oldest was loaded. A source that did not
+load, or that is a test server, is named in a line of its own.
+
+An answer shows its figure, one or two sentences, the caveat if there is one,
+and the chart. One line then says what the checks were made against and how many
+agree. A check that failed or was not done is listed above that line, open. The
+passed checks, the table, and how the number is calculated (steps, assumptions,
+tables read) open on request.
+
+Before a new answer is calculated, a page says what it will contain. How it is
+calculated is folded for a ready question and open when a language model wrote
+it.
+
+The simple view is light. "Dark" at the bottom of the front page changes that
+for this browser, and does not touch the theme of the engineer view. The link to
+the engineer view is in the same place. A shared report is always light.
+
 ## Dashboards
 
 A dashboard puts saved answers on one page. "Add to a dashboard" on an answer
@@ -226,7 +249,7 @@ it is made.
   a margin over a year is the year's margin.
 - **The change under a figure** compares whole months: a running month is left
   out on both sides, and the tile says so.
-- **Checks and age** stand on every tile: what the figure was checked against,
+- **Checks and age** stand on every tile: that the figure was checked,
   that it was not checked, that a check failed, when the data was last built,
   and that the last refresh failed.
 

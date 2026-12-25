@@ -98,6 +98,12 @@ All notable changes to havn are documented in this file.
 
 ### Changed
 
+- **The simple view is light and calmer.** The front page starts with the
+  question, answers and forms are white panels in one centred column, the passed
+  checks are one line that opens, and account ranges and table names are shown
+  only on request. A failed or missing check and every caveat still stand in the
+  open. Light or dark is chosen on the front page, apart from the engineer
+  view's theme. The sign-in page follows when the simple view is the default.
 - The first page of the simple view says what havn does and offers to connect a
   data source, near the top, before there is any data. Of the work left half
   done it shows the newest piece and folds the rest.

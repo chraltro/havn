@@ -469,7 +469,7 @@
      },
      {
       "id": "pack_build",
-      "label": "Bygger tabellene",
+      "label": "Regner ut tallene",
       "status": "waiting"
      },
      {
@@ -696,7 +696,7 @@
    "actions": [
     {
      "id": "build",
-     "label": "Bygg dette",
+     "label": "Regn ut",
      "kind": "primary"
     },
     {
@@ -737,7 +737,7 @@
    "id": "st_41afd5fe",
    "state": "building",
    "component": "progress",
-   "title": "Bygger svaret",
+   "title": "Regner ut svaret",
    "body": null,
    "props": {
     "tasks": [
@@ -753,7 +753,7 @@
      },
      {
       "id": "build",
-      "label": "Bygger tabellene",
+      "label": "Regner ut tallene",
       "status": "waiting"
      },
      {
@@ -963,7 +963,7 @@
     "checks": [
      {
       "id": "answer_runs",
-      "label": "Svaret har rader",
+      "label": "Svaret er ikke tomt",
       "status": "pass",
       "detail": "453 rader"
      },
@@ -1403,7 +1403,7 @@
     "checks": [
      {
       "id": "answer_runs",
-      "label": "Svaret har rader",
+      "label": "Svaret er ikke tomt",
       "status": "pass",
       "detail": "453 rader"
      },
@@ -1608,7 +1608,7 @@
   "checks": [
    {
     "id": "answer_runs",
-    "label": "Svaret har rader",
+    "label": "Svaret er ikke tomt",
     "status": "pass",
     "detail": "453 rader"
    },

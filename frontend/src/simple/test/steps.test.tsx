@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { STEPS } from "../steps";
 import type { Step } from "../types";
@@ -291,8 +291,23 @@ describe("plan_review", () => {
   it("builds on the primary action", async () => {
     const { user, send } = open(recorded("plan_review"));
     expect(screen.getByText("Måned, Kunde, Omsetning")).toBeInTheDocument();
-    await user.click(button("Bygg dette"));
+    await user.click(button("Regn ut"));
     expect(send).toHaveBeenCalledWith("build", {}, null);
+  });
+
+  it("keeps the steps and tables of a ready question folded, and shows the ones a model wrote", async () => {
+    const ready = recorded("plan_review");
+    const { user } = open(ready);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(ready.body!);
+    expect(screen.queryByText(ready.props.steps[0])).toBeNull();
+    await user.click(button("Slik regnes det ut"));
+    expect(screen.getByText(ready.props.steps[0])).toBeInTheDocument();
+    cleanup();
+    const built = recorded("plan_review");
+    built.props.origin = "built";
+    open(built);
+    expect(screen.getByText(built.props.steps[0])).toBeInTheDocument();
+    expect(screen.getByText(/^Skrevet av språkmodellen/)).toBeInTheDocument();
   });
 
   it("uses the plan's own names for the columns", () => {
@@ -311,7 +326,7 @@ describe("plan_review", () => {
     await user.type(field, "Bare 2026{Enter}");
     expect(send).toHaveBeenCalledExactlyOnceWith("change", {}, "Bare 2026");
     await user.click(button("Tilbake til planen"));
-    expect(button("Bygg dette")).toBeInTheDocument();
+    expect(button("Regn ut")).toBeInTheDocument();
   });
 });
 
