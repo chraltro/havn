@@ -3,25 +3,11 @@ import { api } from "./api";
 import { useAuth } from "./AuthContext";
 import { clickable } from "./a11y";
 import LoadError from "./LoadError";
+import { timeAgoSeconds } from "./timeAgo";
 
 /* ------------------------------------------------------------------ */
 /* Formatters                                                          */
 /* ------------------------------------------------------------------ */
-
-function timeAgo(dateStr) {
-  if (!dateStr) return "";
-  const diffMs = Date.now() - new Date(dateStr).getTime();
-  if (isNaN(diffMs) || diffMs < 0) return "just now";
-  const seconds = Math.floor(diffMs / 1000);
-  if (seconds < 10) return "just now";
-  if (seconds < 60) return `${seconds}s ago`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
-}
 
 function fmtDuration(ms) {
   if (ms == null) return "-";
@@ -315,7 +301,7 @@ export default function ReviewsPanel({ showConfirm }) {
                   </td>
                   <td style={s.td}><StatusBadge status={pr.status} /></td>
                   <td style={s.td}>
-                    <span style={{ color: "var(--havn-text-dim)", fontSize: 11 }}>{timeAgo(pr.created_at)}</span>
+                    <span style={{ color: "var(--havn-text-dim)", fontSize: 11 }}>{timeAgoSeconds(pr.created_at)}</span>
                   </td>
                 </tr>
               ))}
@@ -638,7 +624,7 @@ function PrDetail({ prId, onBack, showConfirm }) {
                 <StatusBadge status={pr.status} />
               </div>
               <div style={s.subtitle}>
-                {pr.author} · <code style={s.codeSm}>{pr.head_ref}</code> → <code style={s.codeSm}>{pr.base_ref}</code> · {timeAgo(pr.created_at)}
+                {pr.author} · <code style={s.codeSm}>{pr.head_ref}</code> → <code style={s.codeSm}>{pr.base_ref}</code> · {timeAgoSeconds(pr.created_at)}
               </div>
             </div>
           </div>
@@ -889,7 +875,7 @@ function CommentsTab({ pr, commentDraft, setCommentDraft, onAddComment, posting 
               <div style={s.commentHeader}>
                 <strong>{c.author}</strong>
                 {c.comment_type === "ai_review" && <span style={s.aiBadge}>AI</span>}
-                <span style={{ color: "var(--havn-text-dim)", fontSize: 11 }}>{timeAgo(c.created_at)}</span>
+                <span style={{ color: "var(--havn-text-dim)", fontSize: 11 }}>{timeAgoSeconds(c.created_at)}</span>
               </div>
               <div style={s.commentBody}>{c.body}</div>
             </div>

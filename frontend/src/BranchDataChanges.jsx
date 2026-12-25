@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { api } from "./api";
+import { btn } from "./buttonStyle";
 
 /*
  * Data changes for the checked-out branch (branch warehouses).
@@ -251,11 +252,6 @@ function SampleTable({ rows }) {
     </div>
   );
 }
-
-const btn = {
-  border: "1px solid var(--havn-btn-border)", background: "var(--havn-btn-bg)", color: "var(--havn-text)",
-  borderRadius: "var(--havn-radius)", padding: "5px 12px", fontSize: 13, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap",
-};
 
 const st = {
   h1: { fontSize: 20, fontWeight: 500, margin: 0 },

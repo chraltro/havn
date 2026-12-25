@@ -4,7 +4,8 @@ import { clickable } from "../a11y";
 import FocusTrap from "../FocusTrap";
 import { parseSelector, buildSelector } from "./targetSelectors";
 import { s } from "./styles";
-import { MID_DOT, timeAgo } from "./format";
+import { MID_DOT } from "./format";
+import { timeAgoSeconds } from "../timeAgo";
 
 /* ------------------------------------------------------------------ */
 /* DAG Picker Modal                                                    */
@@ -318,7 +319,7 @@ export function DagPickerModal({ initialTargets, onCancel, onSave }) {
                               )}
                               {n.kind === "transform" && n.last_run_at && (
                                 <div style={{ fontSize: 10, color: "var(--havn-green)", marginTop: 2 }}>
-                                  ran {timeAgo(n.last_run_at)}
+                                  ran {timeAgoSeconds(n.last_run_at)}
                                 </div>
                               )}
                             </div>

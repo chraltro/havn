@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { api } from "./api";
+import { btn } from "./buttonStyle";
 
 /*
  * Home: "is my data OK, and if not, what do I click?" Four health tiles, a
@@ -390,12 +391,6 @@ function Layers({ layers, onOpenFile }) {
     </section>
   );
 }
-
-const btn = {
-  border: "1px solid var(--havn-btn-border)", background: "var(--havn-btn-bg)", color: "var(--havn-text)",
-  borderRadius: "var(--havn-radius)", padding: "5px 12px", fontSize: 13, cursor: "pointer",
-  fontFamily: "inherit", whiteSpace: "nowrap",
-};
 
 const s = {
   page: { padding: "24px 28px 48px", overflow: "auto", height: "100%", boxSizing: "border-box" },

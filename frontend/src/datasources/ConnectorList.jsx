@@ -1,6 +1,6 @@
 import React from "react";
 import { st } from "./styles";
-import { _timeAgo } from "./timeAgo";
+import { timeAgo } from "../timeAgo";
 
 export function NoConnectors({ goHome }) {
   return (
@@ -34,7 +34,7 @@ export function ConnectorList({ configured, syncing, health, doSync, doRemove, d
               <span style={{ ...st.statusDot, background: h ? (h.status === "success" ? "var(--havn-green)" : "var(--havn-red)") : (c.has_script ? "var(--havn-yellow)" : "var(--havn-text-dim)") }} />
               {h ? (
                 <span style={{ ...st.healthInfo, color: h.status === "success" ? "var(--havn-text-secondary)" : "var(--havn-red)" }}>
-                  {h.status === "success" ? `Synced ${_timeAgo(h.started_at)}` : `Failed ${_timeAgo(h.started_at)}`}
+                  {h.status === "success" ? `Synced ${timeAgo(h.started_at)}` : `Failed ${timeAgo(h.started_at)}`}
                 </span>
               ) : (
                 <span style={st.healthInfo}>{c.has_script ? "Not yet synced" : "No script"}</span>
@@ -74,7 +74,7 @@ export function ActiveConnectors({ setView, configured, syncing, health, doSync 
             <span style={st.connectorType}>{c.type}</span>
             {h ? (
               <span style={{ ...st.healthInfo, color: h.status === "success" ? "var(--havn-text-secondary)" : "var(--havn-red)" }}>
-                {h.status === "success" ? `synced ${_timeAgo(h.started_at)}` : `failed ${_timeAgo(h.started_at)}`}
+                {h.status === "success" ? `synced ${timeAgo(h.started_at)}` : `failed ${timeAgo(h.started_at)}`}
               </span>
             ) : (
               <span style={st.healthInfo}>{c.has_script ? "not yet synced" : "no script"}</span>

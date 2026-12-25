@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { formatDuration, timeAgo, formatAbsolute, formatIn } from "./format";
+import { formatDuration, formatAbsolute, formatIn } from "./format";
+import { timeAgoSeconds } from "../timeAgo";
 import { s } from "./styles";
 import { describeCron, isValidSchedule } from "./cron";
 import { StatusBadge } from "./badges";
@@ -27,7 +28,7 @@ function Sparkline({ runs }) {
         return (
           <div
             key={i}
-            title={`${r.status}${r.duration_ms ? ` · ${formatDuration(r.duration_ms)}` : ""}${r.started_at ? ` · ${timeAgo(r.started_at)}` : ""}`}
+            title={`${r.status}${r.duration_ms ? ` · ${formatDuration(r.duration_ms)}` : ""}${r.started_at ? ` · ${timeAgoSeconds(r.started_at)}` : ""}`}
             style={{
               width: 6,
               height: h,
@@ -123,7 +124,7 @@ export function JobTableRow({ job, onRun, onEdit, onClone, onDelete, onToggle, o
           <div>
             <StatusBadge status={job.last_run.status} />
             <div style={{ fontSize: 10, color: "var(--havn-text-dim)", marginTop: 2 }}>
-              {timeAgo(job.last_run.started_at)}
+              {timeAgoSeconds(job.last_run.started_at)}
             </div>
           </div>
         ) : <span style={{ color: "var(--havn-text-dim)", fontSize: 11 }}>never</span>}

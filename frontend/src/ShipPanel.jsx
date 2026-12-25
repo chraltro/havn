@@ -4,6 +4,7 @@ import { useAuth } from "./AuthContext";
 import { timeAgo } from "./HomePanel";
 import DeployCard from "./DeployCard";
 import BranchDataChanges from "./BranchDataChanges";
+import { btn } from "./buttonStyle";
 
 /*
  * Ship: should this change go in? A change is a havn PR (a git branch with a
@@ -588,11 +589,6 @@ function GateRow({ g }) {
     </div>
   );
 }
-
-const btn = {
-  border: "1px solid var(--havn-btn-border)", background: "var(--havn-btn-bg)", color: "var(--havn-text)",
-  borderRadius: "var(--havn-radius)", padding: "5px 12px", fontSize: 13, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap",
-};
 
 const s = {
   layout: { display: "grid", gridTemplateColumns: "250px minmax(0, 1fr) 300px", height: "100%", minHeight: 0 },

@@ -5,7 +5,8 @@ import { clickable } from "../a11y";
 import { JobRunDetail } from "./JobRunDetail";
 import { s } from "./styles";
 import { StatusBadge } from "./badges";
-import { formatDuration, timeAgo } from "./format";
+import { formatDuration } from "./format";
+import { timeAgoSeconds } from "../timeAgo";
 
 /* ------------------------------------------------------------------ */
 /* Job Results Tab                                                     */
@@ -160,7 +161,7 @@ export function JobResultsTab({ showConfirm }) {
                 <td style={s.td}>{formatDuration(run.duration_ms)}</td>
                 <td style={s.td}>{run.trigger || "-"}</td>
                 <td style={s.td}>
-                  <div style={{ fontSize: 11 }}>{timeAgo(run.started_at)}</div>
+                  <div style={{ fontSize: 11 }}>{timeAgoSeconds(run.started_at)}</div>
                 </td>
                 <td style={{ ...s.td, textAlign: "right" }}>
                   {run.status === "running" && (

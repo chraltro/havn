@@ -1,7 +1,7 @@
 import React from "react";
 import { saveHistory } from "./session";
 import { st } from "./styles";
-import { timeAgo } from "./format";
+import { timeAgo } from "../timeAgo";
 
 export function HistoryMenu({
   history, setHistory, historyOpen, setHistoryOpen, confirmClear, setConfirmClear, historyRef,
