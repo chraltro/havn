@@ -182,6 +182,7 @@ class BaseConnector:
 # ---------------------------------------------------------------------------
 
 CONNECTORS: dict[str, type[BaseConnector]] = {}
+_builtins_loaded = False
 
 
 def register_connector(cls: type[BaseConnector]) -> type[BaseConnector]:
@@ -192,8 +193,15 @@ def register_connector(cls: type[BaseConnector]) -> type[BaseConnector]:
 
 def _ensure_connectors_loaded() -> None:
     """Ensure built-in connectors are registered (lazy import)."""
-    if not CONNECTORS:
-        import havn.connectors  # noqa: F401
+    global _builtins_loaded
+    if _builtins_loaded:
+        return
+    # One registered from outside, under a built-in's name too, stays.
+    outside = dict(CONNECTORS)
+    import havn.connectors  # noqa: F401
+
+    CONNECTORS.update(outside)
+    _builtins_loaded = True
 
 
 def get_connector(name: str) -> BaseConnector:
