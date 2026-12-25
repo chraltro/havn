@@ -128,6 +128,9 @@ All notable changes to havn are documented in this file.
   model in `havn transform`, a stream or a job, an alert now names the model and
   the assertion. It is on unless you set it to `false`, whatever `on_failure`
   is, and comes besides the alert that the run failed. Assertions with severity `warn` send none.
+- **The metric `havn_warehouse_size_bytes` was always 0.** It is now measured at
+  each scrape: the file of a DuckDB warehouse, the Parquet files of a DuckLake
+  one.
 - A user with the attribute `simple_only` got 403 on public dashboard links that
   open for anyone who is not signed in. A dashboard link that needs an account
   still refuses them.

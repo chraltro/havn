@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
@@ -49,6 +50,23 @@ def test_metrics_endpoint_returns_prometheus_text(client):
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("text/plain")
     assert "# TYPE" in r.text
+
+
+def _warehouse_size(client) -> float:
+    for line in client.get("/metrics").text.splitlines():
+        if line.startswith("havn_warehouse_size_bytes "):
+            return float(line.split()[1])
+    raise AssertionError("no havn_warehouse_size_bytes")
+
+
+def test_warehouse_size_is_the_size_of_the_file(client, tmp_path):
+    assert _warehouse_size(client) == 0  # no warehouse yet
+
+    path = tmp_path / "warehouse.duckdb"
+    conn = duckdb.connect(str(path))
+    conn.execute("CREATE TABLE t AS SELECT range AS n FROM range(100000)")
+    conn.close()
+    assert _warehouse_size(client) == path.stat().st_size > 0
 
 
 def test_health_alias_returns_ok(client):

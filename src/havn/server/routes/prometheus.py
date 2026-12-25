@@ -5,7 +5,7 @@ legacy ``/api/metrics`` JSON endpoint (kept for the web UI).
 
 Two sources go into one response: the process registry in
 :mod:`havn.engine.observability` (query latency histogram, transform
-durations, active tasks, streaming counters), and series read from the
+durations, active tasks, streaming counters, warehouse size), and series read from the
 warehouse's own metadata at scrape time (per-model build duration, rows,
 status, freshness age, failures, assertion failures, job status; see
 :mod:`havn.engine.telemetry.prometheus`), plus the server's write-queue and
@@ -106,6 +106,32 @@ def _server_gauges() -> dict:
     return out
 
 
+def _set_warehouse_size() -> None:
+    """Measure the warehouse for ``havn_warehouse_size_bytes``.
+
+    A DuckDB warehouse is its file. A DuckLake one is the Parquet files the
+    catalog lists, which only the catalog knows.
+    """
+    from havn.engine.observability import WAREHOUSE_SIZE
+    from havn.server.deps import _get_backend, _get_read_pool
+
+    try:
+        backend = _get_backend()
+        if not backend.exists():
+            size = 0
+        elif backend.name == "ducklake":
+            with _get_read_pool().connection() as cur:
+                size = cur.execute(
+                    "SELECT coalesce(sum(file_size_bytes + delete_file_size_bytes), 0) "
+                    "FROM ducklake_table_info('warehouse')"
+                ).fetchone()[0]
+        else:
+            size = backend.status()["size_bytes"]
+        WAREHOUSE_SIZE.set(size)
+    except Exception as e:
+        logger.debug("Warehouse size unavailable: %s", e)
+
+
 def _warehouse_block(cfg) -> bytes:
     from havn.server.deps import _get_backend, _get_read_pool
 
@@ -132,6 +158,7 @@ def prometheus_metrics(request: Request) -> Response:
             "Prometheus metrics are off. Set telemetry.prometheus.enabled: true in project.yml.",
         )
     _authorize(request, cfg, cfg.token or env_token)
+    _set_warehouse_size()
     body = render_prometheus() + _warehouse_block(cfg)
     return Response(content=body, media_type="text/plain; version=0.0.4; charset=utf-8")
 
