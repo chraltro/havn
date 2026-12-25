@@ -29,10 +29,14 @@ export interface CheckLine {
   text: string;
 }
 
-/** The one line about an answer's checks: the worst news first, else the check against the source. */
+/**
+ * The one line about an answer's checks: the worst news first, else the check against the source.
+ * The figure above the line is the first metric. That a second one has no control of its own is said
+ * in the list of checks, and is not news about the figure.
+ */
 export function checksLine(locale: Locale, checks: Check[], status: string, checking: boolean): CheckLine {
   if (checking) return { tone: "wait", text: tr(locale, "checks.running") };
-  const bad = checks.find((c) => c.status === "fail") ?? checks.find((c) => c.status === "warn");
+  const bad = checks.find((c) => c.status === "fail") ?? checks.find((c) => c.status === "warn" && !c.id.startsWith("metric_"));
   if (bad) {
     const tone = bad.status as "warn" | "fail";
     return { tone, text: `${bad.label}: ${bad.detail ?? tr(locale, `check.${tone}`)}.`.replace(/\.\.$/, ".") };

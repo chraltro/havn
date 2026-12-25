@@ -38,7 +38,7 @@ logger = logging.getLogger("havn.wizard")
 #: does it: two sessions can build the same question at the same moment.
 _files_lock = threading.RLock()
 
-MAX_PLAYBOOK_OPTIONS = 6
+MAX_PLAYBOOK_OPTIONS = 12
 MAX_CLARIFY_ROUNDS = 2
 MAX_CHANGE_ROUNDS = 3
 SOURCE_SCHEMAS = ("bronze", "landing")

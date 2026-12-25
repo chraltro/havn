@@ -13,9 +13,6 @@ import yaml
 
 from havn.engine.wizard import library
 
-LANDING_COUNTS = {"demo_customer": 40, "demo_ledger_account": 6}
-
-
 @pytest.fixture(autouse=True)
 def _end_month(monkeypatch):
     monkeypatch.setenv("HAVN_DEMO_END_MONTH", "2026-11")
@@ -38,7 +35,7 @@ def write_ingest(root: Path) -> Path:
 
 
 def test_the_dag_finds_the_tables_the_script_creates(tmp_path):
-    from havn.connectors.demo_accounting_data import TABLES
+    from havn.connectors.demo_accounting import TABLES
     from havn.server.routes.dag import _scan_ingest_targets
 
     write_ingest(_scaffold(tmp_path))
@@ -128,9 +125,10 @@ class TestConnector:
             assert {t: _table_hash(conn, t) for t in first} == first
         finally:
             conn.close()
-        assert counts["demo_customer"] == 40 and counts["demo_ledger_account"] == 6
+        assert counts["demo_customer"] == 40 and counts["demo_ledger_account"] == 28
         assert 1350 <= invoices <= 1650
-        assert 3 * invoices + 80 <= counts["demo_ledger_posting"] <= 3 * invoices + 120
+        # Five postings for the sale and two for the payment, before anything else in the books.
+        assert 6 * invoices <= counts["demo_ledger_posting"] <= 9 * invoices
 
     def test_data_rules(self, demo):
         conn = duckdb.connect(str(demo / "warehouse.duckdb"), read_only=True)
@@ -213,7 +211,7 @@ class TestPack:
                     "SELECT column_name, data_type FROM information_schema.columns "
                     "WHERE table_schema = ? AND table_name = ? ORDER BY ordinal_position", [schema, table]
                 ).fetchall()
-                assert got == expected, view
+                assert got == expected + library.OPTIONAL.get(view, []), view
                 kind = conn.execute("SELECT table_type FROM information_schema.tables WHERE table_schema = ? "
                                     "AND table_name = ?", [schema, table]).fetchone()[0]
                 assert kind == "VIEW"
@@ -228,7 +226,8 @@ class TestPack:
             paths = {f["path"] for f in src.pack_files}
             for view, cols in shape.items():
                 assert f"transform/bronze/{view.split('.')[1]}.sql" in paths
-                assert set(src.pack_visibility[view]) == {c for c, _ in cols}
+                optional = {c for c, _ in library.OPTIONAL.get(view, [])}
+                assert {c for c, _ in cols} <= set(src.pack_visibility[view]) <= {c for c, _ in cols} | optional
 
     def test_pack_visibility_follows_landing(self):
         src = library.source("demo_accounting")
@@ -240,9 +239,23 @@ class TestPack:
         assert vis["bronze.acc_invoice"]["amount_ex_vat"] is False
 
 
+    def test_a_pack_file_replaces_only_what_havn_wrote(self):
+        entry = next(f for f in library.source("demo_accounting").pack_files if f["path"].endswith("acc_invoice.sql"))
+        # The file 0.5.0 wrote: the same, without the paid date.
+        text = entry["content"].replace("            CAST", "    CAST")
+        old = "".join(ln for ln in text.splitlines(keepends=True) if "paid_date" not in ln)
+        old = old.replace("AS amount_outstanding,\n", "AS amount_outstanding\n")
+        assert library.may_replace(entry, old) and library.may_replace(entry, old.replace("\n", "\r\n"))
+        assert not library.may_replace(entry, old + "-- mine\n")
+        assert not library.may_replace({"path": "x", "content": ""}, old)
+
+
 class TestPlaybooks:
-    def test_three_playbooks_load(self):
-        assert set(library.playbooks()) == {"revenue_per_customer_month", "revenue_per_month", "outstanding_per_customer"}
+    def test_playbooks_load_in_the_order_an_owner_asks(self):
+        assert list(library.playbooks()) == [
+            "revenue_per_month", "gross_margin_per_month", "bank_balance_per_month", "overdue_per_customer", "cost_growth",
+            "revenue_per_customer_month", "margin_per_product_group_month", "outstanding_per_customer",
+            "days_late_per_customer"]
         for pb in library.playbooks().values():
             assert pb.plan["title"]["nb"] and pb.plan["title"]["en"]
             assert pb.examples["nb"] and pb.examples["en"]
@@ -270,6 +283,15 @@ class TestPlaybooks:
         finally:
             conn.close()
 
+    def test_playbooks_share_no_name_unless_the_file_is_the_same(self):
+        seen: dict[str, str] = {}
+        for pb in library.playbooks().values():
+            for f in pb.plan["files"]:
+                assert library.same_content(seen.setdefault(f["path"], f["content"]), f["content"]), f["path"]
+        metrics = [m["name"] for path, text in seen.items() if path.startswith("metrics/")
+                   for m in yaml.safe_load(text)["metrics"]]
+        assert len(metrics) == len(set(metrics))
+
     def test_shared_silver_file_is_identical(self):
         a = {f["path"]: f["content"] for f in library.playbook("revenue_per_customer_month").plan["files"]}
         b = {f["path"]: f["content"] for f in library.playbook("revenue_per_month").plan["files"]}
@@ -278,9 +300,10 @@ class TestPlaybooks:
 
     def test_eligibility(self):
         columns = {view: {c for c, _ in cols} for view, cols in library.ACCOUNTING_V1.items()}
-        assert {pb.id for pb in library.eligible_playbooks(columns)} == set(library.playbooks())
+        full = {pb.id for pb in library.eligible_playbooks(columns)}
+        assert {"revenue_per_month", "gross_margin_per_month", "overdue_per_customer", "outstanding_per_customer"} <= full
         columns["bronze.acc_invoice"].discard("amount_outstanding")
-        assert {pb.id for pb in library.eligible_playbooks(columns)} == {"revenue_per_customer_month", "revenue_per_month"}
+        assert full - {pb.id for pb in library.eligible_playbooks(columns)} == {"overdue_per_customer", "outstanding_per_customer"}
         del columns["bronze.acc_ledger_posting"]
         assert library.eligible_playbooks(columns) == []
 

@@ -89,6 +89,9 @@ describe("the lines under a figure", () => {
     });
     const failed = [...checks, { id: "x", label: "Totalen", status: "fail", detail: "Avviker med 10,00" }];
     expect(checksLine("nb", failed, "failed", false)).toEqual({ tone: "fail", text: "Totalen: Avviker med 10,00." });
+    // A second number without a control of its own does not hide that the first one agrees.
+    const second = { id: "metric_margin", label: "Dekningsgrad", status: "warn", detail: "ikke kontrollert mot kilden" };
+    expect(checksLine("nb", [...checks, second], "ok", false).tone).toBe("pass");
     expect(checksLine("nb", checks, "stale", false).tone).toBe("wait");
     expect(checksLine("nb", [], "ok", false).tone).toBe("wait");
   });

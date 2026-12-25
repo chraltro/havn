@@ -1,0 +1,130 @@
+id: margin_per_product_group_month
+version: 1
+order: 70
+provider: webshop.v1
+requires:
+  - table: bronze.shop_order
+    columns: [order_id, order_number, order_date, invoice_number]
+  - table: bronze.shop_order_line
+    columns: [order_id, line_number, product, product_group, quantity, list_price, discount_amount, line_amount, unit_cost]
+  - table: bronze.acc_invoice
+    columns: [invoice_number, invoice_date, amount_ex_vat]
+examples:
+  nb:
+    - Bruttofortjeneste per varegruppe og måned
+    - Hvilke varegrupper tjener vi mest på?
+    - Hvorfor falt dekningsgraden?
+  en:
+    - Gross profit per product group and month
+    - Which product groups earn us the most?
+    - Why did the gross margin fall?
+plan:
+  title: {nb: Bruttofortjeneste per varegruppe og måned, en: Gross profit per product group and month}
+  summary:
+    nb: Hva nettbutikken tjener på hver varegruppe etter rabatt og varekostnad, i kroner og prosent. Ordrene er koblet til fakturaene i regnskapet.
+    en: What the webshop earns on each product group after discount and cost of goods, as an amount and in percent. The orders are matched with the invoices in the accounts.
+  steps:
+    nb:
+      - Kobler hver ordre i nettbutikken til fakturaen i regnskapet med fakturanummeret.
+      - Kontrollerer at ordrelinjene blir det samme som fakturabeløpet uten mva.
+      - Trekker varens kostpris fra det kunden betalte, linje for linje.
+      - Summerer per varegruppe og fakturamåned.
+    en:
+      - Matches each webshop order with the invoice in the accounts by invoice number.
+      - Checks that the order lines add up to the invoice amount excluding VAT.
+      - Subtracts the unit cost from what the customer paid, line by line.
+      - Adds up per product group and invoice month.
+  assumptions:
+    nb:
+      - Bare salg gjennom nettbutikken er med. Andre fakturaer og kreditnotaer er holdt utenfor.
+      - Frakten firmaet betaler, er ikke trukket fra.
+      - Måneden er fakturadatoens måned. En ordre uten faktura telles i måneden den ble lagt inn.
+    en:
+      - Only sales through the webshop are included. Other invoices and credit notes are left out.
+      - The shipping the company pays for is not subtracted.
+      - The month is the month of the invoice date. An order without an invoice counts in the month it was placed.
+  files:
+    - path: transform/silver/shop_sales_lines.sql
+      content: |
+        @config materialized=table, schema=silver
+        @description Webshop order lines with the month of their invoice, one row per line
+        @col sales_month: First day of the month of the invoice date, or of the order date when there is no invoice
+        @col line_cost: Quantity times unit cost
+        @col line_profit: What is left of the line after discount and cost of goods
+        @col invoice_difference: What the order's lines add up to less the invoice amount excluding VAT
+        @grain order_id, line_number
+        @assert ABS(invoice_difference) < 0.005
+
+        SELECT
+            l.order_id,
+            l.line_number,
+            o.order_number,
+            o.order_date,
+            o.invoice_number,
+            CAST(date_trunc('month', COALESCE(i.invoice_date, o.order_date)) AS DATE) AS sales_month,
+            l.product,
+            l.product_group,
+            l.quantity,
+            l.list_price,
+            l.discount_amount,
+            l.line_amount,
+            l.quantity * l.unit_cost AS line_cost,
+            l.line_amount - l.quantity * l.unit_cost AS line_profit,
+            SUM(l.line_amount) OVER (PARTITION BY l.order_id) - i.amount_ex_vat AS invoice_difference
+        FROM bronze.shop_order_line AS l
+        LEFT JOIN bronze.shop_order AS o ON o.order_id = l.order_id
+        LEFT JOIN bronze.acc_invoice AS i ON i.invoice_number = o.invoice_number
+    - path: transform/gold/product_group_margin_by_month.sql
+      content: |
+        @config materialized=table, schema=gold
+        @description Webshop sales, cost of goods and profit per product group and month
+        @grain sales_month, product_group
+        @assert row_count > 0
+
+        SELECT
+            sales_month,
+            product_group,
+            SUM(line_amount) AS sales,
+            SUM(discount_amount) AS discount,
+            SUM(line_cost) AS cost_of_goods,
+            SUM(line_profit) AS profit
+        FROM silver.shop_sales_lines
+        GROUP BY sales_month, product_group
+    - path: metrics/product_group_margin.yml
+      content: |
+        metrics:
+          - name: product_group_profit
+            description: Webshop sales less discount and cost of goods
+            model: gold.product_group_margin_by_month
+            measure: SUM(profit)
+            dimensions: [product_group]
+            time_dimension: sales_month
+          - name: product_group_margin_percent
+            description: Profit as a percentage of sales after discount
+            model: gold.product_group_margin_by_month
+            measure: ROUND(100 * SUM(profit) / NULLIF(SUM(sales), 0), 1)
+            dimensions: [product_group]
+            time_dimension: sales_month
+  answer:
+    slug: margin-per-product-group-month
+    spec: {metrics: [product_group_profit, product_group_margin_percent], dimensions: [product_group], grain: month, filters: [], start: null, end: null, order_by: [month desc, product_group_profit desc], limit: 5000}
+    chart: {type: bar, x: month, y: product_group_profit, series: product_group}
+    labels:
+      nb: {month: Måned, product_group: Varegruppe, product_group_profit: Bruttofortjeneste, product_group_margin_percent: Dekningsgrad i prosent, order_number: Ordre, invoice_number: Fakturanummer, product: Vare, quantity: Antall, list_price: Listepris, discount_amount: Rabatt, line_amount: Betalt uten mva, line_cost: Varekostnad, line_profit: Bruttofortjeneste}
+      en: {month: Month, product_group: Product group, product_group_profit: Gross profit, product_group_margin_percent: Gross margin in percent, order_number: Order, invoice_number: Invoice number, product: Product, quantity: Quantity, list_price: List price, discount_amount: Discount, line_amount: Paid excl. VAT, line_cost: Cost of goods, line_profit: Gross profit}
+  drill:
+    sql: >-
+      SELECT order_number, invoice_number, product, quantity, list_price, discount_amount, line_amount, line_cost, line_profit
+      FROM silver.shop_sales_lines
+      WHERE sales_month = $period AND product_group IS NOT DISTINCT FROM $product_group
+      ORDER BY order_number, line_number
+    params: [period, product_group]
+    measure_column: line_profit
+    aggregate: sum
+  controls:
+    - id: order_lines
+      label:
+        nb: Alle ordrelinjer i nettbutikken, betalt beløp minus kostpris
+        en: Every order line in the webshop, amount paid less unit cost
+      sql: SELECT SUM(line_amount - quantity * unit_cost) AS value FROM bronze.shop_order_line
+      strict: true
