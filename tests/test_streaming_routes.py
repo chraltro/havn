@@ -72,3 +72,54 @@ def test_manual_flush_empties_backlog(client):
         "SELECT COUNT(*) FROM landing.events"
     ).fetchone()[0]
     assert rows == 3
+
+
+def test_streaming_section_sets_the_flush_worker(client, tmp_path):
+    """Two events with batch_size 1 take two rounds; both land without a manual flush."""
+    import time
+
+    from havn.server.deps import _clear_config_cache, _get_write_queue
+    from havn.server.routes import streaming as streaming_route
+
+    (tmp_path / "project.yml").write_text(
+        "name: test\ndatabase:\n  backend: duckdb\n  path: wh.duckdb\n"
+        "streaming:\n  flush_interval: 0.2\n  batch_size: 1\n"
+    )
+    _clear_config_cache()
+    for i in range(2):
+        assert client.post("/api/ingest/webhook/events", json={"i": i}).status_code == 202
+    deadline = time.monotonic() + 10  # the default interval is 15 seconds
+    while client.get("/api/streaming/webhook/status").json()["backlog"] and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert client.get("/api/streaming/webhook/status").json()["backlog"] == 0
+    assert _get_write_queue().conn.execute("SELECT count(*) FROM landing.events").fetchone()[0] == 2
+    assert streaming_route._worker.stats.flushes == 2
+
+
+def test_streaming_section_sets_ducklake_maintenance(client, tmp_path, monkeypatch):
+    """The server hands the configured intervals and retention to its housekeeping thread."""
+    from havn.engine.streaming import maintenance
+    from havn.server.deps import _clear_config_cache
+
+    (tmp_path / "project.yml").write_text(
+        "name: test\ndatabase:\n  backend: duckdb\n  path: wh.duckdb\n"
+        "streaming:\n  maintenance:\n    merge_interval: 60\n    snapshot_retention_days: 30\n"
+    )
+    _clear_config_cache()
+    statements: list[str] = []
+    started: list = []
+    monkeypatch.setattr(maintenance.MaintenanceScheduler, "start", lambda self: started.append(self))
+    monkeypatch.setattr(maintenance.MaintenanceScheduler, "_exec",
+                        lambda self, sql, *, op: statements.append(sql))
+    with client:
+        started[0].checkpoint_and_expire()
+    assert started[0]._config.merge_interval_s == 60
+    assert started[0]._config.flush_interval_s == 600
+    assert any("INTERVAL '30 days'" in s for s in statements)
+
+
+def test_invalid_streaming_section_keeps_the_defaults(tmp_path):
+    from havn.config import load_project
+
+    (tmp_path / "project.yml").write_text("name: test\nstreaming:\n  flush_interval: 0\n")
+    assert load_project(tmp_path).streaming.flush_interval == 15

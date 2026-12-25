@@ -80,11 +80,12 @@ async def _lifespan(app: FastAPI):
     setup_guard.configure(PROJECT_DIR)
     _close_out_interrupted_work()
     try:
-        from havn.engine.streaming.maintenance import MaintenanceScheduler
+        from havn.engine.streaming.maintenance import MaintenanceConfig, MaintenanceScheduler
         from havn.engine.write_queue import cursor_for
-        from havn.server.deps import _get_backend, _get_shared_conn
+        from havn.server.deps import _get_backend, _get_config, _get_shared_conn
 
         backend = _get_backend()
+        schedule = _get_config().streaming.maintenance
         # Reuse the shared write connection: DuckLake with a local-file
         # catalog rejects a second ATTACH from the same process, so a
         # fresh backend.connect() inside the scheduler thread fails. The
@@ -93,6 +94,12 @@ async def _lifespan(app: FastAPI):
         _maintenance = MaintenanceScheduler(
             connection_factory=lambda: cursor_for(_get_shared_conn()),
             backend_name=backend.name,
+            config=MaintenanceConfig(
+                flush_interval_s=schedule.flush_interval,
+                merge_interval_s=schedule.merge_interval,
+                checkpoint_interval_s=schedule.checkpoint_interval,
+                snapshot_retention_days=schedule.snapshot_retention_days,
+            ),
         )
         _maintenance.start()
     except Exception:

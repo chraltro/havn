@@ -34,6 +34,7 @@ Three things that older versions had in `project.yml` have files of their own: j
 | `governance` | Python for users with limited access | [Governance](governance.md#governed-python) |
 | `performance` | What is recorded about builds | [Performance](performance.md) |
 | `resources` | How many tasks run at once | [Resources](resources.md) |
+| `streaming` | How often events are moved to `landing` | [Streaming](streaming.md#settings) |
 | `live` | Models that refresh by themselves | [Live Models](live-models.md#settings) |
 | `ai` | The language model behind Ask and the simple view | [Ask](ask.md#configuration) |
 | `simple_view` | The front end for people who do not write SQL | [Simple View](simple-view.md) |

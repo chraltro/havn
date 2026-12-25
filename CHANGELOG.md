@@ -131,6 +131,13 @@ All notable changes to havn are documented in this file.
 
 ### Fixed
 
+- **`governance:` in `project.yml` was ignored.** `python: refuse`,
+  `isolation: strict` and `pii_schemas` had no effect, so users that masking or
+  row policies apply to could always run Python. A project that has the section
+  now gets what it says; a value that does not exist is an error.
+- **`streaming:` in `project.yml` was ignored.** It now sets how often webhook
+  events reach `landing`, how many at a time, and when a DuckLake warehouse is
+  tidied. See `docs/streaming.md`.
 - A user with the attribute `simple_only` got 403 on public dashboard links that
   open for anyone who is not signed in. A dashboard link that needs an account
   still refuses them.

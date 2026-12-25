@@ -291,6 +291,90 @@ def test_governed_script_timeout_kills_child(conn, tmp_path):
     assert result["status"] == "error" and result.get("timed_out")
 
 
+def _governed_script(conn, tmp_path, governance: str):
+    """Run one script as a governed user in a project with this ``governance:`` section."""
+    from havn.engine.database import ensure_meta_table
+    from havn.engine.runner import run_script
+
+    (tmp_path / "project.yml").write_text(f"name: t\ndatabase:\n  path: w.duckdb\n{governance}")
+    ensure_meta_table(conn)
+    script = tmp_path / "s.py"
+    script.write_text("db.execute('CREATE SCHEMA ran')\nprint('it ran')\n")
+    result = run_script(conn, script, "ingest", run_as=NORTH)
+    ran = conn.execute("SELECT count(*) FROM duckdb_schemas() WHERE schema_name = 'ran'").fetchone()[0] > 0
+    return result, ran
+
+
+def test_python_refuse_in_project_yml_stops_governed_scripts(conn, tmp_path):
+    result, ran = _governed_script(conn, tmp_path, "governance:\n  python: refuse\n")
+    assert result["status"] == "error" and not ran
+    assert "governance.python: refuse" in (result.get("error") or "") + (result.get("log_output") or "")
+
+
+def test_governed_scripts_run_without_the_section(conn, tmp_path):
+    result, ran = _governed_script(conn, tmp_path, "")
+    assert result["status"] == "success" and ran
+
+
+def test_isolation_strict_in_project_yml_refuses_where_the_os_does_not_isolate(conn, tmp_path, monkeypatch):
+    from havn.engine.governance import python_host
+
+    # What Linux and macOS report; on Windows the child is isolated.
+    start = python_host.GovernedProcess.start
+
+    def not_isolated(self):
+        start(self)
+        self.isolated = False
+
+    monkeypatch.setattr(python_host.GovernedProcess, "start", not_isolated)
+    result, ran = _governed_script(conn, tmp_path, "governance:\n  isolation: strict\n")
+    assert result["status"] == "error" and not ran
+    assert "isolation is strict" in (result.get("error") or "") + (result.get("log_output") or "")
+    result, ran = _governed_script(conn, tmp_path, "governance:\n  isolation: best_effort\n")
+    assert result["status"] == "success" and ran
+
+
+def test_unreadable_governance_never_runs_python(conn, tmp_path):
+    from havn.config import ProjectConfigError, load_project
+
+    result, ran = _governed_script(conn, tmp_path, "governance:\n  python: refused\n")
+    assert result["status"] == "error" and not ran
+    with pytest.raises(ProjectConfigError, match="governance.python"):
+        load_project(tmp_path)
+
+
+def test_python_refuse_stops_notebook_cells_and_a_running_kernel(conn, tmp_path):
+    from havn.engine.governance.python_host import close_all_kernels, run_cell_governed
+
+    project = tmp_path / "project.yml"
+    project.write_text("name: t\ndatabase:\n  path: w.duckdb\n")
+    try:
+        out = run_cell_governed(conn, NORTH, tmp_path, "n.dpnb", "code", "print('it ran')")
+        assert "it ran" in str(out["outputs"])
+        project.write_text("name: t\ndatabase:\n  path: w.duckdb\ngovernance:\n  python: refuse\n")
+        out = run_cell_governed(conn, NORTH, tmp_path, "n.dpnb", "code", "print('it ran')")
+        assert "governance.python: refuse" in str(out["outputs"]) and "it ran" not in str(out["outputs"])
+    finally:
+        close_all_kernels()
+
+
+def test_pii_schemas_in_project_yml_decide_where_validate_warns(conn, tmp_path):
+    from havn.config import load_project
+    from havn.engine.governance.report import governance_warnings
+
+    run_transform = _project(tmp_path, {
+        "silver.people": "@config materialized=table\n@pii email\nSELECT 'a@x.com' AS email",
+        "gold.people": "@config materialized=table\nSELECT email FROM silver.people",
+    })
+    run_transform(conn, tmp_path / "transform")
+    (tmp_path / "project.yml").write_text(
+        "name: t\ndatabase:\n  path: w.duckdb\ngovernance:\n  pii_schemas: [silver]\n")
+    clear_cache()
+    warned = {w.model for w in governance_warnings(conn, tmp_path, load_project(tmp_path))
+              if "carries PII" in w.message}
+    assert warned == {"silver.people"}
+
+
 # ---------------------------------------------------------------------------
 # API
 # ---------------------------------------------------------------------------
