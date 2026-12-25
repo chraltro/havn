@@ -32,7 +32,7 @@ never runs on its own. Schedules follow the workspace's timezone.
 
 The first person to open the page creates the admin account. If others can reach
 the address, start the server with a setup code
-([auth.md](auth.md#servers-others-can-reach)). When `default_view` is `simple`
+([Authentication](auth.md#servers-others-can-reach)). When `default_view` is `simple`
 and `locale` is `nb`, the pages for signing in and creating that account are in
 Norwegian, and the new admin lands in the simple view.
 
@@ -488,7 +488,7 @@ ai:
 calendar month. At the cap, typed questions stop working until the next month;
 the ready questions, refreshes and existing answers carry on. `havn ask` and the
 Ask page are not counted here; they have a limit of their own,
-`ai.ask_monthly_token_cap` (see [ask.md](ask.md)).
+`ai.ask_monthly_token_cap` (see [Ask](ask.md)).
 
 ## What the language model sees
 
