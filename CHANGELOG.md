@@ -50,6 +50,9 @@ All notable changes to havn are documented in this file.
   `.havn/serve.json` behind, so other commands still looked for the server, and
   cut a scheduled run off. It now cleans up and gives the run its 30 seconds,
   as Ctrl+C did. A second SIGTERM ends it at once.
+- **A `simple_only` user could still join a shared editing session** when they
+  knew its id. The connection is now refused, and closed if the lock is set
+  while it is open.
 - **Values typed in a connector form could become code** in the script havn
   writes for it, for every connector that takes an address, a database name or
   the like. They are now always data. A quote in a password or a path no longer

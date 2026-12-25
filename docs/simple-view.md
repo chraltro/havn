@@ -116,14 +116,14 @@ On the server, `havn users create kari --password-stdin --attribute simple_only=
 creates the account with the attribute in place.
 
 The server then answers that user on the simple view and its API, and refuses
-every other request with 403, the assistant's connection included. They cannot
+every other request with 403, the connections for the assistant and for shared
+editing sessions included. They cannot
 remove the attribute themselves. The change applies to sessions already signed
 in. Things to know:
 
 - The lock needs `havn serve --auth`. Without it there are no users to lock.
 - It covers the web server. Flight SQL, if you turn it on, is a separate port
-  that still accepts the user's token for reading. So is the socket for shared
-  editing sessions, for someone who knows a session's id.
+  that still accepts the user's token for reading.
 
 ## How an answer is checked
 

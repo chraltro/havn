@@ -203,6 +203,10 @@ def register_websocket(app) -> None:
             if ws_user is None:
                 await websocket.close(code=4001, reason="Authentication required")
                 return
+            from havn.engine.wizard.access import is_simple_only
+            if is_simple_only(ws_user):
+                await websocket.close(code=4003, reason="This account can only use the simple view")
+                return
 
             await websocket.accept()
 
@@ -239,8 +243,10 @@ def register_websocket(app) -> None:
                         )
                         continue
                     # Checked at connect, and again per message: a password
-                    # change or user deletion ends this socket too.
-                    if _revalidate_websocket(websocket, ws_user) is None:
+                    # change, user deletion or the simple_only lock ends
+                    # this socket too.
+                    current = _revalidate_websocket(websocket, ws_user)
+                    if current is None or is_simple_only(current):
                         await websocket.close(code=WS_SESSION_ENDED, reason="Session ended")
                         return
                     data = json.loads(raw)

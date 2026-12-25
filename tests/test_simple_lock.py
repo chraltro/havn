@@ -101,6 +101,80 @@ def test_an_open_agent_socket_closes_when_the_lock_is_set(locked):
                     assert "Unknown agent" not in ws.receive_json().get("message", "")
 
 
+def _websocket_paths() -> list[str]:
+    from starlette.routing import WebSocketRoute
+
+    import havn.server.app as server_app
+
+    return [r.path for r in server_app.app.routes if isinstance(r, WebSocketRoute)]
+
+
+def test_every_socket_refuses_a_locked_admin(locked):
+    """Sockets take their token from the address and never pass the middleware."""
+    from havn.engine.collaboration import session_manager
+
+    paths = _websocket_paths()
+    assert {"/ws/agent", "/ws/session/{session_id}"} <= set(paths)
+    session = session_manager.create_session("s")
+    session_manager.update_shared_sql(session.session_id, "SELECT secret")
+    with serve(locked["project"]) as c:
+        for path in paths:
+            url = path.replace("{session_id}", session.session_id)
+            assert "{" not in url
+            with pytest.raises(WebSocketDisconnect) as e:
+                with c.websocket_connect(f"{url}?token={locked['tokens']['kari']}") as ws:
+                    ws.receive_json()
+            assert e.value.code == 4003, path
+        with c.websocket_connect(f"/ws/session/{session.session_id}?token={locked['tokens']['admin']}") as ws:
+            assert ws.receive_json()["type"] == "user_joined"
+
+
+def test_an_open_shared_session_closes_when_the_lock_is_set(locked):
+    from havn.engine.collaboration import session_manager
+
+    session = session_manager.create_session("s")
+    with serve(locked["project"]) as c:
+        admin = h(locked, "admin")
+        login = {"username": "per", "password": "perpass12345"}
+        assert c.post("/api/users", json={**login, "role": "admin"}, headers=admin).status_code == 200
+        token = c.post("/api/auth/login", json=login).json()["token"]
+        with c.websocket_connect(f"/ws/session/{session.session_id}?token={token}") as ws:
+            assert ws.receive_json()["type"] == "user_joined"
+            c.put("/api/users/per/attributes", json={"attributes": {"simple_only": True}}, headers=admin)
+            ws.send_json({"type": "sql_update", "sql": "SELECT 1"})
+            with pytest.raises(WebSocketDisconnect):
+                ws.receive_json()
+        assert session_manager.get_session(session.session_id).shared_sql != "SELECT 1"
+
+
+def test_a_token_counts_only_in_the_authorization_header(locked):
+    """The lock reads that header, so a token sent any other way must open nothing."""
+    token = locked["tokens"]["kari"]
+    with serve(locked["project"]) as c:
+        for path in ("/api/files", "/api/users", "/api/published/x"):
+            for name in ("token", "access_token"):
+                assert c.get(path, params={name: token}).status_code in (401, 404), path
+                assert c.get(path, headers={"Cookie": f"{name}={token}"}).status_code in (401, 404), path
+            assert c.get(path, headers={"X-Havn-Token": token}).status_code in (401, 404), path
+        for header in (f"bearer {token}", f"Basic {token}", token):
+            r = c.get("/api/files", headers={"Authorization": header})
+            assert r.status_code == 401, header
+
+
+def test_a_published_page_for_signed_in_people_is_closed_to_a_locked_admin(locked):
+    with serve(locked["project"]) as c:
+        admin = h(locked, "admin")
+        made = c.post("/api/dashboards", json={"name": "Salg"}, headers=admin)
+        assert made.status_code == 200, made.text
+        share = c.post(f"/api/dashboards/{made.json()['id']}/shares", json={"mode": "signed_in"}, headers=admin)
+        assert share.status_code == 200, share.text
+        url = "/api/published/" + share.json()["path"].rsplit("/", 1)[1]
+        assert c.get(url, headers=admin).status_code == 200
+        assert c.get(url, headers=h(locked, "kari")).status_code == 403
+        assert c.get(url, params={"token": locked["tokens"]["kari"]}).status_code == 401
+        assert c.post(url + "/query", json={}, params={"token": locked["tokens"]["kari"]}).status_code == 401
+
+
 def test_the_lock_needs_auth(locked):
     with serve(locked["project"], auth=False) as c:
         assert c.get("/api/files", headers=h(locked, "kari")).status_code == 200
