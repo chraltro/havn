@@ -45,7 +45,7 @@ export function serve(handler: Handler) {
     vi.fn(async (url: string, init: RequestInit = {}) => {
       const path = String(url).replace(/^\/api/, "");
       const at = `${init.method ?? "GET"} ${path}`;
-      calls.push({ at, body: init.body ? JSON.parse(String(init.body)) : undefined });
+      calls.push({ at, body: typeof init.body === "string" ? JSON.parse(init.body) : undefined });
       const reply = await handler(at, init);
       if (reply instanceof Error) throw reply;
       return new Response(JSON.stringify(reply.body), {

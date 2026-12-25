@@ -23,9 +23,9 @@ export default function Button({ kind = "secondary", small, type = "button", ...
   );
 }
 
-export function ButtonLink({ kind = "secondary", small, href, children }: Pick<Props, "kind" | "small" | "children"> & { href: string }) {
+export function ButtonLink({ kind = "secondary", small, href, children, ...rest }: Pick<Props, "kind" | "small" | "children" | "aria-label"> & { href: string }) {
   return (
-    <Link href={href} className={look(kind, small)} data-sv-primary={kind === "primary" ? "" : undefined}>
+    <Link href={href} className={look(kind, small)} data-sv-primary={kind === "primary" ? "" : undefined} {...rest}>
       {children}
     </Link>
   );

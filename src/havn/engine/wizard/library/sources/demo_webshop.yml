@@ -1,0 +1,93 @@
+connector: demo_webshop
+label: {nb: Eksempelnettbutikk, en: Sample webshop}
+description:
+  nb: Oppdiktede ordrer fra nettbutikken til eksempelfirmaet, med varer, rabatter og kostpris. Ordrene har samme fakturanummer som i regnskapet.
+  en: Invented orders from the sample company's webshop, with products, discounts and unit costs. The orders carry the same invoice numbers as the books.
+default_tables: [demo_shop_order, demo_shop_order_line, demo_shop_product]
+guide: null
+provides: webshop.v1
+pack:
+  files:
+    - path: transform/bronze/shop_order.sql
+      content: |
+        @config materialized=view, schema=bronze
+        @description Orders from the sample webshop in the shared webshop shape (webshop.v1), one row per order
+        @col invoice_number: The invoice the order was billed on; the same number as in the accounting system
+        @col amount_ex_vat: What the order lines add up to after discount, excluding VAT
+        @col shipping_cost: What the carrier charged the company for the order; the customer does not pay it
+
+        SELECT
+            CAST(id AS VARCHAR) AS order_id,
+            CAST(order_number AS VARCHAR) AS order_number,
+            CAST(order_date AS DATE) AS order_date,
+            CAST(invoice_number AS VARCHAR) AS invoice_number,
+            CAST(customer_name AS VARCHAR) AS customer_name,
+            CAST(organization_number AS VARCHAR) AS org_number,
+            CAST(amount_excl_vat AS DECIMAL(18, 2)) AS amount_ex_vat,
+            CAST(shipping_cost AS DECIMAL(18, 2)) AS shipping_cost
+        FROM landing.demo_shop_order
+    - path: transform/bronze/shop_order_line.sql
+      content: |
+        @config materialized=view, schema=bronze
+        @description Order lines from the sample webshop in the shared webshop shape (webshop.v1)
+        @col list_price: Price per unit before discount, excluding VAT
+        @col discount_amount: Discount on the whole line, excluding VAT
+        @col line_amount: Quantity times list price less the discount, excluding VAT
+        @col unit_cost: What one unit cost the company
+        @col campaign: The campaign that gave the discount; empty when there was none
+
+        SELECT
+            CAST(order_id AS VARCHAR) AS order_id,
+            CAST(line_number AS INTEGER) AS line_number,
+            CAST(product_id AS VARCHAR) AS product_id,
+            CAST(product AS VARCHAR) AS product,
+            CAST(product_group AS VARCHAR) AS product_group,
+            CAST(quantity AS INTEGER) AS quantity,
+            CAST(list_price AS DECIMAL(18, 2)) AS list_price,
+            CAST(discount_amount AS DECIMAL(18, 2)) AS discount_amount,
+            CAST(line_amount AS DECIMAL(18, 2)) AS line_amount,
+            CAST(unit_cost AS DECIMAL(18, 2)) AS unit_cost,
+            CAST(campaign AS VARCHAR) AS campaign
+        FROM landing.demo_shop_order_line
+    - path: transform/bronze/shop_product.sql
+      content: |
+        @config materialized=view, schema=bronze
+        @description Products in the sample webshop in the shared webshop shape (webshop.v1)
+        @col list_price: The price today, excluding VAT
+        @col unit_cost: What one unit costs the company today
+
+        SELECT
+            CAST(id AS VARCHAR) AS product_id,
+            CAST(name AS VARCHAR) AS product,
+            CAST(product_group AS VARCHAR) AS product_group,
+            CAST(list_price AS DECIMAL(18, 2)) AS list_price,
+            CAST(unit_cost AS DECIMAL(18, 2)) AS unit_cost
+        FROM landing.demo_shop_product
+  visibility:
+    bronze.shop_order:
+      order_id: [landing.demo_shop_order.id]
+      order_number: [landing.demo_shop_order.order_number]
+      order_date: [landing.demo_shop_order.order_date]
+      invoice_number: [landing.demo_shop_order.invoice_number]
+      customer_name: [landing.demo_shop_order.customer_name]
+      org_number: [landing.demo_shop_order.organization_number]
+      amount_ex_vat: [landing.demo_shop_order.amount_excl_vat]
+      shipping_cost: [landing.demo_shop_order.shipping_cost]
+    bronze.shop_order_line:
+      order_id: [landing.demo_shop_order_line.order_id]
+      line_number: [landing.demo_shop_order_line.line_number]
+      product_id: [landing.demo_shop_order_line.product_id]
+      product: [landing.demo_shop_order_line.product]
+      product_group: [landing.demo_shop_order_line.product_group]
+      quantity: [landing.demo_shop_order_line.quantity]
+      list_price: [landing.demo_shop_order_line.list_price]
+      discount_amount: [landing.demo_shop_order_line.discount_amount]
+      line_amount: [landing.demo_shop_order_line.line_amount]
+      unit_cost: [landing.demo_shop_order_line.unit_cost]
+      campaign: [landing.demo_shop_order_line.campaign]
+    bronze.shop_product:
+      product_id: [landing.demo_shop_product.id]
+      product: [landing.demo_shop_product.name]
+      product_group: [landing.demo_shop_product.product_group]
+      list_price: [landing.demo_shop_product.list_price]
+      unit_cost: [landing.demo_shop_product.unit_cost]

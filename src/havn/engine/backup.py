@@ -11,7 +11,11 @@ import json
 import logging
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
+import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -122,20 +126,233 @@ class BackupError(Exception):
     pass
 
 
+class WarehouseLockedError(BackupError):
+    """Another process has the warehouse open, so this one cannot back it up."""
+    pass
+
+
+# How long a backup waits for running write transactions to finish, so that
+# it can checkpoint, before it gives up.
+_CHECKPOINT_WAIT_S = 60.0
+_CHECKPOINT_POLL_S = 0.1
+# How often a copy is retried when the file changed underneath it.
+_COPY_ATTEMPTS = 5
+
+# Runs in a child process. On POSIX, closing any descriptor of a file drops
+# every fcntl lock the process holds on it, so copying the warehouse from the
+# process that has it open would release DuckDB's own lock and let a second
+# process open the file for writing.
+#
+# The first 12 KiB are DuckDB's file header and its two database headers; each
+# checkpoint writes a new database header, so an unchanged prefix means no
+# checkpoint completed while the copy was running.
+_COPY_SCRIPT = """
+import os, shutil, sys
+src, dst = sys.argv[1], sys.argv[2]
+def head(path):
+    with open(path, "rb") as f:
+        return f.read(12288)
+try:
+    before = head(src)
+    shutil.copyfile(src, dst)
+    with open(dst, "rb+") as f:
+        os.fsync(f.fileno())
+    same = before == head(src) == head(dst)
+except PermissionError as e:
+    print(e, file=sys.stderr)
+    sys.exit(3)
+except OSError as e:
+    print(e, file=sys.stderr)
+    sys.exit(4)
+sys.exit(0 if same else 5)
+"""
+
+
+def _is_lock_error(e: Exception) -> bool:
+    text = str(e).lower()
+    return (
+        "could not set lock" in text
+        or "conflicting lock" in text
+        or "already open" in text
+        or "being used by another process" in text
+    )
+
+
+def _wal_has_data(db_path: Path) -> bool:
+    """Whether any write-ahead log beside ``db_path`` holds something.
+
+    DuckDB keeps ``<file>.wal``, and newer versions a second one while a
+    checkpoint is running. Only ``stat`` is used: see _COPY_SCRIPT.
+    """
+    prefix = db_path.name + "."
+    for p in db_path.parent.iterdir():
+        if p.name.startswith(prefix) and ".wal" in p.name:
+            try:
+                if p.stat().st_size > 0:
+                    return True
+            except FileNotFoundError:
+                continue
+    return False
+
+
+def table_row_counts(conn: duckdb.DuckDBPyConnection) -> dict[str, int]:
+    """Row count per base table of the connection's current database."""
+    tables = conn.execute(
+        "SELECT schema_name, table_name FROM duckdb_tables() "
+        "WHERE database_name = current_database() AND NOT temporary "
+        "ORDER BY schema_name, table_name"
+    ).fetchall()
+    counts: dict[str, int] = {}
+    for schema, name in tables:
+        quoted = ".".join('"' + part.replace('"', '""') + '"' for part in (schema, name))
+        key = f"{schema}.{name}"
+        counts[key] = conn.execute(f"SELECT COUNT(*) FROM {quoted}").fetchone()[0]
+    return counts
+
+
+def _row_count_problem(expected: dict[str, int], actual: dict[str, int]) -> str | None:
+    """What differs between two row-count maps, or None when they agree."""
+    problems = []
+    for name in sorted(expected.keys() | actual.keys()):
+        if name not in actual:
+            problems.append(f"{name} is missing")
+        elif name not in expected:
+            problems.append(f"{name} was not in the warehouse")
+        elif expected[name] != actual[name]:
+            problems.append(f"{name} has {actual[name]:,} rows, expected {expected[name]:,}")
+    if not problems:
+        return None
+    more = f" (and {len(problems) - 3} more)" if len(problems) > 3 else ""
+    return "; ".join(problems[:3]) + more
+
+
+def _checkpoint(conn: duckdb.DuckDBPyConnection, deadline: float) -> None:
+    """CHECKPOINT, waiting for running write transactions until ``deadline``."""
+    while True:
+        try:
+            conn.execute("CHECKPOINT")
+            return
+        except duckdb.TransactionException as e:
+            if time.monotonic() >= deadline:
+                raise BackupError(
+                    "the warehouse is being written to and did not become idle within "
+                    f"{_CHECKPOINT_WAIT_S:.0f} seconds. No backup was made; retry when the "
+                    f"running job or build has finished ({e})"
+                )
+            time.sleep(_CHECKPOINT_POLL_S)
+        except duckdb.Error as e:
+            raise BackupError(f"Cannot checkpoint the warehouse: {e}")
+
+
+def _copy_file(src: Path, dst: Path) -> bool:
+    """Copy the database file; False when a checkpoint ran during the copy."""
+    proc = subprocess.run(
+        [sys.executable, "-I", "-c", _COPY_SCRIPT, str(src), str(dst)],
+        capture_output=True, text=True, stdin=subprocess.DEVNULL,
+    )
+    if proc.returncode == 0:
+        return True
+    if proc.returncode == 5:
+        return False
+    detail = proc.stderr.strip().splitlines()[-1] if proc.stderr.strip() else f"exit code {proc.returncode}"
+    if proc.returncode == 3:
+        raise PermissionError(detail)
+    raise BackupError(f"Cannot copy {src} to {dst}: {detail}")
+
+
+def _consistent_copy(
+    conn: duckdb.DuckDBPyConnection, db_path: Path, dst: Path, *, owns_conn: bool,
+) -> dict[str, int]:
+    """Copy the warehouse as of one moment; returns its row counts then.
+
+    A DuckDB file on disk is the state at the last checkpoint. Transactions
+    committed since are in the write-ahead log, and data blocks a checkpoint
+    left behind may be reused by the next one, so a copy is only good if the
+    log was empty when the counts were taken and no checkpoint ran until the
+    copy was done. An open write transaction keeps checkpoints out; other
+    sessions can go on reading and committing (their commits go to the log and
+    are not part of this backup).
+    """
+    deadline = time.monotonic() + _CHECKPOINT_WAIT_S
+    copies = 0
+    while copies < _COPY_ATTEMPTS and (copies == 0 or time.monotonic() < deadline):
+        _checkpoint(conn, deadline)
+        conn.execute("BEGIN TRANSACTION")
+        try:
+            # Never committed: creating something is what makes this a write
+            # transaction, which is what holds checkpoints back.
+            conn.execute(f'CREATE TABLE main."__havn_backup_{uuid.uuid4().hex}" (i INTEGER)')
+            guard_counts = table_row_counts(conn)
+            counts = {k: v for k, v in guard_counts.items() if not k.startswith("main.__havn_backup_")}
+            if _wal_has_data(db_path):
+                # Something was committed after the checkpoint.
+                if time.monotonic() >= deadline:
+                    break
+                continue
+            copies += 1
+            try:
+                if _copy_file(db_path, dst):
+                    return counts
+            except PermissionError as e:
+                if not owns_conn:
+                    raise BackupError(
+                        f"This system does not allow copying {db_path} while the server has it "
+                        "open. Stop `havn serve` and run `havn backup` "
+                        f"({e})"
+                    )
+                # Windows: an open database file cannot be read by anyone.
+                conn.execute("ROLLBACK")
+                conn.close()
+                try:
+                    if _copy_file(db_path, dst) and not _wal_has_data(db_path):
+                        return counts
+                except PermissionError as e2:
+                    raise WarehouseLockedError(f"Cannot read {db_path}: {_LOCKED_HINT} ({e2})")
+                raise BackupError(f"{db_path} was changed by another process during the backup")
+        except duckdb.Error as e:
+            raise BackupError(f"Cannot read the warehouse: {e}")
+        finally:
+            try:
+                conn.execute("ROLLBACK")
+            except duckdb.Error:
+                pass
+    raise BackupError(
+        "the warehouse kept changing while it was being copied. No backup was "
+        "made; retry when the running job or build has finished"
+    )
+
+
+def _open_for_backup(db_path: Path) -> duckdb.DuckDBPyConnection:
+    try:
+        # A backup is a copy of the warehouse as it is; taking one must not
+        # upgrade the metadata schema first.
+        return connect(db_path, migrate=False)
+    except duckdb.Error as e:
+        if _is_lock_error(e):
+            raise WarehouseLockedError(f"Cannot open {db_path}: {_LOCKED_HINT} ({e})")
+        raise BackupError(f"Cannot open {db_path}: {e}")
+
+
 def create_backup(
     project_dir: Path,
     db_path: Path,
     output: Path | None = None,
     verify: bool = True,
     note: str = "",
+    conn: duckdb.DuckDBPyConnection | None = None,
 ) -> dict[str, Any]:
-    """Create a verified backup of the warehouse database.
+    """Create a consistent backup of the warehouse database.
 
-    1. CHECKPOINT to flush the WAL
-    2. Copy the .duckdb file
-    3. Verify the copy with PRAGMA integrity_check (optional)
+    1. CHECKPOINT, and hold further checkpoints back (see _consistent_copy)
+    2. Count the rows of every table and copy the .duckdb file
+    3. Open the copy and compare its row counts with those (optional)
     4. Compute SHA-256 checksum
-    5. Record in manifest
+    5. Record in manifest, row counts included
+
+    ``conn`` is a cursor of the connection this process already has on the
+    warehouse (the server's); without it the file is opened here. A warehouse
+    another process holds raises :class:`WarehouseLockedError`: copying the
+    file from outside would miss what is still in its write-ahead log.
 
     Returns backup metadata dict.
     """
@@ -149,50 +366,52 @@ def create_backup(
         ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         stem = db_path.stem
         output = backups_dir / f"{stem}-{ts}.duckdb"
+    elif _same_file(output, db_path):
+        raise BackupError("The backup cannot be written over the warehouse itself")
 
     # Ensure parent directory exists
     output.parent.mkdir(parents=True, exist_ok=True)
 
-    # 1. Flush WAL via CHECKPOINT
-    _conn = None
+    # Written under another name first, so a failed backup neither leaves a
+    # file that looks like one nor destroys an older one at the same path.
+    partial = output.with_name(f".{output.name}.{uuid.uuid4().hex[:8]}.partial")
+    owns_conn = conn is None
+    if conn is None:
+        conn = _open_for_backup(db_path)
     try:
-        # A backup is a copy of the warehouse as it is; taking one must not
-        # upgrade the metadata schema first.
-        _conn = connect(db_path, migrate=False)
-        _conn.execute("CHECKPOINT")
-    except Exception as e:
-        logger.warning("CHECKPOINT skipped (proceeding with copy): %s", e)
-    finally:
-        if _conn is not None:
-            try:
-                _conn.close()
-            except Exception:
-                pass
-
-    # 2. Copy
-    try:
-        shutil.copy2(str(db_path), str(output))
-    except PermissionError as e:
-        output.unlink(missing_ok=True)
-        raise BackupError(f"Cannot read {db_path}: {_LOCKED_HINT} ({e})")
-    except OSError as e:
-        output.unlink(missing_ok=True)
-        raise BackupError(f"Cannot copy {db_path} to {output}: {e}")
-
-    # 3. Verify integrity (open read-only, query metadata)
-    verified = False
-    if verify:
         try:
-            verify_conn = duckdb.connect(str(output), read_only=True)
-            # Verify we can read the catalog and count tables
-            verify_conn.execute(
-                "SELECT COUNT(*) FROM information_schema.tables"
-            ).fetchone()
-            verify_conn.close()
+            row_counts = _consistent_copy(conn, db_path, partial, owns_conn=owns_conn)
+        finally:
+            if owns_conn:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
+        verified = False
+        if verify:
+            try:
+                copy_conn = duckdb.connect(str(partial), read_only=True)
+                try:
+                    problem = _row_count_problem(row_counts, table_row_counts(copy_conn))
+                finally:
+                    copy_conn.close()
+            except Exception as e:
+                raise BackupError(f"Failed to verify backup: {e}")
+            if problem:
+                raise BackupError(f"Failed to verify backup: {problem}")
             verified = True
-        except Exception as e:
-            output.unlink(missing_ok=True)
-            raise BackupError(f"Failed to verify backup: {e}")
+
+        try:
+            shutil.copymode(str(db_path), str(partial))
+            os.replace(partial, output)
+        except OSError as e:
+            raise BackupError(f"Cannot write {output}: {e}")
+    finally:
+        try:
+            partial.unlink(missing_ok=True)
+        except OSError:
+            pass
 
     # 4. Checksum
     sha256 = _compute_sha256(output)
@@ -206,6 +425,7 @@ def create_backup(
         "timestamp": datetime.now().isoformat(),
         "verified": verified,
         "note": note,
+        "row_counts": row_counts,
     }
 
     manifest = _load_manifest(project_dir)
@@ -213,6 +433,23 @@ def create_backup(
     _save_manifest(project_dir, manifest)
 
     return entry
+
+
+def move_backup(project_dir: Path, entry: dict[str, Any], output: Path) -> dict[str, Any]:
+    """Move a recorded backup to ``output`` and update its manifest entry."""
+    source = Path(entry["path"])
+    try:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(source), str(output))
+    except OSError as e:
+        raise BackupError(f"The backup was made at {source} but could not be moved to {output}: {e}")
+    manifest = _load_manifest(project_dir)
+    for recorded in manifest:
+        if recorded.get("path") == entry["path"]:
+            recorded["path"] = str(output)
+            recorded["filename"] = output.name
+    _save_manifest(project_dir, manifest)
+    return {**entry, "path": str(output), "filename": output.name}
 
 
 def restore_backup(
@@ -243,6 +480,17 @@ def restore_backup(
             raise BackupError(
                 f"Backup failed verification: {result.get('error', 'unknown error')}"
             )
+
+    if db_path.exists():
+        # Replacing the file under a process that has it open (on POSIX the
+        # rename succeeds) would leave that process writing to a deleted file
+        # and its log beside the restored one.
+        try:
+            duckdb.connect(str(db_path), read_only=True).close()
+        except duckdb.Error as e:
+            if _is_lock_error(e):
+                raise WarehouseLockedError(f"Cannot replace {db_path}: {_LOCKED_HINT}")
+            # A damaged warehouse is a reason to restore, not to refuse.
 
     db_path.parent.mkdir(parents=True, exist_ok=True)
     # Same directory as the target, so os.replace is a rename and not a copy.
@@ -301,8 +549,9 @@ def verify_backup(backup_path: Path, project_dir: Path | None = None) -> dict[st
 
     A tracked backup whose SHA-256 no longer matches the manifest is invalid
     even when DuckDB can still open it (bit rot, a partial overwrite, an
-    edit). The file is then opened read-only and its schemas and tables are
-    counted. ``project_dir`` locates the manifest; without it the manifest
+    edit). The file is then opened read-only, and the rows of every table are
+    compared with the counts recorded when the backup was taken. A backup from
+    before havn recorded them is checked without. ``project_dir`` locates the manifest; without it the manifest
     beside the backup (the default ``_backups/`` layout) is used.
     """
     if not backup_path.exists():
@@ -334,9 +583,6 @@ def verify_backup(backup_path: Path, project_dir: Path | None = None) -> dict[st
         }
 
     try:
-        # Verify by reading catalog metadata
-        integrity_ok = True
-
         # Count objects
         schemas = conn.execute(
             "SELECT DISTINCT table_schema FROM information_schema.tables "
@@ -348,16 +594,31 @@ def verify_backup(backup_path: Path, project_dir: Path | None = None) -> dict[st
             "WHERE table_catalog = current_database() "
             "AND table_schema NOT IN ('information_schema', 'pg_catalog')"
         ).fetchone()[0]
+        recorded = entry.get("row_counts") if entry else None
+        problem = _row_count_problem(recorded, table_row_counts(conn)) if recorded is not None else None
 
         conn.close()
 
+        if problem:
+            return {
+                "path": str(backup_path),
+                "valid": False,
+                "sha256": sha256,
+                "expected_sha256": expected,
+                "checksum_match": True if expected else None,
+                "rows_match": False,
+                "error": f"the rows do not match what was recorded with the backup: {problem}",
+            }
+
         return {
             "path": str(backup_path),
-            "valid": integrity_ok,
+            "valid": True,
             "sha256": sha256,
             "expected_sha256": expected,
             # None: untracked backup, nothing to compare against.
             "checksum_match": True if expected else None,
+            # None: a backup without recorded row counts.
+            "rows_match": True if recorded is not None else None,
             "size_bytes": backup_path.stat().st_size,
             "schemas": [s[0] for s in schemas],
             "table_count": table_count,

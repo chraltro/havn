@@ -21,6 +21,7 @@ Three things that older versions had in `project.yml` have files of their own: j
 | `branches` | A warehouse for each git branch | [Branches](branches.md) |
 | `streams` | Pipelines in the older form | [below](#streams) |
 | `scheduler` | How schedules run | [below](#scheduler) |
+| `server` | Which reverse proxies are trusted | [below](#server) |
 | `packages` | Shared models and macros | [below](#packages) |
 | `models` | The key of a model, for `havn diff` | [below](#models) |
 | `snapshots` | Column names in snapshot models | [Transforms](transforms.md#snapshot-models-scd2) |
@@ -143,6 +144,15 @@ scheduler:
 file in `orchestration/` can set its own. `timezone: local` on a stream or
 job means the server's local time even when the project default is a zone.
 
+## Server
+
+```yaml
+server:
+  trusted_proxies: [172.18.0.0/16]   # whose X-Forwarded-For is believed
+```
+
+See [Behind a reverse proxy](auth.md#behind-a-reverse-proxy). `havn serve --trusted-proxy` replaces the list.
+
 ## Packages
 
 ```yaml
@@ -210,7 +220,8 @@ alerts:
 |--------|---------|---------|
 | `channels` | every address that is set | Where to send |
 | `slack_webhook_url`, `webhook_url` | none | The addresses |
-| `on_success`, `on_failure` | `true` | Send when a run ends well or badly |
+| `on_success` | `true` | Send when a run succeeds |
+| `on_failure` | `true` | Send when a stream, a job or a scheduled report fails |
 | `freshness_hours` | `24` | After how long a model counts as stale |
 
 [Quality](quality.md#alerts) lists what gives an alert.
@@ -241,6 +252,8 @@ havn also reads a few variables from the environment itself:
 | Variable | Meaning |
 |----------|---------|
 | `HAVN_TOKEN` | Token that commands use when they go through a server with sign-in |
+| `HAVN_AUTH`, `HAVN_SCHEDULE` | `1` does the same as `havn serve --auth` and `--schedule` |
+| `HAVN_SETUP_CODE`, `HAVN_SETUP` | Protect the creation of the first account; see [Servers others can reach](auth.md#servers-others-can-reach) |
 | `HAVN_LOG_FORMAT` | `json` for one JSON object per log line; see [Observability](observability.md#logs) |
 | `HAVN_BRANCH` | Name of the git branch, where git cannot tell; see [Branches](branches.md) |
 | `HAVN_METRICS_TOKEN` | Turns `/metrics` on with this token; see [Telemetry](telemetry.md) |

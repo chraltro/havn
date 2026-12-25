@@ -662,3 +662,40 @@ def test_setup_is_refused_when_auth_is_off(api):
         server_app.AUTH_ENABLED = True
     assert r.status_code == 400, r.text
     assert _server_sql("SELECT COUNT(*) FROM _havn.users")[0][0] == 0
+
+
+def test_cli_creates_a_user_with_attributes_and_a_password_from_stdin(api):
+    from typer.testing import CliRunner
+
+    from havn.cli import app as cli_app
+    from havn.server import deps
+
+    deps.reset_shared_conn()
+    here = ["-p", str(api.dir)]
+
+    def create(*args, stdin=None):
+        ran = CliRunner().invoke(cli_app, ["users", "create", *args, *here], input=stdin)
+        return ran.exit_code, " ".join(ran.output.split())
+
+    made, out = create("kari", "--password-stdin", "--role", "admin",
+                       "--attribute", "simple_only=true", "-a", "Region=nord=vest", stdin="long enough pw\n")
+    assert made == 0, out
+    assert "long enough" not in out
+    for args, stdin, says in [
+        (("ola",), None, "either as an argument or with --password-stdin"),
+        (("ola", "long-enough", "--password-stdin"), "long-enough\n", "either as an argument or with --password-stdin"),
+        (("ola", "--password-stdin"), "short\n", "at least 8 characters"),
+        (("ola", "long-enough", "-a", "simple_only"), None, "must be key=value"),
+        (("ola", "long-enough", "-a", "a=1", "-a", "A=2"), None, "is given twice"),
+        (("ola", "long-enough", "-a", "simple only=true"), None, "Invalid attribute name"),
+    ]:
+        code, out = create(*args, stdin=stdin)
+        assert (code, says in out) == (1, True), out
+    # The plain form still works, and a refused one left nothing behind.
+    assert create("ola", "long-enough")[0] == 0
+
+    token = _login(api.app, "kari", "long enough pw").json()["token"]
+    client = TestClient(api.app)
+    me = client.get("/api/auth/me", headers=_bearer(token)).json()
+    assert (me["role"], me["attributes"]) == ("admin", {"simple_only": "true", "region": "nord=vest"})
+    assert client.get("/api/files", headers=_bearer(token)).status_code == 403

@@ -145,6 +145,9 @@ class BaseConnector:
     - ``test_connection(config)``: verify the connection works
     - ``discover(config)``: list available tables / resources
     - ``generate_script(config, tables, target_schema)``: emit a Python ingest script
+
+    The script is code that runs on the server, so values from ``config`` go
+    into it through ``havn.engine.connector_script``, never as plain text.
     """
 
     name: str = ""
@@ -179,6 +182,7 @@ class BaseConnector:
 # ---------------------------------------------------------------------------
 
 CONNECTORS: dict[str, type[BaseConnector]] = {}
+_builtins_loaded = False
 
 
 def register_connector(cls: type[BaseConnector]) -> type[BaseConnector]:
@@ -189,8 +193,15 @@ def register_connector(cls: type[BaseConnector]) -> type[BaseConnector]:
 
 def _ensure_connectors_loaded() -> None:
     """Ensure built-in connectors are registered (lazy import)."""
-    if not CONNECTORS:
-        import havn.connectors  # noqa: F401
+    global _builtins_loaded
+    if _builtins_loaded:
+        return
+    # One registered from outside, under a built-in's name too, stays.
+    outside = dict(CONNECTORS)
+    import havn.connectors  # noqa: F401
+
+    CONNECTORS.update(outside)
+    _builtins_loaded = True
 
 
 def get_connector(name: str) -> BaseConnector:
@@ -249,7 +260,7 @@ def validate_identifier(value: str, label: str = "identifier") -> str:
 
     Raises ``ValueError`` if the value contains unsafe characters.
     """
-    if not value or not _IDENTIFIER_RE.match(value):
+    if not value or not _IDENTIFIER_RE.fullmatch(value):
         raise ValueError(
             f"Invalid {label}: {value!r}. "
             "Must start with a letter or underscore and contain only "
@@ -348,7 +359,10 @@ def setup_connector(
             yml_params[pspec.name] = val
 
     # 5. Generate ingest script (secrets are now ${ENV_VAR} references)
-    script_content = connector.generate_script(script_config, tables, target_schema)
+    try:
+        script_content = connector.generate_script(script_config, tables, target_schema)
+    except ValueError as e:
+        return {"status": "error", "error": str(e)}
     script_filename = f"connector_{safe_name}.py"
     ingest_dir = project_dir / "ingest"
     ingest_dir.mkdir(parents=True, exist_ok=True)
@@ -521,7 +535,10 @@ def regenerate_connector(
         tables = sanitized
 
     # Generate new script
-    script_content = connector.generate_script(config, tables, target_schema)
+    try:
+        script_content = connector.generate_script(config, tables, target_schema)
+    except ValueError as e:
+        return {"status": "error", "error": str(e)}
     script_filename = f"connector_{safe_name}.py"
     script_path = project_dir / "ingest" / script_filename
     script_path.parent.mkdir(parents=True, exist_ok=True)

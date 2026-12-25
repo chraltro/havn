@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amount, cell, figure, measured, period, when } from "../format";
+import { amount, cell, decimals, figure, figures, measured, period, when } from "../format";
 import { columnLabel, STRINGS, tr } from "../strings";
 import { checksLine, headlineSentence } from "../summary";
 import { fixtures } from "./helpers";
@@ -70,6 +70,18 @@ describe("format", () => {
   });
 });
 
+describe("numbers in one column", () => {
+  it("have the same decimals, whatever noise a float carries", () => {
+    expect(decimals([100, 100.00000000000001, null], "DOUBLE")).toBe(0);
+    expect(cell("nb", 100.00000000000001, { name: "share", type: "DOUBLE" })).toBe("100");
+    expect(decimals([100, 61.68], "DOUBLE")).toBe(2);
+    expect(cell("nb", 100, { name: "share", type: "DOUBLE" }, 2)).toBe("100,00");
+    expect(plain(measured("nb", 99.99999999999999, "%"))).toBe("100 %");
+    const write = figures("nb", [100, 88.13]);
+    expect([write(100), write(88.13)]).toEqual(["100,00", "88,13"]);
+  });
+});
+
 describe("one of something", () => {
   it("is not written in the plural", () => {
     expect(tr("nb", "sources.rows", { tables: 1, rows: "1" })).toBe("1 tabell, 1 rad");
@@ -86,6 +98,8 @@ describe("the lines under a figure", () => {
       "17 kunder. Størst er Aasen Landskap AS med 293 334. Oktober 2026 viste 1 488 151.",
     );
     expect(plain(headlineSentence("nb", { ...headline, unit: "kr" }, preview.columns))).toContain("med 293 334 kr.");
+    // With a second number in the table the rows are still customers.
+    expect(plain(headlineSentence("nb", headline, [...preview.columns, "days_overdue"]))).toMatch(/^17 kunder\./);
     const bare = { ...headline, top: null, previous: null, count: null };
     expect(headlineSentence("nb", bare, preview.columns)).toBe("");
   });
@@ -127,6 +141,9 @@ describe("the lines under a figure", () => {
     });
     const failed = [...checks, { id: "x", label: "Totalen", status: "fail", detail: "Avviker med 10,00" }];
     expect(checksLine("nb", failed, "failed", false)).toEqual({ tone: "fail", text: "Totalen: Avviker med 10,00." });
+    // A second number without a control of its own does not hide that the first one agrees.
+    const second = { id: "metric_margin", label: "Dekningsgrad", status: "warn", detail: "ikke kontrollert mot kilden" };
+    expect(checksLine("nb", [...checks, second], "ok", false).tone).toBe("pass");
     expect(checksLine("nb", checks, "stale", false).tone).toBe("wait");
     expect(checksLine("nb", [], "ok", false).tone).toBe("wait");
   });

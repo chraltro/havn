@@ -106,7 +106,12 @@ havn backup [--output PATH] [--no-verify] [--note TEXT] [--keep N] [--project PA
 | `--note` | none | Attach a note to the backup manifest entry |
 | `--keep` | none | Retention: keep only the last N backups (N >= 1), remove older ones |
 
-Flushes the DuckDB WAL, copies the database file, computes a SHA-256 checksum, and tracks the backup in `_backups/manifest.json`.
+A backup holds the warehouse as of one moment. The command copies the database file while holding checkpoints back, counts the rows of every table, opens the copy and compares. The counts and a SHA-256 checksum are recorded in `_backups/manifest.json`.
+
+Only the process that has a DuckDB file open can copy it safely, so:
+
+- With `havn serve` running, the server takes the backup and the command reports it. If the server runs with `--auth`, set `HAVN_TOKEN` to the token of an editor or admin (see [Tokens](auth.md#tokens)).
+- With another process holding the warehouse, or a write that does not finish within a minute, no backup is made. The command says why and exits with status 1, so a scheduled `havn backup` that failed can be noticed.
 
 ### havn backup-list
 
@@ -125,6 +130,8 @@ Verify the integrity of a backup file against its stored checksum.
 ```bash
 havn backup-verify BACKUP_PATH [--project PATH]
 ```
+
+The file must match its recorded checksum, open as a DuckDB database, and hold as many rows in every table as were recorded with the backup. Backups made before havn recorded row counts are checked without them.
 
 ### havn clear
 
@@ -960,10 +967,14 @@ Manage platform users for `havn serve --auth`. See [Auth](auth.md).
 ```bash
 havn users list [--project PATH]
 havn users create USERNAME PASSWORD [--role admin|editor|viewer] [--project PATH]
+havn users create USERNAME --password-stdin [--attribute KEY=VALUE]... [--project PATH]
 havn users delete USERNAME [--project PATH]
 ```
 
 The password must be at least 8 characters. `--role, -r` defaults to `viewer`.
+
+- `--password-stdin` reads the password from standard input. A password given as an argument ends up in the shell history and is visible to other users of the machine while the command runs.
+- `--attribute, -a` sets a user attribute and can be repeated: `-a simple_only=true -a region=nord`. The value is stored as text.
 
 ## Server
 
@@ -972,17 +983,21 @@ The password must be at least 8 characters. `--role, -r` defaults to `viewer`.
 Start the web UI server.
 
 ```bash
-havn serve [--port PORT] [--host HOST] [--auth] [--schedule] [--watch] [--env NAME] [--project PATH]
+havn serve [--port PORT] [--host HOST] [--auth] [--watch] [--schedule] [--trusted-proxy ADDRESS]... [--env NAME] [--project PATH]
 ```
 
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--port` | 3000 | Server port |
 | `--host` | 127.0.0.1 | Server host |
-| `--auth` | false | Require [sign-in](auth.md) |
-| `--schedule, -s` | false | Run [schedules](scheduler.md) in the server |
+| `--auth` | false | Require [sign-in](auth.md). Also `HAVN_AUTH=1` in the environment |
 | `--watch, -w` | false | Rebuild models when their files change |
+| `--schedule, -s` | false | Run [schedules](scheduler.md) in the server. Also `HAVN_SCHEDULE=1` in the environment |
+| `--trusted-proxy` | none | Address or network of a reverse proxy whose `X-Forwarded-For` is believed; repeatable. See [Behind a reverse proxy](auth.md#behind-a-reverse-proxy) |
 | `--env, -e` | none | Environment to use |
+
+A server that listens on another address than this machine's own without
+`--auth` prints a warning: everyone who can reach it is an admin.
 
 ## Environments and Packages
 
@@ -1065,7 +1080,7 @@ havn registry reject ID               # delete the candidate
 
 ### havn ai usage
 
-Tokens used by the simple view's language model, per day and model. A `~` marks a figure estimated from the length of the text, for providers that report no count.
+Tokens used by the language model, per day and model, for the simple view and for Ask (`used_by`). A `~` marks a figure estimated from the length of the text, for providers that report no count.
 
 ```bash
 havn ai usage                    # this month (UTC)

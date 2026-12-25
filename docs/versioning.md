@@ -160,7 +160,7 @@ havn backup-verify <path>
 havn backup-restore <path>     # stop havn serve first
 ```
 
-A backup is a full copy of `warehouse.duckdb`, checked by opening it, with a SHA-256 sum in `_backups/manifest.json`. `havn backup-restore` checks the file before it replaces the warehouse. The **Home** page shows when the last backup was made.
+Backups are full copies of the DuckDB file as of one moment, checked against the warehouse's row counts, for example `_backups/warehouse-20250115_060000_000000.duckdb`. With `havn serve` running, the server takes the backup; see the [CLI Reference](cli-reference.md#havn-backup). The SHA-256 sum of each is in `_backups/manifest.json`. `havn backup-restore` checks the file before it replaces the warehouse. The **Home** page shows when the last backup was made.
 
 Backups are not made on a schedule by havn itself. Use the scheduler of the operating system, and copy the files to another machine: a backup on the same disk goes when the disk goes.
 

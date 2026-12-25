@@ -1,0 +1,322 @@
+"""Spreadsheets as a source of the simple view: upload, preview, load, replace, disconnect."""
+
+from __future__ import annotations
+
+import json
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+import yaml
+
+from havn.engine.wizard import jobs, sessions
+from havn.engine.wizard.flows import spreadsheet
+from tests.test_spreadsheet_reader import CELLS, STRINGS, xlsx
+from tests.test_wizard_disconnect import start
+from tests.test_wizard_new_question import connect_sample, step_to
+from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
+    answer,
+    client_for,
+    decisions_of,
+    project,
+    query,
+    settle,
+)
+
+BUDGET = (
+    "Salgsbudsjett 2026;;;\r\n;;;\r\n"
+    "Dato;Varegruppe;Kundenr;Budsjettert salg\r\n"
+    "01.12.2026;Arbeidsklær;0042;196 000,00\r\n"
+    "01.12.2026;Verktøy;0043;168 000,50\r\n"
+).encode("cp1252")
+
+
+def upload(c, body: dict, data: bytes, name: str = "Budsjett.csv"):
+    return c.post(f"/api/wizard/sessions/{body['session']['id']}/upload", params={"name": name}, content=data)
+
+
+def choose(c) -> dict:
+    return step_to(c, start(c, "new_source"), "continue", {"selected": ["spreadsheet"]}, expect="upload")
+
+
+def to_preview(c, data: bytes, name: str = "Salgsbudsjett 2026", filename: str = "Budsjett.csv", expect: str = "preview") -> dict:
+    body = choose(c)
+    r = upload(c, body, data, filename)
+    assert r.status_code == 200, r.text
+    return step_to(c, body, "continue", {"fields": {"file": filename, "name": name}}, expect=expect)
+
+
+def finish(c, body: dict, **values) -> dict:
+    body = step_to(c, body, "load", values, expect="column_review")
+    return step_to(c, body, "save", {"decisions": decisions_of(body["step"])}, expect="source_done")
+
+
+def add(c, data: bytes, name: str) -> dict:
+    return finish(c, to_preview(c, data, name))
+
+
+def stored(project: Path) -> list[str]:  # noqa: F811
+    return [p.name for d in ("files", "uploads") for p in sorted((project / ".havn/wizard" / d).glob("*")) if p.name != ".gitignore"]
+
+
+def test_a_budget_from_norwegian_excel(project):  # noqa: F811
+    with client_for(project) as c:
+        body = to_preview(c, BUDGET)
+        props = body["step"]["props"]
+        assert props["header"]["value"] == "3" and props["row_count"] == 2
+        assert [(x["label"], x["kind"]) for x in props["choices"]] == [
+            ("Dato", "date"), ("Varegruppe", "text"), ("Kundenr", "text"), ("Budsjettert salg", "number")]
+        assert props["rows"][0] == ["2026-12-01", "Arbeidsklær", "0042", 196000]
+
+        body = step_to(c, body, "load", {"kinds": {"Kundenr": "skip"}}, expect="column_review")
+        (table,) = body["step"]["props"]["tables"]
+        assert table["label"] == "Salgsbudsjett 2026" and table["name"] == "sheet_salgsbudsjett_2026"
+        assert [x.get("label") for x in table["columns"]] == ["Dato", "Varegruppe", "Budsjettert salg"]
+        decisions = decisions_of(body["step"])
+        decisions["landing.sheet_salgsbudsjett_2026"]["varegruppe"] = False
+        body = step_to(c, body, "save", {"decisions": decisions}, expect="source_done")
+        assert "Salgsbudsjett 2026" in body["step"]["props"]["text"]
+
+        for schema in ("landing", "bronze"):
+            assert query(f"SELECT * FROM {schema}.sheet_salgsbudsjett_2026 ORDER BY 3 DESC")[0][1:] == ("Arbeidsklær", Decimal("196000.00"))
+        types = dict(query("SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'landing'"))
+        assert types == {"dato": "DATE", "varegruppe": "VARCHAR", "budsjettert_salg": "DECIMAL(18,2)"}
+        view = (project / "transform/bronze/sheet_salgsbudsjett_2026.sql").read_text()
+        assert "@col budsjettert_salg: Budsjettert salg" in view and "materialized=view" in view
+        assert dict(query("SELECT column_name, visible FROM _havn.ai_column_visibility WHERE schema_name = 'bronze'")) == {
+            "dato": True, "varegruppe": False, "budsjettert_salg": True}
+
+        # The sources page changes both, and the table is not listed as somebody else's.
+        at = "/api/simple/sources/sheet_salgsbudsjett_2026/visibility"
+        decisions["landing.sheet_salgsbudsjett_2026"]["varegruppe"] = True
+        assert c.put(at, json={"decisions": decisions}).status_code == 200
+        assert query("SELECT visible FROM _havn.ai_column_visibility WHERE schema_name = 'bronze' AND column_name = 'varegruppe'") == [(True,)]
+        assert {t["source"] for t in c.get("/api/simple/tables").json()["tables"]} == {"sheet_salgsbudsjett_2026"}
+        assert all((project / ".havn/wizard" / d / ".gitignore").read_text() == "*\n" for d in ("files", "uploads", "sessions"))
+        (source,) = c.get("/api/simple/home").json()["sources"]
+        assert source["label"] == "Salgsbudsjett 2026" and source["rows"] == 2 and source["status"] == "ok" and source["replaceable"]
+
+
+def test_several_files_and_a_new_file_for_one(project):  # noqa: F811
+    with client_for(project) as c:
+        add(c, BUDGET, "Budsjett")
+        add(c, "Ordrenr;Beløp\n1;10,50\n2;20\n".encode(), "Ordre")
+        body = choose(c)
+        upload(c, body, BUDGET)
+        r = answer(c, body, "continue", {"fields": {"file": "x", "name": "budsjett"}})
+        assert r.status_code == 400 and "name" in r.json()["field_errors"]
+        first = stored(project)
+        assert len([f for f in first if f.startswith("sheet_")]) == 2
+
+        body = start(c, "new_source", source="sheet_ordre")
+        assert body["step"]["state"] == "upload" and [f["name"] for f in body["step"]["props"]["fields"]] == ["file"]
+        # The columns have moved, one is new, and a type the user can see is kept.
+        upload(c, body, "Dato;Beløp;Ordrenr\n01.01.2026;5;3\n".encode())
+        body = step_to(c, body, "continue", {"fields": {"file": "ny.csv"}}, expect="preview")
+        body = finish(c, body)
+        assert query("SELECT * FROM landing.sheet_ordre")[0][1:] == (5, "3")
+        assert query("SELECT count(*) FROM landing.sheet_budsjett") == [(2,)]
+        assert query("SELECT count(*) FROM bronze.sheet_ordre WHERE dato IS NOT NULL") == [(1,)]
+        now = stored(project)
+        assert len([f for f in now if f.startswith("sheet_")]) == 2 and now != first, "the old file is gone"
+
+        # The generated scripts load the same files again on their own.
+        for name in ("sheet_ordre", "sheet_budsjett"):
+            query(f"DELETE FROM landing.{name}")
+            from havn.server.wizard_runtime import ServerRuntime
+
+            assert ServerRuntime().run_script(f"ingest/connector_{name}.py", {"username": "local", "role": "admin"})["status"] == "success"
+        assert query("SELECT count(*) FROM landing.sheet_budsjett") == [(2,)]
+        assert "root" not in yaml.safe_load((project / "project.yml").read_text())["connections"]["sheet_ordre"]
+
+
+def test_a_new_file_without_a_column_that_is_used(project):  # noqa: F811
+    with client_for(project) as c:
+        add(c, "Gruppe;Beløp;Tekst\nA;10,50;x\n".encode(), "Ordre")
+
+        def replace(data: str) -> dict:
+            body = start(c, "new_source", source="sheet_ordre")
+            upload(c, body, data.encode())
+            return step_to(c, body, "continue", {"fields": {"file": "ny.csv"}}, expect="preview")
+
+        body = replace("Gruppe;Beløp\nB;1\n")
+        assert "Tekst" in body["step"]["props"]["notes"][0]["text"] and "load" in [a["id"] for a in body["step"]["actions"]]
+        finish(c, body)
+
+        (project / "transform/gold/mine.sql").write_text("@config materialized=table\n\nSELECT gruppe, sum(belop) AS n FROM bronze.sheet_ordre GROUP BY 1\n")
+        # A change of type: what is built on the old rows is built again with the new ones.
+        finish(c, replace("Gruppe;Beløp\nC;7,25\nC;1\n"))
+        assert query("SELECT * FROM gold.mine") == [("C", Decimal("8.25"))]
+        body = replace("Gruppe;Tekst\nB;1\n")
+        assert "Beløp" in body["step"]["props"]["notes"][0]["text"] and "load" not in [a["id"] for a in body["step"]["actions"]]
+        assert query("SELECT DISTINCT gruppe FROM landing.sheet_ordre") == [("C",)]
+
+
+def test_another_header_row_and_sheet(project):  # noqa: F811
+    with client_for(project) as c:
+        body = to_preview(c, BUDGET)
+        body = step_to(c, body, "reread", {"header": "0"}, expect="preview")
+        assert body["step"]["props"]["choices"][0]["label"] == "Column 1" and body["step"]["props"]["row_count"] == 4
+        assert answer(c, body, "reread", {"header": "99"}).status_code == 400
+        body = step_to(c, body, "reread", {"header": "3"}, expect="preview")
+        assert body["step"]["props"]["row_count"] == 2
+
+        two = '<row r="1"><c r="A1" t="inlineStr"><is><t>Navn</t></is></c><c r="B1" t="inlineStr"><is><t>Antall</t></is></c></row>' \
+              '<row r="2"><c r="A2" t="inlineStr"><is><t>x</t></is></c><c r="B2"><v>5</v></c></row>'
+        body = to_preview(c, xlsx({"En": CELLS, "To": two}, STRINGS), "Bok", "bok.xlsx")
+        assert body["step"]["props"]["sheet"] == {"value": "En", "options": [{"id": "En", "label": "En"}, {"id": "To", "label": "To"}]}
+        body = step_to(c, body, "reread", {"sheet": "To", "header": "3"}, expect="preview")
+        assert body["step"]["props"]["header"]["value"] == "1", "found anew for another sheet"
+        finish(c, body)
+        assert query("SELECT * FROM bronze.sheet_bok") == [("x", 5)]
+
+
+def test_choices_for_columns(project):  # noqa: F811
+    with client_for(project) as c:
+        body = to_preview(c, "Kode;Mest tall;Dato\nA1;5;01.01.2026\nA2;ukjent;02.01.2026\n".encode(), "Valg")
+        assert body["step"]["props"]["choices"][1]["misfits"] == {"number": 1, "date": 2}
+        for bad in ({"kinds": {"Kode": "integer"}}, {"kinds": {"Kode": "skip", "Mest tall": "skip", "Dato": "skip"}}):
+            assert answer(c, body, "load", bad).status_code == 400
+        finish(c, body, kinds={"Mest tall": "number", "Dato": "text"})
+        assert query("SELECT * FROM bronze.sheet_valg ORDER BY 1") == [("A1", 5, "01.01.2026"), ("A2", None, "02.01.2026")]
+
+
+def test_names_that_would_be_sql(project):  # noqa: F811
+    header = 'Select;"a""; DROP TABLE x; --";"@config materialized=table\n@assert false";2026;select;'
+    with client_for(project) as c:
+        add(c, f"{header}\nx;y;z;1;w;v\n".encode(), "'; DROP SCHEMA landing; -- \n@assert false")
+        (name,) = [t["name"] for t in c.get("/api/simple/tables").json()["tables"] if t["schema"] == "bronze"]
+        assert name == "sheet_drop_schema_landing_assert_false"
+        assert [r[0] for r in query(f"DESCRIBE bronze.{name}")] == [
+            "select_col", "a_drop_table_x", "config_materialized_table_assert_false", "c_2026", "select_col_2", "column_6"]
+        assert query(f"SELECT * FROM bronze.{name}") == [("x", "y", "z", 1, "w", "v")]
+
+
+@pytest.mark.parametrize("data,words", [
+    (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", ".xls"), (b"\x89PNG\x00\x00", "cannot be read"), (b"a;b\n", "no rows"), (b"  ", "nothing")])
+def test_a_file_that_cannot_be_used(project, data, words):  # noqa: F811
+    with client_for(project) as c:
+        body = to_preview(c, data, expect="upload")
+        assert words in body["step"]["error"]
+        assert body["step"]["props"]["fields"][1]["value"] == "Salgsbudsjett 2026", "what was typed is still there"
+
+
+def test_the_upload_endpoint(project, monkeypatch):  # noqa: F811
+    with client_for(project) as c:
+        body = choose(c)
+        assert answer(c, body, "continue", {"fields": {"file": "x.csv", "name": "A"}}).json()["field_errors"]["file"]
+        assert upload(c, body, b"").status_code == 400
+        assert upload(c, body, BUDGET, "../../../etc/passwd").json() == {"name": "passwd", "size": len(BUDGET)}
+        assert stored(project) == [body["session"]["id"]], "the server names the file"
+        monkeypatch.setattr("havn.connectors.spreadsheet_reader.MAX_BYTES", 10)
+        assert upload(c, body, BUDGET).status_code == 413
+        monkeypatch.undo()
+        assert stored(project) == [body["session"]["id"]]
+
+        other = start(c, "new_source")
+        assert upload(c, other, BUDGET).status_code == 409, "not waiting for a file"
+        assert c.post("/api/wizard/sessions/ws_000000000000/upload", content=b"x").status_code == 404
+        assert c.post("/api/wizard/sessions/..%2f..%2fx/upload", content=b"x").status_code in (404, 405)
+
+        c.post(f"/api/wizard/sessions/{body['session']['id']}/cancel")
+        jobs.wait(body["session"]["id"], 20)
+        assert stored(project) == [], "a cancelled upload is not kept"
+
+
+def test_uploads_nobody_finished_are_swept(project):  # noqa: F811
+    with client_for(project) as c:
+        body = choose(c)
+        upload(c, body, BUDGET)
+        old = body["session"]["id"]
+        s = sessions.load(project, old)
+        s.finished = True
+        sessions.save(project, s)
+        (project / ".havn/wizard/uploads/ws_00000000dead").write_bytes(b"x")
+        body = choose(c)
+        upload(c, body, BUDGET)
+        assert stored(project) == [body["session"]["id"]]
+
+
+def test_cancelling_a_new_file_halfway_leaves_the_old_one(project, monkeypatch):  # noqa: F811
+    with client_for(project) as c:
+        add(c, BUDGET, "Budsjett")
+        before = {p: (project / p).read_bytes() for p in ("project.yml", "ingest/connector_sheet_budsjett.py")}
+        files = stored(project)
+        body = start(c, "new_source", source="sheet_budsjett")
+        upload(c, body, b"Dato;Beloep\n01.01.2026;1\n")
+        body = step_to(c, body, "continue", {"fields": {"file": "ny.csv"}}, expect="preview")
+        monkeypatch.setattr("havn.server.wizard_runtime.ServerRuntime.run_script", lambda *a, **k: {"status": "failed", "error": "no"})
+        body = settle(c, answer(c, body, "load", {}).json())
+        assert body["step"]["state"] == "problem"
+        monkeypatch.undo()
+        c.post(f"/api/wizard/sessions/{body['session']['id']}/cancel")
+        jobs.wait(body["session"]["id"], 20)
+        assert (project / "ingest/connector_sheet_budsjett.py").read_bytes() == before["ingest/connector_sheet_budsjett.py"]
+        assert yaml.safe_load((project / "project.yml").read_text()) == yaml.safe_load(before["project.yml"])
+        assert stored(project) == files
+
+
+def test_disconnecting_a_spreadsheet(project):  # noqa: F811
+    with client_for(project) as c:
+        clean = (project / "project.yml").read_text()
+        add(c, BUDGET, "Budsjett")
+        step_to(c, start(c, "remove_source", source="sheet_budsjett"), "remove", expect="removed")
+        assert stored(project) == [] and not (project / "transform/bronze/sheet_budsjett.sql").exists()
+        assert not (project / "ingest/connector_sheet_budsjett.py").exists()
+        assert not query("SELECT 1 FROM information_schema.tables WHERE table_name = 'sheet_budsjett'")
+        assert "sheet_budsjett" not in (project / "project.yml").read_text(), clean
+        add(c, BUDGET, "Budsjett")
+
+
+def test_an_edited_view_is_left_alone(project):  # noqa: F811
+    with client_for(project) as c:
+        add(c, "Gruppe;Beløp\nA;10,50\n".encode(), "Ordre")
+        view = project / "transform/bronze/sheet_ordre.sql"
+        view.write_text(view.read_text() + "WHERE belop > 1\n")
+        body = start(c, "new_source", source="sheet_ordre")
+        upload(c, body, "Gruppe;Beløp\nB;5\n".encode())
+        finish(c, step_to(c, body, "continue", {"fields": {"file": "ny.csv"}}, expect="preview"))
+        assert "WHERE belop > 1" in view.read_text() and query("SELECT gruppe FROM bronze.sheet_ordre") == [("B",)]
+
+
+def test_how_many_customers_the_accounts_know(project):  # noqa: F811
+    with client_for(project) as c:
+        def sheet_of(names, orgs):
+            rows = "".join(f"{n};{o}\n" for n, o in zip(names, orgs))
+            return f"Kundenavn;Orgnr\n{rows}".encode()
+
+        done = add(c, sheet_of(["Ukjent AS"], ["1"]), "Alene")
+        assert "accounts" not in done["step"]["props"]["text"], "no accounts to compare with yet"
+        connect_sample(c)
+        known = query("SELECT customer_name, org_number FROM bronze.acc_customer WHERE org_number IS NOT NULL ORDER BY 1 LIMIT 3")
+        names = [f"  {known[0][0].upper()} ", known[1][0], known[1][0], "Finnes Ikke AS"]
+        orgs = [f"{known[0][1][:3]} {known[0][1][3:6]} {known[0][1][6:]}", f"NO {known[1][1]} MVA", known[2][1], "000"]
+        text = add(c, sheet_of(names, orgs), "Kunder")["step"]["props"]["text"]
+        assert "2 of 3 customer names in Kunder are in the accounts." in text
+        assert "3 of 4 organisation numbers in Kunder are in the accounts." in text and "Alene" not in text
+
+
+def test_connecting_the_accounts_later_tells_too(project):  # noqa: F811
+    with client_for(project) as c:
+        add(c, "Kunde;Beløp\nUkjent AS;1\n".encode(), "Ordre")
+        body = step_to(c, start(c, "new_source"), "continue", {"selected": ["demo_accounting"]}, expect="column_review")
+        body = step_to(c, body, "save", {"decisions": decisions_of(body["step"])}, expect="source_done")
+        assert "0 of 1 customer names in Ordre are in the accounts." in body["step"]["props"]["text"]
+
+
+def test_a_locked_user_may_upload_and_an_editor_may_not(project):  # noqa: F811
+    from havn.engine.wizard.access import simple_only_may_open
+
+    assert simple_only_may_open("/api/wizard/sessions/ws_0123456789ab/upload") and simple_only_may_open("/api/simple/tables")
+    with client_for(project) as c:
+        body = choose(c)
+    from havn.engine.wizard import flows
+
+    class Rt:
+        project_dir = project
+
+    with pytest.raises(flows.Forbidden):
+        spreadsheet.check_can_upload(Rt(), body["session"]["id"], {"username": body["session"]["user"], "role": "editor"})
+    with pytest.raises(sessions.SessionNotFound):
+        spreadsheet.check_can_upload(Rt(), body["session"]["id"], {"username": "someone", "role": "editor"})
+    assert json.dumps(body)

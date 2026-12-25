@@ -259,6 +259,50 @@ def test_free_text_detector(conn):
     assert r["x"] == "free_text" and r["y"] is None
 
 
+def test_nested_columns_are_suggested_hidden(conn):
+    conn.execute("CREATE TABLE landing.nested (email VARCHAR, "
+                 "plain STRUCT(a INTEGER, b INTEGER), who STRUCT(id INTEGER, info STRUCT(\"Full name\" VARCHAR)[]), "
+                 "reach STRUCT(mobil VARCHAR), tags VARCHAR[], fixed INTEGER[2], "
+                 "doc JSON, counts MAP(VARCHAR, INTEGER), contacts MAP(VARCHAR, VARCHAR), "
+                 "pick UNION(epost VARCHAR, n INTEGER), as_text VARCHAR, amount INTEGER)")
+    conn.execute("INSERT INTO landing.nested SELECT 'a@example.com', {'a': 1, 'b': 2}, "
+                 "{'id': 1, 'info': [{'Full name': 'Kari Nordmann'}]}, {'mobil': '91234567'}, ['x'], [1, 2], "
+                 "'{\"items\": [{\"contact\": {\"phone\": \"1\"}}]}', MAP {'red': 1}, MAP {'email': 'k@example.com'}, "
+                 "union_value(epost := 'k@example.com'), '{\"rows\": [{\"n\": 1}]}', 5")
+    found = {d["column"]: (d["suggested"], d["reason"]) for d in gate.detect_columns(conn, "landing", "nested")}
+    assert found.pop("amount") == ("show", None)
+    assert {s for s, _ in found.values()} == {"hide"}, found
+    reasons = {c: r for c, (_, r) in found.items()}
+    assert reasons == {
+        "email": "name_contact", "plain": "nested", "who": "nested_person", "reach": "nested_contact",
+        "tags": "nested", "fixed": "nested", "doc": "nested_person", "counts": "nested",
+        "contacts": "nested_contact", "pick": "nested_contact", "as_text": "nested",
+    }
+
+
+def test_an_empty_nested_column_is_still_hidden(conn):
+    conn.execute("CREATE TABLE landing.nested_empty (doc JSON, m MAP(VARCHAR, INTEGER), s STRUCT(x INTEGER))")
+    assert set(_reasons(conn, "landing", "nested_empty").values()) == {"nested"}
+
+
+def test_values_that_are_not_text(conn):
+    conn.execute("CREATE TABLE landing.numbers (a BIGINT, b BIGINT, e ENUM('k@example.com', 'o@example.com'), empty BIGINT)")
+    conn.execute("INSERT INTO landing.numbers VALUES (12345678903, 12345678904, 'k@example.com', NULL)")
+    assert _reasons(conn, "landing", "numbers") == {
+        "a": "value_national_id", "b": None, "e": "value_email", "empty": None}
+
+
+@pytest.mark.parametrize("column,reason", [
+    ("Kundenavn", "name_person"), ("kundenavn", "name_person"), ("contactPerson", "name_person"),
+    ("Contact Person", "name_person"), ("fullname", "name_person"), ("Tlf nr", "name_contact"),
+    ("E-post", "name_contact"), ("Fødselsdato", "name_contact"),
+    ("Produktnavn", None), ("filename", None), ("Beløp eks. mva", None), ("Kampanjenavn", None),
+])
+def test_names_as_a_spreadsheet_writes_them(conn, column, reason):
+    conn.execute(f'CREATE TABLE landing.sheet_orders ("{column}" VARCHAR)')
+    assert _reasons(conn, "landing", "sheet_orders") == {column: reason}
+
+
 # --- scrub_text --------------------------------------------------------------
 
 
@@ -368,3 +412,14 @@ def test_tables_on_ducklake(tmp_path):
         assert gate.get_visibility(conn, "landing", "t") == {"a": False}
     finally:
         conn.close()
+
+
+def test_a_column_named_for_a_role_holds_names(conn):
+    """A spreadsheet has ``Selger`` where a system has ``employee_name``."""
+    conn.execute("CREATE TABLE landing.budget AS SELECT 'Kari N' AS \"Selger\", 'Ola' AS kundeansvarlig, "
+                 "'Kari N' AS \"Sjåfør\", 'Fjord AS' AS kunde, 'K-100' AS kunde_kode, '4711' AS customer, "
+                 "'Oslo' AS avdeling, 'Verktøy' AS produktgruppe, 7 AS antall_ansatt")
+    got = {c["column"]: c["reason"] for c in gate.detect_columns(conn, "landing", "budget")}
+    assert got == {"Selger": "name_person", "kundeansvarlig": "name_person", "Sjåfør": "name_person",
+                   "kunde": "name_person", "kunde_kode": None, "customer": None, "avdeling": None,
+                   "produktgruppe": None, "antall_ansatt": None}

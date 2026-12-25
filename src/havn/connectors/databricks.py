@@ -11,6 +11,7 @@ from havn.engine.connector import (
     register_connector,
     validate_identifier,
 )
+from havn.engine.connector_script import comment, from_env, fstring, literal, sql_name
 
 
 @register_connector
@@ -75,7 +76,7 @@ class DatabricksConnector(BaseConnector):
                 schema=schema,
             )
             cursor = conn.cursor()
-            cursor.execute(f"SHOW TABLES IN {catalog}.{schema}")
+            cursor.execute(f"SHOW TABLES IN {sql_name(catalog, '`')}.{sql_name(schema, '`')}")
             rows = cursor.fetchall()
             resources = [
                 DiscoveredResource(name=row[1], schema=schema, description=f"{catalog}.{schema}.{row[1]}")
@@ -111,12 +112,7 @@ class DatabricksConnector(BaseConnector):
 
         # Access token comes from .env via the connector framework.
         # setup_connector passes ${CONN_NAME_ACCESS_TOKEN} so we extract the env var name.
-        token_env = config.get("access_token", "")
-        if isinstance(token_env, str) and token_env.startswith("${") and token_env.endswith("}"):
-            env_var = token_env[2:-1]
-        else:
-            env_var = "DATABRICKS_ACCESS_TOKEN"
-        token_line = f'access_token = os.environ.get("{env_var}", "")'
+        token_line = "access_token = " + from_env(config.get("access_token"), "DATABRICKS_ACCESS_TOKEN")
 
         table_list = ", ".join(f'"{t}"' for t in tables)
 
@@ -128,7 +124,7 @@ class DatabricksConnector(BaseConnector):
         return f'''\
 """Auto-generated Databricks ingest script.
 
-Syncs tables from {catalog}.{src_schema} into {target_schema}.* via databricks-sql-connector.
+Syncs tables from {comment(catalog)}.{src_schema} into {target_schema}.* via databricks-sql-connector.
 Data is fetched as Arrow batches and loaded efficiently into DuckDB.
 """
 
@@ -145,9 +141,9 @@ except ImportError:
 
 {token_line}
 
-server_hostname = "{host}"
-http_path = "{http_path}"
-catalog = "{catalog}"
+server_hostname = {literal(host)}
+http_path = {literal(http_path)}
+catalog = {literal(catalog)}
 src_schema = "{src_schema}"
 
 
@@ -208,11 +204,12 @@ def _full_refresh_sync_block(
     catalog: str,
     src_schema: str,
 ) -> str:
+    src = fstring(f"{sql_name(catalog, '`')}.{src_schema}.", "table")
     return f'''\
 total_rows = 0
 errors = []
 for table in tables:
-    src = f"{catalog}.{src_schema}.{{table}}"
+    src = {src}
     dest = f"{target_schema}.{{table}}"
     try:
         arrow_table = _fetch_table_as_arrow(dbx, src)
@@ -231,6 +228,7 @@ def _incremental_sync_block(
     src_schema: str,
     cdc_column: str,
 ) -> str:
+    src = fstring(f"{sql_name(catalog, '`')}.{src_schema}.", "table")
     return f'''\
 # Incremental sync via high-watermark on "{cdc_column}"
 from havn.engine.cdc import ensure_cdc_table, get_watermark, update_watermark
@@ -241,7 +239,7 @@ CONNECTOR_NAME = "databricks_sync"
 total_rows = 0
 errors = []
 for table in tables:
-    src = f"{catalog}.{src_schema}.{{table}}"
+    src = {src}
     dest = f"{target_schema}.{{table}}"
     full_name = f"{target_schema}.{{table}}"
     try:

@@ -1,5 +1,5 @@
 import { useCopy } from "../context";
-import { figure, period, signed } from "../format";
+import { figures, period, signed } from "../format";
 import type { Headline } from "../types";
 
 /** Each part of a number in the two periods, and what it moved the number: the answer to "why". */
@@ -8,6 +8,7 @@ export default function Change({ headline }: { headline: Headline }) {
   const c = headline.comparison!;
   if (!c.parts.length || c.change === null) return null;
   const words = { before: period(locale, c.previous_period, headline.grain), period: period(locale, c.period, headline.grain) };
+  const write = figures(locale, c.parts.flatMap((p) => [p.from, p.to]));
   const effects = c.parts.every((p) => p.effect !== null);
   return (
     <section className="sv-section">
@@ -28,8 +29,8 @@ export default function Change({ headline }: { headline: Headline }) {
             {c.parts.map((p) => (
               <tr key={p.label}>
                 <th scope="row">{p.label}</th>
-                <td className="sv-num">{figure(locale, p.from)}</td>
-                <td className="sv-num">{figure(locale, p.to)}</td>
+                <td className="sv-num">{write(p.from)}</td>
+                <td className="sv-num">{write(p.to)}</td>
                 {effects && <td className="sv-num">{signed(locale, p.effect!)}</td>}
               </tr>
             ))}

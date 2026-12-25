@@ -118,12 +118,24 @@ until it is recreated.
 Every delivery is recorded (click the status on the Reports page to see the history)
 and audited as `report_delivery`, with each channel's result.
 
+A report's name is 1 to 100 letters and digits of any language, spaces, `.`,
+`_` and `-`, and starts with a letter or a digit. It becomes the subject of the
+mail and the name of the files unless you give a subject.
+
 ### Schedules
 
 Schedules are standard five-field cron (`0 7 * * 1-5` is weekdays at 07:00),
-in the server's local time, evaluated by the scheduler that also runs
-streams and jobs. Start it with `havn serve --schedule` (or `havn schedule`).
-A report fires at most once per scheduled minute, even across restarts.
+evaluated in `scheduler.timezone` from `project.yml`, or in the server's local
+time when that is not set. The scheduler that runs streams and jobs also sends
+reports; start it with `havn serve --schedule` (or `havn schedule`).
+
+The project's `scheduler:` settings apply to reports as they do to streams and
+jobs (see [Scheduler](scheduler.md)). A report that comes due while another
+run holds the scheduler is sent when that run is done. One whose time passed
+while no scheduler was running is recorded as `missed`; with
+`scheduler.catchup: true` the newest missed one is sent at the next start.
+`havn schedule --history` lists every fire. A report is sent at most once per
+scheduled minute, also across restarts.
 
 ### Configuration
 

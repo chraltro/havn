@@ -1,0 +1,118 @@
+id: gross_margin_per_month
+version: 1
+order: 20
+provider: accounting.v1
+requires:
+  - table: bronze.acc_ledger_posting
+    columns: [posting_id, voucher_number, posting_date, account_number, amount, description]
+  - table: bronze.acc_ledger_account
+    columns: [account_number, account_name]
+examples:
+  nb:
+    - Bruttofortjeneste per måned
+    - Hva er dekningsgraden vår?
+    - Hvor mye sitter vi igjen med etter varekjøp?
+  en:
+    - Gross margin per month
+    - What is our gross margin?
+    - How much is left after the cost of goods?
+plan:
+  title: {nb: Bruttofortjeneste per måned, en: Gross profit per month}
+  summary:
+    nb: Salgsinntekter minus varekostnad per måned, i kroner og som andel av salget. Tallene kommer fra hovedboken.
+    en: Sales revenue less the cost of goods per month, as an amount and as a share of sales. The numbers come from the general ledger.
+  steps:
+    nb:
+      - Henter posteringene på salg (konto 3000 til 3999) og varekostnad (konto 4000 til 4999).
+      - Trekker varekostnaden fra salget for hver måned.
+      - Deler fortjenesten på salget for å få dekningsgraden.
+      - Sammenligner totalen med summen av de samme kontoene i hovedboken.
+    en:
+      - Reads the postings on sales (accounts 3000 to 3999) and cost of goods (accounts 4000 to 4999).
+      - Subtracts the cost of goods from sales for each month.
+      - Divides the profit by sales to get the gross margin.
+      - Compares the total with the sum of the same accounts in the general ledger.
+  assumptions:
+    nb:
+      - Lønn, frakt, husleie og andre driftskostnader er ikke trukket fra.
+      - Måneden er bilagsdatoens måned.
+      - Er varekjøp ikke ført på konto 4000 til 4999, blir fortjenesten lik salget.
+    en:
+      - Wages, freight, rent and other operating costs are not subtracted.
+      - The month is the month of the posting date.
+      - If no goods are booked on accounts 4000 to 4999, the profit equals sales.
+  files:
+    - path: transform/silver/trading_postings.sql
+      content: |
+        @config materialized=table, schema=silver
+        @description Ledger postings on sales and cost of goods, one row per posting
+        @col posting_month: First day of the month of the posting date
+        @col profit_effect: What the posting adds to the gross profit; sales are positive and costs negative
+        @assert unique(posting_id)
+
+        SELECT
+            p.posting_id,
+            p.voucher_number,
+            p.posting_date,
+            CAST(date_trunc('month', p.posting_date) AS DATE) AS posting_month,
+            p.account_number,
+            a.account_name,
+            p.description,
+            -p.amount AS profit_effect
+        FROM bronze.acc_ledger_posting AS p
+        LEFT JOIN bronze.acc_ledger_account AS a ON a.account_number = p.account_number
+        WHERE p.account_number BETWEEN 3000 AND 4999
+    - path: transform/gold/gross_margin_by_month.sql
+      content: |
+        @config materialized=table, schema=gold
+        @description Sales, cost of goods and gross profit per month from the general ledger
+        @col sales: Postings on accounts 3000 to 3999, sales positive
+        @col cost_of_goods: Postings on accounts 4000 to 4999, costs positive
+        @col gross_profit: Sales less the cost of goods
+        @assert row_count > 0
+        @assert unique(posting_month)
+        @assert ABS(sales - cost_of_goods - gross_profit) < 0.005
+
+        SELECT
+            posting_month,
+            COALESCE(SUM(profit_effect) FILTER (WHERE account_number < 4000), 0) AS sales,
+            COALESCE(-SUM(profit_effect) FILTER (WHERE account_number >= 4000), 0) AS cost_of_goods,
+            SUM(profit_effect) AS gross_profit
+        FROM silver.trading_postings
+        GROUP BY posting_month
+    - path: metrics/gross_margin.yml
+      content: |
+        metrics:
+          - name: gross_profit
+            description: Sales less the cost of goods
+            model: gold.gross_margin_by_month
+            measure: SUM(gross_profit)
+            time_dimension: posting_month
+          - name: gross_margin_percent
+            description: Gross profit as a percentage of sales
+            model: gold.gross_margin_by_month
+            measure: ROUND(100 * SUM(gross_profit) / NULLIF(SUM(sales), 0), 1)
+            time_dimension: posting_month
+  answer:
+    slug: gross-margin-per-month
+    spec: {metrics: [gross_profit, gross_margin_percent], dimensions: [], grain: month, filters: [], start: null, end: null, order_by: [], limit: 5000}
+    chart: {type: bar, x: month, y: gross_profit, series: null}
+    labels:
+      nb: {month: Måned, gross_profit: Bruttofortjeneste, gross_margin_percent: Dekningsgrad i prosent, posting_date: Dato, voucher_number: Bilag, account_number: Konto, account_name: Kontonavn, description: Tekst, profit_effect: Virkning}
+      en: {month: Month, gross_profit: Gross profit, gross_margin_percent: Gross margin in percent, posting_date: Date, voucher_number: Voucher, account_number: Account, account_name: Account name, description: Text, profit_effect: Effect}
+  drill:
+    sql: >-
+      SELECT posting_date, voucher_number, account_number, account_name, description, profit_effect
+      FROM silver.trading_postings
+      WHERE posting_month = $period
+      ORDER BY posting_date, voucher_number, account_number
+    params: [period]
+    measure_column: profit_effect
+    aggregate: sum
+  controls:
+    - id: ledger_gross_profit
+      label:
+        nb: Salg og varekostnad i hovedboken (konto 3000 til 4999)
+        en: Sales and cost of goods in the general ledger (accounts 3000 to 4999)
+      sql: SELECT -SUM(amount) AS value FROM bronze.acc_ledger_posting WHERE account_number BETWEEN 3000 AND 4999
+      strict: true

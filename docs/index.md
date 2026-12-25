@@ -15,10 +15,11 @@ havn serve
 Or with Docker, in an empty folder:
 
 ```bash
-docker run -v "$(pwd)":/project -p 3000:3000 ghcr.io/chraltro/havn
+docker run -v "$(pwd)":/project -p 3000:3000 ghcr.io/chraltro/havn \
+  serve --host 0.0.0.0 --auth
 ```
 
-Then open `http://localhost:3000`. [Getting Started](getting-started.md) goes through it step by step.
+Then open `http://localhost:3000`. With Docker as above, you create the first account there. [Getting Started](getting-started.md) goes through it step by step.
 
 ## How the Data Flows
 

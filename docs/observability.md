@@ -13,9 +13,10 @@ Where to look when you want to know how havn is doing: in the web UI, from a mon
 | Endpoint | Answer |
 |----------|--------|
 | `GET /health` | `{"status": "ok"}` as long as the server answers. It does not open the warehouse. Use it to decide whether to restart a container. |
-| `GET /api/health` | The same with `database`, which is `false` when the warehouse cannot be read, and `boot`, the time the server started. |
+| `GET /api/health` | The state of the workspace. Its `healthy` field is false when the warehouse cannot be read, a scheduled run failed or was missed, nothing runs the schedules, or the disk is nearly full. `database` tells whether the warehouse can be read, and `boot` when the server started. Point an uptime monitor at it. |
+| `GET /api/health/details` | Every scheduled job, stream and report with its last success and failure, and the free disk space |
 
-Neither needs a sign-in.
+The first two need no sign-in; the last needs read permission. See the [API Reference](api-reference.md#get-apihealth).
 
 ## Prometheus
 

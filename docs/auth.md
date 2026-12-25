@@ -6,6 +6,8 @@ With sign-in on, people need a user name and a password to open the web UI, and 
 havn serve --auth
 ```
 
+`HAVN_AUTH=1` in the environment does the same, which is handy in a container. The Docker image has sign-in off unless you turn it on, and `havn serve` warns when it is off on an address others can reach: everyone who can reach the server is then an admin who can run scripts.
+
 havn itself speaks plain HTTP. When people reach it over a network, put a web server such as nginx or Caddy in front of it for HTTPS.
 
 ## The First User
@@ -19,6 +21,21 @@ curl -X POST http://localhost:3000/api/auth/setup \
 ```
 
 This works only as long as there are no users. The answer holds a token, as after a sign-in.
+
+### Servers others can reach
+
+Until the first account exists, whoever opens the page first can create it and is then the admin. On a server that anyone else can reach, close that window with one of these environment variables:
+
+| Variable | Effect |
+|----------|--------|
+| `HAVN_SETUP_CODE` | Creating the first account also takes this code, at least 12 characters. The setup screen asks for it, and the API takes it as `setup_code`. `havn serve` does not start with a shorter one |
+| `HAVN_SETUP=off` | Nobody can create the first account through the web UI or the API. Create it on the server with `havn users create` before starting it |
+
+```bash
+HAVN_SETUP_CODE=a-long-code-nobody-guesses havn serve --auth
+```
+
+The code guards account creation only, and has no effect once a user exists. havn takes it out of its environment when it starts, so scripts do not see it, and never logs it. It can also stand in `.env`, where scripts can read the file. Five attempts per minute are allowed from one address.
 
 ## Roles
 
@@ -38,9 +55,12 @@ Administrators manage users under **Settings > Settings**, in the section **User
 
 ```bash
 havn users create analyst 'a-long-passphrase' --role viewer
+havn users create kari --password-stdin -a simple_only=true < password.txt
 havn users list
 havn users delete analyst
 ```
+
+A password given as an argument ends up in the shell history; `--password-stdin` reads it from standard input instead. `-a` sets an attribute.
 
 These commands open the warehouse, so stop `havn serve` first.
 
@@ -75,13 +95,33 @@ A token works for 30 days. There are no separate tokens for programs: make a use
 ## Protection Against Guessing
 
 - **From one address**: 5 attempts to sign in per 60 seconds.
-- **For one user name**: 10 failed attempts per 15 minutes, counted over all addresses and without regard to upper and lower case. This also holds behind a proxy, where all requests seem to come from the same address.
+- **For one user name**: 10 failed attempts per 15 minutes, counted over all addresses and without regard to upper and lower case. A successful sign-in does not count. This limit holds when attempts are spread over many addresses, or when every client appears to come from the same address (see [Behind a reverse proxy](#behind-a-reverse-proxy)).
 
 After that the answer is `429 Too many login attempts. Try again later.` It is the same whether the user exists or not. Somebody who knows a user name can therefore keep that user out for up to 15 minutes. The audit log shows each failed attempt with its address.
 
 Creating the first user is limited to 5 attempts per 60 seconds from one address.
 
 Passwords are stored as PBKDF2-SHA256 hashes with 600,000 iterations and a random salt for each user. Accounts from older versions, with 100,000 iterations, get a new hash the next time they sign in. Tokens are stored as hashes as well.
+
+### Behind a reverse proxy
+
+havn takes a client's address from the connection. A reverse proxy opens that connection itself, so every user has the proxy's address in the rate limits and the audit log, unless havn believes the `X-Forwarded-For` header the proxy adds. Anyone can send that header, so havn believes it only from a proxy you name:
+
+```bash
+havn serve --auth --trusted-proxy 172.18.0.0/16
+```
+
+or in `project.yml`:
+
+```yaml
+server:
+  trusted_proxies:
+    - 172.18.0.0/16
+```
+
+- Give the address, or the network, that the proxy connects from: for a proxy in another container, the container network. `--trusted-proxy` can be repeated and replaces the list in `project.yml`.
+- With nothing given, only a proxy on the same machine (127.0.0.1) is believed. `--trusted-proxy none` believes nobody.
+- The proxy must set the header itself. Caddy and Traefik do. nginx needs `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`, and without that line it passes on whatever the client wrote.
 
 ## Audit Log
 

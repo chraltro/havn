@@ -1,4 +1,4 @@
-"""CLI: ``havn ai``, what the simple view's language model has used."""
+"""CLI: ``havn ai``, what the language model has used."""
 
 from __future__ import annotations
 
@@ -9,13 +9,13 @@ import typer
 
 from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
 
-ai_app = typer.Typer(name="ai", help="Token use of the simple view's language model.", no_args_is_help=True)
+ai_app = typer.Typer(name="ai", help="Token use of the language model, in the simple view and in Ask.", no_args_is_help=True)
 app.add_typer(ai_app)
 
 
 @ai_app.callback()
 def _ai() -> None:
-    """Token use of the simple view's language model."""
+    """Token use of the language model, in the simple view and in Ask."""
 
 
 @ai_app.command("usage")
@@ -24,7 +24,7 @@ def usage(
     as_csv: Annotated[bool, typer.Option("--csv", help="Print CSV")] = False,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
-    """Print tokens per day and model."""
+    """Print tokens per day and model, for the simple view and for Ask."""
     import duckdb
 
     from havn.cli.query import _fetch_via_server
@@ -57,7 +57,7 @@ def usage(
         import sys
 
         out = csv.writer(sys.stdout, lineterminator="\n")
-        columns = ["day", "model", "calls", "input_tokens", "output_tokens", "estimated"]
+        columns = ["day", "model", "calls", "input_tokens", "output_tokens", "estimated", "used_by"]
         out.writerow(columns)
         out.writerows([str(r[c]).lower() if c == "estimated" else r[c] for c in columns] for r in found)
         return
@@ -70,13 +70,14 @@ def usage(
     table = Table()
     table.add_column("Day")
     table.add_column("Model")
+    table.add_column("Used by")
     for name in ("Calls", "Tokens in", "Tokens out"):
         table.add_column(name, justify="right")
     for r in found:
         mark = "~" if r["estimated"] else ""
-        table.add_row(r["day"], r["model"], str(r["calls"]), f"{mark}{r['input_tokens']:,}", f"{mark}{r['output_tokens']:,}")
+        table.add_row(r["day"], r["model"], r["used_by"], str(r["calls"]), f"{mark}{r['input_tokens']:,}", f"{mark}{r['output_tokens']:,}")
     table.add_section()
-    table.add_row("Total", "", *(f"{sum(r[k] for r in found):,}" for k in ("calls", "input_tokens", "output_tokens")))
+    table.add_row("Total", "", "", *(f"{sum(r[k] for r in found):,}" for k in ("calls", "input_tokens", "output_tokens")))
     console.print(table)
     if any(r["estimated"] for r in found):
         console.print("[dim]~ estimated from the length of the text: the provider did not report token counts.[/dim]")

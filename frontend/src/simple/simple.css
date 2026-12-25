@@ -250,7 +250,7 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-field label { display: block; margin-bottom: var(--sv-1); font-weight: 500; }
 .sv-field .sv-small { margin-bottom: var(--sv-2); }
 .sv-optional { font-weight: 400; color: var(--sv-soft); }
-.sv-field input, .sv-field select {
+.sv-field input, .sv-field select, .sv-kinds select {
   width: 100%;
   height: 44px;
   padding: 0 var(--sv-3);
@@ -260,6 +260,14 @@ label.sv-option .sv-option-text { grid-column: 2; }
   color: var(--havn-text);
   font: 400 16px/1.3 var(--havn-font);
 }
+.sv-file { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sv-2) var(--sv-3); }
+.sv-field .sv-file input { position: absolute; width: 1px; height: 1px; padding: 0; opacity: 0; overflow: hidden; }
+.sv-field .sv-file .sv-btn { display: inline-flex; margin: 0; cursor: pointer; }
+.sv-file input:focus-visible + .sv-btn { outline: 2px solid var(--havn-accent); outline-offset: 2px; }
+.sv-file input:disabled + .sv-btn { opacity: 0.55; cursor: default; }
+.sv-file span { overflow-wrap: anywhere; min-width: 0; }
+.sv-kinds > li { display: grid; grid-template-columns: 1fr minmax(120px, 200px); gap: var(--sv-1) var(--sv-4); align-items: center; }
+.sv-kinds .sv-line { grid-column: 1 / -1; }
 .sv-field input:focus, .sv-field select:focus { box-shadow: none; }
 .sv-field input::placeholder { color: var(--sv-soft); opacity: 1; }
 .sv-field input:hover:not(:disabled), .sv-field select:hover:not(:disabled) { border-color: var(--sv-soft); }
@@ -363,13 +371,14 @@ label.sv-option .sv-option-text { grid-column: 2; }
 
 .sv-sources > li { display: grid; justify-items: start; gap: var(--sv-1); padding: var(--sv-4) 0; }
 .sv-sources .sv-btn { margin-top: var(--sv-2); }
+.sv-choices { display: flex; flex-wrap: wrap; column-gap: var(--sv-2); }
 
 @media (max-width: 560px) {
   .sv-table { font-size: 13px; }
   .sv-table th, .sv-table td { padding-right: var(--sv-3); }
   .sv-table th { white-space: normal; }
   /* The number is what the table is read for, so it stays on screen when the rest scrolls. */
-  .sv-table tr > .sv-num:last-child { position: sticky; right: 0; padding-left: var(--sv-2); background: var(--havn-bg); }
+  .sv-table .sv-kept { position: sticky; right: 0; padding-left: var(--sv-2); background: var(--havn-bg); }
   .sv-bar-in { padding-top: 12px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
   .sv-bar-left { flex-basis: 100%; }
   .sv-bar-actions { flex: 1; gap: var(--sv-2); margin-left: 0; }

@@ -13,6 +13,7 @@ A connector loads data from a database, a service or a file into the `landing` s
 | Amazon Redshift | `redshift` | Tables from Redshift |
 | Databricks | `databricks` | Tables from a Databricks SQL warehouse or Unity Catalog |
 | CSV / File Upload | `csv` | One CSV, Parquet or JSON file, from disk or a URL |
+| Spreadsheet | `spreadsheet` | One sheet of an `.xlsx` or CSV file, with Norwegian numbers and dates |
 | S3 / GCS | `s3_gcs` | CSV, Parquet or JSON files in an S3 or Google Cloud Storage bucket |
 | Google Sheets | `google_sheets` | One sheet of a public or shared spreadsheet |
 | REST API | `rest_api` | JSON, CSV or Parquet from an HTTP address, page by page if needed |
@@ -22,6 +23,7 @@ A connector loads data from a database, a service or a file into the `landing` s
 | HubSpot | `hubspot` | Contacts, companies, deals |
 | Tripletex | `tripletex` | Customers, invoices and the general ledger (Norwegian accounting) |
 | Sample company | `demo_accounting` | Invented accounting data for a Norwegian company, to try havn with |
+| Sample webshop | `demo_webshop` | Invented orders for the webshop of the same company |
 
 `havn connectors available` prints the list. `havn connect <type>` without parameters prints the parameters of that type.
 
@@ -43,6 +45,8 @@ Open **Data Sources** under **Data**. It offers three ways in:
 havn connect postgres --host localhost --database mydb --user admin --password secret
 havn connect stripe --api-key sk_live_xxx
 havn connect csv --path /data/customers.csv
+# Excel or CSV file with Norwegian numbers and dates (path relative to the project)
+havn connect spreadsheet --set file=data/budget.xlsx
 havn connect google-sheets --set spreadsheet_id=1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgVE2upms
 havn connect s3-gcs --path s3://my-bucket/data/ --set aws_access_key_id=... --set aws_secret_access_key=...
 havn connect rest-api --url https://api.example.com/v1/data --set auth_header="Bearer ..."

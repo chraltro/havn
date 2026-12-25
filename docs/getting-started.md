@@ -31,7 +31,21 @@ cd frontend && npm install && npm run build
 ### Docker
 
 ```bash
-docker run -v "$(pwd)":/project -p 3000:3000 ghcr.io/chraltro/havn
+docker run -v "$(pwd)":/project -p 3000:3000 ghcr.io/chraltro/havn \
+  serve --host 0.0.0.0 --auth
+```
+
+Open http://localhost:3000 and create the first account. If others can reach
+the port, set `HAVN_SETUP_CODE` first, so that nobody creates it before you: see
+[Servers others can reach](auth.md#servers-others-can-reach).
+
+The image runs `havn serve --host 0.0.0.0` when you give no command. That has
+no sign-in: everyone who can reach the port is an admin and can run scripts.
+Two environment variables turn sign-in and the scheduler on without a command:
+
+```bash
+docker run -e HAVN_AUTH=1 -e HAVN_SCHEDULE=1 \
+  -v "$(pwd)":/project -p 3000:3000 ghcr.io/chraltro/havn
 ```
 
 ## Create a New Project

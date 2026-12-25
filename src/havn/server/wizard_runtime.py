@@ -126,6 +126,20 @@ class ServerRuntime(Runtime):
 
         return self._start_and_wait("transform", label, body)
 
+    def run_exclusive(self, label: str, body) -> dict | None:
+        from havn.server.routes import pipeline
+
+        def wrapped() -> dict:
+            pipeline._emit("start", {"operation": "script", "label": label})
+            result = {"status": "error", "error": None}
+            try:
+                result = body()
+            finally:
+                pipeline._emit("complete", {"operation": "script", "status": result["status"], "error": None})
+            return result
+
+        return self._start_and_wait("script", label, wrapped)
+
     def verify(self, cs_id: str, role: str):
         from havn.server.routes.agent import verify_with_server_connection
 

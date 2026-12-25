@@ -1,0 +1,164 @@
+"""Whose books a login opens: shown, chosen, and not switched by accident."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+import yaml
+
+from havn.engine.wizard import sessions
+from tests.test_wizard_disconnect import (  # noqa: F401 - fixtures
+    connect_tripletex,
+    fake,
+    start,
+)
+from tests.test_wizard_new_question import (
+    ROUTE_BUILD,
+    Scripted,
+    ask_typed,
+    built_plan,
+    step_to,
+)
+from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
+    answer,
+    client_for,
+    decisions_of,
+    project,
+    provider,
+    query,
+    settle,
+)
+from tests.tripletex_fake import API_TOKEN, OFFICE_TOKEN
+
+CLIENTS = [{"id": 71, "name": "Å Kafe AS", "organizationNumber": "000000071"},
+           {"id": 70, "name": "Bakeri AS", "organizationNumber": "000000070"}]
+
+
+def credentials(c) -> dict:
+    return step_to(c, start(c, "new_source"), "continue", {"selected": ["tripletex"]}, expect="credentials")
+
+
+def login(c, body: dict, token: str = API_TOKEN, expect: str = "column_review") -> dict:
+    return step_to(c, body, "test", {"fields": {"api_token": token, "start_date": "2025-01-01"}}, expect=expect)
+
+
+def finish(c, body: dict) -> dict:
+    return step_to(c, body, "save", {"decisions": decisions_of(body["step"])}, expect="source_done")
+
+
+def company_on_sources_page(c):
+    return c.get("/api/simple/home?locale=en").json()["sources"][0]["company"]
+
+
+def test_the_company_is_shown_and_kept_from_the_model(project, provider, fake):  # noqa: F811
+    model = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan()], repair_plan=[built_plan()])
+    fake.company["organizationNumber"] = "000000091"  # one no customer has
+    with client_for(project) as c:
+        done = connect_tripletex(c, credentials(c))
+        shown = "Prøveselskapet AS (org. no. 000 000 091)"
+        assert shown in done["step"]["props"]["text"] and company_on_sources_page(c) == shown
+        ask_typed(c)
+        assert model.calls
+        sent = json.dumps(model.calls, ensure_ascii=False, default=str)
+        assert "Prøveselskapet" not in sent and "000000091" not in sent
+
+
+def test_another_companys_token_stops_and_asks(project, provider, fake):  # noqa: F811
+    with client_for(project) as c:
+        connect_tripletex(c, credentials(c))
+        connect_tripletex(c, credentials(c))  # the same company: nothing to ask
+        env = (project / ".env").read_text()
+        fake.company = {"id": 2, "name": "Et Annet AS", "organizationNumber": "000000002"}
+
+        body = login(c, credentials(c), expect="other_company")
+        text = body["step"]["props"]["text"]
+        assert "Prøveselskapet AS" in text and "Et Annet AS" in text
+        assert (project / ".env").read_text() != env, "the new login waits beside the old one"
+        assert API_TOKEN not in json.dumps(body)
+        step_to(c, body, "keep", expect="cancelled")
+        assert (project / ".env").read_text() == env
+        assert "Prøveselskapet" in company_on_sources_page(c)
+
+        body = login(c, credentials(c), expect="other_company")
+        c.post(f"/api/wizard/sessions/{body['session']['id']}/cancel")
+        from havn.engine.wizard import jobs
+
+        jobs.wait(body["session"]["id"], 20)
+        assert (project / ".env").read_text() == env
+
+        body = login(c, credentials(c), expect="other_company")
+        finish(c, step_to(c, body, "replace", expect="column_review"))
+        assert "Et Annet" in company_on_sources_page(c)
+        assert "PENDING" not in (project / ".env").read_text() + (project / "project.yml").read_text()
+
+
+def test_an_office_picks_the_client(project, provider, fake):  # noqa: F811
+    fake.clients = CLIENTS
+    with client_for(project) as c:
+        body = login(c, credentials(c), OFFICE_TOKEN, expect="choose_company")
+        (field,) = body["step"]["props"]["fields"]
+        assert field["options"] == [{"id": "71", "label": "Å Kafe AS (org. no. 000 000 071)"},
+                                    {"id": "70", "label": "Bakeri AS (org. no. 000 000 070)"}][::-1]
+        assert answer(c, body, "continue", {"fields": {"company": "0"}}).status_code == 400
+        body = step_to(c, body, "back", expect="credentials")
+        body = login(c, body, OFFICE_TOKEN, expect="choose_company")
+        fake.users.clear()
+        body = finish(c, step_to(c, body, "continue", {"fields": {"company": "71"}}, expect="column_review"))
+        assert "Å Kafe AS" in body["step"]["props"]["text"]
+        assert yaml.safe_load((project / "project.yml").read_text())["connections"]["tripletex"]["company_id"] == "71"
+        assert "company_id=71," in (project / "ingest/connector_tripletex.py").read_text()
+
+        body = login(c, credentials(c), OFFICE_TOKEN, expect="choose_company")
+        assert body["step"]["props"]["fields"][0]["value"] == "71"
+        assert "Bakeri" in json.dumps(step_to(c, body, "continue", {"fields": {"company": "70"}}, expect="other_company"))
+
+
+def test_an_office_with_one_client_is_not_asked(project, provider, fake):  # noqa: F811
+    fake.clients = CLIENTS[:1]
+    with client_for(project) as c:
+        assert "Å Kafe AS" in finish(c, login(c, credentials(c), OFFICE_TOKEN))["step"]["props"]["text"]
+
+
+def test_a_login_that_lists_its_own_company_is_not_asked(project, provider, fake):  # noqa: F811
+    own = {"id": 1, "name": "Prøveselskapet AS", "organizationNumber": "000000001"}
+    fake.clients = [own]
+    with client_for(project) as c:
+        finish(c, login(c, credentials(c), API_TOKEN, expect="column_review"))
+        fake.clients = [own, *CLIENTS]
+        (field,) = login(c, credentials(c), API_TOKEN, expect="choose_company")["step"]["props"]["fields"]
+        assert [o["id"] for o in field["options"]] == ["0", "70", "71"]
+
+
+def test_an_office_without_clients_gets_the_reason(project, provider, fake):  # noqa: F811
+    with client_for(project) as c:
+        body = login(c, credentials(c), OFFICE_TOKEN, expect="credentials")
+        assert body["step"]["error"] and OFFICE_TOKEN not in json.dumps(body)
+
+
+def test_a_client_known_by_another_id_is_the_same_company(project, provider, fake):  # noqa: F811
+    """The office lists the company under its own id for it; the organisation number is the same."""
+    with client_for(project) as c:
+        connect_tripletex(c, credentials(c))
+        fake.clients = [{"id": 71, "name": "Prøveselskapet AS", "organizationNumber": "000000001"}]
+        login(c, credentials(c), OFFICE_TOKEN, expect="column_review")
+
+
+@pytest.mark.parametrize("hidden", [{"name"}, {"name", "organizationNumber", "company", "companyId", "id"}])
+def test_a_company_tripletex_does_not_name(project, provider, fake, hidden):  # noqa: F811
+    with client_for(project) as c:
+        body = credentials(c)
+        fake.hidden = hidden
+        result = answer(c, body, "test", {"fields": {"api_token": API_TOKEN, "start_date": "2025-01-01"}})
+        assert result.status_code == 200
+        fake.hidden = set()
+        body = settle(c, result.json())
+        assert body["step"]["state"] == "column_review", body["step"]
+        body = finish(c, body)
+        assert "None" not in body["step"]["props"]["text"] and company_on_sources_page(c) is None
+
+
+def test_back_needs_nothing_filled_in(project, provider, fake):  # noqa: F811
+    with client_for(project) as c:
+        step_to(c, credentials(c), "back", expect="choose_source")
+        assert not [s for s in sessions.all_sessions(project) if s.finished]

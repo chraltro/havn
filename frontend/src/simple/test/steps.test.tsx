@@ -220,6 +220,73 @@ describe("table_preview", () => {
   });
 });
 
+describe("a spreadsheet", () => {
+  const form = () =>
+    makeStep("form", {
+      fields: [
+        { name: "file", label: "Fil", type: "file", required: true, value: "", accept: ".csv", max_bytes: 100 },
+        { name: "name", label: "Navn", type: "text", required: true, value: "", from_file: "file" },
+      ],
+    });
+
+  it("is sent when it is chosen, and names the table", async () => {
+    const calls = serve(() => ({ body: { name: "Salgsbudsjett_2026.csv", size: 3 } }));
+    const { user, send } = open(form());
+    await user.upload(screen.getByLabelText(/^Fil/), new File(["a;b"], "salgsbudsjett_2026.csv"));
+    expect(await screen.findByText("Salgsbudsjett_2026.csv")).toBeInTheDocument();
+    expect(calls[0].at).toBe(`POST /wizard/sessions/${session.id}/upload?name=salgsbudsjett_2026.csv`);
+    expect(screen.getByLabelText("Navn")).toHaveValue("Salgsbudsjett 2026");
+    await user.click(button("Fortsett"));
+    expect(send).toHaveBeenCalledWith("continue", { fields: { file: "Salgsbudsjett_2026.csv", name: "Salgsbudsjett 2026" } }, null);
+  });
+
+  it("that is too big or gets lost is said beside the field", async () => {
+    const calls = serve(() => ({ status: 409, body: {} }));
+    const { user } = open(form());
+    await user.upload(screen.getByLabelText(/^Fil/), new File(["x".repeat(101)], "a.csv"));
+    expect(screen.getByRole("alert")).toHaveTextContent("for stor");
+    expect(calls).toHaveLength(0);
+    await user.upload(screen.getByLabelText(/^Fil/), new File(["x"], "a.csv"));
+    expect(await screen.findByText("Filen kom ikke fram. Velg den på nytt.")).toBeInTheDocument();
+  });
+
+  const preview = () =>
+    makeStep(
+      "table_preview",
+      {
+        columns: [{ name: "Kode", type: "VARCHAR" }, { name: "Beløp", type: "DECIMAL(18,2)" }],
+        rows: [["A1", 196000.5]],
+        row_count: 40,
+        truncated: false,
+        choices: [
+          { key: "Kode", label: "Kode", kind: "text", misfits: { number: 3, date: 40 } },
+          { key: "Beløp", label: "Beløp", kind: "number", misfits: { number: 0, date: 40 } },
+        ],
+        kinds: [{ id: "text", label: "Tekst" }, { id: "number", label: "Tall" }, { id: "date", label: "Dato" }, { id: "skip", label: "Ta ikke med" }],
+        header: { value: "3", options: [{ id: "1", label: "Rad 1: Budsjett" }, { id: "3", label: "Rad 3: Kode, Beløp" }, { id: "0", label: "Ingen" }] },
+        notes: [{ tone: "info", text: "Den siste raden er en sum." }],
+      },
+      { actions: [{ id: "reread", label: "Les på nytt", kind: "secondary" }, { id: "load", label: "Hent inn", kind: "primary" }] },
+    );
+
+  it("asks what each column is, and says what would be lost", async () => {
+    const { user, send } = open(preview());
+    expect(screen.getByText("Den siste raden er en sum.")).toBeInTheDocument();
+    expect(screen.queryByText(/ikke er tall/)).toBeNull();
+    await user.selectOptions(screen.getByLabelText("Innhold i Kode"), "number");
+    expect(screen.getByText("3 av 40 rader har noe som ikke er tall her. De cellene blir tomme.")).toBeInTheDocument();
+    await user.click(button("Hent inn"));
+    expect(send).toHaveBeenCalledWith("load", { kinds: { Kode: "number", Beløp: "number" } }, null);
+  });
+
+  it("is read again when another row has the headers", async () => {
+    const { user, send } = open(preview());
+    expect(screen.queryByRole("button", { name: "Les på nytt" })).toBeNull();
+    await user.selectOptions(screen.getByLabelText("Overskriftene står i"), "1");
+    expect(send).toHaveBeenCalledWith("reread", { header: "1" }, null);
+  });
+});
+
 describe("plan_review", () => {
   it("builds on the primary action", async () => {
     const { user, send } = open(recorded("plan_review"));

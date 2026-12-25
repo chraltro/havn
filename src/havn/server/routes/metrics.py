@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import time
 
@@ -10,11 +11,14 @@ from fastapi import APIRouter, Request
 from havn.server.deps import (
     DbConnReadOnly,
     DbConnReadOnlyOptional,
+    _get_config,
     _get_db_path,
+    _get_project_dir,
     _require_permission,
     ensure_meta_table,
 )
 
+logger = logging.getLogger("havn.server")
 router = APIRouter()
 
 _SERVER_START_TIME = time.time()
@@ -26,9 +30,33 @@ _SERVER_START_TIME = time.time()
 _SERVER_BOOT = time.time()
 
 
+# Anyone may ask, so the part that reads files and history is kept this long.
+_WORKSPACE_STATE_TTL = 5.0
+_workspace_state: dict = {"at": 0.0, "key": None, "summary": None}
+
+
+def _health_summary(conn) -> dict:
+    from havn.engine.health import inspect_workspace, summary
+
+    project_dir, db_path = _get_project_dir(), _get_db_path()
+    key = (str(project_dir), str(db_path), conn is not None)
+    now = time.monotonic()
+    if _workspace_state["key"] == key and now - _workspace_state["at"] < _WORKSPACE_STATE_TTL:
+        return _workspace_state["summary"]
+    got = summary(inspect_workspace(conn, project_dir, _get_config(), db_path))
+    _workspace_state.update(at=now, key=key, summary=got)
+    return got
+
+
 @router.get("/api/health")
 def health_check(conn: DbConnReadOnlyOptional) -> dict:
-    """Basic health check. Returns database connectivity status and boot time."""
+    """Whether the server answers (``status``), and what a monitor should watch.
+
+    ``status`` is ``ok`` whenever the server answers at all. ``healthy`` is
+    false when the database cannot be read, a scheduled run failed or was
+    missed, nothing runs the schedules, or the disk is nearly full. Counts and
+    booleans only: this endpoint needs no login. See ``/api/health/details``.
+    """
     db_ok = False
     if conn is not None:
         try:
@@ -36,7 +64,30 @@ def health_check(conn: DbConnReadOnlyOptional) -> dict:
             db_ok = True
         except Exception:
             pass
-    return {"status": "ok", "database": db_ok, "boot": _SERVER_BOOT}
+    out = {"status": "ok", "database": db_ok, "boot": _SERVER_BOOT}
+    try:
+        out.update(_health_summary(conn if db_ok else None))
+    except Exception as e:
+        logger.warning("Health check: %s", e)
+        out["healthy"] = False
+    return out
+
+
+@router.get("/api/health/details")
+def health_details(request: Request, conn: DbConnReadOnlyOptional) -> dict:
+    """Every scheduled job, stream and report with its last success and failure, and free disk space.
+
+    Reports are listed for those who may see them (write permission).
+    """
+    user = _require_permission(request, "read")
+    from havn.engine.auth import has_permission
+    from havn.engine.health import inspect_workspace, last_failure
+
+    state = inspect_workspace(conn, _get_project_dir(), _get_config(), _get_db_path())
+    if state["schedules"] is not None and not has_permission(user["role"], "write"):
+        state["schedules"] = [s for s in state["schedules"] if s["kind"] != "report"]
+        state["last_failure"] = last_failure(state["schedules"])
+    return state
 
 
 # --- Aggregate metrics ---

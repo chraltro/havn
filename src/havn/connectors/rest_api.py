@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import ast
+import json
+import textwrap
 from typing import Any
 
 from havn.engine.connector import (
@@ -11,6 +14,22 @@ from havn.engine.connector import (
     register_connector,
     validate_identifier,
 )
+from havn.engine.connector_script import comment, env_name, from_env, fstring, literal
+
+
+def _headers_literal(value: Any) -> str:
+    """The extra headers, given as a mapping or as JSON text, as a Python dict literal."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            try:
+                value = ast.literal_eval(value)
+            except (ValueError, SyntaxError):
+                value = None
+    if not isinstance(value, dict):
+        raise ValueError('headers must be a JSON object, such as {"X-Api-Version": "2"}')
+    return "{" + ", ".join(f"{literal(k)}: {literal(v)}" for k, v in value.items()) + "}"
 
 
 @register_connector
@@ -81,32 +100,29 @@ class RESTAPIConnector(BaseConnector):
 
         url = config.get("url", "")
         method = config.get("method", "GET")
-        headers = config.get("headers", "{}")
+        headers = _headers_literal(config.get("headers") or "{}")
         response_format = config.get("response_format", "json")
         json_path = config.get("json_path", "$")
         table_name = tables[0] if tables else config.get("table_name", "api_data")
+        validate_identifier(table_name, "table name")
         pagination_key = config.get("pagination_key", "")
         since_param = config.get("since_param", "")
 
-        auth_env = config.get("auth_header", "")
-        if auth_env.startswith("${") and auth_env.endswith("}"):
-            env_var = auth_env[2:-1]
-            auth_line = f'auth_header = os.environ.get("{env_var}", "")'
-        else:
-            auth_line = 'auth_header = ""'
+        auth = config.get("auth_header", "")
+        auth_line = 'auth_header = ""' if env_name(auth) is None else "auth_header = " + from_env(auth, "")
 
         pagination_block = ""
         if pagination_key:
             pagination_block = f'''
 # Pagination support
-next_url = data.get("{pagination_key}")
+next_url = data.get({literal(pagination_key)})
 while next_url:
-    page_data, _ = _fetch_with_retry(next_url, "{method}", req_headers)
+    page_data, _ = _fetch_with_retry(next_url, {literal(method)}, req_headers)
     page_records = _extract(page_data, json_path)
     if not page_records:
         break
     all_records.extend(page_records)
-    next_url = page_data.get("{pagination_key}")
+    next_url = page_data.get({literal(pagination_key)})
 '''
 
         # Incremental fetch block
@@ -114,15 +130,15 @@ while next_url:
         incremental_update = ""
         if since_param:
             incremental_block = f'''
-# Incremental: append {since_param}=<last_value> to URL
+# Incremental: append {comment(since_param)}=<last_value> to URL
 from havn.engine.cdc import ensure_cdc_table, get_watermark, update_watermark
 ensure_cdc_table(db)
 
 _watermark = get_watermark(db, "rest_api", "{target_schema}.{table_name}")
 if _watermark:
     _sep = "&" if "?" in url else "?"
-    url = f"{{url}}{{_sep}}{since_param}={{_watermark}}"
-    print(f"Incremental fetch: {since_param}={{_watermark}}")
+    url = {fstring("", "url", "", "_sep", f"{since_param}=", "_watermark")}
+    print({fstring(f"Incremental fetch: {since_param}=", "_watermark")})
 '''
             incremental_update = f'''
     # Update watermark for next incremental fetch
@@ -144,13 +160,14 @@ if _watermark:
                 table_name=table_name,
                 target_schema=target_schema,
                 incremental_block=incremental_block,
-                incremental_update=incremental_update,
+                # Written for the inside of an `if`; here it stands on its own.
+                incremental_update=textwrap.dedent(incremental_update),
             )
 
         return f'''\
 """Auto-generated REST API ingest script.
 
-Fetches data from {url} into {target_schema}.{table_name}.
+Fetches data from {comment(url)} into {target_schema}.{table_name}.
 Includes retry logic with exponential backoff.
 """
 
@@ -162,8 +179,8 @@ from urllib.request import Request, urlopen
 
 {auth_line}
 
-url = "{url}"
-json_path = "{json_path}"
+url = {literal(url)}
+json_path = {literal(json_path)}
 
 req_headers = {{"Content-Type": "application/json"}}
 extra_headers = {headers}
@@ -212,7 +229,7 @@ def _extract(obj, path):
 
 {incremental_block}
 print(f"Fetching data from {{url}}...")
-data, _ = _fetch_with_retry(url, "{method}", req_headers)
+data, _ = _fetch_with_retry(url, {literal(method)}, req_headers)
 
 all_records = _extract(data, json_path)
 {pagination_block}
@@ -262,7 +279,7 @@ else:
         return f'''\
 """Auto-generated REST API ingest script.
 
-Fetches {response_format.upper()} data from {url} into {target_schema}.{table_name}.
+Fetches {response_format.upper()} data from {comment(url)} into {target_schema}.{table_name}.
 Includes retry logic with exponential backoff.
 """
 
@@ -274,7 +291,7 @@ from urllib.request import Request, urlopen
 
 {auth_line}
 
-url = "{url}"
+url = {literal(url)}
 
 req_headers = {{}}
 extra_headers = {headers}
@@ -311,7 +328,7 @@ def _download_with_retry(fetch_url, method, headers, max_retries=3):
 print(f"Fetching {response_format.upper()} data from {{url}}...")
 import tempfile
 
-raw_data = _download_with_retry(url, "{method}", req_headers)
+raw_data = _download_with_retry(url, {literal(method)}, req_headers)
 
 with tempfile.NamedTemporaryFile(mode="wb", suffix="{suffix}", delete=False) as f:
     f.write(raw_data)

@@ -381,8 +381,12 @@ def last_heartbeat(conn) -> datetime.datetime | None:
     return from_utc_naive(row[0]) if row else None
 
 
-def read_history(conn, *, limit: int = 50, name: str | None = None, status: str | None = None) -> list[dict]:
+def read_history(
+    conn, *, limit: int = 50, name: str | None = None, status: str | None = None, reports: bool = True
+) -> list[dict]:
     """Newest-first history rows as dicts; ``[]`` when the table does not exist yet.
+
+    ``reports=False`` leaves out scheduled reports.
 
     Timestamps are ISO strings in UTC with a ``Z`` suffix.
     """
@@ -395,6 +399,8 @@ def read_history(conn, *, limit: int = 50, name: str | None = None, status: str 
     if status:
         where.append("status = ?")
         params.append(status)
+    if not reports:
+        where.append("schedule_kind <> 'report'")
     sql = (
         "SELECT id, schedule_kind, schedule_name, cron_expr, timezone, scheduled_for, "
         "started_at, finished_at, lateness_ms, status, trigger, error "

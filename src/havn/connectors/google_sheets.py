@@ -11,6 +11,7 @@ from havn.engine.connector import (
     register_connector,
     validate_identifier,
 )
+from havn.engine.connector_script import comment, literal
 
 
 @register_connector
@@ -27,6 +28,7 @@ class GoogleSheetsConnector(BaseConnector):
     ]
 
     def test_connection(self, config: dict[str, Any]) -> dict:
+        from urllib.parse import quote
         from urllib.request import urlopen
 
         spreadsheet_id = config.get("spreadsheet_id", "")
@@ -35,8 +37,8 @@ class GoogleSheetsConnector(BaseConnector):
 
         sheet = config.get("sheet_name", "Sheet1")
         url = (
-            f"https://docs.google.com/spreadsheets/d/{spreadsheet_id}"
-            f"/gviz/tq?tqx=out:csv&sheet={sheet}"
+            f"https://docs.google.com/spreadsheets/d/{quote(spreadsheet_id, safe='')}"
+            f"/gviz/tq?tqx=out:csv&sheet={quote(sheet, safe='')}"
         )
         try:
             with urlopen(url, timeout=15) as resp:
@@ -66,24 +68,26 @@ class GoogleSheetsConnector(BaseConnector):
         spreadsheet_id = config.get("spreadsheet_id", "")
         sheet = config.get("sheet_name", "Sheet1")
         table_name = tables[0] if tables else config.get("table_name") or sheet.lower().replace(" ", "_")
+        validate_identifier(table_name, "table name")
 
         return f'''\
 """Auto-generated Google Sheets ingest script.
 
-Imports data from spreadsheet {spreadsheet_id} (sheet: {sheet})
+Imports data from spreadsheet {comment(spreadsheet_id)} (sheet: {comment(sheet)})
 into {target_schema}.{table_name}.
 """
 
 import os
 import tempfile
+from urllib.parse import quote
 from urllib.request import urlopen
 
-spreadsheet_id = "{spreadsheet_id}"
-sheet_name = "{sheet}"
+spreadsheet_id = {literal(spreadsheet_id)}
+sheet_name = {literal(sheet)}
 
 url = (
-    f"https://docs.google.com/spreadsheets/d/{{spreadsheet_id}}"
-    f"/gviz/tq?tqx=out:csv&sheet={{sheet_name}}"
+    f"https://docs.google.com/spreadsheets/d/{{quote(spreadsheet_id, safe='')}}"
+    f"/gviz/tq?tqx=out:csv&sheet={{quote(sheet_name, safe='')}}"
 )
 
 print(f"Fetching Google Sheet: {{sheet_name}}...")
