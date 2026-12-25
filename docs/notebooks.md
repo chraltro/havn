@@ -1,239 +1,120 @@
 # Notebooks
 
-havn includes a custom notebook format (`.dpnb`) for interactive data exploration, pipeline development, and debugging. Notebooks combine code, SQL, and markdown cells in a single file that can be executed both interactively in the web UI and as part of data pipelines.
+A notebook is a page of cells you run one at a time: Python, SQL, text and data loads. Use notebooks to look at data, to find out why a model fails, or as a step in a pipeline.
 
-## Notebook Format
+## Working in a Notebook
 
-`.dpnb` files are JSON documents with a list of cells:
+In the **Editor**, click `+` above the file list, choose the type **Notebook** and give it a name. It is saved in `notebooks/` and opens from the file list like any other file. The buttons at the top add **SQL**, **Code**, **Ingest** and **Markdown** cells, save the notebook, and run all cells. Cells can be dragged into another order. Changes are not saved until you press **Save**.
+
+The Python cells of one notebook share their variables. **Run all** starts with none.
+
+## Cell Types
+
+A `.dpnb` file is JSON with a list of cells, each with a `type` and a `source`:
 
 ```json
 {
   "cells": [
-    {
-      "type": "markdown",
-      "source": "# Earthquake Data Analysis\nExploring USGS earthquake data."
-    },
-    {
-      "type": "code",
-      "source": "import requests\nresponse = requests.get('https://earthquake.usgs.gov/...')\ndata = response.json()"
-    },
-    {
-      "type": "sql",
-      "source": "SELECT COUNT(*) FROM landing.earthquakes"
-    },
-    {
-      "type": "ingest",
-      "source": "db.execute('CREATE OR REPLACE TABLE landing.raw AS SELECT * FROM ...')"
-    }
+    {"type": "markdown", "source": "# Earthquakes"},
+    {"type": "sql", "source": "SELECT COUNT(*) FROM landing.earthquakes"},
+    {"type": "code", "source": "df = db.sql('SELECT * FROM gold.region_risk').df()\ndf.describe()"},
+    {"type": "ingest", "source": "{\"source_type\": \"csv\", \"source_path\": \"data/regions.csv\", \"target_table\": \"regions\"}"}
   ]
 }
 ```
 
-## Cell Types
+### SQL
 
-### markdown
+One or more statements, run in the warehouse. The result shows as a table.
 
-Rendered as formatted text in the web UI. Use for documentation, headers, and explanations:
+### Code
 
-```json
-{
-  "type": "markdown",
-  "source": "## Data Quality Check\nVerify that all required columns have data."
-}
-```
+Python, with the warehouse connection as `db` and pandas as `pd` if it is installed. The value of the last line is shown, along with anything printed.
 
-### code
+A code cell stops after 60 seconds. It cannot read `.env` or other files whose name starts with a dot, and its SQL cannot touch the `_havn` tables or use `ATTACH`, `INSTALL`, `LOAD` or `COPY ... TO`. For work that needs those, write a script in `ingest/` or `export/`.
 
-Python code cells. The `db` DuckDB connection is available, just like in ingest scripts:
+### Ingest
 
-```json
-{
-  "type": "code",
-  "source": "import pandas as pd\nresult = db.execute('SELECT * FROM gold.summary').fetchdf()\nprint(result.describe())"
-}
-```
+Loads one file or table into the warehouse and replaces what was there. The web UI shows it as a form. In the file it is a JSON object, not Python:
 
-### sql
+| Field | Meaning |
+|-------|---------|
+| `source_type` | `csv`, `parquet`, `json`, `url` or `database` |
+| `source_path` | The file, the address, or the table in the other database |
+| `target_table` | The table to write |
+| `target_schema` | Its schema. Default: `landing` |
+| `connection` | For `database`: a name from `connections:` in `project.yml` |
 
-SQL cells that execute against the DuckDB warehouse:
+### Markdown
 
-```json
-{
-  "type": "sql",
-  "source": "SELECT region, COUNT(*) AS event_count\nFROM silver.earthquake_events\nGROUP BY region\nORDER BY event_count DESC\nLIMIT 10"
-}
-```
+Text. It is skipped when the notebook runs.
 
-SQL results are displayed as formatted tables in the web UI.
+## Notebooks in a Pipeline
 
-### ingest
-
-Special code cells that write data to the warehouse. Used for data loading operations:
-
-```json
-{
-  "type": "ingest",
-  "source": "db.execute('CREATE SCHEMA IF NOT EXISTS landing')\ndb.execute('CREATE OR REPLACE TABLE landing.data AS ...')"
-}
-```
-
-## Using Notebooks in Pipelines
-
-Notebooks can be used as ingest or export steps in your pipeline:
-
-```yaml
-streams:
-  full-refresh:
-    steps:
-      - ingest: [earthquakes]      # Runs ingest/earthquakes.dpnb
-      - transform: [all]
-      - export: [all]
-```
-
-Place notebooks in `ingest/` or `export/` directories. havn executes all code, SQL, and ingest cells in order, providing the `db` connection.
-
-### Pipeline Execution Rules
-
-- Markdown cells are skipped during pipeline execution
-- Code and ingest cells execute with `db` pre-injected
-- SQL cells execute against the DuckDB connection
-- Cell execution is sequential (top to bottom)
-- Errors in any cell stop execution (for ingest notebooks)
-
-## Interactive Execution
-
-### Web UI
-
-Start the web server and navigate to a notebook:
-
-```bash
-havn serve
-```
-
-The notebook UI provides:
-- Cell-by-cell execution
-- SQL result display as tables
-- Markdown rendering
-- Output capture for code cells
-
-### Running from CLI
-
-Execute a notebook as a script:
+A notebook in `ingest/` or `export/` works like a script there. Run it by hand:
 
 ```bash
 havn run ingest/earthquakes.dpnb
 ```
 
-This runs all cells sequentially, logging output to the console.
+or name it in a job:
 
-## Debug Notebooks
+```yaml
+# orchestration/nightly.yml
+name: nightly
+targets:
+  - ingest/earthquakes.dpnb
+  - gold.*
+```
 
-havn can automatically generate debug notebooks for failed models:
+The cells run from top to bottom. The first error stops the notebook, and the step fails. **Run all** in the web UI is different: it runs every cell and shows all errors.
+
+## Finding Out Why a Model Fails
 
 ```bash
 havn debug silver.customers
 ```
 
-This creates `notebooks/debug_silver_customers.dpnb` pre-populated with:
+This writes `notebooks/debug_silver_customers.dpnb` with the last error, queries on the tables the model reads, the SQL of the model, and a query for each assertion that failed. Open it, run the cells, fix the model file, and build again with `havn transform`.
 
-1. **Error description** -- The error message from the run log
-2. **Upstream dependency cells** -- SQL cells querying each upstream table
-3. **Failing model SQL** -- The model's SQL for interactive editing
-4. **Assertion diagnostics** -- If assertions failed, cells to investigate each failure
-
-### Debug Workflow
-
-1. A transform fails: `havn transform` shows `silver.customers: ERROR`
-2. Generate a debug notebook: `havn debug silver.customers`
-3. Open in the web UI: `havn serve`, navigate to notebooks
-4. Execute cells interactively to identify the issue
-5. Fix the SQL model and re-run: `havn transform`
-
-## Promoting Notebook SQL to Models
-
-Convert a SQL query from a notebook into a proper transform model:
+## From a Query to a Model
 
 ```bash
 havn promote notebooks/explore.dpnb --name my_model --schema silver
-```
-
-This:
-1. Extracts the last SQL cell from the notebook
-2. Auto-detects table dependencies
-3. Creates `transform/silver/my_model.sql` with proper config comments
-4. Validates the new model fits in the DAG
-
-You can also promote from a literal SQL string or file:
-
-```bash
-havn promote "SELECT * FROM bronze.data WHERE active = true" --name active_data --schema silver
 havn promote query.sql --name my_model --schema gold
+havn promote "SELECT * FROM bronze.data WHERE active" --name active_data --schema silver
 ```
 
-## Notebook API
+`havn promote` writes `transform/<schema>/<name>.sql`. From a notebook it takes the last SQL cell. An existing file is kept unless you add `--overwrite`.
 
-### List Notebooks
+## API
+
+| Endpoint | Role | Purpose |
+|----------|------|---------|
+| `GET /api/notebooks` | any | List notebooks |
+| `GET /api/notebooks/open/{name}` | any | Read one |
+| `POST /api/notebooks/create/{name}?title=...` | editor | Create `notebooks/{name}.dpnb` |
+| `POST /api/notebooks/save/{name}` | editor | Save. Body: `{"notebook": {"cells": [...]}}` |
+| `POST /api/notebooks/run/{name}` | editor | Run all cells and save the output |
+| `POST /api/notebooks/run-cell/{name}` | editor | Run the code you send |
+| `POST /api/notebooks/debug/{model_name}` | editor | Write a notebook for a model that fails |
+| `POST /api/notebooks/model-to-notebook/{model_name}` | editor | Write a notebook with the SQL of a model |
+| `POST /api/notebooks/promote-to-model` | editor | Write a model file. Body: `sql_source`, `model_name`, `target_schema`, `description`, `overwrite` |
+
+The name is either the name of a file in `notebooks/` without `.dpnb`, or a path from the project folder such as `ingest/earthquakes.dpnb`.
+
+`run-cell` keeps the Python variables between calls. `reset` clears them first:
 
 ```bash
-curl http://localhost:3000/api/notebooks
+curl -X POST http://localhost:3000/api/notebooks/run-cell/explore \
+  -H "Content-Type: application/json" \
+  -d '{"source": "SELECT 1", "cell_type": "sql", "reset": false}'
 ```
 
-### Read a Notebook
-
-```bash
-curl http://localhost:3000/api/notebooks/open/explore.dpnb
-```
-
-### Run a Cell
-
-Sends the cell's source. The server keeps one namespace per notebook, so variables carry over between calls; `reset` clears it. `cell_type` is `code`, `sql` or `ingest`.
-
-```bash
-curl -X POST http://localhost:3000/api/notebooks/run-cell/explore.dpnb   -H "Content-Type: application/json"   -d '{"source": "SELECT 1", "cell_type": "sql", "reset": false}'
-```
-
-### Run a Whole Notebook
-
-```bash
-curl -X POST http://localhost:3000/api/notebooks/run/explore.dpnb
-```
-
-### Save a Notebook
-
-```bash
-curl -X POST http://localhost:3000/api/notebooks/save/explore.dpnb   -H "Content-Type: application/json"   -d '{"notebook": {...}}'
-```
-
-### Create a Notebook
-
-```bash
-curl -X POST "http://localhost:3000/api/notebooks/create/scratch?title=Scratch"
-```
-
-## Conversion
-
-Two conversions are built in:
-
-- SQL model to notebook -- `POST /api/notebooks/model-to-notebook/{model}` writes `notebooks/debug_<model>.dpnb` with the model's SQL as cells (see [Debug Notebooks](#debug-notebooks)).
-- SQL cell to model -- `POST /api/notebooks/promote-to-model` writes the cell's SQL as a model file; `havn promote` does the same from the CLI.
-
-There is no converter between `.dpnb` and `.py` files.
-
-## Best Practices
-
-1. **Use notebooks for exploration** -- Notebooks are ideal for ad-hoc analysis and debugging. For production transforms, promote queries to SQL model files.
-
-2. **Keep pipeline notebooks focused** -- Notebooks in `ingest/` should do one thing: load data. Keep exploration in `notebooks/`.
-
-3. **Use markdown cells** -- Document what each step is for in markdown cells.
-
-4. **Debug with havn debug** -- When transforms fail, use `havn debug` instead of manually creating debug notebooks.
-
-5. **Version control notebooks** -- `.dpnb` files are JSON and work well with git. They are part of your project.
+Notebooks run by someone who sees masked or filtered data run with those limits, and their output is not saved in the file. See [Governance](governance.md#governed-python).
 
 ## Related Pages
 
-- [Transforms](transforms) -- SQL models (the production target for promoted queries)
-- [Pipelines](pipelines) -- Using notebooks in pipeline steps
-- [Getting Started](getting-started) -- Project structure overview
-- [CLI Reference](cli-reference) -- Notebook-related commands
+- [Transforms](transforms.md): SQL models
+- [Python Models](python-models.md): models written in Python
+- [Orchestration Jobs](orchestration-jobs.md): run notebooks and models together

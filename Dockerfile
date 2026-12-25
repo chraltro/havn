@@ -12,8 +12,10 @@ RUN npm run build
 FROM public.ecr.aws/docker/library/python:3.12-slim
 
 WORKDIR /app
-COPY pyproject.toml README.md LICENSE hatch_build.py ./
+COPY pyproject.toml README.md LICENSE hatch_build.py mkdocs.yml ./
 COPY src/ src/
+# The in-app wiki: hatch_build.py puts docs/ in the installed package.
+COPY docs/ docs/
 COPY --from=frontend /build/frontend/dist /app/frontend/dist
 
 RUN pip install --no-cache-dir .

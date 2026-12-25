@@ -1,6 +1,8 @@
 # Pipelines
 
-A pipeline in havn is either a **stream** or a **job**. A stream is an ordered list of steps (ingest, seed, transform, export) under `streams:` in `project.yml`, run with `havn stream NAME`. A job is a YAML file in `orchestration/` that names targets and lets havn work out the order, run with `havn jobs run NAME`; `havn init` scaffolds jobs. See [Orchestration Jobs](#orchestration-jobs) below.
+A pipeline in havn is either a **job** or a **stream**. A job is a YAML file in `orchestration/` that names targets and lets havn work out the order, run with `havn jobs run NAME`. `havn init` creates two of them, and they are the better choice for a new pipeline. A stream is an ordered list of steps (ingest, seed, transform, export) under `streams:` in `project.yml`, run with `havn stream NAME`.
+
+This page covers streams, ingest and export scripts, and what happens when a step fails. Jobs have [their own page](orchestration-jobs.md).
 
 ## Defining Streams
 
@@ -52,7 +54,7 @@ Loads CSV files from the `seeds/` directory into DuckDB tables:
 - seed: [all]                     # Load all seeds
 ```
 
-Seeds use change detection -- only modified CSVs are reloaded. See [Seeds](seeds).
+Only CSV files that changed are loaded again. See [Seeds](seeds.md).
 
 ### Transform
 
@@ -63,7 +65,7 @@ Builds SQL models from the `transform/` directory in dependency order:
 - transform: [gold.summary]      # Build specific models
 ```
 
-Uses SHA256 change detection to skip unchanged models. See [Transforms](transforms).
+Uses SHA256 change detection to skip unchanged models. See [Transforms](transforms.md).
 
 ### Export
 
@@ -123,8 +125,8 @@ streams:
       - transform: [all]
 ```
 
-- `retries` -- Number of retry attempts per failed step (default: 0)
-- `retry_delay` -- Seconds to wait between retries (default: 5)
+- `retries`: attempts after the first, for each script or model that fails (default: 0)
+- `retry_delay`: seconds to wait between attempts (default: 5)
 
 ### Webhook Notifications
 
@@ -133,7 +135,7 @@ Get notified when a stream completes or fails:
 ```yaml
 streams:
   daily-etl:
-    webhook_url: "https://hooks.slack.com/services/T.../B.../..."
+    webhook_url: "https://example.com/hooks/havn"
     steps:
       - ingest: [all]
       - transform: [all]
@@ -149,6 +151,8 @@ The webhook receives a JSON POST with:
   "timestamp": "2025-01-15T06:00:00"
 }
 ```
+
+`status` is `success` or `error`. Slack does not accept this format. For Slack messages, and for alerts from every stream and job in the project, use `alerts:` in `project.yml`; see [Quality](quality.md#alerts).
 
 ## Scheduling
 
@@ -169,13 +173,11 @@ Start the scheduler:
 havn schedule
 ```
 
-See [Scheduler](scheduler) for the full cron reference.
+See [Scheduler](scheduler.md) for the full cron reference.
 
 ## Orchestration Jobs
 
-A job is a YAML file in `orchestration/` that names what to run and, optionally,
-when. Unlike a stream, which is an explicit list of steps, a job names *targets*
-and lets havn work out the order and the upstream it needs:
+A job is a YAML file in `orchestration/` that names what to run and, optionally, when. Where a stream lists its steps, a job names targets, and havn works out the order and the upstream they need:
 
 ```yaml
 # orchestration/full-refresh.yml
@@ -183,77 +185,18 @@ name: full-refresh
 targets:
   - gold.*
   - export/earthquake_report.py
-resolve: upstream
 retry: 1
 schedules:
   - "0 6 * * *"
 ```
 
 ```bash
-havn jobs                    # list jobs with last and next run
+havn jobs                        # list jobs with last and next run
 havn jobs preview full-refresh   # show the resolved plan, without running it
 havn jobs run full-refresh
 ```
 
-### Targets
-
-`targets:` takes the full selector grammar documented under
-[Selecting models](transforms#selecting-models) -- wildcards, `+x` / `x+` /
-`@x`, `n+` depth bounds, and the `tag:`, `path:`, `config.<key>:` and
-`state:modified` methods -- plus two things only jobs have:
-
-| Target | Runs |
-|---|---|
-| `ingest/orders.py` | that ingest script |
-| `ingest/orders.py+` | that script, then every model downstream of the tables it creates |
-| `export/report.py` | that export script |
-| `+export/report.py` | the models the script references, their upstream, then the script |
-
-Script targets are scheduled around the model selection: ingest first, then
-models in dependency order, then exports.
-
-### Exclude
-
-`exclude:` takes the same grammar and is subtracted from the selection:
-
-```yaml
-name: nightly
-targets:
-  - tag:daily
-exclude:
-  - tag:expensive
-  - gold.experimental_*
-```
-
-### resolve
-
-`resolve:` is a compatibility knob for jobs written before selectors existed.
-
-| Value | Meaning |
-|---|---|
-| `upstream` (default) | A target with no `+` markers means `+target`: its upstream is pulled in. A downstream expansion also pulls in the upstream of everything it reached, so the plan is always buildable from scratch. |
-| `none` | Targets run literally. `gold.orders` is `gold.orders` and nothing else. |
-
-New jobs should set `resolve: none` and say what they mean with the selector
-syntax instead. `havn jobs preview <name>` prints the resolved plan, which is
-the quickest way to see which mode a job is in.
-
-### full_refresh
-
-By default a job rebuilds every model in its plan, changed or not, so models
-that read sources change detection cannot see (`read_csv`, external tables)
-stay fresh. Assertions run either way, and a failed one blocks everything
-downstream.
-
-```yaml
-name: incremental
-targets:
-  - gold.*
-full_refresh: false   # skip models whose SQL and upstream are unchanged
-```
-
-With `full_refresh: false` the job builds the way `havn transform` does.
-`havn jobs run <name> --force` rebuilds everything regardless.
+[Orchestration Jobs](orchestration-jobs.md) has every field, the target grammar, schedules and the job editor in the web UI. To convert a stream, see [From Streams to Jobs](streams-to-jobs.md).
 
 ## Python Ingest Scripts
 
@@ -300,10 +243,23 @@ You can run steps independently without a stream:
 
 ```bash
 havn run ingest/customers.py       # Run a single script
+havn run ingest/earthquakes.dpnb   # Run a notebook
+havn ingest                        # Run every ingest script
 havn seed                          # Load all seeds
 havn transform                     # Build all models
 havn run export/daily_report.py    # Run a single export
+havn export                        # Run every export script
 ```
+
+## Running From the Web UI
+
+The **Run** button in the top bar runs ingest, transform and export in order. Its menu chooses the steps. **Skip unchanged & schedule=once** is on by default: models whose inputs have not changed are skipped, and so are ingest scripts marked `# @havn: schedule=once` that have already succeeded. Turn it off for a full refresh.
+
+While a run is going, the output panel shows each step as it starts, finishes, is skipped or fails, and the **Run** button becomes **Cancel**. To run one stream, open the command palette with **Ctrl+K** (**Cmd+K** on a Mac) and type its name, or use the scheduler section of **Settings**.
+
+## Snapshots of Each Run
+
+Rewind is on by default: every `havn transform`, every stream and every run started with the **Run** button keeps a snapshot of the models it built, so you can compare runs and restore a model to an earlier one. Jobs do not take these snapshots. See [Versioning](versioning.md).
 
 ## Pipeline Monitoring
 
@@ -313,7 +269,7 @@ havn run export/daily_report.py    # Run a single export
 havn history
 ```
 
-Shows all pipeline runs with type, target, status, duration, and row counts.
+Shows all pipeline runs with type, target, status, duration, and row counts. The **Runs** tab (under **Observe**) shows the same log in the web UI, with the error of each failed run.
 
 ### Freshness
 
@@ -333,8 +289,10 @@ Shows project health: git info, warehouse stats, and last run status.
 
 ## Related Pages
 
-- [Transforms](transforms) -- SQL model details
-- [Configuration](configuration) -- Full `project.yml` reference
-- [Scheduler](scheduler) -- Cron scheduling details
-- [Connectors](connectors) -- Automated data ingestion
-- [CLI Reference](cli-reference) -- All pipeline-related commands
+- [Orchestration Jobs](orchestration-jobs.md): targets, schedules and the job editor
+- [Transforms](transforms.md): SQL model details
+- [Configuration](configuration.md): full `project.yml` reference
+- [Scheduler](scheduler.md): cron scheduling details
+- [Connectors](connectors.md): automated data ingestion
+- [Sentinel](sentinel.md): schema changes in the sources
+- [CLI Reference](cli-reference.md): all pipeline-related commands

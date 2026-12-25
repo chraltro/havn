@@ -46,18 +46,18 @@ LEFT JOIN bronze.orders o ON c.customer_id = o.customer_id
 GROUP BY 1, 2, 3
 ```
 
-Notice there is no `@depends_on` line: havn parses the `FROM` and `JOIN` clauses with `sqlglot` and adds `bronze.customers` and `bronze.orders` to the DAG automatically. You only need `@depends_on` when the parser can't see a reference (e.g. a table name passed through a function or string-built dynamically).
+There is no `@depends_on` line: havn parses the `FROM` and `JOIN` clauses with `sqlglot` and adds `bronze.customers` and `bronze.orders` to the DAG automatically. You only need `@depends_on` when the parser can't see a reference (e.g. a table name passed through a function or string-built dynamically).
 
 ### Directives
 
-Every directive supports two forms -- bare and parenthesised:
+Every directive supports two forms, bare and parenthesised:
 
 ```sql
 @config materialized=table, schema=gold
 @config(materialized=table, schema=gold)
 ```
 
-Both parse identically. Pick whichever reads better in your editor; the bare form is canonical in the kit and templates.
+Both parse identically. The templates and this documentation use the bare form.
 
 #### `@config`
 
@@ -90,7 +90,7 @@ Sets materialization, schema, and per-model engine settings:
 | `live_interval`         | least time between refreshes, e.g. `10s`, `5m` (live only) | as often as the runner cycles |
 | `cdc_op`, `cdc_seq`, `cdc_deletes` | operation column, sequence column, `hard` or `soft` deletes (live CDC apply) | none, `hard`     |
 
-`live`, `live_interval` and the `cdc_*` keys are described in [Live models](live-models).
+`live`, `live_interval` and the `cdc_*` keys are described in [Live models](live-models.md).
 
 Keys that only apply to incremental models (`incremental_strategy`, `incremental_filter`, `partition_by`, `watermark`) have no effect on a `table` or `view`; `havn validate` and `havn check` warn when a model sets one. `unique_key` on a table does not change how it is built. `havn diff` matches the rows of a SQL model with a `-- havn:primary_key = col` comment, and uses `unique_key` only for Python models; snapshots require `unique_key`.
 
@@ -124,7 +124,7 @@ Use this when a dependency isn't visible in plain SQL (e.g. a model name interpo
 
 #### `@description`
 
-One-line model description, surfaces in the catalog and UI:
+One-line model description. It is shown in the Docs tab, the table browser and the editor:
 
 ```sql
 @description Customer dimension table with lifetime metrics
@@ -138,6 +138,8 @@ Per-column documentation. Repeat one line per documented column:
 @col customer_id: Unique customer identifier
 @col lifetime_value: Sum of all settled non-reversed order amounts
 ```
+
+Column descriptions appear in the generated docs and in the column list of the table browser.
 
 #### `@assert`
 
@@ -154,7 +156,7 @@ Defines data-quality assertions evaluated after the model builds. Repeat one lin
 
 An assertion fails the build by default. Add `, severity=warn` to log a failure without blocking downstream models.
 
-See [Quality](quality) for the full assertion reference.
+See [Quality](quality.md) for the full assertion reference.
 
 #### `@grain`
 
@@ -182,11 +184,11 @@ Checks that an upstream source table is recent enough before the model builds. O
 @source_freshness landing.customers, max_age=7d, on=loaded_at, severity=warn
 ```
 
-`max_age` defaults to 24h and `severity` to `error`; an error blocks the model and everything downstream of it. `havn freshness --sources` reports the same checks. See [Sources](sources).
+`max_age` defaults to 24h and `severity` to `error`; an error blocks the model and everything downstream of it. `havn freshness --sources` reports the same checks. See [Sources](sources.md).
 
 #### `@pii` and `@declassify`
 
-`@pii email, phone` classifies output columns as personal data; the classification and its masking follow column lineage downstream. `@declassify email_domain: only the domain is kept` stops it at this model, and `@declassify rows: aggregated per region` stops inherited row policies. See [Governance](governance).
+`@pii email, phone` classifies output columns as personal data; the classification and its masking follow column lineage downstream. `@declassify email_domain: only the domain is kept` stops it at this model, and `@declassify rows: aggregated per region` stops inherited row policies. See [Governance](governance.md).
 
 ### Legacy comment syntax (still supported)
 
@@ -212,7 +214,7 @@ On each `havn transform` run a model is **rebuilt** when any of these holds, and
 - a parent was rebuilt earlier in the same run;
 - it is a `table` whose inputs hold newer data than its last build: an input model was built after it (say, by `havn transform silver.x` on its own), or it reads a raw source such as `landing.*` and a successful ingest, import, connector sync or seed was logged since.
 
-The raw-source rule is deliberately coarse: the run log records *that* raw data arrived, not which table changed, so any successful load rebuilds every `table` that reads a source directly. Data written into `landing` outside havn (another tool, an ad-hoc query) is not seen; use `--force` after it. Views always read their inputs live, and a plain `append` incremental is never re-run on new data (it would duplicate rows).
+The raw-source rule is deliberately coarse: the run log records that raw data arrived, not which table changed, so any successful load rebuilds every `table` that reads a source directly. Data written into `landing` outside havn (another tool, an ad-hoc query) is not seen; use `--force` after it. Views always read their inputs live, and a plain `append` incremental is never re-run on new data (it would duplicate rows).
 
 Most `havn transform` runs only rebuild what has actually changed, making iterative development fast.
 
@@ -263,21 +265,28 @@ havn transform --workers 4
 
 Independent models run concurrently by default. Models at the same level in the DAG (no dependencies between them) execute in parallel, up to `--workers` at a time (default 4). `--sequential` turns this off and builds one model at a time.
 
+### Skip Validation
+
+```bash
+havn transform --skip-check
+```
+
+Skips the check of SQL, references and columns that runs before the build.
+
 ### Environment Override
 
 ```bash
 havn transform --env prod
 ```
 
-Uses the database path and settings from the `prod` environment. See [Environments](environments).
+Uses the database path and settings from the `prod` environment. See [Environments](environments.md).
 
 ## Selecting models
 
-Everywhere havn takes a set of models -- the positional argument to `havn
+Everywhere havn takes a set of models (the positional argument to `havn
 transform`, `--select`, `havn ls`, `targets:` in a job file, `targets` on
-`POST /api/transform`, `?select=` on `GET /api/models`, the MCP tools -- it
-takes the same grammar. One implementation, so a selector that works in one
-place works in all of them.
+`POST /api/transform`, `?select=` on `GET /api/models`, the MCP tools) it
+takes the same grammar.
 
 ### Names and wildcards
 
@@ -319,6 +328,8 @@ The operators combine with wildcards and methods: `+gold.*`, `tag:daily+`,
 | `path:transform/**/fct_*.sql` | a path glob, when a prefix is not enough |
 | `config.materialized:incremental` | any `@config` key, matched by value |
 | `config.unique_key:customer_id` | ... including the incremental settings |
+| `package:crm` | models that came from the installed [package](packages.md) `crm` |
+| `package:` | the project's own models, without any package's |
 | `state:modified` | models whose SQL or upstream hash changed since the last run |
 | `state:modified+` | ... plus everything downstream of them |
 
@@ -375,7 +386,7 @@ matched nothing is a warning and a non-zero exit, on both `havn ls` and
 to date. `havn transform -v` prints which selector matched what before it
 starts.
 
-The DAG panel in `havn serve` does the same thing visually. Type a selector
+The **DAG** tab (under **Data**) in `havn serve` does the same thing visually. Type a selector
 into the input beside the model search, press **Preview** to highlight the
 nodes it matched and dim the rest, then **Run selection** to build exactly
 that set. The grammar is in the input's tooltip.
@@ -543,7 +554,7 @@ Windows in that range are processed regardless of what state says, and `--event-
 
 `havn transform gold.events --force` reprocesses every window from `begin`.
 
-An explicit range also substitutes `{start}` and `{end}` inside an `incremental_filter` on models that are *not* microbatch, which is a way to scope one ordinary incremental run to a date range without editing the model. Without the flags the placeholders are left alone rather than guessed at.
+An explicit range also substitutes `{start}` and `{end}` inside an `incremental_filter` on models that are not microbatch, which is a way to scope one ordinary incremental run to a date range without editing the model. Without the flags the placeholders are left alone rather than guessed at.
 
 #### What to expect
 
@@ -561,7 +572,7 @@ An explicit range also substitutes `{start}` and `{end}` inside an `incremental_
 
 A snapshot model keeps the history of a source table instead of its current state. Every run compares what the query returns now against what the history table already holds, and writes a new row version for anything that changed. Rows are never updated in place except to close them, so yesterday's answer to "what tier was this customer on?" stays answerable forever.
 
-**Two features share the word "snapshot", and they are not the same thing.** *Snapshot models* (this section) keep row-level history of one table inside the warehouse: a type 2 slowly changing dimension, built by `havn transform` like any other model. `havn snapshot` and `havn rewind` (see `docs/versioning.md`) are the other thing: whole-warehouse restore points that let you put the entire project back the way it was after a bad run. One is a modeling pattern, the other is an undo button.
+Two features share the word "snapshot". Snapshot models (this section) keep row-level history of one table inside the warehouse: a type 2 slowly changing dimension, built by `havn transform` like any other model. `havn snapshot` and `havn rewind` (see [Versioning](versioning.md)) are whole-warehouse restore points that let you put the entire project back the way it was after a bad run.
 
 #### What the table looks like
 
@@ -615,7 +626,7 @@ A row is a new version when its `updated_at` is later than the stored `valid_fro
 
 - `ignore` (default): the last version stays current. Absence is treated as "no news", which is the right reading when the query is filtered or the extract is partial.
 - `invalidate`: the current version is closed, with `valid_to` set to the run timestamp and `is_current` false. The key has no current row until it comes back.
-- `new_record`: the current version is closed and a tombstone row is appended with the same values, `is_deleted = true` and `is_current = true`. Downstream models can then see *that* a key was deleted and when, not merely that it stopped being current.
+- `new_record`: the current version is closed and a tombstone row is appended with the same values, `is_deleted = true` and `is_current = true`. Downstream models can then see that a key was deleted and when, not merely that it stopped being current.
 
 A key that returns after a delete opens a fresh live version under every policy.
 
@@ -641,16 +652,35 @@ The config names and values are the same ones dbt uses, so a migration is a sear
 - The meta columns are called `valid_from`, `valid_to`, `is_current` and `row_hash` by default. `snapshots.meta_columns` in `project.yml` is the equivalent of dbt's `snapshot_meta_column_names`, and `valid_to_current` is the equivalent of `dbt_valid_to_current`.
 - There is no `dbt_updated_at` column. Under `strategy=timestamp` the source's `updated_at` is `valid_from`, which is the value that column held anyway.
 
-## Plain SQL -- No Templating
+## Plain SQL, No Templating
 
-havn uses plain SQL with no Jinja, no macros, and no templating language. This means:
+Models are plain DuckDB SQL. There is no Jinja and no other templating language, so everything DuckDB can run works in a model (window functions, CTEs, `UNNEST` and so on), and a model runs in any DuckDB client once its `@` lines are deleted.
 
-- SQL files work directly in any DuckDB client (just delete the `@config` line first)
-- No learning curve beyond standard SQL
-- Full DuckDB syntax support (window functions, CTEs, UNNEST, etc.)
-- Easy to test and debug
+For logic you want to reuse, write a macro in Python or SQL and call it like any function: see [Macros](macros.md). For steps that SQL cannot express, write a [Python model](python-models.md).
 
-If you need dynamic behavior, use Python ingest/export scripts or parameterize via environment variables in `project.yml`. For reusable scalar logic, register a Python macro and call it directly in SQL -- see [Macros](macros).
+## Writing Models in the Web UI
+
+Open a model from the file tree in the **Editor** tab (under **Build**). The editor completes and formats SQL, and checks it against the warehouse as you type. Around it you find:
+
+- the model's **lineage** above the code: its direct parents and children, which open when clicked;
+- an inspector with four tabs: **Preview** (rows of the current text, saved or not), **Checks** (assertions, with the failing rows), **Columns** and **Runs**;
+- the action bar at the bottom: **Save**, **Preview**, **Build model** and **Build + downstream**, which shows how many models it touches.
+
+**Run on save** builds the model every time you save it. The **Run** button in the top bar runs the whole project (ingest, transform, export). Its menu lets you choose the steps, rebuild unchanged models too, and run **Lint** or **Contracts**.
+
+The **DAG** tab (under **Data**) draws every model, the tables they read from outside, and the ingest scripts that load those. Hover over a node to see what it reads and what reads it; select one to see its column lineage. See [Lineage](lineage.md).
+
+## Promoting Queries to Models
+
+`havn promote` turns a query into a model file:
+
+```bash
+havn promote "SELECT * FROM bronze.data WHERE active = true" --name active_data --schema silver
+havn promote query.sql --name my_model --schema gold
+havn promote notebooks/explore.dpnb --name my_model --schema silver   # the notebook's last SQL cell
+```
+
+It writes `transform/<schema>/<name>.sql` with `@config` and `@depends_on` lines, then checks that the model fits in the DAG. It does not replace an existing file unless you add `--overwrite`.
 
 ## Validation
 
@@ -661,16 +691,21 @@ havn check
 ```
 
 This validates:
-- SQL syntax (via sqlglot AST parsing)
-- Auto-extracted and explicit `@depends_on` references resolve to known models, seeds, or sources
+
+- SQL syntax and `@config` keys
+- Extracted and explicit `@depends_on` references resolve to known models, seeds, or sources
 - Column references against known upstream table schemas
-- Inline assertions against live data (if warehouse exists)
-- YAML contracts from `contracts/`
+- Inline assertions against live data (if a warehouse exists)
+- YAML [contracts](contracts.md) from `contracts/`
+- [Unit tests](unit-tests.md) from `tests/unit/` (skip them with `--no-unit-tests`)
+
+`havn validate` checks the project structure, the DAG and the SQL, and runs no assertions. See [Quality](quality.md#validation-and-type-resolution).
 
 ## Related Pages
 
-- [Pipelines](pipelines) -- Run transforms as part of multi-step streams
-- [Quality](quality) -- Data quality assertions and profiling
-- [Lineage](lineage) -- Column-level lineage and impact analysis
-- [Seeds](seeds) -- Load CSV reference data
-- [CLI Reference](cli-reference) -- Full command reference for `havn transform`
+- [Pipelines](pipelines.md): run transforms together with ingest and export
+- [Performance](performance.md): slow models and advice
+- [Quality](quality.md): data quality assertions and profiling
+- [Lineage](lineage.md): column-level lineage and impact analysis
+- [Seeds](seeds.md): load CSV reference data
+- [CLI Reference](cli-reference.md): full command reference for `havn transform`

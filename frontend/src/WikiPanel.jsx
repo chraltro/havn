@@ -1,82 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { api } from './api';
 import LoadError from './LoadError';
-
-function escapeHtml(s) {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
-function renderMarkdown(md) {
-  if (!md) return '';
-  // Pull fenced code blocks out first so the prose escaping and markdown
-  // replacements below can't touch their contents.
-  const codeBlocks = [];
-  let html = md.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
-    codeBlocks.push(`<pre style="background:var(--havn-bg-tertiary);padding:12px;border-radius:var(--havn-radius-lg);overflow-x:auto;border:1px solid var(--havn-border)"><code>${escapeHtml(code)}</code></pre>`);
-    return `\u0000CODE${codeBlocks.length - 1}\u0000`;
-  });
-  // Escape raw HTML in prose — without this, a literal "<" in a page (or in
-  // anything interpolated into one) is parsed as markup by the browser.
-  html = escapeHtml(html);
-  // Inline code
-  html = html.replace(/`([^`]+)`/g, '<code style="background:var(--havn-btn-bg);padding:2px 6px;border-radius:3px;font-size:0.9em;font-family:var(--havn-font-mono)">$1</code>');
-  // Headers (most specific first to avoid h4 matching h3 pattern)
-  html = html.replace(/^#### (.+)$/gm, '<h4 style="color:var(--havn-text);font-size:14px;font-weight:600;margin:16px 0 6px">$1</h4>');
-  html = html.replace(/^### (.+)$/gm, '<h3 style="color:var(--havn-text);font-size:16px;margin:20px 0 8px">$1</h3>');
-  html = html.replace(/^## (.+)$/gm, '<h2 style="color:var(--havn-text);font-size:20px;margin:24px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--havn-border)">$1</h2>');
-  html = html.replace(/^# (.+)$/gm, '<h1 style="color:var(--havn-text);font-size:26px;margin:0 0 16px;padding-bottom:8px;border-bottom:1px solid var(--havn-border-light)">$1</h1>');
-  // Bold and italic
-  html = html.replace(/\*\*(.+?)\*\*/g, '<strong style="color:var(--havn-text)">$1</strong>');
-  html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
-  // Links. External links (http(s)://, mailto:, leading slash) open in a new
-  // tab as before. Intra-wiki links (bare slugs like "transforms") are tagged
-  // with data-wiki-slug so a delegated handler can load them in-place instead
-  // of opening a new tab that lands on the section default panel.
-  html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, text, url) => {
-    const isExternal = /^(https?:\/\/|mailto:|\/|#)/i.test(url);
-    if (isExternal) {
-      return `<a href="${url}" style="color:var(--havn-accent);text-decoration:none" target="_blank">${text}</a>`;
-    }
-    const slug = url.replace(/^\.\//, '').replace(/\.md$/, '');
-    return `<a href="#wiki/${slug}" data-wiki-slug="${slug}" style="color:var(--havn-accent);text-decoration:none;cursor:pointer">${text}</a>`;
-  });
-  // Tables — collect consecutive pipe rows into a single <table>
-  html = html.replace(/(^\|.+\|$\n?)+/gm, (block) => {
-    const rows = block.trim().split('\n').filter(r => r.trim());
-    let tableHtml = '<table style="border-collapse:collapse;width:100%;margin:12px 0">';
-    let isFirst = true;
-    for (const row of rows) {
-      const cells = row.split('|').filter(c => c.trim());
-      if (cells.every(c => /^[\s-:]+$/.test(c))) continue; // skip separator row
-      const tag = isFirst ? 'th' : 'td';
-      const style = isFirst
-        ? 'padding:6px 12px;border:1px solid var(--havn-border);font-weight:600;background:var(--havn-bg-secondary)'
-        : 'padding:6px 12px;border:1px solid var(--havn-border)';
-      tableHtml += '<tr>' + cells.map(c => `<${tag} style="${style}">${c.trim()}</${tag}>`).join('') + '</tr>';
-      isFirst = false;
-    }
-    tableHtml += '</table>';
-    return tableHtml;
-  });
-  // Lists — group consecutive bullet/numbered lines into <ul>/<ol>
-  html = html.replace(/(^- .+$\n?)+/gm, (block) => {
-    const items = block.trim().split('\n').map(l => l.replace(/^- /, ''));
-    return '<ul style="margin:8px 0;padding-left:24px">' + items.map(t => `<li style="margin:4px 0">${t}</li>`).join('') + '</ul>';
-  });
-  html = html.replace(/(^\d+\. .+$\n?)+/gm, (block) => {
-    const items = block.trim().split('\n').map(l => l.replace(/^\d+\. /, ''));
-    return '<ol style="margin:8px 0;padding-left:24px;list-style-type:decimal">' + items.map(t => `<li style="margin:4px 0;list-style-type:decimal">${t}</li>`).join('') + '</ol>';
-  });
-  // Paragraphs (double newlines)
-  html = html.replace(/\n\n/g, '</p><p style="margin:8px 0;line-height:1.6">');
-  // Single newlines that aren't tags
-  html = html.replace(/\n(?!<)/g, '<br/>');
-  // Restore fenced code blocks
-  html = html.replace(/\u0000CODE(\d+)\u0000/g, (_, i) => codeBlocks[Number(i)]);
-  // Use a div wrapper so block elements (headings, lists, tables, pre) don't
-  // create invalid block-inside-inline nesting that causes browser mis-parsing.
-  return `<div style="margin:8px 0;line-height:1.6"><p style="margin:8px 0;line-height:1.6">${html}</p></div>`;
-}
+import { renderMarkdown } from './wikiMarkdown';
 
 export default function WikiPanel() {
   const [pages, setPages] = useState([]);
@@ -87,15 +12,17 @@ export default function WikiPanel() {
   const [contentError, setContentError] = useState(null);
   const [pagesError, setPagesError] = useState(null);
   const contentRequestRef = useRef(0);
+  const anchorRef = useRef('');
+  const mainRef = useRef(null);
   const [search, setSearch] = useState('');
 
   useEffect(() => { loadPages(); }, []);
 
-  // A #wiki/<slug> hash (set by "Open in new tab" or an internal link) selects
-  // the initial page; otherwise fall back to the index.
-  const initialSlug = () => {
-    const m = (window.location.hash || '').match(/^#wiki\/(.+)$/);
-    return m ? decodeURIComponent(m[1]) : null;
+  // A #wiki/<slug> or #wiki/<slug>#<heading> hash (set by "Open in new tab" or
+  // an internal link) selects the initial page; otherwise fall back to the index.
+  const initialTarget = () => {
+    const m = (window.location.hash || '').match(/^#wiki\/([^#]+)(?:#(.+))?$/);
+    return m ? { slug: decodeURIComponent(m[1]), anchor: m[2] } : {};
   };
 
   const loadPages = async () => {
@@ -105,11 +32,10 @@ export default function WikiPanel() {
       const data = await api.listWikiPages();
       setPages(data || []);
       if (data && data.length > 0) {
-        const wanted = initialSlug();
-        const start = (wanted && data.find(p => p.slug === wanted))
-          || data.find(p => p.slug === 'index')
-          || data[0];
-        loadContent(start.slug);
+        const wanted = initialTarget();
+        const found = data.find(p => p.slug === wanted.slug);
+        const start = found || data.find(p => p.slug === 'index') || data[0];
+        loadContent(start.slug, found && wanted.anchor);
       }
     } catch (e) {
       console.error(e);
@@ -118,17 +44,31 @@ export default function WikiPanel() {
     setLoading(false);
   };
 
-  // Intercept clicks on intra-wiki links (rendered with data-wiki-slug) so they
-  // load in-place instead of navigating to a new tab / the section default.
+  // Links between pages load in place, and links to a heading scroll to it.
   const handleContentClick = (e) => {
-    const a = e.target.closest('a[data-wiki-slug]');
+    const a = e.target.closest('a[data-wiki-slug], a[data-wiki-anchor]');
     if (!a) return;
     e.preventDefault();
-    loadContent(a.getAttribute('data-wiki-slug'));
+    const slug = a.getAttribute('data-wiki-slug');
+    const anchor = a.getAttribute('data-wiki-anchor');
+    if (slug && slug !== activePage) loadContent(slug, anchor);
+    else scrollTo(anchor);
   };
 
-  const loadContent = async (slug) => {
+  const scrollTo = (anchor) => {
+    const heading = anchor && document.getElementById(`wiki-${anchor}`);
+    if (heading) heading.scrollIntoView?.();
+    else if (mainRef.current) mainRef.current.scrollTop = 0;
+  };
+
+  // Runs after the new page is in the document, so its headings exist.
+  useEffect(() => {
+    if (content && !contentLoading) scrollTo(anchorRef.current);
+  }, [content, contentLoading]);
+
+  const loadContent = async (slug, anchor) => {
     const myRequest = ++contentRequestRef.current;
+    anchorRef.current = anchor || '';
     setActivePage(slug);
     setContentLoading(true);
     setContentError(null);
@@ -157,18 +97,10 @@ export default function WikiPanel() {
     return groups;
   }, [pages, search]);
 
-  const categoryOrder = ['Getting Started', 'Core Concepts', 'Data Integration', 'Data Quality', 'Security', 'Advanced', 'Reference'];
-  // Known categories first in their fixed order, then anything else (e.g. the
-  // 'Other' fallback above) so no page silently drops out of the sidebar.
-  const categories = [
-    ...categoryOrder.filter(c => grouped[c]),
-    ...Object.keys(grouped).filter(c => !categoryOrder.includes(c)).sort(),
-  ];
-
   const handleOpenNewTab = () => {
     if (activePage) {
       // Open the in-app wiki route (not the raw JSON API) so the page renders.
-      const url = `${window.location.origin}/configure/wiki#wiki/${activePage}`;
+      const url = `${window.location.origin}/settings/wiki#wiki/${activePage}`;
       window.open(url, '_blank');
     }
   };
@@ -183,7 +115,8 @@ export default function WikiPanel() {
         <div style={s.sidebarContent}>
           {loading ? <p style={{ color: 'var(--havn-text-secondary)', padding: 16 }}>Loading...</p> :
             pagesError ? <LoadError what="pages" error={pagesError} onRetry={loadPages} style={{ margin: 8 }} /> :
-            categories.map(cat => (
+            // The server lists the pages in the order of the docs navigation.
+            Object.keys(grouped).map(cat => (
               <div key={cat}>
                 <div style={s.category}>{cat}</div>
                 {grouped[cat].map(p => (
@@ -202,7 +135,7 @@ export default function WikiPanel() {
           }
         </div>
       </div>
-      <div style={s.main}>
+      <div style={s.main} ref={mainRef}>
         {contentLoading ? <p style={{ color: 'var(--havn-text-secondary)' }}>Loading...</p> : contentError ? (
           <div role="alert" style={{ color: 'var(--havn-text-secondary)', textAlign: 'center', marginTop: 60 }}>
             <p style={{ fontSize: 16, color: 'var(--havn-red)' }}>Couldn't load this page</p>

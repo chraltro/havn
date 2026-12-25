@@ -1,29 +1,21 @@
 # Lineage
 
-havn provides column-level lineage tracking using AST-based SQL analysis. Lineage traces how each output column in a model maps back to its source columns in upstream tables, through CTEs, joins, subqueries, and expressions.
+Lineage tells where a column comes from: which columns of which tables it is computed from. havn reads it from the SQL of your models, so there is nothing to declare. The same information drives the graph of models, impact analysis, column renames, and masking that follows personal data downstream.
 
-## How Lineage Works
+## In the Web UI
 
-havn uses sqlglot to parse SQL models into an Abstract Syntax Tree (AST) and traces column references through:
+The **DAG** page under **Data** draws the models, the tables they read from outside, and the ingest scripts that load those tables.
 
-- Direct column references (`SELECT c.name FROM customers c`)
-- Aliased expressions (`SELECT c.first_name || ' ' || c.last_name AS full_name`)
-- CTEs (`WITH cte AS (SELECT ...) SELECT cte.col FROM cte`)
-- Subqueries
-- Window functions
-- CASE expressions
-- UNION ALL queries
-- `SELECT *` expansion (when a database connection is available)
+- Hover over a node to highlight what it reads and what reads it.
+- Click a node to see its status, row count over time, columns, column lineage and some sample rows, and to open the file.
+- Search by name, or type a selector such as `+gold.orders` or `tag:daily` to show only those models, and build them from there. See [Selecting models](transforms.md#selecting-models).
+- **Rewind** shows earlier runs; see [Versioning](versioning.md).
 
-## Viewing Lineage
-
-### CLI
+## On the Command Line
 
 ```bash
 havn lineage gold.earthquake_summary
 ```
-
-Output:
 
 ```
 Column lineage for gold.earthquake_summary:
@@ -31,25 +23,10 @@ Column lineage for gold.earthquake_summary:
   region <- silver.earthquake_events.region
   total_events <- (computed)
   avg_magnitude <- silver.earthquake_events.magnitude
-  max_magnitude <- silver.earthquake_events.magnitude
   latest_event <- silver.earthquake_events.event_time
 ```
 
-JSON output:
-
-```bash
-havn lineage gold.earthquake_summary --json
-```
-
-### API
-
-Get lineage for a specific model:
-
-```bash
-curl http://localhost:3000/api/lineage/gold.earthquake_summary
-```
-
-Returns:
+`--json` gives the same as data. So does the API, with `GET /api/lineage/{model_name}` for one model and `GET /api/lineage` for all:
 
 ```json
 {
@@ -58,78 +35,40 @@ Returns:
     "region": [
       {"source_table": "silver.earthquake_events", "source_column": "region"}
     ],
-    "total_events": [],
-    "avg_magnitude": [
-      {"source_table": "silver.earthquake_events", "source_column": "magnitude"}
-    ]
+    "total_events": []
   },
   "depends_on": ["silver.earthquake_events"]
 }
 ```
 
-Get lineage for all models:
+## Dependencies Between Models
 
-```bash
-curl http://localhost:3000/api/lineage
-```
-
-## Table-Level Dependencies
-
-### Auto-Extracted from SQL
-
-By default, havn parses your `FROM` and `JOIN` clauses with `sqlglot` and uses those references to build the DAG. The example model below depends on `bronze.customers` and `bronze.orders` automatically, no directive required:
-
-```sql
-@config materialized=table, schema=silver
-
-SELECT c.customer_id, COUNT(o.order_id) AS order_count
-FROM bronze.customers c
-LEFT JOIN bronze.orders o USING (customer_id)
-GROUP BY 1
-```
-
-### `@depends_on`
-
-When the parser can't see a reference (a model name passed through a function or built up in a string), declare it explicitly:
+havn finds the tables a model reads in its `FROM` and `JOIN` clauses. When it cannot see one, because the name is built in a string or passed to a function, add it:
 
 ```sql
 @depends_on bronze.customers, bronze.orders
 ```
 
-The list is merged with the references havn extracts from the SQL; it adds dependencies and never removes one.
+The list adds to what havn finds and never removes anything.
 
-(Legacy `-- depends_on: ...` comment syntax still parses for back-compat.)
+`GET /api/dag` returns the graph as nodes and edges. `GET /api/dag/full` adds the declared sources, seeds and exposures:
 
-### DAG Visualization
-
-The web UI displays an interactive dependency graph:
-
-```bash
-havn serve
-# Navigate to the DAG tab
-```
-
-Or via API:
-
-```bash
-# Basic DAG (models only)
-curl http://localhost:3000/api/dag
-
-# Full DAG (models + seeds + sources + exposures + ingest scripts)
-curl http://localhost:3000/api/dag/full
-```
-
-The DAG response includes:
-
-- **Nodes** -- Models (table/view), sources, seeds, ingest scripts, exposures
-- **Edges** -- Dependencies between nodes
+| Node type | What it is |
+|-----------|------------|
+| `table`, `view`, `incremental`, `snapshot`, `ephemeral` | A model |
+| `source` | A table that no model builds |
+| `seed` | A CSV file in `seeds/` (full graph only; otherwise a `source`) |
+| `ingest` | A script in `ingest/`, linked to the tables named in its `CREATE TABLE` and `INSERT INTO` statements |
+| `import` | A file or table loaded with the import in **Data Sources** |
+| `exposure` | Something in `exposures.yml` that reads the models (full graph only) |
 
 ## Impact Analysis
 
-Impact analysis answers: "If I change this model or column, what downstream models are affected?"
+Impact analysis tells which models are affected when you change a model or a column.
 
 Each affected column carries the clause the reference was found in. A hit with
-`clause: "select"` comes from column lineage and names the downstream *output*
+`clause: "select"` comes from column lineage and names the downstream output
+column. Python models are listed with `python` when their function names the
 column. A hit in any other clause (`where`, `join`, `group`, `having`,
 `qualify`, `order`, `window`) comes from the reference index and names the
 upstream column as written, because a filter or a join key produces no output
@@ -203,63 +142,15 @@ Returns:
 }
 ```
 
-## CTE Tracing
+## Everything About One Model
 
-havn traces lineage through CTEs correctly. For example:
-
-```sql
-WITH customer_orders AS (
-    SELECT
-        c.customer_id,
-        c.name,
-        COUNT(o.order_id) AS order_count
-    FROM bronze.customers c
-    LEFT JOIN bronze.orders o ON c.customer_id = o.customer_id
-    GROUP BY 1, 2
-)
-SELECT
-    customer_id,
-    name,
-    order_count,
-    CASE WHEN order_count > 10 THEN 'VIP' ELSE 'regular' END AS tier
-FROM customer_orders
-```
-
-Lineage for `name` correctly traces through the CTE back to `bronze.customers.name`.
-
-## Full DAG Components
-
-The full DAG (`/api/dag/full`) includes all project components:
-
-| Node Type | Description |
-|-----------|-------------|
-| `source` | External data sources declared in `sources:` |
-| `seed` | CSV files from `seeds/` |
-| `ingest` | Python ingest scripts from `ingest/` |
-| `import` | Data imported via the import wizard |
-| `table` | SQL models materialized as tables |
-| `view` | SQL models materialized as views |
-| `exposure` | Downstream consumers declared in `exposures:` |
-
-Ingest scripts are linked to their target tables by scanning the script content for `CREATE TABLE` and `INSERT INTO` patterns.
-
-## Model Notebook View
-
-The API provides a notebook-style view for each model that combines lineage, SQL source, sample data, and upstream/downstream relationships:
-
-```bash
-curl http://localhost:3000/api/models/gold.earthquake_summary/notebook-view
-```
-
-Returns the SQL source, sample data rows, column lineage, upstream dependencies, and downstream consumers in a single response.
+`GET /api/models/{model_name}/notebook-view` returns the SQL, sample rows, column lineage, and the models before and after it in one answer.
 
 ## What Lineage Gets Right
 
-Every construct below is pinned by `tests/test_lineage_conformance.py`. That
-suite checks each case twice: the output column set against DuckDB's own
-`DESCRIBE` of the built model, and the per-column source mapping against a
-written-out expectation. A construct listed as exact is asserted exactly, so
-a change either keeps it working or says out loud which one it broke.
+Every construct below is covered by `tests/test_lineage_conformance.py`, which
+compares the output columns with DuckDB's own `DESCRIBE` of the built model, and
+the sources of each column with a written expectation.
 
 ### Exact
 
@@ -297,15 +188,13 @@ a change either keeps it working or says out loud which one it broke.
 
 ## What Lineage Needs
 
-- **A column catalog, for `SELECT *`.** Star expansion needs to know what the star stands for. Pass a live connection, or a catalog from `fetch_column_catalog()`, or an inferred schema from the bind pass. With none of the three, an unexpandable star is reported as a single source with `"resolved": false` and a `source_column` of `*` rather than being guessed at.
+- **A column catalog, for `SELECT *`.** Star expansion needs to know what the star stands for. Pass a live connection, or a catalog from `fetch_column_catalog()`, or an inferred schema from the bind pass. With none of the three, an unexpandable star is reported as a single source with `"resolved": false` and a `source_column` of `*`.
 - **A bound or built upstream, for types and unbuilt models.** The catalog only knows models that have been built. `havn validate` runs the bind pass, which resolves a model's schema without building it; that schema feeds lineage for the same models.
 - **A live connection, for `PIVOT` and `COLUMNS('regex')`.** Only the database can enumerate the output columns of a dynamic pivot or a regex column selector, because the column names depend on the data and on the catalog. A pre-fetched catalog is not enough for these two; every other construct gives identical results from a catalog and from a connection.
 
 ## Related Pages
 
-- [Refactoring](refactoring.md) -- renaming a column across the models that read it
-- [Transforms](transforms) -- SQL model format and `@depends_on` overrides
-- [Quality](quality) -- Using lineage for data quality
-- [Sources](sources) -- Sources in the DAG
-- [Seeds](seeds) -- Seeds in the DAG
-- [API Reference](api-reference) -- Lineage and impact API endpoints
+- [Refactoring](refactoring.md): rename a column in every model that reads it
+- [Governance](governance.md): masking and row policies that follow lineage
+- [Transforms](transforms.md): how models are written and selected
+- [Sentinel](sentinel.md): which models a change in a source affects
