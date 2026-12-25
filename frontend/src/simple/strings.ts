@@ -148,6 +148,7 @@ export const STRINGS = {
   "columns.table_rows": { nb: "{rows} rader", en: "{rows} rows" },
 
   "plan.steps": { nb: "Fremgangsmåte", en: "Method" },
+  "plan.choices": { nb: "Du svarte", en: "You answered" },
   "plan.sources": { nb: "Leser fra", en: "Reads from" },
   "plan.columns": { nb: "Gir en tabell med", en: "Gives a table with" },
   "plan.origin_ready": { nb: "Et ferdig spørsmål, brukt som det er.", en: "A ready question, used as it is." },

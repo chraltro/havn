@@ -446,6 +446,7 @@ def _build_payload(ctx: Ctx, columns: dict[str, set[str]], pctx: plans.PlanConte
             tables.append(table_context(cur, schema, table, wizard.sample_rows, project_dir=ctx.rt.project_dir))
     return {
         "goal": ctx.data.get("goal") or "",
+        "clarifications": list(ctx.data.get("clarifications") or []),
         "feedback": list(ctx.data.get("feedback") or []),
         "locale": ctx.locale,
         "tables": tables,
@@ -517,9 +518,15 @@ def _clarify_handle(ctx: Ctx, answer: Answer) -> Go:
         reply = q["options"][int(selected[0][1:]) - 1]
     if not reply:
         return Go("clarify", error=ctx.t("clarify.needs_text"))
-    ctx.data.setdefault("clarifications", []).append({"question": q.get("question"), "answer": reply})
-    ctx.data["clarify_rounds"] = int(ctx.data.get("clarify_rounds") or 0) + 1
-    ctx.data.pop("pending_question", None)
+    choice = {"question": q.get("question"), "answer": reply}
+    given = ctx.data.setdefault("clarifications", [])
+    if q.get("answered") and given:
+        # "Go back" from a plan that failed shows the last question again; the new answer replaces the old one.
+        given[-1] = choice
+    else:
+        given.append(choice)
+        ctx.data["clarify_rounds"] = int(ctx.data.get("clarify_rounds") or 0) + 1
+    ctx.data["pending_question"] = {**q, "answered": True}
     ctx.data["mode"] = "route"
     return Go("planning")
 
@@ -545,6 +552,7 @@ def _plan_review_step(ctx: Ctx) -> dict:
             "sources": plans.source_tables_read(plan),
             "steps": list(pick(plan.get("steps"), ctx.locale) or []),
             "assumptions": list(pick(plan.get("assumptions"), ctx.locale) or []),
+            "choices": [str(c.get("answer")) for c in ctx.data.get("clarifications") or [] if c.get("answer")],
             "result_columns": _result_columns(plan),
             "labels": plans.column_labels(plan["answer"], ctx.locale),
             "origin": "ready" if ctx.data.get("plan_source") == "playbook" else "built",

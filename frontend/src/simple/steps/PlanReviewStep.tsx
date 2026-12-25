@@ -4,7 +4,7 @@ import StepShell, { type StepProps } from "./StepShell";
 
 export default function PlanReviewStep(p: StepProps) {
   const { locale, t } = useCopy();
-  const { summary, sources, steps, assumptions, result_columns, labels, origin } = p.step.props;
+  const { summary, sources, steps, assumptions, result_columns, labels, origin, choices } = p.step.props;
   return (
     <StepShell {...p} asks={{ action: "change", back: t("change.back") }}>
       <p>{summary}</p>
@@ -27,6 +27,12 @@ export default function PlanReviewStep(p: StepProps) {
         </section>
       )}
       <dl className="sv-facts">
+        {choices?.length > 0 && (
+          <>
+            <dt>{t("plan.choices")}</dt>
+            <dd>{choices.join(". ")}</dd>
+          </>
+        )}
         <dt>{t("plan.columns")}</dt>
         <dd>{result_columns.map((c: string) => columnLabel(locale, c, labels?.[c.toLowerCase()])).join(", ")}</dd>
         <dt>{t("plan.sources")}</dt>

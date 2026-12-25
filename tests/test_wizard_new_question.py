@@ -10,7 +10,7 @@ import yaml
 
 from havn.engine.ai.providers import LLMProvider
 from havn.engine.wizard import plan as plans
-from havn.engine.wizard import prompts
+from havn.engine.wizard import prompts, sessions
 from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
     answer,
     client_for,
@@ -459,6 +459,41 @@ class TestLimits:
             {"question": "Which amount?", "answer": "Excluding VAT"},
             {"question": "Which amount?", "answer": "per customer"},
         ]
+
+    def test_the_choice_reaches_every_builder_call(self, project, provider):
+        clarify = {"decision": "clarify", "playbook_id": None, "question": "Which costs?",
+                   "options": ["Cost of goods only", "All costs"]}
+        bad = built_plan()
+        bad["files"][1]["content"] = bad["files"][1]["content"].replace("@assert row_count > 0\n", "")
+        fake = provider["p"] = Scripted(route_question=[clarify, ROUTE_BUILD], build_plan=[bad, CAST_FAILS],
+                                        repair_plan=[built_plan()])
+        chosen = [{"question": "Which costs?", "answer": "Cost of goods only"}]
+        with client_for(project) as c:
+            connect_sample(c)
+            body = ask_typed(c, "contribution margin")
+            body = step_to(c, body, "continue", {"selected": ["o1"]}, expect="plan_review")
+            assert body["step"]["props"]["choices"] == ["Cost of goods only"]
+            sessions.forget_scan()  # as after a restart: the session is read from disk
+            body = step_to(c, body, "change", text="per customer", expect="plan_review")
+            step_to(c, body, "build", expect="result")
+        builder = [call for call in fake.calls if call["purpose"] != "route_question"]
+        assert [call["purpose"] for call in builder] == ["build_plan", "repair_plan", "build_plan", "repair_plan"]
+        assert all(call["payload"]["clarifications"] == chosen for call in builder)
+        assert all("clarifications is binding" in call["system"] for call in builder)
+
+    def test_going_back_to_a_question_replaces_its_answer(self, project, provider):
+        clarify = {"decision": "clarify", "playbook_id": None, "question": "Which costs?",
+                   "options": ["Cost of goods only", "All costs"]}
+        bad = built_plan(answer={"slug": "x", "spec": {}, "chart": {}})
+        fake = provider["p"] = Scripted(route_question=[clarify, ROUTE_BUILD], build_plan=[bad, built_plan()],
+                                        repair_plan=[bad])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = step_to(c, ask_typed(c, "margin"), "continue", {"selected": ["o1"]}, expect="problem")
+            body = step_to(c, body, "back", expect="clarify")
+            assert body["step"]["body"] == "Which costs?"
+            step_to(c, body, "continue", {"selected": ["o2"]}, expect="plan_review")
+        assert fake.calls[-1]["payload"]["clarifications"] == [{"question": "Which costs?", "answer": "All costs"}]
 
     def test_clarify_without_options_uses_compose(self, project, provider):
         clarify = {"decision": "clarify", "playbook_id": None, "question": "For which period?", "options": []}
