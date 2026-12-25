@@ -29,7 +29,7 @@ def diff(
 
     from havn.config import load_project
     from havn.engine.database import ensure_meta_table, open_warehouse
-    from havn.engine.diff import DiffResult, diff_model, diff_models, get_primary_key
+    from havn.engine.diff import diff_models
 
     project_dir = _resolve_project(project_dir)
     config = load_project(project_dir)

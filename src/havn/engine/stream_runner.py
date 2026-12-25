@@ -39,11 +39,6 @@ from havn.engine.pipeline_engine import send_stream_webhook  # noqa: F401 - re-e
 
 logger = logging.getLogger("havn.stream")
 
-# Model statuses that fail a transform step. Kept in line with the
-# `havn transform` command, which exits 1 on exactly these. (The engine
-# also fails a step on a policy denial: see pipeline_engine.FAILED.)
-TRANSFORM_FAILURE_STATUSES = frozenset({"error", "assertion_failed"})
-
 StreamEvent = Callable[[str, dict], None]
 
 

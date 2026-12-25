@@ -6,6 +6,7 @@ import difflib
 import logging
 import re
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import duckdb
 
@@ -24,6 +25,9 @@ from havn.engine.sql_analysis import (
 
 from .execution import parse_event_time
 from .models import SQLModel, ValidationError
+
+if TYPE_CHECKING:
+    from sqlglot import exp
 
 logger = logging.getLogger("havn.transform")
 

@@ -1050,7 +1050,6 @@ def _execute_snapshot(
     # rather than at the moment of the replay.
     open_ts = f's."{model.updated_at}"::TIMESTAMP' if model.strategy == "timestamp" else run_ts
     src_select = ", ".join(f's."{c}"' for c in source_cols)
-    col_list = ", ".join(f'"{c}"' for c in source_cols)
 
     if not exists:
         meta_select = (

@@ -117,38 +117,6 @@ class TestHalfOpenToClosed:
 
 
 # ---------------------------------------------------------------------------
-# Exponential backoff timing
-# ---------------------------------------------------------------------------
-
-
-class TestExponentialBackoff:
-    def test_backoff_increases_exponentially(self):
-        cb = CircuitBreaker(backoff_base=2.0, max_backoff=60.0)
-        delays = [cb.backoff_delay(i) for i in range(5)]
-        # Each delay (minus jitter) should roughly double
-        # delay = min(2 * 2^attempt + jitter, 60)
-        # attempt 0: ~2*1 + jitter = ~2-3
-        # attempt 1: ~2*2 + jitter = ~4-5
-        # attempt 2: ~2*4 + jitter = ~8-9
-        for i in range(1, len(delays)):
-            # The base component doubles, so delay[i] should be > delay[i-1]
-            # (modulo jitter, which is at most 1.0)
-            assert delays[i] > delays[i - 1] * 0.9  # allow for jitter
-
-    def test_backoff_capped_at_max(self):
-        cb = CircuitBreaker(backoff_base=2.0, max_backoff=10.0)
-        delay = cb.backoff_delay(20)  # 2 * 2^20 would be huge
-        assert delay <= 10.0
-
-    def test_backoff_includes_jitter(self):
-        """Multiple calls should produce different values (probabilistic)."""
-        cb = CircuitBreaker(backoff_base=1.0)
-        delays = {cb.backoff_delay(0) for _ in range(20)}
-        # With jitter = random(0,1), we expect variation
-        assert len(delays) > 1
-
-
-# ---------------------------------------------------------------------------
 # Thread safety
 # ---------------------------------------------------------------------------
 

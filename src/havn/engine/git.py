@@ -220,24 +220,6 @@ def git_diff(project_dir: Path, file: str | None = None, staged: bool = False) -
     return result.stdout
 
 
-def git_diff_file(project_dir: Path, path: str) -> str:
-    """Get diff for a specific file (both staged and unstaged)."""
-    if not is_git_repo(project_dir):
-        return ""
-    if not _validate_file_path(path):
-        return ""
-    # Show combined diff (unstaged)
-    result = _run_git(project_dir, "diff", "--", path)
-    output = result.stdout if result.returncode == 0 else ""
-    # Also include staged diff
-    result_staged = _run_git(project_dir, "diff", "--cached", "--", path)
-    if result_staged.returncode == 0 and result_staged.stdout:
-        if output:
-            output += "\n"
-        output += result_staged.stdout
-    return output
-
-
 def git_stage(project_dir: Path, files: list[str]) -> bool:
     """Stage files (git add). Returns True on success."""
     if not is_git_repo(project_dir):

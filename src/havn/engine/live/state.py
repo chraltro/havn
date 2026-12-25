@@ -239,11 +239,6 @@ def write_consumed(
         )
 
 
-def reset_consumed(conn: duckdb.DuckDBPyConnection, model: str) -> None:
-    ensure_live_tables(conn)
-    conn.execute("DELETE FROM _havn.live_consumed WHERE model = ?", [model])
-
-
 # ---------------------------------------------------------------------------
 # Per-model runner state
 # ---------------------------------------------------------------------------

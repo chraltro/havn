@@ -6,8 +6,6 @@ import hashlib
 import logging
 import os
 import re
-import shutil
-import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -202,17 +200,6 @@ def _close_meta_db(conn: duckdb.DuckDBPyConnection) -> None:
         conn.close()
     except Exception:
         pass
-
-
-def close_meta_db_cache() -> None:
-    """Close all cached metadata connections."""
-    with _meta_lock:
-        for c in list(_meta_conns.values()):
-            try:
-                c.close()
-            except Exception:
-                pass
-        _meta_conns.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -750,7 +737,7 @@ def get_downstream_models(
     transform_dir: Path,
 ) -> list[str]:
     """Find all downstream models that depend on the given model."""
-    from havn.engine.transform import build_dag, discover_all_models
+    from havn.engine.transform import discover_all_models
 
     models = discover_all_models(transform_dir.parent)
     if not models:

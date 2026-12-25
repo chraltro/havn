@@ -441,13 +441,6 @@ def is_package_path(path: str) -> bool:
     return PACKAGES_DIR in Path(path).parts
 
 
-def _is_package_model(model: Any, path: str) -> bool:
-    """True when this model came from an installed package."""
-    if getattr(model, "package", None):
-        return True
-    return is_package_path(path)
-
-
 def _site_from_span(
     model: Any,
     project_dir: Path | None,

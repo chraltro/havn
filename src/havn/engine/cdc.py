@@ -31,15 +31,13 @@ Usage in project.yml::
 from __future__ import annotations
 
 import logging
-import os
-import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import duckdb
 
-from havn.engine.database import ensure_meta_table, log_run
+from havn.engine.database import ensure_meta_table
 from havn.engine.utils import validate_identifier
 
 logger = logging.getLogger("havn.cdc")

@@ -696,10 +696,6 @@ def _check_isolation(warehouse: str | None) -> bool:
 
 def _format_value(value) -> dict:
     """A cell's last expression as a notebook output."""
-    try:
-        import pandas as pd  # noqa: F401
-    except Exception:
-        pd = None
     table = None
     if isinstance(value, GovernedRelation):
         table = value.arrow()

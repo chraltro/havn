@@ -17,14 +17,14 @@ from .models import (
     ProfileResult,
     SQLModel,
     ValidationError,
-    _hash_content,
+    _hash_content as _hash_content,
 )
 
 # Discovery and DAG
 from .discovery import (
-    _compute_upstream_hash,
-    _has_changed,
-    _update_state,
+    _compute_upstream_hash as _compute_upstream_hash,
+    _has_changed as _has_changed,
+    _update_state as _update_state,
     build_dag,
     build_dag_tiers,
     discover_all_models,
@@ -34,9 +34,9 @@ from .discovery import (
 
 # Data quality and profiling
 from .quality import (
-    _evaluate_assertion,
-    _save_assertions,
-    _save_profile,
+    _evaluate_assertion as _evaluate_assertion,
+    _save_assertions as _save_assertions,
+    _save_profile as _save_profile,
     failing_rows_sql,
     profile_model,
     run_assertions,
@@ -49,9 +49,9 @@ from .execution import (
     SchemaChangeError,
     SnapshotError,
     SnapshotSettings,
-    _execute_incremental,
+    _execute_incremental as _execute_incremental,
     _execute_microbatch,
-    _execute_single_model,
+    _execute_single_model as _execute_single_model,
     _execute_snapshot,
     compute_batch_windows,
     execute_model,

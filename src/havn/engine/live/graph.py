@@ -166,27 +166,9 @@ class LiveGraph:
                 graph.consumers.setdefault(s, []).append(name)
         return graph
 
-    @property
-    def refreshable(self) -> list[str]:
-        """Live incremental models, in refresh order (views need no refresh)."""
-        return [n for n in self.order if self.models[n].materialized == "incremental"]
-
     def live_upstreams(self, name: str) -> list[str]:
         """Live incremental models this one consumes directly."""
         return [s for s in self.sources.get(name, []) if s in self.models and s in self.sources]
-
-    def downstream_of(self, source: str) -> list[str]:
-        """Every live model that ends up refreshing when ``source`` advances."""
-        hit: set[str] = set()
-        frontier = [source]
-        while frontier:
-            current = frontier.pop()
-            for consumer in self.consumers.get(current, []):
-                if consumer not in hit:
-                    hit.add(consumer)
-                    frontier.append(consumer)
-        return [n for n in self.order if n in hit]
-
 
 # ---------------------------------------------------------------------------
 # Validation

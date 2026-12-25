@@ -45,12 +45,3 @@ def model_lock(model: str, *, timeout: float | None = None) -> Iterator[bool]:
     finally:
         if acquired:
             lock.release()
-
-
-def is_locked(model: str) -> bool:
-    """Whether another thread holds ``model``'s lock right now (best effort)."""
-    lock = _lock_for(model)
-    if lock.acquire(blocking=False):
-        lock.release()
-        return False
-    return True

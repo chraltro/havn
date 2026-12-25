@@ -113,9 +113,6 @@ def _get_column_info(
 def _get_temp_column_info(conn: duckdb.DuckDBPyConnection, temp_table: str) -> dict[str, str]:
     """Get column name -> type mapping for a temp table."""
     try:
-        result = conn.execute(f"SELECT * FROM {temp_table} LIMIT 0")
-        columns = result.description
-        # For temp tables, we need to describe via PRAGMA or similar
         rows = conn.execute(
             f"SELECT column_name, column_type FROM (DESCRIBE {temp_table})"
         ).fetchall()

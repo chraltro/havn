@@ -22,7 +22,6 @@ import json
 import logging
 import queue
 import threading
-import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -56,10 +55,6 @@ def _facet(name: str, body: dict) -> dict:
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-
-
-def new_run_id() -> str:
-    return str(uuid.uuid4())
 
 
 def dataset(namespace: str, name: str, facets: dict | None = None, output_facets: dict | None = None) -> dict:

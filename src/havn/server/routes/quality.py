@@ -10,7 +10,6 @@ from pydantic import BaseModel, Field
 from havn.server.deps import (
     DbConn,
     DbConnReadOnly,
-    DbConnReadOnlyOptional,
     _get_config,
     _discover_models_cached,
     _get_project_dir,

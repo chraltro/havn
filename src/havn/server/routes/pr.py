@@ -13,7 +13,6 @@ from havn.server.deps import (
     DbConnReadOnly,
     _get_project_dir,
     _require_permission,
-    ensure_meta_table,
 )
 from havn.engine.write_queue import cursor_for
 

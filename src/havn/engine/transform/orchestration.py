@@ -36,7 +36,7 @@ from .execution import (
     execute_model,
     snapshot_settings_for,
 )
-from .models import SQLModel
+from .models import ModelResult, SQLModel
 from .quality import (
     _save_assertions,
     _save_profile,

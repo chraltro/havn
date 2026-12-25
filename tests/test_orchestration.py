@@ -5,11 +5,11 @@ from __future__ import annotations
 import duckdb
 import pytest
 
+from havn.engine.cron import cron_matches
 from havn.engine.database import ensure_meta_table
 from havn.engine.orchestration import (
     Job,
     _find_job,
-    _matches_cron,
     delete_job,
     discover_jobs,
     ensure_job_runs_table,
@@ -663,7 +663,7 @@ def test_cron_zero_step_is_safe():
     # Build a dummy datetime and run the matcher directly; the key is it
     # doesn't raise.
     now = datetime.datetime(2026, 4, 5, 12, 0)
-    assert _matches_cron(["*/0", "*", "*", "*", "*"], now) is False
+    assert cron_matches("*/0 * * * *", now) is False
     # get_next_run should return None instead of looping forever or raising
     assert get_next_run("*/0 * * * *") is None
 
@@ -673,12 +673,12 @@ def test_cron_weekday_is_posix():
     import datetime
     # 2026-04-06 is a Monday. In POSIX cron that's weekday 1.
     monday = datetime.datetime(2026, 4, 6, 9, 0)
-    assert _matches_cron(["0", "9", "*", "*", "1"], monday) is True
+    assert cron_matches("0 9 * * 1", monday) is True
     # Python's weekday() for monday == 0, but with POSIX conversion it's 1
-    assert _matches_cron(["0", "9", "*", "*", "0"], monday) is False
+    assert cron_matches("0 9 * * 0", monday) is False
     # 2026-04-05 is a Sunday, POSIX weekday 0
     sunday = datetime.datetime(2026, 4, 5, 9, 0)
-    assert _matches_cron(["0", "9", "*", "*", "0"], sunday) is True
+    assert cron_matches("0 9 * * 0", sunday) is True
 
 
 # --- resolve=none ---
@@ -1028,8 +1028,8 @@ def test_get_next_run_weekly_and_monthly_are_found():
 def test_matches_cron_day_step_anchored_at_one():
     import datetime
 
-    assert _matches_cron(["0", "0", "*/2", "*", "*"], datetime.datetime(2026, 4, 1))
-    assert not _matches_cron(["0", "0", "*/2", "*", "*"], datetime.datetime(2026, 4, 2))
+    assert cron_matches("0 0 */2 * *", datetime.datetime(2026, 4, 1))
+    assert not cron_matches("0 0 */2 * *", datetime.datetime(2026, 4, 2))
 
 
 # --- Job timeout reaches script steps ---

@@ -1198,15 +1198,6 @@ def is_valid_schedule(expr: str) -> bool:
     return is_valid_cron(expr)
 
 
-def describe_interval(expr: str) -> str | None:
-    m = _INTERVAL_RE.match(expr or "")
-    if not m:
-        return None
-    n = int(m.group(1))
-    unit = m.group(2).lower()
-    return f"Every {n} {unit}{'s' if n != 1 else ''}"
-
-
 def get_next_run(cron_expr: str, last_fire_iso: str | None = None) -> str | None:
     """Calculate the next run time for a cron or interval expression.
 
@@ -1261,17 +1252,6 @@ def get_earliest_next_run(
     if not candidates:
         return None
     return min(candidates)
-
-
-def _matches_cron(parts: list[str], dt: datetime.datetime) -> bool:
-    """Check if a datetime matches a 5-field cron expression (split into parts).
-
-    Thin wrapper over ``engine.cron``; POSIX weekdays (0=Sunday), Vixie cron
-    semantics. Invalid expressions never match.
-    """
-    from havn.engine.cron import cron_matches
-
-    return cron_matches(" ".join(parts), dt)
 
 
 # ---------------------------------------------------------------------------

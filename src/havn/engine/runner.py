@@ -56,10 +56,6 @@ SCRIPT_POLL_INTERVAL_SECONDS = 5
 SCRIPT_STOP_GRACE_SECONDS = 5
 
 
-class ScriptTimeoutError(Exception):
-    """Raised when a script exceeds the execution timeout."""
-
-
 class _ScriptStop(BaseException):
     """Raised inside a timed-out script thread to stop it.
 
@@ -310,7 +306,7 @@ def _run_supervised(
             # sys.exit() / sys.exit(0) in a script is a clean finish.
             if e.code not in (None, 0):
                 box["error"] = e
-        except BaseException as e:  # includes the ScriptTimeoutError we inject
+        except BaseException as e:  # includes the _ScriptStop we inject
             box["error"] = e
 
     probe = _BusyProbe()
@@ -797,7 +793,6 @@ def _run_script_body(
 
     # --- Circuit breaker guard ---
     if use_circuit_breaker:
-        from havn.engine.circuit_breaker import CircuitOpenError
         breaker = _get_circuit_breaker()
         circuit_name = script_path.name
         try:

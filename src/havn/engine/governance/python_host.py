@@ -24,12 +24,12 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Callable
 
 import duckdb
 
 from .rewrite import GovernanceError
-from .statements import GovernedSession, protected_paths
+from .statements import GovernedSession
 from .viewer import Viewer
 
 logger = logging.getLogger("havn.governance")

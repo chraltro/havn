@@ -18,14 +18,15 @@ from .io import create_notebook, load_notebook, save_notebook
 
 # Cell execution
 from .code_cell import execute_cell
-from .ingest_cell import _resolve_path, execute_ingest_cell
-from .sql_cell import _split_sql_statements, execute_sql_cell
-
-# Re-export validate_identifier for backward compatibility
-from havn.engine.utils import validate_identifier as _validate_identifier
+from .ingest_cell import _resolve_path as _resolve_path, execute_ingest_cell
+from .sql_cell import _split_sql_statements as _split_sql_statements, execute_sql_cell
 
 # Formatting
-from .formatting import _format_dataframe, _format_result, _serialize
+from .formatting import (
+    _format_dataframe as _format_dataframe,
+    _format_result as _format_result,
+    _serialize as _serialize,
+)
 
 # Runner
 from .runner import run_notebook

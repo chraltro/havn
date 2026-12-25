@@ -50,7 +50,6 @@ def execute_ingest_cell(
     target_schema = spec.get("target_schema", "landing")
     target_table = spec.get("target_table", "")
     connection_name = spec.get("connection")
-    options = spec.get("options", {})
 
     # Validate required fields
     if not source_type:

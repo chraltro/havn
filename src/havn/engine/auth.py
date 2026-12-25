@@ -13,11 +13,9 @@ import logging
 import os
 import secrets
 from datetime import timedelta
-from pathlib import Path
 
 import duckdb
 
-from havn.engine.database import connect
 
 logger = logging.getLogger("havn.auth")
 
@@ -155,17 +153,6 @@ def _normalize_attr_value(key: str, value):
             items.append(item)
         return items
     raise ValueError(f"Attribute {key!r} must be a string, number, boolean or list")
-
-
-def get_user_attributes(conn: duckdb.DuckDBPyConnection, username: str) -> dict | None:
-    """A user's attributes, or None when the user does not exist."""
-    ensure_auth_tables(conn)
-    row = conn.execute(
-        "SELECT attributes FROM _havn.users WHERE username = ?", [username]
-    ).fetchone()
-    if row is None:
-        return None
-    return _decode_attributes(row[0])
 
 
 def set_user_attributes(
@@ -497,16 +484,6 @@ def delete_user(conn: duckdb.DuckDBPyConnection, username: str) -> bool:
     conn.execute("DELETE FROM _havn.tokens WHERE username = ?", [username])
     conn.execute("DELETE FROM _havn.users WHERE username = ?", [username])
     return True
-
-
-def revoke_tokens(conn: duckdb.DuckDBPyConnection, username: str) -> int:
-    """Revoke all tokens for a user."""
-    ensure_auth_tables(conn)
-    before = conn.execute(
-        "SELECT COUNT(*) FROM _havn.tokens WHERE username = ?", [username]
-    ).fetchone()[0]
-    conn.execute("DELETE FROM _havn.tokens WHERE username = ?", [username])
-    return before
 
 
 def has_any_users(conn: duckdb.DuckDBPyConnection) -> bool:

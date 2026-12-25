@@ -11,10 +11,8 @@ from pydantic import BaseModel, Field, field_validator
 from havn.server.deps import (
     DbConn,
     DbConnReadOnly,
-    _get_config,
     _get_project_dir,
     _require_permission,
-    ensure_meta_table,
 )
 from havn.engine.write_queue import cursor_for
 

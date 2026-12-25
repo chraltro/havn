@@ -10,15 +10,13 @@ Workflow: test connection -> preview data -> land into table.
 
 from __future__ import annotations
 
-import json
 import logging
-import re
 from pathlib import Path
 from typing import Any
 
 import duckdb
 
-from havn.engine.database import connect, ensure_meta_table, log_run
+from havn.engine.database import ensure_meta_table, log_run
 from havn.engine.utils import validate_identifier
 
 logger = logging.getLogger("havn.importer")
@@ -69,44 +67,6 @@ def preview_file(file_path: str, limit: int = 100) -> dict:
             "total_preview": len(rows),
             "source": file_path,
             "source_type": ext.lstrip("."),
-        }
-    finally:
-        conn.close()
-
-
-def preview_query(connection_string: str, query: str, limit: int = 100) -> dict:
-    """Preview data from an external database using DuckDB's extension system."""
-    from havn.engine.sql_safety import validate_read_only_query
-
-    # The query is embedded in a wrapper statement and runs in a scratch
-    # process-local DuckDB; enforce the platform's read-only rules so it
-    # can't smuggle in extra statements or local file access.
-    validate_read_only_query(query)
-    conn = duckdb.connect(":memory:")
-    try:
-        safe_cs = _sql_literal(connection_string)
-        if "postgres" in connection_string.lower() or "postgresql" in connection_string.lower():
-            conn.execute("INSTALL postgres; LOAD postgres;")
-            conn.execute(f"ATTACH '{safe_cs}' AS ext_db (TYPE POSTGRES, READ_ONLY)")
-        elif "mysql" in connection_string.lower():
-            conn.execute("INSTALL mysql; LOAD mysql;")
-            conn.execute(f"ATTACH '{safe_cs}' AS ext_db (TYPE MYSQL, READ_ONLY)")
-        elif "sqlite" in connection_string.lower() or connection_string.endswith(".db"):
-            conn.execute("INSTALL sqlite; LOAD sqlite;")
-            conn.execute(f"ATTACH '{safe_cs}' AS ext_db (TYPE SQLITE, READ_ONLY)")
-
-        safe_limit = int(limit)
-        limited_query = f"SELECT * FROM ({query}) sub LIMIT {safe_limit}"
-        result = conn.execute(limited_query)
-        columns = [desc[0] for desc in result.description]
-        rows = result.fetchall()
-
-        return {
-            "columns": columns,
-            "rows": [[_serialize(v) for v in row] for row in rows],
-            "total_preview": len(rows),
-            "source": "external_query",
-            "source_type": "database",
         }
     finally:
         conn.close()

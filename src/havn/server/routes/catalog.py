@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from havn.textio import read_project_text
 
-import json
 from pathlib import Path
 from typing import Any
 

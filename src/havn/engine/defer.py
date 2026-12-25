@@ -267,25 +267,6 @@ def detach_defer_target(
         logger.debug("DETACH %s skipped: %s", alias, e)
 
 
-@contextmanager
-def attached_defer_target(
-    conn: duckdb.DuckDBPyConnection,
-    path: Path | str,
-    *,
-    alias: str = DEFAULT_ALIAS,
-) -> Iterator[str]:
-    """Attach for the duration of the block, detach on the way out.
-
-    The unconditional form, for a single caller that knows it is alone. A
-    transform run uses :func:`defer_attachment` instead, which refcounts.
-    """
-    attach_defer_target(conn, path, alias=alias)
-    try:
-        yield alias
-    finally:
-        detach_defer_target(conn, alias=alias)
-
-
 # How many live defer sessions share one attach, keyed by (warehouse, target).
 # The ATTACH is visible to every connection DuckDB serves from the same
 # instance, which is what makes it shared state between concurrent runs, and

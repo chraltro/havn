@@ -21,8 +21,7 @@ from prometheus_client import (
     generate_latest,
 )
 
-# One registry for the whole process. Tests that need isolation can call
-# :func:`reset_registry` between runs.
+# One registry for the whole process.
 REGISTRY = CollectorRegistry()
 
 
@@ -106,12 +105,3 @@ RESOURCE_BUDGET_THREADS = _gauge(
 def render_prometheus() -> bytes:
     """Return the Prometheus text exposition of every registered metric."""
     return generate_latest(REGISTRY)
-
-
-def reset_registry() -> None:
-    """Test helper — drop every metric and let the caller re-register."""
-    # Prometheus client doesn't expose a public clear(); collectors live in
-    # _names_to_collectors. Tests should only reach for this when they
-    # need complete isolation (most tests can just assert counter deltas).
-    for collector in list(REGISTRY._collector_to_names):  # type: ignore[attr-defined]
-        REGISTRY.unregister(collector)

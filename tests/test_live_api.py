@@ -191,7 +191,7 @@ def test_runner_not_started_without_live_models(tmp_path, monkeypatch):
     reset_shared_conn()
     try:
         with TestClient(server_app.app) as client:
-            assert live_route.get_live_runner() is None
+            assert live_route._runner is None
             body = client.get("/api/live/status").json()
             assert body["models"] == [] and body["runner"]["running"] is False
     finally:

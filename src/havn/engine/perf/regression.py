@@ -88,14 +88,6 @@ class Regression:
         return asdict(self)
 
 
-def _row_basis(build: dict) -> int | None:
-    for key in ("rows_scanned", "rows_in", "rows_out"):
-        v = build.get(key)
-        if v:
-            return int(v)
-    return None
-
-
 def _basis_key(current: dict, history: list[dict], min_history: int) -> str | None:
     """The row measure both the current build and enough of history have."""
     for key in ("rows_scanned", "rows_in", "rows_out"):

@@ -16,14 +16,14 @@ exceptions to their own error shape.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import duckdb
 
 from havn.engine.masking_rewriter import MaskedColumnAccessError
 from havn.engine.query_governor import QueryTimeoutError
-from havn.engine.sql_safety import ReadOnlyQueryError, validate_read_only_query
+from havn.engine.sql_safety import ReadOnlyQueryError
 
 logger = logging.getLogger("havn.engine.read_path")
 
@@ -52,7 +52,6 @@ class ReadResult:
     limit: int | None = None
     duration_ms: int = 0
     masked: bool = False
-    executed_sql: str = field(default="", repr=False)
 
     @property
     def row_count(self) -> int:

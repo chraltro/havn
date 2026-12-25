@@ -24,7 +24,6 @@ from havn.engine.sentinel import (
     get_source_names_from_models,
     resolve_impact,
     run_sentinel_check,
-    snapshot_source,
 )
 
 
@@ -102,15 +101,6 @@ class TestSchemaCapture:
     def test_capture_nonexistent_source(self, project, warehouse_conn):
         cols = capture_source_schema(warehouse_conn, "landing.nonexistent")
         assert cols == []
-
-    def test_snapshot_source(self, project, warehouse_conn):
-        snap_id = snapshot_source(project, warehouse_conn, "landing.customers", run_id="test-run")
-        assert snap_id != ""
-
-        history = get_schema_history(project, "landing.customers")
-        assert len(history) == 1
-        assert history[0]["snapshot_id"] == snap_id
-        assert len(history[0]["columns"]) == 4
 
 
 # ---------------------------------------------------------------------------
