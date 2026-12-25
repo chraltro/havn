@@ -128,6 +128,10 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "havn sletter dataene som er hentet, innloggingen og oppdateringene. Ingenting endres hos {source}.",
         "en": "havn deletes the data it loaded, the login and the updates. Nothing changes at {source}.",
     },
+    "remove.text_file": {
+        "nb": "havn sletter filen og radene som er lastet opp hit. Din egen kopi av filen blir liggende.",
+        "en": "havn deletes the file and the rows that were uploaded here. Your own copy of the file stays.",
+    },
     "remove.answers": {"nb": "Disse svarene forsvinner", "en": "These answers go away"},
     "remove.left": {
         "nb": "Dette er laget i ingeniørvisningen og slutter å virke",
@@ -142,6 +146,7 @@ COPY: dict[str, dict[str, str]] = {
     "remove.running": {"nb": "Kobler fra en datakilde", "en": "Disconnecting a data source"},
     "removing.title": {"nb": "Kobler fra {source}", "en": "Disconnecting {source}"},
     "task.remove_answers": {"nb": "Fjerner svar og oppdateringer", "en": "Removing answers and updates"},
+    "task.remove_file": {"nb": "Fjerner filen og beregningene", "en": "Removing the file and the calculations"},
     "task.remove_files": {"nb": "Fjerner innloggingen og beregningene", "en": "Removing the login and the calculations"},
     "task.remove_data": {"nb": "Sletter dataene", "en": "Deleting the data"},
     "removed.title": {"nb": "Kilden er koblet fra", "en": "The source is disconnected"},
@@ -190,6 +195,7 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "Radene fra den nye filen erstatter dem som ligger der nå. Svarene som bruker dem, regnes ut på nytt.",
         "en": "The rows of the new file replace the ones there now. The answers that use them are recalculated.",
     },
+    "upload.keep": {"nb": "Behold filen som er", "en": "Keep the current file"},
     "upload.file": {"nb": "Fil", "en": "File"},
     "upload.file_help": {
         "nb": "Excel (.xlsx) eller CSV, opptil {megabytes} MB. Filen lagres på denne serveren.",

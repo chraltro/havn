@@ -124,7 +124,7 @@ under a title, and it can be picked by hand.
   with leading zeros stay text.
 - `31.12.2026` and the other usual ways to write a date become `DATE`, or
   `TIMESTAMP` when there is a time of day.
-- A last row that starts with "Sum" or "Total" is left out.
+- A last row is left out when one of its cells is just "Sum", "Total" or "Totalt".
 
 A project can have many spreadsheets. Each has the name the user gives it, a
 table `landing.sheet_<name>`, a view `bronze.sheet_<name>` and its own ingest

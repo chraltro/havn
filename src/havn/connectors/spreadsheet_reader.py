@@ -569,15 +569,16 @@ def find_header(sheet: Sheet) -> int:
     return first or sheet.numbers[0]
 
 
-_TOTAL = re.compile(r"^(sum|totalt?|i alt|grand total|sluttsum)\b", re.IGNORECASE)
+_TOTAL = re.compile(r"(sum|totalt?):?", re.IGNORECASE)
 
 
 def body(sheet: Sheet, header: int) -> tuple[list[list[Any]], bool]:
     """The rows under the header, and whether a line of totals at the end was left out."""
     rows = [r for n, r in zip(sheet.numbers, sheet.rows) if n > header]
     if len(rows) > 2:
-        first = next((v for v in rows[-1] if v is not None), None)
-        if isinstance(first, str) and _TOTAL.match(first) and any(_sort_of(v) != "text" for v in rows[-1] if v is not None):
+        # The whole cell: "Total Energi AS" is a customer.
+        if any(isinstance(v, str) and _TOTAL.fullmatch(v.strip()) for v in rows[-1]) and any(
+                _sort_of(v) != "text" for v in rows[-1] if v is not None):
             return rows[:-1], True
     return rows, False
 

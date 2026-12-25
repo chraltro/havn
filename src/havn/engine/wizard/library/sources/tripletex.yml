@@ -22,7 +22,7 @@ guide:
         en: Go to Company, API tokens and create a token. Give it a name, such as havn.
       link:
         label: {nb: Tripletex om API-nøkler, en: Tripletex on API tokens}
-        url: https://developer.tripletex.no/docs/documentation/authentication-and-tokens/
+        url: https://developer.tripletex.no/docs/documentation/internal-integrations/
     - text:
         nb: Kopier nøkkelen med en gang og lim den inn her. Tripletex viser den bare én gang.
         en: Copy the token at once and paste it here. Tripletex shows it only once.
