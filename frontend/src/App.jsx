@@ -17,7 +17,7 @@ import { useFilesChanged } from "./filesChanged";
 import { clickable } from "./a11y";
 import Onboarding from "./Onboarding";
 import ErrorBoundary from "./ErrorBoundary";
-import { useQueuedAgentPrompts } from "./agentPromptQueue";
+import { useQueuedAgentPrompts } from "./agent/agentPromptQueue";
 import Hint from "./Hint";
 import { useHintTriggerFn } from "./HintSystem";
 import EnvironmentSwitcher from "./EnvironmentSwitcher";
@@ -67,7 +67,7 @@ const OrchestrationPanel = lazyWithPreload(() => import("./orchestration/Orchest
 const ResourcePanel = lazyWithPreload(() => import("./ResourcePanel"));
 const ReportsPanel = lazyWithPreload(() => import("./ReportsPanel"));
 const DashboardsPage = lazyWithPreload(() => import("./DashboardsSection"));
-const AgentSidebar = lazyWithPreload(() => import("./AgentSidebar"));
+const AgentSidebar = lazyWithPreload(() => import("./agent/AgentSidebar"));
 
 // What each tab renders, so its chunks can be fetched before it is shown.
 // The Editor tab lists everything it can show at once: fetched together, the

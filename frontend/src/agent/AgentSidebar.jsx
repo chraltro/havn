@@ -1,0 +1,220 @@
+import React, { useState, useRef, useEffect } from "react";
+import { AGENTS, timestamp, MODE_NEXT } from "./agents";
+import { st } from "./styles";
+import { useAgentConnections } from "./useAgentConnections";
+import { MessageLog } from "./MessageLog";
+import { AgentInput } from "./AgentInput";
+
+export default function AgentSidebar({ isOpen, onToggle, onFileChanged, onOpenFile, onSelectTable, pendingPrompt, onPromptConsumed, onListeningChange, showConfirm }) {
+  const [selectedAgent, setSelectedAgent] = useState("claude");
+  const [input, setInput] = useState("");
+  const messagesEndRef = useRef(null);
+  const textareaRef = useRef(null);
+  const { availableAgents, agentStates, socketsRef, onFileChangedRef, updateAgent } = useAgentConnections({ isOpen, onFileChanged });
+
+  // Current agent shorthand
+  const cur = agentStates[selectedAgent] || { messages: [], isConnected: false, isStreaming: false, permissionMode: "review", selectedModel: "" };
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [cur.messages]);
+
+  const sendMessage = () => {
+    if (!input.trim() || !cur.isConnected || cur.isStreaming) return;
+    const ws = socketsRef.current[selectedAgent];
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+    updateAgent(selectedAgent, (s) => ({
+      ...s,
+      messages: [...s.messages, { role: "user", content: input, ts: timestamp() }],
+      isStreaming: true,
+    }));
+    ws.send(JSON.stringify({ type: "message", message: input }));
+    setInput("");
+    setTimeout(() => textareaRef.current?.focus(), 0);
+  };
+
+  // Programmatic prompt hook: other panels (e.g. ReviewsPanel's AI Review
+  // button) can dispatch a 'havn-agent-send' CustomEvent with { detail:
+  // { prompt } } to submit a message through the current agent connection.
+  // Note: this listener only fires while the sidebar is mounted. Before that
+  // App.jsx queues the prompt, opens the sidebar and passes it in as
+  // pendingPrompt (see onListeningChange below).
+  useEffect(() => {
+    const handler = (e) => {
+      const prompt = e?.detail?.prompt;
+      if (!prompt || typeof prompt !== "string") return;
+      const ws = socketsRef.current[selectedAgent];
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        setInput(prompt);
+        return;
+      }
+      if (cur.isStreaming) {
+        setInput(prompt);
+        return;
+      }
+      updateAgent(selectedAgent, (st) => ({
+        ...st,
+        messages: [...st.messages, { role: "user", content: prompt, ts: timestamp() }],
+        isStreaming: true,
+      }));
+      ws.send(JSON.stringify({ type: "message", message: prompt }));
+    };
+    window.addEventListener("havn-agent-send", handler);
+    return () => window.removeEventListener("havn-agent-send", handler);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedAgent, cur.isStreaming]);
+
+  // Tell App the listener above is in place (declared after it, so it runs
+  // after it). Until then App queues a 'havn-agent-send' prompt itself, which
+  // covers an event sent while this chunk was still downloading.
+  useEffect(() => {
+    onListeningChange?.(true);
+    return () => onListeningChange?.(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Consume a pending prompt queued by App.jsx when the sidebar was closed.
+  // The parent stores the prompt in a ref and passes it as a prop so we can
+  // pick it up reliably after mount — no setTimeout race.
+  useEffect(() => {
+    if (!pendingPrompt?.prompt || !isOpen) return;
+    const ws = socketsRef.current[selectedAgent];
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      setInput(pendingPrompt.prompt);
+      onPromptConsumed?.();
+      return;
+    }
+    if (cur.isStreaming) {
+      setInput(pendingPrompt.prompt);
+      onPromptConsumed?.();
+      return;
+    }
+    updateAgent(selectedAgent, (st) => ({
+      ...st,
+      messages: [...st.messages, { role: "user", content: pendingPrompt.prompt, ts: timestamp() }],
+      isStreaming: true,
+    }));
+    ws.send(JSON.stringify({ type: "message", message: pendingPrompt.prompt }));
+    onPromptConsumed?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingPrompt, isOpen]);
+
+  const switchAgent = (agentId) => {
+    if (agentId === selectedAgent) return;
+    setSelectedAgent(agentId);
+  };
+
+  const toggleMode = () => {
+    const newMode = MODE_NEXT[cur.permissionMode] || "review";
+    updateAgent(selectedAgent, { permissionMode: newMode });
+    const ws = socketsRef.current[selectedAgent];
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "set_mode", mode: newMode }));
+    }
+  };
+
+  const changeModel = (modelId) => {
+    updateAgent(selectedAgent, { selectedModel: modelId });
+    const ws = socketsRef.current[selectedAgent];
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "set_model", model: modelId }));
+    }
+  };
+
+  if (!isOpen) return null;
+
+  const agentAvailability = {};
+  if (availableAgents) {
+    for (const a of availableAgents) agentAvailability[a.id] = a.available;
+  }
+
+  const { messages, isConnected, isStreaming, permissionMode, selectedModel } = cur;
+
+  // Group consecutive tool_use messages into clusters
+  const groupedMessages = [];
+  for (const msg of messages) {
+    if (msg.role === "assistant" && msg.chunkType === "tool_use") {
+      const prev = groupedMessages[groupedMessages.length - 1];
+      if (prev && prev._type === "tool_group") {
+        prev.tools.push({ name: msg.content, detail: msg.detail, toolInput: msg.toolInput });
+        prev.ts = msg.ts;
+      } else {
+        groupedMessages.push({
+          _type: "tool_group",
+          tools: [{ name: msg.content, detail: msg.detail, toolInput: msg.toolInput }],
+          ts: msg.ts,
+        });
+      }
+    } else {
+      groupedMessages.push(msg);
+    }
+  }
+
+  return (
+    <div style={st.sidebar} data-havn-agent-sidebar="">
+      <style>{`@keyframes pulse { 0%, 100% { opacity: 0.3; } 50% { opacity: 1; } }`}</style>
+      {/* Header */}
+      <div style={st.header}>
+        <span style={st.headerTitle}>AGENT</span>
+        <span style={st.headerStatus}>
+          <span
+            style={{
+              ...st.statusDot,
+              background: isConnected ? "var(--havn-green)" : "var(--havn-text-dim)",
+            }}
+          />
+          {isConnected ? "Connected" : "Connecting\u2026"}
+        </span>
+        <div style={{ display: "flex", gap: "2px", alignItems: "center", marginLeft: "auto" }}>
+          {messages.length > 0 && (
+            <button onClick={() => updateAgent(selectedAgent, { messages: [] })} style={st.clearBtn}>Clear</button>
+          )}
+          <button onClick={onToggle} style={st.closeBtn} title="Close agent sidebar">{"\u00D7"}</button>
+        </div>
+      </div>
+
+      {/* Agent picker */}
+      <div style={st.picker}>
+        {AGENTS.map((agent) => {
+          const available = agentAvailability[agent.id] !== false;
+          const isActive = selectedAgent === agent.id;
+          return (
+            <button
+              key={agent.id}
+              data-havn-tab=""
+              data-havn-active={isActive ? "true" : "false"}
+              style={{
+                ...st.agentTab,
+                ...(isActive ? st.agentTabActive : {}),
+                opacity: available ? 1 : 0.35,
+              }}
+              onClick={() => available && switchAgent(agent.id)}
+              title={available ? agent.name : `${agent.name} (not installed)`}
+              disabled={!available}
+            >
+              {agent.name}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Message log */}
+      <MessageLog
+        onOpenFile={onOpenFile} onSelectTable={onSelectTable} showConfirm={showConfirm}
+        selectedAgent={selectedAgent} messagesEndRef={messagesEndRef}
+        availableAgents={availableAgents} onFileChangedRef={onFileChangedRef}
+        agentAvailability={agentAvailability} messages={messages} isStreaming={isStreaming}
+        groupedMessages={groupedMessages}
+      />
+
+      {/* Input + mode toggle */}
+      <AgentInput
+        selectedAgent={selectedAgent} input={input} setInput={setInput} textareaRef={textareaRef}
+        sendMessage={sendMessage} toggleMode={toggleMode} changeModel={changeModel}
+        isConnected={isConnected} isStreaming={isStreaming} permissionMode={permissionMode}
+        selectedModel={selectedModel}
+      />
+    </div>
+  );
+}
