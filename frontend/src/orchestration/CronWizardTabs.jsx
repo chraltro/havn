@@ -58,7 +58,7 @@ export function CommonTab({ parts, setParts }) {
 }
 
 /* Interval tab ------------------------------------------------------- */
-export function IntervalTab({ intervalExpr, setIntervalExpr, setParts }) {
+export function IntervalTab({ intervalExpr, setIntervalExpr }) {
   // Seed from existing interval expression if any
   const parsed = parseIntervalSchedule(intervalExpr);
   const [n, setN] = useState(parsed ? parsed.n : 15);
@@ -427,7 +427,7 @@ export function MonthTab({ parts, setField }) {
         Click months to restrict. Leaving none selected means every month.
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 6 }}>
-        {MONTH_NAMES.map((name, i) => {
+        {MONTH_NAMES.map((_, i) => {
           const m = i + 1;
           const active = selected.includes(m);
           return (
@@ -488,7 +488,7 @@ export function DowTab({ parts, setField }) {
         POSIX cron weekdays: <strong>0 = Sunday</strong>, 1 = Monday, ..., 6 = Saturday.
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 6, marginBottom: 10 }}>
-        {WEEKDAY_NAMES.map((name, i) => {
+        {WEEKDAY_NAMES.map((_, i) => {
           const active = selected.includes(i);
           return (
             <button

@@ -21,7 +21,7 @@ export default function RunSummary({ summary, onNavigate, onDismiss }) {
 
   if (!summary) return null;
 
-  const { type, status, models, totalRows, duration, errors } = summary;
+  const { models, totalRows, duration, errors } = summary;
   const builtCount = models ? models.filter((m) => m.result === "built").length : 0;
   const skippedCount = models ? models.filter((m) => m.result === "skipped").length : 0;
   // Ephemeral models are inlined into their consumers, never built, so they

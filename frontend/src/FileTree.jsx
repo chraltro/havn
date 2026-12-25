@@ -6,7 +6,7 @@ import { clickable } from "./a11y";
 // Files under havn_packages/ come from `havn packages install` and are
 // replaced wholesale by the next one, so the tree marks them and the editor
 // warns before you spend an afternoon on an edit that will not survive.
-export const PACKAGES_DIR = "havn_packages";
+const PACKAGES_DIR = "havn_packages";
 
 export function packageOfPath(path) {
   const parts = (path || "").replace(/\\/g, "/").split("/").filter(Boolean);

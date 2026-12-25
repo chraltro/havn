@@ -90,13 +90,13 @@ export function CronWizardModal({ initial, onCancel, onSave }) {
         {/* Tab content */}
         <div style={s.cronBody}>
           {activeTab === "common"   && <CommonTab    parts={parts} setParts={setPartsAndClearInterval} />}
-          {activeTab === "interval" && <IntervalTab  intervalExpr={intervalExpr} setIntervalExpr={setIntervalExpr} setParts={setPartsAndClearInterval} />}
+          {activeTab === "interval" && <IntervalTab  intervalExpr={intervalExpr} setIntervalExpr={setIntervalExpr} />}
           {activeTab === "minute"   && <FieldTab     idx={0} label="Minutes"      min={0} max={59} parts={parts} setField={setField} />}
           {activeTab === "hour"     && <FieldTab     idx={1} label="Hours"        min={0} max={23} parts={parts} setField={setField} />}
           {activeTab === "dom"      && <DomTab       parts={parts} setParts={setPartsAndClearInterval} />}
           {activeTab === "month"    && <MonthTab     parts={parts} setField={setField} />}
           {activeTab === "dow"      && <DowTab       parts={parts} setField={setField} />}
-          {activeTab === "advanced" && <AdvancedTab  parts={parts} setParts={setPartsAndClearInterval} intervalExpr={intervalExpr} setIntervalExpr={setIntervalExpr} />}
+          {activeTab === "advanced" && <AdvancedTab  parts={parts} setParts={setPartsAndClearInterval} />}
         </div>
 
         {/* Preview footer */}

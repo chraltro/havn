@@ -67,9 +67,6 @@ export const st = {
   historyParams: { fontFamily: "var(--havn-font-mono)", fontSize: "10px", color: "var(--havn-accent)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   historyTime: { fontSize: "10px", color: "var(--havn-text-dim)", flexShrink: 0, marginLeft: "auto" },
 
-  viewToggle: { display: "flex", marginLeft: "auto", gap: "1px", background: "var(--havn-border)", borderRadius: "var(--havn-radius-lg)", overflow: "hidden" },
-  viewBtn: { padding: "3px 10px", background: "var(--havn-btn-bg)", border: "none", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: "11px", fontWeight: 500 },
-  viewBtnActive: { padding: "3px 10px", background: "var(--havn-bg-secondary)", border: "none", color: "var(--havn-text)", cursor: "pointer", fontSize: "11px", fontWeight: 600 },
 
   editorWrapper: { flexShrink: 0, borderBottom: "1px solid var(--havn-border)", position: "relative" },
   textarea: { width: "100%", height: "100%", padding: "12px 14px", background: "var(--havn-bg)", border: "none", color: "var(--havn-text)", fontFamily: "var(--havn-font-mono)", fontSize: "13px", resize: "none", outline: "none", boxSizing: "border-box", lineHeight: 1.6, display: "block" },

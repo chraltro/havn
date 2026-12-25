@@ -50,7 +50,7 @@ function refForQualifier(qualifier, refs) {
 }
 
 /** True when the cursor sits inside a '...' string, a -- comment or a block comment. */
-export function inStringOrComment(beforeCursor) {
+function inStringOrComment(beforeCursor) {
   let state = null; // null | "'" | "--" | "/*"
   for (let i = 0; i < beforeCursor.length; i++) {
     const ch = beforeCursor[i];

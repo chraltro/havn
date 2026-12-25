@@ -63,7 +63,6 @@ export default function SortableTable({
   const columnMenuBtnRef = useRef(null);
   const contextMenuRef = useRef(null);
   const dragColRef = useRef(null);
-  const resizeRef = useRef(null);
 
   /* ─── derived: type info ─── */
   const resolvedTypes = useMemo(() => {
@@ -410,7 +409,7 @@ export default function SortableTable({
 
   /* ─── render helpers ─── */
 
-  function renderHeaderCell(ci, posInOrder) {
+  function renderHeaderCell(ci) {
     const sym = resolvedTypes[ci];
     const sortEntry = sortCols.find((s) => s.colIndex === ci);
     const sortIndex = sortEntry ? sortCols.indexOf(sortEntry) : -1;
@@ -643,7 +642,7 @@ export default function SortableTable({
 
   function renderGroupRows() {
     if (!flatGroupRows) return null;
-    return flatGroupRows.map((item, idx) => {
+    return flatGroupRows.map((item) => {
       if (item.type === "group") {
         const { node, key, expanded, depth } = item;
         const indent = depth * 20;
@@ -718,7 +717,7 @@ export default function SortableTable({
                   <input type="checkbox" checked={selectedRows.size === sortedRows.length && sortedRows.length > 0} onChange={handleSelectAll} aria-label="Select all rows" style={{ cursor: "pointer" }} />
                 </th>
               )}
-              {effectiveOrder.map((ci, pos) => renderHeaderCell(ci, pos))}
+              {effectiveOrder.map((ci) => renderHeaderCell(ci))}
             </tr>
             {showFilters && renderFilterRow()}
           </thead>
@@ -749,7 +748,7 @@ export default function SortableTable({
                   <input type="checkbox" checked={selectedRows.size === sortedRows.length && sortedRows.length > 0} onChange={handleSelectAll} aria-label="Select all rows" style={{ cursor: "pointer" }} />
                 </th>
               )}
-              {effectiveOrder.map((ci, pos) => renderHeaderCell(ci, pos))}
+              {effectiveOrder.map((ci) => renderHeaderCell(ci))}
             </tr>
             {showFilters && renderFilterRow()}
           </thead>

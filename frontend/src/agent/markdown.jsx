@@ -83,8 +83,6 @@ function renderTable(lines, keyBase) {
   );
 }
 
-// Known havn schemas for detecting table references like gold.earthquake_summary
-const _HAVN_SCHEMAS = new Set(["landing", "bronze", "silver", "gold"]);
 // File extensions to detect as linkable paths
 const _FILE_EXT_RE = /\.(?:sql|py|yml|yaml|json|csv|parquet|md|txt|toml|cfg|env|dpnb)$/;
 

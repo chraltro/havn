@@ -946,7 +946,6 @@ const s = {
   content: { flex: 1, overflow: "auto", padding: 20 },
   toolbar: { display: "flex", gap: 8, marginBottom: 12, alignItems: "center", flexWrap: "wrap" },
   filterInput: { padding: "5px 10px", background: "var(--havn-bg-tertiary)", color: "var(--havn-text)", border: "1px solid var(--havn-border-light)", borderRadius: 6, fontSize: 12, width: 260 },
-  filterSelect: { padding: "5px 8px", background: "var(--havn-bg-tertiary)", color: "var(--havn-text)", border: "1px solid var(--havn-border-light)", borderRadius: 6, fontSize: 12 },
   count: { fontSize: 12, color: "var(--havn-text-dim)", marginLeft: "auto" },
   table: { width: "100%", borderCollapse: "collapse", fontSize: 13 },
   // Sticky inside `content`, which scrolls and has 20px padding: top -20 pins

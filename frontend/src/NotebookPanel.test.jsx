@@ -56,7 +56,8 @@ async function saveAndGetCells() {
 beforeEach(async () => {
   vi.resetModules();
   ({ api } = await import("./api"));
-  ({ default: NotebookPanel, hasUnsavedNotebooks } = await import("./NotebookPanel"));
+  ({ default: NotebookPanel } = await import("./NotebookPanel"));
+  ({ hasUnsavedNotebooks } = await import("./notebookDrafts"));
   vi.clearAllMocks();
   api.listNotebooks.mockResolvedValue([]);
   api.getNotebook.mockResolvedValue(NOTEBOOK);

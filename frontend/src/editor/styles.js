@@ -26,7 +26,5 @@ export const styles = {
   emptyText: { margin: 0, fontSize: "15px", fontWeight: 500, letterSpacing: "-0.01em" },
   emptyHint: { margin: 0, fontSize: "13px", textAlign: "center", lineHeight: "1.8", color: "var(--havn-text-dim)", maxWidth: "400px" },
   code: { background: "var(--havn-btn-bg)", padding: "2px 6px", borderRadius: "3px", fontSize: "12px", fontFamily: "var(--havn-font-mono)" },
-  packageWrap: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0 },
   packageBanner: { flexShrink: 0, padding: "6px 12px", fontSize: "11.5px", color: "var(--havn-text-secondary)", background: "var(--havn-bg-secondary)", borderBottom: "1px solid var(--havn-border-light)" },
-  packageEditor: { flex: 1, minHeight: 0 },
 };

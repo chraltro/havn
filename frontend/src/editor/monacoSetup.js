@@ -12,7 +12,7 @@
 // loader working (reading a missing export from such a mock throws).
 import * as monacoReact from "@monaco-editor/react";
 
-export const MONACO_VS_PATH = "/monaco/vs";
+const MONACO_VS_PATH = "/monaco/vs";
 
 const loader = "loader" in monacoReact ? monacoReact.loader : null;
 if (typeof loader?.config === "function") {
