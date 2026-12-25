@@ -98,8 +98,8 @@ plan:
     spec: {metrics: [gross_profit, gross_margin_percent], dimensions: [], grain: month, filters: [], start: null, end: null, order_by: [], limit: 5000}
     chart: {type: bar, x: month, y: gross_profit, series: null}
     labels:
-      nb: {month: Måned, gross_profit: Bruttofortjeneste, gross_margin_percent: Dekningsgrad i prosent, posting_date: Dato, voucher_number: Bilag, account_number: Konto, account_name: Kontonavn, description: Tekst, profit_effect: Virkning på fortjenesten}
-      en: {month: Month, gross_profit: Gross profit, gross_margin_percent: Gross margin in percent, posting_date: Date, voucher_number: Voucher, account_number: Account, account_name: Account name, description: Text, profit_effect: Effect on the profit}
+      nb: {month: Måned, gross_profit: Bruttofortjeneste, gross_margin_percent: Dekningsgrad i prosent, posting_date: Dato, voucher_number: Bilag, account_number: Konto, account_name: Kontonavn, description: Tekst, profit_effect: Virkning}
+      en: {month: Month, gross_profit: Gross profit, gross_margin_percent: Gross margin in percent, posting_date: Date, voucher_number: Voucher, account_number: Account, account_name: Account name, description: Text, profit_effect: Effect}
   drill:
     sql: >-
       SELECT posting_date, voucher_number, account_number, account_name, description, profit_effect

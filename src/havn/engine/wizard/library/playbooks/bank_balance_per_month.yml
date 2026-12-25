@@ -24,12 +24,12 @@ plan:
       - Henter alle posteringer på bankkontoene (konto 1900 til 1999), også inngående saldo.
       - Regner ut saldoen ved slutten av hver måned.
       - Finner hvor mye saldoen har endret seg i snitt per måned de siste seks månedene.
-      - Deler saldoen på det månedlige fallet. Feltet er tomt når saldoen har steget.
+      - Deler saldoen på det månedlige fallet. Feltet er tomt når saldoen har steget eller rekker i mer enn tre år.
     en:
       - Reads every posting on the bank accounts (accounts 1900 to 1999), the opening balance included.
       - Works out the balance at the end of each month.
       - Finds how much the balance has changed per month on average over the last six months.
-      - Divides the balance by the monthly fall. The field is empty when the balance has risen.
+      - Divides the balance by the monthly fall. The field is empty when the balance has risen or lasts for more than three years.
   assumptions:
     nb:
       - Saldoen er den bokførte saldoen i hovedboken. Den kan avvike fra nettbanken til banken er avstemt.
@@ -63,7 +63,7 @@ plan:
         @description Bank balance at the end of each month, and how long it lasts at the last half year's pace
         @col balance: Sum of every posting up to the end of the month
         @col fall_per_month: Average fall over the last six months; negative when the balance rose
-        @col months_left: The balance divided by the fall per month; empty when the balance has not fallen
+        @col months_left: The balance divided by the fall per month; empty when the balance has not fallen or lasts more than 36 months
         @assert row_count > 0
         @assert unique(balance_month)
         @assert MAX(opening_postings) > 0
@@ -94,7 +94,7 @@ plan:
             balance,
             opening_postings,
             fall_per_month,
-            CASE WHEN fall_per_month > 0 AND balance > 0 THEN ROUND(balance / fall_per_month, 1) END AS months_left
+            CASE WHEN balance > 0 AND fall_per_month >= balance / 36 THEN ROUND(balance / fall_per_month, 1) END AS months_left
         FROM pace
     - path: metrics/bank_balance.yml
       content: |

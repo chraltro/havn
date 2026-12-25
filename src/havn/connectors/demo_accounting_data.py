@@ -287,7 +287,7 @@ def _orders(last: _dt.date, invoices: list[tuple]) -> list[dict]:
     all_sales = sum((inv[7] for inv in billed if inv[3].replace(day=1) == october), Decimal(0))
     shop_sales = sum((inv[7] for inv in billed if from_shop.get(inv[1], last).replace(day=1) == october
                       and inv[1] in from_shop), Decimal(0))
-    campaign_share = min(0.6, max(0.25, 0.22 * float(all_sales / (shop_sales or 1))))
+    campaign_share = min(0.6, max(0.25, 0.205 * float(all_sales / (shop_sales or 1))))
     for inv in billed:
         _id, number, cid, day, _due, _credit, _cur, amount, *_rest = inv
         if number not in from_shop:
@@ -327,7 +327,7 @@ def _orders(last: _dt.date, invoices: list[tuple]) -> list[dict]:
                 part -= gross - off
                 units += quantity
             name, _price, cost = filler
-            quantity = -int(-part // (filler_price * (1 - discount)))
+            quantity = int((part / (filler_price * (1 - discount))).to_integral_value(ROUND_UP))
             lines.append((ids[name], name, group, quantity, filler_price, filler_price * quantity - part, part,
                           (cost * cost_factor).quantize(CENT, ROUND_HALF_UP), campaign))
             units += quantity

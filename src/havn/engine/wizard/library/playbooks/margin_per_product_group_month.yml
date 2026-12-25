@@ -110,11 +110,11 @@ plan:
     spec: {metrics: [product_group_profit, product_group_margin_percent], dimensions: [product_group], grain: month, filters: [], start: null, end: null, order_by: [month desc, product_group_profit desc], limit: 5000}
     chart: {type: bar, x: month, y: product_group_profit, series: product_group}
     labels:
-      nb: {month: Måned, product_group: Varegruppe, product_group_profit: Bruttofortjeneste, product_group_margin_percent: Dekningsgrad i prosent, order_number: Ordre, invoice_number: Fakturanummer, product: Vare, quantity: Antall, list_price: Listepris, discount_amount: Rabatt, line_amount: Betalt uten mva, line_cost: Varekostnad, line_profit: Bruttofortjeneste}
-      en: {month: Month, product_group: Product group, product_group_profit: Gross profit, product_group_margin_percent: Gross margin in percent, order_number: Order, invoice_number: Invoice number, product: Product, quantity: Quantity, list_price: List price, discount_amount: Discount, line_amount: Paid excl. VAT, line_cost: Cost of goods, line_profit: Gross profit}
+      nb: {month: Måned, product_group: Varegruppe, product_group_profit: Bruttofortjeneste, product_group_margin_percent: Dekningsgrad i prosent, order_number: Ordre, invoice_number: Faktura, product: Vare, quantity: Antall, discount_amount: Rabatt, line_amount: Uten mva, line_cost: Varekostnad, line_profit: Fortjeneste}
+      en: {month: Month, product_group: Product group, product_group_profit: Gross profit, product_group_margin_percent: Gross margin in percent, order_number: Order, invoice_number: Invoice, product: Product, quantity: Quantity, discount_amount: Discount, line_amount: Excl. VAT, line_cost: Cost of goods, line_profit: Profit}
   drill:
     sql: >-
-      SELECT order_number, invoice_number, product, quantity, list_price, discount_amount, line_amount, line_cost, line_profit
+      SELECT order_number, invoice_number, product, quantity, discount_amount, line_amount, line_cost, line_profit
       FROM silver.shop_sales_lines
       WHERE sales_month = $period AND product_group IS NOT DISTINCT FROM $product_group
       ORDER BY order_number, line_number
