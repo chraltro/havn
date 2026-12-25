@@ -166,6 +166,7 @@ class LiveRunner:
         self._models: list[SQLModel] = []
         self._model_map: dict[str, SQLModel] = {}
         self._graph = LiveGraph(models={})
+        self._denied: dict[str, str] = {}  # model -> the policies.deny reason
         self._signature: tuple | None = None
         self._next_sig_check = 0.0
         self.discovery_error: str | None = None
@@ -542,6 +543,11 @@ class LiveRunner:
                     # Nothing left to apply: a batch run got past the failure.
                     self._record_recovery(cur, name, None)
                 return RefreshResult(name, "idle")
+            if name in self._denied:
+                result = RefreshResult(name, "error", error=f"policy_denied: {self._denied[name]}",
+                                       reason=reason)
+                self._record_failure(cur, name, result)
+                return result
             now = utcnow()
             s = self.settings
             check = s.assertion_interval <= 0 or state.last_assertions_at is None or (
@@ -767,7 +773,7 @@ class LiveRunner:
             self.discovery_error = str(e)
             logger.warning("live: model discovery failed, keeping the last good set: %s", e)
             return
-        from havn.engine.transform.orchestration import _hash_full_dag
+        from havn.engine.transform.orchestration import _evaluate_deny_rules, _hash_full_dag
 
         try:
             _hash_full_dag(models, models)
@@ -775,8 +781,10 @@ class LiveRunner:
             self.discovery_error = str(e)
             return
         graph = LiveGraph.build(models)
+        denied = _evaluate_deny_rules(models, self.project_dir)
         with self._lock:
             self._models = models
+            self._denied = denied
             self._model_map = {m.full_name: m for m in models}
             self._graph = graph
             self._signature = sig

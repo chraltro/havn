@@ -3,8 +3,9 @@
 - ``POST /api/ingest/webhook/{source}`` — new staged webhook receiver.
 - ``GET  /api/streaming/webhook/status``  — backlog + flush worker stats.
 - ``POST /api/streaming/webhook/flush``   — manual flush trigger.
-- ``GET  /api/streaming/pollers``          — list API-poll sources + state.
 - ``POST /api/streaming/pollers/{name}/poll-once`` — one-shot sync poll.
+
+``GET /api/streaming/pollers`` is in routes/connectors.py.
 
 The legacy ``POST /api/webhook/{name}`` endpoint in routes/connectors.py stays
 untouched for backward compat — it still writes straight to ``_inbox``. New
@@ -20,11 +21,10 @@ import threading
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 
-from havn.engine.streaming.webhook import FlushWorker, append_event
+from havn.engine.streaming.webhook import STAGING_TABLE, FlushWorker, append_event
 from havn.engine.utils import validate_identifier
 from havn.server.deps import (
     DbConnAutoCreate,
-    DbConnReadOnly,
     _get_project_dir,
     _require_permission,
     _validate_identifier,
@@ -61,6 +61,24 @@ def _get_flush_worker() -> FlushWorker:
             )
             _worker.start()
     return _worker
+
+
+def start_flush_worker_if_staged() -> None:
+    """Start the worker when events from before a restart are in the staging table.
+
+    Otherwise the first webhook starts it. Events that have been moved count
+    too: the worker is also what deletes them.
+    """
+    from havn.engine.write_queue import cursor_for
+    from havn.server.deps import _get_shared_conn
+
+    cur = cursor_for(_get_shared_conn())
+    try:
+        staged = cur.execute(f"SELECT 1 FROM {STAGING_TABLE} LIMIT 1").fetchone()
+    finally:
+        cur.close()
+    if staged:
+        _get_flush_worker()
 
 
 def shutdown_flush_worker() -> None:
@@ -145,19 +163,6 @@ def webhook_flush_now(request: Request) -> dict:
 # ---------------------------------------------------------------------------
 # API poll consumer
 # ---------------------------------------------------------------------------
-
-
-@router.get("/api/streaming/pollers")
-def list_pollers(request: Request, conn: DbConnReadOnly) -> list[dict]:
-    """List configured api-poll sources with their CDC state.
-
-    Restricted to poll-mode entries; excludes ``file_tracking`` CDC.
-    """
-    _require_permission(request, "read")
-    from havn.engine.cdc import get_cdc_status
-
-    all_entries = get_cdc_status(conn)
-    return [e for e in all_entries if e.get("cdc_mode") != "file_tracking"]
 
 
 @router.post("/api/streaming/pollers/{connector_name}/poll-once")

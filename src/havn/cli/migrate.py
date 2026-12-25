@@ -158,16 +158,13 @@ def migrate(
                 try:
                     src_count = src_conn.execute(f"SELECT count(*) FROM {fq}").fetchone()[0]
                     # Stream table -> Parquet -> destination
-                    src_conn.execute(
-                        f"COPY (SELECT * FROM {fq}) TO '{pq_path.as_posix()}' (FORMAT PARQUET)"
-                    )
                     if table_name in managed:
+                        src_conn.execute(
+                            f"COPY (SELECT * FROM {fq}) TO '{pq_path.as_posix()}' (FORMAT PARQUET)"
+                        )
                         _fill_metadata_table(dest_conn, table_name, pq_path, dest_is_duckdb)
                     else:
-                        dest_conn.execute(
-                            f"CREATE OR REPLACE TABLE {fq} AS "
-                            f"SELECT * FROM read_parquet('{pq_path.as_posix()}')"
-                        )
+                        _copy_table(src_conn, dest_conn, schema, table_name, pq_path, dest_is_duckdb)
                     pq_path.unlink(missing_ok=True)
                     dest_count = dest_conn.execute(f"SELECT count(*) FROM {fq}").fetchone()[0]
                     status = "ok" if src_count == dest_count else "MISMATCH"
@@ -215,6 +212,15 @@ def _metadata_tables(conn) -> set[str]:
         "AND schema_name = '_havn'"
     ).fetchall()
     return {r[0] for r in rows}
+
+
+def _copy_table(src_conn, dest_conn, schema: str, table: str, pq_path: Path, dest_is_duckdb: bool) -> None:
+    """Copy one table through a Parquet file, keeping its column types."""
+    from havn.engine.parquet_copy import select_copy, write_copy
+
+    write_copy(src_conn, schema, table, pq_path)
+    select = select_copy(dest_conn, pq_path, to_ducklake=not dest_is_duckdb)
+    dest_conn.execute(f'CREATE OR REPLACE TABLE "{schema}"."{table}" AS {select}')
 
 
 def _fill_metadata_table(conn, table: str, pq_path: Path, dest_is_duckdb: bool) -> None:

@@ -1547,3 +1547,21 @@ class TestSeverityAndExitCode:
         runs = self._run(tmp_path, self._contract("soft", "warn", extra="    escalate_after: 2\n"),
                          "contracts", "contracts")
         assert [code for code, _ in runs] == [0, 1]
+
+    @pytest.mark.parametrize("severity, code", [("warn", 0), ("error", 1)])
+    def test_check_follows_the_severity_of_an_inline_assertion(self, tmp_path, severity, code):
+        from typer.testing import CliRunner
+
+        from havn.cli import app
+
+        (tmp_path / "project.yml").write_text("name: t\ndatabase:\n  path: warehouse.duckdb\n")
+        (tmp_path / "transform" / "gold").mkdir(parents=True)
+        (tmp_path / "transform" / "gold" / "t.sql").write_text(
+            f"@assert row_count > 5, severity={severity}\nSELECT 1 AS a\n")
+        conn = duckdb.connect(str(tmp_path / "warehouse.duckdb"))
+        conn.execute("CREATE SCHEMA gold; CREATE TABLE gold.t AS SELECT 1 AS a")
+        conn.close()
+        result = CliRunner().invoke(app, ["check", "--project", str(tmp_path)], env={"COLUMNS": "300"})
+        assert result.exit_code == code, result.output
+        assert "row_count > 5" in result.output
+        assert ("FAIL" in result.output) == (severity == "error")

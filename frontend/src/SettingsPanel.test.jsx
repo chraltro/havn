@@ -12,7 +12,13 @@ vi.mock("./api", () => ({
       { name: "nightly", description: "Every night", schedule: "0 6 * * *" },
       { name: "often", schedule: "*/5 * * * *" },
     ] }),
-    getHistory: () => Promise.resolve([]),
+    // The shape GET /api/scheduler/history returns, newest first.
+    getSchedulerHistory: (name) => Promise.resolve({ history: name !== "nightly" ? [] : [
+      { kind: "stream", name, status: "missed", started_at: null },
+      { kind: "job", name, status: "success", started_at: "2026-03-04T06:00:01Z" },
+      { kind: "stream", name, status: "failed", started_at: "2026-03-03T06:00:01Z" },
+      { kind: "stream", name, status: "success", started_at: "2026-03-02T06:00:01Z" },
+    ] }),
     runStream: (...args) => runStream(...args),
     listSecrets: () => Promise.resolve([{ key: "DB_PASSWORD", masked_value: "****" }]),
     setSecret: (...args) => setSecret(...args),
@@ -50,6 +56,14 @@ describe("SettingsPanel", () => {
     expect(nightly.textContent).toContain("Every night");
     expect(nightly.textContent).toContain("Daily at 06:00");
     expect(screen.getByText("often").closest("tr").textContent).toContain("*/5 * * * *");
+  });
+
+  it("shows when the schedule last ran a stream and how it went", async () => {
+    render(<SettingsPanel showConfirm={vi.fn()} />);
+    const nightly = (await screen.findByText("nightly")).closest("tr");
+    expect(nightly.textContent).toContain(new Date("2026-03-03T06:00:01Z").toLocaleString());
+    expect(nightly.textContent).toContain("failed");
+    expect(screen.getByText("often").closest("tr").textContent).toContain("——");
   });
 
   it("asks before overwriting a secret that already exists", async () => {

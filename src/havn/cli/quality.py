@@ -105,6 +105,8 @@ def check(
                         for ar in results:
                             if ar.passed:
                                 console.print(f"  [green]pass[/green]  [bold]{model.full_name}[/bold]: {ar.expression}")
+                            elif ar.severity == "warn":
+                                console.print(f"  [yellow]warn[/yellow]  [bold]{model.full_name}[/bold]: {ar.expression} ({ar.detail})")
                             else:
                                 console.print(f"  [red]FAIL[/red]  [bold]{model.full_name}[/bold]: {ar.expression} ({ar.detail})")
                                 assertion_failures += 1

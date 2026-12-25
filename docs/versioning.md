@@ -25,6 +25,8 @@ Click a model to see its size, its row count over time and some sample rows. **R
 
 A model that is a view holds no data of its own. Restoring it puts the rows from that run in a table in its place, until the model is built again: the next `havn transform` makes it a view.
 
+havn 0.5.0 and earlier did not compare every column before it recorded a build as unchanged. Such a run cannot be restored or sampled. The message names the run whose data was kept, and that run can be restored.
+
 A restore does not change the SQL file. The next build of the model replaces the restored data, so correct the model as well.
 
 ### On the Command Line

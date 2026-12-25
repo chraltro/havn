@@ -147,3 +147,20 @@ describe("SortableTable keyboard and clipboard", () => {
     }
   });
 });
+
+describe("conditional formatting", () => {
+  it("tints a matching cell and mixes the rule's colour into the theme's text colour", () => {
+    render(
+      <SortableTable
+        columns={["region", "sales"]}
+        rows={[["north", 10], ["south", 900]]}
+        conditionalRules={[{ column: "sales", op: ">", value: 100, bgColor: "#22c55e" }]}
+      />,
+    );
+    const hit = screen.getByText("900").closest("td");
+    expect(hit.style.backgroundColor).not.toBe("transparent");
+    expect(hit.style.color).toContain("color-mix");
+    expect(hit.style.color).toContain("var(--havn-text)");
+    expect(screen.getByText("10").closest("td").style.color).toBe("");
+  });
+});

@@ -89,7 +89,8 @@ def run_transform(
         parallel: Enable parallel execution of independent models
         max_workers: Max number of parallel workers
         db_path: Explicit database path (required for parallel mode)
-        project_dir: Project root (for snapshot capture)
+        project_dir: Project root, where project.yml is read (deny rules,
+            alerts, snapshot settings). Default: the parent of ``transform_dir``.
         rewind_config: RewindConfig from project settings
         run_id: Pipeline run ID (for snapshot tagging)
         pipeline_run_id: Shared ID grouping all model executions in this pipeline run
@@ -122,9 +123,9 @@ def run_transform(
     # "The whole DAG" includes installed packages, so go through the project
     # root whenever transform_dir is a project's own -- a caller that handed
     # us some other directory meant that directory and nothing else.
-    _root = Path(project_dir) if project_dir else transform_dir.parent
-    if _root / "transform" == transform_dir:
-        all_models = discover_all_models(_root)
+    project_dir = Path(project_dir) if project_dir else transform_dir.parent
+    if project_dir / "transform" == transform_dir:
+        all_models = discover_all_models(project_dir)
     else:
         all_models = discover_models(transform_dir)
 
@@ -143,10 +144,7 @@ def run_transform(
             targets,
             all_models,
             conn=conn,
-            # ``path:`` selectors are written relative to the project root,
-            # which is transform/'s parent whether or not the caller bothered
-            # to pass project_dir (the API does not).
-            project_dir=project_dir or transform_dir.parent,
+            project_dir=project_dir,
             exclude=exclude,
         )
         chosen = set(selection.selected)
@@ -178,7 +176,7 @@ def run_transform(
     # run recorded. A caller already instrumenting this pipeline_run_id
     # keeps its own run; this one then joins it.
     with instrument_run(
-        conn, project_dir=_root, pipeline_run_id=pipeline_run_id, kind="transform",
+        conn, project_dir=project_dir, pipeline_run_id=pipeline_run_id, kind="transform",
         attributes={"havn.run.parallel": parallel, "havn.run.selected": len(models)},
     ), instrument_step(pipeline_run_id, "transform", "transform"), \
             _defer_context(conn, defer, models) as query_rewriter:

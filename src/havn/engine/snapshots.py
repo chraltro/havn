@@ -594,6 +594,30 @@ def get_all_snapshots(
         _close_meta_db(meta_conn)
 
 
+def _doubtful_record(meta_conn: duckdb.DuckDBPyConnection, full_path: Path, run_id: str) -> str | None:
+    """Why the file of a record may hold other rows than its run built, None when it is right.
+
+    A build recorded with an earlier build's file has the same data only if
+    all of it was compared. havn did not do that before it stored the column
+    types in the file, and the record does not have enough to check it now.
+    """
+    source = full_path.stem  # the run that wrote the file
+    if source == run_id or stored_types(meta_conn, full_path):
+        return None
+    row = meta_conn.execute("SELECT started_at FROM runs WHERE run_id = ?", [source]).fetchone()
+    when = f" ({row[0]:%Y-%m-%d %H:%M:%S})" if row and row[0] else ""
+    message = (
+        f"The data of run {run_id[:8]} may not have been kept. An earlier version of havn recorded it "
+        f"as unchanged since run {source[:8]}{when} without comparing every column."
+    )
+    # The older record can have expired while this one keeps the file.
+    if meta_conn.execute(
+        "SELECT 1 FROM snapshots WHERE run_id = ? AND file_path IS NOT NULL", [source]
+    ).fetchone():
+        message += f" Use run {source[:8]} to see or restore the data in the file."
+    return message
+
+
 def get_snapshot_sample(
     project_dir: Path,
     run_id: str,
@@ -617,6 +641,9 @@ def get_snapshot_sample(
 
         if not file_path.resolve().is_relative_to(project_dir.resolve()):
             return {"error": "Snapshot path escapes project", "columns": [], "rows": []}
+        doubt = _doubtful_record(meta_conn, file_path, run_id)
+        if doubt:
+            return {"error": doubt, "columns": [], "rows": []}
         read_conn = duckdb.connect(":memory:")
         try:
             safe_path = str(file_path).replace("'", "''")
@@ -711,6 +738,9 @@ def restore_snapshot(
             return {"status": "error", "message": str(e), "schema_warning": False}
         if not full_path.resolve().is_relative_to(project_dir.resolve()):
             return {"status": "error", "message": "Snapshot path escapes project", "schema_warning": False}
+        doubt = _doubtful_record(meta_conn, full_path, run_id)
+        if doubt:
+            return {"status": "error", "message": f"Nothing was restored. {doubt}", "schema_warning": False}
         parts = model_name.split(".")
         if len(parts) == 2:
             schema, _name = parts
@@ -817,6 +847,7 @@ def restore_with_cascade(
             force=True,
             db_path=db_path,
             db_config=db_config,
+            project_dir=project_dir,
         )
 
         # Capture snapshots for rebuilt downstream models
@@ -835,7 +866,7 @@ def restore_with_cascade(
 
     # 6. Finish the cascade run
     all_models = [model_name] + list(cascade_results.keys())
-    has_errors = any(s in ("error", "assertion_failed") for s in cascade_results.values())
+    has_errors = any(s in ("error", "assertion_failed", "policy_denied") for s in cascade_results.values())
     status = "partial" if has_errors else "success"
     finish_run(project_dir, cascade_run_id, status, all_models)
 

@@ -16,6 +16,7 @@ from havn.engine.snapshots import (
     get_snapshot_sample,
     get_snapshots_for_run,
     restore_snapshot,
+    restore_with_cascade,
     run_gc,
     start_run,
 )
@@ -469,3 +470,36 @@ class TestTypesAndViews:
             assert conn.execute("SELECT total FROM silver.v").fetchone() == (100,)
         finally:
             conn.close()
+
+
+def test_a_run_an_earlier_version_recorded_as_unchanged_is_refused(project, warehouse_conn):
+    """Its file is another run's, and only the first column was compared."""
+    first, second = start_run(project), start_run(project)
+    file = project / ".havn" / "snapshots" / "bronze" / "customers" / f"{first}.parquet"
+    file.parent.mkdir(parents=True)
+    # As written before the column types were stored in the file.
+    warehouse_conn.execute(f"COPY bronze.customers TO '{file}' (FORMAT PARQUET)")
+    meta = _ensure_meta_db(project)
+    for run in (first, second):
+        meta.execute(
+            "INSERT INTO snapshots (run_id, model_name, row_count, checksum, file_path) VALUES (?, ?, 1, 'x', ?)",
+            [run, "bronze.customers", file.relative_to(project).as_posix()],
+        )
+    rows = warehouse_conn.execute("FROM bronze.customers ORDER BY ALL").fetchall()
+    warehouse_conn.execute("CREATE OR REPLACE TABLE bronze.customers AS SELECT 'now' AS v")
+
+    for restore in (restore_snapshot, lambda *a: restore_with_cascade(*a, project / "transform")):
+        refused = restore(project, warehouse_conn, second, "bronze.customers")
+        assert refused["status"] == "error" and refused["message"].startswith("Nothing was restored.")
+        assert f"Use run {first[:8]} " in refused["message"]
+        assert warehouse_conn.execute("FROM bronze.customers").fetchall() == [("now",)]
+    sample = get_snapshot_sample(project, second, "bronze.customers")
+    assert sample["rows"] == [] and first[:8] in sample["error"]
+
+    # The run that wrote the file has its own data, and a restore of it works.
+    assert restore_snapshot(project, warehouse_conn, first, "bronze.customers")["status"] == "success"
+    assert warehouse_conn.execute("FROM bronze.customers ORDER BY ALL").fetchall() == rows
+
+    meta.execute("UPDATE snapshots SET file_path = NULL WHERE run_id = ?", [first])
+    assert "Use run" not in restore_snapshot(project, warehouse_conn, second, "bronze.customers")["message"]
+    meta.close()

@@ -4,9 +4,11 @@ import { useActiveHint } from "./HintSystem";
 /**
  * Contextual hint card — renders the currently active hint near its target element.
  * Positioned via a `target` CSS selector (data-havn-hint attribute).
- * Falls back to bottom-right corner if target not found.
+ * If the target is not on this page, a hint with an action falls back to the
+ * bottom-right corner; one without an action only explains the target, so it
+ * stays hidden instead of covering the controls of another page.
  */
-export default function Hint({ onNavigate }) {
+export default function Hint({ onNavigate, page }) {
   const activeHint = useActiveHint();
   const [pos, setPos] = useState(null);
   const [visible, setVisible] = useState(false);
@@ -21,6 +23,12 @@ export default function Hint({ onNavigate }) {
     const target = activeHint.target
       ? document.querySelector(activeHint.target)
       : null;
+
+    if (!target && !activeHint.action) {
+      setPos(null);
+      setVisible(false);
+      return;
+    }
 
     if (!target) {
       // Fall back to bottom-right corner
@@ -66,7 +74,7 @@ export default function Hint({ onNavigate }) {
       right: "auto",
     });
     setVisible(true);
-  }, [activeHint]);
+  }, [activeHint, page]);
 
   useEffect(() => {
     computePosition();

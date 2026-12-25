@@ -20,7 +20,7 @@ curl -X POST http://localhost:3000/api/ingest/webhook/orders \
 # 202 {"status": "staged", "source": "orders"}
 ```
 
-The sender needs execute permission when sign-in is on. The event goes to `_havn.webhook_staging`, and a background worker moves the events in batches to `landing.orders` every 15 seconds ([this can be changed](#settings)). That table has `id`, `received_at` and `payload` (JSON), and `_havn_seq`, a number that grows with every batch. An event that has been moved is deleted from `_havn.webhook_staging` about an hour after it arrived; one that has not been moved stays there.
+The sender needs execute permission when sign-in is on. The event goes to `_havn.webhook_staging`, and a background worker moves the events in batches to `landing.orders` every 15 seconds ([this can be changed](#settings)). That table has `id`, `received_at` and `payload` (JSON), and `_havn_seq`, a number that grows with every batch. An event that has been moved is deleted from `_havn.webhook_staging` about an hour after it arrived; one that has not been moved stays there, and is moved after a restart of the server.
 
 | Endpoint | Purpose |
 |----------|---------|
