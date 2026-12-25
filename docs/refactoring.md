@@ -152,7 +152,7 @@ curl "http://localhost:3000/api/rename/references?model=silver.customers&column=
 
 ## Related Pages
 
-- [Lineage](lineage.md) -- column lineage and impact analysis
-- [Transforms](transforms.md) -- the SQL model format
-- [CLI Reference](cli-reference.md) -- `havn rename-column`
-- [Limitations](limitations.md) -- what the editor does and does not do
+- [Lineage](lineage.md): column lineage and impact analysis
+- [Transforms](transforms.md): the SQL model format
+- [CLI Reference](cli-reference.md): `havn rename-column`
+- [Limitations](limitations.md): what the editor does and does not do

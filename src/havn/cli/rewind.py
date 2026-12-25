@@ -29,7 +29,6 @@ def rewind(
       gc         Run garbage collection on expired snapshots
     """
     from havn.engine.snapshots import (
-        get_all_snapshots,
         get_runs,
         get_snapshot_sample,
         get_snapshots_for_run,

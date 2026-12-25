@@ -372,6 +372,31 @@ class TestModelCalls:
             llm.call("write_code", system="", payload={}, schema=SCHEMA, session=_S(), conn=None,
                      tier="router", provider=lambda tier: None)
 
+    def test_an_answer_that_did_not_parse_is_metered_as_billed(self, tmp_path):
+        """Cut off at max_tokens: the provider bills the whole answer."""
+        class CutOff(FakeProvider):
+            def complete_json(self, *, system, messages, schema=None):
+                self.last_usage = {"input_tokens": 900, "output_tokens": 12000}
+                raise ProviderError("the model did not return a JSON object")
+
+        conn = duckdb.connect(str(tmp_path / "w.duckdb"))
+        with pytest.raises(flows.WizardProblem):
+            llm.call("build_plan", system="s", payload={}, schema=SCHEMA, session=_S(), conn=conn,
+                     tier="builder", provider=lambda tier: CutOff())
+        (row,) = _calls(conn)
+        assert row[3:7] == (900, 12000, False, False)
+        assert warehouse.month_tokens(conn) == 12900
+
+    def test_a_call_that_never_reached_the_model_is_estimated(self, tmp_path):
+        conn = duckdb.connect(str(tmp_path / "w.duckdb"))
+        prov = FakeProvider(ProviderError("could not reach it"))
+        prov.last_usage = {"input_tokens": 5, "output_tokens": 5}  # of an earlier call
+        with pytest.raises(flows.WizardProblem):
+            llm.call("build_plan", system="s" * 40, payload={}, schema=SCHEMA, session=_S(), conn=conn,
+                     tier="builder", provider=lambda tier: prov)
+        (row,) = _calls(conn)
+        assert row[3:7] == (10, 0, True, False)
+
     def test_validate_json(self):
         schema = {"type": "object", "required": ["a"], "properties": {
             "a": {"type": "array", "maxItems": 2, "items": {"type": "integer"}}}}

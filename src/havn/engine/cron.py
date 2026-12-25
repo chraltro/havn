@@ -1,7 +1,7 @@
 """Five-field cron expressions: parse, validate, match and find the next fire.
 
 One implementation shared by the scheduler loop (``engine/scheduler.py``) and
-the jobs engine (``engine/orchestration.py``), so validation, matching and the
+the jobs engine (``engine/orchestration``), so validation, matching and the
 "next run" shown in the UI cannot disagree.
 
 Semantics follow Vixie cron (the cron most people know from Linux):

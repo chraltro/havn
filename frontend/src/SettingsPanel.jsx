@@ -761,7 +761,6 @@ export default function SettingsPanel({ onShowGuide, showConfirm }) {
 
 const sec = {
   container: { display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" },
-  header: { padding: "8px 12px", borderBottom: "1px solid var(--havn-border)", fontWeight: 600, fontSize: "13px" },
   content: { flex: 1, overflow: "auto", padding: "24px 28px 40px", maxWidth: "800px" },
   groupLabel: { fontSize: "10px", fontWeight: 700, letterSpacing: "1.2px", textTransform: "uppercase", color: "var(--havn-accent)", marginBottom: "16px", paddingBottom: "8px", borderBottom: "1px solid var(--havn-border)" },
   groupContent: { marginBottom: "24px" },

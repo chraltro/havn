@@ -25,7 +25,7 @@ frontend/         React + Vite web UI
 tests/            pytest test suite
 ```
 
-See [CLAUDE.md](CLAUDE.md) for a detailed architecture reference.
+The [documentation](docs/index.md) covers each part in detail.
 
 ## Making Changes
 

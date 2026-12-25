@@ -49,7 +49,8 @@ describe("the first page", () => {
       if (at === "POST /wizard/sessions") return { body: payload("choose_source") };
       return { status: 404, body: {} };
     });
-    expect(await screen.findByRole("heading", { name: "Ingen data er koblet til ennå." })).toHaveFocus();
+    expect(await screen.findByRole("heading", { name: "Få svar fra egne tall" })).toHaveFocus();
+    expect(screen.getAllByRole("button", { name: "Koble til en datakilde" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Still et nytt spørsmål" })).toBeNull();
     await user.keyboard("{Enter}");
     expect(await screen.findByRole("heading", { name: "Hvor ligger dataene?" })).toBeInTheDocument();
@@ -67,6 +68,28 @@ describe("the first page", () => {
     expect(plate).toHaveTextContent("Stemmer med: Salgsinntekter i hovedboken");
     expect(screen.getByRole("link", { name: "Ingeniørvisning" })).toHaveAttribute("href", "/");
     expect(document.documentElement.lang).toBe("nb");
+  });
+
+  it("puts a drafted report in front of the answers", async () => {
+    const period = { id: "month:2026-11", kind: "month", start: "2026-11-01", end: "2026-12-01" };
+    await visit("/simple", home({ review: [{ id: "m1", title: "Møterapport", period, state: "draft", review: true, refresh_failed: true }] }));
+    expect(await screen.findByText("Klar til gjennomgang. Nye data ble ikke hentet.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Åpne" })).toHaveAttribute("href", "/simple/reports/m1");
+    expect(screen.getByRole("link", { name: "Møterapporter" })).toHaveAttribute("href", "/simple/reports");
+  });
+
+  it("says on the card how the number differs from the question", async () => {
+    const answers = structuredClone(fixtures.home.answers);
+    answers[0].caveat = "Dette er driftsmarginen.";
+    await visit("/simple", home({ answers }));
+    expect(await screen.findByRole("link", { name: /Omsetning per kunde per måned/ })).toHaveTextContent("Dette er driftsmarginen.");
+  });
+
+  it("does not show a number that cannot be", async () => {
+    const answers = structuredClone(fixtures.home.answers);
+    Object.assign(answers[0], { status: "failed", headline: { ...answers[0].headline, value: null, periods: [], impossible: true } });
+    await visit("/simple", home({ answers }));
+    expect(await screen.findByRole("link", { name: /Omsetning per kunde per måned/ })).toHaveTextContent(/fordi det ble umulig/);
   });
 
   it("checks an answer again when it was built after its last check", async () => {
@@ -88,6 +111,17 @@ describe("the first page", () => {
     const open = (id: string, state: string) => ({ id, kind: "new_question", state, updated_at: "2026-12-21T10:00:00+00:00" });
     await visit("/simple", home({ open_sessions: [open("ws_a", "goal"), open("ws_b", "plan_review")] }));
     expect(await screen.findAllByRole("button", { name: "Fortsett" })).toHaveLength(1);
+  });
+
+  it("shows the newest piece of open work and folds the rest", async () => {
+    const open = (id: string, day: number) => ({ id, kind: "new_question", state: "plan_review", updated_at: `2026-12-${day}T10:00:00+00:00` });
+    const { user } = await visit("/simple", home({ open_sessions: [open("ws_a", 19), open("ws_new", 21), open("ws_c", 20)] }));
+    expect(await screen.findAllByRole("button", { name: "Fortsett" })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Vis 2 til" }));
+    const all = screen.getAllByRole("button", { name: "Fortsett" });
+    expect(all).toHaveLength(3);
+    await user.click(all[0]);
+    expect(window.location.pathname).toBe("/simple/new/ws_new");
   });
 
   it("offers nothing a reader may not do", async () => {
@@ -240,6 +274,17 @@ describe("an answer", () => {
 });
 
 describe("sources", () => {
+  it("starts disconnecting the source it stands beside", async () => {
+    const { calls, user } = await visit("/simple/sources", (at, init) =>
+      at === "POST /wizard/sessions" ? { body: payload("choose_source") } : home()(at, init),
+    );
+    await user.click(await screen.findByRole("button", { name: "Koble fra Eksempelfirma" }));
+    expect(await screen.findByRole("heading", { name: "Hvor ligger dataene?" })).toBeInTheDocument();
+    expect(calls.find((c) => c.at === "POST /wizard/sessions")!.body).toEqual({
+      kind: "remove_source", locale: "nb", source: "demo_accounting",
+    });
+  });
+
   it("saves changed visibility and says so", async () => {
     const { calls, user } = await visit("/simple/sources", (at, init) => {
       if (at.startsWith("PUT")) {
@@ -257,6 +302,43 @@ describe("sources", () => {
     expect(await screen.findByText("Valgene er lagret.")).toBeInTheDocument();
     const put = calls.find((c) => c.at.startsWith("PUT"))!;
     expect(put.body.decisions["landing.demo_customer"].city).toBe(false);
+  });
+
+  const LOOSE = { schema: "landing", name: "budsjett", source: null, columns: 4, undecided: 3 };
+  const withTables = (can_decide: boolean): Handler => (at, init) =>
+    at === "GET /simple/tables"
+      ? { body: { can_decide, tables: [LOOSE, { schema: "landing", name: "demo_customer", source: "demo_accounting", columns: 9, undecided: 0 }] } }
+      : home()(at, init);
+
+  it("lists tables loaded outside the view, with the same choice", async () => {
+    const { calls, user } = await visit("/simple/sources", (at, init) =>
+      at.includes("/visibility") ? { body: structuredClone(fixtures.visibility) } : withTables(true)(at, init),
+    );
+    expect(await screen.findByRole("heading", { name: "Andre tabeller" })).toBeInTheDocument();
+    expect(screen.getByText("3 av 4 kolonner er ikke vurdert og er skjult")).toBeInTheDocument();
+    expect(screen.queryByText("landing.demo_customer")).toBeNull();
+    await user.click(screen.getByRole("link", { name: "Velg hva språkmodellen får se i landing.budsjett" }));
+    expect(await screen.findByRole("heading", { name: /fra landing\.budsjett/ })).toBeInTheDocument();
+    expect(calls.some((c) => c.at.startsWith("GET /simple/sources/landing.budsjett/visibility"))).toBe(true);
+  });
+
+  it("offers no choice to someone who may not make it", async () => {
+    await visit("/simple/sources", withTables(false));
+    expect(await screen.findByText("landing.budsjett")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /i landing\.budsjett/ })).toBeNull();
+  });
+
+  it("says under a question which tables have undecided columns", async () => {
+    const goal = { ...structuredClone(payload("choose_source")) };
+    goal.session.kind = "new_question";
+    goal.step.state = "goal";
+    await visit(`/simple/new/${goal.session.id}`, (at, init) =>
+      at.startsWith("GET /wizard") ? { body: goal } : withTables(true)(at, init),
+    );
+    expect(await screen.findByText(/Det gjelder landing\.budsjett\./)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Velg hva språkmodellen får se" })).toHaveAttribute(
+      "href", "/simple/sources?columns=landing.budsjett",
+    );
   });
 
   it("shows a refusal in the server's words", async () => {

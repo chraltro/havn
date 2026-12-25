@@ -11,10 +11,11 @@ the owner's current role, through the shared governed read path. Demoting
 the owner narrows what the next delivery contains; deleting the owner stops
 the report. Filters and parameters must be ones the dashboard declares.
 
-Scheduling: ``SchedulerThread`` (``engine/scheduler.py``) calls
-:func:`run_due_reports_for_project` every poll. A report fires at most once
-per cron minute; the fired minute is stored on the report row, so a restart
-inside the minute does not send twice.
+Scheduling: ``SchedulerThread`` (``engine/scheduler.py``) treats a report
+like a scheduled stream or job, with the project's ``scheduler:`` settings
+for time zone, overlap and catch-up, and records its fires in
+``_havn.schedule_history``. The newest fire is also stored on the report row,
+so a restart inside the minute does not send twice.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ import re
 import secrets
 import smtplib
 import ssl
+import unicodedata
 from dataclasses import dataclass, field
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
@@ -46,7 +48,8 @@ CONDITION_OPS = {
 MAX_RECIPIENTS = 50
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$")
 _ENV_REF_RE = re.compile(r"^\$\{(\w+)\}$")
-_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,99}$")
+_NAME_PUNCTUATION = " _.-"
+MAX_NAME = 100
 
 
 class ReportError(Exception):
@@ -145,7 +148,7 @@ def find_report(conn: duckdb.DuckDBPyConnection, name_or_id: str) -> dict | None
         return report
     try:
         row = conn.execute(
-            f"SELECT {_REPORT_COLUMNS} FROM _havn.reports WHERE lower(name) = lower(?)", [name_or_id]
+            f"SELECT {_REPORT_COLUMNS} FROM _havn.reports WHERE lower(name) = lower(?)", [clean_name(name_or_id)]
         ).fetchone()
     except duckdb.CatalogException:
         return None
@@ -242,15 +245,38 @@ def validate_condition(condition: dict | None, widget_ids: set[str]) -> dict | N
     return out
 
 
+def clean_name(name: str | None) -> str:
+    """The one spelling of a name: "å" can also be typed as "a" and a combining ring."""
+    return unicodedata.normalize("NFC", name or "").strip()
+
+
+def _is_safe_name(name: str) -> bool:
+    """Letters and digits of any language, plus a little punctuation.
+
+    The name ends up in file names, mail headers, URLs and log lines, so
+    nothing that is a path part, a control or an invisible formatting
+    character is in the list, and it cannot start with a dot or a dash.
+    """
+    if not 1 <= len(name) <= MAX_NAME or not name[0].isalnum():
+        return False
+    # Marks (category M) are the vowel signs of scripts such as Devanagari.
+    return all(c.isalnum() or c in _NAME_PUNCTUATION or unicodedata.category(c)[0] == "M" for c in name)
+
+
+def _header_text(text: str) -> str:
+    """One line, without control characters: what a mail header can hold."""
+    return "".join(c for c in " ".join(text.split()) if unicodedata.category(c) != "Cc")
+
+
 def _validate_definition(conn: duckdb.DuckDBPyConnection, fields: dict, config) -> dict:
     from havn.engine.cron import CronError, parse_cron
     from havn.engine.dashboards.queries import FilterValueError, load_dashboard, runs_query, validate_viewer_inputs
 
     out = dict(fields)
     if "name" in out:
-        name = (out["name"] or "").strip()
-        if not _NAME_RE.match(name):
-            raise ReportError(400, "name: 1-100 letters, digits, spaces, '.', '_' or '-'")
+        name = clean_name(out["name"])
+        if not _is_safe_name(name):
+            raise ReportError(400, "name: 1-100 letters, digits, spaces, '.', '_' or '-', starting with a letter or digit")
         out["name"] = name
     dashboard = load_dashboard(conn, out["dashboard_id"])
     if dashboard is None:
@@ -599,7 +625,7 @@ def render_report(conn: duckdb.DuckDBPyConnection, report: dict, data: dict, con
     if description and report.get("condition"):
         subject = f"{subject}: {description}" if met else subject
     return RenderedReport(
-        subject=subject[:250],
+        subject=_header_text(subject)[:250],
         html=render_html(data, cids),
         text=render_text(data),
         attachments=attachments,
@@ -858,41 +884,34 @@ def run_report(
 # ---------------------------------------------------------------------------
 
 
-def claim_due_reports(conn: duckdb.DuckDBPyConnection, now: _dt.datetime | None = None) -> list[dict]:
-    """Reports whose cron matches ``now``'s minute and have not fired in it; marks them fired."""
-    from havn.engine.cron import cron_matches
-
-    now = now or _dt.datetime.now()
-    minute = now.replace(second=0, microsecond=0)
-    due = []
-    for report in list_reports(conn):
-        if not report["enabled"] or not report["schedule"]:
-            continue
-        try:
-            if not cron_matches(report["schedule"], now):
-                continue
-        except Exception:
-            continue
-        last = report.get("last_fired_minute")
-        if last and _dt.datetime.fromisoformat(last) >= minute:
-            continue
-        rows = conn.execute(
-            "UPDATE _havn.reports SET last_fired_minute = ? WHERE id = ? "
-            "AND (last_fired_minute IS NULL OR last_fired_minute < ?) RETURNING id",
-            [minute, report["id"], minute],
-        ).fetchall()
-        if rows:
-            due.append(report)
-    return due
+def mark_fired(conn: duckdb.DuckDBPyConnection, report_id: str, fire: _dt.datetime) -> None:
+    """Record the cron fire a scheduled run is for (stored as server local time)."""
+    minute = fire.astimezone().replace(second=0, microsecond=0, tzinfo=None) if fire.tzinfo else fire
+    conn.execute(
+        "UPDATE _havn.reports SET last_fired_minute = ? WHERE id = ? "
+        "AND (last_fired_minute IS NULL OR last_fired_minute < ?)",
+        [minute, report_id, minute],
+    )
 
 
-def run_due_reports(conn: duckdb.DuckDBPyConnection, config, now: _dt.datetime | None = None) -> list[dict]:
-    """Run every report due at ``now``. Returns the delivery records."""
-    out = []
-    for report in claim_due_reports(conn, now):
-        logger.info("Scheduler sending report: %s", report["name"])
-        out.append(run_report(conn, report, config, trigger="schedule"))
-    return out
+def next_run_at(report: dict, config) -> str | None:
+    """When the report's schedule fires next, as an ISO timestamp.
+
+    In ``scheduler.timezone`` with its offset, or, without that setting, in
+    server local time without one.
+    """
+    from havn.engine.schedule_time import ScheduleTimezoneError, load_zone, next_fire
+
+    if not report.get("enabled") or not report.get("schedule"):
+        return None
+    try:
+        tz = load_zone(getattr(getattr(config, "scheduler", None), "timezone", None))
+    except ScheduleTimezoneError:
+        return None
+    fire = next_fire(report["schedule"], _dt.datetime.now(_dt.timezone.utc), tz)
+    if fire is None:
+        return None
+    return fire.astimezone(tz).isoformat() if tz is not None else fire.astimezone().replace(tzinfo=None).isoformat()
 
 
 def inline_images(html: str, images: dict[str, bytes]) -> str:
@@ -928,28 +947,3 @@ def render_file(conn: duckdb.DuckDBPyConnection, report: dict, config, fmt: str)
         return png, "image/png", f"{base}.png"
     html = inline_images(rendered.html, rendered.inline_images)
     return html.encode("utf-8"), "text/html; charset=utf-8", f"{base}.html"
-
-
-def run_due_reports_for_project(project_dir: Path, now: _dt.datetime | None = None, config=None) -> list[dict]:
-    """Scheduler entry point: open the warehouse, run due reports, close it.
-
-    ``config``: the project config the scheduler resolved (its host's
-    environment); None loads project.yml as is.
-    """
-    from havn.config import load_project
-    from havn.engine.backends import create_backend
-    from havn.engine.database import open_warehouse
-
-    if config is None:
-        config = load_project(project_dir)
-    if not create_backend(config.database, project_dir=project_dir).exists():
-        return []
-    conn = open_warehouse(config, project_dir)
-    try:
-        try:
-            conn.execute("SELECT 1 FROM _havn.reports LIMIT 1")
-        except duckdb.CatalogException:
-            return []
-        return run_due_reports(conn, config, now)
-    finally:
-        conn.close()

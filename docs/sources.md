@@ -1,193 +1,117 @@
 # Sources
 
-Sources are declarations of external data that your havn project depends on. They document where data comes from, define freshness SLAs, and provide metadata for column-level validation and documentation.
+A source is a table that comes from outside: an ingest script, a connector or another program fills it, and your models read it. havn finds the sources in your models by itself. Describe them in `sources.yml` when you want descriptions in the documentation, checks on column names, and a limit for how old the data may be.
 
 ## Declaring Sources
 
-Sources are defined in `project.yml` under the `sources:` key:
+`sources.yml` is a file of its own, next to `project.yml`:
 
 ```yaml
+# sources.yml
 sources:
-  - name: production_db
+  - name: crm
     schema: landing
-    description: "Production PostgreSQL database"
+    description: Customers and orders from the CRM
     connection: prod_postgres
     freshness_hours: 24
     tables:
       - name: customers
-        description: "Customer records from the CRM"
+        description: One row per customer
         loaded_at_column: updated_at
         columns:
           - name: customer_id
-            description: "Primary key, auto-incremented"
+            description: Primary key
           - name: email
-            description: "Customer email address"
-          - name: created_at
-            description: "Account creation timestamp"
+            description: Email address
       - name: orders
-        description: "E-commerce order records"
         loaded_at_column: order_date
-        columns:
-          - name: order_id
-            description: "Unique order identifier"
-          - name: customer_id
-            description: "Foreign key to customers"
-          - name: total_amount
-            description: "Order total in USD"
 ```
 
-## Source Properties
+For the source:
 
-### Source-Level
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `name` | required | Name of the source |
+| `schema` | `landing` | The schema its tables are in |
+| `description` | | Text for the documentation |
+| `connection` | | The connection in `project.yml` it comes from. Only for information |
+| `freshness_hours` | | The highest age of the data, in hours |
+| `tables` | | The tables, as below |
 
-| Property | Type | Required | Description |
-|----------|------|----------|-------------|
-| `name` | string | yes | Identifier for the source |
-| `schema` | string | yes | DuckDB schema where data lands (e.g., `landing`) |
-| `description` | string | no | Human-readable description |
-| `connection` | string | no | Reference to a connection in `project.yml` |
-| `freshness_hours` | float | no | Maximum age in hours before data is considered stale |
+For each table:
 
-### Table-Level
+| Key | Meaning |
+|-----|---------|
+| `name` | Table name |
+| `description` | Text for the documentation |
+| `loaded_at_column` | A timestamp column that says how new the data is |
+| `columns` | A list of `name` and `description` |
 
-| Property | Type | Required | Description |
-|----------|------|----------|-------------|
-| `name` | string | yes | Table name |
-| `description` | string | no | Table description |
-| `loaded_at_column` | string | no | Timestamp column for freshness checks |
-| `columns` | list | no | Column definitions |
+## What a Declaration Does
 
-### Column-Level
+- `havn check` accepts the table as a known upstream, also before it has been loaded for the first time.
+- `havn check` accepts the declared columns. Together with the columns the table has in the warehouse, they are what a model may read from it.
+- The descriptions appear in the generated documentation (**Settings > Docs**).
+- `freshness_hours` is used by the API below.
 
-| Property | Type | Required | Description |
-|----------|------|----------|-------------|
-| `name` | string | yes | Column name |
-| `description` | string | no | Column description |
-
-## Freshness Monitoring
-
-When `freshness_hours` is set, `GET /api/sources/freshness` reports whether each source is stale. The CLI does not read `freshness_hours`: `havn freshness --sources` reports on the `@source_freshness` directives in model files instead (see [Transforms](transforms)).
-
-### CLI
-
-```bash
-havn freshness --sources
-```
-
-For each model with `@source_freshness`, this shows the row count and newest timestamp of the upstream sources it names. `--source-min-rows N` marks a model stale when a source has fewer than N rows.
-
-### API
+## Freshness
 
 ```bash
 curl http://localhost:3000/api/sources/freshness
 ```
 
-Returns:
-
 ```json
 [
   {
-    "source": "production_db",
+    "source": "crm",
     "table": "landing.customers",
     "sla_hours": 24,
-    "last_loaded": "2025-01-14T06:00:00",
+    "last_loaded": "2025-01-14 06:00:00",
     "hours_ago": 28.5,
     "is_stale": true
   }
 ]
 ```
 
-### How Freshness Is Determined
+`last_loaded` is the highest value of `loaded_at_column`. Without that column, or when it is empty, it is the last successful run in `_havn.run_log` with the table as its target. A table that was never loaded counts as stale. Sources without `freshness_hours` are left out.
 
-havn checks freshness in two ways:
+Nothing else reads `freshness_hours`. In particular, `havn freshness --sources` reports on the `@source_freshness` lines in your models, which fail a build when the source is too old. See [Transforms](transforms.md).
 
-1. **loaded_at_column** -- If specified, havn queries `MAX(loaded_at_column)` from the table to find the most recent data timestamp.
-2. **Run log fallback** -- If no `loaded_at_column` is set, havn checks the most recent successful run in `_havn.run_log` for that table.
+To be told when a source changes its columns, see [Sentinel](sentinel.md).
 
-A source is marked **stale** if the hours since the last load exceed `freshness_hours`.
+## Exposures
 
-### Freshness Alerts
+An exposure is the other end: something that reads your tables, such as a report or another system. List them in `exposures.yml`:
 
-Combine freshness checks with alerting:
-
-```bash
-havn freshness --hours 24 --alert
+```yaml
+# exposures.yml
+exposures:
+  - name: sales_dashboard
+    description: Sales figures for the management
+    owner: analytics
+    type: dashboard
+    url: https://bi.example.com/sales
+    depends_on:
+      - gold.daily_revenue
+      - gold.customer_summary
 ```
 
-This sends a Slack or webhook notification for each stale model (requires alerts configured in `project.yml`). The alert covers models, not the sources in `sources.yml`.
+Exposures appear in the generated documentation. The [performance advice](performance.md) also counts them as use, so it does not suggest to drop a table that an exposure needs.
 
-## Sources in Validation
+## API
 
-Source declarations are used during `havn check` validation:
+| Endpoint | Purpose |
+|----------|---------|
+| `GET /api/sources` | The declared sources with their tables and columns |
+| `GET /api/sources/freshness` | Age of each source that has a limit |
+| `GET /api/exposures` | The declared exposures |
+| `GET /api/dag/full` | The graph of models with sources, seeds and exposures as nodes |
 
-1. **Dependency resolution** -- Source tables are recognized as valid upstreams when auto-extracted from `FROM`/`JOIN` or declared via `@depends_on`, preventing false "unknown table" warnings.
-
-2. **Column validation** -- If columns are declared in a source, havn validates that SQL models referencing those tables use valid column names.
-
-```bash
-havn check
-```
-
-Example output when a model references a non-existent source column:
-
-```
-  warn  silver.customers: column 'non_existent' not found in source landing.customers
-```
-
-## Sources in the DAG
-
-Source tables appear as special nodes in the DAG visualization. They are shown with a "source" type and include their description. This provides visibility into where data originates when viewing the dependency graph.
-
-### Full DAG
-
-The full DAG view (`/api/dag/full`) includes sources, seeds, models, and exposures:
-
-```bash
-curl http://localhost:3000/api/dag/full
-```
-
-## Sources in Documentation
-
-Source metadata appears in the auto-generated documentation:
-
-```bash
-# Via API
-curl http://localhost:3000/api/docs/markdown
-```
-
-This generates Markdown documentation that includes source tables, their descriptions, column definitions, and freshness status.
-
-## Listing Sources
-
-### CLI
-
-Sources are displayed as part of the project context:
-
-```bash
-havn context
-```
-
-### API
-
-```bash
-curl http://localhost:3000/api/sources
-```
-
-Returns all declared sources with their tables and columns.
-
-## Best Practices
-
-1. **Declare all external dependencies** -- Every table in `landing` that comes from an external source should have a source declaration. This enables validation and documentation.
-
-2. **Set freshness SLAs** -- Define `freshness_hours` for critical sources. Use `havn freshness` in CI/CD to catch data delivery issues.
-
-3. **Document columns** -- Column descriptions flow into auto-generated documentation and help team members understand the data.
-
-4. **Use loaded_at_column** -- When available, specify the timestamp column for more accurate freshness checks.
+The **DAG** page in the web UI shows the tables your models read from outside at the start of the graph, whether you declared them or not. It does not show exposures.
 
 ## Related Pages
 
-- [Quality](quality) -- Data quality overview including freshness
-- [Configuration](configuration) -- Full project.yml reference
-- [Lineage](lineage) -- Sources in the dependency graph
-- [Transforms](transforms) -- Referencing sources in SQL models
+- [Connectors](connectors.md): load the tables
+- [Seeds](seeds.md): small tables from CSV files in the project
+- [Quality](quality.md): freshness of the models
+- [Lineage](lineage.md): follow a column from source to result

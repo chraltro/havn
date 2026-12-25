@@ -226,7 +226,7 @@ function PlanLegend() {
  *   │          orders           │
  *   └───────────────────────────┘
  */
-export function parseDuckDBPlan(rawText) {
+function parseDuckDBPlan(rawText) {
   if (!rawText || typeof rawText !== "string") return null;
 
   const lines = rawText.split("\n");

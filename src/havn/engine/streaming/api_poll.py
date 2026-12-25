@@ -54,12 +54,6 @@ class PollResult:
     error: str | None = None
 
 
-@dataclass
-class _PageResult:
-    rows: list[dict]
-    next_url: str | None
-
-
 def _extract_json_path(obj: object, path: str) -> list[dict]:
     """Walk a dot-delimited path into the response object.
 

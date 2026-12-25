@@ -178,6 +178,29 @@ def _form_values(fields: list[dict], values: dict, locale: str) -> dict:
     return {"fields": out}
 
 
+def _preview_values(props: dict, action_id: str, values: dict, locale: str) -> dict:
+    """The answer to a preview with choices: which sheet and header row, and what each column is."""
+    out: dict[str, Any] = {}
+    for name in ("sheet", "header"):
+        if not props.get(name):
+            continue
+        given = values.get(name, props[name]["value"])
+        if given not in [o["id"] for o in props[name]["options"]]:
+            raise FieldErrors({name: t("field.option", locale)})
+        out[name] = given
+    if action_id == "reread":
+        return out
+    allowed = {k["id"] for k in props["kinds"]}
+    given = values.get("kinds") if isinstance(values.get("kinds"), dict) else {}
+    kinds = {c["key"]: given.get(c["key"], c["kind"]) for c in props["choices"]}
+    wrong = {f"kinds.{k}": t("field.option", locale) for k, v in kinds.items() if v not in allowed}
+    if wrong:
+        raise FieldErrors(wrong)
+    if all(v == "skip" for v in kinds.values()):
+        raise FieldErrors({"kinds": t("preview.none_left", locale)})
+    return {**out, "kinds": kinds}
+
+
 def validate_answer(step: dict, action_id: str, values: Any, text: str | None, locale: str) -> dict:
     """Check ``values`` against ``step``'s component; return them cleaned.
 
@@ -236,6 +259,9 @@ def validate_answer(step: dict, action_id: str, values: Any, text: str | None, l
         if missing:
             raise FieldErrors({"decisions": t("field.decisions", locale) + " " + ", ".join(missing[:10])})
         return {"decisions": out}
+
+    if comp == "table_preview" and props.get("choices"):
+        return _preview_values(props, action_id, values, locale)
 
     if comp == "schedule":
         ids = [o["id"] for o in props["options"]]

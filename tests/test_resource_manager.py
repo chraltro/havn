@@ -10,7 +10,6 @@ from havn.engine.resource_manager import (
     CATEGORIES,
     CategoryBudget,
     ResourceManager,
-    get_resource_manager,
     reset_resource_manager,
 )
 

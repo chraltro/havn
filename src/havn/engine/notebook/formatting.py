@@ -5,16 +5,9 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from havn.engine.utils import serialize_value
+
 logger = logging.getLogger("havn.notebook")
-
-
-def _serialize(value: Any) -> Any:
-    """Make values JSON-serializable."""
-    if value is None:
-        return None
-    if isinstance(value, (int, float, str, bool)):
-        return value
-    return str(value)
 
 
 def _format_result(result: Any) -> dict:
@@ -45,7 +38,7 @@ def _format_result(result: Any) -> dict:
             return {
                 "type": "table",
                 "columns": columns,
-                "rows": [[_serialize(v) for v in row] for row in rows[:500]],
+                "rows": [[serialize_value(v) for v in row] for row in rows[:500]],
                 "displayed_rows": min(len(rows), 500),
                 "truncated": len(rows) > 500,
             }
@@ -61,7 +54,7 @@ def _format_dataframe(df) -> dict:
     columns = list(df.columns)
     rows = []
     for _, row in df.head(500).iterrows():
-        rows.append([_serialize(v) for v in row])
+        rows.append([serialize_value(v) for v in row])
     return {
         "type": "table",
         "columns": columns,

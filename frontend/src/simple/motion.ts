@@ -1,4 +1,4 @@
-/* The motion values of docs/internal/simple-view-design.md; the CSS reads its own from simple.css. */
+/* Motion values for the simple view; the CSS reads its own from simple.css. */
 export const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 export const LEAVE_MS = 120;
 export const ENTER_MS = 180;

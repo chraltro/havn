@@ -25,8 +25,9 @@
 .hv-grid { stroke: var(--havn-border); stroke-width: 1; shape-rendering: crispEdges; }
 .hv-axis { stroke: var(--havn-text-dim); stroke-width: 1; shape-rendering: crispEdges; }
 .hv-cross { stroke: var(--havn-text-dim); stroke-width: 1; }
-.hv-mark { fill: var(--havn-accent); transition: opacity 120ms; }
-.hv-quiet { opacity: 0.38; }
+.hv-mark { fill: var(--havn-accent); transition: fill 120ms; }
+/* Mixed with the page and not see-through, so the grid stays behind the marks. */
+.hv-quiet { fill: color-mix(in srgb, var(--havn-accent) 40%, var(--havn-bg)); }
 .hv-line { fill: none; stroke: var(--havn-accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .hv-dot { fill: var(--havn-accent); stroke: var(--havn-bg); stroke-width: 2; }
 

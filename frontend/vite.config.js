@@ -9,7 +9,7 @@ const MONACO_VS = resolve(HERE, "node_modules/monaco-editor/min/vs");
 const MONACO_TYPES = { ".js": "application/javascript", ".css": "text/css", ".ttf": "font/ttf", ".json": "application/json" };
 
 // Monaco is served by havn, not fetched from cdn.jsdelivr.net (see
-// src/monacoSetup.js): the build copies its AMD files to dist/monaco/vs, and
+// src/editor/monacoSetup.js): the build copies its AMD files to dist/monaco/vs, and
 // the dev server serves them straight from node_modules. Two plugins, because
 // Vite also calls closeBundle when a dev or test server shuts down: one
 // plugin with both hooks copied 16 MB on every vitest run.
@@ -53,7 +53,7 @@ export default defineConfig({
         // (and so whose hashed name) changes only when a dependency is
         // upgraded: the server sends assets/ as immutable, so a browser keeps
         // them across havn releases. Application code is split by the lazy
-        // imports in App.jsx and main.jsx; naming app modules here made Rollup
+        // imports in shell/pages.js and main.jsx; naming app modules here made Rollup
         // pull their shared imports (api.ts, contexts) into those chunks, and
         // the entry then had to download the DAG and dashboard chunks.
         manualChunks(id) {

@@ -4,23 +4,21 @@ For the DuckDB backend this streams the existing database file directly.
 For the DuckLake backend this materializes a fresh DuckDB snapshot via
 ``ATTACH ... AS plain`` + ``COPY FROM DATABASE`` and streams that.
 
-This is the open-source "escape hatch" — no lock-in, your data comes
+This is the "escape hatch": no lock-in, your data comes
 home with you.
 """
 
 from __future__ import annotations
 
-import os
 import shutil
 import tempfile
 from pathlib import Path
 
-import duckdb
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 
 from havn.engine.resource_manager import get_resource_manager
-from havn.server.deps import _get_backend, _get_config, _require_permission
+from havn.server.deps import _get_backend, _require_permission
 
 router = APIRouter()
 

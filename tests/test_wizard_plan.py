@@ -18,6 +18,7 @@ from havn.engine.wizard.plan import (
     table_refs,
 )
 from tests.test_wizard_new_question import built_plan
+from tests.wizard_plans import margin_plan, webshop_plan
 
 SOURCES = {"bronze.acc_invoice", "bronze.acc_customer", "bronze.acc_ledger_posting", "landing.demo_invoice"}
 
@@ -51,6 +52,63 @@ def run(plan: dict, ctx: PlanContext) -> list[dict]:
 
 def test_a_correct_plan_passes(ctx):
     assert run(built_plan(), ctx) == []
+
+
+def test_a_ratio_plan_passes(ctx):
+    assert run(margin_plan(), ctx) == []
+
+
+@pytest.fixture
+def two_sources(tmp_path):
+    """The books, and an uploaded file next to them."""
+    from havn.engine.wizard.parts import SourceMap
+
+    columns = {"bronze.acc_invoice": {"invoice_id", "customer_id", "amount_ex_vat"},
+               "bronze.acc_customer": {"customer_id", "customer_name"},
+               "landing.nettbutikk_ordre": {"ordrenr", "ordredato", "kundenavn", "belop_eks_mva"}}
+    known = SourceMap(source_of={t: "books" if t.startswith("bronze") else t for t in columns},
+                      names={"books": {"nb": "Regnskap", "en": "Accounting"},
+                             "landing.nettbutikk_ordre": {"nb": "nettbutikk", "en": "webshop"}}, columns=columns)
+    return PlanContext(project_dir=tmp_path, source_tables=set(columns), existing_models=set(), existing_metrics=set(),
+                       sources=known)
+
+
+def test_a_plan_over_two_sources_passes(two_sources):
+    assert run(webshop_plan(), two_sources) == []
+
+
+def test_what_a_number_is_calculated_from(two_sources):
+    from havn.engine.wizard.parts import combined
+
+    known = two_sources.sources
+    assert combined(webshop_plan(), known) == {"landing.nettbutikk_ordre": ["web_revenue"], "books": ["revenue"]}
+    # Another source that only groups the rows gives no amount.
+    plan = built_plan()
+    plan["files"][0]["content"] = plan["files"][0]["content"].replace("bronze.acc_customer", "landing.nettbutikk_ordre")
+    assert combined(plan, known) == {}
+    assert known.with_plan(plan).joins_sources("silver.wz_invoices") == {"books", "landing.nettbutikk_ordre"}
+    assert known.with_plan(plan).joins_sources("gold.wz_revenue_by_customer") == set()
+
+
+@pytest.mark.parametrize("change,expect", [
+    (lambda p: p["controls"][0].pop("of"), "adds up an amount, but wz_web_share is a ratio"),
+    (lambda p: p["controls"][0].update(of="SUM(turnover)"), "of uses turnover, which gold.wz_web_share_by_customer does not have"),
+    (lambda p: p["controls"][0].update(of="revenue"), "of must be an aggregate expression"),
+    (lambda p: p["controls"][0].update(of="(SELECT 1)"), "of "),
+    (lambda p: p["controls"][0].update(of="SUM(web_revenue) / SUM(revenue)"), "its of is a ratio"),
+    (lambda p: p.pop("links"), "joins Accounting and webshop, two different sources"),
+    (lambda p: p["links"][0].update(right="silver.wz_sales_lines"), "right must be a bronze or landing table"),
+    (lambda p: p["links"][0].update(left_column="kunde"), "landing.nettbutikk_ordre has no column kunde"),
+    (lambda p: p["links"][0].update(left_amount="(SELECT 1)"), "left_amount "),
+    (lambda p: p["links"][0].update(left_amount="belop_eks_mva), max(ordrenr"), "left_amount "),
+    (lambda p: p["links"][0].update(normalise=["month", "trim"]), "normalise may hold"),
+    (lambda p: p.update(links=p["links"] * 4), "at most 3 are allowed"),
+])
+def test_what_a_plan_over_two_sources_must_say(two_sources, change, expect):
+    plan = webshop_plan()
+    change(plan)
+    found = run(plan, two_sources)
+    assert found and any(expect in f["summary"] for f in found), found
 
 
 def test_a_control_may_read_its_table_in_steps(ctx):
@@ -151,6 +209,18 @@ def _mutations():
         p["answer"]["spec"]["dimensions"] = ["city"]
         return p
 
+    def long_caveat(p):
+        p = copy.deepcopy(p)
+        p["answer"]["caveat"] = "x" * 241
+        return p
+
+    def range_of(value):
+        def f(p):
+            p = copy.deepcopy(p)
+            p["answer"]["range"] = value
+            return p
+        return f
+
     def drill_unlisted_param(p):
         p = copy.deepcopy(p)
         p["drill"]["sql"] += " AND invoice_date > $since"
@@ -170,6 +240,13 @@ def _mutations():
         p = copy.deepcopy(p)
         p["drill"]["aggregate"] = "median"
         return p
+
+    def drill_ratio(**drill):
+        def f(p):
+            p = copy.deepcopy(p)
+            p["drill"].update(aggregate="ratio", **drill)
+            return p
+        return f
 
     def drill_writes(p):
         p = copy.deepcopy(p)
@@ -211,10 +288,19 @@ def _mutations():
         ("answer_unknown_metric", answer_unknown_metric, "plan_answer", "names metric kept_metric, which is not in this plan"),
         ("answer_filters", answer_filters, "plan_answer", "must have no filters and null start and end"),
         ("answer_bad_dimension", answer_bad_dimension, "plan_answer", "city"),
+        ("long_caveat", long_caveat, "plan_answer", "answer.caveat is longer than 240 characters"),
+        ("range_upside_down", range_of({"min": 5, "max": 1}), "plan_answer", "answer.range must be"),
+        ("range_words", range_of({"min": "0"}), "plan_answer", "answer.range must be"),
+        ("range_key", range_of({"low": 0}), "plan_answer", "answer.range must be"),
         ("drill_unlisted_param", drill_unlisted_param, "plan_drill", "uses $since, which is not in drill.params"),
         ("drill_param_not_dimension", drill_param_not_dimension, "plan_drill", "drill param period is not a dimension"),
         ("drill_no_measure", drill_no_measure, "plan_drill", "must select drill.measure_column"),
         ("drill_bad_aggregate", drill_bad_aggregate, "plan_drill", "drill.aggregate must be one of"),
+        ("ratio_without_denominator", drill_ratio(), "plan_drill", "must select drill.denominator_column"),
+        ("ratio_unknown_denominator", drill_ratio(denominator_column="turnover"), "plan_drill",
+         "must select drill.denominator_column"),
+        ("ratio_scale", drill_ratio(denominator_column="amount_ex_vat", scale=0), "plan_drill",
+         "drill.scale must be a number above 0"),
         ("drill_writes", drill_writes, "plan_drill", "drill.sql is not one read-only SELECT"),
         ("no_controls", no_controls, "plan_controls", "needs at least one control"),
         ("control_join", control("SELECT SUM(i.amount_ex_vat) AS value FROM bronze.acc_invoice i "
@@ -281,3 +367,33 @@ def test_helpers():
     assert local["controls"][0]["label"] == {"nb": "All invoices"}
     back = plain(local)
     assert back["title"] == "Revenue per customer" and back["controls"][0]["label"] == "All invoices"
+
+
+def test_the_prompt_the_schema_and_the_checks_agree_on_the_limits(ctx):
+    from havn.engine.wizard import prompts
+    from havn.engine.wizard.llm import validate_json
+    from havn.engine.wizard.plan import MAX_CONTROLS
+
+    plan = built_plan()
+    plan["controls"] = [dict(plan["controls"][0], id=f"c{i}") for i in range(MAX_CONTROLS)]
+    assert validate_json(plan, prompts.PLAN_SCHEMA) == [] and run(plan, ctx) == []
+    plan["controls"].append(dict(plan["controls"][0], id="one_more"))
+    assert validate_json(plan, prompts.PLAN_SCHEMA) and run(plan, ctx)
+    assert f"One to {MAX_CONTROLS} controls" in prompts.BUILD_PLAN
+    assert "<MAX" not in prompts.REPAIR_PLAN
+
+
+@pytest.mark.parametrize("before,after,kept", [
+    ({"min": 0, "max": 100}, None, {"min": 0, "max": 100}),
+    ({"min": 0}, {"min": -1000, "max": 50}, {"min": 0, "max": 50}),
+    ({"min": 0}, {"min": 2}, {"min": 2}),
+    (None, {"max": 5}, {"max": 5}),
+    ({"min": "x"}, {"max": 5}, {"max": 5}),
+])
+def test_a_repair_cannot_widen_the_bounds(before, after, kept):
+    from havn.engine.wizard.plan import keep_range
+
+    old, new = built_plan(), built_plan()
+    old["answer"]["range"], new["answer"]["range"] = before, after
+    assert keep_range(new, old)["answer"]["range"] == kept
+    assert keep_range(new, {}) == new

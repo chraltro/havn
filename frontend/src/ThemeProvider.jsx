@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { COLOR_THEMES, FONT_THEMES, DEFAULT_COLOR_THEME, DEFAULT_FONT_THEME, getComposedTheme } from "./themes";
+import { DEFAULT_COLOR_THEME, DEFAULT_FONT_THEME, getComposedTheme } from "./themes";
 
 const ThemeContext = createContext({
   colorThemeId: DEFAULT_COLOR_THEME,

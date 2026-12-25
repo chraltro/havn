@@ -1077,7 +1077,7 @@ def _invoke(
     a lazy relation evaluated by ``consume`` is covered by the timeout too.
     Returns whatever ``consume`` returned.
     """
-    from havn.engine.runner import _capture_thread_output, _run_supervised
+    from havn.engine.script_supervisor import _capture_thread_output, _run_supervised
 
     info = model.python
     if info is None:

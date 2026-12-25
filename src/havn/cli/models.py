@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Annotated, Optional
 
 import typer
-from rich.table import Table
 
 from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
 

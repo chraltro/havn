@@ -1,5 +1,6 @@
 id: revenue_per_customer_month
 version: 1
+order: 60
 provider: accounting.v1
 requires:
   - table: bronze.acc_invoice

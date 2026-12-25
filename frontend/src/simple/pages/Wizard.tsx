@@ -8,6 +8,7 @@ import StepFrame from "../parts/StepFrame";
 import { navigate } from "../route";
 import { STEPS } from "../steps";
 import type { Payload } from "../types";
+import Undecided from "./Undecided";
 import { seedSession, useWizard } from "../useWizard";
 
 /**
@@ -97,6 +98,7 @@ export default function Wizard({ id }: { id: string }) {
         cancel={w.cancel}
         note={note}
       />
+      {session.kind === "new_question" && step.state === "goal" && <Undecided />}
     </StepFrame>
   );
 }

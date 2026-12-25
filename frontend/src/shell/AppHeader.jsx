@@ -1,0 +1,85 @@
+import React from "react";
+import EnvironmentSwitcher from "../EnvironmentSwitcher";
+import { styles } from "./styles";
+import { PipelineMenu } from "./PipelineMenu";
+
+/** Top bar: where you are, the omnibox, run status, actions, environment, user. */
+export function AppHeader({
+  currentUser, handleLogout, running, cancelPipeline, runContracts, runPipeline, handleBranchChange,
+  showConfirm, activeTab, currentSectionDef, subTabs, recentStatus, setPaletteOpen,
+  rememberFocusForPalette, handleRunLintWithReload,
+}) {
+  return (
+    <header style={styles.header} role="banner">
+      <span className="havn-crumb" style={styles.crumb}>
+        {currentSectionDef?.label || "Home"}
+        {subTabs.length > 0 && <span style={{ color: "var(--havn-text-dim)" }}> / </span>}
+        {subTabs.length > 0 && <b style={styles.crumbTab}>{activeTab}</b>}
+      </span>
+
+      {/* Omnibox: opens the command palette, which searches models, tables,
+          files and commands. */}
+      <button
+        type="button"
+        onClick={() => { rememberFocusForPalette(); setPaletteOpen(true); }}
+        style={styles.omnibox}
+        aria-label="Search models, tables, files and commands"
+        aria-keyshortcuts="Control+K Meta+K"
+        data-havn-guide="omnibox"
+      >
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+          <circle cx="6.5" cy="6.5" r="5"/><path d="M10.5 10.5L14.5 14.5"/>
+        </svg>
+        <span style={styles.omniboxText}>Jump to a model, table, file or command…</span>
+        <kbd className="havn-omnibox-kbd" style={styles.omniboxKbd}>{/Mac|iPhone|iPad/.test(navigator.platform || "") ? "\u2318K" : "Ctrl K"}</kbd>
+      </button>
+
+      {/* Run status indicator */}
+      {running && (
+        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+          <div style={{
+            width: 8, height: 8, borderRadius: "50%",
+            background: "var(--havn-accent)",
+            animation: "havn-pulse 1.5s ease-in-out infinite",
+          }} />
+          <span style={{ fontSize: "11px", color: "var(--havn-text-secondary)", fontFamily: "var(--havn-font-mono)" }}>
+            Running...
+          </span>
+        </div>
+      )}
+      {!running && recentStatus && (
+        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+          <span style={{ fontSize: "12px" }}>{recentStatus === "success" ? "\u2713" : "\u2717"}</span>
+          <span style={{
+            fontSize: "11px",
+            fontFamily: "var(--havn-font-mono)",
+            color: recentStatus === "success" ? "var(--havn-green)" : "var(--havn-red)",
+          }}>
+            {recentStatus === "success" ? "Done" : "Failed"}
+          </span>
+        </div>
+      )}
+
+      {/* Right side: run menu + new + env + user */}
+      <div style={styles.headerRight} data-havn-guide="actions">
+        <PipelineMenu
+          running={running}
+          onRunPipeline={runPipeline}
+          onLint={handleRunLintWithReload}
+          onContracts={runContracts}
+          onCancel={cancelPipeline}
+        />
+        <EnvironmentSwitcher showConfirm={showConfirm} onBranchChange={handleBranchChange} />
+        {currentUser && (
+          <div className="havn-userinfo" style={styles.userInfo}>
+            <span style={styles.userName}>{currentUser.display_name || currentUser.username}</span>
+            <span style={styles.userRole}>{currentUser.role}</span>
+            {currentUser.username !== "local" && (
+              <button onClick={handleLogout} style={styles.logoutBtn} aria-label="Logout">Logout</button>
+            )}
+          </div>
+        )}
+      </div>
+    </header>
+  );
+}

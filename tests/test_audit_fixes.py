@@ -38,7 +38,7 @@ def _model(**kw) -> SQLModel:
 
 
 # ---------------------------------------------------------------------------
-# Dependency extraction (engine/sql_analysis.py)
+# Dependency extraction (engine/sql_analysis)
 # ---------------------------------------------------------------------------
 
 
@@ -70,7 +70,7 @@ def test_unqualified_cte_reference_is_still_skipped():
 
 
 # ---------------------------------------------------------------------------
-# @config parsing (engine/sql_analysis.py)
+# @config parsing (engine/sql_analysis)
 # ---------------------------------------------------------------------------
 
 

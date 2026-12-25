@@ -17,17 +17,15 @@ Submodules:
 
 from __future__ import annotations
 
-from .viewer import SYSTEM, Viewer, viewer_from_user
+from .viewer import Viewer, viewer_from_user
 
 __all__ = [
-    "SYSTEM",
     "Viewer",
     "viewer_from_user",
     "GovernanceError",
     "GovernedQuery",
     "govern_query",
     "run_governed",
-    "governed_relation_sql",
     "is_governed",
     "viewer_policies",
     "get_snapshot",
@@ -39,7 +37,7 @@ def __getattr__(name: str):
     # Lazy: discovery imports governance.lineage on every build, and the
     # rewriter pulls in sqlglot's optimizer.
     if name in {"GovernanceError", "GovernedQuery", "govern_query", "run_governed",
-                "governed_relation_sql", "is_governed", "viewer_policies"}:
+                "is_governed", "viewer_policies"}:
         from . import rewrite
 
         return getattr(rewrite, name)

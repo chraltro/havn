@@ -4,14 +4,12 @@ from __future__ import annotations
 
 import logging
 import re
-import time
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from havn.server.deps import (
-    DbConn,
     DbConnReadOnly,
     _govern,
     _require_permission,
@@ -32,15 +30,10 @@ _SLOW_QUERY_THRESHOLD_MS = 5000
 
 # --- SQL safety validation ---
 # The implementation lives in havn.engine.sql_safety so non-HTTP surfaces
-# (MCP server, semantic layer, CLI) share the exact same rules. The names
-# below are kept as thin wrappers/aliases for backward compatibility —
-# other route modules and tests import them from here.
+# (MCP server, semantic layer, CLI) share the exact same rules.
 
 from havn.engine.sql_safety import (  # noqa: E402
     ReadOnlyQueryError,
-    leading_statement_keyword as _leading_statement_keyword,  # noqa: F401
-    split_statements as _split_statements,  # noqa: F401
-    strip_sql_comments_and_strings as _strip_sql_comments_and_strings,  # noqa: F401
     validate_read_only_query,
 )
 
@@ -128,19 +121,7 @@ def explain_analyze_endpoint(request: Request, req: ExplainRequest, conn: DbConn
 @router.post("/api/query/profile")
 def profile_query(request: Request, req: ExplainRequest, conn: DbConnReadOnly) -> dict:
     """Run EXPLAIN ANALYZE on a SQL query and return the profiled plan."""
-    user = _require_permission(request, "read")
-    _validate_query_sql(req.sql, conn, user)
-    sql = _govern(req.sql, user, conn, params=req.params).sql
-    try:
-        from havn.engine.explain import explain_analyze_query as _explain_analyze, plan_to_dict
-        from havn.engine.governed_query import read_only_execution
-
-        # EXPLAIN ANALYZE runs the query: same read-only transaction as /api/query.
-        plan_node, raw = _explain_analyze(conn, sql, params=req.params, guard=read_only_execution)
-        return {"plan": plan_to_dict(plan_node), "raw": raw}
-    except Exception as e:
-        logger.warning("EXPLAIN ANALYZE failed: %s", e)
-        raise HTTPException(400, str(e))
+    return explain_analyze_endpoint(request, req, conn)
 
 
 # --- Slow query metrics ---
@@ -280,29 +261,6 @@ def run_query(request: Request, req: QueryRequest, conn: DbConnReadOnly) -> dict
             logger.warning("Query failed: %s", e)
         raise HTTPException(e.status_code, str(e))
     duration_ms = data.pop("duration_ms", 0)
-
-    # Log slow queries
-    if duration_ms >= _SLOW_QUERY_THRESHOLD_MS:
-        try:
-            from havn.engine.database import ensure_meta_table
-            from havn.engine.write_queue import cursor_for
-            from havn.server.deps import _get_shared_conn
-            conn_rw = cursor_for(_get_shared_conn())
-            try:
-                ensure_meta_table(conn_rw)
-                conn_rw.execute(
-                    "INSERT INTO _havn.slow_queries (query_text, duration_ms, row_count) VALUES (?, ?, ?)",
-                    [req.sql[:10_000], duration_ms, len(data["rows"])],
-                )
-            finally:
-                conn_rw.close()
-        except Exception:
-            logger.debug("Failed to log slow query", exc_info=True)
-
-    return data
-
-    data = result.to_dict()
-    duration_ms = result.duration_ms
 
     # Log slow queries
     if duration_ms >= _SLOW_QUERY_THRESHOLD_MS:

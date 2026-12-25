@@ -25,7 +25,6 @@ from __future__ import annotations
 import ast
 import builtins
 import logging
-import os
 import re
 import threading
 from pathlib import Path
@@ -294,39 +293,3 @@ def guard_sql_calls(tree: ast.Module) -> ast.Module:
     new_tree = _GuardSqlCalls().visit(tree)
     ast.fix_missing_locations(new_tree)
     return new_tree
-
-
-class SafeDbProxy:
-    """Proxy around a DuckDB connection that blocks dangerous SQL.
-
-    Intercepts execute(), sql(), and query() to validate SQL before
-    delegating to the real connection. Uses __class__ replacement so
-    DuckDB's replacement scan (which looks up Python variables like `df`
-    from the caller's frame) continues to work correctly.
-    """
-
-    def __init__(self, conn):
-        # Store on the instance without triggering __setattr__ issues
-        object.__setattr__(self, "_conn", conn)
-        # Copy all attributes so this looks like a real connection
-        # to DuckDB's internals
-
-    def execute(self, query: str, parameters=None):
-        check_sql(query)
-        if parameters is not None:
-            return self._conn.execute(query, parameters)
-        return self._conn.execute(query)
-
-    def sql(self, query: str, **kwargs):
-        check_sql(query)
-        return self._conn.sql(query, **kwargs)
-
-    def query(self, query: str, **kwargs):
-        check_sql(query)
-        return self._conn.query(query, **kwargs)
-
-    def __getattr__(self, name: str):
-        return getattr(self._conn, name)
-
-    def __repr__(self):
-        return f"SafeDbProxy({self._conn!r})"

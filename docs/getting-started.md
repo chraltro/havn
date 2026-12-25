@@ -4,8 +4,8 @@ This guide walks you through installing havn, creating your first project, runni
 
 ## Prerequisites
 
-- Python 3.10 or later
-- pip (Python package manager)
+- Python 3.10 or later, with pip
+- Node.js 20 or later, only if you install from source
 
 ## Installation
 
@@ -15,7 +15,7 @@ This guide walks you through installing havn, creating your first project, runni
 pip install havn
 ```
 
-The web UI frontend is bundled into the package — no separate build step needed.
+The web UI is part of the package. There is no build step.
 
 ### Install from Source (development)
 
@@ -26,10 +26,26 @@ pip install -e ".[dev]"
 cd frontend && npm install && npm run build
 ```
 
+`[dev]` adds what the test suite needs. While you work on the frontend, `npm run dev` serves it on port 5173 and passes API requests on to `havn serve` on port 3000.
+
 ### Docker
 
 ```bash
-docker run -v "$(pwd)":/project -p 3000:3000 ghcr.io/chraltro/havn
+docker run -v "$(pwd)":/project -p 3000:3000 ghcr.io/chraltro/havn \
+  serve --host 0.0.0.0 --auth
+```
+
+Open http://localhost:3000 and create the first account. If others can reach
+the port, set `HAVN_SETUP_CODE` first, so that nobody creates it before you: see
+[Servers others can reach](auth.md#servers-others-can-reach).
+
+The image runs `havn serve --host 0.0.0.0` when you give no command. That has
+no sign-in: everyone who can reach the port is an admin and can run scripts.
+Two environment variables turn sign-in and the scheduler on without a command:
+
+```bash
+docker run -e HAVN_AUTH=1 -e HAVN_SCHEDULE=1 \
+  -v "$(pwd)":/project -p 3000:3000 ghcr.io/chraltro/havn
 ```
 
 ## Create a New Project
@@ -94,9 +110,9 @@ havn jobs run full-refresh
 
 `havn seed` loads `seeds/magnitude_scale.csv` as a reference table. The job is defined in `orchestration/full-refresh.yml` and runs:
 
-1. **Ingest** -- Fetches earthquake data from the USGS API (falls back to sample data offline)
-2. **Transform** -- Builds the gold models and everything upstream of them, in dependency order: `bronze` -> `silver` -> `gold`
-3. **Export** -- Generates a summary report
+1. **Ingest**: fetches earthquake data from the USGS API (falls back to sample data offline)
+2. **Transform**: builds the gold models and everything upstream of them, in dependency order: `bronze` -> `silver` -> `gold`
+3. **Export**: generates a summary report
 
 `orchestration/incremental.yml` is a second job that rebuilds only the models that changed.
 
@@ -146,19 +162,65 @@ Shows recent pipeline runs with status, duration, and row counts.
 havn serve
 ```
 
-This starts the web server on `http://localhost:3000` with:
+This starts the web server on `http://localhost:3000`.
 
-- **File Browser** -- Edit SQL and Python files with Monaco editor
-- **Query Panel** -- Run ad-hoc SQL queries with autocomplete and `$name` parameters
-- **Table Browser** -- Browse schemas, tables, and column profiles
-- **DAG Viewer** -- Interactive dependency graph visualization
-- **Notebook Runner** -- Execute `.dpnb` notebooks interactively
-- **Pipeline Controls** -- Run streams and view history
+### With Authentication
 
-### Editor
+```bash
+havn serve --auth
+```
 
-Open a `.sql` file under `transform/` and the editor works against the
-warehouse catalog rather than just colouring text.
+On first launch with `--auth`, the web UI asks you to create an admin user. See [Auth](auth.md) for details.
+
+## A Tour of the Web UI
+
+Five sections sit in the rail down the left edge (a bottom bar on a phone), with Agent and Settings below them. `Alt+1` to `Alt+6` jump between them. The search box in the top bar (`Ctrl+K`, or `Cmd+K` on a Mac) finds any model, table, file or command. The pill beside it shows the active [environment](environments.md) and turns red for production.
+
+### Home
+
+Home shows whether your data is OK, and where to click if it is not:
+
+- **Health tiles**: models up to date, changed or not built, checks passing, the last pipeline run, and warehouse size with the last backup. Each tile opens the matching page.
+- **Needs attention**: failed builds, failed checks, broken contracts, late sources and recent anomalies in one list, errors first. **See rows** runs the query for the rows that broke a check, and **Open** opens the model. The Observe item in the rail carries a badge with the number of errors.
+- **Runs · last 24h**: one bar per pipeline run. The height is the duration, and failed runs are red.
+- **Layers**: every model under landing, bronze, silver and gold with its status. Click one to open it.
+
+### Build
+
+- **Editor**: any file of the project. A model opens with its lineage above the code, an inspector beside it and build buttons below; see [Transforms](transforms.md#writing-models-in-the-web-ui). A `.dpnb` file opens as a [notebook](notebooks.md).
+- **Orchestration**: jobs, their schedules and their runs. See [Orchestration Jobs](orchestration-jobs.md).
+- **Git**: status, commits and branches, and **Reviews**, where you open a change from a branch.
+
+### Data
+
+- **Query**: ad-hoc SQL. Select part of the SQL to run only that part. Named parameters such as `$region` get an input field and are bound on the server, so a value cannot change the query. **Export CSV** writes every row, not only those shown.
+- **Ask**: questions in words, answered from your metrics. See [Ask](ask.md).
+- **Tables**: every table and view by schema, with column types, profile and sample rows.
+- **DAG**: the graph of the models and the tables and scripts that feed them.
+- **Dashboards** and **Reports**: see [Dashboards and Sharing](dashboards-sharing.md).
+- **Data Sources**: connect databases, APIs and files. See [Connectors](connectors.md).
+
+### Observe
+
+- **Quality**: freshness, profiles, assertions, contracts and anomalies. See [Quality](quality.md).
+- **Performance**: slow models and advice. See [Performance](performance.md).
+- **Live**: models that refresh continuously. See [Live Models](live-models.md).
+- **Unit Tests**, **Sentinel** (changes in the columns of a source), **Diff** (what a rebuild would change) and **Runs** (the full run log, with errors).
+
+### Ship
+
+Ship is where a change is reviewed before it is merged. It shows the models a branch changes and everything downstream of them, and can build the branch in a separate copy of the warehouse to compare the data. After the merge, **Deploy** builds the base branch in an environment. See [Pull Requests](pull-requests.md) and [Environments](environments.md#deploying-to-an-environment).
+
+### Settings
+
+- **Settings**: theme and fonts, scheduler, secrets, users, alerts, lint rules, and memory and threads for DuckDB.
+- **Masking** and **Governance**: who sees what. See [Masking](masking.md) and [Governance](governance.md).
+- **Wiki**: this documentation. **Docs**: documentation generated from your own models.
+
+## Editing SQL
+
+Open a `.sql` file under `transform/` and the editor checks it against the
+tables in your warehouse.
 
 - **Live error markers.** As you type, the model is bound against its upstream
   tables and the errors are underlined in place: a misspelled column, a table
@@ -183,19 +245,11 @@ warehouse catalog rather than just colouring text.
 | `F12` or `Ctrl/Cmd+Click` | Go to the definition of a model reference |
 
 Previews are capped at 100 rows. `F2` on a column renames it across downstream
-models; see [Refactoring](refactoring).
-
-### With Authentication
-
-```bash
-havn serve --auth
-```
-
-On first launch with `--auth`, you will be prompted to create an admin user through the web UI. See [Auth](auth) for details.
+models; see [Refactoring](refactoring.md).
 
 ## Project Configuration
 
-The `project.yml` file is the central configuration. See [Configuration](configuration) for the full reference. Here is a minimal example:
+The `project.yml` file is the central configuration. See [Configuration](configuration.md) for the full reference. Here is a minimal example:
 
 ```yaml
 name: my-project
@@ -211,12 +265,12 @@ streams:
       - export: [all]
 ```
 
-A stream defined this way runs with `havn stream full-refresh`. Projects created by `havn init` use jobs in `orchestration/` instead (`havn jobs run full-refresh`); see [Pipelines](pipelines).
+A stream defined this way runs with `havn stream full-refresh`. Projects created by `havn init` use jobs in `orchestration/` instead (`havn jobs run full-refresh`); see [Pipelines](pipelines.md).
 
 ## Next Steps
 
-- [Transforms](transforms) -- Learn how to write SQL transform models
-- [Pipelines](pipelines) -- Configure multi-step data pipelines
-- [Connectors](connectors) -- Connect to external data sources
-- [Quality](quality) -- Add data quality checks
-- [CLI Reference](cli-reference) -- Full command reference
+- [Transforms](transforms.md): learn how to write SQL transform models
+- [Pipelines](pipelines.md): configure multi-step data pipelines
+- [Connectors](connectors.md): connect to external data sources
+- [Quality](quality.md): add data quality checks
+- [CLI Reference](cli-reference.md): full command reference

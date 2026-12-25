@@ -18,7 +18,6 @@ from havn.server.deps import (
     _get_project_dir,
     _require_permission,
     _validate_identifier,
-    get_db_readonly_optional,
 )
 
 logger = logging.getLogger("havn.server")

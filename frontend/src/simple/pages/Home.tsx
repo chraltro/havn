@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { simple } from "../api";
 import { useCopy } from "../context";
-import { when, whole } from "../format";
+import { span, when, whole } from "../format";
 import ActionBar from "../parts/ActionBar";
-import Button from "../parts/Button";
+import { Caveat } from "../parts/Basis";
+import Button, { ButtonLink } from "../parts/Button";
 import FrontDashboard, { useFront } from "../parts/FrontDashboard";
 import Heading from "../parts/Heading";
 import Link from "../parts/Link";
@@ -13,11 +14,15 @@ import { Figure } from "../parts/ResultView";
 import { navigate } from "../route";
 import { checksLine, headlineSentence } from "../summary";
 import type { AnswerCard, Home as HomeData, Source } from "../types";
-import { seedSession } from "../useWizard";
 import { useLoad } from "./useLoad";
+import { isUnused, useStart } from "./useStart";
 
-// A session still on its first question holds no work worth coming back to.
-const FIRST_STATE: Record<string, string> = { new_source: "choose_source", new_question: "goal", new_dashboard: "pick" };
+const OPEN = {
+  new_source: "home.open_new_source",
+  new_question: "home.open_new_question",
+  new_dashboard: "home.open_new_dashboard",
+  remove_source: "home.open_remove_source",
+} as const;
 
 function Plate({ answer, checking }: { answer: AnswerCard; checking: boolean }) {
   const { locale, t } = useCopy();
@@ -33,8 +38,9 @@ function Plate({ answer, checking }: { answer: AnswerCard; checking: boolean }) 
             <p className="sv-cap">{headlineSentence(locale, headline, preview?.columns ?? [])}</p>
           </>
         ) : (
-          <p className="sv-cap">{t(preview ? "home.no_figure" : "home.unreadable")}</p>
+          <p className="sv-cap">{t(headline?.impossible ? "figure.impossible" : preview ? "home.no_figure" : "home.unreadable")}</p>
         )}
+        <Caveat text={answer.caveat} />
         {preview && (
           <p className="sv-line">
             <Mark tone={line.tone} />
@@ -58,6 +64,7 @@ function SourceLine({ source }: { source: Source }) {
         rows: whole(locale, source.rows),
         when: when(locale, source.last_sync_at),
       })}
+      {source.test_server && ` ${t("sources.test_server", { source: source.label })}.`}
     </p>
   );
 }
@@ -66,9 +73,9 @@ export default function Home() {
   const { locale, t } = useCopy();
   const { data, setData, failure, reload } = useLoad<HomeData>(() => simple.home(locale), [locale]);
   const { front, reload: reloadFront } = useFront();
+  const [allOpen, setAllOpen] = useState(false);
   const [checking, setChecking] = useState<string[]>([]);
-  const [starting, setStarting] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const { start, starting, problem } = useStart(data);
   const checked = useRef(new Set<string>());
 
   // An answer built since its last check shows a number nothing vouches for yet.
@@ -95,44 +102,65 @@ export default function Home() {
 
   if (!data) return <LoadState failure={failure} retry={reload} />;
 
-  const start = async (kind: "new_source" | "new_question" | "new_dashboard") => {
-    if (starting) return;
-    setStarting(true);
-    setProblem(null);
-    try {
-      const unused = data.open_sessions.filter((s) => s.state === FIRST_STATE[s.kind]);
-      await Promise.all(unused.map((s) => simple.cancelUnused(s.id).catch(() => null)));
-      const payload = await simple.create(kind, locale);
-      seedSession(payload);
-      navigate(`/simple/new/${encodeURIComponent(payload.session.id)}`);
-    } catch (e) {
-      setProblem((e as Error).message);
-      setStarting(false);
-    }
-  };
   const discard = async (id: string) => {
     await simple.cancel(id).catch(() => null);
     reload();
   };
 
-  const open = data.open_sessions.filter((s) => s.state !== FIRST_STATE[s.kind]);
+  const open = data.open_sessions.filter((s) => !isUnused(s)).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
   const empty = !data.sources.length && !data.answers.length;
   const canAsk = data.can_ask && !empty;
+  const connect = (primary: boolean) =>
+    data.can_connect && (
+      <Button kind={primary ? "primary" : "secondary"} disabled={starting} onClick={() => start("new_source")}>
+        {t("action.connect")}
+      </Button>
+    );
   return (
     <div className="sv-page">
       <Heading name={data.workspace.name} hidden={!empty}>
-        {empty ? t("home.empty") : undefined}
+        {empty ? t(data.can_connect ? "home.first" : "home.empty") : undefined}
       </Heading>
+      {empty && (
+        <div className="sv-first">
+          <p className="sv-lead">{t(data.can_connect ? "home.first_text" : "home.empty_text")}</p>
+          {connect(true)}
+          {problem && (
+            <p className="sv-line sv-error" role="alert">
+              <Mark tone="fail" />
+              <span>{problem}</span>
+            </p>
+          )}
+        </div>
+      )}
+      {!!data.review?.length && (
+        <ul className="sv-rows sv-open">
+          {data.review.map((r) => (
+            <li key={r.id}>
+              <span>
+                {r.title}, {span(locale, r.period)}
+                <span className="sv-small sv-below">{t(r.refresh_failed ? "reports.review_failed" : "reports.review")}</span>
+              </span>
+              <ButtonLink small href={`/simple/reports/${encodeURIComponent(r.id)}`}>
+                {t("reports.open")}
+              </ButtonLink>
+            </li>
+          ))}
+        </ul>
+      )}
       {open.length > 0 && (
         <ul className="sv-rows sv-open">
-          {open.map((s) => (
+          {open.slice(0, allOpen ? undefined : 1).map((s, i) => (
             <li key={s.id}>
               <span>
-                {t(
-                  s.kind === "new_source" ? "home.open_new_source" : s.kind === "new_dashboard" ? "home.open_new_dashboard" : "home.open_new_question",
-                )}
+                {t(OPEN[s.kind as keyof typeof OPEN] ?? OPEN.new_question)}
                 <span className="sv-small"> {when(locale, s.updated_at)}</span>
               </span>
+              {i === 0 && open.length > 1 && (
+                <Button kind="quiet" small aria-expanded={allOpen} onClick={() => setAllOpen(!allOpen)}>
+                  {allOpen ? t("home.open_fewer") : t("home.open_more", { count: open.length - 1 })}
+                </Button>
+              )}
               <Button kind="quiet" small onClick={() => discard(s.id)}>
                 {t("action.discard")}
               </Button>
@@ -167,23 +195,30 @@ export default function Home() {
           </Link>
         </div>
       )}
-      <ActionBar note={problem ?? undefined}>
-        {data.can_connect && (
-          <Button kind={canAsk ? "secondary" : "primary"} disabled={starting} onClick={() => start("new_source")}>
-            {t("action.connect")}
-          </Button>
-        )}
-        {canAsk && front?.build && !front.dashboard && (
-          <Button disabled={starting} onClick={() => start("new_dashboard")}>
-            {t("dash.make")}
-          </Button>
-        )}
-        {canAsk && (
-          <Button kind="primary" disabled={starting} onClick={() => start("new_question")}>
-            {t("action.ask")}
-          </Button>
-        )}
-      </ActionBar>
+      {!empty && (
+        <ActionBar
+          note={problem ?? undefined}
+          left={
+            data.answers.length > 0 && (
+              <Link className="sv-textlink" href="/simple/reports">
+                {t("reports.title")}
+              </Link>
+            )
+          }
+        >
+          {connect(!canAsk)}
+          {canAsk && front?.build && !front.dashboard && (
+            <Button disabled={starting} onClick={() => start("new_dashboard")}>
+              {t("dash.make")}
+            </Button>
+          )}
+          {canAsk && (
+            <Button kind="primary" disabled={starting} onClick={() => start("new_question")}>
+              {t("action.ask")}
+            </Button>
+          )}
+        </ActionBar>
+      )}
     </div>
   );
 }

@@ -39,11 +39,15 @@ MAX_TEXT = 2000
 
 
 class WizardProblem(Exception):
-    """A failure the user is told about in plain words (already safe to show)."""
+    """A failure the user is told about in plain words (already safe to show).
 
-    def __init__(self, message: str) -> None:
+    ``final``: the same step would end the same way, so it is not offered again.
+    """
+
+    def __init__(self, message: str, *, final: bool = False) -> None:
         super().__init__(message)
         self.message = message
+        self.final = final
 
 
 class Conflict(Exception):
@@ -122,6 +126,9 @@ class Flow:
     #: Copy key shown when a permission is missing.
     forbidden_key: str = "needs_editor"
     identifiers: Callable[[Ctx], list[str]] = field(default=lambda ctx: [])
+    #: For a session about one existing source: puts it in ``ctx.data`` and
+    #: returns the state to start in. Raises KeyError for a source that is not there.
+    begin: Callable[[Ctx, str], str] | None = None
     #: Removes what a session built and nobody confirmed. Runs in the background when it is cancelled.
     abandon: Callable[[Ctx], None] | None = None
 
@@ -154,7 +161,7 @@ def _load_builtin_flows() -> None:
     _builtin_loaded = True
     import importlib
 
-    for name in ("new_source", "new_question", "new_dashboard"):
+    for name in ("new_source", "new_question", "new_dashboard", "remove_source"):
         try:
             importlib.import_module(f"havn.engine.wizard.flows.{name}")
         except ModuleNotFoundError as e:
@@ -172,18 +179,20 @@ def _problem_step(ctx: Ctx) -> dict:
 
     p = ctx.data.get("_problem") or {}
     locked = is_simple_only(ctx.user)
+    final = bool(p.get("final") and p.get("back"))
     actions = []
-    if p.get("from"):
+    if p.get("from") and not final:
         actions.append(action("retry", ctx.t("action.retry"), "primary"))
     if p.get("back"):
-        actions.append(action("back", ctx.t("action.back"), "secondary"))
+        actions.append(action("back", ctx.t("action.back"), "primary" if final else "secondary"))
     if not locked:
         actions.append(action("engineer", ctx.t("action.engineer"), "quiet", href="/"))
     elif not actions:
         actions.append(action("home", ctx.t("action.home"), "primary", href="/simple"))
     return make_step(
         "problem", "message", ctx.t("problem.title"),
-        props={"tone": "problem", "text": ctx.t("problem.text_locked" if locked else "problem.text"),
+        props={"tone": "problem",
+               "text": ctx.t("problem.text_final" if final else "problem.text_locked" if locked else "problem.text"),
                "details": p.get("message")},
         actions=actions,
     )
@@ -275,12 +284,13 @@ def _start_job(rt: Runtime, session_id: str, user: dict) -> None:
         handle = jobs.JobHandle(rt.project_dir, session_id, job["id"])
         next_state: str | None = None
         problem: str | None = None
+        final = False
         try:
             next_state = state.job(ctx, handle)
         except jobs.JobCancelled:
             return _abandon(ctx)
         except WizardProblem as e:
-            problem = e.message
+            problem, final = e.message, e.final
         except GateBusyError:
             problem = ctx.t("problem.gate_timeout")
         except Exception as e:
@@ -292,7 +302,7 @@ def _start_job(rt: Runtime, session_id: str, user: dict) -> None:
             fresh = sessions.load(rt.project_dir, session_id)
             stopped = not fresh.job or fresh.job.get("id") != job["id"] or fresh.job.get("status") != "running"
             if not stopped:
-                _end_job(ctx, fresh, next_state, problem)
+                _end_job(ctx, fresh, next_state, problem, final)
         if not stopped:
             _after_enter(rt, fresh, user)
         elif fresh.state == "cancelled":
@@ -302,7 +312,7 @@ def _start_job(rt: Runtime, session_id: str, user: dict) -> None:
     jobs.start(session_id, run, after=True)
 
 
-def _end_job(ctx: Ctx, fresh: Session, next_state: str | None, problem: str | None) -> None:
+def _end_job(ctx: Ctx, fresh: Session, next_state: str | None, problem: str | None, final: bool = False) -> None:
     """Close the job on ``fresh``, with the data the job left, and enter the next state. Under the session's lock."""
     failed = fresh.job["state"]
     fresh.data = ctx.session.data
@@ -312,7 +322,7 @@ def _end_job(ctx: Ctx, fresh: Session, next_state: str | None, problem: str | No
     fresh.job["tasks"] = [dict(x) for x in (fresh.step.get("props") or {}).get("tasks", fresh.job.get("tasks", []))]
     ctx.session = fresh
     if problem:
-        _to_problem(ctx, failed, problem)
+        _to_problem(ctx, failed, problem, final=final)
     else:
         _enter_safely(ctx, next_state or "problem", failed)
     fresh.revision += 1
@@ -345,11 +355,12 @@ def _abandon(ctx: Ctx) -> None:
         logger.exception("Could not remove what wizard session %s built", s.id)
 
 
-def _to_problem(ctx: Ctx, failed_state: str, message: str) -> None:
+def _to_problem(ctx: Ctx, failed_state: str, message: str, *, final: bool = False) -> None:
     ctx.data["_problem"] = {
         "from": failed_state,
         "back": _previous_state(ctx.session, failed_state),
         "message": message,
+        "final": final,
     }
     enter(ctx, "problem")
 
@@ -384,7 +395,8 @@ def mark_interrupted(rt: Runtime) -> None:
     sessions.interrupted_once(rt.project_dir, mark, abandoned)
 
 
-def create(rt: Runtime, kind: str, user: dict, locale: str) -> Session:
+def create(rt: Runtime, kind: str, user: dict, locale: str, *, source: str | None = None) -> Session:
+    """Start a session. ``source`` names the connection it is about, for a flow that has ``begin``."""
     flow = flow_for(kind)
     _check_permissions(flow, user, locale)
     mark_interrupted(rt)
@@ -392,7 +404,7 @@ def create(rt: Runtime, kind: str, user: dict, locale: str) -> Session:
     s = Session(id=sessions.new_id(), kind=kind, user=str(user.get("username") or "local"), locale=locale)
     with sessions.lock_for(s.id):
         ctx = Ctx(rt, s, user)
-        enter(ctx, flow.start)
+        enter(ctx, flow.begin(ctx, source) if source is not None and flow.begin else flow.start)
         s.revision = 1
         sessions.save(rt.project_dir, s)
     _after_enter(rt, s, user)
@@ -471,7 +483,8 @@ def cancel(rt: Runtime, session_id: str, user: dict, *, unused: bool = False) ->
         enter(ctx, "cancelled")
         s.revision += 1
         sessions.save(rt.project_dir, s)
-    if not running and flow_for(s.kind).abandon is not None and s.data.get("build"):
+    if not running and flow_for(s.kind).abandon is not None and any(
+            s.data.get(k) for k in ("build", "unfinished", "upload", "placed")):
         ctx = Ctx(rt, sessions.load(rt.project_dir, session_id), user)
         jobs.start(session_id, lambda: _abandon(ctx), after=True)
     return s

@@ -128,10 +128,6 @@ def activate(capture: BuildCapture | None) -> Iterator[BuildCapture | None]:
         _ACTIVE.reset(token)
 
 
-def active_capture() -> BuildCapture | None:
-    return _ACTIVE.get()
-
-
 def run_build_statement(
     conn: duckdb.DuckDBPyConnection,
     sql: str,

@@ -16,7 +16,7 @@ export default function PeriodPicker({ period, chosen, onPick }: Props) {
   // A month from an earlier visit may have left the data since.
   const months = month && !period.months.includes(month) ? [month, ...period.months] : period.months;
   return (
-    <div className="sv-period" role="group" aria-label={t("period.label")}>
+    <div className="sv-periods" role="group" aria-label={t("period.label")}>
       {PERIODS.map((id) => (
         <button key={id} type="button" className="sv-btn sv-btn-row" aria-pressed={chosen === id} onClick={() => onPick(id)}>
           {t(`period.${id}`)}

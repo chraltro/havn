@@ -2,7 +2,6 @@
 
 import json
 import sys
-from pathlib import Path
 
 import duckdb
 
@@ -322,9 +321,9 @@ def test_run_script_long_running_does_not_corrupt_cursor(tmp_path, monkeypatch):
     several polls fire during a ~1s script. With the bug present, at least one
     of the chained fetches returns None.
     """
-    from havn.engine import runner as runner_mod
+    from havn.engine import script_supervisor
 
-    monkeypatch.setattr(runner_mod, "SCRIPT_POLL_INTERVAL_SECONDS", 0.05)
+    monkeypatch.setattr(script_supervisor, "SCRIPT_POLL_INTERVAL_SECONDS", 0.05)
 
     db_path = tmp_path / "test.duckdb"
     conn = duckdb.connect(str(db_path))
@@ -362,15 +361,15 @@ import time
 
 import pytest
 
-from havn.engine import runner as runner_mod
+from havn.engine import runner as runner_mod, script_supervisor
 
 
 @pytest.fixture
 def fast_timeouts(monkeypatch):
     """Shrink the poll / idle / stop-grace windows so timeout tests run in ~1s."""
-    monkeypatch.setattr(runner_mod, "SCRIPT_POLL_INTERVAL_SECONDS", 0.05)
-    monkeypatch.setattr(runner_mod, "SCRIPT_IDLE_TIMEOUT_SECONDS", 0.4)
-    monkeypatch.setattr(runner_mod, "SCRIPT_STOP_GRACE_SECONDS", 2)
+    monkeypatch.setattr(script_supervisor, "SCRIPT_POLL_INTERVAL_SECONDS", 0.05)
+    monkeypatch.setattr(script_supervisor, "SCRIPT_IDLE_TIMEOUT_SECONDS", 0.4)
+    monkeypatch.setattr(script_supervisor, "SCRIPT_STOP_GRACE_SECONDS", 2)
 
 
 def _conn(tmp_path):
@@ -409,7 +408,7 @@ def test_output_counts_as_activity(tmp_path, fast_timeouts):
 def test_busy_probe_verdict():
     """Busy means at least 5% of a core over a full window (fake clocks)."""
     clock = {"cpu": 0.0, "wall": 0.0}
-    probe = runner_mod._BusyProbe(lambda: clock["cpu"], lambda: clock["wall"])
+    probe = script_supervisor._BusyProbe(lambda: clock["cpu"], lambda: clock["wall"])
     assert probe.active() is True          # no full window measured yet
     clock["wall"] = 1.0
     clock["cpu"] = 0.01                    # 1% of a core
@@ -425,7 +424,7 @@ def test_busy_probe_sees_running_query(tmp_path):
     """A DuckDB query in flight keeps the process busy; this is what keeps
     long CTAS scripts from idling out."""
     conn = _conn(tmp_path)
-    probe = runner_mod._BusyProbe()
+    probe = script_supervisor._BusyProbe()
 
     def _long():
         try:
@@ -469,7 +468,7 @@ def test_idle_timeout_fires_after_partial_fetch(tmp_path, fast_timeouts):
 
 
 def test_hard_timeout_message(tmp_path, fast_timeouts, monkeypatch):
-    monkeypatch.setattr(runner_mod, "SCRIPT_IDLE_TIMEOUT_SECONDS", 60)
+    monkeypatch.setattr(script_supervisor, "SCRIPT_IDLE_TIMEOUT_SECONDS", 60)
     conn = _conn(tmp_path)
     script = tmp_path / "slow.py"
     script.write_text("import time\nfor _ in range(1000):\n    time.sleep(0.01)\n")
@@ -483,7 +482,7 @@ def test_hard_timeout_message(tmp_path, fast_timeouts, monkeypatch):
 def test_orphaned_script_blocks_later_scripts(tmp_path, fast_timeouts, monkeypatch):
     """A script stuck in a blocking call cannot be killed; later scripts on
     the same connection must not start and race it."""
-    monkeypatch.setattr(runner_mod, "SCRIPT_STOP_GRACE_SECONDS", 0.2)
+    monkeypatch.setattr(script_supervisor, "SCRIPT_STOP_GRACE_SECONDS", 0.2)
     conn = _conn(tmp_path)
     (tmp_path / "export").mkdir()
     (tmp_path / "export" / "a_blocking.py").write_text("import time\ntime.sleep(1.5)\n")
@@ -510,7 +509,7 @@ def test_orphaned_script_blocks_later_scripts(tmp_path, fast_timeouts, monkeypat
 def test_notebook_step_has_a_timeout(tmp_path, fast_timeouts, monkeypatch):
     """.dpnb steps used to run synchronously with no timeout at all. A hung
     SQL cell is interrupted and the step fails at the hard timeout."""
-    monkeypatch.setattr(runner_mod, "SCRIPT_IDLE_TIMEOUT_SECONDS", 60)
+    monkeypatch.setattr(script_supervisor, "SCRIPT_IDLE_TIMEOUT_SECONDS", 60)
     conn = _conn(tmp_path)
     nb = {"title": "hang", "cells": [
         {"id": "c1", "type": "sql",
@@ -533,8 +532,8 @@ def test_notebook_step_has_a_timeout(tmp_path, fast_timeouts, monkeypatch):
 def test_notebook_step_runs_no_cell_after_timeout(tmp_path, fast_timeouts, monkeypatch):
     """A code cell runs in the sandbox's own thread and cannot be killed;
     once the step has timed out, no further cell may start."""
-    monkeypatch.setattr(runner_mod, "SCRIPT_IDLE_TIMEOUT_SECONDS", 0.2)
-    monkeypatch.setattr(runner_mod, "SCRIPT_STOP_GRACE_SECONDS", 0.1)
+    monkeypatch.setattr(script_supervisor, "SCRIPT_IDLE_TIMEOUT_SECONDS", 0.2)
+    monkeypatch.setattr(script_supervisor, "SCRIPT_STOP_GRACE_SECONDS", 0.1)
     conn = _conn(tmp_path)
     nb = {"title": "slow", "cells": [
         {"id": "c1", "type": "code", "source": "import time\nfor _ in range(80):\n    time.sleep(0.01)"},
@@ -625,7 +624,7 @@ def test_idle_timeout_pragma_disables_idle_kill(tmp_path, fast_timeouts):
 def test_orphan_check_comes_before_any_use_of_the_connection(tmp_path, fast_timeouts, monkeypatch):
     """While an orphan holds the connection, a blocked run_script must not
     touch it at all (ensure_meta_table, schedule=once lookup, resource SETs)."""
-    monkeypatch.setattr(runner_mod, "SCRIPT_STOP_GRACE_SECONDS", 0.2)
+    monkeypatch.setattr(script_supervisor, "SCRIPT_STOP_GRACE_SECONDS", 0.2)
     conn = _conn(tmp_path)
     (tmp_path / "a.py").write_text("import time\ntime.sleep(1.5)\n")
     (tmp_path / "b.py").write_text("# @havn: schedule=once\nprint('b')\n")
@@ -646,13 +645,13 @@ def test_orphan_does_not_hijack_process_output(tmp_path, fast_timeouts, monkeypa
     """Output is captured per script thread: while an orphan runs, other
     threads' prints still reach the real stdout, and the orphan's later
     output does not leak there."""
-    monkeypatch.setattr(runner_mod, "SCRIPT_STOP_GRACE_SECONDS", 0.2)
+    monkeypatch.setattr(script_supervisor, "SCRIPT_STOP_GRACE_SECONDS", 0.2)
     conn = _conn(tmp_path)
     (tmp_path / "a.py").write_text(
         "import time\nprint('from-script-early', flush=True)\ntime.sleep(1.2)\n"
         "print('from-script-late', flush=True)\n"
     )
-    monkeypatch.setattr(runner_mod, "SCRIPT_IDLE_TIMEOUT_SECONDS", 0.3)
+    monkeypatch.setattr(script_supervisor, "SCRIPT_IDLE_TIMEOUT_SECONDS", 0.3)
     result = run_script(conn, tmp_path / "a.py", "export", use_circuit_breaker=False)
     assert result["orphaned"]
     assert "from-script-early" in result["log_output"]
@@ -662,7 +661,7 @@ def test_orphan_does_not_hijack_process_output(tmp_path, fast_timeouts, monkeypa
     out = capsys.readouterr().out
     assert "from-main-thread" in out
     assert "from-script-late" not in out
-    assert not isinstance(sys.stdout, runner_mod._StreamRouter)  # removed when done
+    assert not isinstance(sys.stdout, script_supervisor._StreamRouter)  # removed when done
     conn.close()
 
 

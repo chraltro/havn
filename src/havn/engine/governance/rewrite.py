@@ -582,19 +582,6 @@ def govern_query(
     )
 
 
-def governed_relation_sql(
-    schema: str,
-    table: str,
-    viewer: Viewer | dict | None,
-    conn: duckdb.DuckDBPyConnection,
-    *,
-    project_dir: Path | None = None,
-) -> GovernedQuery:
-    """``SELECT * FROM schema.table`` governed for ``viewer`` (previews, profiles)."""
-    quoted = f'"{schema}"."{table}"'
-    return govern_query(f"SELECT * FROM {quoted}", viewer, conn, project_dir=project_dir)
-
-
 def run_governed(
     conn: duckdb.DuckDBPyConnection,
     sql: str,

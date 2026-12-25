@@ -1,7 +1,5 @@
 """Tests for documentation generation."""
 
-from pathlib import Path
-
 import duckdb
 
 from havn.engine.docs import generate_docs

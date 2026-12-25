@@ -12,6 +12,9 @@ import Dashboard from "./pages/Dashboard";
 import Dashboards from "./pages/Dashboards";
 import Home from "./pages/Home";
 import Present from "./pages/Present";
+import Report from "./pages/Report";
+import Reports from "./pages/Reports";
+import ReportSetup from "./pages/ReportSetup";
 import Sources from "./pages/Sources";
 import Wizard from "./pages/Wizard";
 import { useRoute } from "./route";
@@ -35,6 +38,12 @@ function Page() {
       return <Present key={route.id} id={route.id} />;
     case "sources":
       return <Sources source={route.source} />;
+    case "reports":
+      return <Reports />;
+    case "report":
+      return <Report key={route.id} id={route.id} />;
+    case "report_setup":
+      return <ReportSetup key={route.id} id={route.id} />;
     default:
       return <Notice title={t("state.missing_title")}>{t("state.missing_text")}</Notice>;
   }
@@ -47,7 +56,7 @@ function useEnterKey() {
       if (e.key !== "Enter" || e.repeat || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       const at = e.target as HTMLElement;
       if (at !== document.body && at.tagName !== "H1") return;
-      document.querySelector<HTMLElement>(".sv-bar [data-sv-primary]")?.click();
+      document.querySelector<HTMLElement>(".sv-bar [data-sv-primary], .sv-first [data-sv-primary]")?.click();
     };
     document.addEventListener("keydown", press);
     return () => document.removeEventListener("keydown", press);

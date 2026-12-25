@@ -1,7 +1,6 @@
 """Tests for the FastAPI backend."""
 
 import json
-from pathlib import Path
 
 import duckdb
 import pytest

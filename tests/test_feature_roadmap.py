@@ -11,12 +11,10 @@ straight at the affected feature.
 
 from __future__ import annotations
 
-import io
 import json
 import textwrap
 from pathlib import Path
 
-import duckdb
 import pytest
 from fastapi.testclient import TestClient
 
@@ -680,10 +678,6 @@ class TestWatchRoute:
 
 class TestCLI:
     """Smoke tests for the new CLI commands using Typer's CliRunner."""
-
-    def _runner(self):
-        from typer.testing import CliRunner
-        return CliRunner(mix_stderr=False) if hasattr(CliRunner.__init__, "__defaults__") and "mix_stderr" in (CliRunner.__init__.__code__.co_varnames or ()) else CliRunner()
 
     def test_explain_command_renders_plan(self, fresh_warehouse: Path):
         from havn.cli import app

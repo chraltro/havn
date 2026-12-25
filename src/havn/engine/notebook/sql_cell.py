@@ -10,8 +10,7 @@ from havn.engine.sql_analysis import (
     parse_config as parse_sql_config,
     strip_config_comments,
 )
-
-from .formatting import _serialize
+from havn.engine.utils import serialize_value
 
 
 def _split_sql_statements(sql: str) -> list[str]:
@@ -101,7 +100,7 @@ def execute_sql_cell(
                 outputs.append({
                     "type": "table",
                     "columns": columns,
-                    "rows": [[_serialize(v) for v in row] for row in rows],
+                    "rows": [[serialize_value(v) for v in row] for row in rows],
                     # Number of rows in this payload, not the table's true total
                     # (we only fetch display_limit+1). `truncated` signals more exist.
                     "displayed_rows": len(rows),

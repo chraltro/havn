@@ -191,7 +191,7 @@ export default function Dashboard({ id }: { id: string }) {
     try {
       // It is a question of its own from here on.
       if (data.can.change) await dashboards.change(id, { drop_suggestion: at }, locale);
-      await start("new_question", locale, data.suggestions[at]);
+      await start("new_question", locale, { text: data.suggestions[at] });
     } catch (e) {
       setNote((e as Error).message);
     }

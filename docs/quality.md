@@ -1,21 +1,28 @@
 # Data Quality
 
-havn checks data quality in three ways: inline assertions in SQL models, automatic profiling, and freshness monitoring. For standalone quality rules, see [Contracts](contracts).
+havn has four kinds of checks on data:
 
-All three check the data that is currently in the warehouse. To check the SQL itself against fixed input rows, with no warehouse involved, see [Unit Tests](unit-tests).
+- **Assertions** are rules inside a model, checked every time the model is built.
+- **Contracts** are rules and column lists in YAML files. See [Contracts](contracts.md).
+- **Freshness** tells how long ago a model was built.
+- **Profiles and anomalies** record row counts, nulls and distinct values, and point out unusual changes.
 
-## Inline Assertions
+Two more check the SQL itself, without looking at the data: the [bind pass](#validation-and-type-resolution) below, and [unit tests](unit-tests.md) on rows you write yourself.
 
-Add `@assert` directives to SQL model files. Assertions are evaluated after each model builds during `havn transform`:
+In the web UI, all of this is on the **Quality** page under **Observe**, with one view each for Freshness, Profiles, Assertions, Contracts and Anomalies. **Check** in the **Run** menu runs validation, assertions and contracts at once.
+
+## Assertions
+
+Write `@assert` lines at the top of the model:
 
 ```sql
 @config materialized=table, schema=gold
 @assert row_count > 0
 @assert unique(customer_id)
 @assert no_nulls(customer_id)
-@assert no_nulls(email)
+@assert no_nulls(email), severity=warn
 @assert accepted_values(status, ['active', 'inactive', 'suspended'])
-@assert "lifetime_value >= 0"
+@assert lifetime_value >= 0
 
 SELECT
     customer_id,
@@ -26,190 +33,88 @@ FROM silver.customers
 GROUP BY 1, 2, 3
 ```
 
-(Legacy `-- assert: ...` comment syntax still parses for back-compat.)
+| Assertion | Passes when |
+|-----------|-------------|
+| `row_count > 100` | The table has more than 100 rows. `>=`, `<`, `<=`, `=` and `!=` work too |
+| `unique(column)` | No value appears twice |
+| `no_nulls(column)` | Every row has a value |
+| `accepted_values(column, [...])` | Every value is in the list |
+| Any SQL condition, such as `amount >= 0` | It is true for every row |
+| A condition with an aggregate, such as `AVG(amount) > 0` | It is true for the table |
 
-### Available Assertion Types
+`@grain` and `@source_freshness` are two related directives; see [Transforms](transforms.md).
 
-#### `row_count > N`
+### What Happens When One Fails
 
-Checks that the table has more than N rows:
+- The table has been built by then, and stays. It is not rolled back.
+- The model gets the status `assertion_failed`, and the models downstream of it are not built.
+- With `severity=warn` the failure is only reported, and the build goes on.
+- All assertions of a model are checked, also after the first failure.
 
-```sql
-@assert row_count > 0
-@assert row_count > 100
-@assert row_count >= 1000
-```
-
-#### `unique(column)`
-
-Checks that a column contains no duplicate values:
-
-```sql
-@assert unique(customer_id)
-@assert unique(email)
-```
-
-#### `no_nulls(column)`
-
-Checks that a column contains no NULL values:
-
-```sql
-@assert no_nulls(customer_id)
-@assert no_nulls(email)
-```
-
-#### `accepted_values(column, [values])`
-
-Checks that all values in a column are within the allowed set:
-
-```sql
-@assert accepted_values(status, ['active', 'inactive', 'suspended'])
-@assert accepted_values(country_code, ['US', 'CA', 'GB', 'DE'])
-```
-
-#### Custom SQL Expressions
-
-Any boolean SQL expression can be used as an assertion. Wrap complex expressions in quotes:
-
-```sql
-@assert "AVG(amount) > 0"
-@assert "MAX(created_at) > CURRENT_DATE - INTERVAL '7 days'"
-@assert "COUNT(DISTINCT region) > 1"
-```
-
-Custom expressions are evaluated as `SELECT (<expression>) FROM <table>` and must return a single truthy value.
-
-### Assertion Behavior
-
-- Assertions run **after** a model is built (after `CREATE OR REPLACE TABLE`)
-- If an assertion **fails**, the model status is set to `assertion_failed`
-- The model data is **not rolled back** -- the table exists but is flagged
-- All assertions for a model are evaluated (not short-circuited)
-- Results are stored in `_havn.assertion_results`
-
-### Assertion Details
-
-A failed assertion stores a one-line detail with the numbers behind the failure:
-
-- **`unique(col)`** -- how many duplicates, and how many distinct values out of how many rows
-- **`no_nulls(col)`** -- null count and percentage
-- **`accepted_values(col, [...])`** -- how many rows have unexpected values, with a sample of them
-- **`row_count`** -- the actual count against the threshold
-- **A custom expression** -- how many rows violate it, or that it evaluated to false
-
-The detail is shown by `havn assertions` and in the `detail` field of `GET /api/assertions/{model}`. To look at the offending rows, query the model's table.
-
-### Viewing Assertion Results
+The result says how much is wrong: the number of duplicates, the nulls as a count and a percentage, a sample of the unexpected values, or how many rows break the rule.
 
 ```bash
-havn assertions
+havn assertions                                                    # latest results
+curl http://localhost:3000/api/assertions                          # the same, as JSON
+curl http://localhost:3000/api/assertions/gold.customer_summary    # one model
 ```
 
-Shows recent assertion results with pass/fail status and details.
+Results are stored in `_havn.assertion_results`.
 
-Via API:
+## Profiles
+
+After building a model as a table, `incremental` or `snapshot`, havn counts its rows and columns, and for each column the share of nulls and the number of distinct values. Views are not profiled.
 
 ```bash
-# All assertions
-curl http://localhost:3000/api/assertions
-
-# For a specific model
-curl http://localhost:3000/api/assertions/gold.customer_summary
+havn profile                            # every model
+havn profile gold.earthquake_summary    # one model, column by column
 ```
 
-## Data Profiling
+```
+gold.region_risk  (237 rows, 10 columns)
+  Profiled at: 2026-01-15 06:00:12
 
-havn automatically computes column-level statistics for every model after it builds. Profiles include:
+  Column          Null %   Distinct   Status
+  region            0.4%        236   has nulls
+  total_events      0.0%         29   ok
+  avg_magnitude     0.0%        122   ok
+```
 
-- **Row count** -- Total number of rows
-- **Column count** -- Number of columns
-- **Null percentages** -- Percentage of NULL values per column
-- **Distinct counts** -- Number of distinct values per column
+The same as JSON: `GET /api/profiles` and `GET /api/profiles/{model_name}`.
 
-### Viewing Profiles
+For a closer look at any table, open it under **Tables**, or call `GET /api/tables/{schema}/{table}/profile`. That also gives the lowest, highest and average values.
+
+## Anomalies
+
+After every build, havn compares the new profile of each model with its last 30 profiles. It looks at the row count, the average share of nulls and the average number of distinct values. A value more than 2 standard deviations from the mean is reported as an anomaly: in the output of the run, in the **Anomalies** view, and as an [alert](#alerts) if you have set up a channel.
+
+Nothing is reported for a model with fewer than 3 earlier profiles, or for a number that has always been the same.
 
 ```bash
-# Summary of all models
-havn profile
-
-# Detailed profile for one model
-havn profile gold.earthquake_summary
+curl http://localhost:3000/api/anomalies
+curl http://localhost:3000/api/anomalies/gold.customer_summary
 ```
 
-The detailed view shows per-column statistics:
+`project.yml` accepts a `quality.anomaly_detection` block with `enabled`, `lookback`, `threshold` and `notify`. It is stored, but the check always uses the values above.
 
-```
-gold.earthquake_summary  (1,234 rows, 8 columns)
-  Profiled at: 2025-01-15 06:00:12
-
-  Column         Null %   Distinct   Status
-  region             0%        42   ok
-  magnitude          0%       156   ok
-  location          12%       891   has nulls
-  depth              0%       734   ok
-```
-
-### Profile via API
+## Freshness
 
 ```bash
-# All profiles
-curl http://localhost:3000/api/profiles
-
-# Specific model
-curl http://localhost:3000/api/profiles/gold.earthquake_summary
-```
-
-### Table-Level Profiling
-
-The table browser in the web UI provides interactive profiling for any table:
-
-```bash
-curl http://localhost:3000/api/tables/gold/earthquake_summary/profile
-```
-
-Returns detailed statistics including min/max values, averages (for numeric columns), and sample values.
-
-## Freshness Monitoring
-
-Freshness monitoring detects models that have not been rebuilt within a specified time window.
-
-### Check Model Freshness
-
-```bash
-havn freshness --hours 24
-```
-
-Shows all models with their last run time and whether they are stale (not rebuilt within 24 hours).
-
-### Check Source Freshness
-
-```bash
-havn freshness --sources
-```
-
-Reads each model's `@source_freshness` directives, then reports the row count and newest timestamp of every upstream source it names. See [Transforms](transforms) for the directive. The `freshness_hours` SLAs in `sources.yml` are used by `GET /api/sources/freshness`; see [Sources](sources).
-
-### Freshness Alerts
-
-Send alerts for stale models:
-
-```bash
+havn freshness                  # every model; stale after 24 hours
+havn freshness --hours 6        # another limit
 havn freshness --hours 24 --alert
+havn freshness --sources        # also the sources named in @source_freshness lines
 ```
 
-This sends notifications via Slack or webhook (requires alert configuration in `project.yml`).
+`--alert` sends one alert that lists the stale models. `--source-min-rows N` also marks a model as stale when one of its sources has fewer than N rows. The API is `GET /api/freshness?max_hours=24`.
 
-### Freshness via API
-
-```bash
-curl "http://localhost:3000/api/freshness?max_hours=24"
-```
+For the age of the data in tables from outside, see [Sources](sources.md#freshness).
 
 ## Validation and type resolution
 
 `havn validate` runs a **bind pass** over your models: every model's SQL is
-handed to DuckDB's binder against a throwaway in-memory catalog, which
-resolves names and types without reading a single row.
+handed to DuckDB's binder in an empty in-memory database, which resolves names
+and types without reading any rows.
 
 ```bash
 havn validate              # bind pass on, once a warehouse exists
@@ -219,17 +124,14 @@ havn validate --bind       # ask for it explicitly
 
 The pass creates each model as a view in dependency order inside the shadow
 catalog, using the SQL in your file. Nothing is written to the warehouse, and
-nothing is built. Three consequences are worth knowing:
+nothing is built. This means:
 
-- **Unbuilt upstreams are typed.** A model that has never run still resolves,
-  because the shadow has its definition. On a fresh warehouse a bad column on
-  an unbuilt upstream is caught, where the name-level check used to skip it.
-- **Stale tables do not win.** If a model's built table has an old shape, the
-  fresh definition in the shadow shadows it. Validation reflects the file, not
-  the last build.
-- **Macros and extensions are present.** Your Python `@macro` UDFs and any
-  loaded extensions resolve inside the shadow, so they are not reported as
-  unknown functions.
+- A model that has never run still resolves,
+  because the shadow has its definition, so a bad column on an unbuilt upstream
+  is caught.
+- If the built table has an old shape, the definition in the file is used.
+- Your macros and any loaded extensions are known inside the shadow, so they
+  are not reported as unknown functions.
 
 ### How the shadow is isolated
 
@@ -255,9 +157,8 @@ cannot be a way to run SQL.
 
 The cost is that a model which legitimately reads a file, such as
 `read_parquet('data/x.parquet')`, cannot be bound. Those are reported as a
-warning naming the model -- *file functions are not available in the bind
-pass; this model is skipped* -- and the model and anything downstream of it are
-skipped rather than reported as errors.
+warning that names the model, and the model and everything downstream of it are
+skipped.
 
 Findings are reported as **bind errors**, with a line number:
 
@@ -284,19 +185,16 @@ is what the editor's hover and the `/api/bind` endpoint return.
 
 ### What it does not catch
 
-The binder decides whether an expression *can* be evaluated, not whether the
-data in it *will* evaluate. Value conversions bind clean and fail at run time:
+The binder knows the types and never sees the values. A conversion that fails
+on the data passes the check and fails when the model is built:
 
 ```sql
 -- binds fine, returns INTEGER; fails on the first row that is not a number
 SELECT CAST(customer AS INTEGER) AS id FROM landing.orders
 ```
 
-The same applies to comparing a numeric column against a string constant and
-to joining on columns whose types are convertible but whose values are not.
-These are the cases a bind pass cannot reach on any engine: the value is not
-known until the query runs. A clean bind is not a guarantee that the build
-will succeed.
+The same applies when you compare a number with a text constant, or join on
+columns whose types can be converted but whose values cannot.
 
 ### Where the bind pass runs
 
@@ -317,55 +215,40 @@ will succeed.
 user binding files they wrote, which may legitimately read a parquet file. It
 still gets the isolated, locked-down shadow.
 
-## Combined Validation
-
-The `havn check` command runs all quality checks in one pass:
+## Running Every Check
 
 ```bash
-havn check
+havn check                                      # everything
+havn check gold.customer_summary silver.orders  # some models
+havn check --env test                           # another environment
 ```
 
-This executes:
-
-1. **Model validation** -- SQL syntax, dependency resolution, column references
-2. **Inline assertions** -- `@assert` directives against live data
-3. **YAML contracts** -- Rules from `contracts/` directory
-4. **Unit tests** -- Fixtures from `tests/unit/`, run in memory (`--no-unit-tests` to skip)
-
-### CI/CD Integration
-
-Use `havn check` in your CI/CD pipeline:
-
-```bash
-havn check --env test
-```
-
-Exit code 1 if any validation or assertion fails, making it suitable for automated quality gates.
+`havn check` validates the models, runs their assertions on the tables as they are now, runs the contracts, and runs the unit tests (skip those with `--no-unit-tests`). It exits with 1 if anything fails, so it can serve as a step in CI.
 
 ## Alerts
 
-havn supports alerting for pipeline events:
-
-### Configuration
+havn can send a message to Slack, to a webhook of your own, or to its log:
 
 ```yaml
+# project.yml
 alerts:
-  channels:
-    - slack
-    - webhook
+  channels: [slack]               # slack, webhook, log
   slack_webhook_url: ${SLACK_WEBHOOK_URL}
-  webhook_url: "https://alerts.internal/havn"
+  webhook_url: https://alerts.example.com/havn
   on_success: false
   on_failure: true
 ```
 
-### Alert Types
+Leave out `channels` to use every address you have set. havn sends an alert when:
 
-- **Pipeline failure** -- Sent when a transform or stream fails
-- **Assertion failure** -- Sent when data quality assertions fail
-- **Stale data** -- Sent when models exceed freshness thresholds
+- a job, a stream or `havn transform` ends, with failure or success as set above. Failed assertions count as failure
+- an anomaly is found
+- a stale model is found by `havn freshness --alert`
+- a build is much slower than before, or a live model has trouble; see [Performance](performance.md) and [Live Models](live-models.md)
 
-### Test Alerts
+`on_assertion_failure` and `on_stale` are accepted, but have no effect.
+
+Send a test message from **Alerts** in the settings, or with the API:
 
 ```bash
 curl -X POST http://localhost:3000/api/alerts/test \
@@ -373,54 +256,12 @@ curl -X POST http://localhost:3000/api/alerts/test \
   -d '{"channel": "slack", "slack_webhook_url": "https://hooks.slack.com/..."}'
 ```
 
-### Alert History
-
-```bash
-curl http://localhost:3000/api/alerts
-```
-
-## Anomaly Detection
-
-havn tracks profile statistics over time and automatically detects anomalies using Z-score analysis. When the current run's metrics deviate significantly from the historical baseline, an anomaly is flagged.
-
-### How It Works
-
-After each transform run, havn compares the current profile (row_count, null percentages, distinct counts) against the last N runs (default 30). If the Z-score exceeds the threshold (default 2.0), an anomaly is logged.
-
-### Configuration
-
-```yaml
-quality:
-  anomaly_detection:
-    enabled: true
-    lookback: 30          # Number of historical runs to compare
-    threshold: 2.0        # Z-score threshold for flagging
-    notify: [slack]       # Alert channels
-```
-
-### Viewing Anomalies
-
-```bash
-# Recent anomalies
-curl http://localhost:3000/api/anomalies
-
-# Anomalies for a specific model
-curl http://localhost:3000/api/anomalies/gold.customer_summary
-```
-
-In the web UI, anomalies appear in the Observe → Quality panel with severity coloring, showing the current value vs expected range.
-
-### Edge Cases
-
-- Fewer than 3 historical profiles → skipped (not enough baseline data)
-- Zero standard deviation → skipped (constant value, no deviation possible)
-- First run → skipped (no baseline)
+`GET /api/alerts` lists what has been sent.
 
 ## Related Pages
 
-- [Contracts](contracts) -- Standalone YAML data quality rules
-- [Unit Tests](unit-tests) -- Fixed input rows in, expected rows out, no warehouse
-- [Transforms](transforms) -- Adding assertions to SQL models
-- [Sources](sources) -- Source freshness SLAs
-- [Lineage](lineage) -- Understanding data dependencies
-- [CLI Reference](cli-reference) -- Quality-related commands
+- [Contracts](contracts.md): rules and column lists in YAML
+- [Unit Tests](unit-tests.md): check a model on rows you write yourself
+- [Transforms](transforms.md): every directive a model can have
+- [Sentinel](sentinel.md): notice when a source changes its columns
+- [Performance](performance.md): slow models and slow queries

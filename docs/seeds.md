@@ -1,65 +1,41 @@
 # Seeds
 
-Seeds are CSV files that are loaded into DuckDB as reference tables. They provide a simple way to include static or slowly-changing data (lookup tables, configuration data, reference codes) in your data warehouse without writing ingest scripts.
+A seed is a CSV file in the project that havn loads as a table. Use seeds for small lists that change rarely and belong with the code: country codes, status names, a mapping between accounts and departments.
 
-## Directory Structure
+## Adding a Seed
 
-Place CSV files in the `seeds/` directory at the project root:
+Put the file in `seeds/`. The file name becomes the table name:
 
 ```
 my-project/
   seeds/
-    country_codes.csv
-    magnitude_scale.csv
-    status_definitions.csv
+    country_codes.csv      # becomes seeds.country_codes
+    magnitude_scale.csv    # becomes seeds.magnitude_scale
 ```
 
-Each CSV file becomes a table in the `seeds` schema. For example, `seeds/country_codes.csv` creates `seeds.country_codes`.
-
-## CSV Format
-
-Seeds are standard CSV files with a header row:
+The first line must have the column names:
 
 ```csv
-code,name,magnitude_min,magnitude_max,description
-micro,Micro,0.0,1.9,"Generally not felt"
-minor,Minor,2.0,3.9,"Often felt, rarely causes damage"
-light,Light,4.0,4.9,"Noticeable shaking, minor damage"
-moderate,Moderate,5.0,5.9,"Can cause damage to poorly constructed buildings"
-strong,Strong,6.0,6.9,"Can cause severe damage in populated areas"
-major,Major,7.0,7.9,"Can cause serious damage over large areas"
-great,Great,8.0,9.9,"Can cause devastating damage near the epicenter"
+code,name,magnitude_min,magnitude_max
+minor,Minor,2.0,3.9
+light,Light,4.0,4.9
+moderate,Moderate,5.0,5.9
 ```
 
-DuckDB auto-detects column types from the CSV content. Headers with special characters are handled automatically.
+DuckDB works out the types. Only files directly in `seeds/` are loaded, and an empty file gives a table with one column, `empty_file`, so the models that read it still build.
 
-## Loading Seeds
-
-### Load All Seeds
+## Loading
 
 ```bash
-havn seed
+havn seed                            # load the files that changed
+havn seed --force                    # load all of them
+havn seed --schema reference_data    # another schema than `seeds`
+havn seed --env prod                 # into another environment
 ```
 
-Seeds use change detection via content hashing. Only modified CSV files are reloaded.
+havn remembers a hash of every file and skips the ones that are the same as last time.
 
-### Force Reload
-
-```bash
-havn seed --force
-```
-
-Reloads all seeds regardless of whether they have changed.
-
-### Custom Schema
-
-```bash
-havn seed --schema reference_data
-```
-
-Loads seeds into a schema other than the default `seeds`.
-
-### As Part of a Stream
+A stream can load seeds as a step:
 
 ```yaml
 streams:
@@ -70,21 +46,9 @@ streams:
       - transform: [all]
 ```
 
-## Change Detection
+`havn transform` and the jobs in `orchestration/` do not load seeds. Run `havn seed` first when a file has changed.
 
-havn tracks seed changes using SHA256 content hashing:
-
-1. When a seed is loaded, a hash of the CSV file content is computed
-2. The hash is stored in `_havn.model_state`
-3. On subsequent runs, the current hash is compared against the stored hash
-4. If the hash matches, the seed is **skipped**
-5. If the hash differs, the seed is **reloaded**
-
-This makes repeated `havn seed` calls fast -- only changed CSVs are processed.
-
-## Using Seeds in Transforms
-
-Reference seed tables in your SQL models:
+## Using a Seed in a Model
 
 ```sql
 @config materialized=table, schema=silver
@@ -92,64 +56,36 @@ Reference seed tables in your SQL models:
 SELECT
     e.earthquake_id,
     e.magnitude,
-    m.name AS magnitude_category,
-    m.description AS magnitude_description
-FROM bronze.earthquakes e
-LEFT JOIN seeds.magnitude_scale m
+    m.name AS magnitude_category
+FROM bronze.earthquakes AS e
+LEFT JOIN seeds.magnitude_scale AS m
     ON e.magnitude BETWEEN m.magnitude_min AND m.magnitude_max
 ```
 
-havn auto-detects `seeds.magnitude_scale` from the `LEFT JOIN` clause and includes it in the DAG. Add `@depends_on` only if you reference a seed through a function call or string interpolation that the parser can't see.
+havn sees the reference in the `JOIN`. In the **DAG** the seed is one of the tables at the start of the graph.
 
-## Seed Status in the DAG
+In the web UI you can edit the CSV file in the **Editor**, and look at the loaded table under **Tables**.
 
-Seeds appear as special nodes in the DAG visualization (web UI). They are shown with a distinct icon to differentiate them from SQL models and ingest scripts.
-
-## Empty CSVs
-
-If a CSV file is empty (contains only whitespace or newlines), havn creates an empty table with a single `empty_file BOOLEAN` column. This prevents errors in downstream models that reference the seed.
-
-## Discovering Seeds
-
-### CLI
+## API
 
 ```bash
-havn seed
-```
+curl http://localhost:3000/api/seeds          # list the files
 
-Lists all discovered CSV files and their load status (built, skipped, or error).
-
-### API
-
-```bash
-curl http://localhost:3000/api/seeds
-```
-
-Returns a list of seed files with their names, schemas, and file paths.
-
-### Loading via API
-
-```bash
 curl -X POST http://localhost:3000/api/seeds \
   -H "Content-Type: application/json" \
   -d '{"force": false, "schema_name": "seeds"}'
 ```
 
-## Best Practices
+Loading needs execute permission.
 
-1. **Keep seeds small** -- Seeds are best for lookup tables and reference data (hundreds to low thousands of rows). For larger datasets, use ingest scripts.
+## Good to Know
 
-2. **Use descriptive filenames** -- The filename becomes the table name. Use `country_codes.csv` not `data.csv`.
-
-3. **Include headers** -- Always include a header row. DuckDB uses it for column naming.
-
-4. **Version control seeds** -- CSV seed files should be committed to git. They are part of your project definition.
-
-5. **Reference seeds in SQL** -- `FROM seeds.<name>` (or `JOIN seeds.<name>`) is enough; havn auto-detects the dependency for DAG ordering. Use `@depends_on` only if the seed reference isn't visible in plain SQL.
+- Keep seeds small, up to a few thousand rows. For more, write an ingest script.
+- Commit the files to git.
+- Seeds also help in a `test` environment with an in-memory warehouse, where nothing else is loaded.
 
 ## Related Pages
 
-- [Transforms](transforms) -- Using seeds in SQL models
-- [Pipelines](pipelines) -- Loading seeds as a pipeline step
-- [Configuration](configuration) -- Project configuration
-- [Lineage](lineage) -- Seeds in the dependency graph
+- [Pipelines](pipelines.md): streams and their steps
+- [Sources](sources.md): tables that come from outside the project
+- [Transforms](transforms.md): writing models

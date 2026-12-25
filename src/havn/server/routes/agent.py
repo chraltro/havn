@@ -12,6 +12,7 @@ from pathlib import Path
 from fastapi import APIRouter, Request
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
+from havn import wiki
 from havn.server.deps import (
     WS_SESSION_ENDED,
     _authenticate_websocket,
@@ -130,9 +131,7 @@ def _build_system_prompt(project_path: str, port: int = 3000) -> str:
         "",
         f"  curl -s {base_url}/api/wiki/<slug>",
         "",
-        "Available wiki slugs: getting-started, configuration, environments, transforms,",
-        "pipelines, seeds, sources, connectors, cdc, quality, contracts, lineage, auth,",
-        "masking, sentinel, scheduler, notebooks, versioning, cli-reference, api-reference.",
+        "Available wiki slugs: " + ", ".join(p["slug"] for p in wiki.list_pages()) + ".",
         "",
         "ALWAYS search the wiki before saying you don't know about a feature.",
         "",
@@ -175,20 +174,16 @@ def _build_system_prompt(project_path: str, port: int = 3000) -> str:
             pass
 
     # Include wiki index for reference knowledge
-    wiki_index = Path(__file__).resolve().parent.parent.parent / "wiki" / "pages" / "index.md"
-    if wiki_index.exists():
-        try:
-            wiki_content = read_project_text(wiki_index)
-            parts.extend([
-                "",
-                "# havn documentation reference",
-                "Below is the havn wiki index. Use this to answer questions about havn features.",
-                "The wiki is also available to the user in the Wiki tab under Configure.",
-                "",
-                wiki_content,
-            ])
-        except Exception:
-            pass
+    wiki_index = wiki.read_page("index")
+    if wiki_index:
+        parts.extend([
+            "",
+            "# havn documentation reference",
+            "Below is the havn wiki index. Use this to answer questions about havn features.",
+            "The wiki is also available to the user in the Wiki tab under Settings.",
+            "",
+            wiki_index,
+        ])
 
     return "\n".join(parts)
 

@@ -92,7 +92,7 @@ endpoint on with that token, as it did before the endpoint was configurable.
 pip install 'havn[otel]'
 ```
 
-One trace per pipeline run: a `havn transform` (or `havn job <name>`) span,
+One trace per pipeline run: a `havn transform` (or `havn jobs run <name>`) span,
 a span per step (`step transform`, or each job step), and a `model <name>`
 span per build with `havn.rows`, `havn.duration_ms`, `havn.rows_scanned`,
 `havn.peak_memory_bytes`, `havn.plan_captured` and an error status when the

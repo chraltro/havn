@@ -257,7 +257,7 @@ def test_a_window_processed_while_open_is_redone_after_it_closes(events, monkeyp
     The window was recorded ``done`` while it was still open, so with no
     lookback the next run started after it and its late rows were never read.
     """
-    import havn.engine.transform.execution as ex
+    import havn.engine.transform.microbatch as ex
 
     model = make_model(begin="2024-01-01", lookback=0)
     monkeypatch.setattr(ex, "utc_now", lambda: datetime(2024, 1, 2, 10, 0))
@@ -302,7 +302,7 @@ def test_incremental_run_resumes_with_lookback(events):
 
 
 def test_resume_start_honours_lookback_and_begin(events):
-    from havn.engine.transform.execution import _batch_resume_start
+    from havn.engine.transform.microbatch import _batch_resume_start
 
     model = make_model(lookback=2)
     _execute_microbatch(
@@ -323,7 +323,7 @@ def test_resume_start_honours_lookback_and_begin(events):
 
 
 def test_resume_returns_to_the_first_window_that_is_not_done(events):
-    from havn.engine.transform.execution import _batch_resume_start
+    from havn.engine.transform.microbatch import _batch_resume_start
 
     model = make_model()
     _execute_microbatch(
@@ -691,7 +691,7 @@ def test_a_future_end_does_not_stall_later_runs():
 
 def test_a_window_that_has_not_closed_is_never_a_resume_barrier(events):
     """A recorded window whose end is still ahead is redone, not skipped."""
-    from havn.engine.transform.execution import _batch_resume_start
+    from havn.engine.transform.microbatch import _batch_resume_start
 
     now = datetime.utcnow()
     today = truncate_to_batch(now, "day")
@@ -733,7 +733,7 @@ def test_an_outer_transaction_is_refused_before_the_first_window(events):
 
 
 def test_a_future_window_is_not_recorded(events):
-    from havn.engine.transform.execution import _record_batch
+    from havn.engine.transform.microbatch import _record_batch
 
     ahead = datetime.utcnow() + timedelta(days=3)
     _record_batch(

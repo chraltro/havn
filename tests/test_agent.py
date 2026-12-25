@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncGenerator
-from pathlib import Path
-from unittest.mock import patch
 
 import duckdb
 import pytest
@@ -351,7 +349,6 @@ class TestCodexAdapter:
     def test_resumes_thread_on_second_message(self, monkeypatch, tmp_path):
         """Follow-up sends should use `codex exec resume <id>` to keep history."""
         import asyncio
-        import json
         from havn.engine.agents import codex_adapter as mod
 
         captured_cmds: list[list[str]] = []
@@ -508,14 +505,6 @@ class TestAgentsAPI:
 # ---------------------------------------------------------------------------
 # WebSocket Integration Tests
 # ---------------------------------------------------------------------------
-
-
-def _patch_registry_with_mock():
-    """Patch the agent registry to include our mock adapter."""
-    return patch(
-        "havn.server.routes.agent._handle_start",
-        wraps=None,
-    )
 
 
 class TestAgentWebSocket:

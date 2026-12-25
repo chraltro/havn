@@ -1,8 +1,8 @@
 # Semantic Layer
 
-Define a metric once in YAML, query it consistently everywhere — the CLI,
-the API, dashboards, and AI agents via [MCP](mcp.md). No more five slightly
-different definitions of "revenue" scattered across saved queries.
+Define a metric once in YAML, and use it everywhere: on the command line, in
+the API, in dashboards, and from AI agents through [MCP](mcp.md). "Revenue" then
+means the same in all of them.
 
 ## Defining metrics
 
@@ -44,7 +44,7 @@ havn metrics query revenue --start 2026-01-01 --end 2026-02-01 --json
 ```
 
 `havn metrics query` compiles the metric to a single `SELECT` and runs it
-read-only — routed through a running `havn serve` when one holds the
+read-only, through a running `havn serve` when one holds the
 warehouse lock, exactly like `havn query`.
 
 The compiled SQL for the example above:
@@ -87,7 +87,7 @@ queries the same way they apply to `/api/query`.
 
 ## Safety
 
-- Requested dimensions must be declared on the metric — anything else is
+- Requested dimensions must be declared on the metric. Anything else is
   rejected before SQL is generated.
 - Grains are restricted to `hour`, `day`, `week`, `month`, `quarter`, `year`.
 - `start` / `end` values are escaped string literals cast to `TIMESTAMP`.

@@ -10,6 +10,11 @@ export interface FieldSpec {
   placeholder?: string;
   options?: ({ id: string; label: string } | string)[];
   value?: string | number;
+  /** For a file: the endings the browser offers, and the size the server takes. */
+  accept?: string;
+  max_bytes?: number;
+  /** The file field whose name this one starts out with. */
+  from_file?: string;
 }
 
 interface Props {
@@ -19,9 +24,10 @@ interface Props {
   error?: string;
   disabled?: boolean;
   autoFocus?: boolean;
+  maxLength?: number;
 }
 
-export default function Field({ field, value, onChange, error, disabled, autoFocus }: Props) {
+export default function Field({ field, value, onChange, error, disabled, autoFocus, maxLength = 2000 }: Props) {
   const { t } = useCopy();
   const id = useId();
   const described = [field.help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(" ") || undefined;
@@ -48,7 +54,7 @@ export default function Field({ field, value, onChange, error, disabled, autoFoc
       )}
       {field.type === "select" ? (
         <select {...common} onChange={(e) => onChange(e.target.value)}>
-          <option value="">{t("field.select")}</option>
+          {!(field.required && value) && <option value="">{t("field.select")}</option>}
           {(field.options ?? []).map((o) => {
             const option = typeof o === "string" ? { id: o, label: o } : o;
             return (
@@ -61,7 +67,7 @@ export default function Field({ field, value, onChange, error, disabled, autoFoc
       ) : (
         <input
           {...common}
-          maxLength={2000}
+          maxLength={maxLength}
           type={field.type === "secret" ? "password" : "text"}
           inputMode={field.type === "number" ? "decimal" : field.type === "url" ? "url" : undefined}
           autoComplete={field.type === "secret" ? "new-password" : "off"}

@@ -222,7 +222,7 @@ def descendants(
 # ---------------------------------------------------------------------------
 
 
-def _rel_path(model: SQLModel, project_dir: Path | None) -> str:
+def model_rel_path(model: SQLModel, project_dir: Path | None) -> str:
     """The model's file path relative to the project, in posix form."""
     path = Path(model.path)
     if project_dir is not None:
@@ -347,7 +347,7 @@ def _match_core(
         prefix = _normalize_path_value(value, project_dir)
         out = set()
         for m in models:
-            rel = _rel_path(m, project_dir)
+            rel = model_rel_path(m, project_dir)
             if rel == prefix or rel.startswith(prefix + "/") or fnmatch.fnmatchcase(rel, prefix):
                 out.add(m.full_name)
         return (out, "")

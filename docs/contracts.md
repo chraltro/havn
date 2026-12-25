@@ -1,10 +1,10 @@
 # Data Contracts
 
-Data contracts are standalone YAML files that define data quality rules. They complement inline `@assert` directives in SQL models by providing reusable, centralized quality definitions with severity levels and historical tracking.
+A contract is a promise about a table, written in YAML: which columns it has, and rules its data must follow. Contracts live outside the SQL, so the people who depend on a table can agree on them without editing the model. For rules that belong to one model, `@assert` lines in the SQL are simpler; the two are [compared below](#contracts-or-assertions).
 
 ## Contract Format
 
-Contracts live in the `contracts/` directory as YAML files:
+Contracts are `.yml` files in `contracts/`:
 
 ```yaml
 # contracts/orders.yml
@@ -28,27 +28,27 @@ contracts:
       - row_count > 0
 ```
 
-Each YAML file can contain multiple contracts under the `contracts:` key.
+One file can hold many contracts.
 
 ## Contract Properties
 
 | Property | Type | Required | Default | Description |
 |----------|------|----------|---------|-------------|
 | `name` | string | yes | file stem | Unique contract identifier |
-| `model` | string | yes | -- | Target model as `schema.table` |
+| `model` | string | yes | | Target model as `schema.table` |
 | `description` | string | no | `""` | Human-readable description |
 | `severity` | string | no | `error` | `error` or `warn` |
-| `assertions` | list | yes | -- | List of assertion expressions |
-| `columns` | list | no | -- | Declared column shape, see [Column contracts](#column-contracts) |
+| `assertions` | list | no | `[]` | List of assertion expressions |
+| `columns` | list | no | | Declared column shape, see [Column contracts](#column-contracts) |
 | `strict` | bool | no | `false` | An undeclared column is an error |
 | `on_widen` | string | no | `warn` | `warn`, `error` or `ignore` for a widening type change |
-| `notify` | list | no | `[]` | Channels (`slack`, `webhook`, `log`) alerted when the contract fails at `error` severity |
+| `notify` | list | no | `[]` | `[log]` writes a line to the server log when the contract fails at `error` severity |
 | `escalate_after` | integer | no | `0` | A `warn` contract becomes `error` after this many consecutive failures; `0` never escalates |
 
 ## Column contracts
 
-Assertions say what the data must look like. A `columns:` block says what the
-*shape* must look like, and unlike an assertion it is checked before the build,
+Assertions are about the rows. A `columns:` block is about the columns, and it
+is checked before the build,
 against the schema the bind pass infers, on a warehouse where the table may not
 exist yet.
 
@@ -80,11 +80,10 @@ contracts:
 | `description` | string | no | Documentation for the column |
 
 Type names are checked by DuckDB itself when the contract loads, so a typo is
-reported where you wrote it rather than becoming a mysterious mismatch later.
+reported where you wrote it.
 
-A declaration problem -- an unknown type, a name that is not an identifier, a
-duplicate column -- is collected rather than raised. The rest of the contract
-still loads and still runs, and the problem is reported in `havn contracts`,
+A mistake in a declaration (an unknown type, a name that is not an identifier, a
+duplicate column) does not stop the rest of the contract. It is reported in `havn contracts`,
 `havn validate` and `GET /api/contracts`.
 
 ### What each difference costs
@@ -99,28 +98,24 @@ still loads and still runs, and the problem is reported in `havn contracts`,
 | Type changed category (`BIGINT` to `VARCHAR`, `VARCHAR` to `VARCHAR[]`) | error | Every expression over that column changes meaning. |
 | `nullable: false` and the column admits nulls | error | The promise is broken. |
 
-A change of parameters within one type -- `DECIMAL(10,2)` to `DECIMAL(38,2)`,
-`VARCHAR(20)` to `VARCHAR` -- is not a difference at all and is never reported.
+A change of parameters within one type, such as `DECIMAL(10,2)` to
+`DECIMAL(38,2)`, does not count as a difference.
 
 `DECIMAL(38,1)` against a declared `DOUBLE` is treated as a **widening**, so it
-warns rather than failing. This is deliberate and it is the single most common
-case: `SUM(some_double)` resolves to `DECIMAL(38,1)` in DuckDB, so a contract
+only warns. This is the most common case: `SUM(some_double)` resolves to `DECIMAL(38,1)` in DuckDB, so a contract
 written by reading the model's SQL says `DOUBLE` and the real column is a
 `DECIMAL`. Set `on_widen: error` on a contract where you want that to fail.
 
 ### Nullability is often unavailable
 
 `nullable: false` is only checked when DuckDB actually distinguishes nullable
-from not-null for that object. A table built with `CREATE TABLE AS` -- which is
-every havn model -- reports **every** column as nullable through `DESCRIBE`,
+from not-null for that object. A table built with `CREATE TABLE AS`, as every
+havn model is, reports **every** column as nullable through `DESCRIBE`,
 whether or not a null has ever been in it. Taking that at face value would fail
 every `nullable: false` declaration in every project, so an all-nullable answer
 is treated as no answer and the check is skipped.
 
-In practice that means `nullable:` is documentation on a normal model, and an
-enforced check only where the object carries a real NOT NULL constraint. For a
-data-level guarantee, use `no_nulls(column)` in `assertions:` instead, which
-queries the rows.
+So on a normal model `nullable:` is documentation. To check the rows, use `no_nulls(column)` in `assertions:`.
 
 ### When the check runs
 
@@ -130,9 +125,6 @@ queries the rows.
 | The pre-build gate in `havn serve` pipelines | The same bind pass, before the first transform runs |
 | A model the bind pass did not cover | The schema recorded in `_havn.model_columns` at its last build |
 | `havn contracts`, `havn check`, `POST /api/contracts/run` | A live `DESCRIBE` of the built table |
-
-All four produce the same findings from the same code, so the pre-build and
-post-build reports cannot disagree with each other.
 
 ### Schema drift without a contract
 
@@ -144,9 +136,7 @@ warning  gold.orders  output schema of gold.orders changes: added region;
                       removed legacy_id; retyped amount INTEGER -> BIGINT
 ```
 
-It is **off by default**, because the equivalence rules have not been tuned on
-a real project yet and a warning that fires on every model is a warning nobody
-reads. Turn it on per project:
+It is off by default. Turn it on for the project:
 
 ```yaml
 # project.yml
@@ -162,129 +152,59 @@ havn validate --schema-drift
 
 ## Assertion Types
 
-Contracts support the same assertion expressions as inline `@assert` directives:
+The expressions are the same as in `@assert` lines:
 
-### `row_count > N`
+| Assertion | Passes when |
+|-----------|-------------|
+| `row_count > 0` | The table has more rows than that. Any comparison and number |
+| `unique(order_id)` | No value appears twice |
+| `no_nulls(customer_id)` | Every row has a value |
+| `accepted_values(status, ['pending', 'shipped'])` | Every value is in the list |
+| `total_amount >= 0` | The expression is true for every row |
+| `AVG(amount) > 0` | The expression with an aggregate is true for the table |
+| `row_count > {previous * 0.9}` | The table has at least 90% of the rows it had at the last run |
+| `freshness < 24h` | The model was built in the last 24 hours |
 
-```yaml
-assertions:
-  - row_count > 0
-  - row_count > 1000
-  - row_count >= 100
-```
+`{previous}` accepts `* N`, `/ N`, `+ N` and `- N`. The units for freshness are `s`, `m` (minutes), `h` and `d`. Put quotes around an expression that contains a colon, or that starts with a quote or a brace.
 
-### `unique(column)`
-
-```yaml
-assertions:
-  - unique(order_id)
-  - unique(email)
-```
-
-### `no_nulls(column)`
-
-```yaml
-assertions:
-  - no_nulls(customer_id)
-  - no_nulls(email)
-```
-
-### `accepted_values(column, [values])`
-
-```yaml
-assertions:
-  - accepted_values(status, ['pending', 'shipped', 'delivered'])
-```
-
-### Custom SQL Expressions
-
-```yaml
-assertions:
-  - "AVG(amount) > 0"
-  - "MAX(created_at) > CURRENT_DATE - INTERVAL '7 days'"
-```
+A freshness assertion is skipped when the contract is checked against a scratch build, such as the verification of a change set.
 
 ## Severity Levels
 
-### `error` (default)
+`severity` is `error` (the default, "must pass" in the web UI) or `warn` ("warning"). It is shown with the result, on the Home page and in the history, and `notify` only reacts to `error`. With `escalate_after: 3`, a `warn` contract counts as `error` from the third failure in a row.
 
-Contract failures with `error` severity cause `havn check` and `havn contracts` to exit with code 1. Use this for critical data quality rules that must be enforced.
-
-### `warn`
-
-Contract failures with `warn` severity are reported but do not cause command failure. Use this for aspirational quality goals or non-critical checks.
-
-```yaml
-contracts:
-  - name: revenue_positive
-    model: gold.daily_revenue
-    severity: error                # Must pass
-    assertions:
-      - row_count > 0
-
-  - name: high_cardinality
-    model: gold.daily_revenue
-    severity: warn                 # Nice to have
-    assertions:
-      - "COUNT(DISTINCT region) > 5"
-```
-
-## Relative Thresholds and Freshness
-
-Contract assertions also accept a threshold relative to the last run and a freshness check:
-
-```yaml
-assertions:
-  - "row_count > {previous * 0.9}"    # at least 90% of the previous run's row count
-  - "freshness < 24h"                 # the model was built within 24 hours (also 7d)
-```
-
-`{previous}` accepts `* N`, `/ N`, `+ N` and `- N`. A freshness assertion is skipped when a contract is evaluated against a scratch build, such as a change set verification.
+`havn contracts` and `havn check` exit with 1 when any contract fails, also one with `severity: warn`.
 
 ## Running Contracts
 
-### Run All Contracts
-
 ```bash
-havn contracts
+havn contracts                     # all of them
+havn contracts orders_not_empty    # by contract name
+havn contracts gold.orders         # by model
+havn contracts --history           # earlier results, newest first
 ```
-
-Discovers all YAML files in `contracts/`, evaluates each contract, and reports results:
 
 ```
 Running 3 contract(s)...
 
   PASS  orders_not_empty (gold.orders) [12ms]
          pass  row_count > 0
-         pass  unique(order_id)
          pass  no_nulls(order_id)
-
-  FAIL  customers_fresh (silver.customers) [8ms]
-         pass  row_count > 0
-         FAIL  "MAX(updated_at) > CURRENT_DATE - INTERVAL '24 hours'" (value: false)
-
+         pass  unique(order_id)
   PASS  revenue_check (gold.daily_revenue) [5ms]
          pass  row_count > 0
+  FAIL  regions_have_data (gold.region_risk) [3ms]
+         pass  row_count > 0
+         FAIL  no_nulls(region) (1 nulls out of 237 rows (0.4%))
 
-2 contract(s) passed, 1 failed.
+1 contract(s) failed, 2 passed.
 ```
 
-### Run Specific Contracts
+The contracts run against the active environment. To check another one, use `havn check --env prod`, which also validates the models and runs their assertions and [unit tests](unit-tests.md).
 
-Filter by contract name or model name:
+### In the Web UI
 
-```bash
-havn contracts orders_not_empty
-havn contracts gold.orders
-```
-
-### View Contract History
-
-```bash
-havn contracts --history
-```
-
-Shows the pass/fail history of all contract evaluations, ordered by most recent.
+Open **Quality** under **Observe** and choose **Contracts**. **Run contracts** runs them all. Click a contract to see every rule with its result, and **Show run history** to see earlier runs. **Check** in the **Run** menu runs the contracts together with validation and assertions.
 
 ## Contract History
 
@@ -301,29 +221,16 @@ Every contract evaluation is recorded in `_havn.contract_results`:
 | `consecutive_failures` | INTEGER | Failures in a row up to and including this one; drives `escalate_after` |
 | `checked_at` | TIMESTAMP | Evaluation timestamp |
 
-### History via API
+## API
 
-```bash
-curl http://localhost:3000/api/contracts/history
-```
+| Endpoint | Purpose |
+|----------|---------|
+| `GET /api/contracts` | All contracts with their models, rules and columns |
+| `POST /api/contracts/run` | Run them |
+| `GET /api/contracts/history` | Earlier results |
+| `GET /api/contracts/{model_name}/history` | Earlier results for one model |
 
-## Contracts via API
-
-### List Contracts
-
-```bash
-curl http://localhost:3000/api/contracts
-```
-
-Returns all discovered contracts with their names, models, assertions, and severity.
-
-### Run Contracts
-
-```bash
-curl -X POST http://localhost:3000/api/contracts/run
-```
-
-Returns:
+A run returns:
 
 ```json
 {
@@ -346,49 +253,20 @@ Returns:
 }
 ```
 
-## Contracts in havn check
+## Contracts or Assertions
 
-The `havn check` command includes contract evaluation:
+| | `@assert` in the model | Contract |
+|---|---|---|
+| Written in | The SQL file | A YAML file in `contracts/` |
+| Checked | After every build of the model | Columns before the build, in `havn validate`. Rows when you run `havn contracts` or `havn check` |
+| Can declare columns | No | Yes |
+| History | `_havn.assertion_results` | `_havn.contract_results` |
 
-```bash
-havn check
-```
-
-This runs:
-1. SQL model validation
-2. Inline assertions (`@assert`)
-3. YAML contracts from `contracts/`
-4. Model unit tests from `tests/unit/` (skip with `--no-unit-tests`)
-
-All four must pass for `havn check` to exit with code 0.
-
-## Contracts vs Inline Assertions
-
-| Feature | Inline Assertions | YAML Contracts |
-|---------|-------------------|----------------|
-| Location | Inside SQL files | Separate YAML files |
-| Evaluated | During `havn transform` | Column declarations during `havn validate`, before the build; assertions during `havn contracts` or `havn check` |
-| Severity | `error` by default; `, severity=warn` per assertion | `error` or `warn` per contract |
-| History | Stored in `assertion_results` | Stored in `contract_results` |
-| Use case | Model-specific checks | Cross-model, reusable rules |
-
-Use inline assertions for model-specific quality checks that should run on every build. Use contracts for cross-cutting quality rules, SLA enforcement, and checks that should be run independently of transforms.
-
-## Best Practices
-
-1. **Start with row_count** -- Every critical table should have `row_count > 0` as a minimum quality check.
-
-2. **Enforce primary keys** -- Use `unique(pk_column)` and `no_nulls(pk_column)` for every table that has a primary key.
-
-3. **Use severity wisely** -- Reserve `error` for must-have guarantees. Use `warn` for aspirational goals or new checks that are not yet enforced.
-
-4. **Organize by domain** -- Group related contracts in the same YAML file: `contracts/finance.yml`, `contracts/customers.yml`, etc.
-
-5. **Run in CI/CD** -- Add `havn contracts` to your CI/CD pipeline to catch quality regressions before deployment.
+A good start is `row_count > 0` and a unique key without nulls for every table others depend on. Group contracts by subject, for example `contracts/finance.yml`, and run `havn check` in CI.
 
 ## Related Pages
 
-- [Quality](quality) -- Data quality overview
-- [Transforms](transforms) -- Inline assertions in SQL models
-- [CLI Reference](cli-reference) -- Contract-related commands
-- [API Reference](api-reference) -- Contract API endpoints
+- [Quality](quality.md): freshness, profiles, anomalies
+- [Transforms](transforms.md): `@assert` in SQL models
+- [Unit Tests](unit-tests.md): check a model on rows you write yourself
+- [Sentinel](sentinel.md): notice when a source changes its columns

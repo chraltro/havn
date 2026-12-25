@@ -204,13 +204,7 @@ def strip_sql_comments_and_strings(sql: str) -> str:
 
 
 _IDENT_RE = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
-_FUNCTION_CALL_RE = re.compile(r'([A-Za-z_][A-Za-z0-9_]*)\s*\(')
-_QUOTED_FUNCTION_CALL_RE = re.compile(r'"([A-Za-z_][A-Za-z0-9_]*)"\s*\(')
-# A string literal (already normalised to '') in table position — i.e. right
-# after FROM or JOIN, optionally wrapped in one layer of parentheses. This is
-# DuckDB's file replacement-scan syntax.
-_REPLACEMENT_SCAN_RE = re.compile(r"\b(?:from|join)\s*\(?\s*''", re.IGNORECASE)
-# DuckDB also resolves a DOUBLE-quoted path in table position as a replacement
+# DuckDB resolves a DOUBLE-quoted path in table position as a replacement
 # scan (FROM "/etc/passwd" reads the file just like FROM '/etc/passwd'). Double
 # quotes are not stripped above because they normally delimit identifiers, so
 # match only file-shaped ones. Three shapes count:

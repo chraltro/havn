@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Optional
 
 import typer
 from rich.console import Console
@@ -128,40 +127,40 @@ def _warehouse_exists(config, project_dir: Path) -> bool:
 
 # Import submodules so they register their commands on `app`.
 # Order doesn't matter for registration, but keep alphabetical for clarity.
-from havn.cli import admin  # noqa: E402, F401
-from havn.cli import ai  # noqa: E402, F401
-from havn.cli import branch  # noqa: E402, F401
-from havn.cli import ask  # noqa: E402, F401
-from havn.cli import connectors  # noqa: E402, F401
-from havn.cli import diff  # noqa: E402, F401
-from havn.cli import env  # noqa: E402, F401
+import havn.cli.admin  # noqa: E402, F401
+import havn.cli.ai  # noqa: E402, F401
+import havn.cli.branch  # noqa: E402, F401
+import havn.cli.ask  # noqa: E402, F401
+import havn.cli.connectors  # noqa: E402, F401
+import havn.cli.diff  # noqa: E402, F401
+import havn.cli.env  # noqa: E402, F401
 from havn.cli.flight import app as flight_app  # noqa: E402
-from havn.cli import deploy  # noqa: E402, F401
-from havn.cli import jobs  # noqa: E402, F401
-from havn.cli import live  # noqa: E402, F401
-from havn.cli import macros  # noqa: E402, F401
-from havn.cli import mcp  # noqa: E402, F401
+import havn.cli.deploy  # noqa: E402, F401
+import havn.cli.jobs  # noqa: E402, F401
+import havn.cli.live  # noqa: E402, F401
+import havn.cli.macros  # noqa: E402, F401
+import havn.cli.mcp  # noqa: E402, F401
 from havn.cli.metrics import metrics_app  # noqa: E402
-from havn.cli import migrate  # noqa: E402, F401
-from havn.cli import models  # noqa: E402, F401
-from havn.cli import packages  # noqa: E402, F401
-from havn.cli import perf  # noqa: E402, F401
-from havn.cli import pipeline  # noqa: E402, F401
-from havn.cli import pr  # noqa: E402, F401
-from havn.cli import project  # noqa: E402, F401
-from havn.cli import quality  # noqa: E402, F401
-from havn.cli import query  # noqa: E402, F401
-from havn.cli import registry  # noqa: E402, F401
-from havn.cli import rename  # noqa: E402, F401
-from havn.cli import reports  # noqa: E402, F401
-from havn.cli import shell  # noqa: E402, F401
-from havn.cli import masking  # noqa: E402, F401
-from havn.cli import governance  # noqa: E402, F401
-from havn.cli import rewind  # noqa: E402, F401
-from havn.cli import sentinel  # noqa: E402, F401
-from havn.cli import streaming  # noqa: E402, F401
-from havn.cli import unit_tests  # noqa: E402, F401
-from havn.cli import version  # noqa: E402, F401
+import havn.cli.migrate  # noqa: E402, F401
+import havn.cli.models  # noqa: E402, F401
+import havn.cli.packages  # noqa: E402, F401
+import havn.cli.perf  # noqa: E402, F401
+import havn.cli.pipeline  # noqa: E402, F401
+import havn.cli.pr  # noqa: E402, F401
+import havn.cli.project  # noqa: E402, F401
+import havn.cli.quality  # noqa: E402, F401
+import havn.cli.query  # noqa: E402, F401
+import havn.cli.registry  # noqa: E402, F401
+import havn.cli.rename  # noqa: E402, F401
+import havn.cli.reports  # noqa: E402, F401
+import havn.cli.shell  # noqa: E402, F401
+import havn.cli.masking  # noqa: E402, F401
+import havn.cli.governance  # noqa: E402, F401
+import havn.cli.rewind  # noqa: E402, F401
+import havn.cli.sentinel  # noqa: E402, F401
+import havn.cli.streaming  # noqa: E402, F401
+import havn.cli.unit_tests  # noqa: E402, F401
+import havn.cli.version  # noqa: E402, F401
 
 app.add_typer(flight_app, name="flight")
 app.add_typer(metrics_app, name="metrics")

@@ -303,10 +303,10 @@ def test_static_error_fails_the_build(project, conn):
 
 
 def test_timeout(project, conn, monkeypatch):
-    import havn.engine.runner as runner
+    from havn.engine import script_supervisor
 
-    monkeypatch.setattr(runner, "SCRIPT_POLL_INTERVAL_SECONDS", 0.05)
-    monkeypatch.setattr(runner, "SCRIPT_STOP_GRACE_SECONDS", 2)
+    monkeypatch.setattr(script_supervisor, "SCRIPT_POLL_INTERVAL_SECONDS", 0.05)
+    monkeypatch.setattr(script_supervisor, "SCRIPT_STOP_GRACE_SECONDS", 2)
     _write(
         project / "transform/silver/slow.py",
         """

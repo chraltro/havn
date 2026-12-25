@@ -15,6 +15,7 @@ from havn.engine.connector import (
     register_connector,
     validate_identifier,
 )
+from havn.engine.connector_script import comment, env_name, from_env, literal, sql_text
 
 
 @register_connector
@@ -60,7 +61,7 @@ class RedshiftConnector(BaseConnector):
         try:
             conn.execute("INSTALL postgres; LOAD postgres;")
             conn_str = self._conn_string(config)
-            conn.execute(f"ATTACH '{conn_str}' AS ext_db (TYPE POSTGRES, READ_ONLY)")
+            conn.execute(f"ATTACH '{sql_text(conn_str)}' AS ext_db (TYPE POSTGRES, READ_ONLY)")
             conn.execute("SELECT 1")
             return {"success": True}
         except Exception as e:
@@ -77,7 +78,7 @@ class RedshiftConnector(BaseConnector):
         try:
             conn.execute("INSTALL postgres; LOAD postgres;")
             conn_str = self._conn_string(config)
-            conn.execute(f"ATTACH '{conn_str}' AS ext_db (TYPE POSTGRES, READ_ONLY)")
+            conn.execute(f"ATTACH '{sql_text(conn_str)}' AS ext_db (TYPE POSTGRES, READ_ONLY)")
             rows = conn.execute(
                 "SELECT table_schema, table_name FROM information_schema.tables "
                 "WHERE table_schema = ?",
@@ -110,17 +111,10 @@ class RedshiftConnector(BaseConnector):
             validate_identifier(cdc_column, "cdc_column")
 
         # Resolve env var references for secrets
-        user_env = config.get("user", "")
-        if isinstance(user_env, str) and user_env.startswith("${") and user_env.endswith("}"):
-            user_line = f'user = os.environ.get("{user_env[2:-1]}", "")'
-        else:
-            user_line = f'user = "{user_env}"'
+        user = config.get("user", "")
+        user_line = "user = " + (literal(user) if env_name(user) is None else from_env(user, ""))
 
-        password_env = config.get("password", "")
-        if isinstance(password_env, str) and password_env.startswith("${") and password_env.endswith("}"):
-            password_line = f'password = os.environ.get("{password_env[2:-1]}", "")'
-        else:
-            password_line = f'password = os.environ.get("REDSHIFT_PASSWORD", "")'
+        password_line = "password = " + from_env(config.get("password"), "REDSHIFT_PASSWORD")
 
         table_list = ", ".join(f'"{t}"' for t in tables)
 
@@ -132,7 +126,7 @@ class RedshiftConnector(BaseConnector):
         return f'''\
 """Auto-generated Redshift ingest script.
 
-Syncs tables from {database}.{src_schema} into {target_schema}.* via DuckDB's postgres extension.
+Syncs tables from {comment(database)}.{src_schema} into {target_schema}.* via DuckDB's postgres extension.
 Redshift is wire-compatible with PostgreSQL, so no additional driver is needed.
 """
 
@@ -141,15 +135,16 @@ import os
 {user_line}
 {password_line}
 
-host = "{host}"
-port = {port}
-database = "{database}"
+host = {literal(host)}
+port = {int(port)}
+database = {literal(database)}
 src_schema = "{src_schema}"
 
 conn_str = f"host={{host}} port={{port}} dbname={{database}} user={{user}} password={{password}}"
 
 db.execute("INSTALL postgres; LOAD postgres;")
-db.execute(f"ATTACH '{{conn_str}}' AS redshift_src (TYPE POSTGRES, READ_ONLY)")
+sql_conn_str = conn_str.replace("'", "''")
+db.execute(f"ATTACH '{{sql_conn_str}}' AS redshift_src (TYPE POSTGRES, READ_ONLY)")
 db.execute("CREATE SCHEMA IF NOT EXISTS {target_schema}")
 
 tables = [{table_list}]

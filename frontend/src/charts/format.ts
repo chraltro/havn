@@ -23,9 +23,17 @@ export function number(locale: Locale, v: number, options: Intl.NumberFormatOpti
   return f.format(v);
 }
 
-/** Whole from a thousand up, two decimals below it. */
-export function valueText(locale: Locale, v: number, unit?: string | null): string {
-  const digits = Math.abs(v) >= 1000 || Number.isInteger(v) ? 0 : 2;
+// Whole at two decimals. A sum of floats is 100.00000000000001 as often as 100.
+const isWhole = (v: number) => Number.isInteger(Math.round(v * 100) / 100);
+
+/** The decimals for numbers read together, the same for each: none when one of them is a thousand or more. */
+export function decimals(values: (number | null)[]): 0 | 2 {
+  const known = values.filter((v) => v !== null);
+  return known.some((v) => Math.abs(v) >= 1000) || known.every(isWhole) ? 0 : 2;
+}
+
+/** A number with what it counts. Give `digits` for one that stands in a column with others. */
+export function valueText(locale: Locale, v: number, unit?: string | null, digits: number = decimals([v])): string {
   const text = number(locale, v, { minimumFractionDigits: digits, maximumFractionDigits: digits });
   // English sets the percent sign against the number, Norwegian apart.
   return unit ? text + (unit === "%" && locale === "en" ? "" : "\u00a0") + unit : text;

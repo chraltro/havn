@@ -32,12 +32,6 @@ def _functions(types: tuple[str, ...]) -> set[str]:
     return {r[0] for r in rows}
 
 
-def _exists(name: str) -> bool:
-    return bool(duckdb.connect().execute(
-        "SELECT count(*) FROM duckdb_functions() WHERE function_name = ?", [name]
-    ).fetchall()[0][0])
-
-
 # ---------------------------------------------------------------------------
 # Every built-in function is classified
 # ---------------------------------------------------------------------------

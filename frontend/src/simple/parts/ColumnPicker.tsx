@@ -120,7 +120,7 @@ export default function ColumnPicker({ tables, decisions, onChange, disabled }: 
         <ul className="sv-rows sv-hidden">
           {rows.map(({ table, column }) => (
             <li key={`${tableKey(table)}.${column.name}`}>
-              <span className="sv-col">{column.name}</span>
+              <span className="sv-col">{column.label ?? column.name}</span>
               <span className="sv-small">
                 {column.reason
                   ? t("columns.because", { table: table.label, reason: column.reason })
@@ -130,7 +130,7 @@ export default function ColumnPicker({ tables, decisions, onChange, disabled }: 
                 small
                 disabled={disabled}
                 data-col={`${tableKey(table)}.${column.name}`}
-                aria-label={t("columns.show_named", { column: column.name, table: table.label })}
+                aria-label={t("columns.show_named", { column: column.label ?? column.name, table: table.label })}
                 onClick={() => set(tableKey(table), column.name, true)}
               >
                 {t("columns.show")}
@@ -161,10 +161,10 @@ export default function ColumnPicker({ tables, decisions, onChange, disabled }: 
                         className="sv-btn sv-btn-secondary sv-btn-row"
                         disabled={disabled}
                         data-col={`${key}.${c.name}`}
-                        aria-label={t("columns.hide_named", { column: c.name, table: table.label })}
+                        aria-label={t("columns.hide_named", { column: c.label ?? c.name, table: table.label })}
                         onClick={() => set(key, c.name, false)}
                       >
-                        {c.name}
+                        {c.label ?? c.name}
                         <span className="sv-toggle-word">{t("columns.hide")}</span>
                       </button>
                     </li>

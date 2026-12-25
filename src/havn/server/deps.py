@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import atexit
-import json
 import logging
-import re
 import threading
 import time
 from contextlib import contextmanager
@@ -14,16 +12,18 @@ from typing import Annotated, Any, Generator
 
 import duckdb
 from fastapi import Depends, HTTPException, Request
-from pydantic import BaseModel, Field
 
 from havn.config import load_project
-from havn.engine.database import ensure_meta_table
+
+# The redundant aliases mark names that route modules import from here.
+from havn.engine.database import ensure_meta_table as ensure_meta_table
 from havn.engine.transform import (
-    build_dag,
+    build_dag as build_dag,
     discover_all_models,
     discover_models,
-    run_transform,
+    run_transform as run_transform,
 )
+from havn.engine.utils import serialize_value
 
 logger = logging.getLogger("havn.server")
 
@@ -251,20 +251,6 @@ def _require_db(backend: "WarehouseBackend") -> None:
 
 
 # ---------------------------------------------------------------------------
-# Database dependency injection
-# ---------------------------------------------------------------------------
-
-
-def _get_db_resource_limits() -> tuple[str | None, int | None]:
-    """Get memory_limit and threads from project config."""
-    try:
-        config = _get_config()
-        return config.database.memory_limit, config.database.threads
-    except Exception:
-        return None, None
-
-
-# ---------------------------------------------------------------------------
 # Write queue + read pool
 # ---------------------------------------------------------------------------
 # The server holds one connection to the warehouse. The WriteQueue
@@ -274,8 +260,6 @@ def _get_db_resource_limits() -> tuple[str | None, int | None]:
 #
 # The FastAPI dependency injectors still yield cursors, so existing
 # route handlers are unchanged.
-
-import threading
 
 from havn.engine.backends import WarehouseBackend, create_backend
 from havn.engine.write_queue import WriteQueue, create_read_pool, SharedConnPool, cursor_for
@@ -317,7 +301,7 @@ def _get_backend() -> WarehouseBackend:
     return _backend
 
 
-def _get_shared_conn(*, require_exists: bool = False) -> duckdb.DuckDBPyConnection:
+def _get_shared_conn() -> duckdb.DuckDBPyConnection:
     """Get the write connection (for backward compatibility).
 
     Prefer using ``_get_write_queue()`` or ``_get_read_pool()`` directly.
@@ -1156,14 +1140,8 @@ def _release_rate_limit(key: str) -> None:
 # Utility functions
 # ---------------------------------------------------------------------------
 
-
-def _serialize(value: Any) -> Any:
-    """Make values JSON-serializable."""
-    if value is None:
-        return None
-    if isinstance(value, (int, float, str, bool)):
-        return value
-    return str(value)
+# The name route modules import it by.
+_serialize = serialize_value
 
 
 def _detect_language(path: Path) -> str:

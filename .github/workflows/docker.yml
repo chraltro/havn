@@ -27,6 +27,7 @@ on:
       - ".dockerignore"
       - "pyproject.toml"
       - "hatch_build.py"
+      - "mkdocs.yml"
       - ".github/workflows/docker.yml"
 
 permissions:

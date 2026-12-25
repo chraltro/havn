@@ -277,7 +277,7 @@ def list_ctes_endpoint(request: Request, req: CteRequest) -> dict:
     # Directive lines are blanked in place, so line numbers still match the
     # buffer the editor is showing. Character offsets do not (a blanked line
     # is shorter than the original); this route only uses lines. Anything that
-    # needs offsets must go through the per-line map in engine/rename.py.
+    # needs offsets must go through the per-line map in engine/rename.
     query = strip_config_comments(req.content)
     try:
         ctes, active = enumerate_ctes(query, line=req.line)

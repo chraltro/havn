@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -90,7 +89,7 @@ def _headline(conn, a: dict, metrics: dict, user: dict, got: dict, locale: str) 
     from havn.engine.wizard.plan import unit
 
     try:
-        return headline_payload(answers.headline(conn, a, metrics, user, got), unit(a, locale))
+        return headline_payload(answers.headline(conn, a, metrics, user, got), unit(a, locale), locale)
     except Exception:  # noqa: BLE001 - the rows still show; the reason is logged for the engineer
         logger.warning("No headline for answer %s", a.get("slug"), exc_info=True)
         return None
@@ -114,6 +113,14 @@ def _metrics() -> dict:
     return metrics
 
 
+def _sources(conn) -> Any:
+    from havn.engine.transform.discovery import discover_all_models
+    from havn.engine.wizard import parts, warehouse
+
+    project_dir = _get_project_dir()
+    return parts.source_map(project_dir, discover_all_models(project_dir, _get_config()), warehouse.source_columns(conn))
+
+
 def _has(user: dict, *permissions: str) -> bool:
     from havn.engine.auth import has_permission
 
@@ -128,15 +135,9 @@ def _last_built(conn, models: list[str]) -> Any:
 
 
 def _last_sync(conn, script: str) -> tuple[Any, Any, str | None]:
-    """When the ingest script last loaded data, when it last ran, and how that run ended."""
-    name = script.rsplit("/", 1)[-1]
-    try:
-        row = conn.execute(
-            "SELECT max(coalesce(finished_at, started_at)) FILTER (WHERE status = 'success'), "
-            "max(coalesce(finished_at, started_at)), arg_max(status, started_at) FROM _havn.run_log WHERE target IN (?, ?)", [script, name]).fetchone()
-    except Exception:  # noqa: BLE001 - no run log yet
-        return None, None, None
-    return row
+    from havn.engine.wizard import warehouse
+
+    return warehouse.last_sync(conn, script)
 
 
 # ---------------------------------------------------------------------------
@@ -153,15 +154,21 @@ def simple_config() -> dict:
 def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
     _require_enabled()
     user = _require_permission(request, "read")
-    from havn.engine.wizard import answers, library, sessions, warehouse
+    from havn.engine.wizard import answers, sessions, warehouse
     from havn.engine.wizard.copy import pick
-    from havn.engine.wizard.flows.new_source import connections
+    from havn.engine.wizard.flows import spreadsheet
+    from havn.engine.wizard.flows.new_source import (
+        company_text,
+        connections,
+        source_label,
+    )
+    from havn.engine.wizard.plan import caveat
+    from havn.server.routes.simple_reports import drafts_to_review
 
     project_dir = _get_project_dir()
     locale = _locale(request)
     sources = []
     for name, entry in sorted(connections(project_dir).items()):
-        src = library.source(entry.get("connector") or "")
         rows = 0
         for table in entry.get("tables") or []:
             if warehouse.table_exists(conn, "landing", table):
@@ -170,18 +177,21 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
         sources.append({
             "name": name,
             "connector": entry.get("connector"),
-            "label": pick(src.label, locale) if src else name,
+            "label": source_label(name, entry, locale),
             "tables": list(entry.get("tables") or []),
             "rows": rows,
             "last_sync_at": _stamp(ran),
             "status": "ok" if status == "success" else ("failed" if status else "never"),
+            "replaceable": entry.get("connector") == spreadsheet.CONNECTOR,
+            "test_server": bool(entry.get("test_server")),
+            "company": company_text(entry.get("company"), locale),
         })
 
     metrics = _metrics()
     items = []
     for a in answers.list_answers(project_dir):
         item = {"slug": a["slug"], "title": pick(a.get("title"), locale), "updated_at": a.get("created_at"),
-                "status": "ok", "preview": None, "headline": None, "checks": []}
+                "status": "ok", "preview": None, "headline": None, "caveat": caveat(a, locale), "checks": []}
         stored = answers.load_checks(project_dir, a["slug"])
         try:
             got = _read(conn, answers.answer_sql(a, metrics), user)
@@ -212,6 +222,7 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
             {"id": s.id, "kind": s.kind, "state": s.state, "updated_at": s.updated_at}
             for s in sessions.list_open(project_dir, str(user.get("username")))
         ],
+        "review": drafts_to_review(conn, user),
     }
 
 
@@ -227,6 +238,7 @@ def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
     from havn.engine.wizard import answers
     from havn.engine.wizard.copy import pick
     from havn.engine.wizard.flows.new_source import connections
+    from havn.engine.wizard.plan import caveat
 
     a = _answer_or_404(slug)
     locale = _locale(request)
@@ -243,6 +255,7 @@ def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
             "slug": slug,
             "title": pick(a.get("title"), locale),
             "summary": pick(a.get("summary"), locale),
+            "caveat": caveat(a, locale),
             "steps": list(pick(a.get("steps"), locale) or []),
             "assumptions": list(pick(a.get("assumptions"), locale) or []),
             "origin": a.get("origin"),
@@ -304,7 +317,8 @@ def check_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
     from havn.engine.wizard.reconcile import reconcile
 
     a = _answer_or_404(slug)
-    checks = reconcile(conn, answers.as_plan(a), _metrics(), seed=str(a.get("session_id") or slug))
+    checks = reconcile(conn, answers.as_plan(a), _metrics(), seed=str(a.get("session_id") or slug),
+                       sources=_sources(conn))
     built = answers.built_at(conn, list(a.get("models") or []))
     saved = answers.save_checks(_get_project_dir(), slug, checks, built=built)
     return {**saved, "checks": answers.shown_checks(conn, _get_project_dir(), saved["checks"], a, user, _locale(request))}
@@ -325,13 +339,6 @@ def _drill_params(a: dict, request: Request) -> dict:
     if missing:
         raise HTTPException(400, f"Missing drill parameter: {', '.join(missing)}")
     return {p: given[p] for p in allowed}
-
-
-def _aggregate(values: list, how: str) -> Decimal | None:
-    """Summed in Decimal, like reconciliation; ``_json`` makes it a float on the way out."""
-    from havn.engine.wizard.reconcile import _aggregate as agg
-
-    return agg(values, how)
 
 
 def _chain(conn, a: dict, locale: str) -> list[dict]:
@@ -381,18 +388,19 @@ def drill_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
 def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
     """The rows behind one number of ``a``: a confirmed answer, or the one a wizard session shows."""
     from havn.engine.wizard import answers
+    from havn.engine.wizard.reconcile import drill_value
 
     drill = a.get("drill") or {}
     if not drill.get("sql"):
         raise HTTPException(404, "This answer has no drill")
     params = _drill_params(a, request)
     got = _read(conn, str(drill["sql"]), user, params=params or None, limit=answers.DRILL_ROW_CAP)
-    measure = str(drill.get("measure_column") or "").lower()
-    names = [c.lower() for c in got["columns"]]
     aggregate_value = None
-    if drill.get("aggregate") not in (None, "none") and measure in names and not got["truncated"]:
-        at = names.index(measure)
-        aggregate_value = _aggregate([r[at] for r in got["rows"]], str(drill["aggregate"]))
+    needs = [drill.get("measure_column")] + ([drill.get("denominator_column")] if drill.get("aggregate") == "ratio" else [])
+    has_them = {str(n or "").lower() for n in needs} <= {c.lower() for c in got["columns"]}
+    if drill.get("aggregate") not in (None, "none") and has_them and not got["truncated"]:
+        # Summed in Decimal, like reconciliation; _json makes it a float on the way out.
+        aggregate_value = drill_value(got["columns"], got["rows"], drill)
     locale = _locale(request)
     out = _table(got, a, locale)
     out["aggregate_value"] = _json(aggregate_value)
@@ -485,10 +493,28 @@ def _source_tables(conn, name: str) -> tuple[dict, list[dict]]:
 
     entry = connections(_get_project_dir()).get(name)
     if entry is None:
-        raise HTTPException(404, "Source not found")
+        return {}, _loose_table(conn, name)
     loaded = [{"schema": "landing", "name": t, "row_count": warehouse.row_count(conn, "landing", t)}
               for t in entry.get("tables") or [] if warehouse.table_exists(conn, "landing", t)]
     return entry, loaded
+
+
+def _loose_table(conn, name: str) -> list[dict]:
+    """A landing or bronze table named ``schema.table`` that no source of the wizard's made."""
+    import duckdb
+
+    from havn.engine.wizard import warehouse
+    from havn.engine.wizard.tables import source_tables
+
+    found = next((t for t in source_tables(conn, _get_project_dir())
+                  if not t["source"] and f"{t['schema']}.{t['name']}".lower() == name.lower()), None)
+    if found is None:
+        raise HTTPException(404, "Source not found")
+    try:
+        rows = warehouse.row_count(conn, found["schema"], found["name"])
+    except duckdb.Error:  # a view of something that is gone
+        raise HTTPException(409, "The table cannot be read") from None
+    return [{"schema": found["schema"], "name": found["name"], "row_count": rows}]
 
 
 def _visibility_props(conn, name: str, locale: str) -> tuple[dict, dict]:
@@ -496,13 +522,24 @@ def _visibility_props(conn, name: str, locale: str) -> tuple[dict, dict]:
     from havn.engine.wizard.flows.new_source import column_review_tables
 
     entry, loaded = _source_tables(conn, name)
-    props = {"tables": column_review_tables(conn, loaded, locale),
+    props = {"tables": column_review_tables(conn, loaded, locale, entry),
              "labels": {"visible": t("visibility.visible", locale), "hidden": t("visibility.hidden", locale)}}
     return entry, props
 
 
+@router.get("/api/simple/tables")
+def list_tables(request: Request, conn: DbConnReadOnly) -> dict:
+    """Every table a question can read: its source, and how many columns have no choice yet."""
+    _require_enabled()
+    user = _require_permission(request, "read")
+    from havn.engine.wizard.tables import source_tables
+
+    return {"tables": source_tables(conn, _get_project_dir()), "can_decide": _has(user, "manage_users")}
+
+
 @router.get("/api/simple/sources/{name}/visibility")
 def get_visibility(name: str, request: Request, conn: DbConnReadOnly) -> dict:
+    """The columns of a source's tables. ``name`` is the source's, or ``schema.table`` for a table without one."""
     _require_enabled()
     _require_permission(request, "manage_users")
     _, props = _visibility_props(conn, name, _locale(request))
@@ -522,6 +559,7 @@ def put_visibility(name: str, body: VisibilityRequest, request: Request, conn: D
 
     from havn.engine.ai.gate import set_visibility
     from havn.engine.wizard import library
+    from havn.engine.wizard.flows import spreadsheet
     from havn.engine.wizard.flows.new_source import apply_pack_visibility
     from havn.engine.wizard.steps import FieldErrors, validate_answer
 
@@ -541,6 +579,8 @@ def put_visibility(name: str, body: VisibilityRequest, request: Request, conn: D
     src = library.source(entry.get("connector") or "")
     if src and src.pack_visibility:
         apply_pack_visibility(conn, src, username)
+    if entry.get("views"):
+        spreadsheet.apply_view_visibility(conn, entry, username)
     _, saved = _visibility_props(conn, name, locale)
     return saved
 

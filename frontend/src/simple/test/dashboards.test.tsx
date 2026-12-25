@@ -60,7 +60,7 @@ describe("a dashboard", () => {
     const text = plain(tile.textContent);
     expect(text).toContain("6 412 225desember 2025 til november 2026");
     expect(text).toContain("−1,7 % mot de tolv månedene før");
-    expect(text).toContain("ikke kontrollert mot kilden");
+    expect(text).toContain("Stemmer med: Salg og varekostnad i hovedboken");
     expect(text).toContain("Oppdatert");
     expect(within(tile).getByRole("link")).toHaveAttribute("href", "/simple/a/gross-margin-per-month");
   });

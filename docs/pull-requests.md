@@ -1,0 +1,198 @@
+# Pull Requests
+
+havn has its own pull requests, for reviewing a change to the models together with the data it produces. A PR is a JSON file in `.havn/prs/`, committed to git next to your SQL, so the review history travels with the repository and needs no hosted service.
+
+havn can **build** the PR: it copies your warehouse, runs the branch's models on the copy, and compares every table with the original. Reviewers then see which rows change, as well as which lines of SQL.
+
+If your team reviews on GitHub, `havn ci generate` puts the same kind of data diff on GitHub pull requests instead; see [Branches](branches.md).
+
+## Concepts
+
+- **PR files**: `.havn/prs/<id>.json` stores the PR state (title, branches, comments, approvals). It is committed to git and shared by pushing the branch.
+- **Build results**: `_havn.pr_builds` in the warehouse stores the outcome of each build. It stays on the machine that built.
+- **AI review**: the review prompt goes to your own agent (Claude Code, Codex or Gemini) in the agent sidebar. The server needs no API key for it.
+
+## Creating a PR
+
+### Via CLI
+
+```bash
+havn pr create \
+  --branch feature/new-revenue-model \
+  --title "Add revenue_summary gold model" \
+  --description "Aggregates orders by month and region" \
+  --base main
+```
+
+Options:
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--branch, -b` | required | The PR's source branch (head) |
+| `--title, -t` | required | Short title |
+| `--description, -d` | `""` | Longer description |
+| `--base` | `"main"` | Branch to merge into |
+| `--author, -a` | `"local"` | Author name |
+| `--no-approval` | off | Skip the approval requirement |
+
+After creation, commit and push `.havn/prs/<id>.json` to share the PR with teammates.
+
+### Via Web UI
+
+Open the **Git** tab (under **Build**), choose **Reviews** and click **+ New PR**.
+
+## Building a PR
+
+Building runs the PR branch's SQL models in an isolated environment and diffs every table against main.
+
+```bash
+havn pr build <pr-id>
+```
+
+What happens:
+
+1. A git worktree is created at `.havn/pr-build/<pr-id>/` pinned to the PR branch's commit.
+2. The main warehouse is cloned into the worktree so landing tables (raw data) are available.
+3. `havn transform` runs inside the worktree using the PR branch's SQL.
+4. Every table in the warehouse is compared: row counts, added rows, removed rows, schema changes.
+5. Results are stored in `_havn.pr_builds` and the worktree is removed.
+
+Sample output:
+
+```
+Building PR feature-revenue...
+success -- 3420ms
+
+Data diff:
+  modified   gold.revenue_summary: 1234 -> 1289 (+55)
+  unchanged  silver.orders
+  added      gold.revenue_by_region: 0 -> 142
+```
+
+The worktree directory (`.havn/pr-build/`) is gitignored. It is always cleaned up after the build, even on failure.
+
+## Reviewing a PR
+
+### Listing and Showing
+
+```bash
+havn pr                         # List all PRs
+havn pr --status open           # Filter by status (open / merged / closed)
+havn pr show <pr-id>            # Full detail: status, build diff, comments
+```
+
+### Comments
+
+```bash
+havn pr comment <pr-id> "Looks good, one question about the join key"
+```
+
+### Approving
+
+```bash
+havn pr approve <pr-id> --reviewer alice
+```
+
+### Requesting Changes
+
+```bash
+havn pr request-changes <pr-id> --reviewer bob --reason "Missing index on customer_id"
+```
+
+### AI Review
+
+```bash
+# Print the review prompt (includes PR metadata and build diff)
+havn pr review <pr-id>
+
+# Pipe directly to your agent
+havn pr review <pr-id> --ai | claude
+```
+
+In the web UI, click the **AI Review** button on any PR. The prompt goes to the agent in the sidebar, and its answer stays there. Copy what you want to keep into a comment.
+
+### File Diff
+
+```bash
+havn pr diff <pr-id>
+```
+
+Shows the list of files changed between the PR branch and its base branch.
+
+## Merging a PR
+
+```bash
+havn pr merge <pr-id> --user alice
+```
+
+Preconditions checked before merge:
+
+1. PR status is `open`.
+2. Unless the PR was created with `--no-approval`, someone other than the author has approved the latest commit. A new commit on the branch makes earlier approvals stale.
+3. No reviewer has an outstanding change request.
+4. `git merge-tree` reports no conflicts (virtual merge, does not touch the working tree).
+5. The working tree must be clean.
+
+If all checks pass:
+
+- A pre-merge version snapshot is created (see [Versioning](versioning.md)) for rollback.
+- `git merge` runs and produces a merge commit.
+- The PR status is set to `merged`.
+
+### Can-Merge Check
+
+havn uses `git merge-tree` to test mergeability without modifying any files. It uses the 2-arg form on git >= 2.38 and falls back to the 3-arg form on older versions. The working tree is never modified.
+
+## Closing a PR
+
+```bash
+havn pr close <pr-id> --user alice
+```
+
+Marks the PR as `closed` without merging. The branch is not deleted.
+
+## Web UI
+
+The **Reviews** page of the **Git** tab (under **Build**) shows all PRs with:
+
+- Status badges (open, merged, closed)
+- Approval and change-request state
+- Latest build result (row counts, modified tables)
+- Comment thread
+
+Click a PR row to expand the comment thread, build diff, and action buttons (Approve, Request changes, Build, AI Review, Merge, Close).
+
+If the project is not yet a git repository, both the **Status** and **Reviews** sub-tabs show an **Initialize git** button.
+
+**Ship** is the page to merge from. For the selected change it draws the changed models and everything downstream of them, shows the build and which tables' data differ, and lists what merging still needs. If the project defines metrics, the build also shows how each affected metric moves. After a merge, **Deploy** builds the base branch in an environment; see [Environments](environments.md#deploying-to-an-environment).
+
+## Storage Layout
+
+```
+.havn/
+  prs/
+    <pr-id>.json    # PR state (commit this to share)
+  pr-build/         # temporary worktrees (gitignored)
+```
+
+## Full CLI Reference
+
+| Command | Description |
+|---------|-------------|
+| `havn pr` | List all PRs |
+| `havn pr create` | Create a new PR |
+| `havn pr show <id>` | Show PR detail and latest build |
+| `havn pr comment <id> <body>` | Add a comment |
+| `havn pr approve <id>` | Approve the PR |
+| `havn pr request-changes <id>` | Request changes |
+| `havn pr build <id>` | Build in worktree and diff |
+| `havn pr review <id>` | Print AI review prompt |
+| `havn pr merge <id>` | Merge into base branch |
+| `havn pr close <id>` | Close without merging |
+| `havn pr diff <id>` | Show changed files |
+
+## Related Pages
+
+- [Versioning](versioning.md): pre-merge snapshots and restore
+- [Lineage](lineage.md): column-level impact analysis included in build output
+- [Branches](branches.md): a warehouse per git branch, data diff on GitHub pull requests

@@ -7,9 +7,9 @@ import pytest
 
 from havn.engine.notebook import (
     _split_sql_statements,
-    _validate_identifier,
     execute_ingest_cell,
 )
+from havn.engine.utils import validate_identifier as _validate_identifier
 
 
 def test_validate_identifier_valid():

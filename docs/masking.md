@@ -1,337 +1,137 @@
 # Data Masking
 
-havn provides column-level data masking to protect sensitive data. Masking is applied via pre-query SQL rewriting (with post-query fallback), preventing alias bypass and inference attacks. Policies support multiple masking methods, conditional application, and role-based exemptions.
+A masking policy hides the values of a column from the people who should not see them. It names a table, a column, a method, and the roles that still see the real values. Everybody else gets the masked value, in every query, table preview, dashboard and export.
 
-## Masking Methods
+Masking needs [sign-in](auth.md) to be useful: havn has to know who is asking. It protects data from viewers. An editor can run Python and change models, and an admin manages the policies.
 
-havn ships fourteen masking methods covering general redaction, PII categories,
-financial data, and analytics-safe transformations. Use the catalog API
-`GET /api/masking/methods` to fetch the live list with config schemas.
+## Adding a Policy
 
-### General
+### In the Web UI
 
-#### hash
+Open **Masking** under **Settings** and add a policy: choose the table, the column, the method and the exempted roles. The page lists all policies, and you can edit or delete them there.
 
-Replaces the value with the first 8 characters of its SHA-256 hash.
-Deterministic per value, NOT JOIN-safe (use `consistent_hash` for that).
+### On the Command Line
 
-```
-"john@example.com" -> "a1b2c3d4"
-```
-
-#### redact
-
-Replaces the value with `***`.
-
-#### null
-
-Replaces the value with NULL.
-
-#### partial
-
-Shows the first and/or last N characters, masking the middle with `*`.
-
-```
-# show_first=2, show_last=4
-"555-123-4567" -> "55******4567"
+```bash
+havn mask add --schema gold --table customers --column email --method email
+havn mask add --schema gold --table customers --column phone --method partial --show-last 4
+havn mask list
+havn mask remove --id <policy_id>      # the full id
 ```
 
-Configuration: `show_first` (default 0), `show_last` (default 0).
+`havn mask list` shortens the ids. `SHOW MASKING POLICIES` on the **Query** page shows them in full.
 
-#### truncate
+### With SQL
 
-Shows the first N characters followed by `...`. Useful for analytics where
-the column prefix is informative.
-
-Configuration: `length` (default 3).
-
-### PII
-
-#### email
-
-Hides the local part of an email address, keeps the domain.
-
-```
-"john.doe@company.com" -> "***@company.com"
-```
-
-#### phone
-
-Keeps the last N digits of a phone number, masks the rest.
-
-Configuration: `show_last` (default 4).
-
-#### first_initial
-
-Reduces a name to initials separated by periods.
-
-```
-"Jane Smith Doe" -> "J. S. D."
-```
-
-#### ip_address
-
-Masks host octets of an IPv4 address.
-
-```
-# keep_octets=2
-"192.168.1.42" -> "192.168.x.x"
-```
-
-Configuration: `keep_octets` (default 2).
-
-### Financial
-
-#### credit_card
-
-PCI-DSS-compliant: masks all but the last N digits of a credit card number.
-
-```
-"4111-1111-1111-1234" -> "************1234"
-```
-
-Configuration: `show_last` (default 4).
-
-### Analytics-safe
-
-#### range
-
-Buckets a numeric value into a fixed-size range string. Preserves rough
-distributions for analytics while hiding precise values.
-
-```
-# bucket_size=10000
-42_500 -> "40000-50000"
-```
-
-Configuration: `bucket_size` (default 10000).
-
-#### noise
-
-Adds deterministic random noise within `+/- percentage`. Same input always
-returns the same output for a given `seed_key`.
-
-```
-# percentage=10, seed_key="salary"
-50000 -> 51234   (or 48721, etc., but stable per value)
-```
-
-Configuration: `percentage` (default 10.0), `seed_key` (default "").
-
-#### date_shift
-
-Shifts a date or timestamp by a deterministic random number of days within
-`+/- max_days`. Stable per value+seed.
-
-Configuration: `max_days` (default 30), `seed_key` (default "").
-
-#### consistent_hash
-
-JOIN-safe pseudonym: same input always produces the same output. Use this
-when masked columns are used as join keys.
-
-```
-# prefix="cust_", length=8
-"123e4567-..." -> "cust_a1b2c3d4"
-```
-
-Configuration: `prefix` (default ""), `length` (default 8).
-
-## Creating Masking Policies
-
-### Via SQL Commands
-
-havn intercepts special SQL commands in the query editor:
+On the **Query** page:
 
 ```sql
--- Create a policy
 CREATE MASKING POLICY ON gold.customers.email METHOD hash
-
--- Create with role exemptions
 CREATE MASKING POLICY ON gold.customers.ssn METHOD redact EXEMPT admin,editor
-
--- Show all policies
 SHOW MASKING POLICIES
-
--- Drop a policy
 DROP MASKING POLICY <policy_id>
 ```
 
-The SQL command takes only `hash`, `redact`, `null` and `partial` as the method, and takes no method settings. Use the REST API or the UI for the other methods and for settings such as `show_first`.
+The SQL command knows the methods `hash`, `redact`, `null` and `partial`, and takes no settings for them.
 
-### Via REST API
+### With the API
 
 ```bash
-# Create a policy
 curl -X POST http://localhost:3000/api/masking/policies \
   -H "Content-Type: application/json" \
-  -d '{
-    "schema_name": "gold",
-    "table_name": "customers",
-    "column_name": "email",
-    "method": "hash",
-    "exempted_roles": ["admin"]
-  }'
-
-# Create a partial masking policy
-curl -X POST http://localhost:3000/api/masking/policies \
-  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $HAVN_TOKEN" \
   -d '{
     "schema_name": "gold",
     "table_name": "customers",
     "column_name": "phone",
     "method": "partial",
-    "method_config": {"show_first": 0, "show_last": 4},
+    "method_config": {"show_last": 4},
     "exempted_roles": ["admin"]
   }'
 ```
 
-### Via CLI
+| Endpoint | Role | Purpose |
+|----------|------|---------|
+| `GET /api/masking/methods` | any | The methods with their settings |
+| `GET /api/masking/policies` | editor | All policies |
+| `GET /api/masking/policies/{policy_id}` | editor | One policy |
+| `POST /api/masking/policies` | admin | Add one |
+| `PUT /api/masking/policies/{policy_id}` | admin | Change the fields you send |
+| `DELETE /api/masking/policies/{policy_id}` | admin | Delete one |
 
-```bash
-havn mask add --schema gold --table customers --column email --method hash
-havn mask add --schema gold --table customers --column ssn --method redact
-havn mask list
-havn mask remove --id <policy_id>
-```
+Adding, changing and deleting through the API or the web UI is written to the [audit log](auth.md).
 
-## Policy Properties
+## What a Policy Holds
 
-| Property | Type | Required | Description |
-|----------|------|----------|-------------|
-| `schema_name` | string | yes | Table schema |
-| `table_name` | string | yes | Table name |
-| `column_name` | string | yes | Column to mask |
-| `method` | string | yes | One of: `hash`, `redact`, `null`, `partial`, `truncate`, `email`, `phone`, `first_initial`, `ip_address`, `credit_card`, `range`, `noise`, `date_shift`, `consistent_hash` |
-| `method_config` | object | no | Method-specific config (e.g., `{"show_first": 2}`) |
-| `condition_column` | string | no | Column to check for conditional masking |
-| `condition_value` | string | no | Value that triggers masking |
-| `exempted_roles` | list | no | Roles that see unmasked data (default: `["admin"]`) |
+| Property | Required | Meaning |
+|----------|----------|---------|
+| `schema_name`, `table_name`, `column_name` | yes | The column |
+| `method` | yes | One of the methods below |
+| `method_config` | no | Settings of the method |
+| `condition_column`, `condition_value` | no | Mask only the rows where this column has this value |
+| `exempted_roles` | no | Roles that see the real values. Default: `["admin"]` |
 
-## Conditional Masking
-
-Masking can be applied conditionally based on another column's value:
-
-```bash
-curl -X POST http://localhost:3000/api/masking/policies \
-  -H "Content-Type: application/json" \
-  -d '{
-    "schema_name": "gold",
-    "table_name": "customers",
-    "column_name": "email",
-    "method": "redact",
-    "condition_column": "country",
-    "condition_value": "EU",
-    "exempted_roles": ["admin"]
-  }'
-```
-
-This masks the `email` column only for rows where `country = 'EU'`, useful for GDPR compliance.
-
-## Role Exemptions
-
-By default, only users with the `admin` role see unmasked data. You can customize this per policy:
+To mask the email address of customers in one country only:
 
 ```json
 {
-  "exempted_roles": ["admin", "editor"]
+  "schema_name": "gold",
+  "table_name": "customers",
+  "column_name": "email",
+  "method": "redact",
+  "condition_column": "country",
+  "condition_value": "NO"
 }
 ```
 
-When a user queries data:
-1. havn loads all masking policies
-2. For each policy, it checks if the user's role is in `exempted_roles`
-3. If not exempted, the masking function is applied to matching columns
+## Methods
 
-## How Masking Is Applied
+| Method | What it gives | Example | Settings |
+|--------|---------------|---------|----------|
+| `redact` | `***` | `***` | |
+| `null` | No value | NULL | |
+| `hash` | The first 8 characters of the SHA-256 hash | `855f96e9` | |
+| `partial` | The first and last characters, `*` between | `55******4567` | `show_first` (0), `show_last` (0) |
+| `truncate` | The first characters and `...` | `Joh...` | `length` (3) |
+| `email` | The domain of an email address | `***@company.com` | |
+| `phone` | The last characters of a phone number | `***4567` | `show_last` (4) |
+| `first_initial` | Initials | `J. S.` | |
+| `ip_address` | The first numbers of an IPv4 address | `192.168.x.x` | `keep_octets` (2) |
+| `credit_card` | The last digits of a card number | `************1234` | `show_last` (4) |
+| `range` | A range around a number | `40000-50000` | `bucket_size` (10000) |
+| `noise` | A number close to the real one | 50000 becomes 54669 | `percentage` (10), `seed_key` |
+| `date_shift` | A date close to the real one | 2024-03-15 becomes 2024-03-25 | `max_days` (30), `seed_key` |
+| `consistent_hash` | A hash with a prefix | `usr_855f96e9` | `prefix`, `length` (8) |
 
-Masking uses a two-tier approach: **pre-query SQL rewriting** (primary) with a **post-query fallback**.
+`hash`, `noise`, `date_shift` and `consistent_hash` always give the same result for the same value, as long as the settings are the same. People can therefore still count and group by the column.
 
-### Pre-query rewriting (primary)
+Which one to choose:
 
-Before a query executes, havn parses the SQL using SQLGlot and rewrites masked columns inline with their masking expressions. This prevents alias bypass -- `SELECT email AS x` still gets masked because the rewriter operates on the parsed AST, not column names in results. All 14 masking methods are supported in the rewriter.
+- `redact` or `null` when nobody needs the column.
+- `email`, `phone`, `credit_card` and `partial` when a person has to recognise a record.
+- `consistent_hash` when two exports have to be matched on the column outside havn.
+- `range` or `noise` for amounts, and `date_shift` for dates, when the statistics matter and single values do not.
 
-### Post-query fallback
+A hash of something that is easy to guess, such as a phone number, can be found by trying all of them. Use `redact` for those.
 
-When SQLGlot cannot parse a query (e.g., DuckDB-specific syntax), havn falls back to post-query masking -- applying masking functions to result columns after execution. This ensures masking is always applied, even for edge-case SQL.
+## What Is Refused
 
-### Matching behavior
+A person who sees a column masked cannot use it in `WHERE`, `HAVING`, `ORDER BY` or `JOIN ... ON`. The query is refused with status 403. Otherwise it would be possible to find the real value by asking for one value after the other. This also means that masked columns cannot be joined on, whatever the method.
 
-- **Schema-aware matching** -- When querying a specific table (e.g., `/api/tables/{schema}/{table}/sample`), policies are matched by exact schema and table name
-- **Column-name matching** -- For ad-hoc queries (`/api/query`), policies are matched by column name alone (best-effort)
-- **Profile masking** -- Sample values in table profiles are also masked
+`GROUP BY` works, on the masked value.
 
-## Security: Masked Column Access Restrictions
+## How It Is Applied
 
-Non-exempt users are **denied** from using masked columns in filtering, sorting, or joining contexts. Specifically, the following operations on masked columns return HTTP 403:
+havn changes the query before it runs: every reference to the column is replaced by its masked form. An alias, a subquery or an expression around the column does not get past it. A query that havn cannot follow is refused when it names a table with masked columns.
 
-- **WHERE** clauses -- `WHERE email = 'x'` is blocked
-- **ORDER BY** clauses -- `ORDER BY email` is blocked
-- **JOIN ON** conditions -- `JOIN ... ON a.email = b.email` is blocked
-- **HAVING** clauses -- `HAVING email IS NOT NULL` is blocked
+Masking follows the data. If `gold.customer_list` takes its email column from a masked column in `silver.customers`, it is masked as well, without a policy of its own. [Governance](governance.md) explains how, how to stop it for a column, and how to hide whole rows.
 
-This prevents data exfiltration through inference attacks (e.g., binary search via WHERE filters). Exempt roles (as configured per policy) are not restricted.
+Commands, jobs and schedules run as the system and see the real values.
 
-## Managing Policies
-
-### List All Policies
-
-```bash
-curl http://localhost:3000/api/masking/policies
-```
-
-Or via SQL:
-
-```sql
-SHOW MASKING POLICIES
-```
-
-### Get a Specific Policy
-
-```bash
-curl http://localhost:3000/api/masking/policies/<policy_id>
-```
-
-### Update a Policy
-
-```bash
-curl -X PUT http://localhost:3000/api/masking/policies/<policy_id> \
-  -H "Content-Type: application/json" \
-  -d '{"method": "partial", "method_config": {"show_first": 2, "show_last": 0}}'
-```
-
-### Delete a Policy
-
-```bash
-curl -X DELETE http://localhost:3000/api/masking/policies/<policy_id>
-```
-
-Or via SQL:
-
-```sql
-DROP MASKING POLICY <policy_id>
-```
-
-## Policy Storage
-
-Policies are stored in `_havn.masking_policies` in DuckDB:
-
-| Column | Type | Description |
-|--------|------|-------------|
-| `id` | VARCHAR | Auto-generated UUID |
-| `schema_name` | VARCHAR | Target schema |
-| `table_name` | VARCHAR | Target table |
-| `column_name` | VARCHAR | Target column |
-| `method` | VARCHAR | Masking method |
-| `method_config` | JSON | Method configuration |
-| `condition_column` | VARCHAR | Conditional column |
-| `condition_value` | VARCHAR | Conditional value |
-| `exempted_roles` | JSON | Roles exempt from masking |
-| `created_at` | TIMESTAMP | Policy creation time |
+The policies are stored in `_havn.masking_policies` in the warehouse, so each environment has its own.
 
 ## Related Pages
 
-- [Auth](auth) -- RBAC roles and permissions
-- [Quality](quality) -- Data quality framework
-- [API Reference](api-reference) -- Masking API endpoints
-- [CLI Reference](cli-reference) -- Masking CLI commands
+- [Authentication](auth.md): users, roles and tokens
+- [Governance](governance.md): row policies, classification of personal data, governed Python
+- [Dashboards and Sharing](dashboards-sharing.md): who a shared dashboard shows data as

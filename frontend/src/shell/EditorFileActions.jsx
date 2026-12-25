@@ -1,0 +1,60 @@
+import React from "react";
+import { styles } from "./styles";
+
+/** The open file's name, diagnostics, save and run, at the end of the tab bar. */
+export function EditorFileActions({
+  running, bindStatus, activeFile, dirty, setGoToLine, runOnSave, setRunOnSave, saveFile,
+  runCurrentFile, isTransformFile, bindStatusText,
+}) {
+  return (
+    <div style={styles.fileActions} data-havn-hint="editor-toolbar">
+      <span style={styles.fileName}>
+        {activeFile}
+        {dirty && <span style={styles.modifiedDot}> *</span>}
+      </span>
+      {bindStatusText && (bindStatus?.first ? (
+        <button
+          type="button"
+          onClick={() => setGoToLine({ line: bindStatus.first.line, col: bindStatus.first.col })}
+          style={{
+            ...styles.bindStatus,
+            ...styles.bindStatusButton,
+            color: bindStatus.errorCount > 0 ? "var(--havn-red)" : "var(--havn-yellow)",
+          }}
+          title={`${bindStatus.messages.join("\n")}\n\nClick to jump to the first one.`}
+          aria-label={`${bindStatusText}: jump to the first diagnostic`}
+        >
+          {bindStatusText}
+        </button>
+      ) : (
+        <span
+          style={{
+            ...styles.bindStatus,
+            color: bindStatus?.errorCount > 0 ? "var(--havn-red)" : "var(--havn-text-dim)",
+          }}
+          title="Live SQL diagnostics for this model"
+        >
+          {bindStatusText}
+        </span>
+      ))}
+      {!isTransformFile && (
+        <button onClick={() => saveFile()} disabled={!dirty} style={styles.btn}>
+          Save
+        </button>
+      )}
+      <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, opacity: 0.8, cursor: "pointer" }} title="Re-run this model/script automatically after save">
+        <input
+          type="checkbox"
+          checked={runOnSave}
+          onChange={(e) => setRunOnSave(e.target.checked)}
+        />
+        Run on save
+      </label>
+      {!isTransformFile && (
+        <button onClick={runCurrentFile} disabled={running} style={styles.btnPrimary} title={running ? "A run is already in progress" : "Run this file"}>
+          Run
+        </button>
+      )}
+    </div>
+  );
+}

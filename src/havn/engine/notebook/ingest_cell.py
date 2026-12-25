@@ -9,9 +9,8 @@ from pathlib import Path
 
 import duckdb
 
-from havn.engine.utils import validate_identifier as _validate_identifier
+from havn.engine.utils import serialize_value, validate_identifier as _validate_identifier
 
-from .formatting import _serialize
 
 logger = logging.getLogger("havn.notebook")
 
@@ -50,7 +49,6 @@ def execute_ingest_cell(
     target_schema = spec.get("target_schema", "landing")
     target_table = spec.get("target_table", "")
     connection_name = spec.get("connection")
-    options = spec.get("options", {})
 
     # Validate required fields
     if not source_type:
@@ -142,7 +140,7 @@ def execute_ingest_cell(
         outputs.append({
             "type": "table",
             "columns": columns,
-            "rows": [[_serialize(v) for v in row] for row in rows],
+            "rows": [[serialize_value(v) for v in row] for row in rows],
             "total_rows": row_count,
         })
 

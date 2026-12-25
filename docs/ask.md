@@ -7,7 +7,7 @@ Two features that keep AI work inside what havn can check.
   `metrics/*.yml`. havn validates that choice, compiles it with the semantic
   layer and runs it read-only. The model never writes the SQL.
 - **Verified agent changes**: when a coding agent edits model files, the edits
-  become a *change set*. havn verifies it before you can apply it: validation,
+  become a change set. havn verifies it before you can apply it: validation,
   the bind pass, unit tests, contracts and a data diff of a scratch build.
 
 ## Ask
@@ -20,7 +20,7 @@ havn ask "average order value" --save-suggestion
 havn ask --eval tests/ask/*.yml       # measure accuracy on your catalog
 ```
 
-In the web UI: **Data → Ask**. AI agents use the `ask` MCP tool.
+In the web UI: **Data > Ask**. AI agents use the `ask` MCP tool.
 
 ### What an answer contains
 
@@ -52,7 +52,7 @@ question is reported as unanswerable with those errors.
 
 With `ai.exploratory_sql: true`, an unanswerable question offers **Try
 exploratory SQL**. The model then writes a SELECT from the table and column
-list. The answer is labelled *unverified*, and the SQL still goes through the
+list. The answer is labelled **unverified**, and the SQL still goes through the
 governed read path: read-only validation, masking, the row cap and the
 per-role timeout.
 
@@ -77,10 +77,28 @@ ai:
   exploratory_sql: false
   share_dimension_values: false
   summarize_results: false
+  ask_monthly_token_cap: 0     # tokens Ask may use per calendar month; 0 = no limit
 ```
 
 The key itself never goes in project.yml: put `ANTHROPIC_API_KEY=...` in
 `.env`.
+
+### Token use and the monthly limit
+
+Every model call Ask makes (the Ask page, `havn ask`, the `ask` MCP tool,
+summaries, exploratory SQL and `--eval`) is recorded in `_havn.ai_calls`, and
+`havn ai usage` shows the tokens per day and model. The question and the answer
+are not recorded there.
+
+`ask_monthly_token_cap` is Ask's own limit, off by default. It counts input
+and output tokens since the first of the month (UTC). Once they reach it, Ask
+answers that the limit is used up until the next month. It is checked before
+each call, so the call that crosses the limit still completes. The simple
+view's `ai.wizard.monthly_token_cap` counts only the simple view.
+
+Without a running server, `havn ask` writes the numbers to the warehouse after
+answering. If another process has the file open at that moment, the answer is
+still given and a warning says that its tokens were not recorded.
 
 ### The sidebar's agent: no API key
 

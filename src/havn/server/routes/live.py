@@ -62,10 +62,6 @@ def _models():
         return []
 
 
-def get_live_runner():
-    return _runner
-
-
 def start_live_runner(*, only_if_live: bool = True):
     """Start the runner (once). Returns it, or None when there is nothing to run."""
     global _runner

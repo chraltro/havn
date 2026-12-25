@@ -109,17 +109,6 @@ def test_env_commands_report_an_unreadable_project_yml(project, command, yml, ex
     assert expected in flat(result)
 
 
-@pytest.mark.parametrize("yml, expected", [SYNTAX_ERROR, NOT_A_MAPPING])
-@pytest.mark.parametrize("command", [["env", "list"], ["env", "use", "dev"]])
-def test_env_commands_report_an_unreadable_project_yml(project, command, yml, expected):
-    write_project(project, yml)
-
-    result = run(*command, "--project", str(project))
-
-    assert result.exit_code == 1
-    assert expected in flat(result)
-
-
 def test_unknown_defer_target_is_a_normal_error(project):
     write_project(
         project,

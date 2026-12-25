@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Annotated, Optional
 
 import typer
+from rich.markup import escape
 from rich.table import Table
 
 from havn.cli import _resolve_project, _warehouse_exists, app, console
@@ -19,8 +20,9 @@ def serve(
     host: Annotated[str, typer.Option(help="Host to bind to")] = "127.0.0.1",
     port: Annotated[int, typer.Option(help="Port to bind to")] = 3000,
     watch_files: Annotated[bool, typer.Option("--watch", "-w", help="Watch files for changes")] = False,
-    scheduler_on: Annotated[bool, typer.Option("--schedule", "-s", help="Enable cron scheduler")] = False,
-    auth: Annotated[bool, typer.Option("--auth", help="Enable authentication")] = False,
+    scheduler_on: Annotated[bool, typer.Option("--schedule", "-s", envvar="HAVN_SCHEDULE", help="Enable cron scheduler")] = False,
+    auth: Annotated[bool, typer.Option("--auth", envvar="HAVN_AUTH", help="Enable authentication")] = False,
+    trusted_proxy: Annotated[Optional[list[str]], typer.Option("--trusted-proxy", help="Address or network of a reverse proxy whose X-Forwarded-For is believed (repeatable; 'none' believes nobody)")] = None,
     env: Annotated[Optional[str], typer.Option("--env", "-e", help="Environment to use")] = None,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
@@ -34,6 +36,24 @@ def serve(
     project_dir = _resolve_project(project_dir)
 
     import havn.server.app as server_app
+
+    from havn.server import setup_guard
+
+    # Before anything that could run a script: this takes the setup code out
+    # of the environment.
+    try:
+        setup_guard.configure(project_dir)
+    except setup_guard.SetupGuardError as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1)
+
+    from havn.server.trusted_proxy import forwarding_options
+
+    try:
+        forwarding = forwarding_options(trusted_proxy or _configured_proxies(project_dir))
+    except ValueError as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        raise typer.Exit(1)
 
     server_app.PROJECT_DIR = project_dir
     server_app.AUTH_ENABLED = auth
@@ -117,6 +137,12 @@ def serve(
             f"Pass --port {original_port} to fail fast instead.[/yellow]"
         )
 
+    if not auth and not _is_loopback(host):
+        console.print(
+            f"[bold red]WARNING: this server is open.[/bold red] It listens on {host} without sign-in, so "
+            f"everyone who can reach port {port} is an admin and can run scripts on this machine. "
+            "Turn sign-in on with --auth or HAVN_AUTH=1."
+        )
     console.print(f"[bold]Starting havn server at http://{host}:{port}[/bold]")
 
     # Sidecar lockfile so other CLI processes (havn query, havn tables, havn
@@ -132,9 +158,23 @@ def serve(
         "pid": _os.getpid(),
         "auth": auth,
     }), encoding="utf-8")
+    import signal
+
+    terminated = False
+
+    def _on_sigterm(_signum, _frame):
+        nonlocal terminated
+        terminated = True
+        raise SystemExit
+
+    # uvicorn raises SIGTERM again once it has shut down. The default action
+    # would end the process there, before the cleanup below.
+    default_sigterm = signal.signal(signal.SIGTERM, _on_sigterm)
     try:
-        uvicorn.run(server_app.app, host=host, port=port)
+        uvicorn.run(server_app.app, host=host, port=port, **forwarding)
     finally:
+        # From here a second SIGTERM ends the process at once.
+        signal.signal(signal.SIGTERM, default_sigterm)
         try:
             serve_info.unlink()
         except Exception:
@@ -145,6 +185,28 @@ def serve(
             # a run still going after that ends with the process.
             scheduler.stop()
             scheduler.join(timeout=scheduler.shutdown_grace + 5)
+        if terminated:
+            # Whoever sent it (systemd, Docker) sees the signal, not an error.
+            signal.raise_signal(signal.SIGTERM)
+
+
+def _is_loopback(host: str) -> bool:
+    import ipaddress
+
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host == "localhost"
+
+
+def _configured_proxies(project_dir: Path) -> list[str]:
+    from havn.config import load_project
+
+    try:
+        return load_project(project_dir).server.trusted_proxies
+    except Exception as e:  # the server starts without a readable project.yml too
+        console.print(f"[yellow]Could not read server.trusted_proxies: {escape(str(e))}[/yellow]")
+        return []
 
 
 # --- snapshot ---
@@ -409,15 +471,43 @@ def users_list(
 @users_app.command("create")
 def users_create(
     username: Annotated[str, typer.Argument(help="Username")],
-    password: Annotated[str, typer.Argument(help="Password (at least 8 characters)")],
+    password: Annotated[Optional[str], typer.Argument(help="Password (at least 8 characters); other users of the machine can see it here, so prefer --password-stdin")] = None,
     role: Annotated[str, typer.Option("--role", "-r", help="Role: admin, editor, viewer")] = "viewer",
+    password_stdin: Annotated[bool, typer.Option("--password-stdin", help="Read the password from standard input")] = False,
+    attribute: Annotated[Optional[list[str]], typer.Option("--attribute", "-a", help="Attribute as key=value, for example simple_only=true (repeatable)")] = None,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
     """Create a new user."""
     from havn.config import load_project
-    from havn.engine.auth import MIN_PASSWORD_LENGTH, create_user
+    from havn.engine.auth import (
+        MIN_PASSWORD_LENGTH,
+        create_user,
+        normalize_attributes,
+        set_user_attributes,
+    )
     from havn.engine.database import open_warehouse
 
+    attributes: dict[str, str] = {}
+    for given in attribute or []:
+        key, eq, value = given.partition("=")
+        key = key.strip().lower()
+        if not eq or key in attributes:
+            why = "is given twice" if eq else "must be key=value"
+            console.print(f"[red]--attribute {escape(given)} {why}.[/red]")
+            raise typer.Exit(1)
+        attributes[key] = value.strip()
+    try:
+        attributes = normalize_attributes(attributes)
+    except ValueError as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        raise typer.Exit(1)
+    if password_stdin == (password is not None):
+        console.print("[red]Give the password either as an argument or with --password-stdin.[/red]")
+        raise typer.Exit(1)
+    if password_stdin:
+        import sys
+
+        password = sys.stdin.read().rstrip("\r\n")
     if len(password) < MIN_PASSWORD_LENGTH:
         console.print(f"[red]Password must be at least {MIN_PASSWORD_LENGTH} characters.[/red]")
         raise typer.Exit(1)
@@ -425,7 +515,13 @@ def users_create(
     config = load_project(project_dir)
     conn = open_warehouse(config, project_dir)
     try:
+        # One transaction: an account meant to be limited by an attribute
+        # must not exist without it.
+        conn.begin()
         user = create_user(conn, username, password, role)
+        if attributes:
+            set_user_attributes(conn, username, attributes)
+        conn.commit()
         console.print(f"[green]User '{user['username']}' created with role '{user['role']}'[/green]")
     except ValueError as e:
         console.print(f"[red]{e}[/red]")

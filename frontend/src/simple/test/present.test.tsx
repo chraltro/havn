@@ -86,7 +86,7 @@ describe("on a big screen", () => {
     show(<Present id={ID} />);
     await heading();
     const [tile] = screen.getAllByRole("article");
-    expect(tile).toHaveTextContent("ikke kontrollert mot kilden");
+    expect(tile).toHaveTextContent("Stemmer med: Salg og varekostnad i hovedboken");
     expect(tile).not.toHaveTextContent("desember 2025 til november 2026");
     expect(screen.getByRole("banner")).toHaveTextContent("Siste 12 måneder, desember 2025 til november 2026");
     expect(within(tile).queryByRole("link")).toBeNull();

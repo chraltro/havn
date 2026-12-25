@@ -157,7 +157,7 @@ live model that is behind, in DAG order:
   doubling up to `backoff_max`). An alert (`live_model_failed`) goes out on the
   first failure and `live_model_recovered` when it refreshes again. Live models
   downstream wait; sources keep landing, and the model catches up on
-  everything queued once it recovers. `havn live resume` or *Retry now* skips
+  everything queued once it recovers. `havn live resume` or **Retry now** skips
   the backoff.
 - **Assertions** run inside the refresh transaction, on every refresh by
   default (`assertion_interval: 0`). For a large model, space them out with

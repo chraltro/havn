@@ -20,7 +20,7 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-from havn.engine.pipeline_engine import RunSpec
+from havn.engine.pipeline_plan import RunSpec
 
 logger = logging.getLogger("havn.server")
 

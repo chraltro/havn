@@ -8,7 +8,6 @@ nothing here can carry customer data into a prompt by accident.
 
 from __future__ import annotations
 
-import re
 import uuid
 from collections import Counter
 from dataclasses import dataclass, field
@@ -16,8 +15,6 @@ from datetime import datetime, timezone
 from typing import Any
 
 import duckdb
-
-_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def _q(name: str) -> str:
@@ -48,10 +45,50 @@ def columns_of(conn, schema: str, table: str) -> list[tuple[str, str]]:
     return [(str(c), str(t)) for c, t in rows]
 
 
+def source_columns(conn) -> dict[str, set[str]]:
+    """``schema.table`` to column names, in lower case, for every bronze and landing relation."""
+    rows = conn.execute(
+        "SELECT lower(table_schema), lower(table_name), lower(column_name) FROM information_schema.columns "
+        "WHERE lower(table_schema) IN ('bronze', 'landing')"
+    ).fetchall()
+    out: dict[str, set[str]] = {}
+    for schema, table, column in rows:
+        out.setdefault(f"{schema}.{table}", set()).add(column)
+    return out
+
+
+def columns_in(conn, schemas: tuple[str, ...]) -> dict[tuple[str, str], list[str]]:
+    """``(schema, table)`` → column names, for every table and view in ``schemas``."""
+    out: dict[tuple[str, str], list[str]] = {}
+    marks = ", ".join("?" for _ in schemas)
+    for schema, table, column in conn.execute(
+        "SELECT table_schema, table_name, column_name FROM information_schema.columns "
+        f"WHERE lower(table_schema) IN ({marks}) AND table_catalog = current_database() "
+        "ORDER BY table_schema DESC, table_name, ordinal_position", list(schemas),
+    ).fetchall():
+        out.setdefault((str(schema), str(table)), []).append(str(column))
+    return out
+
+
 def row_count(conn, schema: str, table: str) -> int:
-    if not (_IDENT_RE.match(schema) and _IDENT_RE.match(table)):
-        raise ValueError(f"invalid table name {schema}.{table}")
     return int(conn.execute(f"SELECT count(*) FROM {_q(schema)}.{_q(table)}").fetchall()[0][0])
+
+
+def match_counts(conn, column: tuple[str, str, str], reference: tuple[str, str, str], digits: bool) -> tuple[int, int]:
+    """How many distinct values of ``column`` are in ``reference``, and how many there are.
+
+    Names are compared without case and extra spaces, and with ``digits`` only the digits count.
+    """
+    def keys(schema: str, table: str, name: str) -> str:
+        text = f"CAST({_q(name)} AS VARCHAR)"
+        key = (f"regexp_replace({text}, '[^0-9]', '', 'g')" if digits
+               else f"lower(trim(regexp_replace({text}, '[\\s\u00a0]+', ' ', 'g')))")
+        return f"SELECT DISTINCT {key} AS k FROM {_q(schema)}.{_q(table)} WHERE {key} <> ''"
+
+    found, total = conn.execute(
+        f"SELECT count(r.k), count(*) FROM ({keys(*column)}) c LEFT JOIN ({keys(*reference)}) r USING (k)"
+    ).fetchall()[0]
+    return int(found), int(total)
 
 
 def relation_kind(conn, schema: str, table: str) -> str | None:
@@ -154,6 +191,18 @@ def last_built(conn, model: str) -> Any:
     return rows[0][0] if rows else None
 
 
+def last_sync(conn, script: str) -> tuple[Any, Any, str | None]:
+    """When the ingest script last loaded data, when it last ran, and how that run ended."""
+    name = script.rsplit("/", 1)[-1]
+    try:
+        return conn.execute(
+            "SELECT max(coalesce(finished_at, started_at)) FILTER (WHERE status = 'success'), "
+            "max(coalesce(finished_at, started_at)), arg_max(status, started_at) FROM _havn.run_log WHERE target IN (?, ?)",
+            [script, name]).fetchall()[0]
+    except duckdb.Error:  # no run log yet
+        return None, None, None
+
+
 # ---------------------------------------------------------------------------
 # Metering
 # ---------------------------------------------------------------------------
@@ -167,11 +216,12 @@ def month_start(now: datetime | None = None) -> datetime:
 def month_tokens(conn) -> int:
     """Input plus output tokens of wizard calls this calendar month (UTC)."""
     from havn.engine.ai.gate import ensure_ai_tables
+    from havn.engine.ai.metering import NOT_ASK_SQL
 
     ensure_ai_tables(conn)
     rows = conn.execute(
         "SELECT coalesce(sum(coalesce(input_tokens, 0) + coalesce(output_tokens, 0)), 0) "
-        "FROM _havn.ai_calls WHERE called_at >= ?",
+        f"FROM _havn.ai_calls WHERE called_at >= ? AND {NOT_ASK_SQL}",
         [month_start()],
     ).fetchall()
     return int(rows[0][0])
@@ -197,18 +247,26 @@ def record_call(conn, row: dict) -> str:
 
 
 def usage_sql(month: str | None = None, *, by_day: bool = False) -> str:
-    """Token use grouped by model (and day), for a ``YYYY-MM`` month or this one."""
+    """Token use for a ``YYYY-MM`` month or this one.
+
+    Of the wizard, grouped by model. With ``by_day``, of the wizard and of
+    Ask, grouped by day, model and which of the two it was.
+    """
+    from havn.engine.ai.metering import NOT_ASK_SQL, USED_BY_SQL
+
     if month:
         start = datetime.strptime(month, "%Y-%m")
     else:
         start = month_start()
     end = datetime(start.year + (start.month // 12), start.month % 12 + 1, 1)
     day = "CAST(called_at AS DATE) AS day, " if by_day else ""
-    group = "1, 2" if by_day else "1"
+    used_by = f", {USED_BY_SQL} AS used_by" if by_day else ""
+    only = "" if by_day else f" AND {NOT_ASK_SQL}"
+    group = "1, 2, used_by" if by_day else "1"
     return (
         f"SELECT {day}model, count(*) AS calls, coalesce(sum(input_tokens), 0) AS input_tokens, "
-        "coalesce(sum(output_tokens), 0) AS output_tokens, bool_or(estimated) AS estimated FROM _havn.ai_calls "
-        f"WHERE called_at >= TIMESTAMP '{start:%Y-%m-%d}' AND called_at < TIMESTAMP '{end:%Y-%m-%d}' "
+        "coalesce(sum(output_tokens), 0) AS output_tokens, bool_or(estimated) AS estimated" + used_by + " FROM _havn.ai_calls "
+        f"WHERE called_at >= TIMESTAMP '{start:%Y-%m-%d}' AND called_at < TIMESTAMP '{end:%Y-%m-%d}'{only} "
         f"GROUP BY {group} ORDER BY {group}"
     )
 
@@ -226,7 +284,7 @@ def usage_rows(rows: list, *, by_day: bool = False) -> list[dict]:
     for r in rows:
         if by_day:
             out.append({"day": str(r[0]), "model": r[1], "calls": r[2], "input_tokens": int(r[3]),
-                        "output_tokens": int(r[4]), "estimated": bool(r[5])})
+                        "output_tokens": int(r[4]), "estimated": bool(r[5]), "used_by": r[6]})
         else:
             out.append({"model": r[0], "calls": r[1], "input_tokens": int(r[2]),
                         "output_tokens": int(r[3]), "estimated": bool(r[4])})

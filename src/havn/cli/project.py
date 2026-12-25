@@ -1020,6 +1020,95 @@ def context(
     console.print("[dim]Then ask your question about this project.[/dim]")
 
 
+def _backup_via_server(
+    project_dir: Path, db_path: Path, locked: Exception,
+    *, output: Path | None, verify: bool, note: str,
+) -> dict:
+    """Have the running ``havn serve`` back up the warehouse it holds open.
+
+    Exits with status 1, saying what to do, when that is not possible.
+    """
+    import json
+    import os
+    import urllib.error
+    import urllib.request
+
+    from rich.markup import escape
+
+    from havn.cli.query import _pid_alive, _server_error_message
+    from havn.engine.backup import BackupError, move_backup
+    from havn.textio import read_project_text
+
+    def fail(message: str) -> typer.Exit:
+        console.print(f"[red]Backup failed:[/red] {escape(message)}", soft_wrap=True)
+        console.print("No backup was made.")
+        return typer.Exit(1)
+
+    info_path = project_dir / ".havn" / "serve.json"
+    try:
+        info = json.loads(read_project_text(info_path))
+        host, port = info.get("host") or "127.0.0.1", int(info.get("port", 3000))
+        pid = info.get("pid")
+    except Exception:
+        raise fail(str(locked))
+    if pid is not None and not _pid_alive(int(pid)):
+        raise fail(str(locked))
+
+    headers = {"Content-Type": "application/json"}
+    token = os.environ.get("HAVN_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    elif info.get("auth"):
+        raise fail(
+            "havn serve is running with authentication and has the warehouse open. Set HAVN_TOKEN "
+            "to an API token of an editor or admin so it can take the backup, or stop it and retry."
+        )
+    # The server answers on loopback when it listens on every address.
+    if host in ("0.0.0.0", "::", ""):
+        host = "127.0.0.1" if host != "::" else "::1"
+    label = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+    request = urllib.request.Request(
+        f"http://{label}/api/backup",
+        data=json.dumps({"note": note, "verify": verify, "db_path": str(db_path.resolve())}).encode("utf-8"),
+        headers=headers, method="POST",
+    )
+    # Never through a proxy from the environment: this is the server on this
+    # machine. The copy takes as long as the warehouse is large.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(request, timeout=6 * 3600) as resp:
+            entry = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            detail = _server_error_message(e.read().decode("utf-8"))
+        except Exception:
+            detail = str(e)
+        if e.code in (401, 403):
+            detail += ". HAVN_TOKEN must be an API token of an editor or admin"
+        raise fail(f"the running havn server at {label} refused: {detail}")
+    except (OSError, ValueError) as e:
+        raise fail(
+            f"the warehouse is in use, and the havn server at {label} that "
+            f"{info_path} names did not answer ({e}). Stop the process that has it open and retry."
+        )
+    if entry.get("tables_counted") is None:
+        # A server from before backups were consistent: it copied the file
+        # without what was still in the write-ahead log.
+        console.print(
+            "[red]Backup failed:[/red] the running havn server is an older version whose backups can "
+            "miss recent data. Restart it, then retry."
+        )
+        raise typer.Exit(1)
+    console.print(f"[dim](taken by the server at {escape(label)})[/dim]")
+    if output is not None:
+        try:
+            entry = move_backup(project_dir, entry, output)
+        except BackupError as e:
+            console.print(f"[red]{escape(str(e))}[/red]")
+            raise typer.Exit(1)
+    return entry
+
+
 @app.command()
 def backup(
     output: Annotated[Optional[Path], typer.Option("--output", "-o", help="Backup file path (default: _backups/)")] = None,
@@ -1030,10 +1119,17 @@ def backup(
 ) -> None:
     """Create a verified backup of the warehouse database.
 
-    Flushes the DuckDB WAL, copies the database file, verifies integrity,
-    and records the backup in _backups/manifest.json with a SHA-256 checksum.
+    Copies the database as of one moment, compares the rows of every table in
+    the copy with the warehouse, and records the backup in
+    _backups/manifest.json with those counts and a SHA-256 checksum.
+
+    A running havn serve has the warehouse open, so it takes the backup itself
+    (set HAVN_TOKEN when it runs with --auth). When no consistent backup can
+    be made, the command says why and exits with status 1.
     """
-    from havn.engine.backup import BackupError, cleanup_backups, create_backup
+    from rich.markup import escape
+
+    from havn.engine.backup import BackupError, WarehouseLockedError, cleanup_backups, create_backup
 
     project_dir = _resolve_project(project_dir)
     from havn.config import load_project
@@ -1058,8 +1154,12 @@ def backup(
             verify=not no_verify,
             note=note,
         )
+    except WarehouseLockedError as e:
+        entry = _backup_via_server(
+            project_dir, db_path, e, output=output, verify=not no_verify, note=note,
+        )
     except BackupError as e:
-        console.print(f"[red]Backup failed: {e}[/red]")
+        console.print(f"[red]Backup failed: {escape(str(e))}[/red]")
         raise typer.Exit(1)
 
     size_mb = entry["size_bytes"] / (1024 * 1024)

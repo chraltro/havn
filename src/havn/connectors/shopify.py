@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from havn.engine.connector import (
@@ -11,6 +12,7 @@ from havn.engine.connector import (
     register_connector,
     validate_identifier,
 )
+from havn.engine.connector_script import from_env, literal
 
 SHOPIFY_RESOURCES = [
     ("orders", "/admin/api/2024-01/orders.json", "Orders"),
@@ -19,6 +21,21 @@ SHOPIFY_RESOURCES = [
     ("collections", "/admin/api/2024-01/custom_collections.json", "Collections"),
     ("inventory_items", "/admin/api/2024-01/inventory_items.json", "Inventory items"),
 ]
+
+_STORE = r"^\s*(https://)?[A-Za-z0-9][A-Za-z0-9-]*(\.myshopify\.com/?)?\s*$"
+
+
+def _store_name(value: Any) -> str:
+    """``my-store`` from any way of writing it; ValueError for another address.
+
+    The access token is sent to this host, so nothing but a name directly
+    under myshopify.com will do.
+    """
+    text = str(value or "").strip().lower()
+    match = re.fullmatch(r"(?:https://)?([a-z0-9][a-z0-9-]*)(?:\.myshopify\.com/?)?", text)
+    if not match:
+        raise ValueError(f"Not a Shopify store: {text!r}. Write the name, such as my-store from my-store.myshopify.com")
+    return match.group(1)
 
 
 @register_connector
@@ -29,7 +46,7 @@ class ShopifyConnector(BaseConnector):
     default_schedule = "0 */6 * * *"
 
     params = [
-        ParamSpec("store", "Shopify store name (e.g. my-store from my-store.myshopify.com)", example="my-store"),
+        ParamSpec("store", "Shopify store name (e.g. my-store from my-store.myshopify.com)", pattern=_STORE, example="my-store"),
         ParamSpec("access_token", "Shopify Admin API access token", secret=True),
         ParamSpec(
             "resources",
@@ -50,7 +67,7 @@ class ShopifyConnector(BaseConnector):
             return {"success": False, "error": "store and access_token are required"}
 
         try:
-            url = f"https://{store}.myshopify.com/admin/api/2024-01/shop.json"
+            url = f"https://{_store_name(store)}.myshopify.com/admin/api/2024-01/shop.json"
             req = Request(url, headers={"X-Shopify-Access-Token": token})
             with urlopen(req, timeout=15) as resp:
                 if resp.status < 400:
@@ -76,13 +93,8 @@ class ShopifyConnector(BaseConnector):
     ) -> str:
         validate_identifier(target_schema, "target schema")
 
-        store = config.get("store", "")
-        token_env = config.get("access_token", "")
-        if isinstance(token_env, str) and token_env.startswith("${") and token_env.endswith("}"):
-            env_var = token_env[2:-1]
-            token_line = f'access_token = os.environ.get("{env_var}", "")'
-        else:
-            token_line = 'access_token = os.environ.get("SHOPIFY_ACCESS_TOKEN", "")'
+        store = _store_name(config.get("store"))
+        token_line = "access_token = " + from_env(config.get("access_token"), "SHOPIFY_ACCESS_TOKEN")
 
         resources_str = config.get("resources", "orders,products,customers")
         selected = [r.strip() for r in resources_str.split(",")]
@@ -108,7 +120,7 @@ from urllib.request import Request, urlopen
 
 {token_line}
 
-STORE = "{store}"
+STORE = {literal(store)}
 BASE = f"https://{{STORE}}.myshopify.com"
 
 RESOURCES = {{

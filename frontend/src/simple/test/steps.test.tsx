@@ -220,6 +220,73 @@ describe("table_preview", () => {
   });
 });
 
+describe("a spreadsheet", () => {
+  const form = () =>
+    makeStep("form", {
+      fields: [
+        { name: "file", label: "Fil", type: "file", required: true, value: "", accept: ".csv", max_bytes: 100 },
+        { name: "name", label: "Navn", type: "text", required: true, value: "", from_file: "file" },
+      ],
+    });
+
+  it("is sent when it is chosen, and names the table", async () => {
+    const calls = serve(() => ({ body: { name: "Salgsbudsjett_2026.csv", size: 3 } }));
+    const { user, send } = open(form());
+    await user.upload(screen.getByLabelText(/^Fil/), new File(["a;b"], "salgsbudsjett_2026.csv"));
+    expect(await screen.findByText("Salgsbudsjett_2026.csv")).toBeInTheDocument();
+    expect(calls[0].at).toBe(`POST /wizard/sessions/${session.id}/upload?name=salgsbudsjett_2026.csv`);
+    expect(screen.getByLabelText("Navn")).toHaveValue("Salgsbudsjett 2026");
+    await user.click(button("Fortsett"));
+    expect(send).toHaveBeenCalledWith("continue", { fields: { file: "Salgsbudsjett_2026.csv", name: "Salgsbudsjett 2026" } }, null);
+  });
+
+  it("that is too big or gets lost is said beside the field", async () => {
+    const calls = serve(() => ({ status: 409, body: {} }));
+    const { user } = open(form());
+    await user.upload(screen.getByLabelText(/^Fil/), new File(["x".repeat(101)], "a.csv"));
+    expect(screen.getByRole("alert")).toHaveTextContent("for stor");
+    expect(calls).toHaveLength(0);
+    await user.upload(screen.getByLabelText(/^Fil/), new File(["x"], "a.csv"));
+    expect(await screen.findByText("Filen kom ikke fram. Velg den på nytt.")).toBeInTheDocument();
+  });
+
+  const preview = () =>
+    makeStep(
+      "table_preview",
+      {
+        columns: [{ name: "Kode", type: "VARCHAR" }, { name: "Beløp", type: "DECIMAL(18,2)" }],
+        rows: [["A1", 196000.5]],
+        row_count: 40,
+        truncated: false,
+        choices: [
+          { key: "Kode", label: "Kode", kind: "text", misfits: { number: 3, date: 40 } },
+          { key: "Beløp", label: "Beløp", kind: "number", misfits: { number: 0, date: 40 } },
+        ],
+        kinds: [{ id: "text", label: "Tekst" }, { id: "number", label: "Tall" }, { id: "date", label: "Dato" }, { id: "skip", label: "Ta ikke med" }],
+        header: { value: "3", options: [{ id: "1", label: "Rad 1: Budsjett" }, { id: "3", label: "Rad 3: Kode, Beløp" }, { id: "0", label: "Ingen" }] },
+        notes: [{ tone: "info", text: "Den siste raden er en sum." }],
+      },
+      { actions: [{ id: "reread", label: "Les på nytt", kind: "secondary" }, { id: "load", label: "Hent inn", kind: "primary" }] },
+    );
+
+  it("asks what each column is, and says what would be lost", async () => {
+    const { user, send } = open(preview());
+    expect(screen.getByText("Den siste raden er en sum.")).toBeInTheDocument();
+    expect(screen.queryByText(/ikke er tall/)).toBeNull();
+    await user.selectOptions(screen.getByLabelText("Innhold i Kode"), "number");
+    expect(screen.getByText("3 av 40 rader har noe som ikke er tall her. De cellene blir tomme.")).toBeInTheDocument();
+    await user.click(button("Hent inn"));
+    expect(send).toHaveBeenCalledWith("load", { kinds: { Kode: "number", Beløp: "number" } }, null);
+  });
+
+  it("is read again when another row has the headers", async () => {
+    const { user, send } = open(preview());
+    expect(screen.queryByRole("button", { name: "Les på nytt" })).toBeNull();
+    await user.selectOptions(screen.getByLabelText("Overskriftene står i"), "1");
+    expect(send).toHaveBeenCalledWith("reread", { header: "1" }, null);
+  });
+});
+
 describe("plan_review", () => {
   it("builds on the primary action", async () => {
     const { user, send } = open(recorded("plan_review"));
@@ -271,7 +338,71 @@ describe("result", () => {
     step.props.headline.unit = "kr";
     open(step);
     expect(screen.getByRole("columnheader", { name: "Solgt for" })).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: /^Diagram over solgt for\. Høyest er .+\skr \(/ })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /^solgt for, .+ Høyest er .+\skr \(/ })).toBeInTheDocument();
+  });
+
+  it("says at the number how it differs from the question, and what it takes for granted", () => {
+    const step = recorded("result");
+    step.props.answer.caveat = "Dette er driftsmarginen.";
+    step.props.answer.assumptions = ["Kreditnotaer er trukket fra."];
+    open(step);
+    const caveat = screen.getByText("Dette er driftsmarginen.");
+    const checks = screen.getByRole("heading", { name: "Kontroller" });
+    expect(caveat.compareDocumentPosition(checks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Forutsetninger" })).toBeInTheDocument();
+    expect(screen.getByText("Kreditnotaer er trukket fra.")).toBeInTheDocument();
+  });
+
+  it("lists what moved the number, with the whole change last", () => {
+    const step = recorded("result");
+    Object.assign(step.props.headline, {
+      unit: "%",
+      comparison: {
+        name: "marginen", period: "2026-10-01", previous_period: "2026-09-01", value: 84.54, previous: 79.61, change: 4.93,
+        assumed: "down", holds: false, missing: false,
+        parts: [
+          { label: "Salgsinntekt", from: 1000000, to: 1300000, effect: 5.1 },
+          { label: "Lønn", from: 150000, to: 152000, effect: -0.17 },
+        ],
+      },
+    });
+    open(step);
+    const table = screen.getByRole("region", { name: "Hva som endret tallet" });
+    const rows = within(table).getAllByRole("row").map((r) => r.textContent!.replace(/[\u00a0\u202f]/g, " "));
+    expect(rows[0]).toBe("Del av tallet" + "september 2026" + "oktober 2026" + "Virkning, prosentpoeng");
+    expect(rows[1]).toBe("Salgsinntekt" + "1 000 000" + "1 300 000" + "+5,10");
+    expect(rows[2]).toContain("−0,17");
+    expect(rows[3]).toBe("Endring i alt" + "+4,93");
+  });
+
+  it("lists which group moved the number, and names it at the figure", () => {
+    const step = recorded("result");
+    Object.assign(step.props.headline, {
+      unit: "%",
+      comparison: {
+        name: "marginen", period: "2026-10-01", previous_period: "2026-09-01", value: 32.76, previous: 41.67, change: -8.91,
+        assumed: "down", holds: true, missing: false, by: "Varegruppe", relative_to: "Salg før rabatt",
+        parts: [
+          { label: "Rabatt", from: 23646.42, to: 175358.18, effect: -6.79 },
+          { label: "Varekostnad", from: 450468, to: 783027, effect: -2.12 },
+          { label: "Salg før rabatt", from: 795951, to: 1339849, effect: 0 },
+        ],
+        groups: [
+          { label: "Elektroverktøy", from: 30.89, to: 3.93, effect: -8.65, part: "Rabatt" },
+          { label: null, from: null, to: 12, effect: 0.04, part: null },
+        ],
+        rest: { count: 3, effect: -0.3 },
+      },
+    });
+    open(step);
+    expect(screen.getByText(/Størst utslag ga Elektroverktøy, der tallet gikk fra 30,89.% til 3,93.%\. Det som trakk mest der, var: Rabatt\./))
+      .toBeInTheDocument();
+    const table = screen.getByRole("region", { name: "Endringen per varegruppe" });
+    const rows = within(table).getAllByRole("row").map((r) => r.textContent!.replace(/[\u00a0\u202f]/g, " "));
+    expect(rows[1]).toBe("Elektroverktøy" + "30,89 %" + "3,93 %" + "−8,65");
+    expect(rows[3]).toBe("3 til" + "−0,30");
+    expect(rows[4]).toBe("Endring i alt" + "−8,91");
+    expect(screen.getByText(/Delene er målt mot «Salg før rabatt»/)).toBeInTheDocument();
   });
 
   it("says when the rows give another sum", async () => {

@@ -15,7 +15,7 @@ from havn.engine.agents.base import AgentAdapter, spawn_cli
 # we filter them so they do not surface as user-visible errors.
 _BENIGN_STDERR_FRAGMENTS = (
     "failed to record rollout items",
-    "thread .* not found",  # noqa: literal substring is fine for `in` check
+    "thread .* not found",  # a literal substring, matched with `in`
 )
 
 

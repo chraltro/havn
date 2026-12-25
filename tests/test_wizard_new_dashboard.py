@@ -65,17 +65,18 @@ def test_a_ready_set_is_built_without_a_model(project, provider):
     with client_for(project) as c:
         connect_sample(c)
         body = start(c)
-        assert [o["id"] for o in body["step"]["props"]["options"]] == ["sales"]
-        assert "Revenue per month" in body["step"]["props"]["options"][0]["description"]
+        assert [o["id"] for o in body["step"]["props"]["options"]] == ["profitability", "money", "sales"]
+        assert "Revenue per month" in body["step"]["props"]["options"][2]["description"]
         done = step_to(c, body, "continue", {"selected": ["sales"]}, expect="dashboard_done")
         forward = done["step"]["props"]["forward"]
-        assert saved(project) == {"revenue-per-month", "outstanding-per-customer", "revenue-per-customer-per-month"}
+        assert saved(project) == {"revenue-per-month", "outstanding-per-customer", "revenue-per-customer-per-month",
+                                  "overdue-per-customer"}
 
         d = c.get(f"/api/simple/dashboards/{forward.rsplit('/', 1)[1]}", params={"locale": "en"}).json()
         assert d["title"] == "Sales and customers"
         assert [(t["title"], t["form"], t["size"]) for t in d["tiles"]] == [
             ("Revenue per month", "column", "wide"), ("Outstanding per customer", "figure", "small"),
-            ("Revenue per customer per month", "bars", "small")]
+            ("Revenue per customer per month", "bars", "small"), ("Overdue per customer", "bars", "small")]
         for t in d["tiles"]:
             assert t["problem"] is None and t["value"] > 0
             assert {ch["status"] for ch in t["trust"]["checks"]} == {"pass"}, t["title"]
@@ -116,10 +117,10 @@ def test_one_answer_that_fails_is_named_and_the_others_stand(project, provider):
         props = done["step"]["props"]
         assert props["tone"] == "problem" and "forward" not in props
         assert props["details"].startswith("Outstanding per customer: ") and "\n" not in props["details"]
-        assert saved(project) == {"revenue-per-month", "revenue-per-customer-per-month"}
+        assert saved(project) == {"revenue-per-month", "revenue-per-customer-per-month", "overdue-per-customer"}
         assert theirs.read_text().endswith("something_else\n")
         d = c.get("/api" + done["step"]["actions"][-1]["href"].replace("/simple/d/", "/simple/dashboards/")).json()
-        assert len(d["tiles"]) == 2 and all(t["value"] > 0 for t in d["tiles"])
+        assert len(d["tiles"]) == 3 and all(t["value"] > 0 for t in d["tiles"])
 
 
 def test_a_sentence_becomes_a_proposal_that_has_to_be_approved(project, provider):
@@ -162,7 +163,9 @@ def test_the_model_is_sent_names_and_no_values(project, provider):
     assert set(sent) == {"text", "items"}
     assert all(set(i) == {"id", "title", "description", "forms"} for i in sent["items"])
     assert {i["id"] for i in sent["items"]} == {
-        "answer:revenue-per-month", "answer:outstanding-per-customer", "answer:revenue-per-customer-per-month"}
+        "answer:revenue-per-month", "answer:outstanding-per-customer", "answer:revenue-per-customer-per-month",
+        "answer:overdue-per-customer", "ready:gross_margin_per_month", "ready:cost_growth",
+        "ready:bank_balance_per_month", "ready:days_late_per_customer"}
     text = json.dumps(sent, ensure_ascii=False)
     names = [r[0] for r in query("SELECT DISTINCT customer_name FROM bronze.acc_customer WHERE customer_name IS NOT NULL")]
     assert len(names) > 10 and not [n for n in names if n in text]

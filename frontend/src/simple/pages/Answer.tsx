@@ -4,6 +4,7 @@ import { useCopy } from "../context";
 import { when } from "../format";
 import ActionBar from "../parts/ActionBar";
 import AddToDashboard from "../parts/AddToDashboard";
+import { Assumptions } from "../parts/Basis";
 import Button from "../parts/Button";
 import Heading from "../parts/Heading";
 import LoadState from "../parts/LoadState";
@@ -95,6 +96,7 @@ export default function Answer({ slug }: { slug: string }) {
       <ResultView
         title={answer.title}
         headline={data.headline}
+        caveat={answer.caveat}
         table={data.table}
         chart={data.chart}
         checks={data.checks}
@@ -109,16 +111,7 @@ export default function Answer({ slug }: { slug: string }) {
             ))}
           </ol>
         </section>
-        {answer.assumptions.length > 0 && (
-          <section className="sv-section">
-            <h2>{t("answer.assumptions")}</h2>
-            <ul className="sv-rows">
-              {answer.assumptions.map((s, i) => (
-                <li key={i}>{s}</li>
-              ))}
-            </ul>
-          </section>
-        )}
+        <Assumptions lines={answer.assumptions} />
       </ResultView>
       {asking ? (
         <ActionBar note={note ?? undefined} left={<span role="alert">{t("answer.delete_ask")}</span>}>

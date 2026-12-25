@@ -218,8 +218,13 @@ are only for working on havn itself.
 With Docker, from a project directory:
 
 ```bash
-docker run -v "$(pwd)":/project -p 3000:3000 ghcr.io/chraltro/havn
+docker run -v "$(pwd)":/project -p 3000:3000 ghcr.io/chraltro/havn \
+  serve --host 0.0.0.0 --auth
 ```
+
+Open http://localhost:3000 and create the first account. Without `--auth`,
+which the image does not turn on by itself, everyone who can reach the port is
+an admin.
 
 From source (for development):
 
@@ -357,7 +362,6 @@ For the feature-by-feature version of that answer - what works today, what works
 
 ## Documentation
 
-- **[CLAUDE.md](CLAUDE.md)** - Full technical reference (architecture, conventions, development workflow)
 - **[docs/](docs/index.md)** - User guides and the CLI and API references
 - **[CONTRIBUTING.md](CONTRIBUTING.md)** - How to contribute
 - Model docs are auto-generated from your warehouse schema and `@description` / `@col` directives, and are browsable in the web UI (`havn serve`)

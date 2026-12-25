@@ -34,6 +34,8 @@ from typing import Any
 
 import duckdb
 
+from havn.engine.utils import quote_identifier
+
 logger = logging.getLogger("havn.deploy")
 
 DEPLOY_ROOT = (".havn", "deploy")
@@ -49,9 +51,6 @@ _OK_STATUSES = {"built", "skipped", "inlined"}
 # looking accepted.
 _ROLLBACK_META_TABLES = ("model_state", "model_columns", "batch_state", "model_blocked")
 
-
-def _quote_ident(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
 
 _deploy_lock = threading.Lock()
 
@@ -433,7 +432,7 @@ def _restore_objects(conn, project_dir: Path, snap: dict) -> list[str]:
         if cols and rows:
             placeholders = ", ".join("?" for _ in cols)
             conn.executemany(
-                f"INSERT INTO _havn.{table} ({', '.join(_quote_ident(c) for c in cols)}) VALUES ({placeholders})",
+                f"INSERT INTO _havn.{table} ({', '.join(quote_identifier(c) for c in cols)}) VALUES ({placeholders})",
                 [list(r) for r in rows],
             )
     return restored

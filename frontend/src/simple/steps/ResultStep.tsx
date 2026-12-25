@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { simple } from "../api";
 import { useCopy } from "../context";
+import { Assumptions } from "../parts/Basis";
 import ResultView from "../parts/ResultView";
 import type { DrillParams } from "../types";
 import StepShell, { type StepProps } from "./StepShell";
@@ -16,12 +17,15 @@ export default function ResultStep(p: StepProps) {
       <ResultView
         title={answer.title}
         headline={headline}
+        caveat={answer.caveat}
         table={table}
         chart={chart}
         checks={checks}
         drillParams={drill ? (drill_params ?? []) : null}
         loadDrill={loadDrill}
-      />
+      >
+        <Assumptions lines={answer.assumptions} />
+      </ResultView>
     </StepShell>
   );
 }

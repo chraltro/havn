@@ -93,10 +93,7 @@ def mask_phone(value: Any, show_last: int = 4) -> str:
     digits = re.findall(r"\d", s)
     if len(digits) <= show_last:
         return s
-    visible = "".join(digits[-show_last:])
-    # Reconstruct with masked prefix
-    non_digit_suffix = ""
-    # Walk backwards to find separator before last digits
+    # Walk backwards, keeping separators and the last digits
     result_parts = []
     digit_count = 0
     for ch in reversed(s):

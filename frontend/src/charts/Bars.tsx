@@ -1,4 +1,4 @@
-import { valueText, type Locale } from "./format";
+import { decimals, valueText, type Locale } from "./format";
 import { word } from "./words";
 import "./charts.css";
 
@@ -15,6 +15,7 @@ export interface BarsProps {
 /** One number per name, as horizontal bars from a common zero. It is a list, so it reads as one without the bars. */
 export default function Bars({ rows, unit, name, locale, note }: BarsProps) {
   const numbers = rows.map((r) => r[1] ?? 0);
+  const digits = decimals(numbers);
   const min = Math.min(0, ...numbers);
   const span = Math.max(0, ...numbers) - min || 1;
   const zero = (-min / span) * 100;
@@ -30,7 +31,7 @@ export default function Bars({ rows, unit, name, locale, note }: BarsProps) {
               <span className="hv-bar-name" title={text}>
                 {text}
               </span>
-              <span className="hv-bar-value">{v === null ? word(locale, "no_number") : valueText(locale, v, unit)}</span>
+              <span className="hv-bar-value">{v === null ? word(locale, "no_number") : valueText(locale, v, unit, digits)}</span>
               <span className="hv-bar-track" aria-hidden="true">
                 <span
                   className={(v ?? 0) < 0 ? "hv-bar-below" : undefined}
