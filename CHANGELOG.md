@@ -4,6 +4,23 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Dashboards in the simple view.** Put a saved answer on a dashboard with one
+  press, choose how it is shown, move tiles by dragging or with the keyboard,
+  and set one period for the page. Every tile says whether its figure is checked
+  and how old it is. See `docs/simple-view.md`.
+- **Dashboard widgets can show a saved answer or a metric** instead of holding a
+  copy of its SQL. The widget follows the answer when it changes, and keeps its
+  checks. Published pages, embeds, scheduled reports, clone and export work with
+  them; an export refers to the answer by name.
+
+### Changed
+
+- The first time this version opens a warehouse for writing it adds two columns
+  to `_havn.dashboard_widgets`, `source` and `source_ref`. Saved widgets are
+  unchanged.
+
 ## [0.5.0] - 2026-12-22
 
 ### Added

@@ -76,11 +76,40 @@ brings in the new account's data, and the answers already saved are then about
 that data. The form says so first. A connection made in the engineer view is
 left alone, and has to be changed there.
 
+## Dashboards
+
+A dashboard puts saved answers on one page. "Add to a dashboard" on an answer
+puts it on the one there is, or asks which when there are several. The rest is
+done on the dashboard itself, after "Change": show a tile as a figure, a line,
+columns, bars or a table, make it narrow or wide, give it another name, remove
+it, and move it by dragging or with the arrow buttons. Every change is saved as
+it is made.
+
+- **One period for the whole page**: the last 12 months, this year, last year,
+  all, or one month. A tile whose answer has no month in it, or is counted per
+  year, says that the period does not reach it. The period is each reader's own
+  choice and changes nothing for others.
+- **The numbers are the answers' own.** A tile reads the answer's table with the
+  answer's metric, narrowed to the period, as the signed-in user. A total over
+  several months is worked out from the rows, never by adding up the months, so
+  a margin over a year is the year's margin.
+- **The change under a figure** compares whole months: a running month is left
+  out on both sides, and the tile says so.
+- **Checks and age** stand on every tile: what the figure was checked against,
+  that it was not checked, that a check failed, when the data was last built,
+  and that the last refresh failed.
+
+It is the same dashboard as in the engineer view, and opens in both. A widget
+with SQL of its own shows here as "not checked", and its SQL is changed in the
+engineer view. Deleting an answer leaves a tile that says so.
+
 ## Who can do what
 
 | Action | Permissions |
 |--------|-------------|
 | See the front page, an answer, and the rows behind a number | `read` |
+| Open a dashboard | `read` |
+| Make and change dashboards | `write` |
 | Refresh an answer now | `execute` |
 | Ask a new question | `write`, `execute` |
 | Connect a source | `write`, `execute`, `manage_secrets`, `manage_users` |

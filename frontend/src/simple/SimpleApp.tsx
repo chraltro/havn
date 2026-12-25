@@ -8,6 +8,8 @@ import Heading from "./parts/Heading";
 import Link from "./parts/Link";
 import Notice from "./parts/Notice";
 import Answer from "./pages/Answer";
+import Dashboard from "./pages/Dashboard";
+import Dashboards from "./pages/Dashboards";
 import Home from "./pages/Home";
 import Sources from "./pages/Sources";
 import Wizard from "./pages/Wizard";
@@ -24,6 +26,10 @@ function Page() {
       return <Wizard id={route.id} />;
     case "answer":
       return <Answer key={route.slug} slug={route.slug} />;
+    case "dashboards":
+      return <Dashboards />;
+    case "dashboard":
+      return <Dashboard key={route.id} id={route.id} />;
     case "sources":
       return <Sources source={route.source} />;
     default:
@@ -83,6 +89,11 @@ function Shell({ off }: { off: boolean }) {
         <Link href="/simple" aria-label={`havn, ${t("nav.home").toLowerCase()}`}>
           havn
         </Link>
+        {!off && (
+          <Link href="/simple/d" className="sv-top-link">
+            {t("nav.dashboards")}
+          </Link>
+        )}
         {engineer && (
           <Link href="/" className="sv-top-right">
             {t("nav.engineer")}

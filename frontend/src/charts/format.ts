@@ -1,0 +1,92 @@
+/*
+ * Numbers and dates on charts, in Norwegian and English. A date without an
+ * offset is a calendar date: it is read and written in UTC, so no reader's
+ * time zone can move it to the day before.
+ */
+export type Locale = "nb" | "en";
+
+export const TAG: Record<Locale, string> = { nb: "nb-NO", en: "en-GB" };
+
+const WORDS = {
+  nb: { quarter: "{q}. kvartal {year}", short_quarter: "{q}. kv.", week: "uken fra {date}", to: "{from} til {to}" },
+  en: { quarter: "Q{q} {year}", short_quarter: "Q{q}", week: "the week of {date}", to: "{from} to {to}" },
+};
+
+const fill = (text: string, values: Record<string, string | number>) =>
+  text.replace(/\{(\w+)\}/g, (_, key) => String(values[key]));
+
+const formats = new Map<string, Intl.NumberFormat>();
+export function number(locale: Locale, v: number, options: Intl.NumberFormatOptions = {}): string {
+  const key = locale + JSON.stringify(options);
+  let f = formats.get(key);
+  if (!f) formats.set(key, (f = new Intl.NumberFormat(TAG[locale], options)));
+  return f.format(v);
+}
+
+/** Whole from a thousand up, two decimals below it. */
+export function valueText(locale: Locale, v: number, unit?: string | null): string {
+  const digits = Math.abs(v) >= 1000 || Number.isInteger(v) ? 0 : 2;
+  const text = number(locale, v, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  // English sets the percent sign against the number, Norwegian apart.
+  return unit ? text + (unit === "%" && locale === "en" ? "" : "\u00a0") + unit : text;
+}
+
+/** A tick on the value axis: short, and with decimals only where the step needs them. */
+export function axisText(locale: Locale, v: number, step = 0): string {
+  if (Math.abs(v) >= 1000 || step >= 1000) return number(locale, v, { notation: "compact", maximumSignificantDigits: 3 });
+  const digits = step && step < 1 ? Math.min(6, Math.ceil(-Math.log10(step) - 1e-9)) : 0;
+  return number(locale, v, { minimumFractionDigits: digits, maximumFractionDigits: Math.max(digits, step ? digits : 3) });
+}
+
+export function calendarDate(v: string): Date | null {
+  const m = /^(\d{4})-(\d{2})(?:-(\d{2}))?/.exec(v);
+  return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +(m[3] ?? 1))) : null;
+}
+
+const date = (locale: Locale, d: Date, options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat(TAG[locale], { ...options, timeZone: "UTC" }).format(d);
+
+/** "november 2026", "4. kvartal 2026", "2026", "3. nov. 2026". */
+export function periodText(locale: Locale, v: string, grain: string | null | undefined): string {
+  const d = calendarDate(v);
+  if (!d) return v;
+  const year = d.getUTCFullYear();
+  if (grain === "year") return String(year);
+  if (grain === "quarter") return fill(WORDS[locale].quarter, { q: Math.floor(d.getUTCMonth() / 3) + 1, year });
+  if (grain === "month") return date(locale, d, { month: "long", year: "numeric" });
+  const day = date(locale, d, { day: "numeric", month: "short", year: "numeric" });
+  return grain === "week" ? fill(WORDS[locale].week, { date: day }) : day;
+}
+
+/** A period short enough for the axis; the year only where it is news. */
+export function tickText(locale: Locale, v: string, grain: string | null | undefined, before?: string): string {
+  const d = calendarDate(v);
+  if (!d) return v;
+  const newYear = v.slice(0, 4) !== before?.slice(0, 4);
+  if (grain === "year") return String(d.getUTCFullYear());
+  if (grain === "quarter") {
+    const q = fill(WORDS[locale].short_quarter, { q: Math.floor(d.getUTCMonth() / 3) + 1 });
+    return newYear ? `${q} ${d.getUTCFullYear()}` : q;
+  }
+  const year = newYear ? ({ year: "numeric" } as const) : {};
+  return date(locale, d, { ...(grain === "month" ? {} : { day: "numeric" }), month: "short", ...year });
+}
+
+/** From `start` up to, not including, `end`: "2026", "november 2026", "januar til november 2026". */
+export function spanText(locale: Locale, start: string, end: string): string {
+  const from = calendarDate(start);
+  const past = calendarDate(end);
+  if (!from || !past) return start;
+  const last = new Date(past.getTime() - 86_400_000);
+  const long = { month: "long", year: "numeric" } as const;
+  const sameYear = from.getUTCFullYear() === last.getUTCFullYear();
+  const wholeMonths = from.getUTCDate() === 1 && past.getUTCDate() === 1;
+  if (!wholeMonths) {
+    const day = { day: "numeric", month: "short", year: "numeric" } as const;
+    return from >= last ? date(locale, from, day) : fill(WORDS[locale].to, { from: date(locale, from, day), to: date(locale, last, day) });
+  }
+  if (sameYear && from.getUTCMonth() === last.getUTCMonth()) return date(locale, from, long);
+  if (from.getUTCMonth() === 0 && last.getUTCMonth() === 11)
+    return sameYear ? String(from.getUTCFullYear()) : fill(WORDS[locale].to, { from: from.getUTCFullYear(), to: last.getUTCFullYear() });
+  return fill(WORDS[locale].to, { from: date(locale, from, sameYear ? { month: "long" } : long), to: date(locale, last, long) });
+}
