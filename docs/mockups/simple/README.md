@@ -28,7 +28,7 @@ proprietorship named after its owner). The copy is in Norwegian.
   source details and actions before any answer.
 - B's column review starts with the six hidden columns and why. In A and C they are spread
   through 29 rows.
-- Known weaknesses, handled in `docs/internal/simple-view-design.md`: visible columns fall below
+- Known weaknesses, handled in the build: visible columns fall below
   the fold, so the bar counts them and links to them; wide tables outgrow the text column, so
   they take A's ruled rows at up to 1200 px; the sentence under a figure may only use facts the
   API returns.

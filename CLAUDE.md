@@ -471,7 +471,7 @@ This repo is indexed by MemPalace -- 6,823 drawers across 7 rooms (`src`, `front
 1. **Session start:** call `mempalace_status` once to see the palace overview, then `mempalace_wake-up` when you need the ~800-token L0/L1 grounding bundle.
 2. **"Where is the X implementation?"** → `mempalace_search "X"` (keep the query short and literal -- the retriever does the expansion). Add `wing: "havn"`, and `room: "src"` / `"frontend"` / `"testing"` when you know the area. The returned drawers contain the code verbatim; you usually don't need to Read the file afterwards.
 3. **"How does X interact with Y?"** → search for the concept, then follow `mempalace_traverse` / `mempalace_follow_tunnels` on the returned drawers to walk the cross-reference graph.
-4. **Design decisions, rationale, past incidents** → use `mempalace_kg_query` for structured facts; `mempalace_search` for prose (READMEs, `docs/`, `docs/internal/`).
+4. **Design decisions, rationale, past incidents** → use `mempalace_kg_query` for structured facts; `mempalace_search` for prose (READMEs, `docs/`).
 5. **Recording what you learn:** when you discover something non-obvious during a task (a gotcha, a non-intuitive dependency, a fix rationale), call `mempalace_kg_add` so the next session doesn't rediscover it. When a fact becomes wrong, `mempalace_kg_invalidate` the old one.
 
 ### After non-trivial changes

@@ -164,5 +164,3 @@ All metadata lives inside the warehouse itself:
 - Cloud / hosted version on DuckLake with control-plane provisioning,
   Stripe billing, and tenant-per-container routing.
 
-For the full backlog see `docs/internal/to-do.md` (gitignored, working
-file).
