@@ -1,0 +1,89 @@
+/*
+ * Charts for both views. The colours come from the theme: text in the text's
+ * own, one series in the accent, the grid a step from the page. `--hv-soft`
+ * is what a page may set when its secondary text needs more contrast.
+ */
+.hv-chart {
+  --hv-ink: var(--hv-soft, color-mix(in srgb, var(--havn-text) 30%, var(--havn-text-secondary)));
+  position: relative;
+  min-width: 0;
+  margin: 0;
+  color: var(--havn-text);
+}
+.hv-chart figcaption { font-size: 13.5px; color: var(--hv-ink); font-variant-numeric: tabular-nums; }
+.hv-plot { position: relative; }
+.hv-fill { display: flex; flex-direction: column; flex: 1; }
+/* The drawing follows the frame, so it must not be what holds the frame open. */
+.hv-fill .hv-plot { flex: 1; }
+.hv-fill svg { position: absolute; inset: 0; }
+.hv-chart svg { display: block; max-width: 100%; overflow: visible; touch-action: pan-y; }
+.hv-chart svg:focus { outline: none; }
+.hv-chart svg:focus-visible { outline: 2px solid var(--havn-accent); outline-offset: 4px; border-radius: 2px; }
+.hv-chart text { fill: var(--hv-ink); font-family: var(--havn-font); font-variant-numeric: tabular-nums; }
+.hv-empty { font-size: 14px; color: var(--hv-ink); }
+
+.hv-grid { stroke: var(--havn-border); stroke-width: 1; shape-rendering: crispEdges; }
+.hv-axis { stroke: var(--havn-text-dim); stroke-width: 1; shape-rendering: crispEdges; }
+.hv-cross { stroke: var(--havn-text-dim); stroke-width: 1; }
+.hv-mark { fill: var(--havn-accent); transition: fill 120ms; }
+/* Mixed with the page and not see-through, so the grid stays behind the marks. */
+.hv-quiet { fill: color-mix(in srgb, var(--havn-accent) 40%, var(--havn-bg)); }
+.hv-line { fill: none; stroke: var(--havn-accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.hv-dot { fill: var(--havn-accent); stroke: var(--havn-bg); stroke-width: 2; }
+
+.hv-tip {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  padding: 6px 10px;
+  border-radius: var(--havn-radius);
+  background: var(--havn-text);
+  color: var(--havn-bg);
+  font: 400 13px/1.35 var(--havn-font);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 8px));
+}
+.hv-tip b { font-weight: 500; font-size: 15px; font-variant-numeric: tabular-nums; }
+.hv-tip-start { transform: translate(-12px, calc(-100% - 8px)); }
+.hv-tip-end { transform: translate(calc(-100% + 12px), calc(-100% - 8px)); }
+
+.hv-bars ol { list-style: none; margin: 0; padding: 0; }
+.hv-bars li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 12px;
+  padding: 5px 0;
+  font-size: var(--hv-bar-text, 14px);
+  line-height: 1.35;
+}
+.hv-bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hv-bar-value { font-variant-numeric: tabular-nums; }
+.hv-bar-track { position: relative; grid-column: 1 / -1; height: var(--hv-bar, 6px); }
+.hv-bar-track > span { position: absolute; top: 0; height: 100%; min-width: 1px; background: var(--havn-accent); border-radius: 0 3px 3px 0; }
+.hv-bar-track > .hv-bar-below { border-radius: 3px 0 0 3px; opacity: 0.55; }
+.hv-bars figcaption { margin-top: 6px; }
+.hv-bars { container-type: inline-size; }
+@container (min-width: 520px) {
+  .hv-bars li { grid-template-columns: minmax(0, 210px) 1fr auto; align-items: center; gap: 16px; min-height: 30px; padding: 0; }
+  .hv-bars .hv-bar-track { grid-column: 2; grid-row: 1; height: calc(var(--hv-bar, 6px) * 2); }
+  .hv-bars .hv-bar-value { grid-column: 3; }
+}
+
+.hv-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hv-mark { transition: none; }
+}
+@media print {
+  .hv-chart { break-inside: avoid; print-color-adjust: exact; }
+  .hv-tip { display: none; }
+  .hv-chart svg { position: static; width: 100%; height: auto; }
+}

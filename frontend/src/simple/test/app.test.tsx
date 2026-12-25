@@ -49,7 +49,8 @@ describe("the first page", () => {
       if (at === "POST /wizard/sessions") return { body: payload("choose_source") };
       return { status: 404, body: {} };
     });
-    expect(await screen.findByRole("heading", { name: "Ingen data er koblet til ennå." })).toHaveFocus();
+    expect(await screen.findByRole("heading", { name: "Få svar fra egne tall" })).toHaveFocus();
+    expect(screen.getAllByRole("button", { name: "Koble til en datakilde" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Still et nytt spørsmål" })).toBeNull();
     await user.keyboard("{Enter}");
     expect(await screen.findByRole("heading", { name: "Hvor ligger dataene?" })).toBeInTheDocument();
@@ -111,6 +112,17 @@ describe("the first page", () => {
     await visit("/simple", home({ open_sessions: [open("ws_a", "goal"), open("ws_b", "plan_review"),
       { ...open("ws_c", "upload"), kind: "new_source" }] }));
     expect(await screen.findAllByRole("button", { name: "Fortsett" })).toHaveLength(1);
+  });
+
+  it("shows the newest piece of open work and folds the rest", async () => {
+    const open = (id: string, day: number) => ({ id, kind: "new_question", state: "plan_review", updated_at: `2026-12-${day}T10:00:00+00:00` });
+    const { user } = await visit("/simple", home({ open_sessions: [open("ws_a", 19), open("ws_new", 21), open("ws_c", 20)] }));
+    expect(await screen.findAllByRole("button", { name: "Fortsett" })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Vis 2 til" }));
+    const all = screen.getAllByRole("button", { name: "Fortsett" });
+    expect(all).toHaveLength(3);
+    await user.click(all[0]);
+    expect(window.location.pathname).toBe("/simple/new/ws_new");
   });
 
   it("offers nothing a reader may not do", async () => {

@@ -321,6 +321,7 @@ def _build_pr_locked(
                 worktree_path / "transform",
                 db_path=str(pr_warehouse),
                 project_dir=worktree_path,
+                assertion_alerts=False,
             )
         finally:
             pr_conn.close()

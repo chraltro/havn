@@ -8,7 +8,10 @@ import Heading from "./parts/Heading";
 import Link from "./parts/Link";
 import Notice from "./parts/Notice";
 import Answer from "./pages/Answer";
+import Dashboard from "./pages/Dashboard";
+import Dashboards from "./pages/Dashboards";
 import Home from "./pages/Home";
+import Present from "./pages/Present";
 import Report from "./pages/Report";
 import Reports from "./pages/Reports";
 import ReportSetup from "./pages/ReportSetup";
@@ -27,6 +30,12 @@ function Page() {
       return <Wizard id={route.id} />;
     case "answer":
       return <Answer key={route.slug} slug={route.slug} />;
+    case "dashboards":
+      return <Dashboards />;
+    case "dashboard":
+      return <Dashboard key={route.id} id={route.id} />;
+    case "present":
+      return <Present key={route.id} id={route.id} />;
     case "sources":
       return <Sources source={route.source} />;
     case "reports":
@@ -47,7 +56,7 @@ function useEnterKey() {
       if (e.key !== "Enter" || e.repeat || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       const at = e.target as HTMLElement;
       if (at !== document.body && at.tagName !== "H1") return;
-      document.querySelector<HTMLElement>(".sv-bar [data-sv-primary]")?.click();
+      document.querySelector<HTMLElement>(".sv-bar [data-sv-primary], .sv-first [data-sv-primary]")?.click();
     };
     document.addEventListener("keydown", press);
     return () => document.removeEventListener("keydown", press);
@@ -92,6 +101,11 @@ function Shell({ off }: { off: boolean }) {
         <Link href="/simple" aria-label={`havn, ${t("nav.home").toLowerCase()}`}>
           havn
         </Link>
+        {!off && (
+          <Link href="/simple/d" className="sv-top-link">
+            {t("nav.dashboards")}
+          </Link>
+        )}
         {engineer && (
           <Link href="/" className="sv-top-right">
             {t("nav.engineer")}

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { simple, StatusError } from "../api";
 import { useCopy } from "../context";
 import { when } from "../format";
 import ActionBar from "../parts/ActionBar";
+import AddToDashboard from "../parts/AddToDashboard";
 import { Assumptions } from "../parts/Basis";
 import Button from "../parts/Button";
 import Heading from "../parts/Heading";
@@ -19,7 +20,7 @@ export default function Answer({ slug }: { slug: string }) {
   const { data, setData, failure, reload } = useLoad<AnswerData>(() => simple.getAnswer(slug, locale), [slug, locale]);
   const [busy, setBusy] = useState<"check" | "refresh" | "delete" | null>(null);
   const [asking, setAsking] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<ReactNode>(null);
   const deleteLink = useRef<HTMLButtonElement>(null);
   const loadDrill = useCallback((params: DrillParams) => simple.drill(slug, params, locale), [slug, locale]);
   const running = !!data?.refresh.running;
@@ -145,6 +146,7 @@ export default function Answer({ slug }: { slug: string }) {
           <Button disabled={off} onClick={check}>
             {t(busy === "check" ? "answer.fetching" : "answer.check")}
           </Button>
+          <AddToDashboard slug={slug} disabled={off} say={setNote} />
           {can.refresh && (
             <Button kind="primary" disabled={off} onClick={refresh}>
               {t("answer.refresh")}

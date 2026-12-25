@@ -308,7 +308,7 @@ def _resolve(request: Request, conn, key: str):
 
 def _validated_inputs(dashboard: dict, filters: dict, parameters: dict) -> tuple[dict, dict, dict]:
     """Keep only declared filters/parameters, validated against their declared types."""
-    from havn.engine.dashboard_queries import FilterValueError, validate_viewer_inputs
+    from havn.engine.dashboards.queries import FilterValueError, validate_viewer_inputs
 
     try:
         return validate_viewer_inputs(dashboard, filters, parameters)
@@ -319,8 +319,9 @@ def _validated_inputs(dashboard: dict, filters: dict, parameters: dict) -> tuple
 @router.get("/api/published/{key}")
 def get_published(request: Request, response: Response, key: str, conn: DbConnReadOnly) -> dict:
     """The published page's definition: layout, labels, filters, freshness. No SQL."""
-    from havn.engine.dashboard_queries import dashboard_freshness, load_dashboard
+    from havn.engine.dashboards.store import load_dashboard
     from havn.engine.sharing import record_view, viewer_definition
+    from havn.server.routes.dashboards import _open_run
 
     _no_store(response)
     share, identity = _resolve(request, conn, key)
@@ -342,7 +343,8 @@ def get_published(request: Request, response: Response, key: str, conn: DbConnRe
         "viewer": {
             "username": identity.username if share["mode"] == "signed_in" else None,
         },
-        "freshness": _freshness_for(share, dashboard_freshness(conn, dashboard["widgets"])),
+        "freshness": _freshness_for(share, _open_run(conn, dashboard, identity, filters={}, parameters={},
+                                                     period=None).freshness()),
     }
 
 
@@ -351,22 +353,18 @@ def query_published(
     request: Request, response: Response, key: str, req: PublishedQuery, conn: DbConnReadOnly
 ) -> dict:
     """Run the dashboard's saved widget queries with the viewer's filter values."""
-    from havn.engine.dashboard_queries import (
-        FilterValueError,
-        dashboard_freshness,
-        load_dashboard,
-        run_widget_query,
-        runs_query,
-    )
+    from havn.engine.dashboards.queries import FilterValueError, runs_query
+    from havn.engine.dashboards.store import load_dashboard
     from havn.engine.governed_query import GovernedQueryError
-    from havn.server.routes.dashboards import _cache_key, _store_cache
+    from havn.server.routes.dashboards import _open_run, _widget_result
 
     _no_store(response)
     share, identity = _resolve(request, conn, key)
     dashboard = load_dashboard(conn, share["dashboard_id"])
     if dashboard is None:
         raise HTTPException(404, "The dashboard behind this link no longer exists")
-    filters, params, types = _validated_inputs(dashboard, req.filters, req.parameters)
+    filters, params, _ = _validated_inputs(dashboard, req.filters, req.parameters)
+    run = _open_run(conn, dashboard, identity, filters=filters, parameters=params, period=None)
     wanted = set(req.widget_ids) if req.widget_ids else None
     public = share["mode"] == "public"
 
@@ -374,31 +372,8 @@ def query_published(
     for w in dashboard["widgets"]:
         if not runs_query(w) or (wanted is not None and w["id"] not in wanted):
             continue
-        sql = w["sql_query"]
-        ttl = int(w.get("cache_ttl") or 0)
-        ck = _cache_key(w["id"], filters, params, sql, identity.cache_key()) if ttl > 0 else None
-        if ck:
-            try:
-                cached = conn.execute(
-                    "SELECT result_json FROM _havn.dashboard_cache "
-                    "WHERE cache_key = ? AND expires_at > current_timestamp",
-                    [ck],
-                ).fetchone()
-            except Exception:
-                cached = None
-            if cached:
-                import json as _json
-
-                r = cached[0]
-                results[w["id"]] = _json.loads(r) if isinstance(r, str) else r
-                continue
         try:
-            r = run_widget_query(
-                conn, sql, identity, filters=filters, parameters=params, filter_types=types,
-            )
-            result = {k: r[k] for k in ("columns", "column_types", "rows", "row_count", "truncated")}
-            if ck:
-                _store_cache(ck, result, ttl)
+            result = _widget_result(run, w)
         except (GovernedQueryError, FilterValueError) as e:
             logger.info("Published widget %s failed for share %s: %s", w["id"], share["id"], e)
             # Public viewers get no detail: messages can name tables, columns
@@ -410,7 +385,7 @@ def query_published(
         results[w["id"]] = result
     return {
         "results": results,
-        "freshness": _freshness_for(share, dashboard_freshness(conn, dashboard["widgets"])),
+        "freshness": _freshness_for(share, run.freshness()),
     }
 
 
@@ -419,7 +394,7 @@ def published_filter_options(
     request: Request, response: Response, key: str, filter_id: str, conn: DbConnReadOnly
 ) -> dict:
     """Options for a dropdown/multi-select filter, from its saved options query."""
-    from havn.engine.dashboard_queries import load_dashboard
+    from havn.engine.dashboards.queries import load_dashboard
     from havn.engine.governed_query import GovernedQueryError, run_governed_query
 
     _no_store(response)

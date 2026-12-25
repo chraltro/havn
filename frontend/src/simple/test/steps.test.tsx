@@ -338,7 +338,7 @@ describe("result", () => {
     step.props.headline.unit = "kr";
     open(step);
     expect(screen.getByRole("columnheader", { name: "Solgt for" })).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: /^Diagram over solgt for\. Høyest er .+\skr \(/ })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /^solgt for, .+ Høyest er .+\skr \(/ })).toBeInTheDocument();
   });
 
   it("says at the number how it differs from the question, and what it takes for granted", () => {

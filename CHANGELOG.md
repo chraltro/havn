@@ -6,6 +6,19 @@ All notable changes to havn are documented in this file.
 
 ### Added
 
+- **Dashboards in the simple view.** Put a saved answer on a dashboard with one
+  press, choose how it is shown, move tiles by dragging or with the keyboard,
+  and set one period for the page. Every tile says whether its figure is checked
+  and how old it is. See `docs/simple-view.md`.
+- **"Make a dashboard for me"** builds a ready set of answers in one go, or
+  suggests a dashboard from a sentence. An answer that fails its checks is left
+  out and named. The ready sets need no language model.
+- **Show on a big screen** fills the screen with a dashboard's tiles, light or
+  dark. The simple view's front page shows the first dashboard.
+- **Dashboard widgets can show a saved answer or a metric** instead of holding a
+  copy of its SQL. The widget follows the answer when it changes, and keeps its
+  checks. Published pages, embeds, scheduled reports, clone and export work with
+  them; an export refers to the answer by name.
 - **Spreadsheets as a source** in the simple view: upload an `.xlsx` or CSV file,
   check the first rows and what each column is, and load it. It reads what
   Norwegian Excel writes, with semicolons, decimal commas, `31.12.2026` and
@@ -85,8 +98,13 @@ All notable changes to havn are documented in this file.
 
 ### Changed
 
-- The metadata schema is at version 4, with tables for the meeting reports. The
-  upgrade runs the first time havn opens the warehouse for writing.
+- The first page of the simple view says what havn does and offers to connect a
+  data source, near the top, before there is any data. Of the work left half
+  done it shows the newest piece and folds the rest.
+- The metadata schema is at version 5, with tables for the meeting reports and
+  two new columns on dashboard widgets, `source` and `source_ref`. The upgrade
+  runs the first time havn opens the warehouse for writing. Saved widgets are
+  unchanged.
 - **Simple view: shares and margins are checked row by row.** They used to
   carry the warning "not checked row by row".
 - **Simple view: the second number of a ready question is checked too.** The margin
@@ -171,6 +189,23 @@ All notable changes to havn are documented in this file.
   the streams that have a schedule.
 - A `.dpnb` file made with **+** on a folder in the file list was empty and did
   not open as a notebook.
+- **A misspelled setting value in `@config` or `@model` was built anyway.** An
+  unknown `incremental_strategy`, such as `mrege`, loaded the model with the
+  default strategy, and an unknown `on_schema_change` counted as the default. An unknown
+  `materialized`, `incremental_strategy`, `on_schema_change`, `strategy`,
+  `hard_deletes` or `batch_size` now fails `havn validate` and the build of that
+  model, also when the setting has no effect on it or the model was built
+  before. The message names the allowed values and the closest one.
+- **`alerts.on_assertion_failure` did nothing.** When an assertion rejects a
+  model in `havn transform`, a stream or a job, an alert now names the model and
+  the assertion. It is on unless you set it to `false`, whatever `on_failure`
+  is, and comes besides the alert that the run failed. Assertions with severity `warn` send none.
+- **The metric `havn_warehouse_size_bytes` was always 0.** It is now measured at
+  each scrape: the file of a DuckDB warehouse, the Parquet files of a DuckLake
+  one.
+- **Webhook events were never deleted from `_havn.webhook_staging`** after they
+  had been moved to `landing`, so the table kept growing. They now go about an
+  hour after they arrived. An event that has not been moved is never deleted.
 - A user with the attribute `simple_only` got 403 on public dashboard links that
   open for anyone who is not signed in. A dashboard link that needs an account
   still refuses them.

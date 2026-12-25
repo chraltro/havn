@@ -1,3 +1,4 @@
+import { decimals as shared, valueText } from "../charts/format";
 import { tr } from "./strings";
 import type { Column, Locale, ReportPeriod } from "./types";
 
@@ -42,8 +43,8 @@ export function figure(locale: Locale, v: number): string {
 
 /** `figure` for numbers that are read together: they all get the decimals the largest one gets. */
 export function figures(locale: Locale, values: number[]): (v: number) => string {
-  const places = values.some((v) => Math.abs(v) >= 1000) ? 0 : decimals(values, "DOUBLE");
-  return (v) => numberFormat(locale, places, places).format(v);
+  const places = shared(values);
+  return (v) => valueText(locale, v, null, places);
 }
 
 /** A change with its sign: "+4,93". */
@@ -51,15 +52,9 @@ export function signed(locale: Locale, v: number): string {
   return (v > 0 ? "+" : "") + amount(locale, v);
 }
 
-/**
- * A figure with what it counts. English sets the percent sign against the number, Norwegian apart.
- * Give `beside` for a number that is read together with others.
- */
-export function measured(locale: Locale, v: number, unit?: string | null, beside: number[] = [v]): string {
-  const text = figures(locale, beside)(v);
-  if (!unit) return text;
-  return text + (unit === "%" && locale === "en" ? "" : "\u00a0") + unit;
-}
+/** A figure with what it counts. Give `beside` for a number that is read together with others. */
+export const measured = (locale: Locale, v: number, unit?: string | null, beside: number[] = [v]): string =>
+  valueText(locale, v, unit, shared(beside));
 
 // Dates without an offset are calendar dates: read and written in UTC, so no
 // reader's time zone can move them to the day before.

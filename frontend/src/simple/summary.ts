@@ -79,5 +79,6 @@ export function checksLine(locale: Locale, checks: Check[], status: string, chec
     const named = checks.some((c) => c.id === "parts") ? controls : controls.slice(0, 1);
     return { tone: "pass", text: tr(locale, "checks.agrees", { label: named.map((c) => c.label).join(", ") }) };
   }
-  return { tone: "pass", text: `${checks[checks.length - 1].label}.` };
+  const own = checks.filter((c) => c.status === "pass").pop();
+  return own ? { tone: "pass", text: `${own.label}.` } : { tone: "wait", text: tr(locale, "checks.none") };
 }

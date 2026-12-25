@@ -335,22 +335,22 @@ _SAFE_FILTER_KEYS = ("id", "label", "type", "column", "placeholder", "options", 
 _SAFE_PARAM_KEYS = ("name", "label", "type", "default", "options", "placeholder")
 
 
-def _strip_sql(obj: Any) -> Any:
+def strip_sql(obj: Any) -> Any:
     """Drop any key that could carry SQL from nested widget config."""
     if isinstance(obj, dict):
         return {
-            k: _strip_sql(v)
+            k: strip_sql(v)
             for k, v in obj.items()
             if not (isinstance(k, str) and ("sql" in k.lower() or k.lower() in ("query", "queries")))
         }
     if isinstance(obj, list):
-        return [_strip_sql(v) for v in obj]
+        return [strip_sql(v) for v in obj]
     return obj
 
 
 def viewer_definition(dashboard: dict) -> dict:
     """The dashboard as a published page sees it: layout and labels, no SQL."""
-    from havn.engine.dashboard_queries import runs_query
+    from havn.engine.dashboards.queries import runs_query
 
     filters = []
     for f in dashboard.get("filters") or []:
@@ -367,7 +367,7 @@ def viewer_definition(dashboard: dict) -> dict:
     ]
     widgets = []
     for w in dashboard.get("widgets") or []:
-        config = _strip_sql(w.get("config") or {})
+        config = strip_sql(w.get("config") or {})
         if w.get("widget_type") == "text" and not config.get("content") and w.get("sql_query"):
             # Text widgets fall back to sql_query for their markdown.
             config["content"] = w["sql_query"]

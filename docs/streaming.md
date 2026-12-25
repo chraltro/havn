@@ -1,14 +1,14 @@
 # Streaming Ingestion
 
-havn takes in events as they happen in three ways:
+havn takes in events as they happen in two ways, and has the start of a third:
 
 | Way | Start with | Use it for |
 |-----|------------|------------|
 | Webhook | `POST /api/ingest/webhook/{source}` | Services that can send events |
 | Polling | `havn poll` | REST APIs that cannot |
-| Postgres log | `engine/streaming/cdc_logical.py` | Changes in Postgres. Needs a package havn does not ship |
+| Postgres log | your own Python code | Changes in Postgres. Not ready to use: it needs a package havn does not ship |
 
-All three fill a table in `landing`. A [live model](live-models.md) can then rebuild within seconds of new rows.
+Each fills a table in `landing`. A [live model](live-models.md) can then rebuild within seconds of new rows.
 
 ## Webhooks
 
@@ -20,7 +20,7 @@ curl -X POST http://localhost:3000/api/ingest/webhook/orders \
 # 202 {"status": "staged", "source": "orders"}
 ```
 
-The sender needs execute permission when sign-in is on. The event goes to `_havn.webhook_staging`, and a background worker moves the events in batches to `landing.orders` every 15 seconds ([this can be changed](#settings)). That table has `id`, `received_at` and `payload` (JSON), and `_havn_seq`, a number that grows with every batch.
+The sender needs execute permission when sign-in is on. The event goes to `_havn.webhook_staging`, and a background worker moves the events in batches to `landing.orders` every 15 seconds ([this can be changed](#settings)). That table has `id`, `received_at` and `payload` (JSON), and `_havn_seq`, a number that grows with every batch. An event that has been moved is deleted from `_havn.webhook_staging` about an hour after it arrived; one that has not been moved stays there.
 
 | Endpoint | Purpose |
 |----------|---------|
@@ -73,9 +73,13 @@ Rows land in `landing.tickets`. With a `watermark_field`, havn remembers the hig
 
 ## Postgres Changes From the Log
 
-havn has a consumer that reads inserts, updates and deletes from the Postgres write-ahead log. The part that decodes the log, `pypgoutput`, is not included: until you add it, the consumer stops with a message that says so. `src/havn/vendor/pypgoutput/__init__.py` in the source has the steps.
+This is not a finished feature. havn has a class that reads inserts, updates and deletes from the Postgres write-ahead log and writes them to `landing`, but:
 
-With it in place, a consumer is started from Python:
+- the part that decodes the log, `pypgoutput`, is not included. Until you add it, `build_consumer` stops with a message that says so. `src/havn/vendor/pypgoutput/__init__.py` in the source has the steps
+- no command, setting or part of `havn serve` starts a consumer. You start it from a Python program of your own
+- it has been tested with made-up messages, not with `pypgoutput` and a real Postgres
+
+With the package in place, a consumer is started like this:
 
 ```python
 from havn.engine.streaming.cdc_logical import LogicalCDCConfig, build_consumer

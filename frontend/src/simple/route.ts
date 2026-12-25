@@ -5,6 +5,9 @@ export type Route =
   | { page: "wizard"; id: string }
   | { page: "answer"; slug: string }
   | { page: "sources"; source: string | null }
+  | { page: "dashboards" }
+  | { page: "dashboard"; id: string }
+  | { page: "present"; id: string }
   | { page: "reports" }
   /** Without an id it is a new report. */
   | { page: "report_setup"; id: string | null }
@@ -25,6 +28,11 @@ export function matchRoute(pathname: string, search = ""): Route {
   if (parts.length === 1 && parts[0] === "sources") {
     return { page: "sources", source: new URLSearchParams(search).get("columns") };
   }
+  if (parts.length === 1 && parts[0] === "d") return { page: "dashboards" };
+  if (parts.length === 3 && parts[0] === "d" && parts[2] === "present") {
+    const id = decode(parts[1]);
+    return id ? { page: "present", id } : { page: "missing" };
+  }
   if (parts[0] === "reports") {
     if (parts.length === 1) return { page: "reports" };
     if (parts.length === 2 && parts[1] === "new") return { page: "report_setup", id: null };
@@ -35,6 +43,7 @@ export function matchRoute(pathname: string, search = ""): Route {
   }
   const value = parts.length === 2 ? decode(parts[1]) : null;
   if (value && parts[0] === "new") return { page: "wizard", id: value };
+  if (value && parts[0] === "d") return { page: "dashboard", id: value };
   if (value && parts[0] === "a") return { page: "answer", slug: value };
   return { page: "missing" };
 }

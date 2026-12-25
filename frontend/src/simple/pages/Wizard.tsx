@@ -47,6 +47,12 @@ export default function Wizard({ id }: { id: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [now, w.sending]);
 
+  // A conversation with nothing left to say leads on by itself.
+  const forward = w.view?.step.props?.forward as string | undefined;
+  useEffect(() => {
+    if (forward) navigate(forward, { replace: true });
+  }, [forward]);
+
   if (w.gone) return <Notice title={t("state.missing_title")}>{t("state.gone_text")}</Notice>;
   if (!settled) {
     if (w.offline)

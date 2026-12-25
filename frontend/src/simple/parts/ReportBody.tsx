@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
+import TimeChart from "../../charts/TimeChart";
 import { useCopy } from "../context";
 import { dateText, difference, measured, moment, percent, period, sentence, span } from "../format";
 import { columnLabel, type StringId } from "../strings";
@@ -7,7 +8,6 @@ import ChecksList from "./ChecksList";
 import DataTable from "./DataTable";
 import Heading from "./Heading";
 import Mark from "./Mark";
-import ReportChart from "./ReportChart";
 
 const CAPTION: Record<string, StringId> = {
   month: "report.chart_month",
@@ -159,13 +159,17 @@ function Section({ section, reported, write }: { section: ReportSection; reporte
         comment.trim() && <Words label={t("report.comment")} text={comment} />
       )}
       {!section.problem && section.chart && (
-        <ReportChart
-          {...section.chart}
-          unit={section.unit}
-          marked={reported}
-          name={name}
-          caption={t(CAPTION[section.chart.grain] ?? "report.chart_month", { name, period: sentence(span(locale, reported)) })}
-        />
+        <div className="sv-chart">
+          <TimeChart
+            {...section.chart}
+            unit={section.unit}
+            marked={reported}
+            name={name}
+            caption={t(CAPTION[section.chart.grain] ?? "report.chart_month", { name, period: sentence(span(locale, reported)) })}
+            locale={locale}
+            height={200}
+          />
+        </div>
       )}
       {!section.problem && section.table && (
         <div className="sv-short">

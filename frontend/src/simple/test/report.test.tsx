@@ -117,8 +117,8 @@ describe("a draft", () => {
     expect(plain(row.textContent!)).toBe("Oktober 20261 488 151−258 039−17,3 %");
     const chart = screen.getByRole("img", { name: /august 2026 til november 2026/ });
     // September has no number and no column; only the report's month is in colour.
-    expect(chart.querySelectorAll("rect")).toHaveLength(3);
-    expect(chart.querySelectorAll(".sv-column-read")).toHaveLength(1);
+    expect(chart.querySelectorAll(".hv-mark")).toHaveLength(3);
+    expect(chart.querySelectorAll(".hv-mark:not(.hv-quiet)")).toHaveLength(1);
     expect(screen.getByText("Viser 1 av 17 rader.")).toBeInTheDocument();
     expect(screen.getByText("Hovedboken")).toBeInTheDocument();
     expect(screen.getByText(/Kontrollene gjelder hele svaret/)).toBeInTheDocument();

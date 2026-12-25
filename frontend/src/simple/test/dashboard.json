@@ -1,0 +1,571 @@
+{
+ "dashboard": {
+  "id": "fe9b39cb-d340-4712-bafa-f63b24bca93e",
+  "title": "Oversikt",
+  "suggestions": [],
+  "period": {
+   "id": "last12",
+   "kind": "last12",
+   "start": "2025-12-01",
+   "end": "2026-12-01",
+   "first": "2024-12-01",
+   "last": "2026-11-01",
+   "months": [
+    "2026-11",
+    "2026-10",
+    "2026-09",
+    "2026-08",
+    "2026-07",
+    "2026-06",
+    "2026-05",
+    "2026-04",
+    "2026-03",
+    "2026-02",
+    "2026-01",
+    "2025-12",
+    "2025-11",
+    "2025-10",
+    "2025-09",
+    "2025-08",
+    "2025-07",
+    "2025-06",
+    "2025-05",
+    "2025-04",
+    "2025-03",
+    "2025-02",
+    "2025-01",
+    "2024-12"
+   ]
+  },
+  "tiles": [
+   {
+    "id": "fa041916-0e3d-46d2-960d-aafdf26d3e75",
+    "source": "answer",
+    "size": "wide",
+    "answer": "gross-margin-per-month",
+    "named": false,
+    "title": "Bruttofortjeneste per måned",
+    "form": "column",
+    "forms": [
+     "figure",
+     "column",
+     "line",
+     "table"
+    ],
+    "metric": "gross_profit",
+    "label": "Bruttofortjeneste",
+    "unit": null,
+    "timed": true,
+    "in_period": true,
+    "value": 6412225.22,
+    "change": {
+     "kind": "last12",
+     "difference": -108462.51,
+     "previous": 6520687.73,
+     "percent": -1.6633599781353123,
+     "now": [
+      "2025-12-01",
+      "2026-12-01"
+     ],
+     "then": [
+      "2024-12-01",
+      "2025-12-01"
+     ]
+    },
+    "unfiltered": [],
+    "problem": null,
+    "grain": "month",
+    "mark": null,
+    "from": "2025-12-01",
+    "to": "2026-12-01",
+    "points": [
+     [
+      "2025-12-01",
+      488683.89
+     ],
+     [
+      "2026-01-01",
+      480864.47
+     ],
+     [
+      "2026-02-01",
+      537513.22
+     ],
+     [
+      "2026-03-01",
+      591017.05
+     ],
+     [
+      "2026-04-01",
+      591010.66
+     ],
+     [
+      "2026-05-01",
+      440227.1
+     ],
+     [
+      "2026-06-01",
+      819016.72
+     ],
+     [
+      "2026-07-01",
+      536512.65
+     ],
+     [
+      "2026-08-01",
+      456488.34
+     ],
+     [
+      "2026-09-01",
+      452611.66
+     ],
+     [
+      "2026-10-01",
+      521355.4
+     ],
+     [
+      "2026-11-01",
+      496924.06
+     ]
+    ],
+    "trust": {
+     "checks": [
+      {
+       "id": "answer_runs",
+       "label": "Svaret har rader",
+       "status": "pass",
+       "detail": "24 rader"
+      },
+      {
+       "id": "drill_sums_match",
+       "label": "Hver sum stemmer med radene bak",
+       "status": "pass",
+       "detail": "24 rader kontrollert mot radene bak dem"
+      },
+      {
+       "id": "control_ledger_gross_profit",
+       "label": "Salg og varekostnad i hovedboken (konto 3000 til 4999)",
+       "status": "pass",
+       "detail": "Begge gir 12 932 912,95",
+       "left": "12 932 912,95",
+       "right": "12 932 912,95",
+       "difference": "0,00"
+      },
+      {
+       "id": "metric_gross_margin_percent",
+       "label": "Dekningsgrad i prosent",
+       "status": "warn",
+       "detail": "ikke kontrollert mot kilden"
+      }
+     ],
+     "checked_at": "2026-12-25T15:22:10+00:00",
+     "stale": false,
+     "updated_at": "2026-12-25T16:22:10+01:00",
+     "refresh": {
+      "running": false,
+      "failed": false
+     }
+    }
+   },
+   {
+    "id": "4bebff9f-e9d7-40f0-bafa-56dc284db5f7",
+    "source": "answer",
+    "size": "small",
+    "answer": "outstanding-per-customer",
+    "named": false,
+    "title": "Utestående per kunde",
+    "form": "bars",
+    "forms": [
+     "figure",
+     "bars",
+     "table"
+    ],
+    "metric": "outstanding",
+    "label": null,
+    "unit": null,
+    "timed": false,
+    "in_period": false,
+    "value": 2529543.95,
+    "change": null,
+    "unfiltered": [],
+    "problem": null,
+    "points": [],
+    "bars": [
+     [
+      "Aasen Landskap AS",
+      786423.87
+     ],
+     [
+      "Bråten Trykkeri AS",
+      268978.71
+     ],
+     [
+      "Sande Revisjon AS",
+      214287.33
+     ],
+     [
+      "Tangen Eiendom AS",
+      143549.08
+     ],
+     [
+      "Fjell Trykkeri AS",
+      126883.95
+     ],
+     [
+      "Haugen Bygg AS",
+      126550.55
+     ],
+     [
+      "Nordvik Revisjon AS",
+      123967.62
+     ],
+     [
+      "Bakke Maling AS",
+      116588.23
+     ]
+    ],
+    "bar_count": 20,
+    "trust": {
+     "checks": [
+      {
+       "id": "answer_runs",
+       "label": "Svaret har rader",
+       "status": "pass",
+       "detail": "20 rader"
+      },
+      {
+       "id": "drill_sums_match",
+       "label": "Hver sum stemmer med radene bak",
+       "status": "pass",
+       "detail": "20 rader kontrollert mot radene bak dem"
+      },
+      {
+       "id": "control_invoices_outstanding",
+       "label": "Utestående på alle fakturaer",
+       "status": "pass",
+       "detail": "Begge gir 2 529 543,95",
+       "left": "2 529 543,95",
+       "right": "2 529 543,95",
+       "difference": "0,00"
+      }
+     ],
+     "checked_at": "2026-12-25T15:22:12+00:00",
+     "stale": false,
+     "updated_at": "2026-12-25T16:22:11+01:00",
+     "refresh": {
+      "running": false,
+      "failed": false
+     }
+    }
+   },
+   {
+    "id": "4be3b215-1a10-4c5c-b6f7-48374fd9f6e4",
+    "source": "answer",
+    "size": "small",
+    "answer": "revenue-per-customer-per-month",
+    "named": false,
+    "title": "Omsetning per kunde per måned",
+    "form": "bars",
+    "forms": [
+     "figure",
+     "column",
+     "line",
+     "bars",
+     "table"
+    ],
+    "metric": "customer_revenue",
+    "label": null,
+    "unit": null,
+    "timed": true,
+    "in_period": true,
+    "value": 16074124.09,
+    "change": {
+     "kind": "last12",
+     "difference": -96684.82,
+     "previous": 16170808.91,
+     "percent": -0.5978972390194426,
+     "now": [
+      "2025-12-01",
+      "2026-12-01"
+     ],
+     "then": [
+      "2024-12-01",
+      "2025-12-01"
+     ]
+    },
+    "unfiltered": [],
+    "problem": null,
+    "grain": "month",
+    "mark": null,
+    "from": "2025-12-01",
+    "to": "2026-12-01",
+    "points": [
+     [
+      "2025-12-01",
+      1165603.58
+     ],
+     [
+      "2026-01-01",
+      1217221.47
+     ],
+     [
+      "2026-02-01",
+      1399036.67
+     ],
+     [
+      "2026-03-01",
+      1473600.11
+     ],
+     [
+      "2026-04-01",
+      1423554.7
+     ],
+     [
+      "2026-05-01",
+      1089018.76
+     ],
+     [
+      "2026-06-01",
+      1990411.95
+     ],
+     [
+      "2026-07-01",
+      1341827.7
+     ],
+     [
+      "2026-08-01",
+      1126921.94
+     ],
+     [
+      "2026-09-01",
+      1128664.86
+     ],
+     [
+      "2026-10-01",
+      1488150.57
+     ],
+     [
+      "2026-11-01",
+      1230111.78
+     ]
+    ],
+    "bars": [
+     [
+      "Aasen Landskap AS",
+      5622880.84
+     ],
+     [
+      "Bråten Trykkeri AS",
+      1523092.87
+     ],
+     [
+      "Sande Revisjon AS",
+      1230080.18
+     ],
+     [
+      "Kvam Interiør AS",
+      1096468.45
+     ],
+     [
+      "Bakke Maling AS",
+      625557.27
+     ],
+     [
+      "Nordvik Revisjon AS",
+      513578.99
+     ],
+     [
+      "Haugen Bygg AS",
+      502078.41
+     ],
+     [
+      "Lund Data AS",
+      494878.96
+     ]
+    ],
+    "bar_count": 36,
+    "trust": {
+     "checks": [
+      {
+       "id": "answer_runs",
+       "label": "Svaret har rader",
+       "status": "pass",
+       "detail": "453 rader"
+      },
+      {
+       "id": "drill_sums_match",
+       "label": "Hver sum stemmer med radene bak",
+       "status": "pass",
+       "detail": "25 rader kontrollert mot radene bak dem"
+      },
+      {
+       "id": "control_ledger_revenue",
+       "label": "Salgsinntekter i hovedboken (konto 3000 til 3999)",
+       "status": "pass",
+       "detail": "Begge gir 32 244 933,00",
+       "left": "32 244 933,00",
+       "right": "32 244 933,00",
+       "difference": "0,00"
+      }
+     ],
+     "checked_at": "2026-12-25T15:22:14+00:00",
+     "stale": false,
+     "updated_at": "2026-12-25T16:22:08+01:00",
+     "refresh": {
+      "running": false,
+      "failed": false
+     }
+    }
+   },
+   {
+    "id": "4f8ae630-b7ca-4d85-8e06-e30e3b935238",
+    "source": "answer",
+    "size": "small",
+    "answer": "days-late-per-customer",
+    "named": false,
+    "title": "Dager for sent betalt per kunde",
+    "form": "bars",
+    "forms": [
+     "figure",
+     "bars",
+     "table"
+    ],
+    "metric": "average_days_late",
+    "label": "Dager for sent i snitt",
+    "unit": "dager",
+    "timed": false,
+    "in_period": false,
+    "value": 4.307017543859649,
+    "change": null,
+    "unfiltered": [],
+    "problem": null,
+    "points": [],
+    "bars": [
+     [
+      "Kvam Interiør AS",
+      36.61818181818182
+     ],
+     [
+      "Sande Marine AS",
+      31.26923076923077
+     ],
+     [
+      "Sande Revisjon AS",
+      24.186813186813186
+     ],
+     [
+      "Lien Eiendom AS",
+      5.75
+     ],
+     [
+      "Myhre Marine AS",
+      4.875
+     ],
+     [
+      "Tangen Maskin AS",
+      4.333333333333333
+     ],
+     [
+      "Hagen Bygg AS",
+      3.3333333333333335
+     ],
+     [
+      "Bakke Maskin AS",
+      2.7777777777777777
+     ]
+    ],
+    "bar_count": 40,
+    "trust": {
+     "checks": [
+      {
+       "id": "answer_runs",
+       "label": "Svaret har rader",
+       "status": "pass",
+       "detail": "40 rader"
+      },
+      {
+       "id": "drill_sums_match",
+       "label": "Hver sum stemmer med radene bak",
+       "status": "pass",
+       "detail": "25 rader kontrollert mot radene bak dem"
+      },
+      {
+       "id": "control_invoices_days_late",
+       "label": "Snittet over alle betalte fakturaer",
+       "status": "pass",
+       "detail": "Begge gir 4,31",
+       "left": "4,31",
+       "right": "4,31",
+       "difference": "0,00"
+      }
+     ],
+     "checked_at": "2026-12-25T15:22:15+00:00",
+     "stale": false,
+     "updated_at": "2026-12-25T16:22:15+01:00",
+     "refresh": {
+      "running": false,
+      "failed": false
+     }
+    }
+   }
+  ],
+  "can": {
+   "change": true,
+   "ask": true
+  }
+ },
+ "list": {
+  "dashboards": [
+   {
+    "id": "fe9b39cb-d340-4712-bafa-f63b24bca93e",
+    "title": "Oversikt",
+    "updated_at": "2026-12-25T16:22:36+01:00",
+    "answers": [
+     "gross-margin-per-month",
+     "outstanding-per-customer",
+     "revenue-per-customer-per-month",
+     "days-late-per-customer",
+     "revenue-per-month-2"
+    ],
+    "contents": [
+     "Bruttofortjeneste per måned",
+     "Utestående per kunde",
+     "Omsetning per kunde per måned",
+     "Dager for sent betalt per kunde",
+     "Omsetning per måned"
+    ]
+   }
+  ],
+  "front": "fe9b39cb-d340-4712-bafa-f63b24bca93e",
+  "answers": [
+   {
+    "slug": "days-late-per-customer",
+    "title": "Dager for sent betalt per kunde"
+   },
+   {
+    "slug": "revenue-per-customer-per-month",
+    "title": "Omsetning per kunde per måned"
+   },
+   {
+    "slug": "outstanding-per-customer",
+    "title": "Utestående per kunde"
+   },
+   {
+    "slug": "gross-margin-per-month",
+    "title": "Bruttofortjeneste per måned"
+   },
+   {
+    "slug": "revenue-per-month-2",
+    "title": "Omsetning per måned"
+   },
+   {
+    "slug": "revenue-per-month",
+    "title": "Omsetning per måned"
+   }
+  ],
+  "can": {
+   "change": true,
+   "build": true
+  }
+ }
+}

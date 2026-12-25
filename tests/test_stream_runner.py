@@ -443,17 +443,27 @@ def test_failing_stream_logs_a_failure_alert(tmp_path):
       channels: [log]
 """))
     assert _run_stream_task(str(project), "nightly")["status"] == "error"
-    assert _alert_rows(project) == [("pipeline_failure", "log", "nightly", "sent")]
+    assert _alert_rows(project) == [
+        ("assertion_failed", "log", "bronze.bad", "sent"),
+        ("pipeline_failure", "log", "nightly", "sent"),
+    ]
 
 
-def test_failing_stream_sends_nothing_when_on_failure_is_false(tmp_path):
-    project = _with_failing_assert(_project(tmp_path, ASSERT_PROJECT + """\
+@pytest.mark.parametrize("on_assertion_failure, expected", [
+    ("false", []),
+    ("true", [("assertion_failed", "log", "bronze.bad", "sent")]),
+])
+def test_failing_stream_sends_no_failure_alert_when_on_failure_is_false(
+    tmp_path, on_assertion_failure, expected,
+):
+    project = _with_failing_assert(_project(tmp_path, ASSERT_PROJECT + f"""\
     alerts:
       channels: [log]
       on_failure: false
+      on_assertion_failure: {on_assertion_failure}
 """))
     assert _run_stream_task(str(project), "nightly")["status"] == "error"
-    assert _alert_rows(project) == []
+    assert _alert_rows(project) == expected
 
 
 def test_cli_stream_success_alert_honours_on_success(tmp_path):
@@ -528,4 +538,7 @@ def test_failing_job_logs_a_failure_alert(tmp_path):
     finally:
         conn.close()
     assert result.status == "failure"
-    assert _alert_rows(project) == [("pipeline_failure", "log", "job:j", "sent")]
+    assert _alert_rows(project) == [
+        ("assertion_failed", "log", "bronze.bad", "sent"),
+        ("pipeline_failure", "log", "job:j", "sent"),
+    ]

@@ -5,8 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import time
-from datetime import datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
@@ -14,6 +12,7 @@ from pydantic import BaseModel, Field, field_validator
 from havn.server.deps import (
     DbConn,
     DbConnReadOnly,
+    _get_config,
     _require_permission,
     _serialize,
 )
@@ -53,6 +52,9 @@ class WidgetCreate(BaseModel):
     filters: list = Field(default_factory=list)
     cache_ttl: int = Field(default=0, ge=0, le=86400)
     sort_order: int = Field(default=0)
+    #: "answer" and "metric" show what ``source_ref`` names; "sql" runs ``sql_query``.
+    source: str = Field(default="sql", pattern=r"^(sql|answer|metric)$")
+    source_ref: str | None = Field(default=None, max_length=120)
 
     @field_validator("position")
     @classmethod
@@ -73,6 +75,8 @@ class WidgetUpdate(BaseModel):
     filters: list | None = None
     cache_ttl: int | None = Field(default=None, ge=0, le=86400)
     sort_order: int | None = None
+    source: str | None = Field(default=None, pattern=r"^(sql|answer|metric)$")
+    source_ref: str | None = Field(default=None, max_length=120)
 
 
 class WidgetPositionUpdate(BaseModel):
@@ -83,11 +87,13 @@ class WidgetQueryRequest(BaseModel):
     filters: dict = Field(default_factory=dict)  # {column: value}
     parameters: dict = Field(default_factory=dict)  # {param_name: value}
     timeout: int | None = Field(default=None, ge=1, le=300)  # per-widget query timeout in seconds
+    period: str | None = None  # last12, this_year, last_year, all or YYYY-MM; for answers and metrics
 
 
 class BatchQueryRequest(BaseModel):
     filters: dict = Field(default_factory=dict)
     parameters: dict = Field(default_factory=dict)
+    period: str | None = None
 
 
 class DashboardImport(BaseModel):
@@ -183,61 +189,72 @@ def _store_cache(cache_key: str, result: dict, cache_ttl: int) -> None:
         logger.debug("Dashboard cache write failed", exc_info=True)
 
 
-def _filter_types_for(conn, dashboard_id: str) -> dict[str, str]:
-    """Declared filter column -> type for a dashboard (empty when none)."""
-    from havn.engine.dashboard_queries import declared_filter_types, parse_json
+def _open_run(conn, dashboard: dict, identity, *, filters: dict, parameters: dict, period: str | None):
+    """The dashboard as ``identity`` reads it. A period that is not one is refused."""
+    from havn.engine.dashboards.windows import valid_period
+    from havn.engine.dashboards.tiles import DashboardRun
 
-    try:
-        row = conn.execute(
-            "SELECT filters FROM _havn.dashboards WHERE id = ?", [dashboard_id]
-        ).fetchone()
-    except Exception:
-        return {}
-    return declared_filter_types(parse_json(row[0]) if row else [])
+    if period is not None and not valid_period(period):
+        raise HTTPException(400, "Unknown period")
+    return DashboardRun(conn, dashboard, identity, _get_config(), filters=filters, parameters=parameters,
+                        period=period)
 
 
-def _execute_widget_query(
-    conn,
-    sql_query: str,
-    filters: dict,
-    parameters: dict,
-    timeout: int | None = None,
-    identity=None,
-    filter_types: dict[str, str] | None = None,
-) -> dict:
-    """Execute a widget's SQL with its filters and parameters bound.
+def _widget_result(run, widget: dict, timeout: int | None = None) -> dict:
+    """One widget's result, from the cache while it holds. Raises GovernedQueryError or FilterValueError."""
+    ttl = int(widget.get("cache_ttl") or 0)
+    key = _cache_key(widget["id"], run.filters, run.parameters, run.fingerprint(widget),
+                     run.identity.cache_key()) if ttl > 0 else None
+    if key:
+        try:
+            cached = run.conn.execute(
+                "SELECT result_json FROM _havn.dashboard_cache WHERE cache_key = ? AND expires_at > current_timestamp",
+                [key],
+            ).fetchone()
+        except Exception:
+            cached = None
+        if cached:
+            return json.loads(cached[0]) if isinstance(cached[0], str) else cached[0]
+    result = run.result(widget, timeout_s=timeout if timeout is not None else _QUERY_TIMEOUT_SECONDS)
+    if key:
+        _store_cache(key, result, ttl)
+    return result
 
-    Runs through the shared governed read path
-    (:mod:`havn.engine.governed_query`): read-only validation, masking for
-    the viewer (filter predicates included), the query governor and
-    post-query masking. Returns {columns, rows, row_count}.
-    """
-    from havn.engine.dashboard_queries import FilterValueError, run_widget_query
-    from havn.engine.governed_query import GovernedQueryError, QueryIdentity
 
-    if identity is None:
-        identity = QueryIdentity(username="anonymous", role="admin", source="dashboard")
-    try:
-        result = run_widget_query(
-            conn,
-            sql_query,
-            identity,
-            filters=filters,
-            parameters=parameters,
-            filter_types=filter_types,
-            timeout_s=timeout if timeout is not None else _QUERY_TIMEOUT_SECONDS,
-        )
-    except FilterValueError as e:
-        raise HTTPException(400, str(e))
-    except GovernedQueryError as e:
-        if e.status_code == 400:
-            raise HTTPException(400, f"Widget query error: {e}")
-        raise HTTPException(e.status_code, str(e))
+def _refusal(e: Exception) -> HTTPException:
+    """The response for what :func:`_widget_result` raises."""
+    status = getattr(e, "status_code", 400)
+    from havn.engine.governed_query import GovernedQueryError
+
+    prefix = "Widget query error: " if status == 400 and isinstance(e, GovernedQueryError) else ""
+    return HTTPException(status, f"{prefix}{e}")
+
+
+def _created(conn, dashboard_id: str) -> dict:
+    """A dashboard that was just made, as the create, clone and import endpoints answer."""
+    from havn.engine.dashboards.store import load_dashboard
+
+    d = load_dashboard(conn, dashboard_id)
     return {
-        "columns": result["columns"],
-        "rows": result["rows"],
-        "row_count": result["row_count"],
+        **{k: d[k] for k in ("id", "name", "description", "created_by")},
+        "created_at": _serialize(d["created_at"]),
+        "updated_at": _serialize(d["updated_at"]),
+        "is_template": bool(d["is_template"]),
+        "widget_count": len(d["widgets"]),
     }
+
+
+def _widget_json(w: dict) -> dict:
+    return {**w, "created_at": _serialize(w["created_at"])}
+
+
+def _load_or_404(conn, dashboard_id: str) -> dict:
+    from havn.engine.dashboards.store import load_dashboard
+
+    d = load_dashboard(conn, dashboard_id)
+    if d is None:
+        raise HTTPException(404, "Dashboard not found")
+    return d
 
 
 # ---------------------------------------------------------------------------
@@ -309,25 +326,9 @@ def create_dashboard(request: Request, req: DashboardCreate, conn: DbConn) -> di
     if req.template_id:
         return _clone_dashboard_impl(conn, req.template_id, req.name, req.description, username)
 
-    row = conn.execute(
-        """
-        INSERT INTO _havn.dashboards (name, description, created_by, updated_by)
-        VALUES (?, ?, ?, ?)
-        RETURNING id, name, description, created_by, created_at, updated_at, is_template
-        """,
-        [req.name, req.description, username, username],
-    ).fetchone()
+    from havn.engine.dashboards import store
 
-    return {
-        "id": row[0],
-        "name": row[1],
-        "description": row[2],
-        "created_by": row[3],
-        "created_at": _serialize(row[4]),
-        "updated_at": _serialize(row[5]),
-        "is_template": row[6],
-        "widget_count": 0,
-    }
+    return _created(conn, store.create(conn, req.name, user=username, description=req.description))
 
 
 @router.get("/api/dashboards/{dashboard_id}")
@@ -335,69 +336,12 @@ def get_dashboard(request: Request, dashboard_id: str, conn: DbConnReadOnly) -> 
     """Get full dashboard with all widgets."""
     _require_permission(request, "read")
 
-    row = conn.execute(
-        """
-        SELECT id, name, description, layout, filters, settings,
-               created_by, updated_by, created_at, updated_at, is_template
-        FROM _havn.dashboards WHERE id = ?
-        """,
-        [dashboard_id],
-    ).fetchone()
-
-    if not row:
-        raise HTTPException(404, "Dashboard not found")
-
-    widgets_raw = conn.execute(
-        """
-        SELECT id, widget_type, chart_type, title, sql_query, config,
-               position, filters, cache_ttl, sort_order, created_at
-        FROM _havn.dashboard_widgets
-        WHERE dashboard_id = ?
-        ORDER BY sort_order, created_at
-        """,
-        [dashboard_id],
-    ).fetchall()
-
-    def _parse_json(val):
-        if val is None:
-            return None
-        if isinstance(val, (dict, list)):
-            return val
-        try:
-            return json.loads(val)
-        except (json.JSONDecodeError, TypeError):
-            return val
-
-    widgets = [
-        {
-            "id": w[0],
-            "widget_type": w[1],
-            "chart_type": w[2],
-            "title": w[3],
-            "sql_query": w[4],
-            "config": _parse_json(w[5]),
-            "position": _parse_json(w[6]),
-            "filters": _parse_json(w[7]),
-            "cache_ttl": w[8],
-            "sort_order": w[9],
-            "created_at": _serialize(w[10]),
-        }
-        for w in widgets_raw
-    ]
-
+    d = _load_or_404(conn, dashboard_id)
     return {
-        "id": row[0],
-        "name": row[1],
-        "description": row[2],
-        "layout": _parse_json(row[3]),
-        "filters": _parse_json(row[4]),
-        "settings": _parse_json(row[5]),
-        "created_by": row[6],
-        "updated_by": row[7],
-        "created_at": _serialize(row[8]),
-        "updated_at": _serialize(row[9]),
-        "is_template": row[10],
-        "widgets": widgets,
+        **d,
+        "created_at": _serialize(d["created_at"]),
+        "updated_at": _serialize(d["updated_at"]),
+        "widgets": [_widget_json(w) for w in d["widgets"]],
     }
 
 
@@ -460,36 +404,12 @@ def delete_dashboard(request: Request, dashboard_id: str, conn: DbConn) -> dict:
     """Delete a dashboard and all its widgets and cache entries."""
     _require_permission(request, "write")
 
-    # Check exists
-    exists = conn.execute(
-        "SELECT 1 FROM _havn.dashboards WHERE id = ?", [dashboard_id]
-    ).fetchone()
-    if not exists:
-        raise HTTPException(404, "Dashboard not found")
+    from havn.engine.dashboards import store
 
-    # Clean up expired cache entries
     try:
-        conn.execute("DELETE FROM _havn.dashboard_cache WHERE expires_at < current_timestamp")
-    except Exception:
-        pass
-
-    # Delete widgets then dashboard
-    conn.execute(
-        "DELETE FROM _havn.dashboard_widgets WHERE dashboard_id = ?",
-        [dashboard_id],
-    )
-    conn.execute(
-        "DELETE FROM _havn.dashboards WHERE id = ?", [dashboard_id]
-    )
-
-    # Published links stop with the dashboard; its reports are disabled with
-    # the reason recorded, so their owners see why they stopped.
-    from havn.engine.reports import disable_reports_for_dashboard
-    from havn.engine.sharing import delete_shares_for_dashboard
-
-    delete_shares_for_dashboard(conn, dashboard_id)
-    disable_reports_for_dashboard(conn, dashboard_id)
-
+        store.delete(conn, dashboard_id)
+    except KeyError:
+        raise HTTPException(404, "Dashboard not found")
     return {"status": "deleted", "id": dashboard_id}
 
 
@@ -497,59 +417,14 @@ def _clone_dashboard_impl(
     conn, source_id: str, name: str, description: str, username: str
 ) -> dict:
     """Clone a dashboard and all its widgets."""
-    source = conn.execute(
-        """
-        SELECT layout, filters, settings
-        FROM _havn.dashboards WHERE id = ?
-        """,
-        [source_id],
-    ).fetchone()
-    if not source:
+    from havn.engine.dashboards import store
+
+    source = store.load_dashboard(conn, source_id)
+    if source is None:
         raise HTTPException(404, "Source dashboard/template not found")
-
-    new_dash = conn.execute(
-        """
-        INSERT INTO _havn.dashboards
-            (name, description, layout, filters, settings, created_by, updated_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-        RETURNING id, name, description, created_by, created_at, updated_at
-        """,
-        [name, description, source[0], source[1], source[2], username, username],
-    ).fetchone()
-
-    # Clone widgets
-    widgets = conn.execute(
-        """
-        SELECT widget_type, chart_type, title, sql_query, config,
-               position, filters, cache_ttl, sort_order
-        FROM _havn.dashboard_widgets
-        WHERE dashboard_id = ?
-        ORDER BY sort_order, created_at
-        """,
-        [source_id],
-    ).fetchall()
-
-    for w in widgets:
-        conn.execute(
-            """
-            INSERT INTO _havn.dashboard_widgets
-                (dashboard_id, widget_type, chart_type, title, sql_query,
-                 config, position, filters, cache_ttl, sort_order)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            [new_dash[0], *w],
-        )
-
-    return {
-        "id": new_dash[0],
-        "name": new_dash[1],
-        "description": new_dash[2],
-        "created_by": new_dash[3],
-        "created_at": _serialize(new_dash[4]),
-        "updated_at": _serialize(new_dash[5]),
-        "is_template": False,
-        "widget_count": len(widgets),
-    }
+    return _created(conn, store.create(
+        conn, name, user=username, description=description, layout=source["layout"], filters=source["filters"],
+        settings=source["settings"], widgets=source["widgets"]))
 
 
 @router.post("/api/dashboards/{dashboard_id}/clone")
@@ -576,62 +451,16 @@ def import_dashboard(request: Request, req: DashboardImport, conn: DbConn) -> di
     _require_permission(request, "write")
     username = _get_user_name(request)
 
+    from havn.engine.dashboards import store
+
     d = req.dashboard
-    new_dash = conn.execute(
-        """
-        INSERT INTO _havn.dashboards
-            (name, description, layout, filters, settings, created_by, updated_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-        RETURNING id, name, description, created_by, created_at, updated_at
-        """,
-        [
-            d.get("name", "Imported Dashboard"),
-            d.get("description", ""),
-            json.dumps(d.get("layout", {})),
-            json.dumps(d.get("filters", [])),
-            json.dumps(d.get("settings", {})),
-            username,
-            username,
-        ],
-    ).fetchone()
-
-    _VALID_WIDGET_TYPES = {"chart", "kpi", "table", "text", "filter", "image", "divider"}
-
-    for w in req.widgets:
-        widget_type = w.get("widget_type", "chart")
-        if widget_type not in _VALID_WIDGET_TYPES:
-            raise HTTPException(400, f"Invalid widget_type: {widget_type}")
-        conn.execute(
-            """
-            INSERT INTO _havn.dashboard_widgets
-                (dashboard_id, widget_type, chart_type, title, sql_query,
-                 config, position, filters, cache_ttl, sort_order)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            [
-                new_dash[0],
-                widget_type,
-                w.get("chart_type"),
-                w.get("title", ""),
-                w.get("sql_query"),
-                json.dumps(w.get("config", {})),
-                json.dumps(w.get("position", {"x": 1, "y": 1, "w": 6, "h": 4})),
-                json.dumps(w.get("filters", [])),
-                w.get("cache_ttl", 0),
-                w.get("sort_order", 0),
-            ],
-        )
-
-    return {
-        "id": new_dash[0],
-        "name": new_dash[1],
-        "description": new_dash[2],
-        "created_by": new_dash[3],
-        "created_at": _serialize(new_dash[4]),
-        "updated_at": _serialize(new_dash[5]),
-        "is_template": False,
-        "widget_count": len(req.widgets),
-    }
+    try:
+        return _created(conn, store.create(
+            conn, d.get("name", "Imported Dashboard"), user=username, description=d.get("description", ""),
+            layout=d.get("layout", {}), filters=d.get("filters", []), settings=d.get("settings", {}),
+            widgets=req.widgets))
+    except store.DashboardError as e:
+        raise HTTPException(400, str(e))
 
 
 # ---------------------------------------------------------------------------
@@ -645,54 +474,15 @@ def add_widget(request: Request, dashboard_id: str, req: WidgetCreate, conn: DbC
     user = _require_permission(request, "write")
     _guard_published_edit(conn, dashboard_id, user)
 
-    # Verify dashboard exists
-    exists = conn.execute(
-        "SELECT 1 FROM _havn.dashboards WHERE id = ?", [dashboard_id]
-    ).fetchone()
-    if not exists:
-        raise HTTPException(404, "Dashboard not found")
+    from havn.engine.dashboards import store
 
-    row = conn.execute(
-        """
-        INSERT INTO _havn.dashboard_widgets
-            (dashboard_id, widget_type, chart_type, title, sql_query,
-             config, position, filters, cache_ttl, sort_order)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        RETURNING id, widget_type, chart_type, title, position, sort_order, created_at
-        """,
-        [
-            dashboard_id,
-            req.widget_type,
-            req.chart_type,
-            req.title,
-            req.sql_query,
-            json.dumps(req.config),
-            json.dumps(req.position),
-            json.dumps(req.filters),
-            req.cache_ttl,
-            req.sort_order,
-        ],
-    ).fetchone()
-
-    # Touch dashboard updated_at
-    conn.execute(
-        "UPDATE _havn.dashboards SET updated_at = current_timestamp WHERE id = ?",
-        [dashboard_id],
-    )
-
-    return {
-        "id": row[0],
-        "widget_type": row[1],
-        "chart_type": row[2],
-        "title": row[3],
-        "sql_query": req.sql_query,
-        "config": req.config,
-        "position": req.position,
-        "filters": req.filters,
-        "cache_ttl": req.cache_ttl,
-        "sort_order": row[5],
-        "created_at": _serialize(row[6]),
-    }
+    _load_or_404(conn, dashboard_id)
+    try:
+        widget_id, created_at = store.insert_widget(conn, dashboard_id, req.model_dump())
+    except store.DashboardError as e:
+        raise HTTPException(400, str(e))
+    store.touch(conn, dashboard_id)
+    return _widget_json({"id": widget_id, **req.model_dump(), "created_at": created_at})
 
 
 @router.put("/api/dashboards/{dashboard_id}/widgets/{widget_id}")
@@ -703,84 +493,21 @@ def update_widget(
     user = _require_permission(request, "write")
     _guard_published_edit(conn, dashboard_id, user)
 
-    sets: list[str] = []
-    params: list = []
+    from havn.engine.dashboards import store
 
-    if req.widget_type is not None:
-        sets.append("widget_type = ?")
-        params.append(req.widget_type)
-    if req.chart_type is not None:
-        sets.append("chart_type = ?")
-        params.append(req.chart_type)
-    if req.title is not None:
-        sets.append("title = ?")
-        params.append(req.title)
-    if req.sql_query is not None:
-        sets.append("sql_query = ?")
-        params.append(req.sql_query)
-    if req.config is not None:
-        sets.append("config = ?")
-        params.append(json.dumps(req.config))
-    if req.position is not None:
-        sets.append("position = ?")
-        params.append(json.dumps(req.position))
-    if req.filters is not None:
-        sets.append("filters = ?")
-        params.append(json.dumps(req.filters))
-    if req.cache_ttl is not None:
-        sets.append("cache_ttl = ?")
-        params.append(req.cache_ttl)
-    if req.sort_order is not None:
-        sets.append("sort_order = ?")
-        params.append(req.sort_order)
-
-    if not sets:
+    changes = {k: v for k, v in req.model_dump().items() if v is not None}
+    if not changes:
         raise HTTPException(400, "No fields to update")
-
-    params.extend([dashboard_id, widget_id])
-    row = conn.execute(
-        f"""
-        UPDATE _havn.dashboard_widgets
-        SET {', '.join(sets)}
-        WHERE dashboard_id = ? AND id = ?
-        RETURNING id, widget_type, chart_type, title, sql_query, config,
-                  position, filters, cache_ttl, sort_order, created_at
-        """,
-        params,
-    ).fetchone()
-
-    if not row:
+    try:
+        if "source" in changes or "source_ref" in changes:
+            changes["source"], changes["source_ref"] = store.check_source(req.source, req.source_ref)
+        store.update_widget(conn, dashboard_id, widget_id, changes)
+    except store.DashboardError as e:
+        raise HTTPException(400, str(e))
+    except KeyError:
         raise HTTPException(404, "Widget not found")
-
-    # Touch dashboard
-    conn.execute(
-        "UPDATE _havn.dashboards SET updated_at = current_timestamp WHERE id = ?",
-        [dashboard_id],
-    )
-
-    def _pj(v):
-        if v is None:
-            return None
-        if isinstance(v, (dict, list)):
-            return v
-        try:
-            return json.loads(v)
-        except (json.JSONDecodeError, TypeError):
-            return v
-
-    return {
-        "id": row[0],
-        "widget_type": row[1],
-        "chart_type": row[2],
-        "title": row[3],
-        "sql_query": row[4],
-        "config": _pj(row[5]),
-        "position": _pj(row[6]),
-        "filters": _pj(row[7]),
-        "cache_ttl": row[8],
-        "sort_order": row[9],
-        "created_at": _serialize(row[10]),
-    }
+    store.touch(conn, dashboard_id)
+    return _widget_json(next(w for w in _load_or_404(conn, dashboard_id)["widgets"] if w["id"] == widget_id))
 
 
 @router.patch("/api/dashboards/{dashboard_id}/widgets/positions")
@@ -851,56 +578,20 @@ def query_widget(
 ) -> dict:
     """Execute a widget's SQL query with filter injection."""
     user = _require_permission(request, "read")
-    from havn.engine.governed_query import QueryIdentity
+    from havn.engine.dashboards.queries import FilterValueError
+    from havn.engine.dashboards.store import load_dashboard
+    from havn.engine.governed_query import GovernedQueryError, QueryIdentity
 
-    identity = QueryIdentity.from_user(user, source="dashboard")
-    role = identity.cache_key()
-
-    widget = conn.execute(
-        """
-        SELECT sql_query, cache_ttl FROM _havn.dashboard_widgets
-        WHERE dashboard_id = ? AND id = ?
-        """,
-        [dashboard_id, widget_id],
-    ).fetchone()
-
-    if not widget:
+    dashboard = load_dashboard(conn, dashboard_id)
+    widget = next((w for w in (dashboard or {}).get("widgets") or [] if w["id"] == widget_id), None)
+    if widget is None:
         raise HTTPException(404, "Widget not found")
-
-    sql_query = widget[0]
-    cache_ttl = widget[1] or 0
-
-    # Check cache
-    if cache_ttl > 0:
-        ck = _cache_key(widget_id, req.filters, req.parameters, sql_query, role)
-        cached = conn.execute(
-            """
-            SELECT result_json, row_count FROM _havn.dashboard_cache
-            WHERE cache_key = ? AND expires_at > current_timestamp
-            """,
-            [ck],
-        ).fetchone()
-        if cached:
-            result = cached[0]
-            if isinstance(result, str):
-                result = json.loads(result)
-            return result
-
-    # Execute query (pass per-widget timeout if provided)
-    result = _execute_widget_query(
-        conn, sql_query, req.filters, req.parameters,
-        timeout=req.timeout, identity=identity,
-        filter_types=_filter_types_for(conn, dashboard_id),
-    )
-
-    # Store in cache
-    if cache_ttl > 0:
-        _store_cache(
-            _cache_key(widget_id, req.filters, req.parameters, sql_query, role),
-            result, cache_ttl,
-        )
-
-    return result
+    run = _open_run(conn, dashboard, QueryIdentity.from_user(user, source="dashboard"),
+                    filters=req.filters, parameters=req.parameters, period=req.period)
+    try:
+        return _widget_result(run, widget, req.timeout)
+    except (FilterValueError, GovernedQueryError) as e:
+        raise _refusal(e)
 
 
 @router.post("/api/dashboards/{dashboard_id}/query-batch")
@@ -912,61 +603,26 @@ def query_batch(
 ) -> dict:
     """Execute all widget queries for a dashboard in one call."""
     user = _require_permission(request, "read")
-    from havn.engine.governed_query import QueryIdentity
+    from havn.engine.dashboards.queries import FilterValueError, runs_query
+    from havn.engine.dashboards.store import load_dashboard
+    from havn.engine.governed_query import GovernedQueryError, QueryIdentity
 
-    identity = QueryIdentity.from_user(user, source="dashboard")
-    role = identity.cache_key()
-    filter_types = _filter_types_for(conn, dashboard_id)
-
-    widgets = conn.execute(
-        """
-        SELECT id, sql_query, cache_ttl FROM _havn.dashboard_widgets
-        WHERE dashboard_id = ? AND sql_query IS NOT NULL AND sql_query != ''
-          AND widget_type NOT IN ('text', 'image', 'divider')
-        ORDER BY sort_order, created_at
-        """,
-        [dashboard_id],
-    ).fetchall()
-
+    dashboard = load_dashboard(conn, dashboard_id)
+    if dashboard is None:
+        return {"results": {}}
+    run = _open_run(conn, dashboard, QueryIdentity.from_user(user, source="dashboard"),
+                    filters=req.filters, parameters=req.parameters, period=req.period)
     results: dict = {}
-    for w_id, sql_query, cache_ttl in widgets:
-        cache_ttl = cache_ttl or 0
-
-        # Check cache first
-        if cache_ttl > 0:
-            ck = _cache_key(w_id, req.filters, req.parameters, sql_query, role)
-            cached = conn.execute(
-                """
-                SELECT result_json FROM _havn.dashboard_cache
-                WHERE cache_key = ? AND expires_at > current_timestamp
-                """,
-                [ck],
-            ).fetchone()
-            if cached:
-                r = cached[0]
-                if isinstance(r, str):
-                    r = json.loads(r)
-                results[w_id] = r
-                continue
-
+    for w in dashboard["widgets"]:
+        if not runs_query(w):
+            continue
         try:
-            result = _execute_widget_query(
-                conn, sql_query, req.filters, req.parameters,
-                identity=identity, filter_types=filter_types,
-            )
-            results[w_id] = result
-
-            # Cache the result
-            if cache_ttl > 0:
-                _store_cache(
-                    _cache_key(w_id, req.filters, req.parameters, sql_query, role),
-                    result, cache_ttl,
-                )
-        except HTTPException as e:
-            results[w_id] = {"columns": [], "rows": [], "row_count": 0, "error": str(e.detail) or "Query failed"}
+            results[w["id"]] = _widget_result(run, w)
+        except (FilterValueError, GovernedQueryError) as e:
+            message = str(_refusal(e).detail) or "Query failed"
+            results[w["id"]] = {"columns": [], "rows": [], "row_count": 0, "error": message}
         except Exception as e:
-            results[w_id] = {"columns": [], "rows": [], "row_count": 0, "error": str(e)}
-
+            results[w["id"]] = {"columns": [], "rows": [], "row_count": 0, "error": str(e)}
     return {"results": results}
 
 

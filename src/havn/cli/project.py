@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 
 import typer
 
-from havn.cli import _load_config, _resolve_project, _warehouse_exists, app, console
+from havn.cli import _resolve_project, _warehouse_exists, app, console
 from havn.textio import read_project_text
 
 

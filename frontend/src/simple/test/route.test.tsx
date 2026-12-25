@@ -17,6 +17,8 @@ describe("matchRoute", () => {
     ["/simple/a/p%C3%A5", "", { page: "answer", slug: "på" }],
     ["/simple/sources", "", { page: "sources", source: null }],
     ["/simple/sources", "?columns=demo_accounting", { page: "sources", source: "demo_accounting" }],
+    ["/simple/d", "", { page: "dashboards" }],
+    ["/simple/d/7f", "", { page: "dashboard", id: "7f" }],
     ["/simple/a", "", { page: "missing" }],
     ["/simple/a/x/y", "", { page: "missing" }],
     ["/simple/a/%", "", { page: "missing" }],

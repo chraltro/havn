@@ -91,7 +91,7 @@ An assistant sidebar can answer questions about the project and change files. `h
 
 - [Connectors](connectors.md): databases, services and files
 - [CDC](cdc.md): fetch only what is new
-- [Streaming](streaming.md): events over HTTP, polling, webhooks and replication
+- [Streaming](streaming.md): events from webhooks and polling
 - [Live Models](live-models.md): models that refresh within seconds
 - [Seeds](seeds.md): small CSV tables kept with the code
 - [Sources](sources.md): describe tables from outside and how fresh they must be

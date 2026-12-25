@@ -207,11 +207,66 @@ sources page lists these tables under "Andre tabeller" / "Other tables" with the
 same choice, and the question page says when a table has columns nobody has
 decided on. A column that appears in a source later shows up there too.
 
+## Dashboards
+
+A dashboard puts saved answers on one page. "Add to a dashboard" on an answer
+puts it on the one there is, or asks which when there are several. The rest is
+done on the dashboard itself, after "Change": show a tile as a figure, a line,
+columns, bars or a table, make it narrow or wide, give it another name, remove
+it, and move it by dragging or with the arrow buttons. Every change is saved as
+it is made.
+
+- **One period for the whole page**: the last 12 months, this year, last year,
+  all, or one month. A tile whose answer has no month in it, or is counted per
+  year, says that the period does not reach it. The period is each reader's own
+  choice and changes nothing for others.
+- **The numbers are the answers' own.** A tile reads the answer's table with the
+  answer's metric, narrowed to the period, as the signed-in user. A total over
+  several months is worked out from the rows, never by adding up the months, so
+  a margin over a year is the year's margin.
+- **The change under a figure** compares whole months: a running month is left
+  out on both sides, and the tile says so.
+- **Checks and age** stand on every tile: what the figure was checked against,
+  that it was not checked, that a check failed, when the data was last built,
+  and that the last refresh failed.
+
+### Make one for me
+
+"Make a dashboard for me" offers ready sets: profitability, money in and out,
+webshop and books, sales and customers. The sets the connected sources cover are
+shown. The answers a set is missing are built one after the other, each with its
+own checks, and refreshed every morning unless the source already has a
+schedule. An answer that fails is left out and named, and the rest are kept. No
+language model is involved.
+
+You can also describe what you want to follow. The language model then picks
+from the saved answers and the ready questions by name, and may suggest two
+questions there is no answer to yet. It sees no numbers and writes no SQL. havn
+checks the choice against what exists, and nothing is made until you approve it.
+
+### On a big screen
+
+"Show on a big screen" fills the screen with the tiles and nothing else, six at
+a time at most. Arrow keys, space or a tap go to the next ones, `D` switches
+between light and dark, and Escape ends it. The numbers are read again every
+five minutes.
+
+The front page shows the first dashboard, with the answers that are not on it
+listed below.
+
+### In the engineer view
+
+It is the same dashboard as in the engineer view, and opens in both. A widget
+with SQL of its own shows here as "not checked", and its SQL is changed in the
+engineer view. Deleting an answer leaves a tile that says so.
+
 ## Who can do what
 
 | Action | Permissions |
 |--------|-------------|
 | See the front page, an answer, and the rows behind a number | `read` |
+| Open a dashboard | `read` |
+| Make and change dashboards | `write` |
 | Refresh an answer now | `execute` |
 | Ask a new question | `write`, `execute` |
 | Read a prepared meeting report | `read` |
@@ -449,9 +504,9 @@ because they hold the company's figures. They are in `havn backup`.
 
 ## The language model
 
-The ready questions need no language model. Neither does connecting the
-sample sources, or refreshing and checking an answer. A model is used for four
-things:
+The ready questions need no language model. Neither does connecting the sample
+sources, refreshing and checking an answer, or making a dashboard from a ready
+set. A model is used for five things:
 
 | Purpose | When | Model |
 |---------|------|-------|
@@ -459,6 +514,7 @@ things:
 | `route_question` | The user types a question, instead of picking | router |
 | `build_plan` | No ready question fits, or the user asked for a change | builder |
 | `repair_plan` | A plan the model wrote failed a check | builder |
+| `plan_dashboard` | The user describes the dashboard they want | router |
 
 The model answers with JSON that is checked against a schema. It may propose
 SQL models and metric definitions, which go through a
@@ -499,7 +555,8 @@ provider, it leaves the machine.
 models and metrics, and row counts. Column names are sent for hidden columns
 too. A repair also sends the plan the model wrote and the names and outcomes of
 the checks it failed, and for a failed link between two sources how many rows
-matched.
+matched. A described dashboard sends the titles and descriptions of the saved
+answers and the ready questions, and no numbers.
 
 **For a column marked visible:** its type, share of empty values, number of
 distinct values, up to `sample_rows` example values with text cut to 80

@@ -31,7 +31,6 @@ import unicodedata
 from dataclasses import dataclass, field
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
-from pathlib import Path
 from typing import Any
 
 import duckdb
@@ -270,7 +269,7 @@ def _header_text(text: str) -> str:
 
 def _validate_definition(conn: duckdb.DuckDBPyConnection, fields: dict, config) -> dict:
     from havn.engine.cron import CronError, parse_cron
-    from havn.engine.dashboard_queries import FilterValueError, load_dashboard, runs_query, validate_viewer_inputs
+    from havn.engine.dashboards.queries import FilterValueError, load_dashboard, runs_query, validate_viewer_inputs
 
     out = dict(fields)
     if "name" in out:
@@ -438,18 +437,24 @@ class RenderedReport:
     condition_met: bool = True
 
 
+def _served_config():
+    from havn.config import load_project
+    from havn.engine.governed_query import _default_project_dir
+
+    return load_project(_default_project_dir())
+
+
 def collect_report_data(
     conn: duckdb.DuckDBPyConnection, report: dict, identity: QueryIdentity, config=None,
 ) -> dict:
     """Run the report's widgets as ``identity`` and return the data to render."""
-    from havn.engine.dashboard_queries import (
+    from havn.engine.dashboards.queries import (
         FilterValueError,
-        dashboard_freshness,
         load_dashboard,
-        run_widget_query,
         runs_query,
         validate_viewer_inputs,
     )
+    from havn.engine.dashboards.tiles import DashboardRun
     from havn.engine.governed_query import GovernedQueryError
     from havn.engine.report_render import kpi_display
 
@@ -457,7 +462,7 @@ def collect_report_data(
     if dashboard is None:
         raise ReportError(404, "The report's dashboard no longer exists")
     try:
-        filters, params, types = validate_viewer_inputs(dashboard, report.get("filters"), report.get("parameters"))
+        filters, params, _ = validate_viewer_inputs(dashboard, report.get("filters"), report.get("parameters"))
     except FilterValueError as e:
         raise ReportError(400, str(e))
     max_rows = int(getattr(getattr(config, "reports", None), "max_rows_per_widget", 1000) or 1000)
@@ -472,6 +477,7 @@ def collect_report_data(
     if cond:
         needed.add(cond.get("widget_id"))
 
+    run = DashboardRun(conn, dashboard, identity, config or _served_config(), filters=filters, parameters=params)
     results: dict[str, dict] = {}
     for w in dashboard["widgets"]:
         if w["id"] not in needed:
@@ -483,11 +489,9 @@ def collect_report_data(
         }
         if runs_query(w):
             try:
-                r = run_widget_query(
-                    conn, w["sql_query"], identity, filters=filters, parameters=params,
-                    filter_types=types, row_cap=max_rows,
-                )
-                entry.update({k: r[k] for k in ("columns", "rows", "row_count", "truncated")})
+                r = run.result(w, row_cap=max_rows)
+                entry.update({k: r[k] for k in ("columns", "rows", "row_count", "truncated", "tile") if k in r})
+                entry["title"] = entry["title"] or (r.get("tile") or {}).get("title") or ""
             except (GovernedQueryError, FilterValueError) as e:
                 entry["error"] = str(e)
         if w.get("widget_type") == "text" and not entry["config"].get("content") and w.get("sql_query"):
@@ -503,7 +507,7 @@ def collect_report_data(
         "dashboard_id": dashboard["id"],
         "message": report.get("message") or "",
         "generated_at": _now().isoformat(),
-        "freshness": dashboard_freshness(conn, [w for w in dashboard["widgets"] if w["id"] in needed]),
+        "freshness": run.freshness([w for w in dashboard["widgets"] if w["id"] in needed]),
         "filters": filters,
         "widgets": [results[w["id"]] for w in selected if w["id"] in results],
         "_all_results": results,
@@ -515,7 +519,7 @@ def evaluate_condition(condition: dict | None, data: dict) -> tuple[bool, str | 
     """(met, description). No condition means always send."""
     if not condition:
         return True, None
-    from havn.engine.dashboard_queries import kpi_value
+    from havn.engine.dashboards.queries import kpi_value
 
     w = data["_all_results"].get(condition["widget_id"])
     if w is None:

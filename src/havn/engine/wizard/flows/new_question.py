@@ -1090,11 +1090,11 @@ def _job_slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "job"
 
 
-def save_jobs(ctx: Ctx, cron: str | None) -> list[str]:
+def save_jobs(ctx: Ctx, cron: str | None, *, keep: bool = False) -> list[str]:
     """One job per source connection: its ingest script, then the answer's gold models.
 
     An existing job for the connection keeps its targets and gains the new
-    models; the schedule picked last wins. ``preview_plan`` must put the
+    models; the schedule picked last wins, or with ``keep`` the one it has. ``preview_plan`` must put the
     ingest script before the models, or nothing is saved.
     """
     import yaml
@@ -1133,7 +1133,7 @@ def save_jobs(ctx: Ctx, cron: str | None) -> list[str]:
             raise WizardProblem(ctx.t("problem.run_failed", message="the job would not load the data first"))
         job = {k: v for k, v in existing.items() if k not in ("target", "cron", "schedules")}
         job.update({"name": job_name, "targets": targets, "resolve": "upstream",
-                    "schedules": [cron] if cron else []})
+                    "schedules": list(existing.get("schedules") or []) if keep and existing else [cron] if cron else []})
         # A job inherits scheduler.timezone when the workspace sets one; a zone
         # already on the job (an engineer's choice) is kept.
         if workspace is None and not job.get("timezone"):

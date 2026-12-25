@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { simple } from "../api";
 import { useCopy } from "../context";
-import { navigate } from "../route";
+import { start as open } from "../start";
 import type { Home } from "../types";
-import { seedSession } from "../useWizard";
 
 // A session still on its first question, or waiting for a file, holds no work worth coming back to.
 const FIRST_STATES: Record<string, string[]> = {
   new_source: ["choose_source", "upload"],
   new_question: ["goal"],
+  new_dashboard: ["pick"],
   remove_source: ["confirm"],
 };
 
@@ -19,15 +19,13 @@ export function useStart(home: Home | null) {
   const { locale } = useCopy();
   const [starting, setStarting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const start = async (kind: "new_source" | "new_question" | "remove_source", source?: string) => {
+  const start = async (kind: "new_source" | "new_question" | "new_dashboard" | "remove_source", source?: string) => {
     if (starting) return;
     setStarting(true);
     setProblem(null);
     try {
       await Promise.all((home?.open_sessions ?? []).filter(isUnused).map((s) => simple.cancelUnused(s.id).catch(() => null)));
-      const payload = await simple.create(kind, locale, source);
-      seedSession(payload);
-      navigate(`/simple/new/${encodeURIComponent(payload.session.id)}`);
+      await open(kind, locale, { source });
     } catch (e) {
       setProblem((e as Error).message);
       setStarting(false);

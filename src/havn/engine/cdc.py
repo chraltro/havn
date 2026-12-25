@@ -12,20 +12,10 @@ CDC modes:
 
 State is stored in ``_havn.cdc_state``.
 
-Usage in project.yml::
-
-    connectors:
-      prod_users:
-        type: postgres
-        connection: prod_postgres
-        target_schema: landing
-        tables:
-          - name: users
-            cdc_mode: high_watermark
-            cdc_column: updated_at
-          - name: roles
-            cdc_mode: full_refresh
-        schedule: "*/30 * * * *"
+The scripts the database connectors generate use the watermark functions, and
+so does ``havn poll``. ``sync_table_file`` is for a user's own ingest script.
+Nothing reads per-table CDC settings from project.yml: ``parse_cdc_config`` and
+``sync_table_high_watermark`` have no caller outside the tests.
 """
 
 from __future__ import annotations

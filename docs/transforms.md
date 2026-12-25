@@ -90,6 +90,8 @@ Sets materialization, schema, and per-model engine settings:
 | `live_interval`         | least time between refreshes, e.g. `10s`, `5m` (live only) | as often as the runner cycles |
 | `cdc_op`, `cdc_seq`, `cdc_deletes` | operation column, sequence column, `hard` or `soft` deletes (live CDC apply) | none, `hard`     |
 
+A value that is not in the list for `materialized`, `incremental_strategy`, `on_schema_change`, `strategy`, `hard_deletes` or `batch_size` is an error: `havn validate` reports it and the model is not built.
+
 `live`, `live_interval` and the `cdc_*` keys are described in [Live models](live-models.md).
 
 Keys that only apply to incremental models (`incremental_strategy`, `incremental_filter`, `partition_by`, `watermark`) have no effect on a `table` or `view`; `havn validate` and `havn check` warn when a model sets one. `unique_key` on a table does not change how it is built. `havn diff` matches the rows of a SQL model with a `-- havn:primary_key = col` comment, and uses `unique_key` only for Python models; snapshots require `unique_key`.
