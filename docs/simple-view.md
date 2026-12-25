@@ -83,6 +83,9 @@ left alone, and has to be changed there.
 | See the front page, an answer, and the rows behind a number | `read` |
 | Refresh an answer now | `execute` |
 | Ask a new question | `write`, `execute` |
+| Read a prepared meeting report | `read` |
+| Write, prepare, share or delete a meeting report | `write` |
+| Have a meeting report drafted on a schedule | `write`, `execute` |
 | Connect a source | `write`, `execute`, `manage_secrets`, `manage_users` |
 | Change what the language model may see | `manage_users` |
 
@@ -107,7 +110,9 @@ curl -X PUT http://localhost:3000/api/users/kari/attributes \
 The request replaces all of the user's attributes, so include the ones to keep.
 
 The server then answers that user on the simple view and its API, and refuses
-every other request with 403, the assistant's connection included. They cannot
+every other request with 403, the assistant's connection included. A public
+link to a dashboard opens for them as it does for anyone; a dashboard link that
+needs an account does not. They cannot
 remove the attribute themselves. The change applies to sessions already signed
 in. Things to know:
 
@@ -145,6 +150,69 @@ the new build then replaces it. Cancelling removes it. Files another answer or
 another model has come to use stay, and so does a file someone has edited.
 
 "Check again" on an answer runs the same checks on the tables as they are now.
+
+## Meeting reports
+
+A meeting report puts several answers together for one closed period, for
+example when an accountant goes through the month with a client. Open
+**Meeting reports** from the front page.
+
+**Set it up.** Choose a month, a quarter, the year so far or last year. Only
+periods that are over are offered, and the last closed month is chosen
+already. Choose which answers to include and in what order. For the period,
+each answer shows:
+
+- the figure, computed again from the answer's own query. An average or a share
+  is worked out over the whole period, not from other figures;
+- the change from the period before and from the same period last year. A
+  comparison the data does not reach back to is left out, and so is the
+  percentage when the earlier figure is zero or negative;
+- a chart of up to 24 months with the period in colour, and the five largest
+  rows when the answer is split by something;
+- how the figure was checked, or that it was not. The checks cover the whole
+  answer and not only the period.
+
+An answer without time in it, such as what is outstanding, is shown as it
+stands, with the date the data was loaded. An answer whose table has one row
+per quarter has no figure for a single month, and the report says so.
+
+**Write on it.** There is a summary at the top and a comment for each answer.
+Both are plain text and are saved as you type. No language model reads or
+writes them.
+
+**Prepare it.** A draft reads the figures again each time it is opened.
+**Prepare** freezes the figures and the text. After that the report does not
+change when data is refreshed. **Prepare again** opens it as a draft with
+today's figures; readers and links keep the prepared one until the new one is
+ready. Figures are read as the person who prepares the report. If a masking or
+row policy limits that person, the report says that something may be missing.
+A signed-in reader a policy limits does not see the sections it concerns in a
+report someone else prepared, and cannot share that report.
+
+**Share it.** A link opens the prepared report without a login, for 7, 30 or 90
+days. It shows the frozen report and runs no query. Only a hash of the key is
+stored, so copy the link when it is made. A link can be withdrawn at any time,
+and the report lists every link with how many times it was opened.
+`sharing.public_links: false` in `project.yml` turns these links off together
+with public dashboards, and `sharing.max_public_link_days` caps how long they
+last. Set `reports.base_url` when havn is behind another address than the one
+you use yourself.
+
+**Print or save as PDF** opens the browser's print dialog. The page is laid out
+for A4, in light colours and without buttons. Chromium browsers add page
+numbers. havn itself does not write the PDF.
+
+**Have it made automatically.** Under a report, choose a day of the month and a
+time. havn then loads the sources, builds the models and puts a draft for the
+last closed period on the front page as "Ready for review". Nothing is
+prepared or shared by itself. If the load fails, the draft still comes, and says that
+new data was not loaded and which date its data has. This is a job in
+`orchestration/` named `simple-report-...`, and it needs `havn serve
+--schedule`. There is no e-mail.
+
+Reports, comments and link hashes are in the warehouse (`_havn.meeting_reports`,
+`_havn.meeting_report_links`, `_havn.meeting_schedules`), not in project files,
+because they hold the company's figures. They are in `havn backup`.
 
 ## The language model
 

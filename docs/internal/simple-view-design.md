@@ -49,6 +49,21 @@ and are changed there only.
 | Radius, sheets | `--havn-radius-lg` | same |
 | Status mark | 10 px square, 2 px radius, always followed by words | same |
 
+## Meeting reports and paper
+
+- In a report the figure is 0.7 of sign size: there are several on one page, and the report has a
+  title of its own above them. The order in a section is figure, comparison, comment, chart, rows,
+  checks. A section never drops its checks; one without any says "not checked".
+- What a person writes is saved while they type. The page says so once, in words, and speaks up
+  only when saving failed. There is no "Saved" indicator.
+- Sharing and scheduling stand under the report with their own buttons, because each depends on a
+  choice beside it. The bar holds what is done to the report itself.
+- Paper and the shared page are light whatever the theme. Their colours are the havn Light values
+  on white and are written out in `simple.css` under `.sv-paper` and `@media print`: the one
+  exception to taking colours from the theme. Change both blocks together.
+- On paper: A4, page numbers in the margin, no bar and no buttons, 28 px title, 44 px figure base,
+  26 px table rows. A chart, a table and a set of checks are never split over two pages.
+
 ## Motion
 
 | What | Value |

@@ -69,6 +69,14 @@ describe("the first page", () => {
     expect(document.documentElement.lang).toBe("nb");
   });
 
+  it("puts a drafted report in front of the answers", async () => {
+    const period = { id: "month:2026-11", kind: "month", start: "2026-11-01", end: "2026-12-01" };
+    await visit("/simple", home({ review: [{ id: "m1", title: "Møterapport", period, state: "draft", review: true, refresh_failed: true }] }));
+    expect(await screen.findByText("Klar til gjennomgang. Nye data ble ikke hentet.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Åpne" })).toHaveAttribute("href", "/simple/reports/m1");
+    expect(screen.getByRole("link", { name: "Møterapporter" })).toHaveAttribute("href", "/simple/reports");
+  });
+
   it("checks an answer again when it was built after its last check", async () => {
     const answers = structuredClone(fixtures.home.answers);
     answers[0].status = "stale";

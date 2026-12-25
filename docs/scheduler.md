@@ -45,6 +45,18 @@ overlap: skip
 catchup: true
 ```
 
+A job can also have `after:`, a list of things havn does when the job has
+ended, whether it succeeded or not. The simple view writes it for a scheduled
+meeting report:
+
+```yaml
+after:
+  - meeting_report:p1a2b3c4d5e6f7081
+```
+
+`meeting_report` is the only kind there is; it does not run code of your own.
+An entry that fails, or a kind havn does not know, marks the run as failed.
+
 Project-wide defaults live under `scheduler:` in `project.yml`:
 
 ```yaml

@@ -494,13 +494,14 @@ label.sv-option .sv-option-text { grid-column: 2; }
   .sv-page, .sv-shared { padding: 0; max-width: none; }
   .sv-page > *, .sv-chart { max-width: none; }
   .sv-together, .sv-chart, .sv-short, .sv table, .sv-checks > li { break-inside: avoid; }
-  .sv h2, .sv h3, .sv-words > .sv-small { break-after: avoid; }
+  .sv h2, .sv h3, .sv-words > .sv-small, .sv-answer > .sv-together:first-child { break-after: avoid; }
   .sv-typed { orphans: 3; widows: 3; font-size: 11pt; }
   .sv-answer { margin-top: var(--sv-6); padding-top: var(--sv-4); }
   .sv-answer .sv-chart, .sv-checked { margin-top: var(--sv-4); }
   .sv-checked .sv-rows > li { padding: 3px 0; font-size: 9.5pt; line-height: 1.35; }
   .sv-check-detail, .sv-checked > .sv-small { font-size: 9pt; }
-  .sv-checked > .sv-small { margin-top: 3px; }
+  .sv-check-word { font-size: inherit; }
+  .sv-checked > .sv-small { display: inline-block; margin: 3px 1em 0 0; }
   .sv-chart svg { width: 100%; height: auto; }
   .sv-table-scroll { overflow: visible; }
   .sv-table { width: 100%; min-width: 0; font-size: 9.5pt; }

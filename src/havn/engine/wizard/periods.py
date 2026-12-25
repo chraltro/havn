@@ -12,7 +12,6 @@ import datetime as _dt
 import re
 from dataclasses import dataclass
 
-KINDS = ("month", "quarter", "ytd")
 #: How many months one step of a grain covers; a week is counted within its month.
 MONTHS_IN = {"month": 1, "week": 1, "quarter": 3, "year": 12}
 MONTHS_OFFERED, QUARTERS_OFFERED = 15, 6
@@ -71,10 +70,10 @@ def last_closed(kind: str, today: _dt.date) -> Period:
 
 def period_choices(today: _dt.date) -> list[Period]:
     """What a new report can be about, newest first within each kind."""
-    month, quarter, ytd = (last_closed(k, today) for k in KINDS)
-    years = [ytd] + [Period("ytd", _dt.date(y, 1, 1), _dt.date(y + 1, 1, 1)) for y in (ytd.start.year - 1,)]
+    month, quarter, ytd = (last_closed(k, today) for k in ("month", "quarter", "ytd"))
+    year_before = Period("ytd", add_months(ytd.start, -12), ytd.start)
     return ([month.shifted(-n) for n in range(MONTHS_OFFERED)]
-            + [quarter.shifted(-3 * n) for n in range(QUARTERS_OFFERED)] + years)
+            + [quarter.shifted(-3 * n) for n in range(QUARTERS_OFFERED)] + [ytd, year_before])
 
 
 def compared_with(p: Period) -> dict[str, Period]:

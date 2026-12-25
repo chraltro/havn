@@ -441,7 +441,7 @@ def test_a_job_that_cannot_be_planned_still_drafts(scheduled):
     project, made, _ = scheduled
     for a, b in (("one", "two"), ("two", "one")):
         (project / f"transform/gold/{a}.sql").write_text(f"@config materialized=table, schema=gold\n\nSELECT * FROM gold.{b}\n")
-    with pytest.raises(Exception):
+    with pytest.raises(Exception, match="(?i)cycle"):
         _run(project, made["job"])
     (r,) = _reports(project)
     assert r["refresh_status"] == "failure"
