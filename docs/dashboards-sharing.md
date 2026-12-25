@@ -32,16 +32,16 @@ audit log as `dashboard_publish` and `dashboard_unpublish`.
   link is shown **once**, when it is created. If it is lost, revoke it and
   make a new one.
 * **View as** decides governance for everyone who has the link:
-  * a **role** (`viewer`, `editor`, `admin`). Admins are exempt from
-    masking by default, so `admin` shows raw values.
-  * a **user**. The user's *current* role is read on every request: demote
-    the user and the link shows less straight away; delete the user and the
-    link stops working.
+    * a **role** (`viewer`, `editor`, `admin`). Admins are exempt from
+      masking by default, so `admin` shows raw values.
+    * a **user**. The user's current role is read on every request: demote
+      the user and the link shows less straight away; delete the user and the
+      link stops working.
 * Public viewers get no error detail (a failing widget says "could not be
   loaded"), and the freshness line shows when the data was built, not which
   models it came from.
 * Requests are rate-limited per link and client address.
-* A browser signed in as a `simple_only` user (see `simple-view.md`) opens a
+* A browser signed in as a `simple_only` user (see [Simple View](simple-view.md)) opens a
   public link like anyone else. A link for signed-in viewers answers 403.
 * Turn public links off for a project with `sharing.public_links: false`
   (existing links stop working too), and cap their lifetime with
@@ -97,7 +97,7 @@ browsers keep a third-party frame's storage separate from the havn tab.
 
 ## Scheduled reports
 
-**Data › Reports** (or **Share › Schedule a report** on a dashboard) delivers a
+**Data > Reports** (or **Share > Schedule a report** on a dashboard) delivers a
 whole dashboard, or one widget, on a cron schedule:
 
 * **Recipients**: email addresses and Slack incoming webhooks.
@@ -108,14 +108,14 @@ whole dashboard, or one widget, on a cron schedule:
 * **Only send when**: a condition on one widget, for alert-style reports:
   its headline value is above, at least, below, at most, equal to or other
   than a number, or it returns rows / no rows. A report whose condition does
-  not hold is recorded as *skipped*. **Send now** offers *Send anyway*.
+  not hold is recorded as skipped. **Send now** offers **Send anyway**.
 
 A report runs as its **owner**, the person who created it, with the owner's
 current role and masking, whoever presses Send. Only the owner or an admin
 can edit, send, preview or delete it. If the owner is deleted the report fails
 until it is recreated.
 
-Every delivery is recorded (Reports › click the status to see the history)
+Every delivery is recorded (click the status on the Reports page to see the history)
 and audited as `report_delivery`, with each channel's result.
 
 ### Schedules
