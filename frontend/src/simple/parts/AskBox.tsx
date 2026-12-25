@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useCopy } from "../context";
 import Undecided from "../pages/Undecided";
 import type { Known } from "../start";
@@ -17,9 +17,12 @@ interface Props {
 export default function AskBox({ ready, busy, lead, onAsk }: Props) {
   const { t } = useCopy();
   const [text, setText] = useState("");
+  const field = useRef<HTMLInputElement>(null);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (text.trim() && !busy) onAsk({ text: text.trim() });
+    if (busy) return;
+    if (text.trim()) onAsk({ text: text.trim() });
+    else field.current?.focus();
   };
   return (
     <section className="sv-ask">
@@ -27,6 +30,7 @@ export default function AskBox({ ready, busy, lead, onAsk }: Props) {
       {lead && <p className="sv-lead">{lead}</p>}
       <form className="sv-ask-row" onSubmit={submit} aria-busy={busy}>
         <input
+          ref={field}
           type="text"
           aria-label={t("ask.title")}
           placeholder={t("ask.example")}
@@ -36,7 +40,7 @@ export default function AskBox({ ready, busy, lead, onAsk }: Props) {
           disabled={busy}
           onChange={(e) => setText(e.target.value)}
         />
-        <Button kind="primary" type="submit" disabled={busy || !text.trim()}>
+        <Button kind="primary" type="submit" disabled={busy}>
           {t("ask.send")}
         </Button>
       </form>

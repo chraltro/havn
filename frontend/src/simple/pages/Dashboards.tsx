@@ -47,6 +47,18 @@ export default function Dashboards() {
     }
   };
   const none = !data.dashboards.length;
+  const emptyOne = data.can.change && data.answers.length > 0 && (
+    <Button disabled={busy} onClick={create}>
+      {t("dash.new")}
+    </Button>
+  );
+  const madeOne = data.can.build && (
+    <Button kind="primary" disabled={busy} onClick={make}>
+      {t("dash.make")}
+    </Button>
+  );
+  // In the text the one to press comes first, in the bar it is outermost.
+  const actions = none ? <>{madeOne}{emptyOne}</> : <>{emptyOne}{madeOne}</>;
   return (
     <div className="sv-page">
       <Heading name={t("dash.title")}>{none ? t("dash.none") : undefined}</Heading>
@@ -68,18 +80,18 @@ export default function Dashboards() {
           ))}
         </ul>
       )}
-      <ActionBar note={note ?? undefined}>
-        {data.can.change && data.answers.length > 0 && (
-          <Button disabled={busy} onClick={create}>
-            {t("dash.new")}
-          </Button>
-        )}
-        {data.can.build && (
-          <Button kind="primary" disabled={busy} onClick={make}>
-            {t("dash.make")}
-          </Button>
-        )}
-      </ActionBar>
+      {none ? (
+        <>
+          {note && (
+            <p className="sv-error" role="alert">
+              {note}
+            </p>
+          )}
+          <p className="sv-actions">{actions}</p>
+        </>
+      ) : (
+        <ActionBar note={note ?? undefined}>{actions}</ActionBar>
+      )}
     </div>
   );
 }

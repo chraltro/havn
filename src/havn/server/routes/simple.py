@@ -29,6 +29,8 @@ logger = logging.getLogger("havn.server.simple")
 router = APIRouter()
 
 PREVIEW_ROWS = 5
+#: The largest rows a saved answer without a time in it shows as bars on the first page.
+TILE_BARS = 3
 #: How many ready questions stand under the field on the first page.
 READY_QUESTIONS = 4
 
@@ -82,6 +84,18 @@ def _read(conn, sql: str, user: dict, **kw) -> dict:
         raise HTTPException(403, str(e))
     got["masked"] = answers.masked_columns(conn, _get_project_dir(), sql, got["columns"], user)
     return got
+
+
+def _bars(got: dict, chart: dict, headline: dict | None) -> list[list]:
+    """The largest rows as [name, number], for an answer that is not a series over time."""
+    names = [str(c["name"] if isinstance(c, dict) else c) for c in got["columns"]]
+    if (headline or {}).get("grain") or chart.get("x") not in names or chart.get("y") not in names:
+        return []
+    x, y = names.index(chart["x"]), names.index(chart["y"])
+    rows = [[None if r[x] is None else str(r[x]), _json(r[y])] for r in got["rows"]]
+    # A masked number is text, and has no length to draw.
+    rows = [r for r in rows if isinstance(r[1], (int, float)) and not isinstance(r[1], bool)]
+    return sorted(rows, key=lambda r: -r[1])[:TILE_BARS] if len(rows) > 1 else []
 
 
 def _headline(conn, a: dict, metrics: dict, user: dict, got: dict, locale: str) -> dict | None:
@@ -200,6 +214,8 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
             item["preview"] = {"columns": got["columns"],
                                "rows": [[_json(v) for v in r] for r in got["rows"][:PREVIEW_ROWS]]}
             item["headline"] = _headline(conn, a, metrics, user, got, locale)
+            item["chart"] = a.get("chart")
+            item["bars"] = _bars(got, a.get("chart") or {}, item["headline"])
         except Exception:  # noqa: BLE001 - shown as a failed answer, logged for the engineer
             logger.warning("Answer %s does not run", a["slug"], exc_info=True)
             item["status"] = "failed"

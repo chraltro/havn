@@ -9,8 +9,8 @@ import FrontDashboard, { useFront } from "../parts/FrontDashboard";
 import Heading from "../parts/Heading";
 import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
-import LookLink from "../parts/LookLink";
 import Mark from "../parts/Mark";
+import PageFoot from "../parts/PageFoot";
 import SourcesLine from "../parts/SourcesLine";
 import { navigate } from "../route";
 import type { Home as HomeData } from "../types";
@@ -82,9 +82,7 @@ export default function Home() {
           </Button>
         )}
         {alert}
-        <p className="sv-foot-links">
-          <LookLink />
-        </p>
+        <PageFoot />
       </div>
     );
   return (
@@ -148,7 +146,7 @@ export default function Home() {
           ))}
         </ul>
       )}
-      <footer className="sv-foot">
+      <PageFoot>
         {data.sources.length > 0 && <SourcesLine sources={data.sources} />}
         <p className="sv-foot-links">
           {data.can_connect && (
@@ -166,9 +164,8 @@ export default function Home() {
               {t("reports.title")}
             </Link>
           )}
-          <LookLink />
         </p>
-      </footer>
+      </PageFoot>
     </div>
   );
 }

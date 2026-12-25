@@ -319,6 +319,7 @@ describe("result", () => {
   it("opens the rows behind a number and compares their sum with it", async () => {
     const calls = serve(() => ({ body: fixtures.drill }));
     const { user } = open(recorded("result"));
+    await user.click(button("Vis tallene"));
     const number = button(/^293.333,74, vis radene bak$/);
     await user.click(number);
     const panel = await screen.findByRole("dialog", { name: /Radene bak 293.333,74/ });
@@ -332,23 +333,26 @@ describe("result", () => {
     expect(number).toHaveFocus();
   });
 
-  it("uses the answer's own column names and unit", () => {
+  it("uses the answer's own column names and unit", async () => {
     const step = recorded("result");
     step.props.table.columns[2].label = "Solgt for";
     step.props.headline.unit = "kr";
-    open(step);
+    const { user } = open(step);
+    await user.click(button("Vis tallene"));
     expect(screen.getByRole("columnheader", { name: "Solgt for" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: /^solgt for, .+ Høyest er .+\skr \(/ })).toBeInTheDocument();
   });
 
-  it("says at the number how it differs from the question, and what it takes for granted", () => {
+  it("says at the number how it differs from the question, and on request what it takes for granted", async () => {
     const step = recorded("result");
     step.props.answer.caveat = "Dette er driftsmarginen.";
     step.props.answer.assumptions = ["Kreditnotaer er trukket fra."];
-    open(step);
+    const { user } = open(step);
     const caveat = screen.getByText("Dette er driftsmarginen.");
-    const checks = screen.getByRole("heading", { name: "Kontroller" });
+    const checks = button(/kontroller? stemmer/i);
     expect(caveat.compareDocumentPosition(checks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText("Kreditnotaer er trukket fra.")).toBeNull();
+    await user.click(button("Slik er det regnet ut"));
     expect(screen.getByRole("heading", { name: "Forutsetninger" })).toBeInTheDocument();
     expect(screen.getByText("Kreditnotaer er trukket fra.")).toBeInTheDocument();
   });
@@ -409,14 +413,16 @@ describe("result", () => {
   it("says when the rows give another sum", async () => {
     serve(() => ({ body: { ...fixtures.drill, aggregate_value: 1 } }));
     const { user } = open(recorded("result"));
+    await user.click(button("Vis tallene"));
     await user.click(button(/^293.333,74/));
     expect(await screen.findByText(/men tallet du trykket på er/)).toBeInTheDocument();
   });
 
-  it("does not open rows by a value the reader cannot see", () => {
+  it("does not open rows by a value the reader cannot see", async () => {
     const step = recorded("result");
     step.props.table.columns[1].hidden = true;
-    open(step);
+    const { user } = open(step);
+    await user.click(button("Vis tallene"));
     expect(screen.queryByRole("button", { name: /vis radene bak/ })).toBeNull();
     expect(screen.getByRole("columnheader", { name: /Kunde/ })).toHaveTextContent("skjult for deg");
   });

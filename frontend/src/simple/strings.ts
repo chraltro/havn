@@ -48,7 +48,7 @@ export const STRINGS = {
   },
 
   "ask.title": { nb: "Hva vil du vite?", en: "What do you want to know?" },
-  "ask.example": { nb: "Hvorfor falt marginen i oktober?", en: "Why did the margin fall in October?" },
+  "ask.example": { nb: "For eksempel: Hvorfor falt marginen i oktober?", en: "For example: Why did the margin fall in October?" },
   "ask.send": { nb: "Spør", en: "Ask" },
   "ask.ready": { nb: "Ferdige spørsmål", en: "Ready questions" },
   "look.dark": { nb: "Mørk", en: "Dark" },
@@ -133,6 +133,7 @@ export const STRINGS = {
   "figure.previous": { nb: "{period} viste {value}.", en: "{period} showed {value}." },
 
   "checks.title": { nb: "Kontroller", en: "Checks" },
+  "caveat.more": { nb: "Les mer", en: "Read more" },
   "list.and": { nb: "{first} og {last}", en: "{first} and {last}" },
   "checks.against": { nb: "Kontrollert mot {names}.", en: "Checked against {names}." },
   "checks.one": { nb: "Kontrollen stemmer.", en: "The check agrees." },

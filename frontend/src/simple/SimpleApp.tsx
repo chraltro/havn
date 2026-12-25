@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../AuthContext";
 import LoginPage from "../LoginPage";
-import { BarContext, LocaleContext, useCopy } from "./context";
+import { BarContext, EngineerContext, LocaleContext, useCopy } from "./context";
 import { rememberView, simpleConfig, type SimpleConfig } from "./entry";
 import Heading from "./parts/Heading";
 import Link from "./parts/Link";
@@ -67,7 +67,7 @@ function useEnterKey() {
  * Whether this account may open the engineer view. False until the server has
  * said so: a link that appears a moment late is better than one that answers 403.
  */
-function useEngineerLink(): boolean {
+function useMayEngineer(): boolean {
   const { authEnabled } = useAuth();
   const [open, setOpen] = useState(!authEnabled);
   useEffect(() => {
@@ -93,7 +93,7 @@ function useEngineerLink(): boolean {
 function Shell({ off }: { off: boolean }) {
   const { t } = useCopy();
   const [bar, setBar] = useState<HTMLElement | null>(null);
-  const engineer = useEngineerLink();
+  const engineer = useMayEngineer();
   useEnterKey();
   return (
     <div className="sv">
@@ -106,7 +106,7 @@ function Shell({ off }: { off: boolean }) {
             {t("nav.dashboards")}
           </Link>
         )}
-        {engineer && (
+        {off && engineer && (
           <Link href="/" className="sv-top-right">
             {t("nav.engineer")}
           </Link>
@@ -121,7 +121,9 @@ function Shell({ off }: { off: boolean }) {
         ) : (
           bar && (
             <BarContext.Provider value={bar}>
-              <Page />
+              <EngineerContext.Provider value={engineer}>
+                <Page />
+              </EngineerContext.Provider>
             </BarContext.Provider>
           )
         )}

@@ -127,6 +127,9 @@ export interface AnswerCard {
   status: "ok" | "stale" | "failed";
   preview: { columns: string[]; rows: any[][] } | null;
   headline: Headline | null;
+  chart?: Chart | null;
+  /** The three largest rows, for an answer without a time in it. */
+  bars?: [string | null, number][];
   caveat?: string | null;
   checks: Check[];
 }

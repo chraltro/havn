@@ -3,7 +3,7 @@ import { STRINGS, tr, type StringId } from "./strings";
 import type { Check, Headline, Locale } from "./types";
 
 /** What happened to the number the question was about, and first of all when it is not what the question took for granted. */
-export function comparisonSentence(locale: Locale, h: Headline): string {
+export function comparisonSentence(locale: Locale, h: Headline, short = false): string {
   const c = h.comparison!;
   const words = {
     name: sentence(c.name),
@@ -13,7 +13,7 @@ export function comparisonSentence(locale: Locale, h: Headline): string {
   if (c.missing || c.value === null || c.previous === null || c.change === null) return tr(locale, "compare.missing", words);
   const all = { ...words, from: measured(locale, c.previous, h.unit), to: measured(locale, c.value, h.unit) };
   const way = c.change > 0 ? "up" : c.change < 0 ? "down" : "same";
-  const most = largestMover(locale, h);
+  const most = short ? "" : largestMover(locale, h);
   if (c.holds !== false) return tr(locale, `compare.${way}`, all) + most;
   return `${tr(locale, c.assumed === "up" ? "compare.not_up" : "compare.not_down", all)} ${tr(locale, `compare.it_${way}`, all)}${most}`;
 }
@@ -31,9 +31,9 @@ function largestMover(locale: Locale, h: Headline): string {
   return ` ${said}${top.part ? ` ${tr(locale, "compare.most_part", { part: top.part })}` : ""}`;
 }
 
-/** The sentence under a figure. Every part comes from the headline; a missing part is left out. */
-export function headlineSentence(locale: Locale, h: Headline, columns: string[]): string {
-  const parts: string[] = h.comparison ? [comparisonSentence(locale, h)] : [];
+/** The sentence under a figure. Every part comes from the headline; a missing part is left out. `short` is for a tile. */
+export function headlineSentence(locale: Locale, h: Headline, columns: string[], short = false): string {
+  const parts: string[] = h.comparison ? [comparisonSentence(locale, h, short)] : [];
   const by = columns.filter((c) => c !== h.metric && c !== h.grain);
   if (h.count !== null && by.length) {
     const id = `count.${by[0]}`;

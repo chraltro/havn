@@ -71,7 +71,9 @@ describe("the login page", () => {
     await user.type(screen.getByLabelText("Brukernavn"), "kari");
     await user.type(screen.getByLabelText("Passord"), "a-long-password");
     const create = screen.getByRole("button", { name: "Opprett konto" });
-    expect(create).toBeDisabled();
+    await user.click(create);
+    expect(screen.getByLabelText("Oppsettskode")).toHaveFocus();
+    expect(calls.some((c) => c.at.startsWith("POST"))).toBe(false);
     await user.type(screen.getByLabelText("Oppsettskode"), " feil-kode ");
     await user.click(create);
     expect(await screen.findByRole("alert")).toHaveTextContent("Oppsettskoden stemmer ikke.");

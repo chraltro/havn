@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useCopy } from "../context";
 import { cell, decimals, measured, period } from "../format";
 import { headlineSentence } from "../summary";
@@ -33,14 +33,18 @@ interface Props {
   against?: string[];
   /** Why the checks say nothing about the number right now. */
   checksState?: "running" | "stale" | null;
+  /** How old the number is, under the line about its checks. */
+  dated?: ReactNode;
   method: MethodOf;
+  /** Stands last, under how it is calculated. */
+  last?: ReactNode;
   /** The drill query's parameters, or null for an answer without one. */
   drillParams: string[] | null;
   loadDrill: (params: DrillParams) => Promise<Drill>;
 }
 
 /** An answer, the same on the result step and the answer page: the number and what it means first, the rest on request. */
-export default function ResultView({ title, headline, caveat, table, chart, checks, against, checksState, method, drillParams, loadDrill }: Props) {
+export default function ResultView({ title, headline, caveat, table, chart, checks, against, checksState, dated, method, last, drillParams, loadDrill }: Props) {
   const { locale, t } = useCopy();
   const [at, setAt] = useState<DrillAt | null>(null);
   const measure = headline?.metric ?? chart?.y ?? null;
@@ -81,7 +85,10 @@ export default function ResultView({ title, headline, caveat, table, chart, chec
       {!headline?.impossible && <ResultChart headline={headline} table={table} chart={chart} />}
       {headline?.comparison && <Change headline={headline} />}
       <div className="sv-folds">
-        <ChecksSummary checks={checks} against={against} state={checksState} />
+        <div>
+          <ChecksSummary checks={checks} against={against} state={checksState} />
+          {dated && <div className="sv-small sv-dated">{dated}</div>}
+        </div>
         {/* Without a figure above, the rows are the answer. */}
         <Disclosure label={t("answer.rows")} openLabel={t("answer.rows_close")} open={!headline || headline.value === null}>
           {table.rows.some(canOpen) && <p className="sv-small sv-hint">{t("answer.drill_hint")}</p>}
@@ -89,6 +96,7 @@ export default function ResultView({ title, headline, caveat, table, chart, chec
         </Disclosure>
         <Disclosure label={t("answer.how")}>
           <Method of={method} />
+          {last}
         </Disclosure>
       </div>
       {at && <DrillPanel at={at} load={loadDrill} onClose={() => setAt(null)} />}
