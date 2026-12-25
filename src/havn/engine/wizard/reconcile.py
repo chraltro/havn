@@ -60,6 +60,23 @@ def _aggregate(values: list, how: str) -> Decimal | None:
     return None
 
 
+def drill_value(columns: list[str], rows: list, drill: dict) -> Decimal | None:
+    """The number the drill's rows give, or None when they give none.
+
+    A ratio is ``scale * sum(measure_column) / sum(denominator_column)``, and
+    is None when the denominator adds up to zero.
+    """
+    at = {c.lower(): i for i, c in enumerate(columns)}
+    measure = [r[at[str(drill["measure_column"]).lower()]] for r in rows]
+    if drill["aggregate"] != "ratio":
+        return _aggregate(measure, str(drill["aggregate"]))
+    above = _aggregate(measure, "sum")
+    below = _aggregate([r[at[str(drill["denominator_column"]).lower()]] for r in rows], "sum")
+    if above is None or not below:
+        return None
+    return Decimal(str(drill.get("scale") or 1)) * above / below
+
+
 def _same(a: Decimal | None, b: Decimal | None) -> bool:
     if a is None or b is None:
         return (a or Decimal(0)) == (b or Decimal(0)) or abs((a or Decimal(0)) - (b or Decimal(0))) <= TOLERANCE
@@ -161,7 +178,7 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str) -> list[dict]:
     # R2
     drill = plan.get("drill") or {}
     label = _t("check.drill_sums_match")
-    if drill.get("aggregate") == "none":
+    if drill.get("aggregate") in (None, "none"):
         checks.append(_check("drill_sums_match", label, "warn", _t("check.not_row_by_row")))
     else:
         checks.append(_drill_check(conn, columns, rows, spec, metric_name, drill, seed, label))
@@ -264,21 +281,21 @@ def _drill_check(conn, columns, rows, spec, metric_name, drill, seed, label) -> 
     for i in rng.sample(rest, min(SAMPLE_ROWS, len(rest))):
         chosen.append((i, rows[i]))
 
-    measure = str(drill["measure_column"]).lower()
-    how = str(drill["aggregate"])
+    ratio = drill["aggregate"] == "ratio"
+    needs = [str(drill["measure_column"]).lower()] + ([str(drill["denominator_column"]).lower()] if ratio else [])
     for _, row in chosen:
         bound = {p: row[i] for p, i in keys.items()}
         try:
             cur = conn.execute(str(drill["sql"]), bound) if bound else conn.execute(str(drill["sql"]))
             names = [d[0].lower() for d in cur.description]
-            if measure not in names:
+            if set(needs) - set(names):
                 return _check("drill_sums_match", label, "fail", "the drill query does not select its measure column")
-            at = names.index(measure)
-            got = _aggregate([r[at] for r in cur.fetchall()], how)
+            got = drill_value(names, cur.fetchall(), drill)
         except Exception as e:  # noqa: BLE001
             return _check("drill_sums_match", label, "fail", scrub_text(f"{type(e).__name__}: {e}", []))
         shown = _dec(row[value_at])
-        if not _same(shown, got):
+        # A missing sum is zero; a missing ratio is not.
+        if not _same(shown, got) or (ratio and (shown is None) != (got is None)):
             where = ", ".join(f"{p}={row[i]}" for p, i in keys.items())
             return _check("drill_sums_match", label, "fail",
                           _t("check.drill_differs", where=where, left=_f(shown), right=_f(got)),

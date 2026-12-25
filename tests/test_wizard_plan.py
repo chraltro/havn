@@ -18,6 +18,7 @@ from havn.engine.wizard.plan import (
     table_refs,
 )
 from tests.test_wizard_new_question import built_plan
+from tests.wizard_plans import margin_plan
 
 SOURCES = {"bronze.acc_invoice", "bronze.acc_customer", "bronze.acc_ledger_posting", "landing.demo_invoice"}
 
@@ -51,6 +52,10 @@ def run(plan: dict, ctx: PlanContext) -> list[dict]:
 
 def test_a_correct_plan_passes(ctx):
     assert run(built_plan(), ctx) == []
+
+
+def test_a_ratio_plan_passes(ctx):
+    assert run(margin_plan(), ctx) == []
 
 
 def test_a_control_may_read_its_table_in_steps(ctx):
@@ -183,6 +188,13 @@ def _mutations():
         p["drill"]["aggregate"] = "median"
         return p
 
+    def drill_ratio(**drill):
+        def f(p):
+            p = copy.deepcopy(p)
+            p["drill"].update(aggregate="ratio", **drill)
+            return p
+        return f
+
     def drill_writes(p):
         p = copy.deepcopy(p)
         p["drill"]["sql"] = "UPDATE silver.wz_invoices SET amount_ex_vat = 0"
@@ -231,6 +243,11 @@ def _mutations():
         ("drill_param_not_dimension", drill_param_not_dimension, "plan_drill", "drill param period is not a dimension"),
         ("drill_no_measure", drill_no_measure, "plan_drill", "must select drill.measure_column"),
         ("drill_bad_aggregate", drill_bad_aggregate, "plan_drill", "drill.aggregate must be one of"),
+        ("ratio_without_denominator", drill_ratio(), "plan_drill", "must select drill.denominator_column"),
+        ("ratio_unknown_denominator", drill_ratio(denominator_column="turnover"), "plan_drill",
+         "must select drill.denominator_column"),
+        ("ratio_scale", drill_ratio(denominator_column="amount_ex_vat", scale=0), "plan_drill",
+         "drill.scale must be a number above 0"),
         ("drill_writes", drill_writes, "plan_drill", "drill.sql is not one read-only SELECT"),
         ("no_controls", no_controls, "plan_controls", "needs at least one control"),
         ("control_join", control("SELECT SUM(i.amount_ex_vat) AS value FROM bronze.acc_invoice i "

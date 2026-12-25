@@ -21,6 +21,7 @@ from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
     run_sample_company,
     settle,
 )
+from tests.wizard_plans import margin_plan
 
 PURPOSE_BY_SYSTEM = {
     prompts.ROUTE_QUESTION: "route_question",
@@ -343,6 +344,27 @@ class TestBuilt:
         assert plans.plain(plans.localise(plan, "nb")) == plan
         cand = next((project.parent / "registry/inbox/playbooks").glob("*.yml"))
         assert yaml.safe_load(cand.read_text())["plan"]["answer"]["caveat"] == {"en": said}
+
+    def test_a_ratio_is_checked_row_by_row_and_opens(self, project, provider):
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[margin_plan()])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = step_to(c, ask_typed(c, "margin per month"), "build", expect="result")
+            props = body["step"]["props"]
+            assert {ch["status"] for ch in props["checks"]} == {"pass"}, props["checks"]
+            month, value = props["table"]["rows"][0]
+            url = f"/api/wizard/sessions/{body['session']['id']}/drill"
+            assert c.get(url, params={"period": month}).json()["aggregate_value"] == pytest.approx(value, abs=0.005)
+            step_to(c, body, "confirm", expect="schedule")
+            at = "/api/simple/answers/driftsmargin-per-maaned"
+            got = c.get(at + "/drill", params={"period": month}).json()
+            assert got["aggregate_value"] == pytest.approx(value, abs=0.005)
+            assert {ch["status"] for ch in c.post(at + "/check").json()["checks"]} == {"pass"}
+        cand = yaml.safe_load(next((project.parent / "registry/inbox/playbooks").glob("*.yml")).read_text())
+        assert cand["plan"]["drill"] == margin_plan()["drill"]
+        from havn.engine.wizard.registry import problems_elsewhere
+
+        assert problems_elsewhere(cand) == []
 
     def test_routing_to_a_playbook_uses_it(self, project, provider):
         fake = provider["p"] = Scripted(route_question=[

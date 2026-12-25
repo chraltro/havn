@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -330,13 +329,6 @@ def _drill_params(a: dict, request: Request) -> dict:
     return {p: given[p] for p in allowed}
 
 
-def _aggregate(values: list, how: str) -> Decimal | None:
-    """Summed in Decimal, like reconciliation; ``_json`` makes it a float on the way out."""
-    from havn.engine.wizard.reconcile import _aggregate as agg
-
-    return agg(values, how)
-
-
 def _chain(conn, a: dict, locale: str) -> list[dict]:
     """The answer's lineage, labelled for a person: sources by the source's name, models by @description."""
     from havn.engine.ai.catalog import lineage_for
@@ -384,18 +376,19 @@ def drill_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
 def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
     """The rows behind one number of ``a``: a confirmed answer, or the one a wizard session shows."""
     from havn.engine.wizard import answers
+    from havn.engine.wizard.reconcile import drill_value
 
     drill = a.get("drill") or {}
     if not drill.get("sql"):
         raise HTTPException(404, "This answer has no drill")
     params = _drill_params(a, request)
     got = _read(conn, str(drill["sql"]), user, params=params or None, limit=answers.DRILL_ROW_CAP)
-    measure = str(drill.get("measure_column") or "").lower()
-    names = [c.lower() for c in got["columns"]]
     aggregate_value = None
-    if drill.get("aggregate") not in (None, "none") and measure in names and not got["truncated"]:
-        at = names.index(measure)
-        aggregate_value = _aggregate([r[at] for r in got["rows"]], str(drill["aggregate"]))
+    needs = [drill.get("measure_column")] + ([drill.get("denominator_column")] if drill.get("aggregate") == "ratio" else [])
+    has_them = {str(n or "").lower() for n in needs} <= {c.lower() for c in got["columns"]}
+    if drill.get("aggregate") not in (None, "none") and has_them and not got["truncated"]:
+        # Summed in Decimal, like reconciliation; _json makes it a float on the way out.
+        aggregate_value = drill_value(got["columns"], got["rows"], drill)
     locale = _locale(request)
     out = _table(got, a, locale)
     out["aggregate_value"] = _json(aggregate_value)

@@ -124,7 +124,7 @@ The plan is one JSON object:
             "chart": {"type": "bar" or "line" or "table", "x", "y", "series"},
             "unit": "%", "labels": {column: text}, "caveat": "one or two sentences",
             "range": {"min", "max"}},
- "drill": {"sql", "params", "measure_column", "aggregate"},
+ "drill": {"sql", "params", "measure_column", "aggregate", "denominator_column" and "scale" (for ratio)},
  "controls": [{"id", "label", "sql", "strict"}]}
 
 Rules the plan must follow:
@@ -147,7 +147,11 @@ Rules the plan must follow:
     (compare <column> IS NOT DISTINCT FROM $name, since a dimension can be empty, and
     date_trunc('<grain>', <date column>) = $period), lists them in drill.params, and selects
     measure_column. drill.aggregate (sum, avg, count, min, max) applied to measure_column over those rows
-    gives the number; use none only when the metric is a ratio that rows cannot recompute.
+    gives the number. For a share, a margin or any other sum divided by a sum use ratio: each row carries its
+    part of both, measure_column above the line and denominator_column below it, and the number is
+    drill.scale (100 for percent) * sum(measure_column) / sum(denominator_column), not rounded in the metric.
+    For a margin, a cost row has its amount as a negative measure and 0 as the denominator. Use none only when
+    not even that recomputes the number: the answer is then marked as not checked row by row.
 11. One to <MAX_CONTROLS> controls. Each control is one read-only SELECT returning one row with one numeric column named
     value, read from exactly one bronze or landing table with no join (subqueries on that table are fine). It must compute the metric's grand total
     (no dimensions, no grain) independently of your models. strict is true when it must match to the cent.
@@ -214,6 +218,8 @@ PLAN_SCHEMA = {
                 "params": {"type": "array", "maxItems": 6, "items": {"type": "string", "maxLength": 64}},
                 "measure_column": {"type": "string", "maxLength": 64},
                 "aggregate": {"type": "string", "enum": list(AGGREGATES)},
+                "denominator_column": {"type": ["string", "null"], "maxLength": 64},
+                "scale": {"type": ["number", "null"]},
             },
         },
         "controls": {

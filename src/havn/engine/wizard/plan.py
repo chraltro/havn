@@ -25,7 +25,8 @@ MAX_CAVEAT = 240
 ANSWER_EXTRAS = ("unit", "labels", "caveat", "range")
 #: Those of them that hold words in the session's language.
 _ANSWER_TEXTS = ("unit", "labels", "caveat")
-AGGREGATES = ("sum", "avg", "count", "min", "max", "none")
+#: ``ratio`` is scale * sum(measure_column) / sum(denominator_column) over the drill's rows.
+AGGREGATES = ("sum", "avg", "count", "min", "max", "ratio", "none")
 _PATH_RE = re.compile(r"(transform/(silver|gold)/[a-z0-9_]+\.sql|metrics/[a-z0-9_]+\.yml|tests/unit/[a-z0-9_]+\.yml)")
 _PARAM_RE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
 _COUNT_DISTINCT_RE = re.compile(r"count\s*\(\s*distinct", re.IGNORECASE)
@@ -433,6 +434,12 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
         names = _selected_names(_PARAM_RE.sub("NULL", dsql))
         if not measure or (names and "*" not in names and measure not in names):
             out.append(failure("plan_drill", "drill.sql must select drill.measure_column."))
+        if drill.get("aggregate") == "ratio":
+            below = str(drill.get("denominator_column") or "").lower()
+            if not below or (names and "*" not in names and below not in names):
+                out.append(failure("plan_drill", "drill.aggregate is ratio, so drill.sql must select drill.denominator_column."))
+            if drill.get("scale") is not None and not (_limit(drill["scale"]) or 0) > 0:
+                out.append(failure("plan_drill", "drill.scale must be a number above 0: 100 for a percentage, else 1."))
     if drill.get("aggregate") not in AGGREGATES:
         out.append(failure("plan_drill", f"drill.aggregate must be one of {', '.join(AGGREGATES)}."))
 

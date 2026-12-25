@@ -11,9 +11,10 @@ import pytest
 import yaml
 
 from havn.engine.semantic import _parse_metric
-from havn.engine.wizard.plan import sql_body
+from havn.engine.wizard.plan import localise, sql_body
 from havn.engine.wizard.reconcile import SAMPLE_ROWS, TOP_ROWS, failures, reconcile
 from tests.test_wizard_new_question import built_plan
+from tests.wizard_plans import margin_plan
 
 CUSTOMERS = 40
 
@@ -156,6 +157,52 @@ def test_aggregate_none_is_a_warning(conn):
     checks = reconcile(conn, plan, metrics, seed="ws_1", locale="nb")
     drill = next(c for c in checks if c["id"] == "drill_sums_match")
     assert drill["status"] == "warn" and drill["detail"] == "ikke kontrollert rad for rad"
+
+
+@pytest.fixture
+def ledger(conn):
+    """Twelve months of income, wages and rent; December has costs and no income."""
+    conn.execute("""CREATE TABLE bronze.acc_ledger_posting AS
+        SELECT CAST(n AS VARCHAR) AS posting_id, CAST(1000 + n AS VARCHAR) AS voucher_number,
+               DATE '2026-01-05' + to_months(CAST(n % 12 AS INTEGER)) AS posting_date,
+               CASE n // 12 WHEN 0 THEN 3000 WHEN 1 THEN 3000 WHEN 2 THEN 5000 ELSE 6300 END AS account_number,
+               CAST(CASE WHEN n // 12 < 2 THEN -(1000 + 37 * n) ELSE 300 + 11 * n END AS DECIMAL(18,2)) AS amount
+        FROM range(48) t(n) WHERE NOT (n % 12 = 11 AND n // 12 < 2)""")
+    return conn
+
+
+def test_a_ratio_is_recomputed_from_its_rows(ledger):
+    plan = localise(margin_plan(), "nb")
+    checks = reconcile(ledger, plan, build(ledger, plan), seed="ws_1", locale="en")
+    assert statuses(checks) == {"answer_runs": "pass", "drill_sums_match": "pass", "control_ledger_margin": "pass"}
+    # December has no income: the answer is empty there, and so are its rows.
+    assert next(c for c in checks if c["id"] == "drill_sums_match")["detail"].startswith("12 rows")
+
+
+def test_a_ratio_that_is_off_fails(ledger):
+    plan = localise(margin_plan(), "nb")
+    metrics = build(ledger, plan)
+    ledger.execute("UPDATE gold.wz_margin_by_month SET wages = wages + 20 WHERE month(month_start) = 3")
+    assert statuses(reconcile(ledger, plan, metrics, seed="ws_1"))["drill_sums_match"] == "fail"
+
+
+def test_a_missing_ratio_is_not_zero(ledger):
+    plan = localise(margin_plan(), "nb")
+    plan["files"][2]["content"] = plan["files"][2]["content"].replace("100.0 * (", "coalesce(100.0 * (").replace(
+        "NULLIF(SUM(revenue), 0)", "NULLIF(SUM(revenue), 0), 0)")
+    assert statuses(reconcile(ledger, plan, build(ledger, plan), seed="ws_1"))["drill_sums_match"] == "fail"
+
+
+def test_drill_value():
+    from havn.engine.wizard.reconcile import drill_value
+
+    ratio = {"aggregate": "ratio", "measure_column": "A", "denominator_column": "b", "scale": 100}
+    rows = [(Decimal("1"), 4), (None, 4), (Decimal("3"), None)]
+    assert drill_value(["a", "B"], rows, ratio) == 50
+    assert drill_value(["a", "b"], rows, {**ratio, "scale": None}) == Decimal("0.5")
+    assert drill_value(["a", "b"], [(1, 2), (1, -2)], ratio) is None
+    assert drill_value(["a", "b"], [], ratio) is None
+    assert drill_value(["a", "b"], rows, {"aggregate": "sum", "measure_column": "a"}) == 4
 
 
 @pytest.mark.parametrize("strict,expected", [(True, "fail"), (False, "warn")])
