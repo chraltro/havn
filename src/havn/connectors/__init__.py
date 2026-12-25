@@ -20,6 +20,7 @@ from havn.connectors.snowflake import SnowflakeConnector
 from havn.connectors.bigquery import BigQueryConnector
 from havn.connectors.redshift import RedshiftConnector
 from havn.connectors.demo_accounting import DemoAccountingConnector
+from havn.connectors.spreadsheet import SpreadsheetConnector
 from havn.connectors.tripletex import TripletexConnector
 
 __all__ = [

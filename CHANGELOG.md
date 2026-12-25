@@ -6,6 +6,11 @@ All notable changes to havn are documented in this file.
 
 ### Added
 
+- **Spreadsheets as a source** in the simple view: upload an `.xlsx` or CSV file,
+  check the first rows and what each column is, and load it. It reads what
+  Norwegian Excel writes, with semicolons, decimal commas, `31.12.2026` and
+  Windows-1252. A project can have many, and a new file can replace the rows of
+  one. No new dependency. Also `havn connect spreadsheet`.
 - **Disconnect a source** from the simple view's sources page. The confirm step
   names the answers that go with it. Data, login, script, jobs and the models
   the wizard made are removed; anything made or changed in the engineer view

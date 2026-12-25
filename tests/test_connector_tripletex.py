@@ -377,7 +377,7 @@ def test_a_failed_load_leaves_the_last_one(tmp_path, fake, monkeypatch):
 def test_through_the_wizard(project, provider, fake):  # noqa: F811
     with client_for(project) as c:
         body = c.post("/api/wizard/sessions", json={"kind": "new_source", "locale": "nb"}).json()
-        assert [o["id"] for o in body["step"]["props"]["options"]] == ["demo_accounting", "tripletex"]
+        assert [o["id"] for o in body["step"]["props"]["options"]] == ["demo_accounting", "tripletex", "spreadsheet"]
         body = answer(c, body, "continue", {"selected": ["tripletex"]}).json()
         step = body["step"]
         assert step["state"] == "credentials"

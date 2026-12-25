@@ -475,7 +475,8 @@ def cancel(rt: Runtime, session_id: str, user: dict, *, unused: bool = False) ->
         enter(ctx, "cancelled")
         s.revision += 1
         sessions.save(rt.project_dir, s)
-    if not running and flow_for(s.kind).abandon is not None and (s.data.get("build") or s.data.get("unfinished")):
+    if not running and flow_for(s.kind).abandon is not None and any(
+            s.data.get(k) for k in ("build", "unfinished", "upload", "placed")):
         ctx = Ctx(rt, sessions.load(rt.project_dir, session_id), user)
         jobs.start(session_id, lambda: _abandon(ctx), after=True)
     return s

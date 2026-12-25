@@ -22,6 +22,15 @@ export const simple = {
   session: (id: string) => request<Payload>(at(id), { retryable: false, accept: [404] }),
   answer: (id: string, data: { step_id: string; action: string; values?: unknown; text?: string | null }) =>
     request<Payload>(`${at(id)}/answer`, { ...body(data), accept: [400, 403, 404, 409] }),
+  /** The file itself is the body; its name only tells the user which one it was. */
+  upload: (id: string, file: File) =>
+    request<{ name: string; size: number }>(`${at(id)}/upload?${new URLSearchParams({ name: file.name })}`, {
+      method: "POST",
+      body: file,
+      headers: { "Content-Type": "application/octet-stream" },
+      timeoutMs: 300_000,
+      accept: [400, 403, 404, 409, 413],
+    }),
   cancel: (id: string) => request<Payload>(`${at(id)}/cancel`, { ...body({}), accept: [404] }),
   /** Cancel a session unless it has left its first step, in another tab for instance. */
   cancelUnused: (id: string) => request<Payload>(`${at(id)}/cancel?unused=true`, { ...body({}), accept: [404] }),

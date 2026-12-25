@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -98,6 +98,58 @@ def create_session(body: CreateRequest, request: Request):
         if flow.begin is None or body.source not in connections(rt.project_dir):
             raise HTTPException(404, "Source not found")
     return _session_call(lambda: flows.create(rt, body.kind, user, _locale(body.locale), source=body.source))
+
+
+@router.post("/api/wizard/sessions/{session_id}/upload")
+async def upload_file(session_id: str, request: Request, name: str = Query(default="", max_length=400)):
+    """The file for a spreadsheet source, as the raw body. ``name`` is what it is called on the user's computer.
+
+    Who may send one is settled before the body is read, and reading stops at the size limit.
+    """
+    import tempfile
+    from pathlib import Path
+
+    from starlette.concurrency import run_in_threadpool
+
+    from havn.connectors.spreadsheet_reader import MAX_BYTES
+    from havn.engine.wizard import flows, sessions
+    from havn.engine.wizard.copy import t
+    from havn.engine.wizard.flows import spreadsheet
+
+    _require_enabled()
+    _check_id(session_id)
+    user = _require_user(request)
+    rt = _runtime()
+
+    def refuse(e: Exception):
+        if isinstance(e, sessions.SessionNotFound):
+            raise HTTPException(404, "Session not found")
+        if isinstance(e, flows.Forbidden):
+            raise HTTPException(403, e.message)
+        return JSONResponse(status_code=409, content=_payload(e.session))
+
+    refusals = (sessions.SessionNotFound, flows.Forbidden, flows.Conflict)
+    try:
+        await run_in_threadpool(spreadsheet.check_can_upload, rt, session_id, user)
+    except refusals as e:
+        return refuse(e)
+    folder = sessions.private_dir(rt.project_dir / spreadsheet.UPLOADS_DIR)
+    fd, part = tempfile.mkstemp(dir=folder, prefix=".part_")
+    try:
+        size = 0
+        with open(fd, "wb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_BYTES:
+                    raise HTTPException(413, t("sheet.too_big", _locale(None), megabytes=MAX_BYTES // 1024 // 1024))
+                f.write(chunk)
+        if not size:
+            raise HTTPException(400, t("upload.missing", _locale(None)))
+        return await run_in_threadpool(spreadsheet.attach, rt, session_id, user, Path(part), name)
+    except refusals as e:
+        return refuse(e)
+    finally:
+        Path(part).unlink(missing_ok=True)
 
 
 @router.get("/api/wizard/sessions")

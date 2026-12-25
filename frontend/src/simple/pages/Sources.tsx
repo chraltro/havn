@@ -134,13 +134,23 @@ export default function Sources({ source }: { source: string | null }) {
               {s.company && <span>{s.company}</span>}
               {s.test_server && <b>{t("sources.test_server", { source: s.label })}</b>}
               <span className="sv-small">
-                {t("sources.rows", { tables: s.tables.length, rows: whole(locale, s.rows) })}
+                {t(s.tables.length === 1 ? "sources.rows_one" : "sources.rows", { tables: s.tables.length, rows: whole(locale, s.rows) })}
               </span>
               {data.can_connect && (
                 <span className="sv-choices">
                   <ButtonLink small href={`/simple/sources?columns=${encodeURIComponent(s.name)}`}>
                     {t("sources.columns")}
                   </ButtonLink>
+                  {s.replaceable && (
+                    <Button
+                      small
+                      disabled={starting}
+                      aria-label={t("sources.replace_named", { source: s.label })}
+                      onClick={() => start("new_source", s.name)}
+                    >
+                      {t("sources.replace")}
+                    </Button>
+                  )}
                   <Button
                     small
                     kind="quiet"

@@ -67,6 +67,24 @@ def _wizard_texts(project_dir: Path) -> dict[str, set[str]]:
     return out
 
 
+def _behind(reads: dict[str, set[str]], start: set[str]) -> set[str]:
+    """``start`` and every model that reads one of them, straight or through others."""
+    behind, more = set(start), set(start)
+    while more:
+        more = {n for n, deps in reads.items() if n not in behind and deps & more}
+        behind |= more
+    return behind
+
+
+def models_behind(project_dir: Path, config, table: str) -> list[str]:
+    """Every model built from ``table``, by its full name."""
+    from havn.engine.transform.discovery import discover_all_models
+
+    models = {m.full_name.lower(): m for m in discover_all_models(project_dir, config)}
+    behind = _behind({n: {d.lower() for d in m.depends_on} for n, m in models.items()}, {table.lower()})
+    return sorted(models[n].full_name for n in behind if n in models)
+
+
 def plan(project_dir: Path, config, name: str) -> Removal:
     """What :func:`remove` would do to connection ``name``. KeyError when the wizard did not make it."""
     from havn.engine.semantic import load_metrics
@@ -92,12 +110,7 @@ def plan(project_dir: Path, config, name: str) -> Removal:
     models = {m.full_name.lower(): m for m in discover_all_models(project_dir, config)}
     rel = {n: Path(m.path).resolve().relative_to(project_dir.resolve()).as_posix() for n, m in models.items()}
     reads = {n: {d.lower() for d in m.depends_on} for n, m in models.items()}
-    behind = {f"landing.{t.lower()}" for t in out.tables}
-    grown = True
-    while grown:
-        more = {n for n, deps in reads.items() if n not in behind and deps & behind}
-        behind |= more
-        grown = bool(more)
+    behind = _behind(reads, {f"landing.{t.lower()}" for t in out.tables})
 
     metrics, _ = load_metrics(project_dir)
     metric_models: dict[str, set[str]] = {}

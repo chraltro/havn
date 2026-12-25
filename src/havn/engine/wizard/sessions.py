@@ -80,6 +80,15 @@ def store_dir(project_dir: Path) -> Path:
     return Path(project_dir) / ".havn" / "wizard" / "sessions"
 
 
+def private_dir(path: Path) -> Path:
+    """``path``, made when it is not there, with its contents kept out of git: they hold rows of the user's data."""
+    ignore = path / ".gitignore"
+    if not ignore.exists():
+        path.mkdir(parents=True, exist_ok=True)
+        ignore.write_text("*\n", encoding="utf-8")
+    return path
+
+
 def new_id() -> str:
     return "ws_" + secrets.token_hex(6)
 
@@ -112,7 +121,7 @@ def load(project_dir: Path, session_id: str) -> Session:
 def save(project_dir: Path, session: Session) -> Session:
     session.updated_at = now()
     path = _path(project_dir, session.id)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    private_dir(path.parent)
     tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:6]}.tmp")
     tmp.write_text(json.dumps(session.to_dict(), indent=1, default=str), encoding="utf-8")
     os.replace(tmp, path)

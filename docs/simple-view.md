@@ -94,9 +94,46 @@ project's `.env`, and no form or API call sets it. A source connected this way
 stops loading, with an error, when the variable is gone. It does not turn to
 Tripletex.
 
+## Spreadsheets
+
+"Regneark (Excel eller CSV)" / "Spreadsheet (Excel or CSV)" takes a file from
+the browser: `.xlsx`, or CSV with any common separator, in UTF-8 or
+Windows-1252, up to 20 MB, 200,000 rows and 200 columns. The old `.xls` format
+and files with a password are refused.
+
+Before anything is loaded, a step shows the first rows and what each column was
+taken for: text, number or date. Each can be changed or left out, and the step
+says how many values would be lost. havn finds the row with the headers, also
+under a title, and it can be picked by hand.
+
+- `1 234,50`, `(100)`, `45,00-`, `kr 12,-` and `25 %` are numbers. An amount with
+  decimals becomes `DECIMAL`, 25 % becomes 0.25.
+- Organisation numbers, phone numbers, bank accounts, order numbers and anything
+  with leading zeros stay text.
+- `31.12.2026` and the other usual ways to write a date become `DATE`, or
+  `TIMESTAMP` when there is a time of day.
+- A last row that starts with "Sum" or "Total" is left out.
+
+A project can have many spreadsheets. Each has the name the user gives it, a
+table `landing.sheet_<name>`, a view `bronze.sheet_<name>` and its own ingest
+script. Column names are made safe for SQL (`Beløp eks. mva` is
+`belop_eks_mva`), and the original header is kept as the column's description.
+
+"Last opp ny fil" / "Upload a new file" on the sources page replaces the rows of
+one spreadsheet and builds what reads it again. Columns are matched by header,
+so they may move. A file that lacks a column something is built on is refused.
+
+The files are kept in `.havn/wizard/files/` in the project, under names the
+server makes. When a column holds customer names or organisation numbers and
+accounts are connected, the last step says how many of them the accounts know.
+That is counted on the server and not told to the language model.
+
+`.xlsx` files are read with Python's standard library, so formulas are read as
+the values Excel last saved. Merged cells have their value in the first cell.
+
 ## One connection per source
 
-Each source loads into its own fixed tables, so a project has one connection to
+Apart from spreadsheets, each source loads into its own fixed tables, so a project has one connection to
 it. Connecting the same source again replaces the connection: the next load
 brings in the new account's data, and the answers already saved are then about
 that data. The form says so first. The old login stays in use until the new one

@@ -51,7 +51,8 @@ function Plate({ answer, checking }: { answer: AnswerCard; checking: boolean }) 
 
 function SourceLine({ source }: { source: Source }) {
   const { locale, t } = useCopy();
-  const id = { ok: "home.source", never: "home.source_never", failed: "home.source_failed" } as const;
+  const loaded = source.tables.length === 1 ? "home.source_one" : "home.source";
+  const id = { ok: loaded, never: "home.source_never", failed: "home.source_failed" } as const;
   return (
     <p>
       <b>{source.label}</b>{" "}

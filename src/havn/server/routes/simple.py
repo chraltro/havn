@@ -155,6 +155,7 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
     user = _require_permission(request, "read")
     from havn.engine.wizard import answers, sessions, warehouse
     from havn.engine.wizard.copy import pick
+    from havn.engine.wizard.flows import spreadsheet
     from havn.engine.wizard.flows.new_source import (
         company_text,
         connections,
@@ -178,6 +179,7 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
             "rows": rows,
             "last_sync_at": _stamp(ran),
             "status": "ok" if status == "success" else ("failed" if status else "never"),
+            "replaceable": entry.get("connector") == spreadsheet.CONNECTOR,
             "test_server": bool(entry.get("test_server")),
             "company": company_text(entry.get("company"), locale),
         })
@@ -519,7 +521,7 @@ def _visibility_props(conn, name: str, locale: str) -> tuple[dict, dict]:
     from havn.engine.wizard.flows.new_source import column_review_tables
 
     entry, loaded = _source_tables(conn, name)
-    props = {"tables": column_review_tables(conn, loaded, locale),
+    props = {"tables": column_review_tables(conn, loaded, locale, entry),
              "labels": {"visible": t("visibility.visible", locale), "hidden": t("visibility.hidden", locale)}}
     return entry, props
 
@@ -556,6 +558,7 @@ def put_visibility(name: str, body: VisibilityRequest, request: Request, conn: D
 
     from havn.engine.ai.gate import set_visibility
     from havn.engine.wizard import library
+    from havn.engine.wizard.flows import spreadsheet
     from havn.engine.wizard.flows.new_source import apply_pack_visibility
     from havn.engine.wizard.steps import FieldErrors, validate_answer
 
@@ -575,6 +578,8 @@ def put_visibility(name: str, body: VisibilityRequest, request: Request, conn: D
     src = library.source(entry.get("connector") or "")
     if src and src.pack_visibility:
         apply_pack_visibility(conn, src, username)
+    if entry.get("views"):
+        spreadsheet.apply_view_visibility(conn, entry, username)
     _, saved = _visibility_props(conn, name, locale)
     return saved
 

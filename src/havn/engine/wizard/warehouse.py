@@ -62,6 +62,23 @@ def row_count(conn, schema: str, table: str) -> int:
     return int(conn.execute(f"SELECT count(*) FROM {_q(schema)}.{_q(table)}").fetchall()[0][0])
 
 
+def match_counts(conn, column: tuple[str, str, str], reference: tuple[str, str, str], digits: bool) -> tuple[int, int]:
+    """How many distinct values of ``column`` are in ``reference``, and how many there are.
+
+    Names are compared without case and extra spaces, and with ``digits`` only the digits count.
+    """
+    def keys(schema: str, table: str, name: str) -> str:
+        text = f"CAST({_q(name)} AS VARCHAR)"
+        key = (f"regexp_replace({text}, '[^0-9]', '', 'g')" if digits
+               else f"lower(trim(regexp_replace({text}, '[\\s\u00a0]+', ' ', 'g')))")
+        return f"SELECT DISTINCT {key} AS k FROM {_q(schema)}.{_q(table)} WHERE {key} <> ''"
+
+    found, total = conn.execute(
+        f"SELECT count(r.k), count(*) FROM ({keys(*column)}) c LEFT JOIN ({keys(*reference)}) r USING (k)"
+    ).fetchall()[0]
+    return int(found), int(total)
+
+
 def relation_kind(conn, schema: str, table: str) -> str | None:
     """``table``, ``view`` or None."""
     rows = conn.execute(

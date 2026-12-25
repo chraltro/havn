@@ -2,6 +2,8 @@
 
 choose_source → (identify) → credentials → choose_tables → loading →
 column_review → preparing → source_done, with unsupported and problem.
+A spreadsheet goes upload → reading → preview instead of credentials; those
+states are in ``spreadsheet.py``.
 
 ``identify`` is the job state that runs the routing call when the user typed
 the source's name instead of picking one: a handler never calls a model.
@@ -13,6 +15,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from typing import Callable
 
 from havn.engine.wizard import jobs, library
 from havn.engine.wizard.copy import num, pick
@@ -25,6 +28,7 @@ from havn.engine.wizard.flows import (
     WizardProblem,
     register_flow,
 )
+from havn.engine.wizard.flows import spreadsheet
 from havn.engine.wizard.steps import action, make_step
 
 _REF_RE = re.compile(r"^\$\{([A-Z0-9_]+)\}$")
@@ -36,12 +40,14 @@ _REF_RE = re.compile(r"^\$\{([A-Z0-9_]+)\}$")
 
 
 def _offered() -> list[library.SourceDef]:
-    """Library sources whose connector is installed, the sample company first."""
+    """Library sources whose connector is installed: the sample company, Tripletex, spreadsheets, the rest."""
     from havn.engine.connector import CONNECTORS, _ensure_connectors_loaded
 
     _ensure_connectors_loaded()
     found = [s for s in library.sources().values() if s.connector in CONNECTORS]
-    return sorted(found, key=lambda s: (s.connector != "demo_accounting", s.connector != "tripletex", s.connector))
+    return sorted(found, key=lambda s: (
+        next((i for i, first in enumerate(("demo_accounting", "tripletex", spreadsheet.CONNECTOR)) if s.connector == first), 9),
+        s.connector))
 
 
 def _connector(name: str):
@@ -56,6 +62,8 @@ def _back(ctx: Ctx) -> dict:
 
 
 def _source_label(ctx: Ctx) -> str:
+    if ctx.data.get("label"):
+        return ctx.data["label"]
     src = library.source(ctx.data["source"])
     return pick(src.label, ctx.locale) if src else ctx.data["source"]
 
@@ -119,6 +127,8 @@ def pending_key(key: str) -> str:
 
 def source_label(name: str, entry: dict, locale: str) -> str:
     """What a recorded connection is called on screen."""
+    if entry.get("label"):  # the name a user gave it
+        return str(entry["label"])
     src = library.source(entry.get("connector") or "")
     return pick(src.label, locale) if src else name
 
@@ -155,10 +165,22 @@ def _slot_holder(project_dir: Path, src: library.SourceDef | None) -> dict | Non
 def _pick_source(ctx: Ctx, connector: str) -> Go:
     ctx.data.clear()
     ctx.data["source"] = connector
+    if connector == spreadsheet.CONNECTOR:
+        return Go("upload")
     ctx.data["connection"] = _connection_name(ctx, connector)
     if _slot_holder(ctx.rt.project_dir, library.source(connector)):
         return Go("slot_taken")
     return _start_source(ctx)
+
+
+def _begin(ctx: Ctx, name: str) -> str:
+    """A session that loads source ``name`` again: a new file for a spreadsheet, the login for the others."""
+    entry = connections(ctx.rt.project_dir)[name]
+    if entry.get("connector") != spreadsheet.CONNECTOR:
+        return _pick_source(ctx, str(entry.get("connector"))).state
+    ctx.data.update({"source": spreadsheet.CONNECTOR, "connection": name, "label": source_label(name, entry, ctx.locale),
+                     "replacing": True})
+    return "upload"
 
 
 def _start_source(ctx: Ctx) -> Go:
@@ -531,6 +553,11 @@ def _drop_unfinished(ctx: Ctx) -> None:
         delete_secret(ctx.rt.project_dir, key)
 
 
+def _abandon(ctx: Ctx) -> None:
+    _drop_unfinished(ctx)
+    spreadsheet.drop_unfinished(ctx)
+
+
 def _logged_in(ctx: Ctx) -> Go:
     """On to the tables, unless the login is for another company than the source holds now."""
     company = ctx.data.get("company") or {}
@@ -703,17 +730,18 @@ def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
 
     rt = ctx.rt
     handle.task("setup", "running")
-    config = _resolve(ctx.data.get("config") or {}, rt.project_dir)
+    if ctx.data["source"] == spreadsheet.CONNECTOR:
+        config = spreadsheet.place(ctx, handle)
+    else:
+        config = _resolve(ctx.data.get("config") or {}, rt.project_dir)
     test_server = _on_test_server(ctx.data["source"])
     result = setup_connector(
         rt.project_dir, ctx.data["source"], ctx.data["connection"], config,
         tables=list(ctx.data.get("tables") or []) or None, schedule=None,
     )
     if result.get("status") != "success":
-        secrets = [str(v) for v in config.values() if v]
-        message = str(result.get("error") or "")
-        for s in secrets:
-            message = message.replace(s, "<secret>")
+        secret = {p.name for p in _connector(ctx.data["source"]).params if p.secret}
+        message = _without_secrets(str(result.get("error") or ""), config, secret)
         raise WizardProblem(ctx.t("problem.run_failed", message=scrub_text(message, list(config))))
     _only_on_request(rt.project_dir, ctx.data["connection"])
     if ctx.data.get("unfinished"):
@@ -752,6 +780,9 @@ def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     if test_server:
         entry["test_server"] = True
     ctx.data["test_server"] = test_server
+    if ctx.data["source"] == spreadsheet.CONNECTOR:
+        entry = spreadsheet.record(ctx, entry)
+        spreadsheet.drop_old_file(rt.project_dir, connections(rt.project_dir).get(ctx.data["connection"]) or {}, entry)
     _record_connection(rt.project_dir, ctx.data["connection"], entry)
     handle.task("count", "done", num(sum(t["row_count"] for t in loaded), ctx.locale))
     return "column_review"
@@ -762,12 +793,15 @@ def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
 # ---------------------------------------------------------------------------
 
 
-def column_review_tables(cur, loaded: list[dict], locale: str) -> list[dict]:
-    """The ``column_review`` tables for ``loaded``: detectors, and decisions already saved."""
+def column_review_tables(cur, loaded: list[dict], locale: str, entry: dict | None = None) -> list[dict]:
+    """The ``column_review`` tables for ``loaded``: detectors, and decisions already saved.
+
+    ``entry`` is the recorded connection; a spreadsheet's has the user's name for it and its headers.
+    """
     from havn.engine.ai.gate import detect_columns, get_visibility
     from havn.engine.wizard.copy import t as tr
 
-    tables = []
+    tables, headers = [], (entry or {}).get("columns") or {}
     for t in loaded:
         decided = get_visibility(cur, t["schema"], t["name"])
         columns = []
@@ -778,18 +812,22 @@ def column_review_tables(cur, loaded: list[dict], locale: str) -> list[dict]:
                 "suggested": c["suggested"],
                 "visible": decided.get(c["column"].lower(), c["suggested"] == "show"),
             }
+            if headers.get(c["column"]):
+                col["label"] = headers[c["column"]]
             if c.get("reason"):
                 col["reason"] = tr(f"reason.{c['reason']}", locale)
                 col["reason_code"] = c["reason"]
             columns.append(col)
-        tables.append({"schema": t["schema"], "name": t["name"], "label": t["name"],
+        tables.append({"schema": t["schema"], "name": t["name"],
+                       "label": (entry or {}).get("label") or t["name"],
                        "row_count": t["row_count"], "columns": columns})
     return tables
 
 
 def _column_review_step(ctx: Ctx) -> dict:
     with ctx.rt.read_cursor() as cur:
-        tables = column_review_tables(cur, ctx.data.get("loaded") or [], ctx.locale)
+        tables = column_review_tables(cur, ctx.data.get("loaded") or [], ctx.locale,
+                                      connections(ctx.rt.project_dir).get(ctx.data["connection"]))
     return make_step(
         "column_review", "column_review", ctx.t("column_review.title"),
         body=ctx.t("column_review.body"),
@@ -821,7 +859,7 @@ def _preparing_step(ctx: Ctx) -> dict:
 def _preparing_tasks(ctx: Ctx) -> list[tuple[str, str]]:
     tasks = [("visibility", "task.save_visibility")]
     src = library.source(ctx.data["source"])
-    if src and src.pack_files:
+    if src and (src.pack_files or src.connector == spreadsheet.CONNECTOR):
         tasks += [("pack", "task.pack"), ("pack_build", "task.pack_build"), ("pack_visibility", "task.pack_visibility")]
     return tasks
 
@@ -841,17 +879,38 @@ def _preparing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     src = library.source(ctx.data["source"])
     if src and src.pack_files:
         _apply_pack(ctx, handle, src, username)
+    elif ctx.data["source"] == spreadsheet.CONNECTOR:
+        _apply_view(ctx, handle, username)
+    with rt.read_cursor() as cur:
+        mine = ctx.data["connection"] if ctx.data["source"] == spreadsheet.CONNECTOR else None
+        ctx.data["matches"] = spreadsheet.matches(ctx, cur, mine) if mine or (src and src.provides) else []
     return "source_done"
 
 
-def _apply_pack(ctx: Ctx, handle: jobs.JobHandle, src: library.SourceDef, username: str) -> None:
-    from havn.engine.ai.gate import scrub_text
-    from havn.engine.changesets import (
-        ChangeSetError,
-        apply_change_set,
-        create_change_set,
-    )
+def _apply_view(ctx: Ctx, handle: jobs.JobHandle, username: str) -> None:
+    """A spreadsheet's bronze view, the way a pack's are made.
 
+    When the file replaces another, what is built on the old rows is built
+    again too. That comes instead of the verification: until then the views
+    may read columns or types the landing table no longer has, so there is
+    nothing to compare with, and the preview has refused a file that lacks a
+    column somebody reads.
+    """
+    from havn.engine.wizard.disconnect import models_behind
+
+    handle.task("pack", "running")
+    file = spreadsheet.view_file(ctx)
+    files = [] if spreadsheet.view_is_edited(ctx, file["path"]) else [file]
+    view = f"bronze.{ctx.data['connection']}"
+    _apply_files(ctx, handle, files, [view], ctx.data["label"], username, verify=not ctx.data.get("replacing"),
+                 also=lambda: models_behind(ctx.rt.project_dir, ctx.rt.config(), view))
+    handle.task("pack_visibility", "running")
+    with ctx.rt.write_cursor() as cur:
+        spreadsheet.apply_view_visibility(cur, connections(ctx.rt.project_dir)[ctx.data["connection"]], username)
+    handle.task("pack_visibility", "done")
+
+
+def _apply_pack(ctx: Ctx, handle: jobs.JobHandle, src: library.SourceDef, username: str) -> None:
     rt = ctx.rt
     handle.task("pack", "running")
     # Asked again: another session may have connected one since the source was picked.
@@ -860,36 +919,8 @@ def _apply_pack(ctx: Ctx, handle: jobs.JobHandle, src: library.SourceDef, userna
         name = holder.get("connection")
         existing = source_label(name, connections(rt.project_dir)[name], ctx.locale) if name else holder["path"]
         raise WizardProblem(ctx.t("preparing.second_accounting", existing=existing))
-    proposals = [
-        {"path": f["path"], "content": f["content"]} for f in src.pack_files
-        if not ((rt.project_dir / f["path"]).is_file()
-                and library.same_content((rt.project_dir / f["path"]).read_text(encoding="utf-8"), f["content"]))
-    ]
-    affected: list[str] = []
-    if proposals:
-        try:
-            cs = create_change_set(rt.project_dir, proposals, source="wizard", title=pick(src.label, ctx.locale))
-        except ChangeSetError as e:
-            raise WizardProblem(scrub_text(str(e), []))
-        ctx.data["pack_change_set"] = cs.id
-        cs = rt.verify(cs.id, str(ctx.user.get("role") or "admin"))
-        report = cs.report or {}
-        if not report.get("ok"):
-            failed = "; ".join(scrub_text(str(c.get("summary") or c.get("name")), []) for c in report.get("checks") or []
-                               if c.get("status") == "fail")
-            raise WizardProblem(ctx.t("problem.run_failed", message=failed))
-        apply_change_set(rt.project_dir, cs.id, user=username)
-        affected = list(report.get("affected_models") or [])
-    handle.task("pack", "done")
-
-    handle.task("pack_build", "running")
-    targets = affected or [f"bronze.{Path(f['path']).stem}" for f in src.pack_files]
-    run = handle.wait_for_gate(lambda: rt.run_transform(targets), ctx.t("progress.waiting_gate"), "pack_build")
-    if run.get("status") != "success":
-        message = scrub_text(str(run.get("error") or ", ".join(run.get("failed") or [])), [])
-        raise WizardProblem(ctx.t("problem.run_failed", message=message))
-    handle.task("pack_build", "done")
-
+    _apply_files(ctx, handle, src.pack_files, [f"bronze.{Path(f['path']).stem}" for f in src.pack_files],
+                 pick(src.label, ctx.locale), username)
     handle.task("pack_visibility", "running")
     with rt.write_cursor() as cur:
         apply_pack_visibility(cur, src, username)
@@ -899,6 +930,49 @@ def _apply_pack(ctx: Ctx, handle: jobs.JobHandle, src: library.SourceDef, userna
             "label": pick(src.label, ctx.locale),
         })
     handle.task("pack_visibility", "done")
+
+
+def _apply_files(ctx: Ctx, handle: jobs.JobHandle, files: list[dict], models: list[str], title: str, username: str,
+                 *, verify: bool = True, also: Callable[[], list[str]] = list) -> None:
+    """Put model files in the project through a change set, and build them, or ``models``, with ``also``."""
+    from havn.engine.ai.gate import scrub_text
+    from havn.engine.changesets import (
+        ChangeSetError,
+        apply_change_set,
+        create_change_set,
+    )
+
+    rt = ctx.rt
+    proposals = [
+        {"path": f["path"], "content": f["content"]} for f in files
+        if not ((rt.project_dir / f["path"]).is_file()
+                and library.same_content((rt.project_dir / f["path"]).read_text(encoding="utf-8"), f["content"]))
+    ]
+    affected: list[str] = []
+    if proposals:
+        try:
+            cs = create_change_set(rt.project_dir, proposals, source="wizard", title=title)
+        except ChangeSetError as e:
+            raise WizardProblem(scrub_text(str(e), []))
+        ctx.data["pack_change_set"] = cs.id
+        if verify:
+            cs = rt.verify(cs.id, str(ctx.user.get("role") or "admin"))
+            report = cs.report or {}
+            if not report.get("ok"):
+                failed = "; ".join(scrub_text(str(c.get("summary") or c.get("name")), []) for c in report.get("checks") or []
+                                   if c.get("status") == "fail")
+                raise WizardProblem(ctx.t("problem.run_failed", message=failed))
+            affected = list(report.get("affected_models") or [])
+        apply_change_set(rt.project_dir, cs.id, force=not verify, user=username)
+    handle.task("pack", "done")
+
+    handle.task("pack_build", "running")
+    targets = list(dict.fromkeys([*(affected or models), *([] if verify else also())]))
+    run = handle.wait_for_gate(lambda: rt.run_transform(targets), ctx.t("progress.waiting_gate"), "pack_build")
+    if run.get("status") != "success":
+        message = scrub_text(str(run.get("error") or ", ".join(run.get("failed") or [])), [])
+        raise WizardProblem(ctx.t("problem.run_failed", message=message))
+    handle.task("pack_build", "done")
 
 
 def apply_pack_visibility(cur, src: library.SourceDef, username: str) -> None:
@@ -925,11 +999,13 @@ def apply_pack_visibility(cur, src: library.SourceDef, username: str) -> None:
 
 def _source_done_step(ctx: Ctx) -> dict:
     loaded = ctx.data.get("loaded") or []
-    text = ctx.t("source_done.text", rows=num(sum(t["row_count"] for t in loaded), ctx.locale),
+    text = ctx.t("source_done.sheet" if ctx.data["source"] == spreadsheet.CONNECTOR else "source_done.text", rows=num(sum(t["row_count"] for t in loaded), ctx.locale),
                  tables=len(loaded), source=_source_label(ctx))
     company = company_text(ctx.data.get("company"), ctx.locale)
     if company:
         text = ctx.t("source_done.company", company=company) + " " + text
+    if ctx.data.get("matches"):
+        text += " " + spreadsheet.match_text(ctx)
     if ctx.data.get("test_server"):
         text = ctx.t("source.test_server", source=_source_label(ctx)) + " " + text
     return make_step(
@@ -985,7 +1061,8 @@ FLOW = register_flow(Flow(
     permissions=("write", "execute", "manage_secrets", "manage_users"),
     forbidden_key="needs_admin",
     identifiers=_identifiers,
-    abandon=_drop_unfinished,
+    begin=_begin,
+    abandon=_abandon,
     states={
         "choose_source": State("choose_source", _choose_source_step, _choose_source_handle, index=1),
         "slot_taken": State("slot_taken", _slot_taken_step, _slot_taken_handle, index=1),
@@ -993,6 +1070,10 @@ FLOW = register_flow(Flow(
         "identify": State("identify", _identify_step, job=_identify_job,
                           tasks=lambda ctx: [("identify", "task.identify")], index=1),
         "credentials": State("credentials", _credentials_step, _credentials_handle, index=2),
+        "upload": State("upload", spreadsheet.upload_step, spreadsheet.upload_handle, index=2),
+        "reading": State("reading", spreadsheet.reading_step, job=spreadsheet.reading_job,
+                         tasks=lambda ctx: [("read", "task.read_file")], index=2),
+        "preview": State("preview", spreadsheet.preview_step, spreadsheet.preview_handle, index=3),
         "choose_company": State("choose_company", _choose_company_step, _choose_company_handle, index=2),
         "other_company": State("other_company", _other_company_step, _other_company_handle, index=2),
         "choose_tables": State("choose_tables", _choose_tables_step, _choose_tables_handle, index=3),

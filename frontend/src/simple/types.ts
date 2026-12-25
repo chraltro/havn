@@ -113,6 +113,8 @@ export interface Source {
   test_server?: boolean;
   /** Whose books these are, with the organisation number, when the system tells. */
   company?: string | null;
+  /** A spreadsheet: another file can take its place. */
+  replaceable?: boolean;
 }
 
 /** A table a question can read. `source` is null when it was loaded outside this view. */
@@ -155,6 +157,8 @@ export interface Answer {
 
 export interface ReviewColumn {
   name: string;
+  /** What the column is called in the spreadsheet it came from. */
+  label?: string;
   type: string;
   visible: boolean;
   reason?: string;

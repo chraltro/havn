@@ -10,6 +10,11 @@ export interface FieldSpec {
   placeholder?: string;
   options?: ({ id: string; label: string } | string)[];
   value?: string | number;
+  /** For a file: the endings the browser offers, and the size the server takes. */
+  accept?: string;
+  max_bytes?: number;
+  /** The file field whose name this one starts out with. */
+  from_file?: string;
 }
 
 interface Props {
@@ -48,7 +53,7 @@ export default function Field({ field, value, onChange, error, disabled, autoFoc
       )}
       {field.type === "select" ? (
         <select {...common} onChange={(e) => onChange(e.target.value)}>
-          <option value="">{t("field.select")}</option>
+          {!(field.required && value) && <option value="">{t("field.select")}</option>}
           {(field.options ?? []).map((o) => {
             const option = typeof o === "string" ? { id: o, label: o } : o;
             return (
