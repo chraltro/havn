@@ -15,6 +15,8 @@ COPY: dict[str, dict[str, str]] = {
     "action.engineer": {"nb": "Åpne ingeniørvisningen", "en": "Open the engineer view"},
     "action.home": {"nb": "Til forsiden", "en": "Go to the first page"},
     "action.cancel": {"nb": "Avbryt", "en": "Cancel"},
+    # --- meeting reports ----------------------------------------------------
+    "report.title": {"nb": "Møterapport", "en": "Meeting report"},
     # --- shared states -------------------------------------------------------
     "problem.title": {"nb": "Dette gikk ikke", "en": "This did not work"},
     "problem.text": {

@@ -14,7 +14,7 @@ import uuid
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 import yaml
 
@@ -213,6 +213,20 @@ def relations_behind(answer: dict) -> set[str]:
     return out
 
 
+def is_limited(conn, project_dir: Path, relations: Iterable[str], user: dict) -> bool:
+    """Whether a masking or row policy limits ``user`` on one of ``relations`` or a table under it."""
+    policies = _policies(conn, project_dir, user)
+    if not policies.subject_to_policies:
+        return False
+    limited = policies.masked | set(policies.rows) | set(policies.opaque)
+    for name in relations:
+        schema, _, table = name.partition(".")
+        key = (schema, table)
+        if key in limited or limited & set(policies.snapshot.catalog.closure(key)):
+            return True
+    return False
+
+
 def shown_checks(conn, project_dir: Path, checks: list[dict], answer: dict, user: dict, locale: str) -> list[dict]:
     """``checks`` in ``locale``, as ``user`` may see them.
 
@@ -223,14 +237,8 @@ def shown_checks(conn, project_dir: Path, checks: list[dict], answer: dict, user
     from havn.engine.wizard.reconcile import in_locale
 
     checks = in_locale(checks, locale)
-    policies = _policies(conn, project_dir, user)
-    if policies.subject_to_policies:
-        limited = policies.masked | set(policies.rows) | set(policies.opaque)
-        for name in relations_behind(answer):
-            schema, _, table = name.partition(".")
-            key = (schema, table)
-            if key in limited or limited & set(policies.snapshot.catalog.closure(key)):
-                return [{k: c[k] for k in ("id", "label", "status") if k in c} for c in checks]
+    if is_limited(conn, project_dir, relations_behind(answer), user):
+        return [{k: c[k] for k in ("id", "label", "status") if k in c} for c in checks]
     return checks
 
 

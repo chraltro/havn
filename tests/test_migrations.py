@@ -315,6 +315,36 @@ def test_v0_3_users_table_gains_password_iterations(tmp_path):
     conn.close()
 
 
+def test_v0_5_warehouse_gains_the_meeting_report_tables(tmp_path, monkeypatch):
+    """0.5.0 stopped at migration 3. Its rows stay, and reports are empty until it is upgraded."""
+    from havn.engine import meeting_store
+    from havn.engine.migrations import _0004_meeting_reports
+
+    path = tmp_path / "w.duckdb"
+    conn = duckdb.connect(str(path))
+    with monkeypatch.context() as m:
+        m.setattr(migrations, "MIGRATIONS", tuple(x for x in MIGRATIONS if x.version <= 3))
+        m.setattr(migrations, "CURRENT_VERSION", 3)
+        apply_migrations(conn)
+    assert _recorded(conn)[-1][0] == 3
+    conn.execute("INSERT INTO _havn.users (username, password_hash, password_salt) VALUES ('u', 'h', 's')")
+    conn.close()
+
+    conn = duckdb.connect(str(path), read_only=True)
+    assert meeting_store.list_reports(conn) == [] and meeting_store.get_report(conn, "m0") is None
+    conn.close()
+
+    forget_database(path)
+    conn = duckdb.connect(str(path))
+    ensure_meta_table(conn)
+    have = _columns(conn)
+    for table in _0004_meeting_reports.TABLES:
+        assert have[table.name] == [column_name(c) for c in table.columns]
+    assert conn.execute("SELECT username FROM _havn.users").fetchall() == [("u",)]
+    assert migration_status(conn).up_to_date
+    conn.close()
+
+
 def test_mixed_case_keys_with_two_spellings_do_not_collide(tmp_path):
     """Migration 2 keeps one row when two mixed-case spellings share a key."""
     path = tmp_path / "w.duckdb"
