@@ -2,10 +2,10 @@ import React, { lazy, useEffect, useState } from "react";
 
 /*
  * Code splitting helpers. Each page of the app is its own chunk, fetched the
- * first time it is shown. App.jsx preloads a page's chunk when the pointer or
- * focus reaches its nav item, and the default page of every section when the
- * browser goes idle after the first paint, so switching pages on a normal
- * connection does not show the loading state at all.
+ * first time it is shown. shell/pages.js preloads a page's chunk when the
+ * pointer or focus reaches its nav item, and the default page of every section
+ * when the browser goes idle after the first paint, so switching pages on a
+ * normal connection does not show the loading state at all.
  */
 
 // Pauses before the second and third try of a chunk that could not be fetched.

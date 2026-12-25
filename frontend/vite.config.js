@@ -53,7 +53,7 @@ export default defineConfig({
         // (and so whose hashed name) changes only when a dependency is
         // upgraded: the server sends assets/ as immutable, so a browser keeps
         // them across havn releases. Application code is split by the lazy
-        // imports in App.jsx and main.jsx; naming app modules here made Rollup
+        // imports in shell/pages.js and main.jsx; naming app modules here made Rollup
         // pull their shared imports (api.ts, contexts) into those chunks, and
         // the entry then had to download the DAG and dashboard chunks.
         manualChunks(id) {
