@@ -6,8 +6,7 @@ import type { ChartConfig } from "./types";
  * The colours of a chart with several series, in the order they are given out.
  * Neighbours stay apart for colour-blind readers and every one has 3:1 against
  * the page, in light and in dark; charts.css holds the pairs as --hv-1 to
- * --hv-8. engine/dashboards/style.py has the light ones for e-mailed reports,
- * and tests/test_chart_style.py keeps the three in step.
+ * --hv-8. E-mailed reports are drawn on the server with their own colours.
  */
 export const LIGHT = ["#17907a", "#d95a1a", "#257de0", "#a97a00", "#d8528f", "#4d8b12", "#7a4fd8", "#c93a3a"];
 export const DARK = ["#1fae93", "#e76624", "#338ced", "#d28e05", "#e24d8b", "#6fa82a", "#9887ef", "#eb6263"];
