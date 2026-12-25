@@ -34,6 +34,7 @@ Three things that older versions had in `project.yml` have files of their own: j
 | `governance` | Python for users with limited access | [Governance](governance.md#governed-python) |
 | `performance` | What is recorded about builds | [Performance](performance.md) |
 | `resources` | How many tasks run at once | [Resources](resources.md) |
+| `streaming` | How often events are moved to `landing` | [Streaming](streaming.md#settings) |
 | `live` | Models that refresh by themselves | [Live Models](live-models.md#settings) |
 | `ai` | The language model behind Ask and the simple view | [Ask](ask.md#configuration) |
 | `simple_view` | The front end for people who do not write SQL | [Simple View](simple-view.md) |
@@ -202,7 +203,11 @@ policies:
       reason: only allowed in silver
 ```
 
-A model in `gold` that names a column `national_id` is not built, and `havn check` reports it. Write only the name of the column, without a table. `SELECT *` is not caught, so use [masking](masking.md) to protect the values themselves.
+A model in `gold` that names a column `national_id` is not built, and `havn check` reports it. To mean the column of one table only, write `silver.customers.national_id`, or `customers.national_id` for a table of that name in any schema.
+
+The rule reads the SQL of each model. A `SELECT *` is not caught, and neither is a column that an earlier model has given another name, or a Python model, so use [masking](masking.md) to protect the values themselves. When a model reads two tables, write `c.national_id` and not only `national_id`: without the table name havn assumes that the column is the forbidden one.
+
+`havn validate` warns about an entry that matches no column, no table or no schema.
 
 ## Alerts
 

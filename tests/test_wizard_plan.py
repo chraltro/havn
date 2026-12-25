@@ -90,6 +90,15 @@ def test_what_a_number_is_calculated_from(two_sources):
     assert known.with_plan(plan).joins_sources("gold.wz_revenue_by_customer") == set()
 
 
+@pytest.mark.parametrize("name", ["Budsjett 2026", "Budget", "Salgsprognose", "Forecast Q4"])
+def test_a_budget_is_never_the_same_money_as_sales(two_sources, name):
+    from havn.engine.wizard.parts import combined
+
+    known = two_sources.sources
+    known.names["landing.nettbutikk_ordre"] = {"nb": name, "en": name}
+    assert combined(webshop_plan(), known) == {}
+
+
 @pytest.mark.parametrize("change,expect", [
     (lambda p: p["controls"][0].pop("of"), "adds up an amount, but wz_web_share is a ratio"),
     (lambda p: p["controls"][0].update(of="SUM(turnover)"), "of uses turnover, which gold.wz_web_share_by_customer does not have"),

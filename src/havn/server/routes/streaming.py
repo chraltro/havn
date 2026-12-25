@@ -50,10 +50,15 @@ def _get_flush_worker() -> FlushWorker:
         return _worker
     with _worker_lock:
         if _worker is None:
-            from havn.server.deps import _get_write_queue
+            from havn.server.deps import _get_config, _get_write_queue
 
             wq = _get_write_queue()
-            _worker = FlushWorker(shared_conn=wq.conn)
+            settings = _get_config().streaming
+            _worker = FlushWorker(
+                shared_conn=wq.conn,
+                flush_interval=settings.flush_interval,
+                batch_size=settings.batch_size,
+            )
             _worker.start()
     return _worker
 
@@ -99,7 +104,7 @@ async def ingest_webhook(
     """Accept a single webhook event into the staging table.
 
     The background flush worker moves it to ``landing.<source>`` within
-    ``flush_interval`` seconds (default 15s).
+    ``streaming.flush_interval`` seconds (default 15s).
     """
     _require_permission(request, "execute")
     try:

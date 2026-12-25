@@ -52,7 +52,8 @@ Answer with one JSON object {"decision", "playbook_id", "question", "options", "
 When the answer needs amounts from tables of two different sources, and clarifications do not say whether one
 holds the same money as the other (webshop orders that are also invoiced in the books), always clarify: ask that
 in words for these two sources, and set about to "overlap". You cannot tell from names, and a wrong guess gives
-a wrong number. In every other case about is null.
+a wrong number. A budget or a forecast is never the same money as what was sold or booked: do not ask about it.
+In every other case about is null.
 You see the names of tables and columns, never what is in them. Ask only what the columns can answer, and never
 offer an option that needs a column that is not there. Never name an account, a category, a product or a period as
 if you knew the data holds it. The user does not know the names of tables and columns: call a source what it is ("the
@@ -155,6 +156,8 @@ A question per day, week, month, quarter or year uses spec.grain with a DATE tim
 title and the first metric's label name the number for what it is, not for what was asked: income minus every
 cost is an operating margin, whatever word the question used. A title never repeats what a question takes for
 granted: "Operating margin per month", not "Why did the margin fall in October?".
+answer.period is a date in the one period the question names ("in October": "2026-10-01"), so that the figure shown
+first is that period's; with no year given, the latest one with data. Leave it out when the question names none.
 answer.comparison is required when the user asks why or how much a number changed, and left out otherwise. You
 cannot see whether it did change; the server works that out and tells the user:
   {"period": "2026-10-01",         the period asked about, as a date in it; with no year given, the latest one with data
@@ -188,7 +191,8 @@ The plan is one JSON object:
             "filters": [], "start": null, "end": null, "order_by": ["<metric> desc"] or [], "limit": 5000},
             "chart": {"type": "bar" or "line" or "table", "x", "y", "series"},
             "unit": "%", "labels": {column: text}, "caveat": "one or two sentences",
-            "range": {"min", "max"}, "comparison": {"period", "compared_with", "assumed", "name", "scale", "parts", "by", "relative_to"}},
+            "range": {"min", "max"}, "period": "2026-10-01",
+            "comparison": {"period", "compared_with", "assumed", "name", "scale", "parts", "by", "relative_to"}},
  "drill": {"sql", "params", "measure_column", "aggregate", "denominator_column" and "scale" (for ratio)},
  "controls": [{"id", "label", "sql", "strict", "of"}],
  "links": [{"left", "left_column", "left_amount", "right", "right_column", "right_amount", "normalise", "rows", "finds"}]}
@@ -289,6 +293,7 @@ PLAN_SCHEMA = {
                                      "properties": {"min": {"type": ["number", "null"]},
                                                     "max": {"type": ["number", "null"]}}},
                            "caveat": {"type": ["string", "null"], "maxLength": 1000},
+                           "period": {"type": ["string", "null"], "maxLength": 10},
                            "comparison": {"type": ["object", "null"]},
                            "labels": {"type": "object", "additionalProperties": {"type": "string", "maxLength": 60}}},
         },

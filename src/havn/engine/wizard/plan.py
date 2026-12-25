@@ -30,7 +30,7 @@ _LINK_KEYS = {"left", "left_column", "left_amount", "right", "right_column", "ri
 MAX_FILE_CHARS = 20_000
 MAX_CAVEAT = 240
 #: What ``answer`` may hold beyond its query and chart; each is optional, and an answer file has the same keys.
-ANSWER_EXTRAS = ("unit", "labels", "caveat", "range", "comparison")
+ANSWER_EXTRAS = ("unit", "labels", "caveat", "range", "comparison", "period")
 #: Those of them that hold words in the session's language.
 _ANSWER_TEXTS = ("unit", "labels", "caveat")
 _LINK_TEXTS = ("rows", "finds")
@@ -421,6 +421,12 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
     out += _caveat_problems(answer.get("caveat"))
     if _bad_range(answer.get("range")):
         out.append(failure("plan_answer", "answer.range must be {min, max}: numbers or null, with min below max."))
+    if answer.get("period") is not None:
+        from havn.engine.wizard.compare import GRAINS, _day
+
+        if grain not in GRAINS or _day(answer["period"]) is None:
+            out.append(failure("plan_answer", "answer.period must be a date such as 2026-10-01, and needs a spec.grain "
+                                              "of day, week, month, quarter or year."))
     if answer.get("comparison") is not None:
         first = plan_metrics.get(spec_metrics[0]) if spec_metrics else None
         out += [failure("plan_comparison", p) for p in

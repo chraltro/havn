@@ -137,9 +137,10 @@ governance:
   pii_schemas: [gold]
 ```
 
-These are the default values, and at the moment the only ones: havn does not
-read the section from `project.yml` yet, so `python: refuse`, `isolation: strict`
-and other schemas have no effect.
+These are the default values. `pii_schemas` lists the schemas where `havn validate`
+warns about personal data without a masking policy. Any other value for `python` or
+`isolation` is an error, and as long as `project.yml` cannot be read, no governed user
+can run Python.
 
 ### Residual risk (read this)
 

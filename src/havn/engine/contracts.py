@@ -168,6 +168,15 @@ class ContractResult:
     complete on its own, whether or not a validate ran.
     """
 
+    @property
+    def only_warns(self) -> bool:
+        """Failed, but with ``severity: warn``: reported, and no reason to fail a command.
+
+        ``severity`` is the effective one, so a contract that has escalated
+        does not count here.
+        """
+        return not self.passed and self.severity == "warn"
+
 
 class _TypeChecker:
     """Answers "is this a DuckDB type name?" the only way that is reliable.

@@ -20,7 +20,7 @@ curl -X POST http://localhost:3000/api/ingest/webhook/orders \
 # 202 {"status": "staged", "source": "orders"}
 ```
 
-The sender needs execute permission when sign-in is on. The event goes to `_havn.webhook_staging`, and a background worker moves the events in batches to `landing.orders` every 15 seconds. That table has `id`, `received_at` and `payload` (JSON), and `_havn_seq`, a number that grows with every batch. An event that has been moved is deleted from `_havn.webhook_staging` about an hour after it arrived; one that has not been moved stays there, and is moved after a restart of the server.
+The sender needs execute permission when sign-in is on. The event goes to `_havn.webhook_staging`, and a background worker moves the events in batches to `landing.orders` every 15 seconds ([this can be changed](#settings)). That table has `id`, `received_at` and `payload` (JSON), and `_havn_seq`, a number that grows with every batch. An event that has been moved is deleted from `_havn.webhook_staging` about an hour after it arrived; one that has not been moved stays there, and is moved after a restart of the server.
 
 | Endpoint | Purpose |
 |----------|---------|
@@ -107,6 +107,22 @@ On a DuckLake warehouse, `havn serve` also keeps the files in order:
 - makes a checkpoint and drops snapshots older than 7 days (once a day)
 
 A DuckDB warehouse does not need this.
+
+## Settings
+
+```yaml
+# project.yml, with the default values
+streaming:
+  flush_interval: 15            # seconds between two moves of webhook events
+  batch_size: 500               # events per source in one move
+  maintenance:                  # DuckLake only
+    flush_interval: 600         # seconds
+    merge_interval: 1800
+    checkpoint_interval: 86400
+    snapshot_retention_days: 7
+```
+
+Restart `havn serve` after a change.
 
 ## Metrics
 
