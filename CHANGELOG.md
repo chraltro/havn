@@ -124,6 +124,10 @@ All notable changes to havn are documented in this file.
   `hard_deletes` or `batch_size` now fails `havn validate` and the build of that
   model, also when the setting has no effect on it or the model was built
   before. The message names the allowed values and the closest one.
+- **`alerts.on_assertion_failure` did nothing.** When an assertion rejects a
+  model in `havn transform`, a stream or a job, an alert now names the model and
+  the assertion. It is on unless you set it to `false`, whatever `on_failure`
+  is, and comes besides the alert that the run failed. Assertions with severity `warn` send none.
 - A user with the attribute `simple_only` got 403 on public dashboard links that
   open for anyone who is not signed in. A dashboard link that needs an account
   still refuses them.

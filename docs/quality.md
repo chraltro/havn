@@ -237,16 +237,18 @@ alerts:
   webhook_url: https://alerts.example.com/havn
   on_success: false
   on_failure: true
+  on_assertion_failure: true
 ```
 
 Leave out `channels` to use every address you have set. havn sends an alert when:
 
 - a job, a stream or `havn transform` ends, with failure or success as set above. Failed assertions count as failure
+- an assertion rejects a model in one of those runs, one alert for each model (`on_assertion_failure`, on unless you turn it off). An assertion with severity `warn` sends nothing, and neither does a build for a pull request, a branch or a deploy
 - an anomaly is found
 - a stale model is found by `havn freshness --alert`
 - a build is much slower than before, or a live model has trouble; see [Performance](performance.md) and [Live Models](live-models.md)
 
-`on_assertion_failure` and `on_stale` are accepted, but have no effect.
+`on_stale` is accepted, but has no effect.
 
 Send a test message from **Alerts** in the settings, or with the API:
 
