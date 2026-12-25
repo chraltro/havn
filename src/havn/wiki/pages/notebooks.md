@@ -189,6 +189,7 @@ havn promote notebooks/explore.dpnb --name my_model --schema silver
 ```
 
 This:
+
 1. Extracts the last SQL cell from the notebook
 2. Auto-detects table dependencies
 3. Creates `transform/silver/my_model.sql` with proper config comments
@@ -286,8 +287,8 @@ There is no converter between `.dpnb` and `.py` files.
 
 ## Related Pages
 
-- [Transforms](transforms) -- SQL models (the production target for promoted queries)
-- [Pipelines](pipelines) -- Using notebooks in pipeline steps
-- [Getting Started](getting-started) -- Project structure overview
-- [CLI Reference](cli-reference) -- Notebook-related commands
-- [API Reference](api-reference) -- Notebook API endpoints
+- [Transforms](transforms.md) -- SQL models (the production target for promoted queries)
+- [Pipelines](pipelines.md) -- Using notebooks in pipeline steps
+- [Getting Started](getting-started.md) -- Project structure overview
+- [CLI Reference](cli-reference.md) -- Notebook-related commands
+- [API Reference](api-reference.md) -- Notebook API endpoints

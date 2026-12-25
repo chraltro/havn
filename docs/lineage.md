@@ -304,8 +304,8 @@ a change either keeps it working or says out loud which one it broke.
 ## Related Pages
 
 - [Refactoring](refactoring.md) -- renaming a column across the models that read it
-- [Transforms](transforms) -- SQL model format and `@depends_on` overrides
-- [Quality](quality) -- Using lineage for data quality
-- [Sources](sources) -- Sources in the DAG
-- [Seeds](seeds) -- Seeds in the DAG
-- [API Reference](api-reference) -- Lineage and impact API endpoints
+- [Transforms](transforms.md) -- SQL model format and `@depends_on` overrides
+- [Quality](quality.md) -- Using lineage for data quality
+- [Sources](sources.md) -- Sources in the DAG
+- [Seeds](seeds.md) -- Seeds in the DAG
+- [API Reference](api-reference.md) -- Lineage and impact API endpoints

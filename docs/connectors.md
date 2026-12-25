@@ -225,7 +225,7 @@ Returns the most recent run status, timestamp, and duration for each ingest scri
 
 ## Related Pages
 
-- [CDC](cdc) -- Incremental sync with change data capture
-- [Configuration](configuration) -- Connection configuration in project.yml
-- [Pipelines](pipelines) -- Running connectors as pipeline steps
-- [API Reference](api-reference) -- Connector API endpoints
+- [CDC](cdc.md) -- Incremental sync with change data capture
+- [Configuration](configuration.md) -- Connection configuration in project.yml
+- [Pipelines](pipelines.md) -- Running connectors as pipeline steps
+- [API Reference](api-reference.md) -- Connector API endpoints

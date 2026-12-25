@@ -144,7 +144,7 @@ Defines data-quality assertions evaluated after the model builds. Repeat one lin
 
 An assertion fails the build by default. Add `, severity=warn` to log a failure without blocking downstream models.
 
-See [Quality](quality) for the full assertion reference.
+See [Quality](quality.md) for the full assertion reference.
 
 #### `@grain`
 
@@ -172,11 +172,11 @@ Checks that an upstream source table is recent enough before the model builds. O
 @source_freshness landing.customers, max_age=7d, on=loaded_at, severity=warn
 ```
 
-`max_age` defaults to 24h and `severity` to `error`; an error blocks the model and everything downstream of it. `havn freshness --sources` reports the same checks. See [Sources](sources).
+`max_age` defaults to 24h and `severity` to `error`; an error blocks the model and everything downstream of it. `havn freshness --sources` reports the same checks. See [Sources](sources.md).
 
 #### `@pii` and `@declassify`
 
-`@pii email, phone` classifies output columns as personal data; the classification and its masking follow column lineage downstream. `@declassify email_domain: only the domain is kept` stops it at this model, and `@declassify rows: aggregated per region` stops inherited row policies. See [Governance](governance).
+`@pii email, phone` classifies output columns as personal data; the classification and its masking follow column lineage downstream. `@declassify email_domain: only the domain is kept` stops it at this model, and `@declassify rows: aggregated per region` stops inherited row policies. See [Governance](governance.md).
 
 ## Materialization Types
 
@@ -282,7 +282,7 @@ Skips the pre-transform validation step (SQL syntax, dependency checks) for fast
 havn transform --env prod
 ```
 
-Uses the database path and settings from the `prod` environment. See [Environments](environments).
+Uses the database path and settings from the `prod` environment. See [Environments](environments.md).
 
 ## Auto-Profiling
 
@@ -315,6 +315,7 @@ havn check
 ```
 
 This validates:
+
 - SQL syntax (via sqlglot AST parsing)
 - Auto-extracted and explicit `@depends_on` references exist in the DAG, seeds, or sources
 - Column references against known upstream table schemas
@@ -387,9 +388,9 @@ Compares SQL output against materialized tables to show what would change on reb
 
 ## Related Pages
 
-- [Pipelines](pipelines) -- Run transforms as part of multi-step streams
-- [Quality](quality) -- Data quality assertions and profiling
-- [Lineage](lineage) -- Column-level lineage and impact analysis
-- [Seeds](seeds) -- Load CSV reference data
-- [Versioning](versioning) -- Snapshot and restore model data
-- [CLI Reference](cli-reference) -- Full command reference for `havn transform`
+- [Pipelines](pipelines.md) -- Run transforms as part of multi-step streams
+- [Quality](quality.md) -- Data quality assertions and profiling
+- [Lineage](lineage.md) -- Column-level lineage and impact analysis
+- [Seeds](seeds.md) -- Load CSV reference data
+- [Versioning](versioning.md) -- Snapshot and restore model data
+- [CLI Reference](cli-reference.md) -- Full command reference for `havn transform`

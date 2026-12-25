@@ -149,7 +149,7 @@ curl -X POST http://localhost:3000/api/seeds \
 
 ## Related Pages
 
-- [Transforms](transforms) -- Using seeds in SQL models
-- [Pipelines](pipelines) -- Loading seeds as a pipeline step
-- [Configuration](configuration) -- Project configuration
-- [Lineage](lineage) -- Seeds in the dependency graph
+- [Transforms](transforms.md) -- Using seeds in SQL models
+- [Pipelines](pipelines.md) -- Loading seeds as a pipeline step
+- [Configuration](configuration.md) -- Project configuration
+- [Lineage](lineage.md) -- Seeds in the dependency graph

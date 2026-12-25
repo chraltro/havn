@@ -1,6 +1,6 @@
 # Data Quality
 
-havn checks data quality with inline assertions in SQL models, automatic profiling, freshness monitoring and alerting. For standalone quality rules, see [Contracts](contracts).
+havn checks data quality with inline assertions in SQL models, automatic profiling, freshness monitoring and alerting. For standalone quality rules, see [Contracts](contracts.md).
 
 ## Web UI Experience
 
@@ -14,13 +14,14 @@ havn checks data quality with inline assertions in SQL models, automatic profili
 **Column Profiles** -- Browse auto-computed statistics for all models. Click a model to see per-column stats: null percentages, distinct counts, and data distribution.
 
 **Assertion Results** -- View the most recent assertion results across all models. Each assertion shows:
+
 - Model name
 - Assertion expression (e.g., `row_count > 0`)
 - Pass/fail status with a green checkmark or red X
 - Timestamp of last evaluation
 - Failure detail (for failed assertions)
 
-**Contract Results** -- If YAML contracts are configured, their results appear here with a **Last Result** column showing PASS/FAIL/NOT RUN badges and a **Level** column displaying "must pass" or "warning". Click any contract row to expand and see per-rule PASS/FAIL details with messages (e.g., "5 duplicate(s) -- 95 distinct out of 100 rows"). Toggle **Show run history** to browse all historical contract evaluations. See [Contracts](contracts).
+**Contract Results** -- If YAML contracts are configured, their results appear here with a **Last Result** column showing PASS/FAIL/NOT RUN badges and a **Level** column displaying "must pass" or "warning". Click any contract row to expand and see per-rule PASS/FAIL details with messages (e.g., "5 duplicate(s) -- 95 distinct out of 100 rows"). Toggle **Show run history** to browse all historical contract evaluations. See [Contracts](contracts.md).
 
 ### Tables Browser Profiling
 
@@ -31,6 +32,7 @@ havn checks data quality with inline assertions in SQL models, automatic profili
 ### Running Quality Checks from the UI
 
 Use the **Run menu** dropdown in the top bar:
+
 - **Check** -- Runs model validation, inline assertions, and YAML contracts
 - Results appear in the Output Panel with pass/fail indicators
 
@@ -204,7 +206,7 @@ Shows all models with their last run time and whether they are stale (not rebuil
 havn freshness --sources
 ```
 
-Reads each model's `@source_freshness` directives and reports the row count and newest timestamp of every upstream source. The `freshness_hours` SLAs in `sources.yml` are used by `GET /api/sources/freshness`; see [Sources](sources).
+Reads each model's `@source_freshness` directives and reports the row count and newest timestamp of every upstream source. The `freshness_hours` SLAs in `sources.yml` are used by `GET /api/sources/freshness`; see [Sources](sources.md).
 
 ### Freshness Alerts
 
@@ -325,9 +327,9 @@ Returns queries that exceeded performance thresholds, sorted by execution time.
 
 ## Related Pages
 
-- [Contracts](contracts) -- Standalone YAML data quality rules
-- [Transforms](transforms) -- Adding assertions to SQL models
-- [Sources](sources) -- Source freshness SLAs
-- [Lineage](lineage) -- Understanding data dependencies
-- [Sentinel](sentinel) -- Schema change detection
-- [CLI Reference](cli-reference) -- Quality-related commands
+- [Contracts](contracts.md) -- Standalone YAML data quality rules
+- [Transforms](transforms.md) -- Adding assertions to SQL models
+- [Sources](sources.md) -- Source freshness SLAs
+- [Lineage](lineage.md) -- Understanding data dependencies
+- [Sentinel](sentinel.md) -- Schema change detection
+- [CLI Reference](cli-reference.md) -- Quality-related commands

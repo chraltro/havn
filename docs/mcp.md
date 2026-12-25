@@ -42,7 +42,7 @@ Options:
 | `run_unit_tests` | Run model unit tests from `tests/unit/*.yml` on fixture rows; reads nothing from the warehouse |
 | `list_metrics` | Semantic-layer metrics from `metrics/*.yml` |
 | `query_metric` | Query a metric by dimensions / grain / time range |
-| `ask` | Answer a business question from the semantic layer; returns the result, spec, compiled SQL, lineage and freshness (see [Ask](ask)) |
+| `ask` | Answer a business question from the semantic layer; returns the result, spec, compiled SQL, lineage and freshness (see [Ask](ask.md)) |
 | `submit_change_set` | Propose edits to model files and get the verification report. Nothing is written to the project; the user applies the change set from the UI |
 | `get_change_set` | A change set's status and verification report |
 | `run_transform` | Build models; `select` and `exclude` take graph selectors (omitted with `--read-only`) |
@@ -50,7 +50,7 @@ Options:
 `select` and `exclude` take the same grammar as `havn transform`: `+x`, `x+`,
 `@x`, `gold.fct_*`, `tag:daily`, `path:transform/gold/`,
 `config.materialized:incremental`, `state:modified+`, and a comma to
-intersect. See [Selecting models](transforms#selecting-models).
+intersect. See [Selecting models](transforms.md#selecting-models).
 
 ## How it coexists with `havn serve`
 

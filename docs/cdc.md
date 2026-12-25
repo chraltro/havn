@@ -190,7 +190,7 @@ Each sync returns a `CDCSyncResult` with:
 
 ## Related Pages
 
-- [Connectors](connectors) -- Setting up data connectors
-- [Pipelines](pipelines) -- Running CDC as part of pipelines
-- [Configuration](configuration) -- Connector configuration in project.yml
-- [Scheduler](scheduler) -- Automating CDC syncs on a schedule
+- [Connectors](connectors.md) -- Setting up data connectors
+- [Pipelines](pipelines.md) -- Running CDC as part of pipelines
+- [Configuration](configuration.md) -- Connector configuration in project.yml
+- [Scheduler](scheduler.md) -- Automating CDC syncs on a schedule

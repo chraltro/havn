@@ -52,7 +52,7 @@ Loads CSV files from the `seeds/` directory into DuckDB tables:
 - seed: [all]                     # Load all seeds
 ```
 
-Seeds use change detection -- only modified CSVs are reloaded. See [Seeds](seeds).
+Seeds use change detection -- only modified CSVs are reloaded. See [Seeds](seeds.md).
 
 ### Transform
 
@@ -63,7 +63,7 @@ Builds SQL models from the `transform/` directory in dependency order:
 - transform: [gold.summary]      # Build specific models
 ```
 
-Uses SHA256 change detection to skip unchanged models. See [Transforms](transforms).
+Uses SHA256 change detection to skip unchanged models. See [Transforms](transforms.md).
 
 ### Export
 
@@ -169,7 +169,7 @@ Start the scheduler:
 havn schedule
 ```
 
-See [Scheduler](scheduler) for the full cron reference.
+See [Scheduler](scheduler.md) for the full cron reference.
 
 ## Orchestration Jobs
 
@@ -198,7 +198,7 @@ havn jobs run full-refresh
 ### Targets
 
 `targets:` takes the full selector grammar documented under
-[Selecting models](transforms#selecting-models) -- wildcards, `+x` / `x+` /
+[Selecting models](transforms.md#selecting-models) -- wildcards, `+x` / `x+` /
 `@x`, `n+` depth bounds, and the `tag:`, `path:`, `config.<key>:` and
 `state:modified` methods -- plus two things only jobs have:
 
@@ -333,8 +333,8 @@ Shows project health: git info, warehouse stats, and last run status.
 
 ## Related Pages
 
-- [Transforms](transforms) -- SQL model details
-- [Configuration](configuration) -- Full `project.yml` reference
-- [Scheduler](scheduler) -- Cron scheduling details
-- [Connectors](connectors) -- Automated data ingestion
-- [CLI Reference](cli-reference) -- All pipeline-related commands
+- [Transforms](transforms.md) -- SQL model details
+- [Configuration](configuration.md) -- Full `project.yml` reference
+- [Scheduler](scheduler.md) -- Cron scheduling details
+- [Connectors](connectors.md) -- Automated data ingestion
+- [CLI Reference](cli-reference.md) -- All pipeline-related commands

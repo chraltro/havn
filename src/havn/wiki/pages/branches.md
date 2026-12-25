@@ -61,6 +61,6 @@ havn branch diff --markdown
 
 ## Related Pages
 
-- [Environments](environments)
-- [Pull Requests](pull-requests)
-- [CLI Reference](cli-reference)
+- [Environments](environments.md)
+- [Pull Requests](pull-requests.md)
+- [CLI Reference](cli-reference.md)

@@ -126,7 +126,7 @@ curl http://localhost:3000/api/macros
 
 ## Related Pages
 
-- [Transforms](transforms) -- Using macros in SQL models
-- [Packages](packages) -- Sharing macros (and models) between projects
-- [CLI Reference](cli-reference) -- `havn macros` command
-- [Configuration](configuration) -- Project structure
+- [Transforms](transforms.md) -- Using macros in SQL models
+- [Packages](packages.md) -- Sharing macros (and models) between projects
+- [CLI Reference](cli-reference.md) -- `havn macros` command
+- [Configuration](configuration.md) -- Project structure

@@ -203,6 +203,7 @@ havn serve --watch --schedule
 ```
 
 This gives you:
+
 - Web UI at localhost:3000
 - Automatic rebuilds when you save SQL files
 - Scheduled pipeline execution in the background
@@ -293,7 +294,7 @@ The scheduler runs streams sequentially within a single thread. For parallel exe
 
 ## Related Pages
 
-- [Pipelines](pipelines) -- Stream configuration and execution
-- [Configuration](configuration) -- Schedule configuration in project.yml
-- [Connectors](connectors) -- Scheduling connector syncs
-- [CLI Reference](cli-reference) -- Schedule and watch commands
+- [Pipelines](pipelines.md) -- Stream configuration and execution
+- [Configuration](configuration.md) -- Schedule configuration in project.yml
+- [Connectors](connectors.md) -- Scheduling connector syncs
+- [CLI Reference](cli-reference.md) -- Schedule and watch commands

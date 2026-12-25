@@ -219,7 +219,7 @@ Run history is stored in `_havn.job_runs` inside `warehouse.duckdb`.
 
 ## Related Pages
 
-- [Pipelines](pipelines) -- The older `streams:` approach (still supported)
-- [Scheduler](scheduler) -- Cron scheduling and the file watcher
-- [Transforms](transforms) -- SQL model reference
-- [Migration from Streams to Jobs](streams-to-jobs) -- Step-by-step migration guide
+- [Pipelines](pipelines.md) -- The older `streams:` approach (still supported)
+- [Scheduler](scheduler.md) -- Cron scheduling and the file watcher
+- [Transforms](transforms.md) -- SQL model reference
+- [Migration from Streams to Jobs](streams-to-jobs.md) -- Step-by-step migration guide

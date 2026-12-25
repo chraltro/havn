@@ -163,5 +163,5 @@ workers the run could not be shorter than that.
 | `GET /api/perf/runs` | Recent runs |
 | `GET /api/perf/runs/{id}/critical-path` | Critical path and longest chain |
 
-See also [telemetry](telemetry) for exporting build metrics to
+See also [telemetry](telemetry.md) for exporting build metrics to
 Prometheus, OpenTelemetry and OpenLineage.

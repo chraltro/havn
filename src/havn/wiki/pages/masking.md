@@ -94,6 +94,7 @@ Show first and/or last N characters, mask the middle with `*`.
 ```
 
 Configuration:
+
 - `show_first` -- Number of characters to show from the beginning (default: 0)
 - `show_last` -- Number of characters to show from the end (default: 0)
 
@@ -111,6 +112,7 @@ Show first N characters followed by ellipsis. Simple partial visibility.
 ```
 
 Configuration:
+
 - `length` -- Number of visible characters (default: 3)
 
 ```json
@@ -139,6 +141,7 @@ Keep last N digits of a phone number, mask the rest. Useful for verification use
 ```
 
 Configuration:
+
 - `show_last` -- Number of visible digits (default: 4)
 
 ```json
@@ -165,6 +168,7 @@ Mask host octets of an IPv4 address, keep network prefix for geo-analytics.
 ```
 
 Configuration:
+
 - `keep_octets` -- Number of visible octets, 0-3 (default: 2)
 
 ```json
@@ -183,6 +187,7 @@ PCI-DSS compliant: mask all but last 4 digits.
 ```
 
 Configuration:
+
 - `show_last` -- Number of visible digits (default: 4)
 
 ```json
@@ -203,6 +208,7 @@ Bucket numeric values into ranges. Preserves distribution for aggregation-safe a
 ```
 
 Configuration:
+
 - `bucket_size` -- Size of each bucket (default: 10000)
 
 ```json
@@ -219,6 +225,7 @@ Add deterministic random noise within +/- percentage. Same input always gets the
 ```
 
 Configuration:
+
 - `percentage` -- Noise range as a percentage, +/- (default: 10.0)
 - `seed_key` -- Seed string for deterministic noise (default: "")
 
@@ -238,6 +245,7 @@ Shift dates by a consistent random offset. Preserves time intervals for time-ser
 Supports `datetime` objects and common string formats (`YYYY-MM-DD`, `YYYY-MM-DD HH:MM:SS`).
 
 Configuration:
+
 - `max_days` -- Maximum shift in days, +/- (default: 30)
 - `seed_key` -- Seed string for deterministic shifts (default: "")
 
@@ -255,6 +263,7 @@ Deterministic pseudonym: same input always maps to the same output. Unlike `hash
 ```
 
 Configuration:
+
 - `prefix` -- String prefix for the pseudonym (default: "")
 - `length` -- Hash length in hex characters (default: 8)
 
@@ -354,6 +363,7 @@ By default, only users with the `admin` role see unmasked data. You can customiz
 ```
 
 When a user queries data:
+
 1. havn loads all masking policies
 2. For each policy, it checks if the user's role is in `exempted_roles`
 3. If not exempted, the masking function is applied to matching columns
@@ -462,7 +472,7 @@ Policies are stored in `_havn.masking_policies` in DuckDB:
 
 ## Related Pages
 
-- [Auth](auth) -- RBAC roles and permissions
-- [Quality](quality) -- Data quality framework
-- [API Reference](api-reference) -- Masking API endpoints
-- [CLI Reference](cli-reference) -- Masking CLI commands
+- [Auth](auth.md) -- RBAC roles and permissions
+- [Quality](quality.md) -- Data quality framework
+- [API Reference](api-reference.md) -- Masking API endpoints
+- [CLI Reference](cli-reference.md) -- Masking CLI commands

@@ -133,7 +133,7 @@ Preconditions checked before merge:
 
 If all checks pass:
 
-- A pre-merge version snapshot is created (see [Versioning](versioning)) for rollback.
+- A pre-merge version snapshot is created (see [Versioning](versioning.md)) for rollback.
 - `git merge` runs and produces a merge commit.
 - The PR status is set to `merged`.
 
@@ -195,6 +195,6 @@ _havn.pr_builds     -- Build results per PR (local only)
 
 ## Related Pages
 
-- [Versioning](versioning) -- Pre-merge snapshots and restore
-- [Lineage](lineage) -- Column-level impact analysis included in build output
-- [Git](index) -- Git integration overview
+- [Versioning](versioning.md) -- Pre-merge snapshots and restore
+- [Lineage](lineage.md) -- Column-level impact analysis included in build output
+- [Git](index.md) -- Git integration overview

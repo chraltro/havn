@@ -239,6 +239,7 @@ By default, only users with the `admin` role see unmasked data. You can customiz
 ```
 
 When a user queries data:
+
 1. havn loads all masking policies
 2. For each policy, it checks if the user's role is in `exempted_roles`
 3. If not exempted, the masking function is applied to matching columns
@@ -331,7 +332,7 @@ Policies are stored in `_havn.masking_policies` in DuckDB:
 
 ## Related Pages
 
-- [Auth](auth) -- RBAC roles and permissions
-- [Quality](quality) -- Data quality framework
-- [API Reference](api-reference) -- Masking API endpoints
-- [CLI Reference](cli-reference) -- Masking CLI commands
+- [Auth](auth.md) -- RBAC roles and permissions
+- [Quality](quality.md) -- Data quality framework
+- [API Reference](api-reference.md) -- Masking API endpoints
+- [CLI Reference](cli-reference.md) -- Masking CLI commands

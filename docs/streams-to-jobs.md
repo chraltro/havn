@@ -91,6 +91,6 @@ For simple one-step pipelines with a single cron schedule, a stream definition i
 
 ## Related Pages
 
-- [Orchestration Jobs](orchestration-jobs) -- Full job reference
-- [Pipelines](pipelines) -- Stream reference
-- [Configuration](configuration) -- Full project.yml reference
+- [Orchestration Jobs](orchestration-jobs.md) -- Full job reference
+- [Pipelines](pipelines.md) -- Stream reference
+- [Configuration](configuration.md) -- Full project.yml reference

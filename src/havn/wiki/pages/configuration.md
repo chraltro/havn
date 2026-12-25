@@ -16,7 +16,7 @@ All havn project settings live in `project.yml` at the project root. This page d
 
 ### Environment Switcher
 
-The web UI shows the active environment and lets you switch between configured environments via the API. See [Environments](environments).
+The web UI shows the active environment and lets you switch between configured environments via the API. See [Environments](environments.md).
 
 ## Minimal Configuration
 
@@ -75,7 +75,7 @@ connections:
     password: ${MYSQL_PASSWORD}
 ```
 
-Connection parameters vary by type. See [Connectors](connectors) for available types.
+Connection parameters vary by type. See [Connectors](connectors.md) for available types.
 
 ### Streams
 
@@ -163,7 +163,7 @@ sources:
         description: "Order records"
 ```
 
-See [Sources](sources) for details.
+See [Sources](sources.md) for details.
 
 ### Exposures
 
@@ -207,7 +207,7 @@ havn transform --env prod
 havn serve --env dev
 ```
 
-See [Environments](environments) for details.
+See [Environments](environments.md) for details.
 
 ### Alerts
 
@@ -255,7 +255,7 @@ sentinel:
 | `auto_fix` | bool | `false` | Auto-apply obvious rename fixes |
 | `select_star_warning` | bool | `true` | Flag `SELECT *` as high-risk for schema changes |
 
-See [Sentinel](sentinel) for full documentation.
+See [Sentinel](sentinel.md) for full documentation.
 
 ### Rewind (Pipeline Snapshots)
 
@@ -278,7 +278,7 @@ rewind:
 | `dedup` | bool | `true` | Skip snapshots when data is identical to previous |
 | `exclude` | list | `[]` | Tables to exclude from snapshots |
 
-See [Versioning](versioning) for full documentation.
+See [Versioning](versioning.md) for full documentation.
 
 ### Connectors (CDC)
 
@@ -299,7 +299,7 @@ connectors:
     schedule: "*/30 * * * *"
 ```
 
-See [CDC](cdc) for details.
+See [CDC](cdc.md) for details.
 
 ## Environment Variable Expansion
 
@@ -369,10 +369,10 @@ Content-Type: application/json
 
 ## Related Pages
 
-- [Getting Started](getting-started) -- Project setup walkthrough
-- [Pipelines](pipelines) -- Stream configuration details
-- [Environments](environments) -- Multi-environment support
-- [Connectors](connectors) -- Connection types and parameters
-- [Scheduler](scheduler) -- Cron scheduling reference
-- [Sentinel](sentinel) -- Schema monitoring configuration
-- [Versioning](versioning) -- Rewind and snapshot configuration
+- [Getting Started](getting-started.md) -- Project setup walkthrough
+- [Pipelines](pipelines.md) -- Stream configuration details
+- [Environments](environments.md) -- Multi-environment support
+- [Connectors](connectors.md) -- Connection types and parameters
+- [Scheduler](scheduler.md) -- Cron scheduling reference
+- [Sentinel](sentinel.md) -- Schema monitoring configuration
+- [Versioning](versioning.md) -- Rewind and snapshot configuration

@@ -36,6 +36,7 @@ Returns:
 ### Impact on All Panels
 
 When you switch environments:
+
 - **Tables** shows tables from the new database
 - **Query** runs against the new database
 - **History** shows run history from the new database
@@ -221,6 +222,6 @@ Switches the active database to the specified environment. Requires write permis
 
 ## Related Pages
 
-- [Configuration](configuration) -- Full `project.yml` reference
-- [Getting Started](getting-started) -- Project setup
-- [Pipelines](pipelines) -- Running streams with environments
+- [Configuration](configuration.md) -- Full `project.yml` reference
+- [Getting Started](getting-started.md) -- Project setup
+- [Pipelines](pipelines.md) -- Running streams with environments

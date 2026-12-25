@@ -34,11 +34,12 @@ Each node type has a distinct visual style so you can see data flow from externa
 ### DAG with Rewind
 
 When you click **Rewind** in the DAG panel, the visualization adds historical data:
+
 - Row counts at each pipeline run
 - Row deltas (added/removed) between runs
 - Schema change indicators
 
-See [Versioning](versioning) for full Rewind documentation.
+See [Versioning](versioning.md) for full Rewind documentation.
 
 ### Lineage Hover in Tables Browser
 
@@ -279,10 +280,10 @@ curl http://localhost:3000/api/rewind/downstream/silver.customers
 
 ## Related Pages
 
-- [Transforms](transforms) -- SQL model format and `@depends_on` overrides
-- [Quality](quality) -- Using lineage for data quality
-- [Sources](sources) -- Sources in the DAG
-- [Seeds](seeds) -- Seeds in the DAG
-- [Versioning](versioning) -- Rewind uses the DAG for cascade rebuilds
-- [Sentinel](sentinel) -- Schema change impact analysis uses lineage
-- [API Reference](api-reference) -- Lineage and impact API endpoints
+- [Transforms](transforms.md) -- SQL model format and `@depends_on` overrides
+- [Quality](quality.md) -- Using lineage for data quality
+- [Sources](sources.md) -- Sources in the DAG
+- [Seeds](seeds.md) -- Seeds in the DAG
+- [Versioning](versioning.md) -- Rewind uses the DAG for cascade rebuilds
+- [Sentinel](sentinel.md) -- Schema change impact analysis uses lineage
+- [API Reference](api-reference.md) -- Lineage and impact API endpoints

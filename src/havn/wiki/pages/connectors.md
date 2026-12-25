@@ -375,8 +375,8 @@ GET /api/connectors/health
 
 ## Related Pages
 
-- [CDC](cdc) -- Incremental sync with change data capture
-- [Configuration](configuration) -- Connection configuration in project.yml
-- [Pipelines](pipelines) -- Running connectors as pipeline steps
-- [Scheduler](scheduler) -- Automating connector syncs on a schedule
-- [API Reference](api-reference) -- Full connector API endpoints
+- [CDC](cdc.md) -- Incremental sync with change data capture
+- [Configuration](configuration.md) -- Connection configuration in project.yml
+- [Pipelines](pipelines.md) -- Running connectors as pipeline steps
+- [Scheduler](scheduler.md) -- Automating connector syncs on a schedule
+- [API Reference](api-reference.md) -- Full connector API endpoints

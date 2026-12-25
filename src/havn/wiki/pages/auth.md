@@ -304,6 +304,6 @@ GET /api/audit?limit=100
 
 ## Related Pages
 
-- [Masking](masking) -- Data masking with role-based exemptions
-- [Configuration](configuration) -- Project configuration
-- [API Reference](api-reference) -- Full API endpoint reference
+- [Masking](masking.md) -- Data masking with role-based exemptions
+- [Configuration](configuration.md) -- Project configuration
+- [API Reference](api-reference.md) -- Full API endpoint reference

@@ -90,7 +90,7 @@ Sets materialization, schema, and per-model engine settings:
 | `live_interval`         | least time between refreshes, e.g. `10s`, `5m` (live only) | as often as the runner cycles |
 | `cdc_op`, `cdc_seq`, `cdc_deletes` | operation column, sequence column, `hard` or `soft` deletes (live CDC apply) | none, `hard`     |
 
-`live`, `live_interval` and the `cdc_*` keys are described in [Live models](live-models).
+`live`, `live_interval` and the `cdc_*` keys are described in [Live models](live-models.md).
 
 Keys that only apply to incremental models (`incremental_strategy`, `incremental_filter`, `partition_by`, `watermark`) have no effect on a `table` or `view`; `havn validate` and `havn check` warn when a model sets one. `unique_key` on a table does not change how it is built. `havn diff` matches the rows of a SQL model with a `-- havn:primary_key = col` comment, and uses `unique_key` only for Python models; snapshots require `unique_key`.
 
@@ -154,7 +154,7 @@ Defines data-quality assertions evaluated after the model builds. Repeat one lin
 
 An assertion fails the build by default. Add `, severity=warn` to log a failure without blocking downstream models.
 
-See [Quality](quality) for the full assertion reference.
+See [Quality](quality.md) for the full assertion reference.
 
 #### `@grain`
 
@@ -182,11 +182,11 @@ Checks that an upstream source table is recent enough before the model builds. O
 @source_freshness landing.customers, max_age=7d, on=loaded_at, severity=warn
 ```
 
-`max_age` defaults to 24h and `severity` to `error`; an error blocks the model and everything downstream of it. `havn freshness --sources` reports the same checks. See [Sources](sources).
+`max_age` defaults to 24h and `severity` to `error`; an error blocks the model and everything downstream of it. `havn freshness --sources` reports the same checks. See [Sources](sources.md).
 
 #### `@pii` and `@declassify`
 
-`@pii email, phone` classifies output columns as personal data; the classification and its masking follow column lineage downstream. `@declassify email_domain: only the domain is kept` stops it at this model, and `@declassify rows: aggregated per region` stops inherited row policies. See [Governance](governance).
+`@pii email, phone` classifies output columns as personal data; the classification and its masking follow column lineage downstream. `@declassify email_domain: only the domain is kept` stops it at this model, and `@declassify rows: aggregated per region` stops inherited row policies. See [Governance](governance.md).
 
 ### Legacy comment syntax (still supported)
 
@@ -269,7 +269,7 @@ Independent models run concurrently by default. Models at the same level in the 
 havn transform --env prod
 ```
 
-Uses the database path and settings from the `prod` environment. See [Environments](environments).
+Uses the database path and settings from the `prod` environment. See [Environments](environments.md).
 
 ## Selecting models
 
@@ -650,7 +650,7 @@ havn uses plain SQL with no Jinja, no macros, and no templating language. This m
 - Full DuckDB syntax support (window functions, CTEs, UNNEST, etc.)
 - Easy to test and debug
 
-If you need dynamic behavior, use Python ingest/export scripts or parameterize via environment variables in `project.yml`. For reusable scalar logic, register a Python macro and call it directly in SQL -- see [Macros](macros).
+If you need dynamic behavior, use Python ingest/export scripts or parameterize via environment variables in `project.yml`. For reusable scalar logic, register a Python macro and call it directly in SQL -- see [Macros](macros.md).
 
 ## Validation
 
@@ -661,6 +661,7 @@ havn check
 ```
 
 This validates:
+
 - SQL syntax (via sqlglot AST parsing)
 - Auto-extracted and explicit `@depends_on` references resolve to known models, seeds, or sources
 - Column references against known upstream table schemas
@@ -669,8 +670,8 @@ This validates:
 
 ## Related Pages
 
-- [Pipelines](pipelines) -- Run transforms as part of multi-step streams
-- [Quality](quality) -- Data quality assertions and profiling
-- [Lineage](lineage) -- Column-level lineage and impact analysis
-- [Seeds](seeds) -- Load CSV reference data
-- [CLI Reference](cli-reference) -- Full command reference for `havn transform`
+- [Pipelines](pipelines.md) -- Run transforms as part of multi-step streams
+- [Quality](quality.md) -- Data quality assertions and profiling
+- [Lineage](lineage.md) -- Column-level lineage and impact analysis
+- [Seeds](seeds.md) -- Load CSV reference data
+- [CLI Reference](cli-reference.md) -- Full command reference for `havn transform`

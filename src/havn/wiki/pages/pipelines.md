@@ -90,7 +90,7 @@ Loads CSV files from the `seeds/` directory into DuckDB tables:
 - seed: [all]                     # Load all seeds
 ```
 
-Seeds use change detection -- only modified CSVs are reloaded. See [Seeds](seeds).
+Seeds use change detection -- only modified CSVs are reloaded. See [Seeds](seeds.md).
 
 ### Transform
 
@@ -101,7 +101,7 @@ Builds SQL models from the `transform/` directory in dependency order:
 - transform: [gold.summary]      # Build specific models
 ```
 
-Uses SHA256 change detection to skip unchanged models. See [Transforms](transforms).
+Uses SHA256 change detection to skip unchanged models. See [Transforms](transforms.md).
 
 ### Export
 
@@ -198,7 +198,7 @@ When Rewind is enabled, every pipeline run automatically creates **snapshots** o
 - Compare row counts and schema changes across runs
 - Restore any model to a previous pipeline run's state
 
-See [Versioning](versioning) for Rewind details.
+See [Versioning](versioning.md) for Rewind details.
 
 ## Pipeline Integration with Sentinel
 
@@ -214,7 +214,7 @@ sentinel:
 - `error` -- Halt the pipeline if breaking schema changes are detected
 - `ignore` -- Skip schema checks entirely
 
-See [Sentinel](sentinel) for details.
+See [Sentinel](sentinel.md) for details.
 
 ## Scheduling
 
@@ -235,7 +235,7 @@ Start the scheduler:
 havn schedule
 ```
 
-See [Scheduler](scheduler) for the full cron reference.
+See [Scheduler](scheduler.md) for the full cron reference.
 
 ## Python Ingest Scripts
 
@@ -294,6 +294,7 @@ Shows all pipeline runs with type, target, status, duration, and row counts.
 ### History in the Web UI
 
 Go to the **Observe** tab and click **History** to see all recent pipeline runs sorted by timestamp. Each run shows:
+
 - Run type (ingest, seed, transform, export)
 - Affected target (table name or file)
 - Status (success or failure with error message)
@@ -371,10 +372,10 @@ GET /api/scheduler
 
 ## Related Pages
 
-- [Transforms](transforms) -- SQL model details
-- [Configuration](configuration) -- Full `project.yml` reference
-- [Scheduler](scheduler) -- Cron scheduling details
-- [Connectors](connectors) -- Automated data ingestion
-- [Versioning](versioning) -- Pipeline snapshots and Rewind
-- [Sentinel](sentinel) -- Schema change detection before pipeline runs
-- [CLI Reference](cli-reference) -- All pipeline-related commands
+- [Transforms](transforms.md) -- SQL model details
+- [Configuration](configuration.md) -- Full `project.yml` reference
+- [Scheduler](scheduler.md) -- Cron scheduling details
+- [Connectors](connectors.md) -- Automated data ingestion
+- [Versioning](versioning.md) -- Pipeline snapshots and Rewind
+- [Sentinel](sentinel.md) -- Schema change detection before pipeline runs
+- [CLI Reference](cli-reference.md) -- All pipeline-related commands

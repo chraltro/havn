@@ -94,7 +94,7 @@ sources:
 
 ## Freshness Monitoring
 
-When `freshness_hours` is set, `GET /api/sources/freshness` reports whether each source is stale. The CLI does not read `freshness_hours`: `havn freshness --sources` reports on the `@source_freshness` directives in model files instead (see [Transforms](transforms)).
+When `freshness_hours` is set, `GET /api/sources/freshness` reports whether each source is stale. The CLI does not read `freshness_hours`: `havn freshness --sources` reports on the `@source_freshness` directives in model files instead (see [Transforms](transforms.md)).
 
 ### CLI
 
@@ -244,8 +244,8 @@ curl http://localhost:3000/api/exposures
 
 ## Related Pages
 
-- [Quality](quality) -- Data quality overview including freshness
-- [Configuration](configuration) -- Full project.yml reference
-- [Lineage](lineage) -- Sources in the dependency graph
-- [Transforms](transforms) -- Referencing sources in SQL models
-- [Sentinel](sentinel) -- Schema change detection for sources
+- [Quality](quality.md) -- Data quality overview including freshness
+- [Configuration](configuration.md) -- Full project.yml reference
+- [Lineage](lineage.md) -- Sources in the dependency graph
+- [Transforms](transforms.md) -- Referencing sources in SQL models
+- [Sentinel](sentinel.md) -- Schema change detection for sources

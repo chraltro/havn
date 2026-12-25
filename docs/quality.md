@@ -1,8 +1,8 @@
 # Data Quality
 
-havn checks data quality in three ways: inline assertions in SQL models, automatic profiling, and freshness monitoring. For standalone quality rules, see [Contracts](contracts).
+havn checks data quality in three ways: inline assertions in SQL models, automatic profiling, and freshness monitoring. For standalone quality rules, see [Contracts](contracts.md).
 
-All three check the data that is currently in the warehouse. To check the SQL itself against fixed input rows, with no warehouse involved, see [Unit Tests](unit-tests).
+All three check the data that is currently in the warehouse. To check the SQL itself against fixed input rows, with no warehouse involved, see [Unit Tests](unit-tests.md).
 
 ## Inline Assertions
 
@@ -187,7 +187,7 @@ Shows all models with their last run time and whether they are stale (not rebuil
 havn freshness --sources
 ```
 
-Reads each model's `@source_freshness` directives, then reports the row count and newest timestamp of every upstream source it names. See [Transforms](transforms) for the directive. The `freshness_hours` SLAs in `sources.yml` are used by `GET /api/sources/freshness`; see [Sources](sources).
+Reads each model's `@source_freshness` directives, then reports the row count and newest timestamp of every upstream source it names. See [Transforms](transforms.md) for the directive. The `freshness_hours` SLAs in `sources.yml` are used by `GET /api/sources/freshness`; see [Sources](sources.md).
 
 ### Freshness Alerts
 
@@ -418,9 +418,9 @@ In the web UI, anomalies appear in the Observe → Quality panel with severity c
 
 ## Related Pages
 
-- [Contracts](contracts) -- Standalone YAML data quality rules
-- [Unit Tests](unit-tests) -- Fixed input rows in, expected rows out, no warehouse
-- [Transforms](transforms) -- Adding assertions to SQL models
-- [Sources](sources) -- Source freshness SLAs
-- [Lineage](lineage) -- Understanding data dependencies
-- [CLI Reference](cli-reference) -- Quality-related commands
+- [Contracts](contracts.md) -- Standalone YAML data quality rules
+- [Unit Tests](unit-tests.md) -- Fixed input rows in, expected rows out, no warehouse
+- [Transforms](transforms.md) -- Adding assertions to SQL models
+- [Sources](sources.md) -- Source freshness SLAs
+- [Lineage](lineage.md) -- Understanding data dependencies
+- [CLI Reference](cli-reference.md) -- Quality-related commands

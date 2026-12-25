@@ -419,6 +419,7 @@ havn version <ACTION> [OPTIONS]
 ```
 
 Actions:
+
 - `create [--desc TEXT]` -- Create a named version with Parquet snapshots
 - `list` -- Show all versions
 - `diff [--id VERSION_ID] [--from FROM_ID]` -- Compare versions
@@ -437,6 +438,7 @@ havn rewind <ACTION> [OPTIONS]
 ```
 
 Actions:
+
 - `runs [--limit N] [--env NAME]` -- List recent pipeline runs
 - `snapshot --run RUN_ID [--env NAME]` -- View snapshots for a run
 - `sample --run RUN_ID --model MODEL [--env NAME]` -- Preview snapshot data
@@ -467,6 +469,7 @@ havn sentinel <ACTION> [OPTIONS]
 ```
 
 Actions:
+
 - `check [--env NAME]` -- Detect upstream schema changes
 - `diffs [--limit N] [--env NAME]` -- Show recent schema diffs
 - `impacts --diff DIFF_ID [--env NAME]` -- Analyze impact for a diff
@@ -521,6 +524,7 @@ havn cdc ACTION [--connector NAME] [--table NAME] [--project PATH]
 ```
 
 Actions:
+
 - `status` -- Show CDC state for all connectors
 - `reset` -- Reset watermarks (requires `--connector`)
 
@@ -598,7 +602,7 @@ havn ci diff-comment [--project PATH] # Post formatted diff to PR
 
 ### havn branch
 
-A warehouse per git branch (`branches.enabled` in project.yml). See [Branch warehouses](branches).
+A warehouse per git branch (`branches.enabled` in project.yml). See [Branch warehouses](branches.md).
 
 ```bash
 havn branch status [--json]                    # branch, warehouse, local vs deferred, stale

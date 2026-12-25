@@ -223,12 +223,12 @@ Each sync returns a `CDCSyncResult` with:
 
 5. **Monitor CDC state** -- Use `havn cdc status` regularly to verify syncs are completing and watermarks are advancing.
 
-6. **Combine with Sentinel** -- Use Schema Sentinel to detect when source schemas change, so you know when a watermark reset may be needed. See [Sentinel](sentinel).
+6. **Combine with Sentinel** -- Use Schema Sentinel to detect when source schemas change, so you know when a watermark reset may be needed. See [Sentinel](sentinel.md).
 
 ## Related Pages
 
-- [Connectors](connectors) -- Setting up data connectors
-- [Pipelines](pipelines) -- Running CDC as part of pipelines
-- [Configuration](configuration) -- Connector configuration in project.yml
-- [Scheduler](scheduler) -- Automating CDC syncs on a schedule
-- [Sentinel](sentinel) -- Schema change detection for upstream sources
+- [Connectors](connectors.md) -- Setting up data connectors
+- [Pipelines](pipelines.md) -- Running CDC as part of pipelines
+- [Configuration](configuration.md) -- Connector configuration in project.yml
+- [Scheduler](scheduler.md) -- Automating CDC syncs on a schedule
+- [Sentinel](sentinel.md) -- Schema change detection for upstream sources

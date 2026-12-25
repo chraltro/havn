@@ -19,12 +19,14 @@ Run an on-demand schema check:
 3. Changes are displayed as a list of diffs by source, with severity badges
 
 Each change shows:
+
 - **Change Type**: column added, removed, renamed, type changed, etc.
 - **Severity**: red badge for breaking changes, yellow for warnings, gray for info
 - **Column**: which column was affected
 - **Details**: old value → new value, or rename candidates if available
 
 Below each diff, an **Impact Analysis** section shows:
+
 - Which of your models are affected (direct or transitive)
 - Which columns in those models depend on the changed source column
 - Fix suggestions (e.g., "Update SELECT to use new_column_name")
@@ -67,6 +69,7 @@ For each schema change, Sentinel analyzes downstream impact:
 | **safe** | The change doesn't affect any of your models | New column added to a source you don't consume |
 
 Each impacted model also shows:
+
 - **Columns affected**: which of your model's columns depend on the changed source column
 - **Fix suggestion**: suggested SQL changes to resolve the issue
 
@@ -100,6 +103,7 @@ Every schema change is recorded in `_havn.sentinel_diffs`:
 | `created_at` | TIMESTAMP | When the diff was detected |
 
 Each change object in `changes` contains:
+
 - `change_type`: added, removed, renamed, type_changed, constraint_changed
 - `column_name`: affected column
 - `severity`: breaking, warning, info
@@ -263,7 +267,7 @@ Apply a rename fix to a model SQL file (write permission required).
 
 ## Related Pages
 
-- [Observe](quality) -- Data quality overview
-- [Pipelines](pipelines) -- Running schema checks in automated pipelines
-- [Configuration](configuration) -- project.yml schema sentinel settings
-- [CLI Reference](cli-reference) -- `havn sentinel` command reference
+- [Observe](quality.md) -- Data quality overview
+- [Pipelines](pipelines.md) -- Running schema checks in automated pipelines
+- [Configuration](configuration.md) -- project.yml schema sentinel settings
+- [CLI Reference](cli-reference.md) -- `havn sentinel` command reference

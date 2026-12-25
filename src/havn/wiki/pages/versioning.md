@@ -226,7 +226,7 @@ Backups are full copies of `warehouse.duckdb`. Use for disaster recovery, not fo
 
 ## Related Pages
 
-- [Transforms](transforms) -- SQL models and the DAG
-- [Pipelines](pipelines) -- Running streams and understanding run lifecycle
+- [Transforms](transforms.md) -- SQL models and the DAG
+- [Pipelines](pipelines.md) -- Running streams and understanding run lifecycle
 - [Observe Tab](observe) -- Dashboard and monitoring features
-- [API Reference](api-reference) -- Full API endpoint documentation
+- [API Reference](api-reference.md) -- Full API endpoint documentation

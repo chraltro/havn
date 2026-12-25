@@ -136,7 +136,7 @@ This starts the web server on `http://localhost:3000`. Open it in your browser t
 havn serve --auth
 ```
 
-On first launch with `--auth`, you will be prompted to create an admin user through the web UI. See [Auth](auth) for details.
+On first launch with `--auth`, you will be prompted to create an admin user through the web UI. See [Auth](auth.md) for details.
 
 ## Using the Web UI
 
@@ -220,7 +220,7 @@ Shows recent pipeline runs with status, duration, and row counts.
 
 ## Project Configuration
 
-The `project.yml` file is the central configuration. See [Configuration](configuration) for the full reference. Here is a minimal example:
+The `project.yml` file is the central configuration. See [Configuration](configuration.md) for the full reference. Here is a minimal example:
 
 ```yaml
 name: my-project
@@ -236,12 +236,12 @@ streams:
       - export: [all]
 ```
 
-A stream defined this way runs with `havn stream full-refresh`. Projects created by `havn init` use jobs in `orchestration/` instead (`havn jobs run full-refresh`); see [Pipelines](pipelines).
+A stream defined this way runs with `havn stream full-refresh`. Projects created by `havn init` use jobs in `orchestration/` instead (`havn jobs run full-refresh`); see [Pipelines](pipelines.md).
 
 ## Next Steps
 
-- [Transforms](transforms) -- Learn how to write SQL transform models
-- [Pipelines](pipelines) -- Configure multi-step data pipelines
-- [Connectors](connectors) -- Connect to external data sources
-- [Quality](quality) -- Add data quality checks
-- [CLI Reference](cli-reference) -- Full command reference
+- [Transforms](transforms.md) -- Learn how to write SQL transform models
+- [Pipelines](pipelines.md) -- Configure multi-step data pipelines
+- [Connectors](connectors.md) -- Connect to external data sources
+- [Quality](quality.md) -- Add data quality checks
+- [CLI Reference](cli-reference.md) -- Full command reference

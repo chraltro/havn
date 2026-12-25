@@ -27,6 +27,7 @@ Seeds are CSV files that are loaded into DuckDB as reference tables. They provid
 ### Loading Seeds from the UI
 
 Use the **Run menu** dropdown in the top bar:
+
 - Seeds are loaded as part of the pipeline when you run a stream that includes a `seed: [all]` step
 
 ## Directory Structure
@@ -173,7 +174,7 @@ curl -X POST http://localhost:3000/api/seeds \
 
 ## Related Pages
 
-- [Transforms](transforms) -- Using seeds in SQL models
-- [Pipelines](pipelines) -- Loading seeds as a pipeline step
-- [Configuration](configuration) -- Project configuration
-- [Lineage](lineage) -- Seeds in the dependency graph
+- [Transforms](transforms.md) -- Using seeds in SQL models
+- [Pipelines](pipelines.md) -- Loading seeds as a pipeline step
+- [Configuration](configuration.md) -- Project configuration
+- [Lineage](lineage.md) -- Seeds in the dependency graph

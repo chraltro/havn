@@ -194,7 +194,7 @@ can call the `run_unit_tests` MCP tool.
 
 ## Related Pages
 
-- [Data Quality](quality) -- Assertions, profiling, freshness
-- [Contracts](contracts) -- Standalone YAML rules against built data
-- [Transforms](transforms) -- Model configuration and directives
-- [Macros](macros) -- Python functions callable from model SQL
+- [Data Quality](quality.md) -- Assertions, profiling, freshness
+- [Contracts](contracts.md) -- Standalone YAML rules against built data
+- [Transforms](transforms.md) -- Model configuration and directives
+- [Macros](macros.md) -- Python functions callable from model SQL

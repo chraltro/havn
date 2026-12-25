@@ -355,6 +355,7 @@ havn check
 ```
 
 This runs:
+
 1. SQL model validation
 2. Inline assertions (`@assert`)
 3. YAML contracts from `contracts/`
@@ -388,7 +389,7 @@ Use inline assertions for model-specific quality checks that should run on every
 
 ## Related Pages
 
-- [Quality](quality) -- Data quality overview
-- [Transforms](transforms) -- Inline assertions in SQL models
-- [CLI Reference](cli-reference) -- Contract-related commands
-- [API Reference](api-reference) -- Contract API endpoints
+- [Quality](quality.md) -- Data quality overview
+- [Transforms](transforms.md) -- Inline assertions in SQL models
+- [CLI Reference](cli-reference.md) -- Contract-related commands
+- [API Reference](api-reference.md) -- Contract API endpoints

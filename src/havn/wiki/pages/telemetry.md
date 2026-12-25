@@ -130,4 +130,4 @@ Datasets are named `schema.table` in the namespace
 run waits up to `timeout_s` + 1 second for queued events, so a CLI run does
 not exit before they are sent.
 
-See also the [performance advisor](performance).
+See also the [performance advisor](performance.md).
