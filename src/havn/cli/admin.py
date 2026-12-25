@@ -152,9 +152,23 @@ def serve(
         "pid": _os.getpid(),
         "auth": auth,
     }), encoding="utf-8")
+    import signal
+
+    terminated = False
+
+    def _on_sigterm(_signum, _frame):
+        nonlocal terminated
+        terminated = True
+        raise SystemExit
+
+    # uvicorn raises SIGTERM again once it has shut down. The default action
+    # would end the process there, before the cleanup below.
+    default_sigterm = signal.signal(signal.SIGTERM, _on_sigterm)
     try:
         uvicorn.run(server_app.app, host=host, port=port, **forwarding)
     finally:
+        # From here a second SIGTERM ends the process at once.
+        signal.signal(signal.SIGTERM, default_sigterm)
         try:
             serve_info.unlink()
         except Exception:
@@ -165,6 +179,9 @@ def serve(
             # a run still going after that ends with the process.
             scheduler.stop()
             scheduler.join(timeout=scheduler.shutdown_grace + 5)
+        if terminated:
+            # Whoever sent it (systemd, Docker) sees the signal, not an error.
+            signal.raise_signal(signal.SIGTERM)
 
 
 def _configured_proxies(project_dir: Path) -> list[str]:

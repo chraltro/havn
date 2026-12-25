@@ -42,6 +42,10 @@ All notable changes to havn are documented in this file.
   is in `havn schedule --history`. `havn schedule` also starts when reports are
   the only thing scheduled.
 
+- **`havn serve` stopped with SIGTERM** (systemd, `docker stop`, `kill`) left
+  `.havn/serve.json` behind, so other commands still looked for the server, and
+  cut a scheduled run off. It now cleans up and gives the run its 30 seconds,
+  as Ctrl+C did. A second SIGTERM ends it at once.
 - **Values typed in a connector form could become code** in the script havn
   writes for it, for every connector that takes an address, a database name or
   the like. They are now always data. A quote in a password or a path no longer

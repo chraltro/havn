@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -146,3 +147,74 @@ def test_a_trusted_proxy_that_is_no_address_is_refused(project, value):
     ran = CliRunner().invoke(app, ["serve", "-p", str(project), "--trusted-proxy", value])
     assert ran.exit_code == 1
     assert "trusted proxy" in ran.output
+
+
+# --- stopping -----------------------------------------------------------------
+
+
+SLOW = """
+import time
+from pathlib import Path
+here = Path({!r})
+(here / "started").write_text("")
+time.sleep(4)
+(here / "finished").write_text("")
+"""
+
+
+@pytest.fixture
+def slow_job(project):
+    """A scheduled job of four seconds that runs as soon as a server starts."""
+    import datetime
+
+    (project / "ingest").mkdir()
+    (project / "ingest" / "slow.py").write_text(SLOW.format(str(project)))
+    (project / "orchestration").mkdir()
+    (project / "orchestration" / "slow.yml").write_text(
+        "name: slow\ntargets: [ingest/slow.py]\ncatchup: true\nschedules: ['* * * * *']\n"
+    )
+    from havn.engine.schedule_history import ensure_schedule_tables
+
+    conn = duckdb.connect(str(project / "warehouse.duckdb"))
+    ensure_schedule_tables(conn)
+    conn.execute(
+        "INSERT INTO _havn.scheduler_state (name, last_seen, scheduler_id) VALUES ('scheduler', ?, 'x')",
+        [datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) - datetime.timedelta(minutes=5)],
+    )
+    conn.close()
+    return project
+
+
+def _wait_for(path: Path, server: Server) -> None:
+    for _ in range(300):
+        if path.exists():
+            return
+        time.sleep(0.1)
+    raise AssertionError(server.output())
+
+
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT], ids=["SIGTERM", "Ctrl+C"])
+def test_a_stopped_server_finishes_its_run_and_takes_its_sidecar_file_away(serve, slow_job, sig):
+    server = serve("--schedule")
+    sidecar = slow_job / ".havn" / "serve.json"
+    assert sidecar.exists()
+    _wait_for(slow_job / "started", server)
+    server.proc.send_signal(sig)
+    code = server.proc.wait(timeout=60)
+    assert (slow_job / "finished").exists(), server.output()
+    assert not sidecar.exists()
+    # Whoever started it still sees that the signal ended it.
+    assert code == (-signal.SIGTERM if sig == signal.SIGTERM else 0)
+
+
+def test_a_second_sigterm_ends_the_wait(serve, slow_job):
+    server = serve("--schedule")
+    _wait_for(slow_job / "started", server)
+    server.proc.terminate()
+    for _ in range(100):
+        if not (slow_job / ".havn" / "serve.json").exists():
+            break
+        time.sleep(0.05)
+    server.proc.terminate()
+    assert server.proc.wait(timeout=3) == -signal.SIGTERM
+    assert not (slow_job / "finished").exists()
