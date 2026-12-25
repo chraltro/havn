@@ -51,7 +51,7 @@ For each table:
 
 - `havn check` accepts the table as a known upstream, also before it has been loaded for the first time.
 - `havn check` accepts the declared columns. Together with the columns the table has in the warehouse, they are what a model may read from it.
-- The descriptions appear in the generated documentation (the **Docs** page, and `havn docs`).
+- The descriptions appear in the generated documentation (**Settings > Docs**).
 - `freshness_hours` is used by the API below.
 
 ## Freshness
