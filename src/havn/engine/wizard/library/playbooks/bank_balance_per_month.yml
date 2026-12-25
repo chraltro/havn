@@ -131,10 +131,38 @@ plan:
     params: [period]
     measure_column: amount
     aggregate: sum
+    also:
+      - metric: months_left
+        sql: >-
+          SELECT CASE WHEN balance > 0 AND fall >= balance / 36 THEN ROUND(balance / fall, 1) END AS months_left
+          FROM (
+            SELECT SUM(amount) AS balance,
+              (SUM(amount) FILTER (WHERE posting_month <= CAST($period AS DATE) - INTERVAL 6 MONTH) - SUM(amount)) / 6 AS fall
+            FROM silver.bank_postings WHERE posting_month <= $period
+          ) AS pace
+        measure_column: months_left
+        aggregate: max
   controls:
     - id: ledger_bank
       label:
         nb: Bankkontoene i hovedboken (konto 1900 til 1999)
         en: The bank accounts in the general ledger (accounts 1900 to 1999)
       sql: SELECT SUM(amount) AS value FROM bronze.acc_ledger_posting WHERE account_number BETWEEN 1900 AND 1999
+      strict: true
+    - id: ledger_months_left
+      label:
+        nb: Banksaldoen delt på fallet per måned det siste halvåret, rett fra hovedboken
+        en: The bank balance divided by its monthly fall over the last half year, straight from the general ledger
+      sql: >-
+        SELECT CASE WHEN balance > 0 AND fall >= balance / 36 THEN ROUND(balance / fall, 1) END AS value
+        FROM (
+          SELECT SUM(amount) AS balance,
+            (SUM(amount) FILTER (WHERE posting_date < last_month - INTERVAL 5 MONTH) - SUM(amount)) / 6 AS fall
+          FROM (
+            SELECT posting_date, amount, CAST(date_trunc('month', MAX(posting_date) OVER ()) AS DATE) AS last_month
+            FROM bronze.acc_ledger_posting WHERE account_number BETWEEN 1900 AND 1999
+          ) AS movements
+        ) AS pace
+      metric: months_left
+      newest: true
       strict: true

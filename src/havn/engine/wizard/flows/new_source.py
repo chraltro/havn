@@ -1075,7 +1075,7 @@ FLOW = register_flow(Flow(
         "identify": State("identify", _identify_step, job=_identify_job,
                           tasks=lambda ctx: [("identify", "task.identify")], index=1),
         "credentials": State("credentials", _credentials_step, _credentials_handle, index=2),
-        "upload": State("upload", spreadsheet.upload_step, spreadsheet.upload_handle, index=2),
+        "upload": State("upload", spreadsheet.upload_step, spreadsheet.upload_handle, index=2, unused=True),
         "reading": State("reading", spreadsheet.reading_step, job=spreadsheet.reading_job,
                          tasks=lambda ctx: [("read", "task.read_file")], index=2),
         "preview": State("preview", spreadsheet.preview_step, spreadsheet.preview_handle, index=3),

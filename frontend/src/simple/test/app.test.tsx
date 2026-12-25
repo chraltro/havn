@@ -109,7 +109,8 @@ describe("the first page", () => {
 
   it("offers work left half done, and hides sessions still on their first question", async () => {
     const open = (id: string, state: string) => ({ id, kind: "new_question", state, updated_at: "2026-12-21T10:00:00+00:00" });
-    await visit("/simple", home({ open_sessions: [open("ws_a", "goal"), open("ws_b", "plan_review")] }));
+    await visit("/simple", home({ open_sessions: [open("ws_a", "goal"), open("ws_b", "plan_review"),
+      { ...open("ws_c", "upload"), kind: "new_source" }] }));
     expect(await screen.findAllByRole("button", { name: "Fortsett" })).toHaveLength(1);
   });
 
@@ -335,7 +336,7 @@ describe("sources", () => {
     await visit(`/simple/new/${goal.session.id}`, (at, init) =>
       at.startsWith("GET /wizard") ? { body: goal } : withTables(true)(at, init),
     );
-    expect(await screen.findByText(/Det gjelder landing\.budsjett\./)).toBeInTheDocument();
+    expect((await screen.findByText(/Det gjelder landing\.budsjett\./)).closest(".sv-page")).not.toBeNull();
     expect(screen.getByRole("link", { name: "Velg hva språkmodellen får se" })).toHaveAttribute(
       "href", "/simple/sources?columns=landing.budsjett",
     );

@@ -147,6 +147,7 @@ def upload_step(ctx: Ctx) -> dict:
     actions = [action("continue", ctx.t("action.continue"), "primary")]
     if replacing:
         title, body = ctx.t("upload.title_again", source=ctx.data["label"]), ctx.t("upload.body_again")
+        actions.append(action("sources", ctx.t("upload.keep"), "quiet", href="/simple/sources"))
     else:
         title, body = ctx.t("upload.title"), None
         fields.append({"name": "name", "label": ctx.t("upload.name"), "type": "text", "required": True,

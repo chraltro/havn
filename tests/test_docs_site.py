@@ -150,3 +150,25 @@ def test_cli_reference_names_every_option():
             if not any(re.search(re.escape(o) + r"(?![\w-])", body) for o in long):
                 missing.append(f"{name} {long[0]}")
     assert not missing, f"Not in docs/cli-reference.md: {missing}"
+
+
+def _routes():
+    """Every route that is meant for other programs, as (method, path)."""
+    from havn.server.app import app
+
+    # The page is the web app itself; the last two belong to the simple view's own screens.
+    skip = ("/{path}", "/api/simple/", "/api/wizard/")
+    return {
+        (method.upper(), path)
+        for path, operations in app.openapi()["paths"].items()
+        for method in operations
+        if path != "/" and not path.startswith(skip)
+    }
+
+
+def test_api_reference_lists_every_route_and_no_other():
+    page = (DOCS / "api-reference.md").read_text(encoding="utf-8")
+    listed = set(re.findall(r"^\| (GET|POST|PUT|PATCH|DELETE) \| `([^`]+)` \|", page, re.MULTILINE))
+    routes = _routes()
+    assert not routes - listed, f"Not in docs/api-reference.md: {sorted(routes - listed)}"
+    assert not listed - routes, f"In docs/api-reference.md, but not in havn: {sorted(listed - routes)}"

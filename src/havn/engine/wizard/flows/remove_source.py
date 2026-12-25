@@ -7,7 +7,7 @@ the source. A source whose script was changed by hand is not removed here.
 from __future__ import annotations
 
 from havn.engine.wizard import disconnect, jobs
-from havn.engine.wizard.flows import Answer, Ctx, Flow, Go, State, register_flow
+from havn.engine.wizard.flows import Answer, Ctx, Flow, Go, State, register_flow, spreadsheet
 from havn.engine.wizard.flows.new_source import connections, source_label
 from havn.engine.wizard.steps import action, make_step
 
@@ -16,6 +16,7 @@ def _begin(ctx: Ctx, source: str) -> str:
     entry = connections(ctx.rt.project_dir)[source]
     ctx.data["connection"] = source
     ctx.data["label"] = source_label(source, entry, ctx.locale)
+    ctx.data["is_file"] = entry.get("connector") == spreadsheet.CONNECTOR
     return "confirm"
 
 
@@ -36,7 +37,7 @@ def _confirm_step(ctx: Ctx) -> dict:
                          actions=[_sources_link(ctx, "removed.sources", "primary")])
     return make_step(
         "confirm", "message", title,
-        props={"tone": "info", "text": ctx.t("remove.text", source=label), "groups": disconnect.groups(ctx, removal)},
+        props={"tone": "info", "text": ctx.t("remove.text_file" if ctx.data.get("is_file") else "remove.text", source=label), "groups": disconnect.groups(ctx, removal)},
         actions=[_sources_link(ctx, "remove.keep", "quiet"), action("remove", ctx.t("remove.confirm"), "primary")])
 
 
@@ -48,6 +49,10 @@ def _confirm_handle(ctx: Ctx, answer: Answer) -> Go:
 
 def _removing_step(ctx: Ctx) -> dict:
     return make_step("removing", "progress", ctx.t("removing.title", source=ctx.data["label"]), props={"tasks": []})
+
+
+def _tasks(ctx: Ctx) -> list[tuple[str, str]]:
+    return [(i, "task.remove_file" if i == "remove_files" and ctx.data.get("is_file") else key) for i, key in disconnect.TASKS]
 
 
 def _removing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
@@ -79,7 +84,7 @@ FLOW = register_flow(Flow(
     begin=_begin,
     states={
         "confirm": State("confirm", _confirm_step, _confirm_handle),
-        "removing": State("removing", _removing_step, job=_removing_job, tasks=lambda ctx: disconnect.TASKS),
+        "removing": State("removing", _removing_step, job=_removing_job, tasks=_tasks),
         "removed": State("removed", _removed_step, _removed_handle, terminal=True),
     },
 ))

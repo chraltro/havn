@@ -400,6 +400,7 @@ describe("result", () => {
     const table = screen.getByRole("region", { name: "Endringen per varegruppe" });
     const rows = within(table).getAllByRole("row").map((r) => r.textContent!.replace(/[\u00a0\u202f]/g, " "));
     expect(rows[1]).toBe("Elektroverktøy" + "30,89 %" + "3,93 %" + "−8,65");
+    expect(rows[2]).toMatch(/12,00 %\+0,04$/);
     expect(rows[3]).toBe("3 til" + "−0,30");
     expect(rows[4]).toBe("Endring i alt" + "−8,91");
     expect(screen.getByText(/Delene er målt mot «Salg før rabatt»/)).toBeInTheDocument();

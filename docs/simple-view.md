@@ -32,7 +32,7 @@ never runs on its own. Schedules follow the workspace's timezone.
 
 The first person to open the page creates the admin account. If others can reach
 the address, start the server with a setup code
-([auth.md](auth.md#servers-others-can-reach)). When `default_view` is `simple`
+([Authentication](auth.md#servers-others-can-reach)). When `default_view` is `simple`
 and `locale` is `nb`, the pages for signing in and creating that account are in
 Norwegian, and the new admin lands in the simple view.
 
@@ -124,7 +124,7 @@ under a title, and it can be picked by hand.
   with leading zeros stay text.
 - `31.12.2026` and the other usual ways to write a date become `DATE`, or
   `TIMESTAMP` when there is a time of day.
-- A last row that starts with "Sum" or "Total" is left out.
+- A last row is left out when one of its cells is just "Sum", "Total" or "Totalt".
 
 A project can have many spreadsheets. Each has the name the user gives it, a
 table `landing.sheet_<name>`, a view `bronze.sheet_<name>` and its own ingest
@@ -355,8 +355,13 @@ not be answered is written to `inbox/requests.jsonl` in the registry.
 ### What a failed check does
 
 The second and third check are about the answer's first number, the one shown
-large. A further number in the same table is marked "not checked against the
-source".
+large. A further number in the same table, such as the margin in percent beside
+the gross profit, has a check of its own. It passes only when two things hold:
+the metric's formula over the controls that agree gives the number in all, and
+the shown rows give the same when they are recomputed from the rows behind them.
+A ready question says how in `drill.also`, and names the parts in its controls
+(`of: SUM(sales)`). A number that rounds may differ by half of its last decimal.
+Without a control for every part it stays marked "not checked against the source".
 
 If the first or second check fails, the build is undone and the user is told. A
 plan the language model wrote gets one attempt at repair first. A control that
@@ -539,7 +544,7 @@ ai:
 calendar month. At the cap, typed questions stop working until the next month;
 the ready questions, refreshes and existing answers carry on. `havn ask` and the
 Ask page are not counted here; they have a limit of their own,
-`ai.ask_monthly_token_cap` (see [ask.md](ask.md)).
+`ai.ask_monthly_token_cap` (see [Ask](ask.md)).
 
 ## What the language model sees
 

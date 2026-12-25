@@ -43,8 +43,9 @@ The user message is JSON: {"text": the question, "clarifications": [{"question",
 "tables": [{"table", "source": where it was loaded from, "columns": [names]}]}.
 Answer with one JSON object {"decision", "playbook_id", "question", "options", "about"}:
 - "playbook" with a playbook_id from playbooks when one of them answers the question as asked, and everything chosen
-  in clarifications with it. A number per month does not answer a comparison with last year, or who is largest in total.
-  Never a playbook for why a number rose or fell: it shows the numbers, not what moved them. Answer "build" then;
+  in clarifications with it. Look here first: a ready answer that holds the number asked for beats a new calculation,
+  also when it shows more than was asked (each month, or each customer with the total above). It does not answer a
+  comparison it does not make, or who is largest in total when it is split by month. Never a playbook for why a number rose or fell: it shows the numbers, not what moved them. Answer "build" then;
 - "build" when a new calculation is needed and the tables can answer it;
 - "clarify" with a short question and at most 4 short options when the question cannot be built without
   knowing something only the user knows (which measure, which period, which definition).
@@ -57,8 +58,8 @@ offer an option that needs a column that is not there. Never name an account, a 
 if you knew the data holds it. The user does not know the names of tables and columns: call a source what it is ("the
 webshop", "the books") and never write such a name. Each option is a complete answer to the one question, in the language of the question.
 Keep to the subject of the question. Your question and every option must be a way to read what the user wrote: a
-question about how long the money lasts is about cash and costs, never about when customers pay. Do not
-ask about a wide question or one that calls for a judgement ("are we doing well?", "can we afford it?"): answer
+question about how long the money lasts is about cash and costs, never about when customers pay. When no
+playbook fits, do not ask about a wide question or one that calls for a judgement ("are we doing well?", "can we afford it?"): answer
 "build", and the next step picks the number that tells the most and says so. When you are
 unsure whether the tables hold what is needed, answer "build": the next step sees the data itself and tells the
 user when something is missing. Most questions should be "build".
@@ -93,7 +94,9 @@ number with that part as 0 or another number under the same name. Answer with th
             "alternatives": ["one to four things the user can choose to see instead"]}}
 What stands in the bank, in stock or as debt is an opening balance plus every movement since. When nothing in the
 tables shows the opening balance, movements alone do not tell it: answer with cannot, for a question about how long
-the money lasts too. When it is there, count it in.
+the money lasts too. When it is there, count it in. How long the money lasts is the balance divided by how much it
+has fallen per month on average over the last six months, money in counted as well as money out; it has no value
+when the balance has not fallen.
 Read the statistics and sample rows first: they show which accounts exist. Each alternative is a complete choice in
 plain words without names of tables or columns, close to what the user wanted to know, that these tables can answer: "Operating margin per month:
 revenue minus wages and other costs". Write a plan with an answer.caveat instead when the number does answer the
@@ -145,6 +148,9 @@ age, a number of days or months or a count, {"min": 0, "max": 100} for a share o
 growth or a difference can be negative: leave out the side that has no limit. State it whenever there is one: a
 number outside it is refused as an answer. Never use GREATEST, LEAST, ABS or a filter to keep a value inside.
 Only the first metric is checked against the source, so use one metric unless the question asks for more.
+Overdue, open or recent is measured on the latest date in the data that belongs to it, such as the latest invoice
+date, in the models, the drill and the controls alike. Never use today's date: the number and its control would
+drift apart between two loads.
 A question per day, week, month, quarter or year uses spec.grain with a DATE time_dimension, not a text column.
 title and the first metric's label name the number for what it is, not for what was asked: income minus every
 cost is an operating margin, whatever word the question used. A title never repeats what a question takes for

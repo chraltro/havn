@@ -323,6 +323,7 @@ def test_the_ready_questions_pass(tmp_path, fake, monkeypatch, credit_sign):
     """Through the generated script and the pack, whichever sign credit notes come with."""
     from havn.engine.ai.spec import QuerySpec, compile_spec
     from havn.engine.semantic import compile_metric, load_metrics
+    from havn.engine.wizard.reconcile import reconcile
 
     fake.data = books(credit_sign)
     root = _scaffold(tmp_path)
@@ -346,8 +347,9 @@ def test_the_ready_questions_pass(tmp_path, fake, monkeypatch, credit_sign):
         try:
             assert conn.execute(compile_spec(spec, metrics)).fetchall()
             total = conn.execute(compile_metric(metrics[spec.metrics[0]])).fetchone()[0]
-            for control in plan["controls"]:
-                assert conn.execute(control["sql"]).fetchone()[0] == total, control["id"]
+            assert conn.execute(plan["controls"][0]["sql"]).fetchone()[0] == total, plan["controls"][0]["id"]
+            checks = reconcile(conn, plan, metrics, seed=pb.id, locale="en")
+            assert {c["status"] for c in checks} == {"pass"}, checks
         finally:
             conn.close()
 

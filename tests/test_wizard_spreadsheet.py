@@ -256,11 +256,28 @@ def test_cancelling_a_new_file_halfway_leaves_the_old_one(project, monkeypatch):
         assert stored(project) == files
 
 
+def test_a_new_file_can_be_dropped_before_it_is_read(project):  # noqa: F811
+    with client_for(project) as c:
+        add(c, BUDGET, "Budsjett")
+        files = stored(project)
+        rows = query("SELECT count(*) FROM landing.sheet_budsjett")[0][0]
+        body = start(c, "new_source", source="sheet_budsjett")
+        assert ("sources", "/simple/sources") in [(a["id"], a.get("href")) for a in body["step"]["actions"]]
+        upload(c, body, b"Dato;Beloep\n01.01.2026;1\n")
+        # What the front page does with a session nobody got anywhere with.
+        c.post(f"/api/wizard/sessions/{body['session']['id']}/cancel?unused=true")
+        jobs.wait(body["session"]["id"], 20)
+        assert stored(project) == files
+        assert query("SELECT count(*) FROM landing.sheet_budsjett")[0][0] == rows
+
+
 def test_disconnecting_a_spreadsheet(project):  # noqa: F811
     with client_for(project) as c:
         clean = (project / "project.yml").read_text()
         add(c, BUDGET, "Budsjett")
-        step_to(c, start(c, "remove_source", source="sheet_budsjett"), "remove", expect="removed")
+        body = start(c, "remove_source", source="sheet_budsjett")
+        assert "file" in body["step"]["props"]["text"] and "login" not in body["step"]["props"]["text"]
+        step_to(c, body, "remove", expect="removed")
         assert stored(project) == [] and not (project / "transform/bronze/sheet_budsjett.sql").exists()
         assert not (project / "ingest/connector_sheet_budsjett.py").exists()
         assert not query("SELECT 1 FROM information_schema.tables WHERE table_name = 'sheet_budsjett'")

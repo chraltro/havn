@@ -155,6 +155,16 @@ def test_totals_and_duplicate_headers(tmp_path):
     assert dropped and len(rows) == 2
 
 
+@pytest.mark.parametrize("last,dropped", [
+    ("4;Sum;", True), ("4;;TOTALT:", True), ("4; Total ;", True),
+    ("4;Total Energi AS;", False), ("4;Summen av alt;", False), ("Sum;Sum;Sum", False), ("4;B;", False),
+])
+def test_only_a_cell_that_is_the_word_marks_a_total(tmp_path, last, dropped):
+    sheet = load(tmp_path, f"Beløp;Kunde;Gruppe\n1;A;x\n3;B;y\n{last}\n")
+    rows, left_out = reader.body(sheet, 1)
+    assert (left_out, len(rows)) == (dropped, 2 if dropped else 3)
+
+
 def test_a_column_that_moved_and_one_that_is_gone(tmp_path):
     cols = find_columns(load(tmp_path, "a;b\n1;x\n"), 1)
     load(tmp_path, "b;ny;a\ny;0;2\n")

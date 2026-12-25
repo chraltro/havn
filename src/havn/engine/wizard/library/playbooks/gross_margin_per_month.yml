@@ -98,21 +98,31 @@ plan:
     spec: {metrics: [gross_profit, gross_margin_percent], dimensions: [], grain: month, filters: [], start: null, end: null, order_by: [], limit: 5000}
     chart: {type: bar, x: month, y: gross_profit, series: null}
     labels:
-      nb: {month: Måned, gross_profit: Bruttofortjeneste, gross_margin_percent: Dekningsgrad i prosent, posting_date: Dato, voucher_number: Bilag, account_number: Konto, account_name: Kontonavn, description: Tekst, profit_effect: Virkning}
-      en: {month: Month, gross_profit: Gross profit, gross_margin_percent: Gross margin in percent, posting_date: Date, voucher_number: Voucher, account_number: Account, account_name: Account name, description: Text, profit_effect: Effect}
+      nb: {month: Måned, gross_profit: Bruttofortjeneste, gross_margin_percent: Dekningsgrad i prosent, posting_date: Dato, voucher_number: Bilag, account_number: Konto, account_name: Kontonavn, description: Tekst, sales: Salg, profit_effect: Virkning}
+      en: {month: Month, gross_profit: Gross profit, gross_margin_percent: Gross margin in percent, posting_date: Date, voucher_number: Voucher, account_number: Account, account_name: Account name, description: Text, sales: Sales, profit_effect: Effect}
   drill:
     sql: >-
-      SELECT posting_date, voucher_number, account_number, account_name, description, profit_effect
+      SELECT posting_date, voucher_number, account_number, account_name, description,
+        CASE WHEN account_number < 4000 THEN profit_effect ELSE 0 END AS sales, profit_effect
       FROM silver.trading_postings
       WHERE posting_month = $period
       ORDER BY posting_date, voucher_number, account_number
     params: [period]
     measure_column: profit_effect
     aggregate: sum
+    also:
+      - {metric: gross_margin_percent, measure_column: profit_effect, denominator_column: sales, aggregate: ratio, scale: 100}
   controls:
     - id: ledger_gross_profit
       label:
         nb: Salg og varekostnad i hovedboken (konto 3000 til 4999)
         en: Sales and cost of goods in the general ledger (accounts 3000 to 4999)
       sql: SELECT -SUM(amount) AS value FROM bronze.acc_ledger_posting WHERE account_number BETWEEN 3000 AND 4999
+      strict: true
+    - id: ledger_sales
+      label:
+        nb: Salg i hovedboken (konto 3000 til 3999)
+        en: Sales in the general ledger (accounts 3000 to 3999)
+      sql: SELECT -SUM(amount) AS value FROM bronze.acc_ledger_posting WHERE account_number BETWEEN 3000 AND 3999
+      of: SUM(sales)
       strict: true

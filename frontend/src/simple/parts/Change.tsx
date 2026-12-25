@@ -16,7 +16,8 @@ export default function Change({ headline }: { headline: Headline }) {
   if (!c.parts.length || c.change === null) return null;
   const words = { before: period(locale, c.previous_period, headline.grain), period: period(locale, c.period, headline.grain) };
   const write = figures(locale, c.parts.flatMap((p) => [p.from, p.to]));
-  const own = (v: number | null) => (v === null ? t("value.none") : measured(locale, v, headline.unit));
+  const beside = (c.groups ?? []).flatMap((g) => [g.from, g.to]).filter((v) => v !== null);
+  const own = (v: number | null) => (v === null ? t("value.none") : measured(locale, v, headline.unit, beside));
   const groups: Line[] = (c.groups ?? []).map((g) => ({
     label: g.label ?? t("value.none"),
     from: own(g.from),

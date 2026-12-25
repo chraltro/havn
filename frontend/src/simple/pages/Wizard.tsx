@@ -97,8 +97,8 @@ export default function Wizard({ id }: { id: string }) {
         send={w.send}
         cancel={w.cancel}
         note={note}
+        after={session.kind === "new_question" && step.state === "goal" && <Undecided />}
       />
-      {session.kind === "new_question" && step.state === "goal" && <Undecided />}
     </StepFrame>
   );
 }

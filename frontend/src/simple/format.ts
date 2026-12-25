@@ -52,8 +52,9 @@ export function signed(locale: Locale, v: number): string {
   return (v > 0 ? "+" : "") + amount(locale, v);
 }
 
-/** A figure with what it counts. */
-export const measured = (locale: Locale, v: number, unit?: string | null): string => valueText(locale, v, unit);
+/** A figure with what it counts. Give `beside` for a number that is read together with others. */
+export const measured = (locale: Locale, v: number, unit?: string | null, beside: number[] = [v]): string =>
+  valueText(locale, v, unit, shared(beside));
 
 // Dates without an offset are calendar dates: read and written in UTC, so no
 // reader's time zone can move them to the day before.

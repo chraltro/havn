@@ -113,6 +113,8 @@ class State:
     terminal: bool = False
     #: Position in the progress indicator, or None to show none.
     index: int | None = None
+    #: A session that waits here holds no work worth keeping. The first state never does.
+    unused: bool = False
 
 
 @dataclass
@@ -466,14 +468,15 @@ def answer(rt: Runtime, session_id: str, body: dict, user: dict) -> Session:
 
 
 def cancel(rt: Runtime, session_id: str, user: dict, *, unused: bool = False) -> Session:
-    """Cancel a session. ``unused`` only one that is still on its first step: the
+    """Cancel a session. ``unused`` only one nobody got anywhere with: the
     caller read the list of sessions a while ago, and another tab may have gone on since."""
     mark_interrupted(rt)
     running = False
     with sessions.lock_for(session_id):
         s = sessions.load(rt.project_dir, session_id)
         _check_owner(s, user)
-        if s.finished or (unused and s.state != flow_for(s.kind).start):
+        flow = flow_for(s.kind)
+        if s.finished or (unused and s.state != flow.start and not flow.states[s.state].unused):
             return s
         if s.job and s.job.get("status") == "running":
             running = True  # the job itself removes what it built, when it notices
