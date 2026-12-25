@@ -583,6 +583,7 @@ Manage platform users (requires auth enabled).
 
 ```bash
 havn users create USERNAME PASSWORD [--role ROLE] [--project PATH]   # password: 8+ characters
+havn users create USERNAME --password-stdin [--attribute KEY=VALUE]... # password from standard input
 havn users list [--project PATH]
 havn users delete USERNAME [--project PATH]
 ```

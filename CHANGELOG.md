@@ -14,6 +14,8 @@ All notable changes to havn are documented in this file.
   first visitor becomes the admin. With `HAVN_SETUP_CODE` set, that also takes
   the code; with `HAVN_SETUP=off`, it is refused altogether. Neither is on
   unless you set it.
+- **`havn users create` takes the password from standard input**
+  (`--password-stdin`) and sets attributes (`--attribute key=value`).
 - **Signing in is in Norwegian on a server whose default view is the simple view
   in Norwegian**, and creating the first account there leads to the simple view.
 

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Annotated, Optional
 
 import typer
+from rich.markup import escape
 from rich.table import Table
 
 from havn.cli import _resolve_project, _warehouse_exists, app, console
@@ -419,15 +420,43 @@ def users_list(
 @users_app.command("create")
 def users_create(
     username: Annotated[str, typer.Argument(help="Username")],
-    password: Annotated[str, typer.Argument(help="Password (at least 8 characters)")],
+    password: Annotated[Optional[str], typer.Argument(help="Password (at least 8 characters); other users of the machine can see it here, so prefer --password-stdin")] = None,
     role: Annotated[str, typer.Option("--role", "-r", help="Role: admin, editor, viewer")] = "viewer",
+    password_stdin: Annotated[bool, typer.Option("--password-stdin", help="Read the password from standard input")] = False,
+    attribute: Annotated[Optional[list[str]], typer.Option("--attribute", "-a", help="Attribute as key=value, for example simple_only=true (repeatable)")] = None,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
     """Create a new user."""
     from havn.config import load_project
-    from havn.engine.auth import MIN_PASSWORD_LENGTH, create_user
+    from havn.engine.auth import (
+        MIN_PASSWORD_LENGTH,
+        create_user,
+        normalize_attributes,
+        set_user_attributes,
+    )
     from havn.engine.database import open_warehouse
 
+    attributes: dict[str, str] = {}
+    for given in attribute or []:
+        key, eq, value = given.partition("=")
+        key = key.strip().lower()
+        if not eq or key in attributes:
+            why = "is given twice" if eq else "must be key=value"
+            console.print(f"[red]--attribute {escape(given)} {why}.[/red]")
+            raise typer.Exit(1)
+        attributes[key] = value.strip()
+    try:
+        attributes = normalize_attributes(attributes)
+    except ValueError as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        raise typer.Exit(1)
+    if password_stdin == (password is not None):
+        console.print("[red]Give the password either as an argument or with --password-stdin.[/red]")
+        raise typer.Exit(1)
+    if password_stdin:
+        import sys
+
+        password = sys.stdin.read().rstrip("\r\n")
     if len(password) < MIN_PASSWORD_LENGTH:
         console.print(f"[red]Password must be at least {MIN_PASSWORD_LENGTH} characters.[/red]")
         raise typer.Exit(1)
@@ -435,7 +464,13 @@ def users_create(
     config = load_project(project_dir)
     conn = open_warehouse(config, project_dir)
     try:
+        # One transaction: an account meant to be limited by an attribute
+        # must not exist without it.
+        conn.begin()
         user = create_user(conn, username, password, role)
+        if attributes:
+            set_user_attributes(conn, username, attributes)
+        conn.commit()
         console.print(f"[green]User '{user['username']}' created with role '{user['role']}'[/green]")
     except ValueError as e:
         console.print(f"[red]{e}[/red]")

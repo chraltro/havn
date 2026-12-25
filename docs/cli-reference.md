@@ -981,10 +981,14 @@ Manage platform users for `havn serve --auth`. See [Auth](auth.md).
 ```bash
 havn users list [--project PATH]
 havn users create USERNAME PASSWORD [--role admin|editor|viewer] [--project PATH]
+havn users create USERNAME --password-stdin [--attribute KEY=VALUE]... [--project PATH]
 havn users delete USERNAME [--project PATH]
 ```
 
 The password must be at least 8 characters. `--role, -r` defaults to `viewer`.
+
+- `--password-stdin` reads the password from standard input. A password given as an argument ends up in the shell history and is visible to other users of the machine while the command runs.
+- `--attribute, -a` sets a user attribute and can be repeated: `-a simple_only=true -a region=nord`. The value is stored as text.
 
 ## Server
 

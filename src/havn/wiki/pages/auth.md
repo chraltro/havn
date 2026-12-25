@@ -73,7 +73,7 @@ Until the first account exists, whoever opens the page first can create it and i
 | `HAVN_SETUP=off` | Nobody can create the first account through the web UI or the API. Create it on the server with `havn users create` before starting it |
 
 ```bash
-HAVN_SETUP_CODE="$(openssl rand -hex 12 | tee /dev/tty)" havn serve --auth
+HAVN_SETUP_CODE=a-long-code-nobody-guesses havn serve --auth
 ```
 
 The code guards account creation only, and has no effect once a user exists. havn takes it out of its environment when it starts, so scripts do not see it, and never logs it. It can also stand in `.env`, where scripts can read the file. Five attempts per minute are allowed from one address.
@@ -100,6 +100,7 @@ havn defines three roles with cumulative permissions:
 
 ```bash
 havn users create analyst 'a-long-passphrase' --role viewer   # password: 8 characters or more
+havn users create kari --password-stdin -a simple_only=true < password.txt
 havn users list
 havn users delete analyst
 ```
