@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isIdentifierLikeName } from "./SortableTable";
+import { isIdentifierLikeName } from "./table/columnTypes";
 
 describe("isIdentifierLikeName", () => {
   it("matches columns ending in _id", () => {
