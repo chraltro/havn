@@ -423,6 +423,16 @@ def test_a_control_that_differs(conn, strict, expected):
     assert [f["check"] for f in failures(checks)] == (["control_invoices_total"] if strict else [])
 
 
+def test_a_control_that_is_far_off_is_no_warning(conn):
+    plan = built_plan()
+    plan["controls"][0]["strict"] = False
+    metrics = build(conn, plan)
+    conn.execute("UPDATE bronze.acc_invoice SET amount_ex_vat = amount_ex_vat * 2")
+    checks = reconcile(conn, plan, metrics, seed="ws_1", locale="en")
+    assert statuses(checks)["control_invoices_total"] == "fail"
+    assert "answer with cannot" in failures(checks)[0]["summary"]
+
+
 def test_tolerance(conn):
     plan = built_plan()
     metrics = build(conn, plan)
