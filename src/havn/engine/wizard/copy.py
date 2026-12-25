@@ -139,6 +139,18 @@ COPY: dict[str, dict[str, str]] = {
     "reason.name_person": {"nb": "navnet tyder på personopplysninger", "en": "the name suggests personal data"},
     "reason.name_contact": {"nb": "navnet tyder på personopplysninger", "en": "the name suggests personal data"},
     "reason.free_text": {"nb": "fritekst som kan inneholde navn", "en": "free text that may contain names"},
+    "reason.nested": {
+        "nb": "feltet er sammensatt og kan inneholde flere opplysninger",
+        "en": "the field is made up of several values and may contain anything",
+    },
+    "reason.nested_person": {
+        "nb": "feltet er sammensatt, og navnet på en av delene tyder på personopplysninger",
+        "en": "the field is made up of several values, and the name of one suggests personal data",
+    },
+    "reason.nested_contact": {
+        "nb": "feltet er sammensatt, og navnet på en av delene tyder på personopplysninger",
+        "en": "the field is made up of several values, and the name of one suggests personal data",
+    },
     "preparing.title": {"nb": "Gjør dataene klare", "en": "Preparing the data"},
     "task.pack": {"nb": "Legger dataene i felles form", "en": "Putting the data in the shared shape"},
     "task.pack_build": {"nb": "Bygger tabellene", "en": "Building the tables"},
