@@ -5,37 +5,14 @@ from __future__ import annotations
 import textwrap
 from pathlib import Path
 
-import duckdb
 import pytest
 
-from havn.engine.database import ensure_meta_table
 from havn.engine.sql_analysis import parse_assertions as _parse_assertions
 from havn.engine.transform import (
-    AssertionResult,
     SQLModel,
     run_assertions,
     run_transform,
 )
-
-
-@pytest.fixture
-def db(tmp_path):
-    """Create a DuckDB connection with metadata tables."""
-    db_path = tmp_path / "test.duckdb"
-    conn = duckdb.connect(str(db_path))
-    ensure_meta_table(conn)
-    conn.execute("CREATE SCHEMA IF NOT EXISTS landing")
-    return conn
-
-
-@pytest.fixture
-def transform_dir(tmp_path):
-    """Create a basic transform directory."""
-    t = tmp_path / "transform"
-    t.mkdir()
-    for sub in ("bronze", "silver", "gold"):
-        (t / sub).mkdir()
-    return t
 
 
 class TestAssertions:

@@ -7,11 +7,8 @@ diff engine, backup/restore cycle.
 
 from __future__ import annotations
 
-import json
 import textwrap
-from pathlib import Path
 
-import duckdb
 import pytest
 from fastapi.testclient import TestClient
 

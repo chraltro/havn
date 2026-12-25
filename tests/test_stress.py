@@ -1,8 +1,5 @@
 """Stress tests: large data, deep DAGs, complex pipelines, and edge cases."""
 
-import textwrap
-from pathlib import Path
-
 import duckdb
 import pytest
 
@@ -13,14 +10,12 @@ pytestmark = pytest.mark.slow
 
 from havn.engine.database import ensure_meta_table
 from havn.engine.transform import (
-    SQLModel,
     build_dag,
     build_dag_tiers,
     discover_models,
     run_transform,
 )
 from havn.engine.transform.discovery import CircularDependencyError
-from havn.engine.transform.quality import run_assertions, profile_model
 from havn.engine.runner import run_script, run_scripts_in_dir
 
 
@@ -35,15 +30,6 @@ def db(tmp_path):
     ensure_meta_table(conn)
     conn.execute("CREATE SCHEMA IF NOT EXISTS landing")
     return conn
-
-
-@pytest.fixture
-def transform_dir(tmp_path):
-    t = tmp_path / "transform"
-    t.mkdir()
-    for sub in ("bronze", "silver", "gold"):
-        (t / sub).mkdir()
-    return t
 
 
 # ===========================================================================

@@ -1,7 +1,5 @@
 """Tests for expanded audit logging — new action types and wiring."""
 
-from pathlib import Path
-
 import duckdb
 import pytest
 from fastapi.testclient import TestClient

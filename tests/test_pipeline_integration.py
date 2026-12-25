@@ -9,13 +9,11 @@ from __future__ import annotations
 
 import json
 import textwrap
-from pathlib import Path
 
-import duckdb
 import pytest
 
-from havn.engine.database import connect, ensure_meta_table
-from havn.engine.runner import run_script, run_scripts_in_dir
+from havn.engine.database import connect
+from havn.engine.runner import run_scripts_in_dir
 from havn.engine.seeds import run_seeds
 from havn.engine.transform import run_transform
 

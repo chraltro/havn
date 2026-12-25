@@ -411,7 +411,6 @@ def test_get_next_run_interval_no_last_fire():
     import datetime
     before = datetime.datetime.now()
     result = get_next_run("every 1 hour")
-    after = datetime.datetime.now()
     assert result is not None
     parsed = datetime.datetime.fromisoformat(result)
     # Should be roughly 1 hour from now (within a few seconds)

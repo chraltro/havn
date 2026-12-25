@@ -118,7 +118,6 @@ def test_auth_editors_deploy_only_merged_code_to_production(project):
         tc.post("/api/users", json={"username": "ed", "password": "edpass12", "role": "editor"},
                 headers={"Authorization": f"Bearer {admin}"})
         ed = {"Authorization": f"Bearer {tc.post('/api/auth/login', json={'username': 'ed', 'password': 'edpass12'}).json()['token']}"}
-        ada = {"Authorization": f"Bearer {admin}"}
 
         resp = tc.post("/api/deploys", json={"env": "prod", "ref": "feature/y"}, headers=ed)
         assert resp.status_code == 403

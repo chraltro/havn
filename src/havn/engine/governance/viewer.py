@@ -28,8 +28,6 @@ class Viewer:
         return (self.username, self.role, attrs)
 
 
-
-
 def viewer_from_user(user: dict | Viewer | None) -> Viewer:
     """Build a Viewer from the dict ``_require_permission`` returns."""
     if isinstance(user, Viewer):

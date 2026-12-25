@@ -1,7 +1,5 @@
 """Tests for column-level data masking."""
 
-from pathlib import Path
-
 import duckdb
 import pytest
 from fastapi.testclient import TestClient

@@ -59,12 +59,6 @@ lint:
   dialect: duckdb   # sqlfluff dialect
 """
 
-RICH_COMMENTS = [ln.strip() for ln in RICH_PROJECT.splitlines() if "#" in ln]
-
-
-def _comment_lines(text: str) -> list[str]:
-    return [ln.strip() for ln in text.splitlines() if "#" in ln]
-
 
 def _assert_comments_kept(before: str, after: str, *, dropped: tuple[str, ...] = ()) -> None:
     after_lines = after.splitlines()

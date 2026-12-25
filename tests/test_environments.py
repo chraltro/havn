@@ -1,7 +1,5 @@
 """Tests for environment management, seeds, sources, exposures, and havn check."""
 
-from pathlib import Path
-
 import duckdb
 import pytest
 
@@ -113,7 +111,7 @@ database:
 def test_seeds_basic_loading(tmp_path):
     """Test basic CSV seed loading."""
     from havn.engine.database import connect, ensure_meta_table
-    from havn.engine.seeds import load_seed, run_seeds
+    from havn.engine.seeds import load_seed
 
     seeds_dir = tmp_path / "seeds"
     seeds_dir.mkdir()
@@ -348,7 +346,7 @@ def test_exposures_empty(tmp_path):
 
 def test_check_with_known_tables(tmp_path):
     """Test validate_models accepts known_tables for seeds/sources."""
-    from havn.engine.transform import SQLModel, ValidationError, validate_models
+    from havn.engine.transform import SQLModel, validate_models
 
     model = SQLModel(
         name="test_model",

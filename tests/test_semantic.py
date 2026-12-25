@@ -1,7 +1,5 @@
 """Tests for the semantic layer: metric definitions, SQL compilation, API."""
 
-from pathlib import Path
-
 import duckdb
 import pytest
 from fastapi.testclient import TestClient
@@ -235,7 +233,6 @@ def test_api_query_respects_limit(client):
     )
     assert resp.status_code == 200
     assert len(resp.json()["rows"]) == 1
-
 
 
 def test_reserved_word_dimensions_are_quoted():

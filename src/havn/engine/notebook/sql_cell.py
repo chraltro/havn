@@ -13,7 +13,6 @@ from havn.engine.sql_analysis import (
 from havn.engine.utils import serialize_value
 
 
-
 def _split_sql_statements(sql: str) -> list[str]:
     """Split SQL on semicolons, respecting quoted strings.
 

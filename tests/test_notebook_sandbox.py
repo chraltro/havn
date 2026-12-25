@@ -283,7 +283,7 @@ class TestSandboxedExecution:
 
     def test_dataframe_replacement_scan_still_works(self):
         """The SQL guard must not break DuckDB's replacement scan for DataFrames."""
-        pd = pytest.importorskip("pandas")
+        pytest.importorskip("pandas")
         ns = {}
         r1 = execute_cell(
             self.conn, "import pandas as pd\nmy_df = pd.DataFrame({'a': [10, 20, 30]})", ns

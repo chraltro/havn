@@ -1,8 +1,5 @@
 """Tests for Schema Sentinel: schema change detection, impact analysis, and fix suggestions."""
 
-import json
-from pathlib import Path
-
 import duckdb
 import pytest
 
@@ -11,7 +8,6 @@ from havn.engine.sentinel import (
     SchemaChange,
     SentinelConfig,
     _classify_type_change,
-    _ensure_sentinel_db,
     _hash_columns,
     _type_compatible,
     analyze_impact,

@@ -14,12 +14,11 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlparse
 
 import duckdb
 import pytest
 
-from havn.engine.cdc import ensure_cdc_table, get_watermark
+from havn.engine.cdc import get_watermark
 from havn.engine.streaming.api_poll import (
     APIPollConsumer,
     PollResult,

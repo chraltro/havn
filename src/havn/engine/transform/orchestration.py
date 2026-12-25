@@ -297,7 +297,6 @@ def _parent_built(model: SQLModel, results: dict[str, str]) -> bool:
     return any(results.get(dep) == "built" for dep in model.depends_on)
 
 
-
 @dataclass
 class ModelOutcome:
     """What building one model came to, for callers that report per model."""

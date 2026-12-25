@@ -27,15 +27,6 @@ def db(tmp_path):
     return conn
 
 
-@pytest.fixture
-def transform_dir(tmp_path):
-    t = tmp_path / "transform"
-    t.mkdir()
-    for sub in ("bronze", "silver", "gold"):
-        (t / sub).mkdir()
-    return t
-
-
 def _write(transform_dir, schema, name, body):
     (transform_dir / schema / f"{name}.sql").write_text(textwrap.dedent(body))
 
