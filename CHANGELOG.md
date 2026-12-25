@@ -10,6 +10,12 @@ All notable changes to havn are documented in this file.
   tool are recorded, and `havn ai usage` shows them beside the simple view's,
   in a new `used_by` column (last in the CSV). `ai.ask_monthly_token_cap` sets
   a monthly limit for Ask; there is none unless you set it.
+- **A setup code for the first account.** On a server started with `--auth`, the
+  first visitor becomes the admin. With `HAVN_SETUP_CODE` set, that also takes
+  the code; with `HAVN_SETUP=off`, it is refused altogether. Neither is on
+  unless you set it.
+- **Signing in is in Norwegian on a server whose default view is the simple view
+  in Norwegian**, and creating the first account there leads to the simple view.
 
 ### Changed
 

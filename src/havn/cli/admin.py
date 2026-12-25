@@ -35,6 +35,16 @@ def serve(
 
     import havn.server.app as server_app
 
+    from havn.server import setup_guard
+
+    # Before anything that could run a script: this takes the setup code out
+    # of the environment.
+    try:
+        setup_guard.configure(project_dir)
+    except setup_guard.SetupGuardError as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1)
+
     server_app.PROJECT_DIR = project_dir
     server_app.AUTH_ENABLED = auth
     server_app.ACTIVE_ENV = env

@@ -27,6 +27,8 @@ simple_view:
   locale: nb
 `;
 
+const SETUP_CODE = "correct-horse-battery";
+
 interface Workspace {
   url: string;
   stop: () => void;
@@ -61,7 +63,7 @@ async function startWorkspace(): Promise<Workspace> {
       cwd: root,
       stdio: ["ignore", log, log],
       // The sample company ends in a fixed month, so the numbers are the same on every run.
-      env: { ...process.env, HAVN_DEMO_END_MONTH: "2026-11", HAVN_REGISTRY_DIR: join(root, "registry") },
+      env: { ...process.env, HAVN_DEMO_END_MONTH: "2026-11", HAVN_SETUP_CODE: SETUP_CODE, HAVN_REGISTRY_DIR: join(root, "registry") },
     },
   );
   const stop = () => {
@@ -111,9 +113,15 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
 
       await test.step("1. the first user arrives at an empty simple view", async () => {
         await page.goto(workspace.url);
-        await page.getByLabel("Username").fill("kari");
-        await page.getByLabel("Password").fill("a-long-password");
-        await button(page, "Create account").click();
+        await page.getByLabel("Oppsettskode").fill("not-the-code-at-all");
+        await page.getByLabel("Brukernavn").fill("kari");
+        await page.getByLabel("Passord").fill("a-long-password");
+        await button(page, "Opprett konto").click();
+        await expect(page.getByRole("alert")).toHaveText("Oppsettskoden stemmer ikke.");
+        await fits();
+        await shot("00-account");
+        await page.getByLabel("Oppsettskode").fill(SETUP_CODE);
+        await button(page, "Opprett konto").click();
         await expect(heading(page, /Ingen data er koblet/)).toBeVisible();
         await expect(page).toHaveURL(/\/simple$/);
         await expect(page.getByRole("button")).toHaveCount(1);

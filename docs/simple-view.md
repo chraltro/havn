@@ -30,6 +30,12 @@ havn serve --auth --schedule
 `--schedule` matters: without it, the refresh a user picks is saved as a job but
 never runs on its own. Schedules follow the workspace's timezone.
 
+The first person to open the page creates the admin account. If others can reach
+the address, start the server with a setup code
+([auth.md](auth.md#servers-others-can-reach)). When `default_view` is `simple`
+and `locale` is `nb`, the pages for signing in and creating that account are in
+Norwegian, and the new admin lands in the simple view.
+
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `simple_view.enabled` | `false` | Off: `/simple` says it is turned off, and its API answers 404 |

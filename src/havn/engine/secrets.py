@@ -32,7 +32,10 @@ def load_env(project_dir: Path) -> dict[str, str]:
         # Strip surrounding quotes
         if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
             value = value[1:-1]
-        os.environ[key] = value
+        # The setup code is for the server alone (server/setup_guard.py), and
+        # what is in os.environ reaches every script.
+        if key != "HAVN_SETUP_CODE":
+            os.environ[key] = value
         loaded[key] = value
 
     return loaded

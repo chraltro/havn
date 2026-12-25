@@ -34,6 +34,21 @@ This creates the first admin user and returns a token:
 
 The setup endpoint only works when no users exist. After the first user is created, additional users must be created by an admin.
 
+### Servers others can reach
+
+Until the first account exists, whoever opens the page first can create it and is then the admin. On a server that anyone else can reach, close that window with one of these environment variables:
+
+| Variable | Effect |
+|----------|--------|
+| `HAVN_SETUP_CODE` | Creating the first account also takes this code, at least 12 characters. The setup screen asks for it, and the API takes it as `setup_code`. `havn serve` does not start with a shorter one |
+| `HAVN_SETUP=off` | Nobody can create the first account through the web UI or the API. Create it on the server with `havn users create` before starting it |
+
+```bash
+HAVN_SETUP_CODE="$(openssl rand -hex 12 | tee /dev/tty)" havn serve --auth
+```
+
+The code guards account creation only, and has no effect once a user exists. havn takes it out of its environment when it starts, so scripts do not see it, and never logs it. It can also stand in `.env`, where scripts can read the file. Five attempts per minute are allowed from one address.
+
 ## Roles and Permissions
 
 havn defines three roles with cumulative permissions:

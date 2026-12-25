@@ -75,6 +75,9 @@ async def _lifespan(app: FastAPI):
     maintenance loop, then close the warehouse connection: they all use it.
     """
     global _maintenance
+    from havn.server import setup_guard
+
+    setup_guard.configure(PROJECT_DIR)
     _close_out_interrupted_work()
     try:
         from havn.engine.streaming.maintenance import MaintenanceScheduler

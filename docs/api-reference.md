@@ -28,6 +28,8 @@ Check if auth is enabled and whether initial setup is needed.
 
 Returns: `{"auth_enabled": true, "needs_setup": false}`
 
+While setup is needed on a server started with `HAVN_SETUP_CODE`, the answer also has `"setup_code_required": true`. With `HAVN_SETUP=off`, `needs_setup` is always `false`.
+
 ### POST /api/auth/setup
 
 Create the first admin user. Only works when no users exist. Passwords set through the API must be at least 8 characters.
@@ -35,6 +37,8 @@ Create the first admin user. Only works when no users exist. Passwords set throu
 ```json
 {"username": "admin", "password": "a-long-passphrase", "role": "admin"}
 ```
+
+With `HAVN_SETUP_CODE` set on the server, add `"setup_code"`; without the right code the answer is 403. With `HAVN_SETUP=off` it is always 403. See [Servers others can reach](auth.md#servers-others-can-reach).
 
 ## User Management
 
