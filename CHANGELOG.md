@@ -117,6 +117,13 @@ All notable changes to havn are documented in this file.
 
 ### Fixed
 
+- **A misspelled setting value in `@config` or `@model` was built anyway.** An
+  unknown `incremental_strategy`, such as `mrege`, loaded the model with the
+  default strategy, and an unknown `on_schema_change` counted as the default. An unknown
+  `materialized`, `incremental_strategy`, `on_schema_change`, `strategy`,
+  `hard_deletes` or `batch_size` now fails `havn validate` and the build of that
+  model, also when the setting has no effect on it or the model was built
+  before. The message names the allowed values and the closest one.
 - A user with the attribute `simple_only` got 403 on public dashboard links that
   open for anyone who is not signed in. A dashboard link that needs an account
   still refuses them.

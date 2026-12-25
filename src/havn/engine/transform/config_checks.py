@@ -9,6 +9,7 @@ from havn.engine.sql_analysis import (
     BATCH_SIZES,
     CONFIG_KEYS,
     HARD_DELETE_POLICIES,
+    INCREMENTAL_STRATEGIES,
     MATERIALIZATIONS,
     ON_SCHEMA_CHANGE_POLICIES,
     SNAPSHOT_STRATEGIES,
@@ -25,13 +26,67 @@ def _did_you_mean(value: str, options: set[str] | frozenset[str]) -> str:
     return f" Did you mean '{close[0]}'?" if close else ""
 
 
+# The settings that take one of a fixed set of values: the model attribute,
+# what a message calls it, and the values.
+_FIXED_VALUES = (
+    ("materialized", "materialization", MATERIALIZATIONS),
+    ("incremental_strategy", "incremental_strategy", INCREMENTAL_STRATEGIES),
+    ("on_schema_change", "on_schema_change policy", ON_SCHEMA_CHANGE_POLICIES),
+    ("strategy", "snapshot strategy", SNAPSHOT_STRATEGIES),
+    ("hard_deletes", "hard_deletes policy", HARD_DELETE_POLICIES),
+    ("batch_size", "batch_size", BATCH_SIZES),
+)
+
+
+class ConfigValueError(ValueError):
+    """A model setting has a value havn does not know."""
+
+
+def unknown_config_values(model: SQLModel) -> list[str]:
+    """One message per setting of ``model`` whose value havn does not know.
+
+    A setting the model's materialization does not use is checked too: a
+    value no model could use is a typo wherever it stands.
+    """
+    problems = []
+    for attr, label, allowed in _FIXED_VALUES:
+        value = getattr(model, attr)
+        if value is None or value in allowed:
+            continue
+        problems.append(
+            f"Unknown {label} '{value}'.{_did_you_mean(value, allowed)}"
+            f" Supported: {', '.join(sorted(allowed))}."
+        )
+    return problems
+
+
+def check_config_values(model: SQLModel) -> None:
+    """Refuse to build a model with an unknown value in its settings.
+
+    An unknown ``incremental_strategy`` used to load the model with the
+    default strategy, so ``mrege`` deleted and inserted without a word.
+    """
+    problems = unknown_config_values(model)
+    if problems:
+        raise ConfigValueError(" ".join(problems))
+
+
+def _validate_config_values(models: list[SQLModel]) -> list[ValidationError]:
+    """Report every setting whose value havn does not know."""
+    return [
+        ValidationError(model=model.full_name, severity="error", message=problem)
+        for model in models
+        for problem in unknown_config_values(model)
+    ]
+
+
 _INCREMENTAL_ONLY_KEYS = (
     "incremental_strategy", "incremental_filter", "partition_by", "watermark",
 )
 
 
 def _validate_config_keys(models: list[SQLModel]) -> list[ValidationError]:
-    """Report `@config` keys and materializations that mean nothing.
+    """Report `@config` keys that mean nothing, or nothing on this model.
 
     Discovery reads a fixed set of keys off the config dict and ignores the
     rest, so `materialised=table` used to build a view without a word of
@@ -54,30 +109,8 @@ def _validate_config_keys(models: list[SQLModel]) -> list[ValidationError]:
                 ),
             ))
 
-        materialized = config.get("materialized")
-        if materialized and materialized not in MATERIALIZATIONS:
-            errors.append(ValidationError(
-                model=model.full_name,
-                severity="error",
-                message=(
-                    f"Unknown materialization '{materialized}'."
-                    f"{_did_you_mean(materialized, MATERIALIZATIONS)}"
-                    f" Supported: {', '.join(sorted(MATERIALIZATIONS))}."
-                ),
-            ))
-
         policy = config.get("on_schema_change")
-        if policy and policy not in ON_SCHEMA_CHANGE_POLICIES:
-            errors.append(ValidationError(
-                model=model.full_name,
-                severity="error",
-                message=(
-                    f"Unknown on_schema_change policy '{policy}'."
-                    f"{_did_you_mean(policy, ON_SCHEMA_CHANGE_POLICIES)}"
-                    f" Supported: {', '.join(sorted(ON_SCHEMA_CHANGE_POLICIES))}."
-                ),
-            ))
-        elif policy and config.get("materialized") != "incremental":
+        if policy in ON_SCHEMA_CHANGE_POLICIES and config.get("materialized") != "incremental":
             errors.append(ValidationError(
                 model=model.full_name,
                 severity="warning",
@@ -180,17 +213,7 @@ def _validate_snapshot_config(models: list[SQLModel]) -> list[ValidationError]:
                     "source row can be matched against its own history."
                 ),
             ))
-        if model.strategy not in SNAPSHOT_STRATEGIES:
-            errors.append(ValidationError(
-                model=model.full_name,
-                severity="error",
-                message=(
-                    f"Unknown snapshot strategy '{model.strategy}'."
-                    f"{_did_you_mean(model.strategy, SNAPSHOT_STRATEGIES)}"
-                    f" Supported: {', '.join(sorted(SNAPSHOT_STRATEGIES))}."
-                ),
-            ))
-        elif model.strategy == "timestamp" and not model.updated_at:
+        if model.strategy == "timestamp" and not model.updated_at:
             errors.append(ValidationError(
                 model=model.full_name,
                 severity="error",
@@ -217,16 +240,6 @@ def _validate_snapshot_config(models: list[SQLModel]) -> list[ValidationError]:
                 message=(
                     "check_cols only applies to strategy=check. Drop "
                     "check_cols, or switch the snapshot to strategy=check."
-                ),
-            ))
-        if model.hard_deletes not in HARD_DELETE_POLICIES:
-            errors.append(ValidationError(
-                model=model.full_name,
-                severity="error",
-                message=(
-                    f"Unknown hard_deletes policy '{model.hard_deletes}'."
-                    f"{_did_you_mean(model.hard_deletes, HARD_DELETE_POLICIES)}"
-                    f" Supported: {', '.join(sorted(HARD_DELETE_POLICIES))}."
                 ),
             ))
         for key in ("incremental_filter", "watermark"):
@@ -292,16 +305,6 @@ def _validate_microbatch_config(models: list[SQLModel]) -> list[ValidationError]
                         f"{key}=: {what}."
                     ),
                 ))
-        if model.batch_size and model.batch_size not in BATCH_SIZES:
-            errors.append(ValidationError(
-                model=model.full_name,
-                severity="error",
-                message=(
-                    f"Unknown batch_size '{model.batch_size}'."
-                    f"{_did_you_mean(model.batch_size, BATCH_SIZES)}"
-                    f" Supported: {', '.join(sorted(BATCH_SIZES))}."
-                ),
-            ))
         if model.begin:
             try:
                 parse_event_time(model.begin, "begin=")
@@ -356,13 +359,15 @@ def validate_model_config(models: list[SQLModel]) -> list[ValidationError]:
     """The checks on what a model's `@config` header says, no catalog needed.
 
     The @config checks read a SQL file's header; a Python model's keys were
-    checked against PYTHON_CONFIG_KEYS when it was discovered. Tags and the
-    snapshot settings mean the same thing in both, so those run on both.
+    checked against PYTHON_CONFIG_KEYS when it was discovered. Tags, the
+    snapshot settings and the values a setting can take mean the same thing in
+    both, so those run on both.
     """
     from havn.engine.live.graph import validate_live
 
     sql_models = [m for m in models if not m.is_python]
     errors = _validate_config_keys(sql_models)
+    errors.extend(_validate_config_values(models))
     errors.extend(_validate_tags(models))
     errors.extend(_validate_snapshot_config(models))
     errors.extend(_validate_microbatch_config(sql_models))

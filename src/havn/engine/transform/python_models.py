@@ -489,8 +489,12 @@ def build_python_model(
         ))
         materialized = "table"
     elif materialized not in PYTHON_MATERIALIZATIONS:
+        import difflib
+
+        close = difflib.get_close_matches(str(materialized).lower(), PYTHON_MATERIALIZATIONS, n=1, cutoff=0.6)
+        hint = f" Did you mean '{close[0]}'?" if close else ""
         errors.append((
-            f"Unknown materialization '{materialized}'. A Python model supports "
+            f"Unknown materialization '{materialized}'.{hint} A Python model supports "
             f"{', '.join(PYTHON_MATERIALIZATIONS)}", line,
         ))
         materialized = "table"

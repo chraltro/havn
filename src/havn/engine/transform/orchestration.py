@@ -16,6 +16,7 @@ from rich.markup import escape
 
 from havn.engine.database import ensure_meta_table, log_run
 
+from .config_checks import ConfigValueError, check_config_values
 from .discovery import (
     _compute_upstream_hash,
     _clear_block,
@@ -445,6 +446,29 @@ def build_one_model(
         return ModelOutcome("skipped_upstream_blocked",
                             error=f"upstream blocked: {', '.join(upstream_blocked)}")
 
+    py_output: list[str] = []
+
+    def failed(e: Exception) -> ModelOutcome:
+        if log_runs:
+            log_run(
+                conn, "transform", model.full_name, "error", error=str(e),
+                log_output=getattr(e, "output", None) or "".join(py_output) or None,
+                pipeline_run_id=pipeline_run_id,
+            )
+        say(f"  [red]fail[/red]  {label}: {escape(str(e))}")
+        if echo:
+            _print_python_output(py_output)
+        results[model.full_name] = "error"
+        blocked.add(model.full_name)
+        return ModelOutcome("error", error=str(e))
+
+    # Before change detection: a model built before its typo was refused
+    # would otherwise be skipped as unchanged.
+    try:
+        check_config_values(model)
+    except ConfigValueError as e:
+        return failed(e)
+
     # Ephemeral models are never built: every consumer carries their query
     # as a CTE instead. Reported as "inlined" rather than "skipped", which
     # would read as "unchanged, the table on disk is current".
@@ -471,7 +495,6 @@ def build_one_model(
     if stale is not None:
         return stale
 
-    py_output: list[str] = []
     try:
         from havn.engine.instrumentation import instrument_build
 
@@ -562,18 +585,7 @@ def build_one_model(
         return ModelOutcome("built", duration_ms, row_count, assertion_results=assertion_results)
 
     except Exception as e:
-        if log_runs:
-            log_run(
-                conn, "transform", model.full_name, "error", error=str(e),
-                log_output=getattr(e, "output", None) or "".join(py_output) or None,
-                pipeline_run_id=pipeline_run_id,
-            )
-        say(f"  [red]fail[/red]  {label}: {escape(str(e))}")
-        if echo:
-            _print_python_output(py_output)
-        results[model.full_name] = "error"
-        blocked.add(model.full_name)
-        return ModelOutcome("error", error=str(e))
+        return failed(e)
 
 
 def _print_assertions(say: Callable[..., None], assertion_results: list) -> None:
