@@ -103,8 +103,8 @@ COPY: dict[str, dict[str, str]] = {
     "identify.title": {"nb": "Finner kilden", "en": "Finding the source"},
     "task.identify": {"nb": "Ser hva du bruker", "en": "Looking up what you use"},
     "choose_source.demo_description": {
-        "nb": "Et oppdiktet firma med kunder, fakturaer og hovedbok. Krever ingen innlogging.",
-        "en": "An invented company with customers, invoices and a ledger. No login needed.",
+        "nb": "Et oppdiktet handelsfirma med kunder, fakturaer og hovedbok. Krever ingen innlogging.",
+        "en": "An invented trading company with customers, invoices and a ledger. No login needed.",
     },
     "task.save_visibility": {"nb": "Lagrer hva språkmodellen får se", "en": "Saving what the language model may see"},
     "choose_tables.title": {"nb": "Hvilke tabeller skal hentes?", "en": "Which tables should be loaded?"},
@@ -158,6 +158,14 @@ COPY: dict[str, dict[str, str]] = {
     "unsupported.text": {
         "nb": "Vi har notert at du bruker den. Du kan prøve eksempelfirmaet i mellomtiden.",
         "en": "We have noted that you use it. You can try the sample company in the meantime.",
+    },
+    "preparing.second_provider": {
+        "nb": "Arbeidsområdet har allerede en kilde av samme slag ({existing}). Det kan bare være én om gangen.",
+        "en": "This workspace already has a source of the same kind ({existing}). There can only be one at a time.",
+    },
+    "preparing.file_changed": {
+        "nb": "Filen {path} er endret av noen andre, så havn skriver ikke over den.",
+        "en": "The file {path} was changed by someone else, so havn does not write over it.",
     },
     # --- new_question --------------------------------------------------------
     "goal.title": {"nb": "Hva vil du vite?", "en": "What do you want to know?"},

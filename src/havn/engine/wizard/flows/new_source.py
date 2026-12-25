@@ -36,12 +36,13 @@ _REF_RE = re.compile(r"^\$\{([A-Z0-9_]+)\}$")
 
 
 def _offered() -> list[library.SourceDef]:
-    """Library sources whose connector is installed, the sample company first."""
+    """Library sources whose connector is installed, the sample company and its webshop first."""
     from havn.engine.connector import CONNECTORS, _ensure_connectors_loaded
 
     _ensure_connectors_loaded()
     found = [s for s in library.sources().values() if s.connector in CONNECTORS]
-    return sorted(found, key=lambda s: (s.connector != "demo_accounting", s.connector != "tripletex", s.connector))
+    first = ("demo_accounting", "demo_webshop", "tripletex")
+    return sorted(found, key=lambda s: (first.index(s.connector) if s.connector in first else len(first), s.connector))
 
 
 def _connector(name: str):
@@ -577,11 +578,15 @@ def _apply_pack(ctx: Ctx, handle: jobs.JobHandle, src: library.SourceDef, userna
     if src.provides:
         existing = _providers(rt.project_dir).get(src.provides)
         if existing and existing.get("connector") != src.connector:
-            raise WizardProblem(ctx.t("preparing.second_accounting", existing=existing.get("label") or existing.get("connector")))
+            key = "preparing.second_accounting" if src.provides == "accounting.v1" else "preparing.second_provider"
+            raise WizardProblem(ctx.t(key, existing=existing.get("label") or existing.get("connector")))
         for f in src.pack_files:
             path = rt.project_dir / f["path"]
-            if path.is_file() and not library.same_content(path.read_text(encoding="utf-8"), f["content"]):
-                raise WizardProblem(ctx.t("preparing.second_accounting", existing=f["path"]))
+            if not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8")
+            if not library.same_content(text, f["content"]) and not library.may_replace(f, text):
+                raise WizardProblem(ctx.t("preparing.file_changed", path=f["path"]))
     proposals = [
         {"path": f["path"], "content": f["content"]} for f in src.pack_files
         if not ((rt.project_dir / f["path"]).is_file()
