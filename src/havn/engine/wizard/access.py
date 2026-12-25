@@ -15,7 +15,12 @@ _PATHS = frozenset({
     "/simple", "/favicon.svg", "/logo.svg",
     "/api/auth/login", "/api/auth/me", "/api/auth/status", "/api/health",
 })
-_PREFIXES = ("/simple/", "/assets/", "/api/simple/", "/api/wizard/")
+_PREFIXES = (
+    "/simple/", "/assets/", "/api/simple/", "/api/wizard/",
+    # Someone signed in may open a public dashboard link, as anyone else can. The
+    # routes themselves refuse such a user a link that needs an account.
+    "/api/published/",
+)
 
 
 def is_simple_only(user: dict | None) -> bool:

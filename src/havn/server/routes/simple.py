@@ -128,15 +128,9 @@ def _last_built(conn, models: list[str]) -> Any:
 
 
 def _last_sync(conn, script: str) -> tuple[Any, Any, str | None]:
-    """When the ingest script last loaded data, when it last ran, and how that run ended."""
-    name = script.rsplit("/", 1)[-1]
-    try:
-        row = conn.execute(
-            "SELECT max(coalesce(finished_at, started_at)) FILTER (WHERE status = 'success'), "
-            "max(coalesce(finished_at, started_at)), arg_max(status, started_at) FROM _havn.run_log WHERE target IN (?, ?)", [script, name]).fetchone()
-    except Exception:  # noqa: BLE001 - no run log yet
-        return None, None, None
-    return row
+    from havn.engine.wizard import warehouse
+
+    return warehouse.last_sync(conn, script)
 
 
 # ---------------------------------------------------------------------------
@@ -156,6 +150,7 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
     from havn.engine.wizard import answers, library, sessions, warehouse
     from havn.engine.wizard.copy import pick
     from havn.engine.wizard.flows.new_source import connections
+    from havn.server.routes.simple_reports import drafts_to_review
 
     project_dir = _get_project_dir()
     locale = _locale(request)
@@ -212,6 +207,7 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
             {"id": s.id, "kind": s.kind, "state": s.state, "updated_at": s.updated_at}
             for s in sessions.list_open(project_dir, str(user.get("username")))
         ],
+        "review": drafts_to_review(conn, user),
     }
 
 

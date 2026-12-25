@@ -288,6 +288,7 @@ def _resolve(request: Request, conn, key: str):
     """Resolve a /p/<key> link to (share, identity), enforcing auth for signed-in links."""
     from havn.engine.governed_query import QueryIdentity
     from havn.engine.sharing import ShareError, check_rate_limit, resolve_share
+    from havn.engine.wizard.access import is_simple_only
 
     try:
         resolved = resolve_share(conn, key, public_links_enabled=_sharing_config().public_links)
@@ -300,6 +301,8 @@ def _resolve(request: Request, conn, key: str):
     if resolved.identity is not None:
         return share, resolved.identity
     user = _require_permission(request, "read")
+    if is_simple_only(user):
+        raise HTTPException(403, "This account can only use the simple view")
     return share, QueryIdentity.from_user(user, source="share")
 
 
