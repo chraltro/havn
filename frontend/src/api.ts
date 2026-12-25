@@ -1200,6 +1200,8 @@ export const api = {
 
   // Scheduler
   getScheduler: () => request("/scheduler"),
+  getSchedulerHistory: (name: string, limit: number = 50) =>
+    request(`/scheduler/history?name=${encodeURIComponent(name)}&limit=${limit}`),
 
   // Notebooks
   listNotebooks: () => request("/notebooks"),

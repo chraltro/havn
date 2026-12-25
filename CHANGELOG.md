@@ -188,7 +188,8 @@ All notable changes to havn are documented in this file.
   unless `escalate_after` has made it an error. `havn check` did the same for an
   `@assert` with `severity=warn`, which is now a warning too.
 - The **Scheduler** section in the web UI's settings was always empty. It lists
-  the streams that have a schedule.
+  the streams that have a schedule, with when each last ran on it and how that
+  went.
 - A `.dpnb` file made with **+** on a folder in the file list was empty and did
   not open as a notebook.
 - **A misspelled setting value in `@config` or `@model` was built anyway.** An
