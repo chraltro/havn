@@ -6,7 +6,7 @@ const listAvailableConnectors = vi.fn();
 const listConfiguredConnectors = vi.fn();
 const getConnectorHealth = vi.fn();
 
-vi.mock("./api", () => ({
+vi.mock("../api", () => ({
   api: {
     listAvailableConnectors: (...a) => listAvailableConnectors(...a),
     listConfiguredConnectors: (...a) => listConfiguredConnectors(...a),

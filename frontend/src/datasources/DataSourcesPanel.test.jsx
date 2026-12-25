@@ -8,7 +8,7 @@ const regenerateConnector = vi.fn();
 const resetCDCWatermark = vi.fn();
 const getCDCStatus = vi.fn();
 
-vi.mock("./api", () => ({
+vi.mock("../api", () => ({
   api: {
     listAvailableConnectors: () => Promise.resolve([]),
     listConfiguredConnectors: (...args) => listConfiguredConnectors(...args),

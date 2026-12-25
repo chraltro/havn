@@ -51,7 +51,7 @@ const DAGPanel = lazyWithPreload(() => import("./DAGPanel"));
 const SentinelPanel = lazyWithPreload(() => import("./SentinelPanel"));
 const DiffPanel = lazyWithPreload(() => import("./DiffPanel"));
 const DocsPanel = lazyWithPreload(() => import("./DocsPanel"));
-const DataSourcesPanel = lazyWithPreload(() => import("./DataSourcesPanel"));
+const DataSourcesPanel = lazyWithPreload(() => import("./datasources/DataSourcesPanel"));
 const ShipPanel = lazyWithPreload(() => import("./ShipPanel"));
 const SettingsPanel = lazyWithPreload(() => import("./SettingsPanel"));
 const MaskingPanel = lazyWithPreload(() => import("./MaskingPanel"));
