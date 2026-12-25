@@ -1,19 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { simple } from "../api";
 import { useCopy } from "../context";
-import { span, when, whole } from "../format";
-import ActionBar from "../parts/ActionBar";
-import { Caveat } from "../parts/Basis";
+import { span, when } from "../format";
+import AnswerTile from "../parts/AnswerTile";
+import AskBox from "../parts/AskBox";
 import Button, { ButtonLink } from "../parts/Button";
 import FrontDashboard, { useFront } from "../parts/FrontDashboard";
 import Heading from "../parts/Heading";
 import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
 import Mark from "../parts/Mark";
-import { Figure } from "../parts/ResultView";
+import PageFoot from "../parts/PageFoot";
+import SourcesLine from "../parts/SourcesLine";
 import { navigate } from "../route";
-import { checksLine, headlineSentence } from "../summary";
-import type { AnswerCard, Home as HomeData, Source } from "../types";
+import type { Home as HomeData } from "../types";
 import { useLoad } from "./useLoad";
 import { isUnused, useStart } from "./useStart";
 
@@ -23,51 +23,6 @@ const OPEN = {
   new_dashboard: "home.open_new_dashboard",
   remove_source: "home.open_remove_source",
 } as const;
-
-function Plate({ answer, checking }: { answer: AnswerCard; checking: boolean }) {
-  const { locale, t } = useCopy();
-  const { headline, preview } = answer;
-  const line = checksLine(locale, answer.checks, answer.status, checking);
-  return (
-    <li>
-      <Link className="sv-plate" href={`/simple/a/${encodeURIComponent(answer.slug)}`}>
-        <h2>{answer.title}</h2>
-        {headline && headline.value !== null ? (
-          <>
-            <Figure headline={headline} />
-            <p className="sv-cap">{headlineSentence(locale, headline, preview?.columns ?? [])}</p>
-          </>
-        ) : (
-          <p className="sv-cap">{t(headline?.impossible ? "figure.impossible" : preview ? "home.no_figure" : "home.unreadable")}</p>
-        )}
-        <Caveat text={answer.caveat} />
-        {preview && (
-          <p className="sv-line">
-            <Mark tone={line.tone} />
-            <span>{line.text}</span>
-          </p>
-        )}
-        {answer.updated_at && <p className="sv-small">{t("home.built", { when: when(locale, answer.updated_at) })}</p>}
-      </Link>
-    </li>
-  );
-}
-
-function SourceLine({ source }: { source: Source }) {
-  const { locale, t } = useCopy();
-  const id = { ok: "home.source", never: "home.source_never", failed: "home.source_failed" } as const;
-  return (
-    <p>
-      <b>{source.label}</b>{" "}
-      {t(id[source.status], {
-        tables: source.tables.length,
-        rows: whole(locale, source.rows),
-        when: when(locale, source.last_sync_at),
-      })}
-      {source.test_server && ` ${t("sources.test_server", { source: source.label })}.`}
-    </p>
-  );
-}
 
 export default function Home() {
   const { locale, t } = useCopy();
@@ -110,29 +65,41 @@ export default function Home() {
   const open = data.open_sessions.filter((s) => !isUnused(s)).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
   const empty = !data.sources.length && !data.answers.length;
   const canAsk = data.can_ask && !empty;
-  const connect = (primary: boolean) =>
-    data.can_connect && (
-      <Button kind={primary ? "primary" : "secondary"} disabled={starting} onClick={() => start("new_source")}>
-        {t("action.connect")}
-      </Button>
+  const alert = problem && (
+    <p className="sv-line sv-error" role="alert">
+      <Mark tone="fail" />
+      <span>{problem}</span>
+    </p>
+  );
+  if (empty)
+    return (
+      <div className="sv-page sv-first">
+        <Heading name={t(data.can_connect ? "home.first" : "home.empty")} tab="havn" />
+        <p className="sv-lead">{t(data.can_connect ? "home.first_text" : "home.empty_text")}</p>
+        {data.can_connect && (
+          <Button kind="primary" disabled={starting} onClick={() => start("new_source")}>
+            {t("action.connect")}
+          </Button>
+        )}
+        {alert}
+        <PageFoot />
+      </div>
     );
   return (
-    <div className="sv-page">
-      <Heading name={data.workspace.name} hidden={!empty}>
-        {empty ? t(data.can_connect ? "home.first" : "home.empty") : undefined}
-      </Heading>
-      {empty && (
-        <div className="sv-first">
-          <p className="sv-lead">{t(data.can_connect ? "home.first_text" : "home.empty_text")}</p>
-          {connect(true)}
-          {problem && (
-            <p className="sv-line sv-error" role="alert">
-              <Mark tone="fail" />
-              <span>{problem}</span>
-            </p>
-          )}
-        </div>
+    <div className="sv-page sv-wide sv-home">
+      {canAsk ? (
+        <AskBox
+          ready={data.ready ?? []}
+          busy={starting}
+          lead={data.answers.length ? undefined : t("home.no_answers_text")}
+          onAsk={(ask) => start("new_question", { ask })}
+        />
+      ) : (
+        <Heading name={t("home.title")} hidden={!data.answers.length} tab="havn">
+          {data.answers.length ? undefined : t("home.no_answers_reader")}
+        </Heading>
       )}
+      {alert}
       {!!data.review?.length && (
         <ul className="sv-rows sv-open">
           {data.review.map((r) => (
@@ -171,54 +138,34 @@ export default function Home() {
           ))}
         </ul>
       )}
-      {!empty && !data.answers.length && (
-        <div className="sv-plate">
-          <h2>{t("home.no_answers")}</h2>
-          <p className="sv-cap">{t("home.no_answers_text")}</p>
-        </div>
-      )}
       {front?.dashboard && <FrontDashboard dashboard={front.dashboard} answers={data.answers} checking={checking} reload={reloadFront} />}
       {data.answers.length > 0 && front && !front.dashboard && (
-        <ul className="sv-plates">
+        <ul className="sv-cards">
           {data.answers.map((a) => (
-            <Plate key={a.slug} answer={a} checking={checking.includes(a.slug)} />
+            <AnswerTile key={a.slug} answer={a} checking={checking.includes(a.slug)} />
           ))}
         </ul>
       )}
-      {data.sources.length > 0 && (
-        <div className="sv-sourceline">
-          {data.sources.map((s) => (
-            <SourceLine key={s.name} source={s} />
-          ))}
-          <Link className="sv-textlink" href="/simple/sources">
-            {t("home.sources_link")}
-          </Link>
-        </div>
-      )}
-      {!empty && (
-        <ActionBar
-          note={problem ?? undefined}
-          left={
-            data.answers.length > 0 && (
-              <Link className="sv-textlink" href="/simple/reports">
-                {t("reports.title")}
-              </Link>
-            )
-          }
-        >
-          {connect(!canAsk)}
+      <PageFoot>
+        {data.sources.length > 0 && <SourcesLine sources={data.sources} />}
+        <p className="sv-foot-links">
+          {data.can_connect && (
+            <button type="button" className="sv-textlink" disabled={starting} onClick={() => start("new_source")}>
+              {t("action.connect")}
+            </button>
+          )}
           {canAsk && front?.build && !front.dashboard && (
-            <Button disabled={starting} onClick={() => start("new_dashboard")}>
+            <button type="button" className="sv-textlink" disabled={starting} onClick={() => start("new_dashboard")}>
               {t("dash.make")}
-            </Button>
+            </button>
           )}
-          {canAsk && (
-            <Button kind="primary" disabled={starting} onClick={() => start("new_question")}>
-              {t("action.ask")}
-            </Button>
+          {data.answers.length > 0 && (
+            <Link className="sv-textlink" href="/simple/reports">
+              {t("reports.title")}
+            </Link>
           )}
-        </ActionBar>
-      )}
+        </p>
+      </PageFoot>
     </div>
   );
 }

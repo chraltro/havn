@@ -20,7 +20,7 @@ const source = { name: "demo_accounting", label: "Eksempelfirma", status: "ok", 
 const card = (slug: string, title: string) => ({
   slug,
   title,
-  headline: { value: 1230112, unit: null, period: "2026-11-01", grain: "month", metric: "x", previous: null },
+  headline: { value: 1230112, unit: null, period: "2026-11-01", grain: "month", metric: "x", previous: null, periods: [] },
   preview: { columns: [], rows: [[1]], row_count: 1, truncated: false },
   checks: [],
   status: "ok",
@@ -71,8 +71,11 @@ describe("on a big screen", () => {
     show(<Present id={ID} />);
     await heading();
     expect(screen.getAllByRole("article")).toHaveLength(6);
-    fireEvent.keyDown(document.body, { key: "ArrowRight" });
-    expect(screen.getAllByRole("article")).toHaveLength(1);
+    // The keys work from the moment React has run its effects, which can be after the first tiles show.
+    await waitFor(() => {
+      fireEvent.keyDown(document.body, { key: "ArrowRight" });
+      expect(screen.getAllByRole("article")).toHaveLength(1);
+    });
     fireEvent.keyDown(document.body, { key: "ArrowRight" });
     expect(screen.getByRole("status")).toHaveTextContent("2 / 2");
     fireEvent.keyDown(document.body, { key: "ArrowLeft" });
@@ -86,7 +89,7 @@ describe("on a big screen", () => {
     show(<Present id={ID} />);
     await heading();
     const [tile] = screen.getAllByRole("article");
-    expect(tile).toHaveTextContent("Stemmer med: Salg og varekostnad i hovedboken");
+    expect(tile).toHaveTextContent(/Kontrollert, oppdatert/);
     expect(tile).not.toHaveTextContent("desember 2025 til november 2026");
     expect(screen.getByRole("banner")).toHaveTextContent("Siste 12 måneder, desember 2025 til november 2026");
     expect(within(tile).queryByRole("link")).toBeNull();
@@ -154,7 +157,6 @@ describe("the front page", () => {
     serve(answers(board(), list({ dashboards: [], front: null, can: { change: true, ask: true, build: true } as any })));
     show(<Home />);
     expect(await screen.findByRole("button", { name: "Lag dashbord for meg" })).toBeInTheDocument();
-    expect(screen.queryByRole("article")).toBeNull();
     expect(screen.getByRole("link", { name: /Bruttofortjeneste per måned/ })).toBeInTheDocument();
   });
 });

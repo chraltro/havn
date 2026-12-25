@@ -149,6 +149,20 @@ def answer_sql(answer: dict, metrics: dict) -> str:
 HEADLINE_PERIODS = 24
 
 
+def _beside(head: dict, metrics: list[str], names: list[str], table: dict) -> list[dict]:
+    """The answer's other metrics in the figure's period and the one before, from the rows already read."""
+    at = names.index(str(head["grain"]).lower())
+    rows = {str(r[at])[:10]: r for r in table["rows"]}
+    now, before = (rows.get(str(head[k])[:10]) for k in ("period", "previous_period"))
+    masked = {m.lower() for m in table.get("masked") or []}
+    out = []
+    for m in metrics:
+        if m.lower() in names and m.lower() not in masked and now and now[names.index(m.lower())] is not None:
+            i = names.index(m.lower())
+            out.append({"metric": m, "value": now[i], "previous": before[i] if before else None})
+    return out
+
+
 def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict:
     """The one figure that stands for the answer, and the facts a sentence about it may use.
 
@@ -163,13 +177,14 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict
     from havn.engine.wizard.reconcile import mostly_outside, out_of_bounds
 
     spec = QuerySpec.from_dict(answer["spec"])
+    spec_metrics = list(spec.metrics)
     metric, grain, dims = spec.metrics[0], spec.grain, spec.dimensions
     spec.metrics, spec.dimensions = [metric], []
     spec.order_by = [OrderTerm(grain)] if grain else []
     spec.limit = HEADLINE_PERIODS if grain else None
     totals = read_rows(conn, compile_spec(spec, metrics), user)["rows"]
     out: dict[str, Any] = {"value": None, "metric": metric, "grain": grain, "period": None, "previous": None,
-                           "previous_period": None, "count": None, "top": None, "periods": [], "impossible": False, "comparison": None}
+                           "previous_period": None, "count": None, "top": None, "periods": [], "impossible": False, "comparison": None, "also": []}
     names = [c.lower() for c in table["columns"]]
     if metric.lower() in names and mostly_outside([r[names.index(metric.lower())] for r in table["rows"]], answer):
         # New data can make a number that was right impossible. It is then no answer to show.
@@ -199,6 +214,8 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict
 
     if out_of_bounds(out["value"], answer):
         return {**out, "value": None, "previous": None, "periods": [], "comparison": None, "impossible": True}
+    if grain and not dims and grain.lower() in names and not table["truncated"]:
+        out["also"] = _beside(out, spec_metrics[1:], names, table)
     if not dims or metric.lower() not in names or table["truncated"]:
         return out
     at = names.index(metric.lower())
@@ -275,6 +292,32 @@ def shown_checks(conn, project_dir: Path, checks: list[dict], answer: dict, user
     if is_limited(conn, project_dir, relations_behind(answer), user):
         return [{k: c[k] for k in ("id", "label", "status") if k in c} for c in checks]
     return checks
+
+
+def checked_against(project_dir: Path, answer: dict, checks: list[dict], sources: Any, locale: str) -> list[str]:
+    """What the controls that agree were read from, as a person says it: "regnskapet", or a spreadsheet's own name."""
+    from havn.engine.wizard import library
+    from havn.engine.wizard.copy import COPY, t
+    from havn.engine.wizard.flows.new_source import connections, source_label
+    from havn.engine.wizard.plan import table_refs
+
+    agreed = {str(c.get("id")) for c in checks if c.get("status") == "pass"}
+    known, out = connections(project_dir), []
+    for control in answer.get("controls") or []:
+        if f"control_{control.get('id')}" not in agreed:
+            continue
+        for table in sorted(table_refs(str(control.get("sql") or ""))[0]):
+            key = sources.source_of.get(table)
+            if key is None:
+                continue
+            entry = known.get(key)
+            src = library.source(entry.get("connector") or "") if entry else None
+            shape = f"against.{src.provides}" if src and src.provides else ""
+            name = t(shape, locale) if shape in COPY else (
+                source_label(key, entry, locale) if entry else sources.name(key, locale))
+            if name not in out:
+                out.append(name)
+    return out
 
 
 def read_rows(conn, sql: str, user: dict, *, params: dict | None = None, limit: int = RESULT_ROW_CAP) -> dict:

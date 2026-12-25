@@ -113,6 +113,9 @@ def test_home(world):
         # Newest month first, largest customer first within it.
         months = [r[0] for r in ans["preview"]["rows"]]
         assert months[0].startswith("2026-11") and months == sorted(months, reverse=True)
+        assert ans["bars"] == []  # a series over time is drawn as one
+        assert 0 < len(body["ready"]) <= 4
+        assert all(q["text"].endswith("?") and q["id"] != "revenue_per_customer_month" for q in body["ready"])
         head = ans["headline"]
         assert head["metric"] == "customer_revenue" and head["grain"] == "month"
         assert head["period"].startswith("2026-11") and head["previous_period"].startswith("2026-10")
@@ -137,6 +140,8 @@ def test_answer_and_check(world):
         assert [col["name"] for col in body["table"]["columns"]] == ["month", "customer_name", "customer_revenue"]
         assert {ch["status"] for ch in body["checks"]} == {"pass"} and body["checked_at"]
         assert all("summary" not in ch for ch in body["checks"])
+        assert body["against"] == ["the books"] and body["stale"] is False
+        assert "landing.demo_invoice" in body["answer"]["sources"]
         assert body["drill_params"] == ["customer_name", "period"]
         assert body["refresh"] == {"running": False, "failed": False} and body["can"] == {"refresh": False, "delete": False}
         assert body["freshness"]["last_built_at"] and body["freshness"]["last_sync_at"]

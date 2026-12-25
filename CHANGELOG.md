@@ -107,6 +107,12 @@ All notable changes to havn are documented in this file.
 - The widget editor's preview is the widget itself, with all its settings, and
   an opened widget keeps its chart type. "Log scale" and "Label rotation" are
   gone: they never did anything.
+- **The simple view is light and calmer.** The front page starts with the
+  question, answers and forms are white panels in one centred column, the passed
+  checks are one line that opens, and account ranges and table names are shown
+  only on request. A failed or missing check and every caveat still stand in the
+  open. Light or dark is chosen on the front page, apart from the engineer
+  view's theme. The sign-in page follows when the simple view is the default.
 - The first page of the simple view says what havn does and offers to connect a
   data source, near the top, before there is any data. Of the work left half
   done it shows the newest piece and folds the rest.
@@ -201,6 +207,8 @@ All notable changes to havn are documented in this file.
   went.
 - A `.dpnb` file made with **+** on a folder in the file list was empty and did
   not open as a notebook.
+- **Simple view:** the sentence under a figure also gives the answer's second number,
+  so a question about the margin is answered in percent and not only in kroner.
 - **Simple view:** an answer to a question about one month shows that month first,
   and not the newest one.
 - **Simple view:** a budget or forecast is no longer asked about as if it could be
@@ -229,6 +237,16 @@ All notable changes to havn are documented in this file.
   when a model is refused; it ended as a success.
 - **Webhook events that were waiting when the server stopped** were not moved to
   `landing` until the next event arrived. They are now moved after a restart.
+- **Editor: Ctrl+S right after typing saves the last characters too.** Within a
+  few milliseconds of the last keystroke the file was written without them.
+- Hints no longer cover the buttons of a page they are not about, or the tabs
+  above the one they are about, and no longer keep the page rendering while they
+  are shown. The hints about the DAG and the Alt+number keys say what these do.
+- Table cells coloured by a rule have text that can be read in every theme.
+- Agent sidebar: code inside bold and in table cells is shown as code, and a
+  long command wraps instead of running off the edge.
+- The first page of the tour no longer says that data never leaves your network:
+  it can, when you choose a hosted model or run havn on a server.
 - A user with the attribute `simple_only` got 403 on public dashboard links that
   open for anyone who is not signed in. A dashboard link that needs an account
   still refuses them.

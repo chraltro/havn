@@ -1,37 +1,35 @@
 import { useCopy } from "../context";
-import { Assumptions, Caveat } from "../parts/Basis";
+import { Caveat } from "../parts/Basis";
+import Disclosure from "../parts/Disclosure";
+import Method from "../parts/Method";
 import { columnLabel } from "../strings";
 import StepShell, { type StepProps } from "./StepShell";
 
+/** What the answer will be. How it is calculated is open from the start when a model wrote it, for the person to read before it runs. */
 export default function PlanReviewStep(p: StepProps) {
   const { locale, t } = useCopy();
   const { summary, sources, steps, assumptions, result_columns, labels, origin, choices, caveat } = p.step.props;
+  const step = { ...p.step, title: p.step.body || p.step.title, body: null };
   return (
-    <StepShell {...p} asks={{ action: "change", back: t("change.back") }}>
-      <p>{summary}</p>
+    <StepShell {...p} step={step} asks={{ action: "change", back: t("change.back") }}>
+      <p className="sv-cap">{summary}</p>
       <Caveat text={caveat} />
-      <section className="sv-section">
-        <h2>{t("plan.steps")}</h2>
-        <ol className="sv-rows sv-numbered">
-          {steps.map((s: string, i: number) => (
-            <li key={i}>{s}</li>
-          ))}
-        </ol>
-      </section>
-      <Assumptions lines={assumptions} />
       <dl className="sv-facts">
+        <dt>{t("plan.columns")}</dt>
+        <dd>{result_columns.map((c: string) => columnLabel(locale, c, labels?.[c.toLowerCase()])).join(", ")}</dd>
         {choices?.length > 0 && (
           <>
             <dt>{t("plan.choices")}</dt>
             <dd>{choices.join(". ")}</dd>
           </>
         )}
-        <dt>{t("plan.columns")}</dt>
-        <dd>{result_columns.map((c: string) => columnLabel(locale, c, labels?.[c.toLowerCase()])).join(", ")}</dd>
-        <dt>{t("plan.sources")}</dt>
-        <dd>{sources.join(", ")}</dd>
       </dl>
-      <p className="sv-small">{t(origin === "ready" ? "plan.origin_ready" : "plan.origin_built")}</p>
+      <div className="sv-folds">
+        <Disclosure label={t("plan.how")} open={origin !== "ready"}>
+          <Method of={{ steps, assumptions, sources }} />
+          <p className="sv-small sv-part">{t(origin === "ready" ? "plan.origin_ready" : "plan.origin_built")}</p>
+        </Disclosure>
+      </div>
     </StepShell>
   );
 }

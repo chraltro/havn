@@ -35,11 +35,13 @@ interface ShellProps extends StepProps {
   notReady?: boolean;
   /** An action that needs a sentence from the user first, and the words for the way back from it. */
   asks?: { action: string; back: string };
+  /** What the step shows stands on the page itself, not in a panel. */
+  flat?: boolean;
 }
 
 /** What every step shares: title, place in the flow, error, form and the actions in the bar. */
 export default function StepShell(props: ShellProps) {
-  const { step, sending, send, children, left, note, after, answer, notReady, asks } = props;
+  const { step, sending, send, children, left, note, after, answer, notReady, asks, flat } = props;
   const { t } = useCopy();
   const leaving = useContext(LeavingContext);
   const [asking, setAsking] = useState(false);
@@ -95,15 +97,19 @@ export default function StepShell(props: ShellProps) {
       )}
       {step.body && <p className="sv-lead">{step.body}</p>}
       {ask ? (
-        <Field
-          field={{ name: "text", label: ask.label, placeholder: step.free_text.placeholder ?? undefined }}
-          value={text}
-          onChange={setText}
-          disabled={off}
-          autoFocus
-        />
-      ) : (
+        <div className="sv-panel">
+          <Field
+            field={{ name: "text", label: ask.label, placeholder: step.free_text.placeholder ?? undefined }}
+            value={text}
+            onChange={setText}
+            disabled={off}
+            autoFocus
+          />
+        </div>
+      ) : flat ? (
         children
+      ) : (
+        <div className="sv-panel">{children}</div>
       )}
       {after}
       {ask ? (

@@ -12,5 +12,9 @@ export function useCopy() {
   );
 }
 
+/** Whether this account may open the engineer view. */
+export const EngineerContext = createContext(false);
+export const useEngineerLink = () => useContext(EngineerContext);
+
 /** The element at the bottom of the window that holds the current screen's actions. */
 export const BarContext = createContext<HTMLElement | null>(null);

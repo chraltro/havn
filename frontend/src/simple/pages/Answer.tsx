@@ -4,7 +4,6 @@ import { useCopy } from "../context";
 import { when } from "../format";
 import ActionBar from "../parts/ActionBar";
 import AddToDashboard from "../parts/AddToDashboard";
-import { Assumptions } from "../parts/Basis";
 import Button from "../parts/Button";
 import Heading from "../parts/Heading";
 import LoadState from "../parts/LoadState";
@@ -31,7 +30,7 @@ export default function Answer({ slug }: { slug: string }) {
     setNote(null);
     try {
       const got = await simple.check(slug, locale);
-      setData((now) => now && { ...now, checks: got.checks, checked_at: got.checked_at });
+      setData((now) => now && { ...now, checks: got.checks, against: got.against, checked_at: got.checked_at, stale: false });
     } catch (e) {
       setNote((e as Error).message);
     } finally {
@@ -54,6 +53,15 @@ export default function Answer({ slug }: { slug: string }) {
     }
     wasRunning.current = running;
   }, [running, data, runFailed, check, t]);
+
+  // An answer updated since its last check shows a number nothing vouches for yet.
+  const stale = !!data?.stale;
+  const tried = useRef(false);
+  useEffect(() => {
+    if (!stale || running || tried.current) return;
+    tried.current = true;
+    check();
+  }, [stale, running, check]);
 
   // The button that said "keep it" is gone, and the keyboard with it.
   const wasAsking = useRef(false);
@@ -92,27 +100,48 @@ export default function Answer({ slug }: { slug: string }) {
   return (
     <div className="sv-page">
       <Heading name={answer.title} />
-      <p className="sv-lead">{answer.summary}</p>
-      <ResultView
-        title={answer.title}
-        headline={data.headline}
-        caveat={answer.caveat}
-        table={data.table}
-        chart={data.chart}
-        checks={data.checks}
-        drillParams={data.drill_params}
-        loadDrill={loadDrill}
-      >
-        <section className="sv-section">
-          <h2>{t("answer.how")}</h2>
-          <ol className="sv-rows sv-numbered">
-            {answer.steps.map((s, i) => (
-              <li key={i}>{s}</li>
-            ))}
-          </ol>
-        </section>
-        <Assumptions lines={answer.assumptions} />
-      </ResultView>
+      <article className="sv-panel">
+        <ResultView
+          title={answer.title}
+          headline={data.headline}
+          caveat={answer.caveat}
+          table={data.table}
+          chart={data.chart}
+          checks={data.checks}
+          against={data.against}
+          checksState={busy === "check" ? "running" : stale ? "stale" : null}
+          dated={
+            <>
+              <span>
+                {t("answer.built", {
+                  built: when(locale, data.freshness.last_built_at),
+                  synced: when(locale, data.freshness.last_sync_at),
+                })}
+              </span>
+              <button type="button" className="sv-textlink" disabled={off} onClick={check}>
+                {t(busy === "check" ? "answer.fetching" : "answer.check")}
+              </button>
+              {can.refresh && (
+                <button type="button" className="sv-textlink" disabled={off} onClick={refresh}>
+                  {t("answer.refresh")}
+                </button>
+              )}
+            </>
+          }
+          method={answer}
+          last={
+            can.delete &&
+            !off &&
+            !asking && (
+              <button ref={deleteLink} type="button" className="sv-textlink sv-delete" onClick={() => setAsking(true)}>
+                {t("answer.delete")}
+              </button>
+            )
+          }
+          drillParams={data.drill_params}
+          loadDrill={loadDrill}
+        />
+      </article>
       {asking ? (
         <ActionBar note={note ?? undefined} left={<span role="alert">{t("answer.delete_ask")}</span>}>
           <Button key="keep" autoFocus disabled={busy !== null} onClick={() => setAsking(false)}>
@@ -125,33 +154,9 @@ export default function Answer({ slug }: { slug: string }) {
       ) : (
         <ActionBar
           note={note ?? undefined}
-          left={
-            <>
-              <span role="status">
-                {running
-                  ? t("answer.refreshing")
-                  : t("answer.built", {
-                      built: when(locale, data.freshness.last_built_at),
-                      synced: when(locale, data.freshness.last_sync_at),
-                    })}
-              </span>
-              {can.delete && !off && (
-                <button ref={deleteLink} type="button" className="sv-textlink" onClick={() => setAsking(true)}>
-                  {t("answer.delete")}
-                </button>
-              )}
-            </>
-          }
+          left={<span role="status">{running && t("answer.refreshing")}</span>}
         >
-          <Button disabled={off} onClick={check}>
-            {t(busy === "check" ? "answer.fetching" : "answer.check")}
-          </Button>
           <AddToDashboard slug={slug} disabled={off} say={setNote} />
-          {can.refresh && (
-            <Button kind="primary" disabled={off} onClick={refresh}>
-              {t("answer.refresh")}
-            </Button>
-          )}
         </ActionBar>
       )}
     </div>

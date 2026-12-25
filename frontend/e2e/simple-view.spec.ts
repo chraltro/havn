@@ -122,9 +122,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         await shot("00-account");
         await page.getByLabel("Oppsettskode").fill(SETUP_CODE);
         await button(page, "Opprett konto").click();
-        await expect(heading(page, /Ingen data er koblet/)).toBeVisible();
+        await expect(heading(page, "Få svar fra egne tall")).toBeVisible();
         await expect(page).toHaveURL(/\/simple$/);
-        await expect(page.getByRole("button")).toHaveCount(1);
+        await expect(page.getByRole("main").getByRole("button", { name: "Koble til en datakilde" })).toHaveCount(1);
         await fits();
         await shot("01-empty");
       });
@@ -164,20 +164,23 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
 
       await test.step("6. how it will be calculated", async () => {
         await button(page, /Omsetning per kunde per måned/).click();
-        await expect(heading(page, "Slik blir det regnet ut")).toBeVisible({ timeout: 30_000 });
+        await expect(heading(page, "Omsetning per kunde per måned")).toBeVisible({ timeout: 30_000 });
         await expect(page.getByText("Kreditnotaer trekkes fra", { exact: false }).first()).toBeVisible();
+        await expect(page.getByText("Du får")).toBeVisible();
+        // A ready question keeps its tables and steps to itself until someone asks.
+        await expect(page.getByText("landing.demo_invoice")).toBeHidden();
         await fits();
         await shot("06-plan");
       });
 
       await test.step("7. four tasks", async () => {
-        await button(page, "Bygg dette").click();
-        await expect(heading(page, "Bygger svaret")).toBeVisible();
+        await button(page, "Regn ut").click();
+        await expect(heading(page, "Regner ut svaret")).toBeVisible();
         // One look at the whole list: the build can finish between two separate ones.
         await expect(page.getByRole("main").getByRole("listitem")).toContainText([
           "Skriver beregningene",
           "Kontrollerer dem",
-          "Bygger tabellene",
+          "Regner ut tallene",
           "Avstemmer mot kildene",
         ]);
         await shot("07-building");
@@ -185,13 +188,18 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
 
       await test.step("8. the answer and its checks", async () => {
         await expect(heading(page, "Svaret")).toBeVisible({ timeout: 60_000 });
+        await expect(page.getByText(/^Kontrollert mot regnskapet\. Alle \d+ kontroller stemmer\.$/)).toBeVisible();
+        await expect(page.locator("figure svg")).toBeVisible();
+        await fits();
+        await shot("08-answer");
+        await button(page, /Vis kontrollene/).click();
         const checks = page.getByRole("listitem");
         await expect(checks.filter({ hasText: "Hver sum stemmer med radene bak" })).toContainText("Stemmer");
         await expect(checks.filter({ hasText: "Salgsinntekter i hovedboken" })).toContainText(/Begge gir [\d\s]+,\d\d/);
-        await expect(page.locator("figure svg")).toBeVisible();
+        await button(page, "Vis tallene").click();
         await expect(page.getByRole("table")).toBeVisible();
         await fits();
-        await shot("08-answer");
+        await shot("08-answer-open");
       });
 
       await test.step("9. the rows behind one number", async () => {

@@ -54,28 +54,33 @@ function errorInNorwegian(message) {
 const CONFIG_WAIT_MS = 1500;
 
 /**
- * "nb" on a server that opens with the simple view in Norwegian, otherwise
- * "en"; null until the server has said which.
+ * The page's language and look: Norwegian on a server that opens with the
+ * simple view in Norwegian, and the simple view's own look where that is the
+ * view people come to. Null until the server has said which.
  */
-function useLoginLocale() {
-  const [locale, setLocale] = useState(null);
+function useLogin() {
+  const [login, setLogin] = useState(null);
   useEffect(() => {
     let stopped = false;
-    const settle = (value) => !stopped && setLocale((known) => known ?? value);
+    const settle = (value) => !stopped && setLogin((known) => known ?? value);
+    const plainEnglish = { locale: "en", simple: false };
     simpleConfig().then(
-      (c) => settle(c.enabled && c.default_view === "simple" && c.locale === "nb" ? "nb" : "en"),
-      () => settle("en"),
+      (c) => {
+        const simple = c.enabled && c.default_view === "simple";
+        settle({ locale: simple && c.locale === "nb" ? "nb" : "en", simple });
+      },
+      () => settle(plainEnglish),
     );
-    const timer = setTimeout(() => settle("en"), CONFIG_WAIT_MS);
+    const timer = setTimeout(() => settle(plainEnglish), CONFIG_WAIT_MS);
     return () => {
       stopped = true;
       clearTimeout(timer);
     };
   }, []);
-  return locale;
+  return login;
 }
 
-function Field({ id, label, hint, value, onChange, type, required, ...rest }) {
+function Field({ st, id, label, hint, value, onChange, type, required, ...rest }) {
   return (
     <div style={st.fieldGroup}>
       <label htmlFor={id} style={st.label}>{label}</label>
@@ -95,7 +100,7 @@ function Field({ id, label, hint, value, onChange, type, required, ...rest }) {
 
 export default function LoginPage({ onLogin, needsSetup }) {
   const { setupCodeRequired } = useAuth();
-  const locale = useLoginLocale();
+  const login = useLogin();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -103,13 +108,20 @@ export default function LoginPage({ onLogin, needsSetup }) {
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
 
-  if (!locale) return null;
+  if (!login) return null;
+  const { locale, simple } = login;
+  const st = simple ? quiet : loud;
   const t = TEXT[locale];
   const norwegian = locale === "nb";
   const needsCode = needsSetup && setupCodeRequired;
 
   async function handleSubmit(e) {
     e.preventDefault();
+    const missing = [...e.currentTarget.querySelectorAll("[aria-required]")].find((field) => !field.value);
+    if (missing) {
+      missing.focus();
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -141,7 +153,7 @@ export default function LoginPage({ onLogin, needsSetup }) {
     <div style={st.backdrop} lang={locale}>
       <form onSubmit={handleSubmit} style={st.card} aria-label={needsSetup ? t.createForm : t.signIn}>
         <div style={st.logo}>
-          <img src="/logo.svg" alt="havn" width="48" height="48" style={{ marginBottom: "8px" }} />
+          <img src="/logo.svg" alt="havn" width={simple ? 40 : 48} height={simple ? 40 : 48} style={{ marginBottom: "8px" }} />
           <div>havn</div>
         </div>
         <div style={st.subtitle}>{needsSetup ? t.createLead : t.signInLead}</div>
@@ -150,25 +162,25 @@ export default function LoginPage({ onLogin, needsSetup }) {
 
         {needsCode && (
           <Field
-            id="login-setup-code" label={t.code} hint={t.codeHint} value={setupCode} onChange={setSetupCode}
+            st={st} id="login-setup-code" label={t.code} hint={t.codeHint} value={setupCode} onChange={setSetupCode}
             required autoFocus autoComplete="off" spellCheck={false}
           />
         )}
         {needsSetup && (
           <Field
-            id="login-display-name" label={t.displayName} hint={t.displayNameHint}
+            st={st} id="login-display-name" label={t.displayName} hint={t.displayNameHint}
             value={displayName} onChange={setDisplayName}
           />
         )}
         <Field
-          id="login-username" label={t.username} hint={hints ? t.usernameHint : undefined}
+          st={st} id="login-username" label={t.username} hint={hints ? t.usernameHint : undefined}
           value={username} onChange={setUsername} required autoFocus={!needsCode}
         />
         <Field
-          id="login-password" label={t.password} hint={hints ? t.passwordHint : undefined}
+          st={st} id="login-password" label={t.password} hint={hints ? t.passwordHint : undefined}
           value={password} onChange={setPassword} type="password" required
         />
-        <button type="submit" disabled={loading || !username || !password || (needsCode && !setupCode)} style={st.btn} aria-label={action}>
+        <button type="submit" disabled={loading || (!simple && (!username || !password || (needsCode && !setupCode)))} style={st.btn} aria-label={action}>
           {loading ? t.working : action}
         </button>
       </form>
@@ -176,7 +188,7 @@ export default function LoginPage({ onLogin, needsSetup }) {
   );
 }
 
-const st = {
+const loud = {
   backdrop: { display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", background: "var(--havn-bg)", fontFamily: "var(--havn-font)" },
   card: { width: "360px", padding: "36px", background: "var(--havn-bg-secondary)", border: "1px solid var(--havn-border)", borderRadius: "var(--havn-radius-lg)", display: "flex", flexDirection: "column", gap: "16px", boxShadow: "0 4px 24px rgba(0,0,0,0.15)" },
   logo: { display: "flex", flexDirection: "column", alignItems: "center", fontSize: "36px", fontWeight: 800, fontFamily: "var(--havn-font)", color: "var(--havn-accent)", textAlign: "center", letterSpacing: "-2px" },
@@ -186,4 +198,17 @@ const st = {
   label: { fontSize: "11px", fontWeight: 600, color: "var(--havn-text-secondary)", textTransform: "uppercase", letterSpacing: "0.5px" },
   input: { padding: "10px 12px", background: "var(--havn-bg-tertiary)", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-text)", fontSize: "14px" },
   btn: { padding: "11px", background: "var(--havn-green)", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-on-green)", cursor: "pointer", fontSize: "14px", fontWeight: 600, marginTop: "4px" },
+};
+
+/** The simple view's panel, fields and button. */
+const quiet = {
+  backdrop: loud.backdrop,
+  card: { width: "400px", maxWidth: "100vw", padding: "32px", background: "var(--havn-bg-tertiary)", border: "1px solid var(--havn-border)", borderRadius: "var(--havn-radius-lg)", display: "flex", flexDirection: "column", gap: "20px" },
+  logo: { display: "flex", flexDirection: "column", alignItems: "center", fontSize: "26px", fontWeight: 500, color: "var(--havn-text)", letterSpacing: "-0.015em" },
+  subtitle: { fontSize: "16px", color: "color-mix(in srgb, var(--havn-text) 30%, var(--havn-text-secondary))", textAlign: "center" },
+  error: { ...loud.error, borderRadius: "var(--havn-radius)", color: "color-mix(in srgb, var(--havn-text) 25%, var(--havn-red))", fontSize: "15px" },
+  fieldGroup: { display: "flex", flexDirection: "column", gap: "6px" },
+  label: { fontSize: "15px", fontWeight: 500, color: "var(--havn-text)" },
+  input: { height: "48px", padding: "0 14px", background: "var(--havn-bg-tertiary)", border: "1px solid var(--havn-text-secondary)", borderRadius: "var(--havn-radius)", color: "var(--havn-text)", fontSize: "16px" },
+  btn: { minHeight: "48px", background: "var(--havn-accent)", border: "1px solid var(--havn-accent)", borderRadius: "var(--havn-radius)", color: "var(--havn-on-accent)", cursor: "pointer", fontSize: "15px", fontWeight: 500, marginTop: "4px" },
 };

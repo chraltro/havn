@@ -1,10 +1,10 @@
 import { useEffect } from "react";
 import { useCopy } from "../context";
 import { chosenPeriod, dashboards, PERIODS, type Dashboard } from "../dashboards";
-import { measured, period } from "../format";
+import { measured, period, when } from "../format";
 import { useLoad } from "../pages/useLoad";
 import { useStaleChecks } from "../pages/useStaleChecks";
-import { checksLine } from "../summary";
+import { checksLine, trustLine } from "../summary";
 import type { AnswerCard } from "../types";
 import Link from "./Link";
 import Mark from "./Mark";
@@ -29,8 +29,8 @@ function CheckLine({ answer, checking }: { answer: AnswerCard; checking: boolean
   const line = checksLine(locale, answer.checks, answer.status, checking);
   return (
     <p className="sv-line sv-small">
-      <Mark tone={line.tone} />
-      <span>{line.text}</span>
+      {line.tone !== "pass" && <Mark tone={line.tone} />}
+      <span>{trustLine(locale, line, answer.updated_at && when(locale, answer.updated_at))}</span>
     </p>
   );
 }
@@ -57,7 +57,7 @@ export default function FrontDashboard({ dashboard, answers, checking, reload }:
   const shown = (PERIODS as readonly string[]).includes(id) ? t(`period.${id as (typeof PERIODS)[number]}`) : period(locale, `${id}-01`, "month");
   const others = answers.filter((a) => !dashboard.tiles.some((x) => x.answer === a.slug));
   return (
-    <div className="sv-wide sv-dash sv-front">
+    <div className="sv-front">
       <div className="sv-dash-head">
         <h2 className="sv-front-title">
           <Link href={href}>{dashboard.title}</Link>

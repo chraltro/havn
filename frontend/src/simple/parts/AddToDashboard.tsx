@@ -81,6 +81,7 @@ export default function AddToDashboard({ slug, disabled, say }: Props) {
   return (
     <span className="sv-menu" ref={box} onKeyDown={open ? step : undefined}>
       <Button
+        kind="primary"
         disabled={disabled || busy}
         aria-expanded={list.dashboards.length > 1 ? open : undefined}
         aria-haspopup={list.dashboards.length > 1 ? "menu" : undefined}

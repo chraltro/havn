@@ -104,6 +104,14 @@ describe("the lines under a figure", () => {
     expect(headlineSentence("nb", bare, preview.columns)).toBe("");
   });
 
+  it("tells of the answer's second number in the same period", () => {
+    const month = { ...headline, top: null, count: null, also: [{ label: "Dekningsgrad i prosent", value: 40.4, previous: 35 }] };
+    expect(plain(headlineSentence("nb", month, []))).toBe(
+      "Oktober 2026 viste 1 488 151. Dekningsgrad i prosent: 40,40, mot 35,00 i oktober 2026.",
+    );
+    expect(plain(headlineSentence("en", { ...month, also: [{ ...month.also[0], label: "Margin", previous: null }] }, []))).toMatch(/Margin: 40\.40?\.$/);
+  });
+
   it("says what happened in the period asked about, and that the question took something else for granted", () => {
     const margin = {
       ...headline, unit: "%", grain: "month", top: null, count: null,

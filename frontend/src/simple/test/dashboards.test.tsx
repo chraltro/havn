@@ -3,7 +3,7 @@ import { act, cleanup, configure, screen, waitFor, within } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import AddToDashboard from "../parts/AddToDashboard";
 import Tile from "../parts/Tile";
-import { spans } from "../parts/TileGrid";
+import { sixths, spans } from "../parts/TileGrid";
 import Dashboard from "../pages/Dashboard";
 import Dashboards from "../pages/Dashboards";
 import type { Dashboard as DashboardData, DashboardList, Tile as TileData } from "../dashboards";
@@ -60,8 +60,7 @@ describe("a dashboard", () => {
     const text = plain(tile.textContent);
     expect(text).toContain("6 412 225desember 2025 til november 2026");
     expect(text).toContain("−1,7 % mot de tolv månedene før");
-    expect(text).toContain("Stemmer med: Salg og varekostnad i hovedboken");
-    expect(text).toContain("Oppdatert");
+    expect(text).toContain("Kontrollert, oppdatert");
     expect(within(tile).getByRole("link")).toHaveAttribute("href", "/simple/a/gross-margin-per-month");
   });
 
@@ -183,7 +182,7 @@ describe("one tile", () => {
     const trust = board().tiles[0].trust!;
     expect(text({ trust: { ...trust, checks: [] } })).toContain("Ikke kontrollert ennå.");
     expect(text({ trust: { ...trust, checks: [{ id: "control_x", label: "Hovedboken", status: "pass" }], stale: true } })).toContain(
-      "Ikke kontrollert etter siste bygging.",
+      "Ikke kontrollert etter siste oppdatering.",
     );
     expect(text({ trust: { ...trust, checks: [{ id: "c", label: "Hovedboken", status: "fail", detail: "Avviker med 10,00" }] } })).toContain(
       "Hovedboken: Avviker med 10,00.",
@@ -223,6 +222,12 @@ describe("the grid", () => {
     expect(spans(["small", "wide"], 2)).toEqual([2, 2]);
     expect(spans(["small"], 3)).toEqual([3]);
     expect(spans([], 3)).toEqual([]);
+  });
+
+  it("lets two wide tiles share a row", () => {
+    expect(sixths(["wide", "wide", "wide", "small", "wide"])).toEqual([3, 3, 4, 2, 6]);
+    expect(sixths(["wide", "wide", "wide"])).toEqual([3, 3, 6]);
+    expect(sixths(["small", "small", "small"])).toEqual([2, 2, 2]);
   });
 });
 
