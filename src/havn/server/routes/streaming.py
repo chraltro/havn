@@ -20,7 +20,7 @@ import threading
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 
-from havn.engine.streaming.webhook import FlushWorker, append_event
+from havn.engine.streaming.webhook import STAGING_TABLE, FlushWorker, append_event
 from havn.engine.utils import validate_identifier
 from havn.server.deps import (
     DbConnAutoCreate,
@@ -56,6 +56,24 @@ def _get_flush_worker() -> FlushWorker:
             _worker = FlushWorker(shared_conn=wq.conn)
             _worker.start()
     return _worker
+
+
+def start_flush_worker_if_staged() -> None:
+    """Start the worker when events from before a restart are in the staging table.
+
+    Otherwise the first webhook starts it. Events that have been moved count
+    too: the worker is also what deletes them.
+    """
+    from havn.engine.write_queue import cursor_for
+    from havn.server.deps import _get_shared_conn
+
+    cur = cursor_for(_get_shared_conn())
+    try:
+        staged = cur.execute(f"SELECT 1 FROM {STAGING_TABLE} LIMIT 1").fetchone()
+    finally:
+        cur.close()
+    if staged:
+        _get_flush_worker()
 
 
 def shutdown_flush_worker() -> None:

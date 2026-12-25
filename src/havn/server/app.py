@@ -69,7 +69,8 @@ async def _lifespan(app: FastAPI):
     """Server lifecycle hooks.
 
     On startup, start the DuckLake maintenance scheduler if the configured
-    backend is DuckLake (no-op for DuckDB).
+    backend is DuckLake (no-op for DuckDB), the live runner if the project has
+    a live model, and the streaming flush worker if webhook events are waiting.
 
     On shutdown, stop the live runner, the streaming flush worker and the
     maintenance loop, then close the warehouse connection: they all use it.
@@ -107,6 +108,13 @@ async def _lifespan(app: FastAPI):
         start_live_runner()
     except Exception as e:
         logger.warning("Live runner not started: %s", e)
+
+    try:
+        from havn.server.routes.streaming import start_flush_worker_if_staged
+
+        start_flush_worker_if_staged()
+    except Exception as e:
+        logger.warning("Webhook flush worker not started: %s", e)
 
     yield
 

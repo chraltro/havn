@@ -171,6 +171,8 @@ All notable changes to havn are documented in this file.
   the live runner, and in the scratch check of a change set. It is now refused
   there too. `havn transform` ends with exit code 1 and sends the failure alert
   when a model is refused; it ended as a success.
+- **Webhook events that were waiting when the server stopped** were not moved to
+  `landing` until the next event arrived. They are now moved after a restart.
 - A user with the attribute `simple_only` got 403 on public dashboard links that
   open for anyone who is not signed in. A dashboard link that needs an account
   still refuses them.

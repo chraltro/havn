@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -72,3 +74,30 @@ def test_manual_flush_empties_backlog(client):
         "SELECT COUNT(*) FROM landing.events"
     ).fetchone()[0]
     assert rows == 3
+
+
+@pytest.mark.parametrize("staged", [True, False])
+def test_events_staged_before_a_restart_are_moved(client, monkeypatch, staged):
+    """The worker starts with the server when there is something to move, and only then."""
+    from havn.engine.streaming.webhook import FlushWorker, append_event
+    from havn.server.deps import _get_write_queue
+    from havn.server.routes import streaming as streaming_route
+
+    class Quick(FlushWorker):
+        def __init__(self, **kwargs):
+            super().__init__(flush_interval=0.05, **kwargs)
+
+    monkeypatch.setattr(streaming_route, "FlushWorker", Quick)
+    conn = _get_write_queue().conn
+    if staged:
+        append_event(conn, "orders", {"id": 1})
+    with client:  # runs the server's start-up; no webhook arrives
+        assert (streaming_route._worker is not None) is staged
+        deadline = time.monotonic() + 20
+        while client.get("/api/streaming/webhook/status").json()["backlog"]:
+            assert time.monotonic() < deadline, "the staged event was never moved"
+            time.sleep(0.05)
+        if staged:
+            assert _get_write_queue().conn.cursor().execute(
+                "SELECT payload->>'id' FROM landing.orders").fetchall() == [("1",)]
+    assert streaming_route._worker is None
