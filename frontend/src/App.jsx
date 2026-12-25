@@ -63,7 +63,7 @@ const LivePanel = lazyWithPreload(() => import("./LivePanel"));
 const AskPanel = lazyWithPreload(() => import("./AskPanel"));
 const WikiPanel = lazyWithPreload(() => import("./WikiPanel"));
 const GitReviewsPanel = lazyWithPreload(() => import("./GitReviewsPanel"));
-const OrchestrationPanel = lazyWithPreload(() => import("./OrchestrationPanel"));
+const OrchestrationPanel = lazyWithPreload(() => import("./orchestration/OrchestrationPanel"));
 const ResourcePanel = lazyWithPreload(() => import("./ResourcePanel"));
 const ReportsPanel = lazyWithPreload(() => import("./ReportsPanel"));
 const DashboardsPage = lazyWithPreload(() => import("./DashboardsSection"));

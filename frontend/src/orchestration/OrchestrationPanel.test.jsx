@@ -9,7 +9,7 @@ const cancelJobRun = vi.fn();
 const getJobRun = vi.fn();
 const getOrchestrationDag = vi.fn();
 
-vi.mock("./api", () => ({
+vi.mock("../api", () => ({
   api: {
     listJobs: (...args) => listJobs(...args),
     runJob: (...args) => runJob(...args),
@@ -19,7 +19,7 @@ vi.mock("./api", () => ({
     getOrchestrationDag: (...args) => getOrchestrationDag(...args),
   },
 }));
-vi.mock("./PipelineContext", () => ({ usePipeline: () => ({ running: false }) }));
+vi.mock("../PipelineContext", () => ({ usePipeline: () => ({ running: false }) }));
 
 const { default: OrchestrationPanel } = await import("./OrchestrationPanel");
 
