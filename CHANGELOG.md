@@ -106,6 +106,12 @@ All notable changes to havn are documented in this file.
   `scheduler.timezone` set, a report's schedule is now read in that zone, as
   streams and jobs already were; it used to be read in the server's local time,
   which is still what applies without the setting.
+- **One set of documentation.** The wiki in the web UI and the website now show
+  the same pages, and every page has been checked against the code. The website
+  gains the pages that only the wiki had, and the wiki those that only the
+  website had. All addresses are as before. The CLI and API references list
+  every command and every endpoint. Settings that havn accepts but does not use
+  are described as such.
 
 ### Fixed
 
