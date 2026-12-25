@@ -95,7 +95,7 @@ my-project/
   CLAUDE.md             # Instructions for AI agents
   .cursorrules          # The same, for Cursor
   .github/copilot-instructions.md   # The same, for Copilot
-  .havn/                # Local state (not committed)
+  .havn/                # Local state (not committed, except pull requests in prs/)
   warehouse.duckdb      # Created after first pipeline run
 ```
 

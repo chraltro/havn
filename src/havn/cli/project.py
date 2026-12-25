@@ -315,25 +315,17 @@ def init(
 
     # Config files (both empty and sample projects)
     _write(target / ".env", ENV_TEMPLATE, encoding="utf-8")
-    gitignore_text = (
+    from havn.engine.local_state import root_gitignore_lines
+
+    gitignore_text = "\n".join([
         # Every environment's warehouse (warehouse.duckdb, prod.duckdb, ...).
-        "*.duckdb\n*.duckdb.wal\n"
-        ".havn/catalog.ducklake\n.havn/catalog.ducklake.wal\n.havn/data/\n"
-        "__pycache__/\n*.pyc\n.venv/\n.env\noutput/\n_snapshots/\n"
-        ".havn/pr-build/\n"
-        ".havn/deploy/\n"
-        # One warehouse per git branch (branches: in project.yml).
-        ".havn/branches/\n"
-        # The `havn serve` lockfile: runtime state, never shared.
-        ".havn/serve.json\n"
-        # The scheduler's one-per-warehouse lock files: runtime state.
-        ".havn/scheduler/\n"
-        # Agent change sets and `havn ask --continue` history: local state.
-        ".havn/changesets/\n.havn/ask/\n"
+        "*.duckdb", "*.duckdb.wal",
+        "__pycache__/", "*.pyc", ".venv/", ".env", "output/", "_snapshots/",
+        *root_gitignore_lines(),
         # Installed package sources are reproducible from havn_packages.lock,
         # which IS committed. Only the checkout is ignored.
-        "havn_packages/\n"
-    )
+        "havn_packages/",
+    ]) + "\n"
     gitignore = target / ".gitignore"
     if gitignore.exists():
         # Kept, not overwritten (--force) -- but an existing .gitignore that
@@ -362,7 +354,8 @@ def init(
         "  share PRs with your team. Each developer runs their own havn\n"
         "  locally; PR state travels with the repository.\n"
         "- `pr-build/` — Transient git worktrees used by `havn pr build`.\n"
-        "  Automatically cleaned up after each build. Gitignored.\n",
+        "  Automatically cleaned up after each build. Gitignored.\n\n"
+        "Everything that holds warehouse data, such as `snapshots/`, is gitignored.\n",
         encoding="utf-8",
     )
     (havn_dir / "prs").mkdir(exist_ok=True)

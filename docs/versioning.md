@@ -52,12 +52,7 @@ rewind:
 
 These are the defaults, except that there is no storage limit and nothing is excluded. Old files are deleted after each build.
 
-The files hold your data. The `.gitignore` that `havn init` writes does not cover them, so add these two lines to it if the project is in git:
-
-```
-.havn/snapshots/
-.havn/metadata/
-```
+The files hold your data, so they must not be committed. The `.gitignore` that `havn init` writes covers them. For a project that was made with an older version, `havn serve` adds the missing lines to `.havn/.gitignore`. A file that git already tracks stays tracked: take it out with `git rm --cached -r .havn/snapshots`.
 
 ### API
 

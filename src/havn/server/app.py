@@ -79,6 +79,9 @@ async def _lifespan(app: FastAPI):
 
     setup_guard.configure(PROJECT_DIR)
     _close_out_interrupted_work()
+    from havn.engine.local_state import ensure_ignored
+
+    ensure_ignored(PROJECT_DIR)
     try:
         from havn.engine.streaming.maintenance import MaintenanceConfig, MaintenanceScheduler
         from havn.engine.write_queue import cursor_for

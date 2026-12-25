@@ -144,6 +144,12 @@ All notable changes to havn are documented in this file.
   AWS keys and the `Authorization` header of a REST API were not. Every
   parameter a connector calls secret is now hidden, and so are other keys that
   look like one and logins inside addresses.
+- **Warehouse data under `.havn/` could be committed to git.** The `.gitignore`
+  from `havn init` did not cover Pipeline Rewind's copies of the tables
+  (`.havn/snapshots/`), `.havn/metadata/` or the check results of the simple
+  view. It does now, and `havn serve` adds what an existing project lacks to
+  `.havn/.gitignore`. Your own `.gitignore` is not changed. If
+  `git ls-files .havn/snapshots` lists files, they are already in the history.
 - A user with the attribute `simple_only` got 403 on public dashboard links that
   open for anyone who is not signed in. A dashboard link that needs an account
   still refuses them.
