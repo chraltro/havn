@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { api } from "./api";
 import ChartPanel from "./ChartPanel";
+import { pivotByColor } from "./charts/columns";
 import SortableTable from "./SortableTable";
 import LoadError from "./LoadError";
 
@@ -34,19 +35,7 @@ export function pivotForChart(result, chart) {
     const yi = chart.y.map((y) => columns.indexOf(y));
     return { columns: [chart.x, ...chart.y], rows: rows.map((r) => [r[xi], ...yi.map((i) => r[i])]) };
   }
-  const si = columns.indexOf(chart.series);
-  const vi = columns.indexOf(chart.y[0]);
-  const seriesValues = [...new Set(rows.map((r) => String(r[si])))];
-  const byX = new Map();
-  for (const r of rows) {
-    const key = String(r[xi]);
-    if (!byX.has(key)) byX.set(key, { x: r[xi], vals: {} });
-    byX.get(key).vals[String(r[si])] = r[vi];
-  }
-  return {
-    columns: [chart.x, ...seriesValues],
-    rows: [...byX.values()].map((e) => [e.x, ...seriesValues.map((s) => e.vals[s] ?? null)]),
-  };
+  return pivotByColor(columns, rows, { x: chart.x, y: chart.y[0], color: chart.series });
 }
 
 function AnswerChart({ result, chart }) {
@@ -68,7 +57,7 @@ function AnswerChart({ result, chart }) {
   if (!data) return null;
   return (
     <div style={st.chartBox}>
-      <ChartPanel columns={data.columns} rows={data.rows} forcedType={chart.type} compact />
+      <ChartPanel columns={data.columns} rows={data.rows} forcedType={chart.type} wide={!!chart.series} compact />
     </div>
   );
 }
