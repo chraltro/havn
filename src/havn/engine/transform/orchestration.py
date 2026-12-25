@@ -272,30 +272,13 @@ def _evaluate_deny_rules(
     if not deny_rules:
         return {}
 
-    from sqlglot import exp as _exp
+    from .deny import violated_rules
 
     out: dict[str, str] = {}
     for model in models:
-        parsed = model.ast
-        if parsed is None:
-            continue  # parse errors surface elsewhere
-        schema_lower = model.schema.lower()
-        referenced: set[str] = set()
-        for col in parsed.find_all(_exp.Column):
-            if col.name:
-                referenced.add(col.name.lower())
-        for rule in deny_rules:
-            forbidden = {s.lower() for s in (rule.forbid_in_schemas or [])}
-            if schema_lower not in forbidden:
-                continue
-            col = (rule.column or "").lower()
-            if col and col in referenced:
-                reason = f" ({rule.reason})" if rule.reason else ""
-                out[model.full_name] = (
-                    f"column {rule.column!r} forbidden in schema "
-                    f"{model.schema!r}{reason}"
-                )
-                break
+        for rule in violated_rules(model, deny_rules)[:1]:
+            reason = f" ({rule.reason})" if rule.reason else ""
+            out[model.full_name] = f"column {rule.column!r} forbidden in schema {model.schema!r}{reason}"
     return out
 
 

@@ -145,7 +145,7 @@ havn connect databricks --host adb-123.4.azuredatabricks.net --token dapi... \
 | Endpoint | Permission | Purpose |
 |----------|------------|---------|
 | `GET /api/connectors/available` | read | Connector types and their parameters |
-| `GET /api/connectors` | read | Connectors in this project |
+| `GET /api/connectors` | read | Connectors in this project. Passwords, tokens and keys are shown as `***` |
 | `GET /api/connectors/health` | read | Last run of every ingest script |
 | `POST /api/connectors/test` | execute | Test a connection: `connector_type`, `config` |
 | `POST /api/connectors/discover` | execute | List what the source has: `connector_type`, `config` |

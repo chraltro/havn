@@ -217,6 +217,28 @@ class TestVersionsAPI:
 # ---------------------------------------------------------------------------
 
 
+def test_version_restore_keeps_whole_number_totals(tmp_path: Path):
+    """New files keep every digit; a file from an earlier version gets its recorded type back."""
+    from havn.engine.versioning import create_version, restore_version
+
+    big = 123456789012345678901234567890
+    conn = duckdb.connect(str(tmp_path / "w.duckdb"))
+    try:
+        conn.execute(f"CREATE SCHEMA gold; CREATE TABLE gold.t AS SELECT sum({big}::HUGEINT) AS total")
+        version = create_version(conn, tmp_path)["version_id"]
+        conn.execute("UPDATE gold.t SET total = 0")
+        assert restore_version(conn, tmp_path, version)["tables_restored"] == 1
+        assert conn.execute("SELECT typeof(total), total FROM gold.t").fetchone() == ("HUGEINT", big)
+
+        conn.execute("UPDATE gold.t SET total = 7")
+        path = tmp_path / "_snapshots" / version / "gold.t.parquet"
+        conn.execute(f"COPY gold.t TO '{path}' (FORMAT PARQUET)")
+        assert restore_version(conn, tmp_path, version)["tables_restored"] == 1
+        assert conn.execute("SELECT typeof(total), total FROM gold.t").fetchone() == ("HUGEINT", 7)
+    finally:
+        conn.close()
+
+
 class TestVersioningSecurity:
     """Test path traversal and identifier injection prevention in versioning."""
 

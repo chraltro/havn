@@ -149,6 +149,50 @@ All notable changes to havn are documented in this file.
 
 ### Fixed
 
+- **`governance:` in `project.yml` was ignored.** `python: refuse`,
+  `isolation: strict` and `pii_schemas` had no effect, so users that masking or
+  row policies apply to could always run Python. A project that has the section
+  now gets what it says; a value that does not exist is an error.
+- **`streaming:` in `project.yml` was ignored.** It now sets how often webhook
+  events reach `landing`, how many at a time, and when a DuckLake warehouse is
+  tidied. See `docs/streaming.md`.
+- **`GET /api/connectors` returned secrets in clear text** to everyone who may
+  read the project: only keys with one of five names were hidden, so the access
+  token of Shopify and Databricks, the Tripletex tokens, the BigQuery key, the
+  AWS keys and the `Authorization` header of a REST API were not. Every
+  parameter a connector calls secret is now hidden, and so are other keys that
+  look like one and logins inside addresses.
+- **Warehouse data under `.havn/` could be committed to git.** The `.gitignore`
+  from `havn init` did not cover Pipeline Rewind's copies of the tables
+  (`.havn/snapshots/`), `.havn/metadata/` or the check results of the simple
+  view. It does now, and `havn serve` adds what an existing project lacks to
+  `.havn/.gitignore`. Your own `.gitignore` is not changed. If
+  `git ls-files .havn/snapshots` lists files, they are already in the history.
+- **`policies.deny` with a table in front of the column did nothing.** An entry
+  such as `silver.customers.national_id` now forbids that column. `havn validate`
+  warns about an entry that matches nothing, `forbid_in_schemas: gold` works
+  like `[gold]`, and `* EXCLUDE (national_id)` no longer counts as using it.
+- **Pipeline Rewind could restore the wrong rows.** Whether a build had the same
+  data as before was judged by the first column of a table, and by the number of
+  rows alone for a view, so a build that changed anything else was recorded with
+  the older data. All of the data is compared now. Runs recorded by an earlier
+  version may still have the wrong file.
+- **Whole-number totals came back as decimals.** A `HUGEINT` column, which is
+  what `SUM` of whole numbers gives, was restored as a rounded `DOUBLE` by
+  Rewind, `havn version restore` and the rollback of a failed deploy. It keeps
+  its type and every digit, and so do enums, intervals and the like.
+- A model that is a view can be restored in Rewind. It failed with an error.
+- **A contract with `severity: warn` failed the command.** `havn contracts` and
+  `havn check` exited with 1 for it. They now print a warning and exit with 0,
+  unless `escalate_after` has made it an error.
+- The **Scheduler** section in the web UI's settings was always empty. It lists
+  the streams that have a schedule.
+- A `.dpnb` file made with **+** on a folder in the file list was empty and did
+  not open as a notebook.
+- **Simple view:** an answer to a question about one month shows that month first,
+  and not the newest one.
+- **Simple view:** a budget or forecast is no longer asked about as if it could be
+  the same money as the sales, and an uploaded file goes by the name you gave it.
 - **A misspelled setting value in `@config` or `@model` was built anyway.** An
   unknown `incremental_strategy`, such as `mrege`, loaded the model with the
   default strategy, and an unknown `on_schema_change` counted as the default. An unknown

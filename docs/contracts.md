@@ -173,7 +173,7 @@ A freshness assertion is skipped when the contract is checked against a scratch 
 
 `severity` is `error` (the default, "must pass" in the web UI) or `warn` ("warning"). It is shown with the result, on the Home page and in the history, and `notify` only reacts to `error`. With `escalate_after: 3`, a `warn` contract counts as `error` from the third failure in a row.
 
-`havn contracts` and `havn check` exit with 1 when any contract fails, also one with `severity: warn`.
+`havn contracts` and `havn check` exit with 1 when a contract with `severity: error` fails. One with `severity: warn` is printed as a warning and does not stop a script or a CI run, unless it has become `error` through `escalate_after`.
 
 ## Running Contracts
 

@@ -344,32 +344,19 @@ def validate_models(
     # 8. Deny-list policies: refuse models in forbidden schemas that
     #    reference forbidden columns. Catches PII leaks at compile time.
     if deny_rules:
+        from .deny import violated_rules
+
         for model in models:
-            parsed = model.ast
-            if parsed is None:
-                continue  # Already reported above
-            schema_lower = model.schema.lower()
-            referenced_columns: set[str] = set()
-            for col in parsed.find_all(exp.Column):
-                if col.name:
-                    referenced_columns.add(col.name.lower())
-            for rule in deny_rules:
-                forbidden_schemas = {s.lower() for s in (rule.forbid_in_schemas or [])}
-                if schema_lower not in forbidden_schemas:
-                    continue
-                col = (rule.column or "").lower()
-                if not col:
-                    continue
-                if col in referenced_columns:
-                    reason = f"  ({rule.reason})" if rule.reason else ""
-                    errors.append(ValidationError(
-                        model=model.full_name,
-                        severity="error",
-                        message=(
-                            f"Policy violation: column '{rule.column}' is forbidden "
-                            f"in schema '{model.schema}'.{reason}"
-                        ),
-                    ))
+            for rule in violated_rules(model, deny_rules):
+                reason = f"  ({rule.reason})" if rule.reason else ""
+                errors.append(ValidationError(
+                    model=model.full_name,
+                    severity="error",
+                    message=(
+                        f"Policy violation: column '{rule.column}' is forbidden "
+                        f"in schema '{model.schema}'.{reason}"
+                    ),
+                ))
 
     # 8. Shadow bind pass: hand the SQL to the DuckDB binder.
     #

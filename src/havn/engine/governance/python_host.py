@@ -66,7 +66,11 @@ def warehouse_path(conn: duckdb.DuckDBPyConnection) -> Path | None:
 
 
 def governance_settings(project_dir: Path | None) -> dict:
-    """``governance:`` from project.yml, with defaults."""
+    """``governance:`` from project.yml, with defaults.
+
+    When project.yml cannot be read the answer is ``refuse``: the file may say
+    so, and the default would run the script. ``problem`` then holds why.
+    """
     out = {"python": "subprocess", "isolation": "best_effort", "pii_schemas": ["gold"]}
     if project_dir is None:
         return out
@@ -75,9 +79,24 @@ def governance_settings(project_dir: Path | None) -> dict:
 
         cfg = load_project(project_dir).governance
         out.update({"python": cfg.python, "isolation": cfg.isolation, "pii_schemas": list(cfg.pii_schemas)})
-    except Exception:
-        logger.debug("Could not read governance settings", exc_info=True)
+    except Exception as e:
+        logger.warning("Governed Python is refused, project.yml could not be read: %s", e)
+        out.update({"python": "refuse", "problem": str(e)})
     return out
+
+
+def _refuse_if_configured(settings: dict) -> None:
+    """Raise when this project runs no Python for governed users."""
+    if settings.get("python") != "refuse":
+        return
+    why = (
+        f"project.yml could not be read: {settings['problem']}"
+        if settings.get("problem") else "governance.python: refuse"
+    )
+    raise GovernedPythonError(
+        "Masking or row policies apply to you, and this project runs no Python for "
+        f"governed users ({why}). Ask an admin to run it."
+    )
 
 
 def _ipc(table) -> bytes:
@@ -452,11 +471,7 @@ def run_governed_script(
 ) -> ScriptOutcome:
     """Run a .py script in a governed child process for ``viewer``."""
     settings = governance_settings(project_dir)
-    if settings.get("python") == "refuse":
-        raise GovernedPythonError(
-            "Masking or row policies apply to you, and this project runs no Python for "
-            "governed users (governance.python: refuse). Ask an admin to run it."
-        )
+    _refuse_if_configured(settings)
     session, warehouse = open_session(conn, viewer, project_dir)
     process = GovernedProcess(session, cwd=project_dir or script_path.parent, warehouse=warehouse,
                               name=script_path.name)
@@ -527,11 +542,7 @@ class GovernedKernel:
         self.lock = threading.Lock()
 
     def start(self) -> None:
-        if self.settings.get("python") == "refuse":
-            raise GovernedPythonError(
-                "Masking or row policies apply to you, and this project runs no Python for "
-                "governed users (governance.python: refuse)."
-            )
+        _refuse_if_configured(self.settings)
         self.process.start()
         self.warning = check_isolation_policy(self.process, self.settings)
 
@@ -572,7 +583,10 @@ def get_kernel(conn, viewer: Viewer, project_dir: Path | None, notebook: str, *,
     with _kernels_lock:
         _reap_locked()
         kernel = _kernels.get(key)
-        if kernel is not None and (reset or not kernel.alive()):
+        # A kernel started before `governance:` was changed does not outlive the change.
+        if kernel is not None and (
+            reset or not kernel.alive() or kernel.settings != governance_settings(project_dir)
+        ):
             _kernels.pop(key, None)
             kernel.close()
             kernel = None

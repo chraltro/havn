@@ -336,9 +336,10 @@ class SentinelConfig(BaseModel):
 class DenyRule(BaseModel):
     """A single column-level deny rule.
 
-    Models in any of ``forbid_in_schemas`` may not reference ``column``.
-    Caught at compile time by ``havn check`` / ``havn transform`` and
-    again at runtime by the masking rewriter for ad-hoc queries.
+    Models in any of ``forbid_in_schemas`` may not reference ``column``: a
+    name alone, or a column of one table (``silver.customers.national_id``).
+    ``havn check`` reports a model that does and ``havn transform`` does not
+    build it (engine/transform/deny.py). Ad-hoc queries are not checked.
     """
     model_config = ConfigDict(extra="ignore")
 
@@ -392,6 +393,59 @@ class GovernanceConfig(BaseModel):
     python: str = "subprocess"
     isolation: str = "best_effort"
     pii_schemas: list[str] = Field(default_factory=lambda: ["gold"])
+
+
+GOVERNANCE_CHOICES = {
+    "python": ("subprocess", "refuse"),
+    "isolation": ("best_effort", "strict"),
+}
+
+
+def _parse_governance(raw: Any) -> GovernanceConfig:
+    """Parse ``governance:``. A value that is not one of the choices is an error.
+
+    The other optional sections fall back to their defaults on bad input. Here
+    the defaults are the permissive values, so a typo in ``refuse`` would
+    quietly let governed users run Python.
+    """
+    section = _mapping(raw or None, "governance")
+    out: dict[str, Any] = {}
+    for key, choices in GOVERNANCE_CHOICES.items():
+        if section.get(key) is None:
+            continue
+        value = str(section[key]).strip().lower()
+        if value not in choices:
+            raise ProjectConfigError(
+                f"governance.{key} is '{section[key]}'; it must be one of: {', '.join(choices)}"
+            )
+        out[key] = value
+    schemas = section.get("pii_schemas")
+    if schemas is not None:
+        out["pii_schemas"] = [str(s) for s in (schemas if isinstance(schemas, list) else [schemas])]
+    return GovernanceConfig(**out)
+
+
+class StreamingMaintenanceConfig(BaseModel):
+    """How often ``havn serve`` tidies a DuckLake warehouse (seconds, and days kept)."""
+    model_config = ConfigDict(extra="ignore")
+
+    flush_interval: int = Field(default=600, ge=1)
+    merge_interval: int = Field(default=1800, ge=1)
+    checkpoint_interval: int = Field(default=86400, ge=1)
+    snapshot_retention_days: int = Field(default=7, ge=1)
+
+
+class StreamingConfig(BaseModel):
+    """Webhook events and DuckLake housekeeping, under ``streaming:``.
+
+    ``flush_interval``: seconds between two rounds of moving staged webhook
+    events to ``landing``. ``batch_size``: events per source moved in one round.
+    """
+    model_config = ConfigDict(extra="ignore")
+
+    flush_interval: float = Field(default=15.0, gt=0)
+    batch_size: int = Field(default=500, ge=1)
+    maintenance: StreamingMaintenanceConfig = Field(default_factory=StreamingMaintenanceConfig)
 
 
 class ValidationConfig(BaseModel):
@@ -648,7 +702,7 @@ class ProjectConfig(BaseModel):
     exposures: list[ExposureConfig] = Field(default_factory=list)
     packages: list[PackageConfig] = Field(default_factory=list)
     resources: dict[str, dict[str, Any]] = Field(default_factory=dict)
-    streaming: dict[str, Any] = Field(default_factory=dict)
+    streaming: StreamingConfig = Field(default_factory=StreamingConfig)
     performance: PerformanceConfig = Field(default_factory=PerformanceConfig)
     telemetry: TelemetryConfig = Field(default_factory=TelemetryConfig)
     # Raw `live:` section; read through havn.engine.live.settings.LiveSettings.
@@ -1016,11 +1070,13 @@ def load_project(
     deny_rules = []
     for rule_raw in policies_raw.get("deny", []) or []:
         if not isinstance(rule_raw, dict):
-            continue
+            # Kept without schemas, so that `havn validate` says it does nothing.
+            rule_raw = {"column": rule_raw}
+        schemas = rule_raw.get("forbid_in_schemas") or []
         deny_rules.append(DenyRule(
-            column=str(rule_raw.get("column", "")),
-            forbid_in_schemas=list(rule_raw.get("forbid_in_schemas", []) or []),
-            reason=str(rule_raw.get("reason", "")),
+            column=str(rule_raw.get("column") or ""),
+            forbid_in_schemas=[str(s) for s in (schemas if isinstance(schemas, list) else [schemas])],
+            reason=str(rule_raw.get("reason") or ""),
         ))
     policies = PoliciesConfig(deny=deny_rules)
 
@@ -1164,6 +1220,8 @@ def load_project(
         validation=ValidationConfig(schema_drift=str(_mapping(raw.get("validation") or None, "validation").get("schema_drift", "off") or "off")),
         sharing=_parse_section(SharingConfig, raw.get("sharing"), "sharing"),
         reports=_parse_section(ReportsConfig, raw.get("reports"), "reports"),
+        governance=_parse_governance(raw.get("governance")),
+        streaming=_parse_section(StreamingConfig, raw.get("streaming"), "streaming"),
         snapshots=snapshots,
         environments=environments,
         active_environment=active_env if active_env and active_env in environments else None,

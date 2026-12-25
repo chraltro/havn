@@ -75,6 +75,8 @@ MERGE_IGNORED_PATHS = (
     ".havn/prs/", ".havn/serve.json", ".havn/pr-build/", ".havn/deploy/",
     # Branch warehouses and their records (engine/branches.py): data, never code.
     ".havn/branches/",
+    # The server adds missing lines to it (engine/local_state.py).
+    ".havn/.gitignore",
 )
 
 

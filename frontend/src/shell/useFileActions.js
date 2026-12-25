@@ -2,6 +2,16 @@ import { useState, useRef } from "react";
 import { api } from "../api";
 import { isPythonModelPath, pythonModelTemplate } from "../modelFiles";
 
+/** The content of a notebook, for a new .dpnb file. */
+function notebookTemplate(path) {
+  const title = path.split("/").pop().replace(/\.dpnb$/, "");
+  const cells = [
+    { id: "cell_1", type: "markdown", source: `# ${title}` },
+    { id: "cell_2", type: "sql", source: "SELECT 1 AS hello", outputs: [] },
+  ];
+  return JSON.stringify({ title, cells }, null, 2) + "\n";
+}
+
 /** Creating, deleting and moving files from the sidebar. */
 export function useFileActions({ loadFiles, addOutput, activeFile, setActiveFile, setFileContent, setDirty, openFile }) {
   // Delete confirmation dialog state
@@ -15,6 +25,8 @@ export function useFileActions({ loadFiles, addOutput, activeFile, setActiveFile
       ? pythonModelTemplate(path)
       : path.endsWith(".py")
       ? '# A DuckDB connection is available as `db`\n\n'
+      : path.endsWith(".dpnb")
+      ? notebookTemplate(path)
       : path.endsWith(".sql")
       ? `-- config: materialized=table\n\nSELECT 1\n`
       : "";

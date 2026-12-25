@@ -154,7 +154,7 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict
 
     The figure is the metric itself with the dimensions taken away (per period
     when the answer has one), so it is right for an average as well as a sum.
-    It is the newest period, or the one the answer's comparison is about.
+    It is the newest period, or the one the question named.
     ``table`` is what :func:`read_rows` returned for :func:`answer_sql`; the
     number of rows behind the figure and the largest of them come from it.
     """
@@ -176,12 +176,17 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict
         return {**out, "impossible": True}
     if not totals:
         return out
-    out["value"] = totals[0][-1]
+    at = 0
+    if grain and answer.get("period"):
+        day = compare._day(answer["period"])
+        asked = str(compare.bucket(day, grain)) if day else None
+        at = next((i for i, r in enumerate(totals) if str(r[0])[:10] == asked), 0)
+    out["value"] = totals[at][-1]
     if grain:
-        out["period"] = totals[0][0]
+        out["period"] = totals[at][0]
         out["periods"] = [[r[0], r[-1]] for r in totals]
-        if len(totals) > 1:
-            out["previous_period"], out["previous"] = totals[1][0], totals[1][-1]
+        if len(totals) > at + 1:
+            out["previous_period"], out["previous"] = totals[at + 1][0], totals[at + 1][-1]
 
     if answer.get("comparison"):
         # The question is about one period, which need not be the newest.

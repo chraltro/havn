@@ -8,6 +8,7 @@ module reads the SQL only; :mod:`reconcile` runs the queries.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -222,10 +223,19 @@ class SourceMap:
                   or any(i.args.get("query") for i in tree.find_all(exp.In)) or tree.find(exp.Exists) is not None)
         return together if paired and len(set(sides)) > 1 and len(together) > 1 else set()
 
+    def planned(self, source: str) -> bool:
+        """Whether a source holds a budget or a forecast, by the name it was given."""
+        names = [source, *(self.names.get(source) or {}).values()]
+        return any(_PLANNED.search(str(n)) for n in names)
+
     def name(self, source: str, locale: str) -> str:
         from havn.engine.wizard.copy import pick
 
         return str(pick(self.names.get(source), locale) or source)
+
+
+#: Names of files and tables with planned amounts, in Norwegian and English.
+_PLANNED = re.compile(r"bud(sj|g)ett?|prognose|forecast", re.IGNORECASE)
 
 
 def combined(plan: dict, sources: SourceMap) -> dict[str, list[str]]:
@@ -247,6 +257,8 @@ def combined(plan: dict, sources: SourceMap) -> dict[str, list[str]]:
             for source in sorted(known.of_column(model, column)):
                 if column not in out.setdefault(source, []):
                     out[source].append(column)
+    # What was planned is never the same money as what happened.
+    out = {source: columns for source, columns in out.items() if not known.planned(source)}
     return out if len(out) > 1 else {}
 
 
@@ -259,7 +271,8 @@ def source_map(project_dir: Path, models: list, columns: dict[str, set[str]]) ->
     owner: dict[str, str] = {}
     for key, entry in connections(project_dir).items():
         src = library.source(entry.get("connector") or "")
-        names[key] = dict(src.label) if src else {"nb": key, "en": key}
+        given = entry.get("label")
+        names[key] = {"nb": given, "en": given} if given else dict(src.label) if src else {"nb": key, "en": key}
         owner.update({f"landing.{t}".lower(): key for t in entry.get("tables") or []})
     by_name = {m.full_name.lower(): m for m in models}
 
