@@ -194,6 +194,8 @@ def _plan_sql(plan: dict) -> list[str]:
     if (plan.get("drill") or {}).get("sql"):
         out.append(str(plan["drill"]["sql"]))
     out += [str(c.get("sql") or "") for c in plan.get("controls") or []]
+    out += [f"SELECT {ln[a]} FROM {ln[a.split('_')[0]]}" for ln in plan.get("links") or []
+            for a in ("left_amount", "right_amount") if ln.get(a)]
     return [s for s in out if s.strip()]
 
 
@@ -218,6 +220,10 @@ def derive_requires(plan: dict, columns: dict[str, set[str]]) -> list[dict]:
             if key.split(".")[0] not in ("bronze", "landing") or key not in columns:
                 continue
             found.setdefault(key, set()).update(named & {c.lower() for c in columns[key]})
+    for ln in plan.get("links") or []:
+        for side in ("left", "right"):
+            if (key := str(ln[side]).lower()) in columns:
+                found.setdefault(key, set()).add(str(ln[f"{side}_column"]).lower())
     return [{"table": k, "columns": sorted(v)} for k, v in sorted(found.items())]
 
 
@@ -252,6 +258,8 @@ def review_items(plan: dict) -> list[str]:
             text = "\n".join(ln for ln in directives if not ln.startswith(("@col", "@config")))
         items += _quoted_and_long(text)
     items += _quoted_and_long("\n".join(_texts(plan)))
+    comparison = (plan.get("answer") or {}).get("comparison") or {}
+    items += [str(comparison[k]) for k in ("period", "compared_with") if comparison.get(k)]
     return [i for i in dict.fromkeys(items) if i.strip()]
 
 
@@ -269,9 +277,12 @@ def _texts(plan: dict) -> list[str]:
             return [s for v in value for s in strings(v)]
         return [value] if isinstance(value, str) else []
 
+    comparison = (plan.get("answer") or {}).get("comparison") or {}
     labels = [c.get("label") for c in plan.get("controls") or []]
+    labels += [ln.get(k) for ln in plan.get("links") or [] for k in ("rows", "finds")]
     return strings([plan.get(k) for k in ("title", "summary", "steps", "assumptions")] + labels
-                   + [(plan.get("answer") or {}).get("labels")])
+                   + [(plan.get("answer") or {}).get(k) for k in ("labels", "caveat")]
+                   + [comparison.get("name")] + [p.get("label") for p in comparison.get("parts") or []])
 
 
 def with_models_it_reads(plan: dict, models: list, project_dir: Path) -> dict:

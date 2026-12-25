@@ -151,6 +151,8 @@ def test_what_an_ordinary_plan_needs_still_passes(ctx):
                   "@assert accepted_values(customer_name, ['A', 'B'])\n@col revenue: Excluding VAT\n")
     plan["files"][METRIC]["content"] = plan["files"][METRIC]["content"].replace(
         "SUM(revenue)", "ROUND(100.0 * SUM(revenue) FILTER (WHERE revenue > 0) / NULLIF(SUM(revenue), 0), 1)")
+    # The control adds up an amount, so it says which part of the ratio it checks.
+    plan["controls"][0]["of"] = "SUM(revenue)"
     assert plans.check_plan(plan, ctx) == []
 
 

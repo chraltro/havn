@@ -72,8 +72,29 @@ export interface Headline {
   top: { label: string; value: number } | null;
   /** What the figure counts: "%", "dager". */
   unit?: string | null;
+  /** The number came out as something that cannot be, and is left out. */
+  impossible?: boolean;
   /** Newest first. */
   periods: [string, number | null][];
+  /** Set when the question was about a change: `value` and `period` are then the ones asked about. */
+  comparison?: Comparison | null;
+}
+
+export interface Comparison {
+  /** The number as it reads inside a sentence: "marginen". */
+  name: string;
+  period: string;
+  previous_period: string;
+  value: number | null;
+  previous: number | null;
+  change: number | null;
+  assumed: "up" | "down" | null;
+  /** Whether the direction the question took for granted is what happened. */
+  holds: boolean | null;
+  /** One of the periods has no number (any more). */
+  missing: boolean;
+  /** Largest effect first; the effects add up to `change`. */
+  parts: { label: string; from: number; to: number; effect: number | null }[];
 }
 
 export interface Chart {
@@ -98,6 +119,7 @@ export interface AnswerCard {
   status: "ok" | "stale" | "failed";
   preview: { columns: string[]; rows: any[][] } | null;
   headline: Headline | null;
+  caveat?: string | null;
   checks: Check[];
 }
 
@@ -127,6 +149,8 @@ export interface Answer {
     slug: string;
     title: string;
     summary: string;
+    /** How the number differs from what was asked; absent from answers that say nothing about it. */
+    caveat?: string | null;
     steps: string[];
     assumptions: string[];
   };

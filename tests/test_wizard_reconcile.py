@@ -11,9 +11,10 @@ import pytest
 import yaml
 
 from havn.engine.semantic import _parse_metric
-from havn.engine.wizard.plan import sql_body
+from havn.engine.wizard.plan import localise, sql_body
 from havn.engine.wizard.reconcile import SAMPLE_ROWS, TOP_ROWS, failures, reconcile
 from tests.test_wizard_new_question import built_plan
+from tests.wizard_plans import WHY_OCTOBER, load_orders, margin_plan, webshop_plan
 
 CUSTOMERS = 40
 
@@ -111,6 +112,37 @@ def test_a_second_metric_is_said_to_be_unchecked(conn):
     assert failures(checks) == []
 
 
+@pytest.mark.parametrize("limits,status,detail", [
+    ({"min": 0}, "pass", "no row is below 0"),
+    ({"min": 0, "max": 10_000_000}, "pass", "every row is between 0 and 10,000,000"),
+    ({"min": None, "max": 1.5}, "fail", "cannot be above 1.50"),
+])
+def test_every_row_is_held_to_the_bounds(conn, limits, status, detail):
+    plan = built_plan()
+    plan["answer"]["range"] = limits
+    checks = {c["id"]: c for c in reconcile(conn, plan, build(conn, plan), seed="ws_1", locale="en")}
+    assert checks["within_bounds"]["status"] == status
+    assert detail in checks["within_bounds"]["detail"]
+
+
+def test_one_impossible_row_is_enough(conn):
+    plan = built_plan()
+    plan["answer"]["range"] = {"min": 0}
+    metrics = build(conn, plan)
+    conn.execute("UPDATE gold.wz_revenue_by_customer SET revenue = -23.9 WHERE customer_name = 'Customer 7'")
+    checks = reconcile(conn, plan, metrics, seed="ws_1", locale="nb")
+    found = next(c for c in checks if c["id"] == "within_bounds")
+    assert found["status"] == "fail" and "ble −23,90, og kan ikke være under 0" in found["detail"]
+    assert "23" not in found["summary"] and "never clamp" in found["summary"]
+
+
+def test_one_row_is_not_written_in_the_plural():
+    from havn.engine.wizard.copy import t
+
+    assert t("check.rows", "nb", rows=1) == "1 rad" and t("check.rows", "en", rows=2) == "2 rows"
+    assert t("source_done.text", "nb", rows="1", tables=3, source="X") == "1 rad fra 3 tabeller er hentet fra X."
+
+
 def test_a_row_that_does_not_add_up_fails_without_naming_it_to_the_model(conn):
     plan = built_plan()
     metrics = build(conn, plan)
@@ -132,6 +164,155 @@ def test_aggregate_none_is_a_warning(conn):
     checks = reconcile(conn, plan, metrics, seed="ws_1", locale="nb")
     drill = next(c for c in checks if c["id"] == "drill_sums_match")
     assert drill["status"] == "warn" and drill["detail"] == "ikke kontrollert rad for rad"
+
+
+@pytest.fixture
+def ledger(conn):
+    """Twelve months of income, wages and rent; December has costs and no income."""
+    conn.execute("""CREATE TABLE bronze.acc_ledger_posting AS
+        SELECT CAST(n AS VARCHAR) AS posting_id, CAST(1000 + n AS VARCHAR) AS voucher_number,
+               DATE '2026-01-05' + to_months(CAST(n % 12 AS INTEGER)) AS posting_date,
+               CASE n // 12 WHEN 0 THEN 3000 WHEN 1 THEN 3000 WHEN 2 THEN 5000 ELSE 6300 END AS account_number,
+               CAST(CASE WHEN n // 12 < 2 THEN -(1000 + 37 * n) ELSE 300 + 11 * n END AS DECIMAL(18,2)) AS amount
+        FROM range(48) t(n) WHERE NOT (n % 12 = 11 AND n // 12 < 2)""")
+    return conn
+
+
+def test_a_ratio_is_recomputed_from_its_rows(ledger):
+    plan = localise(margin_plan(), "nb")
+    checks = reconcile(ledger, plan, build(ledger, plan), seed="ws_1", locale="en")
+    assert statuses(checks) == {"answer_runs": "pass", "drill_sums_match": "pass", "control_ledger_margin": "pass"}
+    # December has no income: the answer is empty there, and so are its rows.
+    assert next(c for c in checks if c["id"] == "drill_sums_match")["detail"].startswith("12 rows")
+
+
+def test_a_ratio_that_is_off_fails(ledger):
+    plan = localise(margin_plan(), "nb")
+    metrics = build(ledger, plan)
+    ledger.execute("UPDATE gold.wz_margin_by_month SET wages = wages + 20 WHERE month(month_start) = 3")
+    assert statuses(reconcile(ledger, plan, metrics, seed="ws_1"))["drill_sums_match"] == "fail"
+
+
+def test_the_parts_of_a_change_are_checked(ledger):
+    plan = localise(margin_plan(comparison=copy.deepcopy(WHY_OCTOBER)), "nb")
+    metrics = build(ledger, plan)
+    got = next(c for c in reconcile(ledger, plan, metrics, seed="ws_1", locale="en") if c["id"] == "comparison")
+    assert got["status"] == "pass" and "add up to" in got["detail"]
+
+    plan["answer"]["comparison"]["parts"].pop()
+    got = next(c for c in reconcile(ledger, plan, metrics, seed="ws_1", locale="en") if c["id"] == "comparison")
+    assert got["status"] == "fail" and "does not give the metric" in got["summary"]
+
+    plan["answer"]["comparison"]["period"] = "2031-01-01"
+    got = next(c for c in reconcile(ledger, plan, metrics, seed="ws_1", locale="en") if c["id"] == "comparison")
+    assert got["status"] == "fail" and "2031" not in got["summary"]
+
+
+def test_a_missing_ratio_is_not_zero(ledger):
+    plan = localise(margin_plan(), "nb")
+    plan["files"][2]["content"] = plan["files"][2]["content"].replace("100.0 * (", "coalesce(100.0 * (").replace(
+        "NULLIF(SUM(revenue), 0)", "NULLIF(SUM(revenue), 0), 0)")
+    assert statuses(reconcile(ledger, plan, build(ledger, plan), seed="ws_1"))["drill_sums_match"] == "fail"
+
+
+def test_drill_value():
+    from havn.engine.wizard.reconcile import drill_value
+
+    ratio = {"aggregate": "ratio", "measure_column": "A", "denominator_column": "b", "scale": 100}
+    rows = [(Decimal("1"), 4), (None, 4), (Decimal("3"), None)]
+    assert drill_value(["a", "B"], rows, ratio) == 50
+    assert drill_value(["a", "b"], rows, {**ratio, "scale": None}) == Decimal("0.5")
+    assert drill_value(["a", "b"], [(1, 2), (1, -2)], ratio) is None
+    assert drill_value(["a", "b"], [], ratio) is None
+    assert drill_value(["a", "b"], rows, {"aggregate": "sum", "measure_column": "a"}) == 4
+
+
+def two_source_map():
+    from havn.engine.wizard.parts import SourceMap
+
+    return SourceMap(source_of={"bronze.acc_invoice": "books", "bronze.acc_customer": "books",
+                                "landing.nettbutikk_ordre": "landing.nettbutikk_ordre"},
+                     names={"books": {"nb": "Regnskap", "en": "Accounting"},
+                            "landing.nettbutikk_ordre": {"nb": "nettbutikk", "en": "webshop"}},
+                     columns={"landing.nettbutikk_ordre": {"kundenavn", "belop_eks_mva"}})
+
+
+def checked(conn, change=lambda plan: None, unknown: int = 3, after: str = "") -> dict:
+    """The checks of the webshop plan by id, after ``change`` to the plan and ``after`` run on what it built."""
+    load_orders(conn, unknown)
+    plan = localise(webshop_plan(), "en")
+    change(plan)
+    metrics = build(conn, plan)
+    if after:
+        conn.execute(after)
+    checks = reconcile(conn, plan, metrics, seed="ws_1", locale="en", sources=two_source_map().with_plan(plan))
+    return {c["id"]: c for c in checks}
+
+
+def test_an_answer_over_two_sources_passes(conn):
+    got = checked(conn)
+    assert {k: c["status"] for k, c in got.items()} == {
+        "answer_runs": "pass", "drill_sums_match": "pass", "control_books_revenue": "pass",
+        "control_webshop_orders": "pass", "parts": "pass", "sources": "pass", "link_1": "pass"}, got
+    (orders,), (share,) = conn.execute("SELECT count(*) FROM landing.nettbutikk_ordre UNION ALL SELECT "
+                                       "round(100 * sum(web_revenue) / sum(revenue), 2) FROM gold.wz_web_share_by_customer").fetchall()
+    assert str(share) in got["parts"]["detail"]
+    assert "Accounting" in got["sources"]["detail"] and "webshop" in got["sources"]["detail"]
+    assert got["link_1"]["label"] == "Link between webshop and Accounting"
+    assert got["link_1"]["detail"].startswith(f"{int(orders) - 3} of {int(orders)} ordrer found en kunde i regnskapet.")
+    assert "Amount without a match" in got["link_1"]["detail"]
+
+
+def test_rows_that_find_no_partner_are_a_warning(conn):
+    got = checked(conn, unknown=20)
+    assert got["link_1"]["status"] == "warn"
+    assert {got[k]["status"] for k in ("control_webshop_orders", "parts", "sources")} == {"pass"}
+    assert "Privatkunde" not in json.dumps(got)
+
+
+def test_a_link_that_never_matches_fails(conn):
+    got = checked(conn, unknown=1000)
+    assert got["link_1"]["status"] == "fail"
+
+
+def test_a_join_that_drops_orders_fails(conn):
+    def inner(plan):
+        f = plan["files"][0]
+        f["content"] = f["content"].replace("FROM landing.nettbutikk_ordre AS o\nLEFT JOIN", "FROM landing.nettbutikk_ordre AS o\nJOIN")
+
+    got = checked(conn, inner)
+    assert got["control_webshop_orders"]["status"] == "fail"
+    assert "SUM(web_revenue)" in got["control_webshop_orders"]["summary"]
+    assert got["sources"]["status"] == "warn" and got["sources"]["detail"] == "not checked against webshop"
+
+
+def test_a_part_that_is_off_fails(conn):
+    got = checked(conn, after="UPDATE gold.wz_web_share_by_customer SET revenue = revenue * 2 WHERE customer_name = 'Customer 3'")
+    assert got["control_books_revenue"]["status"] == "fail" and got["control_webshop_orders"]["status"] == "pass"
+
+
+def test_a_source_without_a_control_is_named(conn):
+    got = checked(conn, lambda plan: plan["controls"].pop())
+    assert got["sources"]["status"] == "warn" and got["sources"]["detail"] == "not checked against webshop"
+    assert got["parts"]["status"] == "warn" and "Fra nettbutikken" in got["parts"]["detail"]
+
+
+def test_parts_are_put_into_the_formula(conn):
+    # Both controls agree, but the number adds something neither of them speaks for.
+    def constant(plan):
+        plan["files"][2]["content"] = plan["files"][2]["content"].replace("NULLIF(SUM(revenue), 0)", "NULLIF(SUM(revenue) + COUNT(*), 0)")
+
+    got = checked(conn, constant)
+    assert got["parts"]["status"] == "warn" and got["control_books_revenue"]["status"] == "pass"
+
+
+def test_months_can_link_two_sources(conn):
+    def by_month(plan):
+        plan["links"] = [{"left": "landing.nettbutikk_ordre", "left_column": "ordredato", "right": "bronze.acc_invoice",
+                          "right_column": "invoice_date", "normalise": ["month"], "rows": "orders", "finds": "a month"}]
+
+    got = checked(conn, by_month)
+    assert got["link_1"]["status"] == "pass" and "Amount" not in got["link_1"]["detail"]
 
 
 @pytest.mark.parametrize("strict,expected", [(True, "fail"), (False, "warn")])

@@ -7,6 +7,8 @@ when a key lacks either language.
 
 from __future__ import annotations
 
+import re
+
 COPY: dict[str, dict[str, str]] = {
     # --- shared actions -----------------------------------------------------
     "action.continue": {"nb": "Fortsett", "en": "Continue"},
@@ -26,6 +28,10 @@ COPY: dict[str, dict[str, str]] = {
     "problem.text_locked": {
         "nb": "Noe stoppet underveis. Du kan prøve igjen eller gå et steg tilbake.",
         "en": "Something stopped on the way. You can try again or go back one step.",
+    },
+    "problem.text_final": {
+        "nb": "Å prøve på nytt gir det samme. Gå tilbake og endre planen, eller still spørsmålet på en annen måte.",
+        "en": "Trying again gives the same. Go back and change the plan, or ask the question in another way.",
     },
     "problem.interrupted": {
         "nb": "Serveren startet på nytt mens dette pågikk.",
@@ -151,8 +157,8 @@ COPY: dict[str, dict[str, str]] = {
     },
     "source_done.title": {"nb": "Kilden er klar", "en": "The source is ready"},
     "source_done.text": {
-        "nb": "{rows} rader fra {tables} tabeller er hentet fra {source}.",
-        "en": "{rows} rows from {tables} tables were loaded from {source}.",
+        "nb": "{rows|rad|rader} fra {tables|tabell|tabeller} er hentet fra {source}.",
+        "en": "Loaded {rows|row|rows} from {tables|table|tables} in {source}.",
     },
     "source_done.ask": {"nb": "Still det første spørsmålet", "en": "Ask the first question"},
     "source_done.another": {"nb": "Koble til en kilde til", "en": "Connect another source"},
@@ -190,18 +196,25 @@ COPY: dict[str, dict[str, str]] = {
     "task.repair": {"nb": "Retter feil", "en": "Fixing what failed"},
     "plan_review.needs_text": {"nb": "Skriv hva som skal være annerledes.", "en": "Write what should be different."},
     "result.needs_text": {"nb": "Skriv hva som er feil.", "en": "Write what is wrong."},
+    "overlap.question": {
+        "nb": "Svaret bruker beløp fra to steder: {a} og {b}. Er noe av det samme ført begge steder?",
+        "en": "The answer uses amounts from two places: {a} and {b}. Is some of the same money in both?",
+    },
+    "overlap.inside": {"nb": "Ja, alt i {a} er også med i {b}", "en": "Yes, everything in {a} is also in {b}"},
+    "overlap.apart": {"nb": "Nei, det er ulike beløp", "en": "No, they are different amounts"},
+    "overlap.unknown": {"nb": "Jeg vet ikke", "en": "I do not know"},
     "clarify.needs_text": {"nb": "Velg et svar eller skriv med egne ord.", "en": "Pick an answer or say it in your own words."},
     "result.title": {"nb": "Svaret", "en": "The answer"},
     "result.confirm": {"nb": "Dette stemmer", "en": "This is right"},
     "result.wrong": {"nb": "Noe er feil", "en": "Something is wrong"},
     "result.placeholder": {"nb": "Hva er feil?", "en": "What is wrong?"},
     "check.answer_runs": {"nb": "Svaret har rader", "en": "The answer has rows"},
-    "check.rows": {"nb": "{rows} rader", "en": "{rows} rows"},
+    "check.rows": {"nb": "{rows|rad|rader}", "en": "{rows|row|rows}"},
     "check.drill_sums_match": {"nb": "Hver sum stemmer med radene bak", "en": "Every sum equals the rows behind it"},
     "check.not_row_by_row": {"nb": "ikke kontrollert rad for rad", "en": "not checked row by row"},
     "check.drill_checked": {
-        "nb": "{rows} rader kontrollert mot radene bak dem",
-        "en": "{rows} rows checked against the rows behind them",
+        "nb": "{rows|rad|rader} kontrollert mot radene bak",
+        "en": "{rows|row|rows} checked against the rows behind",
     },
     "check.drill_differs": {
         "nb": "Raden {where} viser {left}, men radene bak gir {right}",
@@ -214,6 +227,54 @@ COPY: dict[str, dict[str, str]] = {
     },
     "check.empty": {"nb": "Svaret har ingen rader", "en": "The answer has no rows"},
     "check.empty_column": {"nb": "{name} er tom på alle rader", "en": "{name} is empty on every row"},
+    "check.within_bounds": {"nb": "Tallet er mulig", "en": "The number is possible"},
+    "check.no_lower": {"nb": "ingen rad er under {min}", "en": "no row is below {min}"},
+    "check.no_higher": {"nb": "ingen rad er over {max}", "en": "no row is above {max}"},
+    "check.between": {"nb": "alle rader er mellom {min} og {max}", "en": "every row is between {min} and {max}"},
+    "check.too_low": {
+        "nb": "{name} ble {value}, og kan ikke være under {limit}. Som regel mangler dataene da noe beregningen trenger.",
+        "en": "{name} came out as {value}, and cannot be below {limit}. The data then usually lacks something the calculation needs.",
+    },
+    "check.too_high": {
+        "nb": "{name} ble {value}, og kan ikke være over {limit}. Som regel mangler dataene da noe beregningen trenger.",
+        "en": "{name} came out as {value}, and cannot be above {limit}. The data then usually lacks something the calculation needs.",
+    },
+    "check.parts": {"nb": "Delene gir tallet", "en": "The parts give the number"},
+    "check.parts_pass": {
+        "nb": "de kontrollerte delene gir {value}, regnet ut på nytt fra kildene",
+        "en": "the checked parts give {value}, calculated again from the sources",
+    },
+    "check.parts_left": {
+        "nb": "Denne delen av tallet er ikke kontrollert mot en kilde: {name}",
+        "en": "This part of the number is not checked against a source: {name}",
+    },
+    "check.parts_unused": {
+        "nb": "kontrollene gjelder ikke det tallet er regnet ut av",
+        "en": "the controls are not about what the number is calculated from",
+    },
+    "check.comparison": {"nb": "Delene forklarer endringen", "en": "The parts explain the change"},
+    "check.comparison_pass": {
+        "nb": "fra {left} til {right}, og virkningene summerer til {change}",
+        "en": "from {left} to {right}, and the effects add up to {change}",
+    },
+    "check.comparison_missing": {
+        "nb": "dataene har ikke tall for begge periodene",
+        "en": "the data has no number for both periods",
+    },
+    "check.comparison_differs": {
+        "nb": "delene gir ikke tallet som vises",
+        "en": "the parts do not give the number shown",
+    },
+    "check.sources": {"nb": "Alle kildene er kontrollert", "en": "Every source is checked"},
+    "check.sources_all": {"nb": "tallet stemmer med {name}", "en": "the number agrees with {name}"},
+    "check.sources_missing": {"nb": "ikke kontrollert mot {name}", "en": "not checked against {name}"},
+    "check.link": {"nb": "Kobling mellom {left} og {right}", "en": "Link between {left} and {right}"},
+    "check.link_found": {"nb": "{found} av {all} {rows} fant {finds}.", "en": "{found} of {all} {rows} found {finds}."},
+    "check.link_lost": {"nb": "Beløp uten treff: {value}.", "en": "Amount without a match: {value}."},
+    "check.link_back": {
+        "nb": "Motsatt vei har {found} av {all} rader treff.",
+        "en": "The other way, {found} of {all} rows have a match.",
+    },
     "check.not_checked": {"nb": "ikke kontrollert mot kilden", "en": "not checked against the source"},
     "schedule.title": {"nb": "Hvor ofte skal tallene oppdateres?", "en": "How often should the numbers be updated?"},
     "schedule.daily": {"nb": "Hver morgen kl. 06", "en": "Every morning at 06:00"},
@@ -233,6 +294,10 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "Tallene kunne ikke bekreftes mot kildene, så ingenting ble lagret.",
         "en": "The numbers could not be confirmed against the sources, so nothing was kept.",
     },
+    "problem.impossible": {
+        "nb": "Dataene kan ikke svare på dette spørsmålet, så ingenting ble lagret.",
+        "en": "The data cannot answer this question, so nothing was kept.",
+    },
     "problem.too_many_changes": {
         "nb": "Planen er endret for mange ganger. Start et nytt spørsmål.",
         "en": "The plan has been changed too many times. Start a new question.",
@@ -245,13 +310,22 @@ COPY: dict[str, dict[str, str]] = {
 }
 
 
+_COUNTED_RE = re.compile(r"\{(\w+)\|([^|}]*)\|([^}]*)\}")
+
+
 def t(key: str, locale: str, **fmt) -> str:
-    """The text for ``key`` in ``locale`` (falling back to English)."""
+    """The text for ``key`` in ``locale`` (falling back to English).
+
+    ``{rows}`` is the value; ``{rows|row|rows}`` is the value and the word for one or for several.
+    """
     entry = COPY.get(key)
     if entry is None:
         raise KeyError(f"no copy for {key!r}")
     text = entry.get(locale) or entry["en"]
-    return text.format(**fmt) if fmt else text
+    if not fmt:
+        return text
+    text = _COUNTED_RE.sub(lambda m: f"{{{m[1]}}} {m[2] if str(fmt.get(m[1])) == '1' else m[3]}", text)
+    return text.format(**fmt)
 
 
 def num(value, locale: str) -> str:

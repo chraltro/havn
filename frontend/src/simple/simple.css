@@ -191,6 +191,7 @@ a.sv-plate:active { transform: translateY(1px); }
 .sv-figure { font-size: var(--sv-figure); line-height: 1; font-weight: 500; letter-spacing: -0.02em; }
 .sv-figure small { margin-left: 0.2em; font-size: 0.34em; font-weight: 400; letter-spacing: 0; color: var(--sv-soft); }
 .sv-cap { margin-top: 10px; font-size: 16px; color: var(--sv-soft); max-width: 60ch !important; }
+.sv-caveat { margin-top: var(--sv-3); padding-left: var(--sv-3); border-left: 2px solid var(--havn-yellow); font-size: 16px; max-width: 60ch !important; }
 .sv .sv-answer-title { margin-top: var(--sv-6); }
 .sv-answer-title + .sv-figure, .sv-lead + .sv-figure { margin-top: var(--sv-3); }
 .sv-sourceline { padding-top: 20px; border-top: 1px solid var(--havn-border-light); color: var(--sv-soft); }
@@ -297,6 +298,8 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-table th { font-weight: 500; vertical-align: bottom; padding-bottom: var(--sv-2); border-color: var(--havn-border-light); }
 .sv-table tr > :last-child { padding-right: var(--sv-2); }
 .sv-table .sv-num { text-align: right; }
+.sv-change tbody th { font-weight: 400; vertical-align: middle; padding-bottom: 0; border-color: var(--havn-border); }
+.sv-change tfoot th, .sv-change tfoot td { height: 40px; padding-bottom: 0; border: 0; font-weight: 600; vertical-align: middle; }
 .sv-num { font-variant-numeric: tabular-nums; }
 .sv-th-note { display: block; font-size: 13px; font-weight: 400; color: var(--sv-soft); }
 .sv-none { color: var(--sv-soft); }

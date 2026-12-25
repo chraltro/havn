@@ -16,17 +16,40 @@ All notable changes to havn are documented in this file.
   `docs/simple-view.md`.
 - Jobs take `after:`, which says what havn does when the job has ended. Meeting
   reports use it. See `docs/scheduler.md`.
+- **Simple view: numbers from two sources can be checked.** Each part of the
+  number is compared with its own source, the parts are put into the formula
+  again, a source nothing was checked against is named, and the page says how
+  many rows found a partner in the other source.
+- **Simple view: a question before two sources are added together.** When a
+  number uses amounts from two sources, the user is asked whether one holds the
+  same money as the other, such as webshop orders that are also invoiced.
+- **Simple view: "why did it change" gets an answer.** The page shows the period
+  the question is about, says when the number did not move the way the question
+  assumed, and lists what each part of it did to the change.
+- **Simple view: what differs from the question stands at the number**, on the
+  result, the saved answer and the first page, together with what the answer
+  takes for granted.
 
 ### Changed
 
 - The metadata schema is at version 4, with tables for the meeting reports. The
   upgrade runs the first time havn opens the warehouse for writing.
+- **Simple view: shares and margins are checked row by row.** They used to
+  carry the warning "not checked row by row".
+- **Simple view: an impossible number is refused**, such as a negative number of
+  days.
 
 ### Fixed
 
 - A user with the attribute `simple_only` got 403 on public dashboard links that
   open for anyone who is not signed in. A dashboard link that needs an account
   still refuses them.
+- **Simple view: the answer to "What do you mean?" reaches the calculation.** The
+  choice was used to pick a way forward and then forgotten, so the plan could
+  use another definition.
+- Simple view: a plan may have five controls, as its rules say. Four was the limit.
+- Simple view: one row is no longer "1 rows", and negative numbers in the checks
+  use the minus sign.
 
 ## [0.5.0] - 2026-12-22
 

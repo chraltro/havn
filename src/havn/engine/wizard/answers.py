@@ -53,6 +53,21 @@ def _write(path: Path, data: dict) -> None:
     os.replace(tmp, path)
 
 
+def from_plan(plan: dict) -> dict:
+    """What an answer file keeps of its plan's calculation: the inverse of :func:`as_plan`."""
+    from havn.engine.wizard.plan import ANSWER_EXTRAS
+
+    answer = plan["answer"]
+    return {
+        "spec": answer["spec"],
+        "chart": answer.get("chart"),
+        **{k: answer[k] for k in ANSWER_EXTRAS if answer.get(k)},
+        "drill": plan.get("drill"),
+        "controls": plan.get("controls"),
+        **({"links": plan["links"]} if plan.get("links") else {}),
+    }
+
+
 def write_answer(project_dir: Path, plan: dict, *, origin: str, user: str, session_id: str,
                  change_set_id: str | None, models: list[str], sources: list[str]) -> str:
     """Write the answer file for a confirmed plan; returns the slug it got."""
@@ -63,11 +78,7 @@ def write_answer(project_dir: Path, plan: dict, *, origin: str, user: str, sessi
         "summary": plan.get("summary"),
         "steps": plan.get("steps"),
         "assumptions": plan.get("assumptions"),
-        "spec": plan["answer"]["spec"],
-        "chart": plan["answer"].get("chart"),
-        **{k: plan["answer"][k] for k in ("unit", "labels") if plan["answer"].get(k)},
-        "drill": plan.get("drill"),
-        "controls": plan.get("controls"),
+        **from_plan(plan),
         "models": models,
         "sources": sources,
         "origin": origin,
@@ -143,10 +154,13 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict
 
     The figure is the metric itself with the dimensions taken away (per period
     when the answer has one), so it is right for an average as well as a sum.
+    It is the newest period, or the one the answer's comparison is about.
     ``table`` is what :func:`read_rows` returned for :func:`answer_sql`; the
     number of rows behind the figure and the largest of them come from it.
     """
     from havn.engine.ai.spec import OrderTerm, QuerySpec, compile_spec
+    from havn.engine.wizard import compare
+    from havn.engine.wizard.reconcile import out_of_bounds
 
     spec = QuerySpec.from_dict(answer["spec"])
     metric, grain, dims = spec.metrics[0], spec.grain, spec.dimensions
@@ -155,7 +169,11 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict
     spec.limit = HEADLINE_PERIODS if grain else None
     totals = read_rows(conn, compile_spec(spec, metrics), user)["rows"]
     out: dict[str, Any] = {"value": None, "metric": metric, "grain": grain, "period": None, "previous": None,
-                           "previous_period": None, "count": None, "top": None, "periods": []}
+                           "previous_period": None, "count": None, "top": None, "periods": [], "impossible": False, "comparison": None}
+    names = [c.lower() for c in table["columns"]]
+    if metric.lower() in names and any(out_of_bounds(r[names.index(metric.lower())], answer) for r in table["rows"]):
+        # New data can make a number that was right impossible. It is then no answer to show.
+        return {**out, "impossible": True}
     if not totals:
         return out
     out["value"] = totals[0][-1]
@@ -165,7 +183,13 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict
         if len(totals) > 1:
             out["previous_period"], out["previous"] = totals[1][0], totals[1][-1]
 
-    names = [c.lower() for c in table["columns"]]
+    if answer.get("comparison"):
+        # The question is about one period, which need not be the newest.
+        found = compare.result(answer, read_rows(conn, compare.sql(answer, metrics), user)["rows"])
+        out["comparison"] = found
+        out.update({k: found[k] for k in ("value", "period", "previous", "previous_period")})
+        out["period"] = next((p for p, _ in out["periods"] if str(p)[:10] == str(found["period"])), found["period"])
+
     if not dims or metric.lower() not in names or table["truncated"]:
         return out
     at = names.index(metric.lower())
@@ -210,6 +234,7 @@ def relations_behind(answer: dict) -> set[str]:
     for sql in [(answer.get("drill") or {}).get("sql"), *(c.get("sql") for c in answer.get("controls") or [])]:
         if sql:
             out |= table_refs(str(sql))[0]
+    out |= {str(ln[s]).lower() for ln in answer.get("links") or [] for s in ("left", "right")}
     return out
 
 
@@ -334,5 +359,8 @@ def delete_checks(project_dir: Path, slug: str) -> None:
 
 def as_plan(answer: dict) -> dict:
     """The answer file in the shape :func:`havn.engine.wizard.reconcile.reconcile` reads."""
-    return {"answer": {"spec": answer["spec"], "chart": answer.get("chart"), "labels": answer.get("labels")},
-            "drill": answer.get("drill") or {}, "controls": answer.get("controls") or []}
+    from havn.engine.wizard.plan import ANSWER_EXTRAS
+
+    return {"answer": {k: answer.get(k) for k in ("spec", "chart", *ANSWER_EXTRAS)},
+            "drill": answer.get("drill") or {}, "controls": answer.get("controls") or [],
+            "links": answer.get("links") or []}

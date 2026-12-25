@@ -3,6 +3,8 @@ import { useCopy } from "../context";
 import { cell, measured, period } from "../format";
 import { headlineSentence } from "../summary";
 import type { Chart, Check, Drill, DrillParams, Headline, Table } from "../types";
+import { Caveat } from "./Basis";
+import Change from "./Change";
 import ChecksList from "./ChecksList";
 import DataTable from "./DataTable";
 import DrillPanel, { type DrillAt } from "./DrillPanel";
@@ -22,6 +24,7 @@ export function Figure({ headline }: { headline: Headline }) {
 interface Props {
   title: string;
   headline: Headline | null;
+  caveat?: string | null;
   table: Table;
   chart: Chart | null;
   checks: Check[];
@@ -33,7 +36,7 @@ interface Props {
 }
 
 /** An answer's number, checks, chart and rows: the same on the result step and the answer page. */
-export default function ResultView({ title, headline, table, chart, checks, drillParams, loadDrill, children }: Props) {
+export default function ResultView({ title, headline, caveat, table, chart, checks, drillParams, loadDrill, children }: Props) {
   const { locale, t } = useCopy();
   const [at, setAt] = useState<DrillAt | null>(null);
   const measure = headline?.metric ?? chart?.y ?? null;
@@ -64,9 +67,13 @@ export default function ResultView({ title, headline, table, chart, checks, dril
       {headline && (
         <>
           <Figure headline={headline} />
-          <p className="sv-cap">{headlineSentence(locale, headline, table.columns.map((c) => c.name))}</p>
+          <p className="sv-cap">
+            {headline.impossible ? t("figure.impossible") : headlineSentence(locale, headline, table.columns.map((c) => c.name))}
+          </p>
         </>
       )}
+      <Caveat text={caveat} />
+      {headline?.comparison && <Change headline={headline} />}
       <section className="sv-section">
         <h2>{t("checks.title")}</h2>
         <ChecksList checks={checks} />
@@ -74,7 +81,7 @@ export default function ResultView({ title, headline, table, chart, checks, dril
       {children}
       <section className="sv-section sv-wide">
         <h2>{t("answer.rows")}</h2>
-        <ResultChart headline={headline} table={table} chart={chart} />
+        {!headline?.impossible && <ResultChart headline={headline} table={table} chart={chart} />}
         {table.rows.some(canOpen) && <p className="sv-small sv-hint">{t("answer.drill_hint")}</p>}
         <DataTable table={table} label={title} openColumn={measure} canOpen={canOpen} onOpen={open} />
       </section>

@@ -55,8 +55,8 @@ export const STRINGS = {
     en: "Ask the first question, and the number will stand here.",
   },
   "home.source": {
-    nb: "er koblet til: {tables} tabeller, {rows} rader, hentet {when}.",
-    en: "is connected: {tables} tables, {rows} rows, loaded {when}.",
+    nb: "er koblet til: {tables|tabell|tabeller}, {rows|rad|rader}, hentet {when}.",
+    en: "is connected: {tables|table|tables}, {rows|row|rows}, loaded {when}.",
   },
   "home.source_never": { nb: "er koblet til, men ikke hentet ennå.", en: "is connected, but not loaded yet." },
   "home.source_failed": { nb: "ble ikke hentet sist. Forsøkt {when}.", en: "did not load last time. Tried {when}." },
@@ -70,6 +70,32 @@ export const STRINGS = {
   "home.no_figure": { nb: "Åpne svaret for å se radene.", en: "Open the answer to see the rows." },
   "home.built": { nb: "Sist bygget {when}.", en: "Last built {when}." },
 
+  "compare.title": { nb: "Hva som endret tallet", en: "What changed the number" },
+  "compare.up": { nb: "{name} steg fra {from} i {before} til {to} i {period}.", en: "{name} rose from {from} in {before} to {to} in {period}." },
+  "compare.down": { nb: "{name} falt fra {from} i {before} til {to} i {period}.", en: "{name} fell from {from} in {before} to {to} in {period}." },
+  "compare.same": { nb: "{name} var {to} både i {before} og i {period}.", en: "{name} was {to} in both {before} and {period}." },
+  "compare.not_up": { nb: "{name} steg ikke i {period}.", en: "{name} did not rise in {period}." },
+  "compare.not_down": { nb: "{name} falt ikke i {period}.", en: "{name} did not fall in {period}." },
+  "compare.it_up": { nb: "Tallet steg fra {from} i {before} til {to}.", en: "It rose from {from} in {before} to {to}." },
+  "compare.it_down": { nb: "Tallet falt fra {from} i {before} til {to}.", en: "It fell from {from} in {before} to {to}." },
+  "compare.it_same": { nb: "Tallet var {to} i {before} også.", en: "It was {to} in {before} too." },
+  "compare.missing": {
+    nb: "Dataene har ikke tall for både {before} og {period}, så endringen kan ikke regnes ut.",
+    en: "The data does not have numbers for both {before} and {period}, so the change cannot be worked out.",
+  },
+  "compare.part": { nb: "Del av tallet", en: "Part of the number" },
+  "compare.effect": { nb: "Virkning på tallet", en: "Effect on the number" },
+  "compare.effect_points": { nb: "Virkning, prosentpoeng", en: "Effect, percentage points" },
+  "compare.sum": { nb: "Endring i alt", en: "Whole change" },
+  "compare.how": {
+    nb: "Virkningen er regnet ut ved å bytte én del om gangen fra {before} til {period}.",
+    en: "The effect is worked out by moving one part at a time from {before} to {period}.",
+  },
+
+  "figure.impossible": {
+    nb: "Tallet vises ikke, fordi det ble umulig. Kontrollene sier hva som er galt.",
+    en: "The number is not shown, because it came out as something impossible. The checks say what is wrong.",
+  },
   "figure.in": { nb: "i {period}", en: "in {period}" },
   "figure.largest": { nb: "Størst er {label} med {value}.", en: "The largest is {label} with {value}." },
   "figure.previous": { nb: "{period} viste {value}.", en: "{period} showed {value}." },
@@ -105,7 +131,7 @@ export const STRINGS = {
   "answer.fetching": { nb: "Kontrollerer", en: "Checking" },
 
   "sources.title": { nb: "Datakilder", en: "Data sources" },
-  "sources.rows": { nb: "{tables} tabeller, {rows} rader", en: "{tables} tables, {rows} rows" },
+  "sources.rows": { nb: "{tables|tabell|tabeller}, {rows|rad|rader}", en: "{tables|table|tables}, {rows|row|rows}" },
   "sources.loaded": { nb: "Hentet {when}", en: "Loaded {when}" },
   "sources.failed": { nb: "Siste henting feilet {when}", en: "The last load failed {when}" },
   "sources.never": { nb: "Ikke hentet ennå", en: "Not loaded yet" },
@@ -145,9 +171,10 @@ export const STRINGS = {
   "columns.by_you": { nb: "I {table}. Skjult av deg.", en: "In {table}. Hidden by you." },
   "columns.count": { nb: "{hidden} av {total} kolonner er skjult", en: "{hidden} of {total} columns are hidden" },
   "columns.see_visible": { nb: "Se de {count} synlige", en: "See the {count} visible" },
-  "columns.table_rows": { nb: "{rows} rader", en: "{rows} rows" },
+  "columns.table_rows": { nb: "{rows|rad|rader}", en: "{rows|row|rows}" },
 
   "plan.steps": { nb: "Fremgangsmåte", en: "Method" },
+  "plan.choices": { nb: "Du svarte", en: "You answered" },
   "plan.sources": { nb: "Leser fra", en: "Reads from" },
   "plan.columns": { nb: "Gir en tabell med", en: "Gives a table with" },
   "plan.origin_ready": { nb: "Et ferdig spørsmål, brukt som det er.", en: "A ready question, used as it is." },
@@ -181,7 +208,7 @@ export const STRINGS = {
   "drill.sum_same": { nb: "Radene gir {value}, det samme som tallet du trykket på.", en: "The rows give {value}, the same as the number you pressed." },
   "drill.sum_differs": { nb: "Radene gir {value}, men tallet du trykket på er {shown}.", en: "The rows give {value}, but the number you pressed is {shown}." },
   "drill.chain": { nb: "Veien fra kilden", en: "The way from the source" },
-  "drill.chain_rows": { nb: "{rows} rader", en: "{rows} rows" },
+  "drill.chain_rows": { nb: "{rows|rad|rader}", en: "{rows|row|rows}" },
   "drill.failed": { nb: "Radene kunne ikke hentes.", en: "The rows could not be loaded." },
 
   "when.today": { nb: "i dag kl. {time}", en: "today at {time}" },
@@ -208,8 +235,8 @@ export const STRINGS = {
   "column.is_credit_note": { nb: "Kreditnota", en: "Credit note" },
   "column.amount_ex_vat": { nb: "Beløp uten mva", en: "Amount excl. VAT" },
   "column.amount_inc_vat": { nb: "Beløp med mva", en: "Amount incl. VAT" },
-  "count.customer_name": { nb: "{count} kunder.", en: "{count} customers." },
-  "count.other": { nb: "{count} rader.", en: "{count} rows." },
+  "count.customer_name": { nb: "{count|kunde|kunder}.", en: "{count|customer|customers}." },
+  "count.other": { nb: "{count|rad|rader}.", en: "{count|row|rows}." },
 
   "period.span": { nb: "{from} til {to}", en: "{from} to {to}" },
   "reports.title": { nb: "Møterapporter", en: "Meeting reports" },
@@ -399,9 +426,15 @@ export const STRINGS = {
 
 export type StringId = keyof typeof STRINGS;
 
+/** `{rows}` is the value; `{rows|row|rows}` is the value and the word for one or for several. */
 export function tr(locale: Locale, id: StringId, values?: Record<string, string | number>): string {
   const text: string = STRINGS[id][locale];
-  return values ? text.replace(/\{(\w+)\}/g, (whole, key) => (key in values ? String(values[key]) : whole)) : text;
+  if (!values) return text;
+  return text.replace(/\{(\w+)(?:\|([^|}]*)\|([^}]*))?\}/g, (whole, key, one, many) => {
+    if (!(key in values)) return whole;
+    const value = String(values[key]);
+    return one === undefined ? value : `${value} ${value === "1" ? one : many}`;
+  });
 }
 
 /** A column's name in words: the answer's own word for it, else a known one translated, else the name as written. */

@@ -32,6 +32,11 @@ export function figure(locale: Locale, v: number): string {
   return Math.abs(v) >= 1000 || Number.isInteger(v) ? whole(locale, v) : numberFormat(locale, 2, 2).format(v);
 }
 
+/** A change with its sign: "+4,93". */
+export function signed(locale: Locale, v: number): string {
+  return (v > 0 ? "+" : "") + amount(locale, v);
+}
+
 /** A figure with what it counts. English sets the percent sign against the number, Norwegian apart. */
 export function measured(locale: Locale, v: number, unit?: string | null): string {
   if (!unit) return figure(locale, v);
