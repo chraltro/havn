@@ -98,6 +98,9 @@ All notable changes to havn are documented in this file.
 
 ### Changed
 
+- The first page of the simple view says what havn does and offers to connect a
+  data source, near the top, before there is any data. Of the work left half
+  done it shows the newest piece and folds the rest.
 - The metadata schema is at version 5, with tables for the meeting reports and
   two new columns on dashboard widgets, `source` and `source_ref`. The upgrade
   runs the first time havn opens the warehouse for writing. Saved widgets are
