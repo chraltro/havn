@@ -95,6 +95,17 @@ def get_visibility(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> 
     return {str(c): bool(v) for c, v in rows}
 
 
+def decided_columns(conn: duckdb.DuckDBPyConnection) -> dict[str, set[str]]:
+    """``schema.table`` → its columns somebody has decided on, shown or hidden."""
+    out: dict[str, set[str]] = {}
+    if _visibility_table_ready(conn):
+        for schema, table, column in conn.execute(
+            "SELECT schema_name, table_name, column_name FROM _havn.ai_column_visibility"
+        ).fetchall():
+            out.setdefault(f"{schema}.{table}", set()).add(str(column))
+    return out
+
+
 def _visibility_table_ready(conn: duckdb.DuckDBPyConnection) -> bool:
     try:
         return bool(conn.execute(
@@ -181,6 +192,14 @@ _THING_NAMES = (
     "kommune", "butikk", "lager", "kampanje", "fil", "tabell", "kolonne", "enhet", "merke", "modell",
     "file", "table", "column", "host", "domain", "path", "product", "item", "brand", "account", "project", "category",
 )
+# Words for someone's part in a thing. A text column that ends in one holds their
+# name (``selger``, ``Kundeansvarlig``), unless its values are numbers.
+_ROLE_ENDINGS = (
+    "person", "ansvarlig", "ansatt", "medarbeider", "selger", "leder", "behandler", "innkjoper", "kjoper", "bestiller",
+    "eier", "medlem", "elev", "pasient", "foresatt", "leietaker", "forer", "sjafor", "montor", "konsulent", "signatur",
+    "attestant", "kunde", "leverandor", "employee", "owner", "manager", "seller", "salesperson", "buyer", "member",
+    "patient", "tenant", "driver", "consultant", "customer", "supplier", "client", "assignee",
+)
 # Tables whose rows are never people: a bare ``name`` there names a product,
 # an account or an organisation. Customers, suppliers and companies are left
 # out on purpose: a customer can be a private person, and a sole
@@ -255,6 +274,11 @@ def _name_contact(column: str, table: str) -> bool:
             continue
         return True
     return False
+
+
+def _name_role(column: str) -> bool:
+    tokens = _tokens(column)
+    return bool(tokens) and tokens[-1].replace("ø", "o").replace("å", "a").endswith(_ROLE_ENDINGS)
 
 
 def _name_free_text(column: str) -> bool:
@@ -414,6 +438,8 @@ def _column_reason(column: str, col_type: str, table: str, values_of) -> str | N
         if _name_free_text(column):
             return "free_text"
         values = values_of()
+        if _name_role(column) and any(any(ch.isalpha() for ch in v) for v in values):
+            return "name_person"
         parsed = _parsed(values)
         if values and len(parsed) / len(values) >= DETECT_SHARE:
             found = set()

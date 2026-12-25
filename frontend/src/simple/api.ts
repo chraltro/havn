@@ -1,5 +1,5 @@
 import { request, StatusError } from "../api";
-import type { Answer, Check, Decisions, Drill, DrillParams, Home, Locale, Payload, ReviewTable } from "./types";
+import type { Answer, Check, Decisions, Drill, DrillParams, Home, Locale, Payload, ReviewTable, SourceTable } from "./types";
 
 export { StatusError };
 
@@ -38,9 +38,11 @@ export const simple = {
   drill: (slug: string, params: DrillParams, locale: Locale) =>
     request<Drill>(`${answerAt(slug)}/drill?${drillQuery(params, locale)}`, { accept: [403] }),
 
+  tables: () => request<{ tables: SourceTable[]; can_decide: boolean }>("/simple/tables"),
+  /** `name` is a source's, or `schema.table` for a table that has none. */
   visibility: (name: string, locale: Locale) =>
     request<{ tables: ReviewTable[] }>(`/simple/sources/${encodeURIComponent(name)}/visibility?${lang(locale)}`, {
-      accept: [403, 404],
+      accept: [403, 404, 409],
     }),
   saveVisibility: (name: string, decisions: Decisions, locale: Locale) =>
     request<{ tables: ReviewTable[] }>(`/simple/sources/${encodeURIComponent(name)}/visibility?${lang(locale)}`, {

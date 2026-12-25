@@ -8,7 +8,7 @@ import ColumnPicker, { ColumnCount, decisionsOf } from "../parts/ColumnPicker";
 import Heading from "../parts/Heading";
 import LoadState from "../parts/LoadState";
 import Mark from "../parts/Mark";
-import type { Decisions, Home, ReviewTable } from "../types";
+import type { Decisions, Home, ReviewTable, SourceTable } from "../types";
 import { useLoad } from "./useLoad";
 import { useStart } from "./useStart";
 
@@ -65,9 +65,48 @@ function Visibility({ source, label }: { source: string; label: string }) {
   );
 }
 
+/** Tables an engineer or a script put in the warehouse. The model can be told they exist, so they need the same choice. */
+function LooseTables({ tables, canDecide }: { tables: SourceTable[]; canDecide: boolean }) {
+  const { t } = useCopy();
+  return (
+    <section className="sv-section">
+      <h2>{t("sources.loose_title")}</h2>
+      <p>{t("sources.loose_text")}</p>
+      <ul className="sv-rows sv-sources">
+        {tables.map((table) => {
+          const name = `${table.schema}.${table.name}`;
+          return (
+            <li key={name}>
+              <span className="sv-col">{name}</span>
+              <span className="sv-line">
+                <Mark tone={table.undecided ? "warn" : "pass"} />
+                <span>{t(table.undecided ? "sources.loose_undecided" : "sources.loose_decided", {
+                    undecided: table.undecided,
+                    columns: table.columns,
+                  })}</span>
+              </span>
+              {canDecide && (
+                <ButtonLink
+                  small
+                  href={`/simple/sources?columns=${encodeURIComponent(name)}`}
+                  aria-label={t("sources.columns_named", { source: name })}
+                >
+                  {t("sources.columns")}
+                </ButtonLink>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export default function Sources({ source }: { source: string | null }) {
   const { locale, t } = useCopy();
   const { data, failure, reload } = useLoad<Home>(() => simple.home(locale), [locale]);
+  const all = useLoad(() => simple.tables(), [source]);
+  const loose = (all.data?.tables ?? []).filter((x) => !x.source);
   const { start, starting, problem } = useStart(data);
   if (!data) return <LoadState failure={failure} retry={reload} />;
   if (source) {
@@ -117,6 +156,7 @@ export default function Sources({ source }: { source: string | null }) {
           ))}
         </ul>
       )}
+      {loose.length > 0 && <LooseTables tables={loose} canDecide={!!all.data?.can_decide} />}
       <ActionBar note={problem ?? undefined}>
         <ButtonLink kind="primary" href="/simple">
           {t("action.home")}

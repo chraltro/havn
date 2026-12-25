@@ -117,6 +117,19 @@ export const STRINGS = {
   "sources.columns_title": { nb: "Hva får språkmodellen se fra {source}?", en: "What may the language model see from {source}?" },
   "sources.save": { nb: "Lagre valgene", en: "Save the choices" },
   "sources.saved": { nb: "Valgene er lagret.", en: "The choices are saved." },
+  "sources.loose_title": { nb: "Andre tabeller", en: "Other tables" },
+  "sources.loose_text": {
+    nb: "Disse er lagt inn utenfor denne visningen. Språkmodellen ser bare kolonnene noen har valgt å vise.",
+    en: "These were loaded outside this view. The language model only sees the columns someone has chosen to show.",
+  },
+  "sources.loose_undecided": { nb: "{undecided} av {columns} kolonner er ikke vurdert og er skjult", en: "{undecided} of {columns} columns have no choice yet and are hidden" },
+  "sources.loose_decided": { nb: "Alle {columns} kolonner er vurdert", en: "All {columns} columns have been decided" },
+  "sources.columns_named": { nb: "Velg hva språkmodellen får se i {source}", en: "Choose what the language model may see in {source}" },
+  "ask.undecided": {
+    nb: "Språkmodellen vet ikke hva som står i kolonner ingen har vurdert. Det gjelder {tables}.",
+    en: "The language model does not know what is in columns nobody has decided on. That goes for {tables}.",
+  },
+  "ask.and_more": { nb: "{tables} og {more} til", en: "{tables} and {more} more" },
   "sources.back": { nb: "Til datakildene", en: "Go to the data sources" },
 
   "step.of": { nb: "{index} av {total}", en: "{index} of {total}" },

@@ -8,7 +8,6 @@ nothing here can carry customer data into a prompt by accident.
 
 from __future__ import annotations
 
-import re
 import uuid
 from collections import Counter
 from dataclasses import dataclass, field
@@ -16,8 +15,6 @@ from datetime import datetime, timezone
 from typing import Any
 
 import duckdb
-
-_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def _q(name: str) -> str:
@@ -48,9 +45,20 @@ def columns_of(conn, schema: str, table: str) -> list[tuple[str, str]]:
     return [(str(c), str(t)) for c, t in rows]
 
 
+def columns_in(conn, schemas: tuple[str, ...]) -> dict[tuple[str, str], list[str]]:
+    """``(schema, table)`` → column names, for every table and view in ``schemas``."""
+    out: dict[tuple[str, str], list[str]] = {}
+    marks = ", ".join("?" for _ in schemas)
+    for schema, table, column in conn.execute(
+        "SELECT table_schema, table_name, column_name FROM information_schema.columns "
+        f"WHERE lower(table_schema) IN ({marks}) AND table_catalog = current_database() "
+        "ORDER BY table_schema DESC, table_name, ordinal_position", list(schemas),
+    ).fetchall():
+        out.setdefault((str(schema), str(table)), []).append(str(column))
+    return out
+
+
 def row_count(conn, schema: str, table: str) -> int:
-    if not (_IDENT_RE.match(schema) and _IDENT_RE.match(table)):
-        raise ValueError(f"invalid table name {schema}.{table}")
     return int(conn.execute(f"SELECT count(*) FROM {_q(schema)}.{_q(table)}").fetchall()[0][0])
 
 

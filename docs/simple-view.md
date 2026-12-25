@@ -120,6 +120,15 @@ If the ingest script itself was changed, the source has to be disconnected in
 the engineer view. For a source connected with 0.5.0, which kept no record of
 its script, a copy is left in `.havn/wizard/removed/`.
 
+## Tables loaded some other way
+
+A question can also read landing and bronze tables that a script or an engineer
+made. The language model is told that such a table exists and what its columns
+are called, and nothing about a column until someone has chosen to show it. The
+sources page lists these tables under "Andre tabeller" / "Other tables" with the
+same choice, and the question page says when a table has columns nobody has
+decided on. A column that appears in a source later shows up there too.
+
 ## Who can do what
 
 | Action | Permissions |

@@ -14,6 +14,10 @@ All notable changes to havn are documented in this file.
   sources page. Connecting again with a login for another company asks first,
   and an accounting office picks which client to load. The connector takes a
   `company_id` for this. Not yet run against a real account.
+- **Tables loaded outside the simple view** are listed on its sources page with
+  the choice of what the language model may see. Their columns used to stay
+  hidden from the model without anyone being told. The question page says when a
+  table has undecided columns.
 - **`HAVN_TRIPLETEX_URL`** points the Tripletex connector at a stand-in server,
   for demonstrations without an account. Only the environment `havn serve` was
   started with can set it, and the simple view says that the data is from a test
@@ -28,7 +32,8 @@ All notable changes to havn are documented in this file.
 - "Go back" on the login step of a source asked for the login first.
 - Columns that hold a STRUCT, LIST, MAP or JSON value were suggested visible to
   the language model even when a field inside them held personal data. They are
-  suggested hidden.
+  suggested hidden. Text columns named for a person's role, such as `selger` or
+  `kontaktperson`, are too.
 
 ## [0.5.0] - 2026-12-22
 

@@ -115,6 +115,15 @@ export interface Source {
   company?: string | null;
 }
 
+/** A table a question can read. `source` is null when it was loaded outside this view. */
+export interface SourceTable {
+  schema: string;
+  name: string;
+  source: string | null;
+  columns: number;
+  undecided: number;
+}
+
 export interface Home {
   workspace: { name: string };
   can_connect: boolean;

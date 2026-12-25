@@ -412,3 +412,14 @@ def test_tables_on_ducklake(tmp_path):
         assert gate.get_visibility(conn, "landing", "t") == {"a": False}
     finally:
         conn.close()
+
+
+def test_a_column_named_for_a_role_holds_names(conn):
+    """A spreadsheet has ``Selger`` where a system has ``employee_name``."""
+    conn.execute("CREATE TABLE landing.budget AS SELECT 'Kari N' AS \"Selger\", 'Ola' AS kundeansvarlig, "
+                 "'Kari N' AS \"Sjåfør\", 'Fjord AS' AS kunde, 'K-100' AS kunde_kode, '4711' AS customer, "
+                 "'Oslo' AS avdeling, 'Verktøy' AS produktgruppe, 7 AS antall_ansatt")
+    got = {c["column"]: c["reason"] for c in gate.detect_columns(conn, "landing", "budget")}
+    assert got == {"Selger": "name_person", "kundeansvarlig": "name_person", "Sjåfør": "name_person",
+                   "kunde": "name_person", "kunde_kode": None, "customer": None, "avdeling": None,
+                   "produktgruppe": None, "antall_ansatt": None}
