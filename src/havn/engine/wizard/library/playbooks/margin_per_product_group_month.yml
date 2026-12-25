@@ -121,10 +121,19 @@ plan:
     params: [period, product_group]
     measure_column: line_profit
     aggregate: sum
+    also:
+      - {metric: product_group_margin_percent, measure_column: line_profit, denominator_column: line_amount, aggregate: ratio, scale: 100}
   controls:
     - id: order_lines
       label:
         nb: Alle ordrelinjer i nettbutikken, betalt beløp minus kostpris
         en: Every order line in the webshop, amount paid less unit cost
       sql: SELECT SUM(line_amount - quantity * unit_cost) AS value FROM bronze.shop_order_line
+      strict: true
+    - id: order_line_sales
+      label:
+        nb: Alle ordrelinjer i nettbutikken, betalt beløp
+        en: Every order line in the webshop, amount paid
+      sql: SELECT SUM(line_amount) AS value FROM bronze.shop_order_line
+      of: SUM(sales)
       strict: true

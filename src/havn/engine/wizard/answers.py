@@ -235,7 +235,8 @@ def relations_behind(answer: dict) -> set[str]:
     from havn.engine.wizard.plan import table_refs
 
     out = {str(m).lower() for m in [*(answer.get("models") or []), *(answer.get("sources") or [])]}
-    for sql in [(answer.get("drill") or {}).get("sql"), *(c.get("sql") for c in answer.get("controls") or [])]:
+    drill = answer.get("drill") or {}
+    for sql in [drill.get("sql"), *(a.get("sql") for a in drill.get("also") or []), *(c.get("sql") for c in answer.get("controls") or [])]:
         if sql:
             out |= table_refs(str(sql))[0]
     out |= {str(ln[s]).lower() for ln in answer.get("links") or [] for s in ("left", "right")}

@@ -115,6 +115,8 @@ plan:
     params: [customer_name]
     measure_column: amount_outstanding
     aggregate: sum
+    also:
+      - {metric: days_overdue, measure_column: days_overdue, aggregate: max}
   controls:
     - id: invoices_overdue
       label:
@@ -123,4 +125,14 @@ plan:
       sql: >-
         SELECT SUM(amount_outstanding) AS value FROM bronze.acc_invoice
         WHERE due_date < (SELECT MAX(invoice_date) FROM bronze.acc_invoice)
+      strict: true
+    - id: invoices_days_overdue
+      label:
+        nb: Dager siden den eldste ubetalte fakturaen forfalt
+        en: Days since the oldest unpaid invoice fell due
+      sql: >-
+        SELECT MAX(date_diff('day', due_date, (SELECT MAX(invoice_date) FROM bronze.acc_invoice))) AS value
+        FROM bronze.acc_invoice
+        WHERE amount_outstanding <> 0 AND due_date < (SELECT MAX(invoice_date) FROM bronze.acc_invoice)
+      metric: days_overdue
       strict: true

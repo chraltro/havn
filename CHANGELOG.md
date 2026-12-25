@@ -89,6 +89,13 @@ All notable changes to havn are documented in this file.
   upgrade runs the first time havn opens the warehouse for writing.
 - **Simple view: shares and margins are checked row by row.** They used to
   carry the warning "not checked row by row".
+- **Simple view: the second number of a ready question is checked too.** The margin
+  in percent, the growth in percent, the days overdue and the months the money
+  lasts are recomputed from the source, in all and row by row. They were always
+  marked "not checked".
+- Simple view: a ready question is used before a new calculation when it has the
+  number asked for, and "overdue" is counted to the latest date in the data and
+  not to today's date.
 - **Simple view: an impossible number is refused**, such as a negative number of
   days. When only a few rows are outside what is possible, the answer is shown
   with a warning that names them.

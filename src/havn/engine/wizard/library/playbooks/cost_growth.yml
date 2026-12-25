@@ -114,17 +114,20 @@ plan:
     spec: {metrics: [cost_increase, cost_increase_percent], dimensions: [account], grain: null, filters: [], start: null, end: null, order_by: [cost_increase desc], limit: 5000}
     chart: {type: bar, x: account, y: cost_increase, series: null}
     labels:
-      nb: {account: Konto, cost_increase: Økning, cost_increase_percent: Økning i prosent, posting_date: Dato, voucher_number: Bilag, description: Tekst, amount: Beløp, increase_effect: Virkning på økningen}
-      en: {account: Account, cost_increase: Increase, cost_increase_percent: Increase in percent, posting_date: Date, voucher_number: Voucher, description: Text, amount: Amount, increase_effect: Effect on the increase}
+      nb: {account: Konto, cost_increase: Økning, cost_increase_percent: Økning i prosent, posting_date: Dato, voucher_number: Bilag, description: Tekst, amount: Beløp, increase_effect: Virkning på økningen, cost_year_before: Kostnad året før}
+      en: {account: Account, cost_increase: Increase, cost_increase_percent: Increase in percent, posting_date: Date, voucher_number: Voucher, description: Text, amount: Amount, increase_effect: Effect on the increase, cost_year_before: Cost the year before}
   drill:
     sql: >-
-      SELECT posting_date, voucher_number, description, amount, increase_effect
+      SELECT posting_date, voucher_number, description, amount, increase_effect,
+        CASE WHEN is_recent THEN 0 ELSE amount END AS cost_year_before
       FROM silver.cost_postings_compared
       WHERE account = $account
       ORDER BY posting_date DESC, voucher_number
     params: [account]
     measure_column: increase_effect
     aggregate: sum
+    also:
+      - {metric: cost_increase_percent, measure_column: increase_effect, denominator_column: cost_year_before, aggregate: ratio, scale: 100}
   controls:
     - id: ledger_costs
       label:
@@ -142,4 +145,19 @@ plan:
           FROM bronze.acc_ledger_posting
         ) AS postings
         WHERE account_number BETWEEN 5000 AND 7999 AND posting_date < period_end
+      strict: true
+    - id: ledger_costs_year_before
+      label:
+        nb: Kostnadskontoene i hovedboken for de samme månedene året før
+        en: The cost accounts in the general ledger for the same months a year earlier
+      sql: >-
+        SELECT SUM(amount) AS value
+        FROM (
+          SELECT posting_date, account_number, amount,
+            CAST(date_trunc('month', MAX(posting_date) OVER () + 1) AS DATE) AS period_end
+          FROM bronze.acc_ledger_posting
+        ) AS postings
+        WHERE account_number BETWEEN 5000 AND 7999
+          AND posting_date >= period_end - INTERVAL 18 MONTH AND posting_date < period_end - INTERVAL 12 MONTH
+      of: SUM(cost_year_before)
       strict: true

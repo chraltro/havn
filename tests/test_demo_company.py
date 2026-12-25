@@ -274,15 +274,61 @@ def test_ready_question_passes_every_check(both, pb_id):
     finally:
         conn.close()
     status = {c["id"]: c["status"] for c in checks}
-    firm = {k: v for k, v in status.items() if not k.startswith("metric_")}
-    assert set(firm.values()) == {"pass"}, checks
-    assert len(firm) == 2 + len(plan["controls"])
+    assert set(status.values()) == {"pass"}, checks
+    # Rows, the rows behind them, each control, and each further number.
+    assert len(status) == 2 + len(plan["controls"]) + len(plan["answer"]["spec"]["metrics"]) - 1
     # Every column a person sees has a name in both languages.
     labels = plan["answer"].get("labels")
     if labels:
         seen = shown | {m.lower() for m in plan["answer"]["spec"]["metrics"]} | set(plan["answer"]["spec"]["dimensions"])
         for locale in ("nb", "en"):
             assert seen <= set(labels[locale]), locale
+
+def rechecked(root: Path, pb_id: str, change: str) -> dict:
+    """The checks of a built ready question after ``change`` was made to what it built, by id."""
+    from havn.engine.semantic import load_metrics
+    from havn.engine.wizard.reconcile import reconcile
+
+    plan = library.plan_of(library.playbook(pb_id))
+    if not all((root / f["path"]).exists() for f in plan["files"]):
+        apply_files(root, plan["files"], pb_id)
+    metrics, _ = load_metrics(root)
+    conn = duckdb.connect(str(root / "warehouse.duckdb"))
+    try:
+        conn.execute("BEGIN")
+        conn.execute(change)
+        checks = reconcile(conn, plan, metrics, seed=pb_id, locale="en")
+        conn.execute("ROLLBACK")
+    finally:
+        conn.close()
+    return {c["id"]: c for c in checks}
+
+
+@pytest.mark.parametrize("pb_id,change,differs", [
+    # Sales are wrong and the profit is right: only the margin can tell.
+    ("gross_margin_per_month", "UPDATE gold.gross_margin_by_month SET sales = sales * 1.2", "metric_gross_margin_percent"),
+    ("margin_per_product_group_month", "UPDATE gold.product_group_margin_by_month SET sales = sales * 1.2",
+     "metric_product_group_margin_percent"),
+    ("cost_growth", "UPDATE gold.cost_growth_by_account SET cost_year_before = cost_year_before * 1.2",
+     "metric_cost_increase_percent"),
+    ("overdue_per_customer", "UPDATE gold.overdue_by_customer SET days_overdue = days_overdue + 1", "metric_days_overdue"),
+    ("bank_balance_per_month", "UPDATE gold.bank_balance_by_month SET months_left = months_left + 1", "metric_months_left"),
+])
+def test_a_wrong_second_number_is_not_green(both, pb_id, change, differs):
+    got = rechecked(both, pb_id, change)
+    assert got[differs]["status"] != "pass", got[differs]
+    assert "fail" in {c["status"] for c in got.values()}
+
+
+def test_one_wrong_row_of_a_second_number_is_found(both):
+    """The whole is right when one month has too much and another as much too little."""
+    got = rechecked(both, "gross_margin_per_month",
+                    "UPDATE gold.gross_margin_by_month SET sales = sales + CASE posting_month "
+                    "WHEN (SELECT MAX(posting_month) FROM gold.gross_margin_by_month) THEN 300000 "
+                    "WHEN (SELECT MIN(posting_month) FROM gold.gross_margin_by_month) THEN -300000 ELSE 0 END")
+    assert got["control_ledger_sales"]["status"] == "pass"
+    assert got["metric_gross_margin_percent"]["status"] == "fail"
+    assert "the rows behind it give" in got["metric_gross_margin_percent"]["detail"]
 
 
 def test_questions_wait_for_their_source(both):

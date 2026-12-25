@@ -472,6 +472,17 @@ COPY: dict[str, dict[str, str]] = {
               "The cause has not been looked into.",
     },
     "check.and_more": {"nb": "{which} og {count} til", "en": "{which} and {count} more"},
+    "check.extra_pass": {
+        "nb": "{value} {what} er det samme som regnet ut fra kilden, og {rows}",
+        "en": "{value} {what} is the same as worked out from the source, and {rows}",
+    },
+    "check.extra_whole": {
+        "nb": "{value} {what} er det samme som regnet ut fra kilden, men radene er ikke kontrollert hver for seg",
+        "en": "{value} {what} is the same as worked out from the source, but the rows are not checked one by one",
+    },
+    "check.in_all": {"nb": "samlet", "en": "in all"},
+    "check.in_newest": {"nb": "i den nyeste perioden", "en": "in the newest period"},
+    "check.no_value": {"nb": "Tomt felt", "en": "An empty field"},
     "check.not_checked": {"nb": "ikke kontrollert mot kilden", "en": "not checked against the source"},
     "schedule.title": {"nb": "Hvor ofte skal tallene oppdateres?", "en": "How often should the numbers be updated?"},
     "schedule.daily": {"nb": "Hver morgen kl. 06", "en": "Every morning at 06:00"},

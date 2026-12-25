@@ -224,13 +224,21 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | 
     # R3
     #: The value of each control that agrees with the answer, by its place in the plan.
     agreed: dict[int, Decimal | None] = {}
+    #: The metric each control is about.
+    owner: list[str] = []
     for i, control in enumerate(controls):
         cid = f"control_{control.get('id')}"
         clabel = control.get("label") or str(control.get("id"))
+        owner.append(_speaks_for(control, spec, metrics))
         strict = bool(control.get("strict"))
         try:
-            metric = metrics[metric_name]
-            total = _total(conn, replace(metric, measure=control["of"]) if control.get("of") else metric)
+            metric = metrics[owner[i]]
+            if control.get("newest"):
+                # A level such as a balance has no total over the periods; the newest one stands for it.
+                first = max(rows, key=lambda r: str(r[at[str(spec.grain).lower()]]))
+                total = _dec(first[at[metric.name.lower()]])
+            else:
+                total = _total(conn, replace(metric, measure=control["of"]) if control.get("of") else metric)
             cur = conn.execute(str(control["sql"]))
             names = [d[0].lower() for d in cur.description]
             got = cur.fetchall()
@@ -254,19 +262,22 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | 
                                  + (" by more than a quarter of it: they do not measure the same, or the data lacks some of "
                                     "the postings the number needs; answer with cannot when it does" if far else ""),
                                  left=_f(total), right=_f(value), difference=_f(diff)))
-    checks += _empty_check(conn, metrics[metric_name], controls, [r[at[metric_name.lower()]] for r in rows], named,
+    # What is said of the first number rests on its own controls.
+    mine = [i for i, name in enumerate(owner) if name == metric_name]
+    own, own_agreed = [controls[i] for i in mine], {n: agreed[i] for n, i in enumerate(mine) if i in agreed}
+    checks += _empty_check(conn, metrics[metric_name], own, [r[at[metric_name.lower()]] for r in rows], named,
                            plan)
-    if any(c.get("of") for c in controls):
-        checks += _parts_check(conn, metrics[metric_name], controls, agreed, named)
+    if any(c.get("of") for c in own):
+        checks += _parts_check(conn, metrics[metric_name], own, own_agreed, named)
     if sources is not None:
-        checks += _sources_check(metrics[metric_name], controls, agreed, sources)
+        checks += _sources_check(metrics[metric_name], own, own_agreed, sources)
     for i, link in enumerate(plan.get("links") or []):
         sides = [sources.source_of.get(str(link[s]).lower()) if sources else None for s in ("left", "right")]
         if sides[0] is None or sides[0] != sides[1]:
             checks.append(_link_check(conn, i, link, sources))
     for extra in spec.metrics[1:]:
-        checks.append(_check(f"metric_{extra}", {lo: named[lo].get(extra.lower(), extra) for lo in LOCALES}, "warn",
-                             _t("check.not_checked")))
+        checks.append(_extra_check(conn, columns, rows, spec, extra, metrics, drill, controls, owner, agreed, seed,
+                                   {lo: named[lo].get(extra.lower(), extra) for lo in LOCALES}))
     return checks
 
 
@@ -344,6 +355,72 @@ def _empty_check(conn, metric, controls: list[dict], shown: list, named: dict, p
     return [_check(EMPTY_CHECK, _t("check.empty_part"), "warn" if plan.get("accepts_zero") else "fail", detail,
                    f"{summary}: the number says nothing. When the data does not hold that part, answer with cannot; "
                    "when a filter or a join of yours leaves it out, correct that")]
+
+
+def _speaks_for(control: dict, spec, metrics: dict) -> str:
+    """The metric a control is about: the one it names, else the first whose formula holds the part it names."""
+    from havn.engine.wizard.parts import aggregates, expression
+
+    if named := next((m for m in spec.metrics if m.lower() == str(control.get("metric") or "").lower()), None):
+        return named
+    part = expression(str(control["of"])) if control.get("of") else None
+    for name in spec.metrics if part is not None else []:
+        tree = expression(metrics[name].measure)
+        if tree is not None and (part == tree or part in aggregates(tree)):
+            return name
+    return spec.metrics[0]
+
+
+def _slack(measure: str) -> Decimal:
+    """How far a number shown may be from the exact one: half of its last decimal when the metric rounds."""
+    from sqlglot import exp
+
+    from havn.engine.wizard.parts import expression
+
+    tree = expression(measure)
+    if not isinstance(tree, exp.Round):
+        return TOLERANCE
+    digits = tree.args.get("decimals")
+    try:
+        return TOLERANCE + Decimal(5).scaleb(-1 - int(digits.name if digits is not None else 0))
+    except ValueError:
+        return TOLERANCE
+
+
+def _extra_check(conn, columns, rows, spec, extra: str, metrics: dict, drill: dict, controls: list[dict], owner: list[str],
+                 agreed: dict, seed: str, label) -> dict:
+    """Whether a further number in the table is right: as a whole from the source, and row by row.
+
+    The whole is the metric's formula over the controls that agree, those of
+    the first number included. The rows are recomputed as ``drill.also``
+    says. Only both together make it a checked number.
+    """
+    from havn.engine.wizard.parts import cover
+
+    metric, cid = metrics[extra], f"metric_{extra}"
+    unchecked = _check(cid, label, "warn", _t("check.not_checked"))
+    whole = next((i for i in agreed if owner[i] == extra and not controls[i].get("of")), None)
+    known = [whole] if whole is not None else [i for i in agreed if metrics[owner[i]].model.lower() == metric.model.lower()]
+    found = cover(metric.measure, [str(controls[i].get("of") or metrics[owner[i]].measure) for i in known])
+    if found is None or not found.used or found.left:
+        return unchecked
+    got = _dec(conn.execute(found.sql({n: agreed[i] for n, i in enumerate(known)})).fetchone()[0])
+    slack = _slack(metric.measure)
+    shown = got if whole is not None else _total(conn, metric)
+    if (got is None) != (shown is None) or (got is not None and abs(got - shown) > slack):
+        return _check(cid, label, "fail", _t("check.warn_both", difference=_f((shown or Decimal(0)) - (got or Decimal(0))),
+                                             left=_f(shown), right=_f(got)),
+                      f"the formula of {extra} over the controlled parts does not give its grand total")
+    what = _t("check.in_newest" if whole is not None and controls[whole].get("newest") else "check.in_all")
+    value = _t("check.no_value") if shown is None else _f(shown)
+    how = next((a for a in drill.get("also") or [] if str(a.get("metric")).lower() == extra.lower()), None)
+    if how is None:
+        return _check(cid, label, "warn", _t("check.extra_whole", value=value, what=what))
+    each = _drill_check(conn, columns, rows, spec, extra, {**drill, "denominator_column": None, "scale": None, **how}, seed,
+                        label, set(), slack=slack)
+    if each["status"] != "pass":
+        return {**each, "id": cid}
+    return _check(cid, label, "pass", _t("check.extra_pass", value=value, what=what, rows=each["detail"]))
 
 
 def _parts_check(conn, metric, controls: list[dict], agreed: dict, named: dict) -> list[dict]:
@@ -548,7 +625,8 @@ def _bounds_check(conn, columns: list[str], rows: list, answer: dict, metric, sp
     return _check(BOUNDS_CHECK, label, "pass", detail)
 
 
-def _drill_check(conn, columns, rows, spec, metric_name, drill, seed, label, always: set[str]) -> dict:
+def _drill_check(conn, columns, rows, spec, metric_name, drill, seed, label, always: set[str], *,
+                 slack: Decimal = TOLERANCE) -> dict:
     from havn.engine.ai.gate import scrub_text
 
     lower = [c.lower() for c in columns]
@@ -590,7 +668,7 @@ def _drill_check(conn, columns, rows, spec, metric_name, drill, seed, label, alw
             return _check("drill_sums_match", label, "fail", scrub_text(f"{type(e).__name__}: {e}", []))
         shown = _dec(row[value_at])
         # A missing sum is zero; a missing ratio is not.
-        if not _same(shown, got) or (ratio and (shown is None) != (got is None)):
+        if abs((shown or Decimal(0)) - (got or Decimal(0))) > slack or (ratio and (shown is None) != (got is None)):
             where = ", ".join(f"{p}={row[i]}" for p, i in keys.items())
             return _check("drill_sums_match", label, "fail",
                           _t("check.drill_differs", where=where, left=_f(shown), right=_f(got)),

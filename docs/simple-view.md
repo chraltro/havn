@@ -300,8 +300,13 @@ not be answered is written to `inbox/requests.jsonl` in the registry.
 ### What a failed check does
 
 The second and third check are about the answer's first number, the one shown
-large. A further number in the same table is marked "not checked against the
-source".
+large. A further number in the same table, such as the margin in percent beside
+the gross profit, has a check of its own. It passes only when two things hold:
+the metric's formula over the controls that agree gives the number in all, and
+the shown rows give the same when they are recomputed from the rows behind them.
+A ready question says how in `drill.also`, and names the parts in its controls
+(`of: SUM(sales)`). A number that rounds may differ by half of its last decimal.
+Without a control for every part it stays marked "not checked against the source".
 
 If the first or second check fails, the build is undone and the user is told. A
 plan the language model wrote gets one attempt at repair first. A control that
