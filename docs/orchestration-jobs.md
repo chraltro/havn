@@ -1,20 +1,20 @@
 # Orchestration Jobs
 
-Orchestration jobs are YAML files that define what to run and when. They replace the `streams:` section in `project.yml` for new projects and add capabilities that streams lack: dbt-style model selectors, multiple simultaneous schedules, tags, and a visual DAG picker in the web UI.
+A job is a YAML file in `orchestration/` that says what to run and, optionally, when. A job names targets (models, ingest scripts, export scripts) and havn works out the order. A job can have several schedules, tags and retries, and the web UI has an editor for it.
 
-Streams in `project.yml` continue to work unchanged. Jobs are the recommended approach for new pipelines.
+`streams:` in `project.yml` is the older way to define a pipeline and still works. See [Pipelines](pipelines.md) for streams and [From Streams to Jobs](streams-to-jobs.md) for converting one.
 
 ## Creating a Job
 
-Jobs live in the `orchestration/` directory at your project root. Each `.yml` file is one job.
+Each `.yml` file in `orchestration/` is one job:
 
 ```yaml
 # orchestration/daily-refresh.yml
 name: daily-refresh
 description: "Full daily pipeline"
 targets:
-  - +gold.orders
-  - +gold.customers
+  - gold.*
+  - export/daily_report.py
 schedules:
   - "0 6 * * *"
   - "0 18 * * *"
@@ -23,203 +23,157 @@ tags:
   - daily
 retry: 2
 retry_delay: 30
-timeout_minutes: 60
-enabled: true
 ```
 
-### Required Fields
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `targets` | list | One or more model selectors or script paths |
-
-All other fields are optional.
-
-### Full Field Reference
+Only `targets` is required.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `name` | string | filename stem | Display name for the job |
-| `description` | string | `""` | Human-readable description |
-| `targets` | list | required | What to run (see Selectors below) |
-| `schedules` | list | `[]` | When to run (cron or interval strings) |
-| `tags` | list | `[]` | Labels for filtering in the UI |
-| `retry` | int | `0` | Number of retry attempts on failure |
-| `retry_delay` | int | `10` | Seconds between retries |
-| `timeout_minutes` | int | `60` | Maximum runtime before the job is cancelled |
-| `enabled` | bool | `true` | Set to `false` to pause without deleting |
-| `resolve` | string | `"upstream"` | Legacy field; prefer explicit selectors |
+| `name` | string | file name without `.yml` | Name of the job |
+| `description` | string | `""` | Shown in the job list |
+| `targets` | list | required | What to run, see [Targets](#targets) |
+| `exclude` | list | `[]` | Subtracted from the selection, same grammar |
+| `resolve` | string | `upstream` | `upstream` or `none`, see [resolve](#resolve) |
+| `full_refresh` | bool | `true` | `false` skips unchanged models, see [full_refresh](#full_refresh) |
+| `schedules` | list | `[]` | Cron expressions or intervals, see [Schedules](#schedules) |
+| `timezone` | string | `scheduler.timezone` | Time zone of the cron expressions |
+| `overlap` | string | `scheduler.overlap` | `skip` or `queue` when the last run is still going |
+| `catchup` | bool | `scheduler.catchup` | Run fires that were missed while the scheduler was down |
+| `tags` | list | `[]` | Labels to filter on in the UI |
+| `retry` | int | `0` | Attempts after the first for each step that fails |
+| `retry_delay` | int | `10` | Seconds between attempts |
+| `timeout_minutes` | int | `60` | The job is stopped after this long |
+| `enabled` | bool | `true` | `false` pauses the schedules |
 
-## Target Selectors
+[Scheduler](scheduler.md) explains `timezone`, `overlap` and `catchup`. The older single-value keys `target:` and `cron:` are still read. Files that havn writes itself, for scheduled meeting reports in the [simple view](simple-view.md), also have an `after:` list.
 
-Targets use a dbt-style syntax to select models and scripts.
+A file that cannot be read as a job is left out of the list. `havn jobs` and `havn validate` say which one and why.
 
-| Selector | Selects |
-|----------|---------|
-| `silver.orders` | Exactly the `silver.orders` model |
-| `+silver.orders` | `silver.orders` and all its upstream models |
-| `silver.orders+` | `silver.orders` and all downstream models |
-| `+silver.orders+` | `silver.orders`, all upstream, and all downstream |
-| `silver.*` | All models in the `silver` schema |
-| `ingest/orders.py` | A specific ingest script |
-| `export/daily_report.py` | A specific export script |
+## Targets
 
-Upstream resolution automatically includes ingest scripts that feed the selected models. Downstream resolution includes export scripts that consume them.
+`targets:` takes the selector grammar documented under [Selecting models](transforms.md#selecting-models): wildcards, `+x`, `x+`, `@x`, `2+x`, `tag:`, `path:`, `package:`, `config.<key>:` and `state:modified`. Scripts are targets too:
 
-### Examples
+| Target | Runs |
+|---|---|
+| `gold.revenue` | the model and everything it depends on (with the default `resolve`) |
+| `silver.*` | every model in `silver`, and what they depend on |
+| `silver.orders+` | the model and every model downstream of it |
+| `ingest/orders.py` | that ingest script |
+| `ingest/orders.py+` | that script, then every model downstream of the tables it creates |
+| `export/report.py` | that export script, after the models it reads and their upstream |
+
+When a model in the plan reads a source table, the ingest scripts that mention that table are added in front. Exports are never added for you: list each one. Wildcards work for models only, so `ingest/*` and `export/*` match no script.
+
+Everything runs in one order: ingest scripts, then models by dependency, then exports.
+
+### Exclude
 
 ```yaml
-# Rebuild one model and everything it depends on
+name: nightly
 targets:
-  - +gold.revenue_summary
-
-# Rebuild two separate model families
-targets:
-  - +gold.orders
-  - +gold.customers
-
-# Run all models in the silver layer
-targets:
-  - silver.*
-
-# A mix of scripts and models
-targets:
-  - ingest/stripe.py
-  - +silver.payments
-  - export/daily_report.py
+  - tag:daily
+exclude:
+  - tag:expensive
+  - gold.experimental_*
 ```
+
+### resolve
+
+| Value | Meaning |
+|---|---|
+| `upstream` (default) | A target with no `+` markers means `+target`: its upstream is pulled in. A downstream expansion also pulls in the upstream of everything it reached, so the plan can be built from scratch. |
+| `none` | Targets run literally. `gold.orders` is `gold.orders` and nothing else, and no ingest script is added. |
+
+With `resolve: none` the selectors say exactly what runs. `havn jobs preview <name>` prints the plan in either mode.
+
+### full_refresh
+
+By default a job rebuilds every model in its plan, changed or not, so models that read sources change detection cannot see (`read_csv`, external tables) stay fresh. Assertions run either way, and a failed one blocks everything downstream.
+
+```yaml
+name: incremental
+targets:
+  - gold.*
+full_refresh: false   # skip models whose SQL and upstream are unchanged
+```
+
+With `full_refresh: false` the job builds the way `havn transform` does. `havn jobs run <name> --force` rebuilds everything regardless.
 
 ## Schedules
 
-Jobs support two schedule formats. Both can appear in the same `schedules` list, and a job fires whenever any schedule matches.
+`schedules` takes two formats, and a job fires whenever any of its schedules matches. The scheduler must be running: `havn schedule`, or `havn serve --schedule`.
 
-### 5-field Cron
-
-Standard cron syntax: `minute hour day-of-month month day-of-week`.
+**Cron**, with five fields: minute, hour, day of month, month, day of week.
 
 ```yaml
 schedules:
   - "0 6 * * *"       # 6 AM daily
   - "0 9 * * 1"       # 9 AM every Monday
-  - "*/30 * * * *"    # Every 30 minutes
+  - "*/30 * * * *"    # every 30 minutes
   - "0 6,18 * * *"    # 6 AM and 6 PM
 ```
 
-### Interval Strings
-
-Human-readable intervals for periods that 5-field cron cannot express cleanly.
+**Intervals**, for periods cron cannot express:
 
 ```yaml
 schedules:
   - "every 30 minutes"
-  - "every 2 hours"
-  - "every 3 days"
   - "every 2 weeks"
   - "every 1 month"
 ```
 
-Supported units: `minute`, `hour`, `day`, `week`, `month`, `year` (singular or plural). Month is treated as 30 days; year as 365 days.
+The units are `minute`, `hour`, `day`, `week`, `month` (30 days) and `year` (365 days), singular or plural.
 
-### Multiple Schedules
+A job without `schedules` runs only when you start it.
 
-A job with multiple schedules fires on the earliest upcoming trigger:
-
-```yaml
-# Fires at 6 AM and at 6 PM each day
-name: twice-daily
-targets:
-  - +gold.orders
-schedules:
-  - "0 6 * * *"
-  - "0 18 * * *"
-```
-
-### No Schedule
-
-Omit `schedules` entirely for a manual-only job. Run it with `havn jobs run <name>` or via the web UI.
-
-## CLI Commands
+## Commands
 
 ```bash
-havn jobs                    # List all jobs with status and next run time
-havn jobs run <name>         # Trigger a job immediately
-havn jobs preview <name>     # Show the resolved execution plan without running
-havn jobs history            # Show recent job runs
-havn jobs history --job <name>  # Filter to one job
-havn jobs enable <name>      # Set enabled: true
-havn jobs disable <name>     # Set enabled: false
+havn jobs                       # list jobs with status and next run
+havn jobs preview <name>        # show the resolved plan without running
+havn jobs run <name>            # run now
+havn jobs history               # recent job runs
+havn jobs history --job <name>  # runs of one job
+havn jobs enable <name>
+havn jobs disable <name>
 ```
 
-### Previewing a Job
+`havn jobs run` exits with an error code when the job did not succeed, so cron and CI can tell.
 
-`havn jobs preview` resolves the job's selectors against the current DAG and shows the ordered steps that would execute:
+`havn jobs preview` resolves the targets against the current DAG. The estimates come from earlier runs, and a script that does not exist is marked `missing`:
 
 ```
-daily-refresh -- 12 steps (3 ingest, 7 transform, 2 export)
-Estimated: 45.2s
+full-refresh — gold.*
+Steps: 9 (1 ingest, 7 transform, 1 export)
+Estimated: 0.1s
 
-  1. ING  ingest/stripe.py
-  2. ING  ingest/postgres.py
-  3. TRF  bronze.raw_orders
-  4. TRF  silver.orders
-  ...
- 12. EXP  export/daily_report.py
+    1. ING  ingest/earthquakes.dpnb
+    2. TRF  bronze.earthquakes (~12ms)
+    3. TRF  silver.earthquake_events (~20ms)
+    ...
+    9. EXP  export/earthquake_report.py
 ```
+
+## Notifications
+
+Job runs use the project's `alerts:` settings. `on_failure` covers a failed or timed-out job and `on_success` a finished one; a run that a person cancelled sends nothing. See [Quality](quality.md#alerts).
 
 ## Web UI
 
-Orchestration jobs are managed in **Develop -> Orchestration**. The tab has two sub-tabs:
+The **Orchestration** tab (under **Build**) has two pages.
 
-- **Plan Jobs** -- The job list with inline creation, editing, tag filtering, a sparkline of the last 10 runs, and a clone button per row.
-- **Job Results** -- A timeline of recent runs with step-by-step output. This tab also shows output from the pipeline **Run** button in the toolbar (not just orchestration jobs), so all pipeline execution is visible in one place.
+**Plan Jobs** lists the jobs with their targets, schedules, last and next run, and the last ten runs as dots. **+ New job** opens a form in the list itself, and **Edit** and **Clone** open the same form for an existing job. Two helpers fill in the harder fields:
 
-### Creating a Job in the UI
+- The target picker draws ingest scripts, models and exports side by side. Click a box to select it. The arrow on its left adds everything upstream (`+x`), the arrow on its right everything downstream (`x+`), and the boxes that will run are highlighted.
+- The schedule wizard has common schedules, intervals, a page for each cron field and a raw expression. It shows the next run times as you go.
 
-Click the **+** button at the top of the job list. A new row appears inline (no modal). Fill in the name, select targets using the DAG picker, choose a schedule with the cron wizard, add tags, then save.
+**Job Results** lists recent runs, including runs started with the **Run** button in the top bar. Select a run to follow its steps live. Click a step to see its output, error or rows.
 
-### Streaming Output (SSE)
-
-When a job is run from the web UI, its output streams to the Job Results tab in real time via Server-Sent Events (SSE). Each step reports its status as it executes (start, done, skip, fail), with row counts, duration, and error messages. You do not need to wait for the job to finish to see progress.
-
-### Expandable Step Details
-
-In the Job Results tab, each step in a completed run can be expanded to show its full output (`log_output`). Click a step row to toggle the detail view and inspect captured stdout/stderr, error tracebacks, or row-level diagnostics.
-
-### DAG Picker
-
-Click the target field to open the DAG picker. The picker shows your full pipeline graph -- ingest scripts on the left, transform models in the middle, export scripts on the right.
-
-- Click a node to toggle it as an explicit target.
-- Click the left arrow (upstream) on a node to add the `+` prefix and include all upstream dependencies automatically.
-- Click the right arrow (downstream) to add the `+` suffix and include downstream models and export scripts.
-- When an upstream or downstream selector is active, the DAG picker highlights the affected nodes so you can see exactly which models and scripts will be included in the job.
-
-### Cron Wizard
-
-Click the schedule field to open the cron wizard. It has 8 tabs:
-
-| Tab | What it does |
-|-----|-------------|
-| Common | Pre-built schedules (hourly, daily, weekly, etc.) |
-| Interval | Human-readable interval strings (`every N unit`) |
-| Minutes | Per-field: Every / Every N / Specific values / Range |
-| Hours | Same modes for the hours field |
-| Day of Month | Same modes for day-of-month |
-| Month | Same modes for the month field |
-| Day of Week | Same modes for the weekday field |
-| Advanced | Raw cron expression input |
-
-As you adjust settings, the wizard shows the **next 5 run times** and a plain-language description.
-
-## Job Storage
-
-Each job is a file at `orchestration/<name>.yml`. Jobs are plain text, can be committed to git, and take effect immediately after saving -- no restart required.
-
-Run history is stored in `_havn.job_runs` inside `warehouse.duckdb`.
+Saving a job in the UI writes the YAML file, and editing the file changes the job. No restart is needed. Run history is kept in `_havn.job_runs` in the warehouse.
 
 ## Related Pages
 
-- [Pipelines](pipelines.md) -- The older `streams:` approach (still supported)
-- [Scheduler](scheduler.md) -- Cron scheduling and the file watcher
+- [Pipelines](pipelines.md) -- Streams, ingest scripts and error handling
+- [Scheduler](scheduler.md) -- How schedules fire, time zones, missed runs
 - [Transforms](transforms.md) -- SQL model reference
-- [Migration from Streams to Jobs](streams-to-jobs.md) -- Step-by-step migration guide
+- [From Streams to Jobs](streams-to-jobs.md) -- Convert a stream

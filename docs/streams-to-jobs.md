@@ -1,15 +1,12 @@
-# Migrating from Streams to Jobs
+# From Streams to Jobs
 
-havn's `streams:` section in `project.yml` is the original way to define pipelines. It still works and is not being removed. Orchestration jobs (YAML files in `orchestration/`) are the recommended approach for new pipelines because they support model selectors, multiple schedules, and a visual editor in the web UI.
+`streams:` in `project.yml` is the first way havn had to define a pipeline. It still works and is not being removed. New pipelines are better written as [jobs](orchestration-jobs.md), which take model selectors, several schedules and an editor in the web UI. This page shows how to convert a stream.
 
-This page shows how to convert an existing stream to a job.
+## Before and After
 
-## Side-by-side Comparison
-
-### Before: stream in project.yml
+A stream in `project.yml`:
 
 ```yaml
-# project.yml
 streams:
   daily-etl:
     description: "Daily ETL with retries"
@@ -22,7 +19,7 @@ streams:
       - export: [all]
 ```
 
-### After: job in orchestration/
+The same as a job:
 
 ```yaml
 # orchestration/daily-etl.yml
@@ -32,65 +29,54 @@ schedules:
   - "0 6 * * *"
 retry: 3
 retry_delay: 10
+full_refresh: false
 targets:
-  - ingest/*
-  - +gold.*
-  - export/*
+  - "*"
+  - export/daily_report.py
 ```
 
-The most important difference is how targets are expressed. Streams use fixed step lists (`ingest: [all]`, `transform: [all]`). Jobs use selectors that resolve against the DAG at runtime, so adding a new model or script is picked up automatically.
+A stream lists its steps. A job names targets, and havn finds the order. `"*"` is every model. The ingest scripts that feed those models are added by themselves, and a new model is included without editing the job.
 
 ## Field Mapping
 
 | Stream field | Job field | Notes |
 |---|---|---|
 | `description` | `description` | Same |
-| `schedule` | `schedules` | Jobs accept a list; add more schedules freely |
+| `schedule` | `schedules` | A list |
 | `retries` | `retry` | Renamed |
-| `retry_delay` | `retry_delay` | Same |
-| `steps: [{ingest: [all]}]` | `targets: [ingest/*]` | Selector syntax |
-| `steps: [{transform: [all]}]` | `targets: [+gold.*]` | Or `silver.*`, etc. |
-| `steps: [{export: [all]}]` | `targets: [export/*]` | Selector syntax |
-| `webhook_url` | `notify` | See below |
+| `retry_delay` | `retry_delay` | Same; the default is 10 seconds instead of 5 |
+| `timezone`, `overlap`, `catchup` | same names | Same |
+| `transform: [all]` | `targets: ["*"]` | Or fewer models, such as `gold.*` |
+| `ingest: [all]` | nothing | Scripts that feed the selected models are added. List others as `ingest/name.py` |
+| `export: [all]` | `targets: [export/name.py]` | List each script; there is no wildcard for scripts |
+| `seed: [all]` | nothing | A job does not load seeds. Run `havn seed` when a CSV changes |
+| `webhook_url` | nothing | Use `alerts:` in `project.yml`, which covers every job and stream |
 
-## Migrating Webhook Notifications
-
-Stream `webhook_url` has no direct equivalent in jobs yet. Configure Slack/webhook alerts in `project.yml` under the `alerts:` key instead -- those apply globally to all pipeline runs:
+One default differs: a job rebuilds every model in its plan unless you set `full_refresh: false`. A stream skips unchanged models.
 
 ```yaml
 # project.yml
 alerts:
-  slack_webhook_url: "https://hooks.slack.com/services/..."
+  slack_webhook_url: ${SLACK_WEBHOOK_URL}
   on_failure: true
   on_success: false
 ```
 
-## Running the Job
+## Switching Over
 
-After creating the job file, verify it resolves correctly:
+Check what the job will run, then run it once:
 
 ```bash
 havn jobs preview daily-etl
-```
-
-Then run it once manually to confirm:
-
-```bash
 havn jobs run daily-etl
 ```
 
-Once satisfied, you can remove the corresponding stream from `project.yml`.
+When it looks right, delete the stream from `project.yml`. Until then the scheduler runs both.
 
-## Keeping Both
-
-There is no requirement to migrate. Streams and jobs coexist -- you can run `havn stream daily-etl` and `havn jobs run other-job` in the same project. Migrate at your own pace, or keep streams for simple single-schedule pipelines and use jobs for anything more complex.
-
-## What Streams Still Do Better
-
-For simple one-step pipelines with a single cron schedule, a stream definition in `project.yml` remains concise. Jobs add overhead (a separate file) that is not always worth it for trivial cases.
+Streams and jobs can live side by side, and a short pipeline with one schedule is fine as a stream.
 
 ## Related Pages
 
 - [Orchestration Jobs](orchestration-jobs.md) -- Full job reference
 - [Pipelines](pipelines.md) -- Stream reference
-- [Configuration](configuration.md) -- Full project.yml reference
+- [Configuration](configuration.md) -- Full `project.yml` reference
