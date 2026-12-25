@@ -526,14 +526,14 @@ COPY: dict[str, dict[str, str]] = {
     },
     "dashboard.untitled": {"nb": "Nytt dashbord", "en": "New dashboard"},
     "dashboard.will_build": {
-        "nb": "De nye svarene lages nå, og hvert av dem kontrolleres mot kildene.",
-        "en": "The new answers are made now, and each is checked against the sources.",
+        "nb": "De nye svarene lages sammen med dashbordet, og hvert av dem kontrolleres mot kildene.",
+        "en": "The new answers are made together with the dashboard, and each is checked against the sources.",
     },
     "dashboard.all_saved": {"nb": "Alle svarene finnes fra før.", "en": "All the answers exist already."},
     "dashboard.col_answer": {"nb": "Svar", "en": "Answer"},
     "dashboard.col_form": {"nb": "Vises som", "en": "Shown as"},
     "dashboard.col_state": {"nb": "Status", "en": "Status"},
-    "dashboard.is_new": {"nb": "Lages nå", "en": "Made now"},
+    "dashboard.is_new": {"nb": "Nytt", "en": "New"},
     "dashboard.is_saved": {"nb": "Finnes", "en": "Exists"},
     "dashboard.suggested": {
         "nb": "Dette finnes det ikke noe svar på ennå. Du kan spørre om det fra dashbordet etterpå:",

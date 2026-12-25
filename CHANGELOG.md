@@ -167,6 +167,8 @@ All notable changes to havn are documented in this file.
 - **Simple view: a ready question is not offered when it cannot be saved.** The
   front page showed it even when an earlier answer had taken its file name, and
   building it always failed.
+- **Simple view: a suggested dashboard says "new" for answers it will make.** It
+  said they were being made before anyone had pressed the button.
 - **`governance:` in `project.yml` was ignored.** `python: refuse`,
   `isolation: strict` and `pii_schemas` had no effect, so users that masking or
   row policies apply to could always run Python. A project that has the section
