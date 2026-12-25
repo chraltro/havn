@@ -1,285 +1,174 @@
-# Versioning and Time Travel
+# Versioning
 
-havn provides two versioning systems: **snapshots** for lightweight project state comparison, and **versions** for full data time travel with Parquet-backed table recovery.
+havn can keep earlier states of your tables in four ways. They answer different questions:
 
-Both are about the warehouse as a whole. They are unrelated to **snapshot models** (`@config materialized=snapshot`), which keep row-level SCD2 history of a single table inside the warehouse and are documented in [transforms.md](transforms.md#snapshot-models-scd2). This page is the undo button; a snapshot model is a modeling pattern.
+| | What it keeps | When it is made | Command |
+|---|---|---|---|
+| **Rewind** | The data of each model, for a week | After every build | `havn rewind` |
+| **Version** | The data of all tables | When you ask, and before a restore, a deploy or a merge | `havn version` |
+| **Snapshot** | Only counts, columns and file hashes, to compare with | When you ask | `havn snapshot` |
+| **Backup** | A copy of the whole database file | When you ask | `havn backup` |
+
+To take back one bad build, use Rewind. Before something risky, make a version. For protection against a lost disk, make a backup and copy it to another machine.
+
+Snapshot models (`@config materialized=snapshot`) are something else: they keep the history of each row inside one table. See [Transforms](transforms.md#snapshot-models-scd2).
+
+## Rewind
+
+When a model has been built, havn writes its data to a Parquet file in `.havn/snapshots/`. If the data is the same as last time, no new file is written. This happens for builds with `havn transform`, builds and pipelines started in the web UI, streams, and builds by an agent through MCP. Jobs do not record it.
+
+### In the Web UI
+
+Open **Data > DAG** and click **Rewind**. A line with one dot per run appears: green for a run that succeeded, red for one that failed. Click a dot, and the graph shows how many rows each model had after that run, and how many more or fewer than the run before. An orange mark shows that the columns changed.
+
+Click a model to see its size, its row count over time and some sample rows. **Restore to this point** puts the data from that run back in the table and builds every model that reads it again. The current data is not saved first, but its last build is in the timeline as long as it has not expired. "Expired" means that the file is deleted and only the numbers are left.
+
+A model that is a view cannot be restored: it holds no data of its own.
+
+A restore does not change the SQL file. The next build of the model replaces the restored data, so correct the model as well.
+
+### On the Command Line
+
+```bash
+havn rewind runs                                       # recent runs
+havn rewind snapshot --run <run_id>                    # what a run built
+havn rewind sample --run <run_id> --model gold.orders  # some rows from it
+havn rewind gc                                         # delete expired files now
+```
+
+Restoring is done in the web UI or with the API.
+
+### Settings
+
+```yaml
+# project.yml
+rewind:
+  enabled: true
+  retention: 7d          # or 24h
+  max_storage: 10        # in GB; the oldest files go first
+  dedup: true            # do not write the same data twice
+  exclude: [silver.scratch]
+```
+
+These are the defaults, except that there is no storage limit and nothing is excluded. Old files are deleted after each build.
+
+The files hold your data. The `.gitignore` that `havn init` writes does not cover them, so add these two lines to it if the project is in git:
+
+```
+.havn/snapshots/
+.havn/metadata/
+```
+
+### API
+
+| Endpoint | Role | Purpose |
+|----------|------|---------|
+| `GET /api/rewind/runs` | any | Runs |
+| `GET /api/rewind/snapshots`, `GET /api/rewind/snapshots/{run_id}` | any | What was recorded, for all runs or one |
+| `GET /api/rewind/sample/{run_id}/{model_name}` | any | Sample rows |
+| `GET /api/rewind/downstream/{model_name}` | any | The models a restore would build again |
+| `POST /api/rewind/restore` | editor | Body: `{"run_id": "...", "model_name": "gold.orders", "cascade": true}`. With `cascade: false` only the table itself changes. |
+| `POST /api/rewind/gc` | editor | Delete expired files |
+
+## Versions
+
+A version is a copy of all tables as Parquet files, in a folder of its own under `_snapshots/`. Views are not included.
+
+```bash
+havn version create --desc "Before migration"
+havn version list
+havn version diff --from v1-20260115-060000                          # compared with now
+havn version diff --from v1-20260115-060000 --id v2-20260116-060000  # compared with another
+havn version timeline --table gold.customers                         # one table in all versions
+havn version restore --id v1-20260115-060000
+havn version cleanup --keep 10
+```
+
+havn also makes one before it restores a version, before it merges a [pull request](pull-requests.md), and, for the models it will build, before a [deploy](environments.md).
+
+A restore replaces every table in the version. Tables that were created later stay. There is no way to restore only some of the tables; use Rewind for one model. Parquet has no type for very large whole numbers, so a column of type `HUGEINT`, which is what `SUM` of whole numbers gives, comes back as `DOUBLE`. Build the model again with `havn transform --force` to get the type back.
+
+`havn version diff` compares the number of rows and the columns, not the values. A table with changed values and the same number of rows is not listed.
+
+| Endpoint | Role | Purpose |
+|----------|------|---------|
+| `GET /api/versions` | any | All versions |
+| `POST /api/versions` | editor | Make one |
+| `GET /api/versions/{version_id}` | any | Tables, rows and columns in one version |
+| `GET /api/versions/{from_version}/diff?to_version=...` | any | Compare. Without `to_version`, with the current state |
+| `GET /api/versions/timeline/{table_name}` | any | One table in all versions |
+| `POST /api/versions/{version_id}/restore` | editor | Restore all tables |
 
 ## Snapshots
 
-Snapshots capture a fingerprint of the current project and data state. They are fast to create and useful for comparing changes over time.
-
-### Creating Snapshots
+A snapshot remembers the hash of every file in `transform/`, `ingest/`, `export/` and of `project.yml`, and the number of rows and the columns of every table. It holds no data, so it can only be compared with, not restored.
 
 ```bash
-havn snapshot create                    # a name is generated
-havn snapshot create before-refactor
-```
-
-Snapshots are a CLI feature; the server has no snapshot endpoints.
-
-### What Snapshots Capture
-
-- **File manifest** -- SHA256 hashes of all files in `transform/`, `ingest/`, `export/`, and `project.yml`
-- **Table signatures** -- Row counts and column schema hashes for every user table
-- **Project hash** -- Combined hash of all project files
-
-Snapshots do **not** store actual data -- they are metadata-only.
-
-### Listing Snapshots
-
-```bash
-havn snapshot list
-```
-
-### Comparing Against a Snapshot
-
-```bash
+havn snapshot create before-refactor     # without a name, havn makes one
 havn diff --snapshot before-refactor
+havn snapshot list
+havn snapshot delete before-refactor
 ```
-
-Shows:
 
 ```
 Snapshot: before-refactor
-Created: 2025-01-15 06:00:00
+Created: 2026-01-15 06:00:00
 
 File changes:
   + transform/gold/new_model.sql
   ~ transform/silver/dim_customer.sql
-  - transform/bronze/old_cleanup.sql
 
 Table Changes
   Table                    Status     Before Rows   After Rows
-  gold.new_model          added                        1,234
-  silver.dim_customer     modified        5,000         5,432
-  bronze.old_cleanup      removed         2,100
+  gold.new_model           added                         1,234
+  silver.dim_customer      modified         5,000        5,432
 ```
 
-### Deleting Snapshots
+## What Would Change If I Build Now?
+
+`havn diff` runs the SQL of your models and compares the result with the tables, without writing anything:
 
 ```bash
-havn snapshot delete before-refactor
+havn diff                      # every model
+havn diff gold.customers       # one model
+havn diff --target gold        # one schema
+havn diff --against main       # models whose files differ from a git branch
+havn diff --rows               # with sample rows; --full for all of them
 ```
 
-## Versions (Time Travel)
-
-Versions create full Parquet snapshots of table data, enabling point-in-time recovery and data comparison.
-
-### Creating Versions
-
-```bash
-havn version create --desc "Before migration"
 ```
-
-Or `POST /api/versions`, which takes no body.
-
-Versions are stored in the `_snapshots/` directory:
-
-```
-_snapshots/
-  v1-20250115-060000/
-    gold.customers.parquet
-    gold.orders.parquet
-    _manifest.json
-  v2-20250116-060000/
-    ...
-```
-
-### Version Triggers
-
-Versions can be created:
-
-- **Manually** -- Via API or CLI
-- **Before restores** -- Auto-snapshot created before any restore operation
-- **After transforms** -- Optionally snapshot after successful pipeline runs
-
-### Listing Versions
-
-```bash
-# Via API
-curl http://localhost:3000/api/versions
-```
-
-Returns:
-
-```json
-[
-  {
-    "version_id": "v2-20250116-060000",
-    "created_at": "2025-01-16 06:00:00",
-    "description": "",
-    "trigger": "manual",
-    "table_count": 8,
-    "total_rows": 45678
-  }
-]
-```
-
-### Version Details
-
-```bash
-curl http://localhost:3000/api/versions/v2-20250116-060000
-```
-
-Returns detailed information including per-table row counts and column schemas.
-
-## Diff Between Versions
-
-Compare two versions or a version against current state:
-
-```bash
-# Compare two versions
-curl "http://localhost:3000/api/versions/v1-20250115-060000/diff?to_version=v2-20250116-060000"
-
-# Compare a version against current state
-curl http://localhost:3000/api/versions/v1-20250115-060000/diff
-```
-
-Returns:
-
-```json
-{
-  "from_version": "v1-20250115-060000",
-  "to_version": "current",
-  "tables_compared": 8,
-  "changes": [
-    {
-      "table": "gold.customers",
-      "change": "modified",
-      "rows_before": 5000,
-      "rows_after": 5432,
-      "row_diff": 432
-    },
-    {
-      "table": "gold.new_report",
-      "change": "added",
-      "rows": 1234
-    },
-    {
-      "table": "gold.deprecated",
-      "change": "removed",
-      "rows_before": 100
-    }
-  ]
-}
-```
-
-Changes include:
-- **added** -- Table exists in the "to" version but not the "from" version
-- **removed** -- Table exists in the "from" version but not the "to" version
-- **modified** -- Row count or schema changed between versions
-- **Schema changes** -- Columns added or removed between versions
-
-## Restoring Versions
-
-Restore tables from a version snapshot:
-
-```bash
-curl -X POST http://localhost:3000/api/versions/v1-20250115-060000/restore
-```
-
-The restore process:
-
-1. **Auto-snapshots current state** -- Creates a version before restore (trigger: `restore`)
-2. **Reads Parquet files** -- Loads each table from the version's Parquet snapshots
-3. **Replaces current tables** -- Uses `CREATE OR REPLACE TABLE` from Parquet data
-4. **Reports results** -- Returns per-table status (success/error/skipped)
-
-The restore always covers every table in the version; neither the CLI nor the endpoint (which takes no body) restores a subset.
-
-### Path Safety
-
-Parquet file paths are validated to prevent path traversal attacks. Files must reside within the project's `_snapshots/` directory.
-
-## Table Timeline
-
-View the history of a specific table across all versions:
-
-```bash
-curl http://localhost:3000/api/versions/timeline/gold.customers
-```
-
-Returns:
-
-```json
-[
-  {
-    "version_id": "v3-20250117-060000",
-    "created_at": "2025-01-17 06:00:00",
-    "row_count": 5500,
-    "columns": [
-      {"name": "customer_id", "type": "INTEGER"},
-      {"name": "name", "type": "VARCHAR"}
-    ]
-  },
-  {
-    "version_id": "v2-20250116-060000",
-    "created_at": "2025-01-16 06:00:00",
-    "row_count": 5432,
-    "columns": [...]
-  }
-]
-```
-
-## Cleanup
-
-Remove old versions to save disk space:
-
-```bash
-havn version cleanup --keep 10    # keep the 10 most recent versions (the default)
-```
-
-There is no cleanup endpoint.
-
-The cleanup function:
-- Deletes Parquet files from `_snapshots/`
-- Removes metadata from `_havn.version_history`
-- Validates paths before deletion (safety)
-
-## Model-Level Diff
-
-In addition to version-based diff, havn supports model-level diff that compares the current SQL output against the materialized table:
-
-```bash
-havn diff
-```
-
-This re-executes each model's SQL and compares the result against the existing table:
-
-```
-Diff Summary
   Model                    Before   After   Added   Removed   Modified   Schema
   gold.customer_summary     5,000   5,432    +432         0          0     --
   silver.dim_customer       3,200   3,200       0         0         15     --
 ```
 
-### Git-Aware Diff
+To tell a changed row from one that was removed and another that was added, havn needs to know the key. Put it in the SQL file:
 
-Compare only models whose SQL files changed relative to a git branch:
-
-```bash
-havn diff --against main
+```sql
+-- havn:primary_key = customer_id
 ```
 
-This finds SQL files that differ between HEAD and `main`, then diffs only those models.
+**Observe > Diff** shows the same in the web UI, and `POST /api/diff` returns it. For the difference between a branch and its base, see [Branches](branches.md).
 
-## Backup and Restore
-
-havn also provides database-level backup and restore:
+## Backups
 
 ```bash
-# Create a backup
-havn backup
-
-# Restore from a backup
-havn backup-restore warehouse.duckdb.backup_20250115_060000
+havn backup                    # writes to _backups/ and checks the copy
+havn backup --keep 10          # and deletes all but the ten newest
+havn backup-list
+havn backup-verify <path>
+havn backup-restore <path>     # stop havn serve first
 ```
 
-Backups are full copies of the DuckDB file. The backup command flushes the WAL (Write-Ahead Log) first to ensure consistency.
+A backup is a full copy of `warehouse.duckdb`, checked by opening it, with a SHA-256 sum in `_backups/manifest.json`. `havn backup-restore` checks the file before it replaces the warehouse. The **Home** page shows when the last backup was made.
+
+Backups are not made on a schedule by havn itself. Use the scheduler of the operating system, and copy the files to another machine: a backup on the same disk goes when the disk goes.
+
+The endpoints are `GET /api/backups`, `POST /api/backup`, `POST /api/backup/verify`, `POST /api/backup/restore` and `POST /api/backup/cleanup`.
 
 ## Related Pages
 
-- [Transforms](transforms) -- SQL models and change detection
-- [Pipelines](pipelines) -- Running transforms
-- [CLI Reference](cli-reference) -- Diff, snapshot, and version commands
-- [API Reference](api-reference) -- Versioning API endpoints
+- [Transforms](transforms.md): building models, and snapshot models
+- [Pull Requests](pull-requests.md): a data diff as part of a review
+- [Branches](branches.md): a warehouse for each git branch
+- [Environments](environments.md): deploying, and rolling back a deploy
