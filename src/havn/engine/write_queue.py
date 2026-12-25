@@ -20,7 +20,6 @@ import queue
 import threading
 import weakref
 from contextlib import contextmanager
-from pathlib import Path
 from typing import Any, Generator
 
 import duckdb
@@ -185,7 +184,6 @@ def _default_catalog_for(backend: WarehouseBackend) -> str | None:
 _conn_default_catalog: "weakref.WeakKeyDictionary[duckdb.DuckDBPyConnection, str]" = (
     weakref.WeakKeyDictionary()
 )
-_cursor_for_lock = threading.Lock()
 
 
 def cursor_for(conn: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:

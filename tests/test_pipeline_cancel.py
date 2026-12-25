@@ -101,9 +101,9 @@ def test_cancel_stops_a_running_script_and_reports_it_before_the_run_ends(tmp_pa
 
 def test_run_waits_for_a_script_that_cannot_be_interrupted(tmp_path, monkeypatch):
     """A script blocked in one C call outlives the stop attempt: the run waits."""
-    from havn.engine import runner
+    from havn.engine import script_supervisor
 
-    monkeypatch.setattr(runner, "SCRIPT_STOP_GRACE_SECONDS", 0.2)
+    monkeypatch.setattr(script_supervisor, "SCRIPT_STOP_GRACE_SECONDS", 0.2)
     started = tmp_path / "started.txt"
     project = _project(tmp_path, (
         "import time\n"

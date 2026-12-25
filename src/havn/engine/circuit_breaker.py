@@ -102,11 +102,6 @@ class CircuitBreaker:
             entry.state = CircuitState.HALF_OPEN
         return entry.state
 
-    def backoff_delay(self, attempt: int) -> float:
-        """Calculate exponential backoff with jitter for a given attempt number."""
-        delay = self.backoff_base * (2 ** attempt) + random.random()
-        return min(delay, self.max_backoff)
-
     def execute(self, name: str, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         """Execute *fn* through the circuit breaker named *name*.
 

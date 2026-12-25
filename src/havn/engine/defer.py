@@ -130,7 +130,7 @@ def resolve_defer(
         return None
 
     # A branch warehouse always defers to its base: that is what makes it
-    # cheap. The base is whatever engine/branches.py resolved (an
+    # cheap. The base is whatever engine/branches resolved (an
     # environment's warehouse, the top-level one, or a --base file).
     branch = getattr(config, "branch", None)
     if branch is not None and getattr(branch, "active", False):
@@ -265,25 +265,6 @@ def detach_defer_target(
         conn.execute(f"DETACH {alias}")
     except Exception as e:
         logger.debug("DETACH %s skipped: %s", alias, e)
-
-
-@contextmanager
-def attached_defer_target(
-    conn: duckdb.DuckDBPyConnection,
-    path: Path | str,
-    *,
-    alias: str = DEFAULT_ALIAS,
-) -> Iterator[str]:
-    """Attach for the duration of the block, detach on the way out.
-
-    The unconditional form, for a single caller that knows it is alone. A
-    transform run uses :func:`defer_attachment` instead, which refcounts.
-    """
-    attach_defer_target(conn, path, alias=alias)
-    try:
-        yield alias
-    finally:
-        detach_defer_target(conn, alias=alias)
 
 
 # How many live defer sessions share one attach, keyed by (warehouse, target).

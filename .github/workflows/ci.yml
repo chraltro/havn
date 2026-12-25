@@ -54,6 +54,23 @@ jobs:
         # use a unique tmp_path / database fixture.
         run: pytest tests/ -n auto
 
+  python-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Installed here only, pinned, and not in the project's dependencies.
+      # The rules are in pyproject.toml ([tool.ruff.lint]).
+      - name: Check for unused imports, names and variables
+        run: |
+          pip install ruff==0.17.8
+          ruff check src tests conftest.py benchmarks hatch_build.py
+
   lint:
     runs-on: ubuntu-latest
     steps:

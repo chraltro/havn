@@ -47,8 +47,6 @@ from .state import ensure_live_tables, record_advance, source_watermarks, utcnow
 logger = logging.getLogger("havn.live")
 
 SEQ_COLUMN = "_havn_seq"
-CDC_OP_COLUMN = "op"
-CDC_LSN_COLUMN = "lsn"
 
 _locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
@@ -180,10 +178,3 @@ def advance_source(
             )
         )
     return Advance(source, wm_from, wm_from + rows, rows, now, published)
-
-
-def notify_advanced(source: str, watermark: int, rows: int = 0) -> None:
-    """Publish an advance a caller committed itself inside its own transaction."""
-    events.publish(
-        events.SourceAdvanced(source=source, watermark=watermark, rows=rows, advanced_at=utcnow())
-    )

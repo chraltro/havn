@@ -17,20 +17,6 @@ packages_app = typer.Typer(
 app.add_typer(packages_app)
 
 
-def _counts(root) -> tuple[int, int]:
-    """Models and macros a package contributes, for the listing."""
-    from havn.engine.macros import _discover_all_python_macros, _discover_sql_macros
-    from havn.engine.transform import discover_package_models
-
-    try:
-        models = len(discover_package_models(root))
-    except Exception:
-        models = 0
-    scalars, tables = _discover_all_python_macros(root.macros_dir, package=root.name)
-    macros = len(scalars) + len(tables) + len(_discover_sql_macros(root.macros_dir))
-    return models, macros
-
-
 @packages_app.callback(invoke_without_command=True)
 def packages_default(
     ctx: typer.Context,
@@ -57,7 +43,7 @@ def list_packages(
 def _print_packages(project_dir: Path) -> None:
     from rich.table import Table
 
-    from havn.engine.packages import package_roots, read_lock
+    from havn.engine.packages import package_counts, package_roots, read_lock
 
     lock = read_lock(project_dir)
     roots = package_roots(project_dir)
@@ -88,7 +74,7 @@ def _print_packages(project_dir: Path) -> None:
         source = entry.source if entry else "?"
         rev = (entry.rev or entry.path) if entry else ""
         commit = (entry.commit[:12] if entry and entry.commit else "")
-        models, macros = _counts(root)
+        models, macros = package_counts(root)
         table.add_row(
             root.name,
             source,

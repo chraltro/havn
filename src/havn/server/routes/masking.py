@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from havn.server.deps import DbConn, _require_permission, _get_user
+from havn.server.deps import DbConn, _require_permission
 
 router = APIRouter()
 

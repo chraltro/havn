@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 
 import duckdb
 
+from havn.engine.utils import serialize_value
+
 logger = logging.getLogger("havn.diff")
 
 
@@ -113,9 +115,6 @@ def _get_column_info(
 def _get_temp_column_info(conn: duckdb.DuckDBPyConnection, temp_table: str) -> dict[str, str]:
     """Get column name -> type mapping for a temp table."""
     try:
-        result = conn.execute(f"SELECT * FROM {temp_table} LIMIT 0")
-        columns = result.description
-        # For temp tables, we need to describe via PRAGMA or similar
         rows = conn.execute(
             f"SELECT column_name, column_type FROM (DESCRIBE {temp_table})"
         ).fetchall()
@@ -160,21 +159,12 @@ def _rows_to_dicts(
         columns = [desc[0] for desc in result.description]
         rows = result.fetchall()
         return [
-            {col: _serialize(val) for col, val in zip(columns, row)}
+            {col: serialize_value(val) for col, val in zip(columns, row)}
             for row in rows
         ]
     except Exception as e:
         logger.debug("Could not detect schema changes: %s", e)
         return []
-
-
-def _serialize(value):
-    """Make a value JSON-serializable."""
-    if value is None:
-        return None
-    if isinstance(value, (int, float, str, bool)):
-        return value
-    return str(value)
 
 
 def _table_exists(

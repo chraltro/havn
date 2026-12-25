@@ -17,7 +17,6 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from havn.engine.resource_manager import (
-    CATEGORIES,
     CategoryBudget,
     get_resource_manager,
 )

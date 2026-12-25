@@ -60,13 +60,8 @@ def execute_cdc(
     actions: list[str] | None = None,
 ) -> None:
     """Apply the change events ``query`` returns to ``model``'s table."""
-    from .execution import (
-        _apply_schema_plan,
-        _begin_transaction,
-        _plan_schema_change,
-        _table_columns,
-        _temp_columns,
-    )
+    from .build_helpers import _begin_transaction, _table_columns, _temp_columns
+    from .schema_change import _apply_schema_plan, _plan_schema_change
 
     op, seq = model.cdc_op or "", model.cdc_seq or ""
     validate_identifier(op, "cdc_op column")

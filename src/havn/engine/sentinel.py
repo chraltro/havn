@@ -11,7 +11,6 @@ import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 import duckdb
 
@@ -211,39 +210,6 @@ def capture_source_schema(
         )
         for r in rows
     ]
-
-
-def snapshot_source(
-    project_dir: Path,
-    warehouse_conn: duckdb.DuckDBPyConnection,
-    source_name: str,
-    run_id: str | None = None,
-) -> str:
-    """Capture and store a schema snapshot for a source.
-
-    Returns the snapshot_id.
-    """
-    columns = capture_source_schema(warehouse_conn, source_name)
-    if not columns:
-        return ""
-
-    schema_hash = _hash_columns(columns)
-    snapshot_id = str(uuid.uuid4())
-    columns_json = json.dumps([c.to_dict() for c in columns])
-
-    meta_conn = _ensure_sentinel_db(project_dir)
-    try:
-        meta_conn.execute(
-            """
-            INSERT INTO schema_snapshots (snapshot_id, run_id, source_name, columns, schema_hash)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            [snapshot_id, run_id, source_name, columns_json, schema_hash],
-        )
-    finally:
-        _close_db(meta_conn)
-
-    return snapshot_id
 
 
 # ---------------------------------------------------------------------------
@@ -530,7 +496,7 @@ def analyze_impact(
     if config is None:
         config = SentinelConfig()
 
-    from havn.engine.transform import build_dag, discover_all_models
+    from havn.engine.transform import discover_all_models
 
     transform_dir = project_dir / "transform"
     if not transform_dir.exists():

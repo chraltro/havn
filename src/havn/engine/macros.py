@@ -366,12 +366,6 @@ def _dedupe_by_name(infos: list, kind: str) -> list:
     return list(by_name.values())
 
 
-def _discover_table_macros(macros_dir: Path) -> list[TableMacroInfo]:
-    """Import all ``.py`` files in *macros_dir* and collect @table_macro functions."""
-    _, tables = _discover_all_python_macros(macros_dir)
-    return tables
-
-
 def _load_module(path: Path, *, package: str | None = None) -> types.ModuleType:
     """Dynamically import a Python file as a module.
 
@@ -481,18 +475,6 @@ def _make_json_udf(fn: Callable[..., Any], param_count: int) -> Callable[..., An
     ns: dict[str, Any] = {"__fn__": fn, "__dumps__": json.dumps}
     exec(code, ns)  # noqa: S102
     return ns["_udf"]
-
-
-def _build_table_macro_sql(name: str, params: list[dict[str, str]], schema: dict[str, str]) -> str:
-    """Build the SQL TABLE MACRO statement for a table macro.
-
-    Registers a SQL TABLE MACRO named *name* that calls the internal scalar
-    JSON UDF (``_<name>_json``) and expands rows via ``json_each``.
-
-    Parameter names are double-quoted to handle SQL reserved words.
-    """
-    internal_name = f"_{name}_json"
-    return _build_table_macro_sql_versioned(name, internal_name, params, schema)
 
 
 def _build_table_macro_sql_versioned(

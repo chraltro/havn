@@ -3,15 +3,11 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import duckdb
-import pytest
 
 from havn.engine.database import ensure_meta_table
 from havn.engine.diff import (
-    DiffResult,
-    SchemaChange,
     _compute_schema_changes,
     diff_model,
     diff_models,

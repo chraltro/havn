@@ -9,7 +9,6 @@ from __future__ import annotations
 import textwrap
 
 import duckdb
-import pytest
 
 from havn.engine.sql_analysis import (
     extract_column_lineage,

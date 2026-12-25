@@ -6,7 +6,6 @@ import duckdb
 import pytest
 
 from havn.engine.query_governor import (
-    DEFAULT_ROLE_TIMEOUTS,
     QueryTimeoutError,
     execute_governed,
     get_timeout_for_role,

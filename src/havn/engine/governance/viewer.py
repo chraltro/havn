@@ -28,11 +28,6 @@ class Viewer:
         return (self.username, self.role, attrs)
 
 
-# The process itself: CLI runs, scheduled jobs, the transform engine. Never
-# governed; the local OS user owns the warehouse file.
-SYSTEM = Viewer(username="system", role="admin", attributes={})
-
-
 def viewer_from_user(user: dict | Viewer | None) -> Viewer:
     """Build a Viewer from the dict ``_require_permission`` returns."""
     if isinstance(user, Viewer):

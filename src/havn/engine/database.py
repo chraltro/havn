@@ -272,12 +272,6 @@ def _resolve_memory_limit(limit: str) -> str:
     return limit
 
 
-def ensure_schemas(conn: duckdb.DuckDBPyConnection, schemas: list[str]) -> None:
-    """Create schemas if they don't exist."""
-    for schema in schemas:
-        conn.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
-
-
 def _is_ducklake_connection(conn: duckdb.DuckDBPyConnection) -> bool:
     """True if this connection has a DuckLake catalog attached.
 
@@ -306,37 +300,6 @@ def _is_ducklake_connection(conn: duckdb.DuckDBPyConnection) -> bool:
         return True
     except Exception:
         return False
-
-
-def _strip_pk(ddl: str, is_ducklake: bool) -> str:
-    """Rewrite a DDL string for DuckLake compatibility.
-
-    DuckLake 1.0's actual rejections (verified empirically):
-    - PRIMARY KEY / UNIQUE / CHECK constraints
-    - CREATE SEQUENCE (and therefore ``DEFAULT nextval(...)``)
-
-    Function-call DEFAULTs (``current_timestamp``, ``gen_random_uuid()``,
-    ``now()``) and boolean DEFAULTs (``TRUE``/``FALSE``) are accepted.
-    Stripping these unnecessarily was breaking every INSERT site that
-    relied on the default — e.g. ``_havn.run_log.started_at`` ended up
-    NULL on DuckLake, which made the History panel look empty.
-
-    havn doesn't rely on PK/UNIQUE enforcement at the engine level; the
-    metadata writers use explicit DELETE+INSERT or unique-by-construction
-    keys.
-    """
-    if not is_ducklake:
-        return ddl
-    import re as _re
-    # Remove PRIMARY KEY (inline column-level and trailing-clause forms).
-    ddl = _re.sub(r'\s+PRIMARY\s+KEY', '', ddl, flags=_re.IGNORECASE)
-    # Remove UNIQUE (inline). The table-level UNIQUE(x,y) form is rare in havn.
-    ddl = _re.sub(r'\s+UNIQUE\b', '', ddl, flags=_re.IGNORECASE)
-    # Remove CHECK (...) constraints (inline column-level).
-    ddl = _re.sub(r'\s+CHECK\s*\([^)]*\)', '', ddl, flags=_re.IGNORECASE)
-    # DuckLake doesn't support sequences, so nextval(...) defaults can't work.
-    ddl = _re.sub(r"\s+DEFAULT\s+nextval\([^)]*\)", "", ddl, flags=_re.IGNORECASE)
-    return ddl
 
 
 def ensure_meta_table(conn: duckdb.DuckDBPyConnection) -> None:

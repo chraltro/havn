@@ -7,7 +7,6 @@ import pytest
 
 from havn.engine.notebook.code_cell import execute_cell
 from havn.engine.notebook.sandbox import (
-    SafeDbProxy,
     SandboxViolation,
     check_sql,
     validate_ast,
@@ -134,62 +133,32 @@ class TestASTValidation:
 
 
 # ---------------------------------------------------------------------------
-# SafeDbProxy tests
+# check_sql tests
 # ---------------------------------------------------------------------------
 
 
-class TestSafeDbProxy:
-    """Tests for the SafeDbProxy connection wrapper."""
+class TestCheckSql:
+    """The runtime guard every SQL call in a code cell passes through."""
 
-    def setup_method(self):
-        self.conn = duckdb.connect(":memory:")
-        self.proxy = SafeDbProxy(self.conn)
+    @pytest.mark.parametrize("sql", [
+        "SELECT 42 AS val",
+        "CREATE TABLE t AS SELECT 1 AS id",
+        "INSERT INTO t VALUES (?)",
+    ])
+    def test_normal_sql_allowed(self, sql):
+        check_sql(sql)
 
-    def teardown_method(self):
-        self.conn.close()
-
-    def test_normal_query_works(self):
-        result = self.proxy.execute("SELECT 42 AS val")
-        assert result.fetchone() == (42,)
-
-    def test_create_table_works(self):
-        self.proxy.execute("CREATE TABLE t AS SELECT 1 AS id")
-        result = self.proxy.execute("SELECT * FROM t")
-        assert result.fetchone() == (1,)
-
-    def test_havn_blocked(self):
-        with pytest.raises(PermissionError, match="_havn"):
-            self.proxy.execute("SELECT * FROM _havn.users")
-
-    def test_havn_case_insensitive(self):
-        with pytest.raises(PermissionError):
-            self.proxy.execute("SELECT * FROM _HAVN.tokens")
-
-    def test_attach_blocked(self):
-        with pytest.raises(PermissionError, match="ATTACH"):
-            self.proxy.execute("ATTACH '/tmp/other.duckdb'")
-
-    def test_install_blocked(self):
-        with pytest.raises(PermissionError, match="INSTALL"):
-            self.proxy.execute("INSTALL httpfs")
-
-    def test_load_blocked(self):
-        with pytest.raises(PermissionError, match="LOAD"):
-            self.proxy.execute("LOAD httpfs")
-
-    def test_copy_to_blocked(self):
-        with pytest.raises(PermissionError, match="COPY"):
-            self.proxy.execute("COPY (SELECT 1) TO '/tmp/exfil.csv'")
-
-    def test_execute_with_parameters(self):
-        self.proxy.execute("CREATE TABLE t (id INTEGER)")
-        self.proxy.execute("INSERT INTO t VALUES (?)", [42])
-        result = self.proxy.execute("SELECT * FROM t")
-        assert result.fetchone() == (42,)
-
-    def test_getattr_delegation(self):
-        result = self.proxy.execute("SELECT 1 AS x")
-        assert result.description is not None
+    @pytest.mark.parametrize("sql, match", [
+        ("SELECT * FROM _havn.users", "_havn"),
+        ("SELECT * FROM _HAVN.tokens", None),
+        ("ATTACH '/tmp/other.duckdb'", "ATTACH"),
+        ("INSTALL httpfs", "INSTALL"),
+        ("LOAD httpfs", "LOAD"),
+        ("COPY (SELECT 1) TO '/tmp/exfil.csv'", "COPY"),
+    ])
+    def test_blocked(self, sql, match):
+        with pytest.raises(PermissionError, match=match):
+            check_sql(sql)
 
 
 # ---------------------------------------------------------------------------
@@ -314,7 +283,7 @@ class TestSandboxedExecution:
 
     def test_dataframe_replacement_scan_still_works(self):
         """The SQL guard must not break DuckDB's replacement scan for DataFrames."""
-        pd = pytest.importorskip("pandas")
+        pytest.importorskip("pandas")
         ns = {}
         r1 = execute_cell(
             self.conn, "import pandas as pd\nmy_df = pd.DataFrame({'a': [10, 20, 30]})", ns

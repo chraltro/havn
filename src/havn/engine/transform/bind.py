@@ -58,6 +58,8 @@ from pathlib import Path
 
 import duckdb
 
+from havn.engine.utils import quote_identifier
+
 from .models import SQLModel
 
 logger = logging.getLogger("havn.transform.bind")
@@ -324,10 +326,6 @@ def bind_error_from_exception(
 # ---------------------------------------------------------------------------
 
 
-def _quote_ident(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
-
-
 def _split_two_part(name: str) -> tuple[str, str] | None:
     parts = name.split(".")
     if len(parts) != 2:
@@ -446,14 +444,14 @@ def _create_typed_stub(
     if not columns:
         return
     spec = ", ".join(
-        f"{_quote_ident(cname)} {ctype}"
+        f"{quote_identifier(cname)} {ctype}"
         for cname, ctype in columns
         if _TYPE_TEXT.fullmatch(str(ctype))
     )
     if not spec:
         return
     shadow.execute(
-        f"CREATE OR REPLACE TABLE {_quote_ident(schema)}.{_quote_ident(table)} ({spec})"
+        f"CREATE OR REPLACE TABLE {quote_identifier(schema)}.{quote_identifier(table)} ({spec})"
     )
 
 
@@ -500,7 +498,7 @@ def _seed_base_tables(
             # references it, which is the honest answer.
             continue
         if schema not in created_schemas:
-            shadow.execute(f"CREATE SCHEMA IF NOT EXISTS {_quote_ident(schema)}")
+            shadow.execute(f"CREATE SCHEMA IF NOT EXISTS {quote_identifier(schema)}")
             created_schemas.add(schema)
         try:
             _create_typed_stub(shadow, schema, table, columns)
@@ -574,7 +572,7 @@ def _bindable_query(model: SQLModel) -> str:
     if "{start}" not in model.query and "{end}" not in model.query:
         return model.query
 
-    from .execution import (
+    from .microbatch import (
         parse_event_time,
         shift_batch,
         substitute_batch_window,
@@ -606,17 +604,17 @@ def _shadow_body(model: SQLModel, snapshot_settings: object | None) -> str:
     if model.materialized != "snapshot":
         return "\n" + _bindable_query(model)
 
-    from .execution import SnapshotSettings
+    from .snapshot_model import SnapshotSettings
 
     st = snapshot_settings if snapshot_settings is not None else SnapshotSettings()
     meta = [
-        f"CAST(NULL AS TIMESTAMP) AS {_quote_ident(st.valid_from)}",
-        f"CAST(NULL AS TIMESTAMP) AS {_quote_ident(st.valid_to)}",
-        f"CAST(NULL AS BOOLEAN) AS {_quote_ident(st.is_current)}",
-        f"CAST(NULL AS VARCHAR) AS {_quote_ident(st.row_hash)}",
+        f"CAST(NULL AS TIMESTAMP) AS {quote_identifier(st.valid_from)}",
+        f"CAST(NULL AS TIMESTAMP) AS {quote_identifier(st.valid_to)}",
+        f"CAST(NULL AS BOOLEAN) AS {quote_identifier(st.is_current)}",
+        f"CAST(NULL AS VARCHAR) AS {quote_identifier(st.row_hash)}",
     ]
     if model.hard_deletes == "new_record":
-        meta.append(f"CAST(NULL AS BOOLEAN) AS {_quote_ident(st.is_deleted)}")
+        meta.append(f"CAST(NULL AS BOOLEAN) AS {quote_identifier(st.is_deleted)}")
     inner = _bindable_query(model).rstrip().rstrip(";")
     return (
         " SELECT *, " + ", ".join(meta) + " FROM (\n"
@@ -702,12 +700,12 @@ def bind_models(
         # this project actually writes.
         snapshot_settings = None
         if any(m.materialized == "snapshot" for m in ordered):
-            from .execution import snapshot_settings_for
+            from .snapshot_model import snapshot_settings_for
 
             snapshot_settings = snapshot_settings_for(project_dir)
 
         for schema in sorted({m.schema for m in ordered}):
-            shadow.execute(f"CREATE SCHEMA IF NOT EXISTS {_quote_ident(schema)}")
+            shadow.execute(f"CREATE SCHEMA IF NOT EXISTS {quote_identifier(schema)}")
         _seed_base_tables(shadow, conn, ordered, base_tables)
         python_columns = _python_model_columns(conn, ordered)
 
@@ -765,7 +763,7 @@ def bind_models(
                 )
                 skipped.add(model.full_name)
                 continue
-            view = f"{_quote_ident(model.schema)}.{_quote_ident(model.name)}"
+            view = f"{quote_identifier(model.schema)}.{quote_identifier(model.name)}"
             try:
                 shadow.execute(
                     f"CREATE OR REPLACE VIEW {view} AS"

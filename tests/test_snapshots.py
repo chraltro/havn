@@ -1,14 +1,10 @@
 """Tests for Pipeline Rewind snapshot engine."""
 
-import textwrap
-from pathlib import Path
-
 import duckdb
 import pytest
 
 from havn.engine.snapshots import (
     RewindConfig,
-    SnapshotInfo,
     _compute_checksum,
     _compute_schema_hash,
     _ensure_meta_db,
@@ -20,7 +16,6 @@ from havn.engine.snapshots import (
     get_snapshot_sample,
     get_snapshots_for_run,
     restore_snapshot,
-    restore_with_cascade,
     run_gc,
     start_run,
 )

@@ -12,7 +12,6 @@ from havn.engine.database import ensure_meta_table
 from havn.engine.pr import (
     _compute_lineage_impact,
     _load_pr,
-    _pr_dir,
     _pr_path,
     _save_pr,
     add_comment,
@@ -22,7 +21,6 @@ from havn.engine.pr import (
     can_merge,
     close_pr,
     create_pr,
-    ensure_pr_builds_table,
     get_pr,
     list_prs,
     merge_pr,

@@ -34,7 +34,7 @@ from pathlib import Path
 
 import yaml
 
-from havn.engine.utils import validate_identifier
+from havn.engine.utils import quote_identifier, validate_identifier
 
 TIME_GRAINS = ("hour", "day", "week", "month", "quarter", "year")
 
@@ -216,11 +216,6 @@ def _sql_literal(value: str, label: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
-def _quote_ident(name: str) -> str:
-    """Double-quote an (already validated) identifier."""
-    return '"' + name.replace('"', '""') + '"'
-
-
 @dataclass
 class DimensionFilter:
     """A query-time predicate on one declared dimension (or the time column).
@@ -277,7 +272,7 @@ def _compile_filter(f: DimensionFilter, metric: MetricDef) -> str:
         raise SemanticError(
             f"invalid filter operator {f.op!r} (use one of: {', '.join(FILTER_OPS)})"
         )
-    col = _quote_ident(f.dimension)
+    col = quote_identifier(f.dimension)
     label = f"filter on {f.dimension}"
     if f.op in ("in", "not in"):
         values = f.value if isinstance(f.value, (list, tuple)) else [f.value]
@@ -347,7 +342,7 @@ def compile_metric(
 
     # Identifiers are validated at load time but still quoted here: a column
     # called ``group`` or ``order`` is a valid identifier and a reserved word.
-    q = _quote_ident
+    q = quote_identifier
     time_col = q(metric.time_dimension) if metric.time_dimension else None
     select_parts: list[str] = []
     if grain:

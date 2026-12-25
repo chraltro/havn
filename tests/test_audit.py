@@ -1,7 +1,5 @@
 """Tests for audit logging."""
 
-from pathlib import Path
-
 import duckdb
 import pytest
 from fastapi.testclient import TestClient

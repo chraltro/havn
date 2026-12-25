@@ -29,14 +29,14 @@ from .discovery import (
     discover_models,
 )
 from .execution import (
-    BatchRange,
     _execute_single_model,
     _log_build,
     _record_ephemeral,
     execute_model,
-    snapshot_settings_for,
 )
-from .models import SQLModel
+from .microbatch import BatchRange
+from .snapshot_model import snapshot_settings_for
+from .models import ModelResult, SQLModel
 from .quality import (
     _save_assertions,
     _save_profile,
@@ -295,7 +295,6 @@ def _evaluate_deny_rules(
 def _parent_built(model: SQLModel, results: dict[str, str]) -> bool:
     """Whether any of ``model``'s parents was built earlier in this run."""
     return any(results.get(dep) == "built" for dep in model.depends_on)
-
 
 
 @dataclass

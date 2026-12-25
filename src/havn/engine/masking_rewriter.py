@@ -828,7 +828,7 @@ def _rewrite_select_expression(
 
     # Handle SELECT *
     if isinstance(sel_expr, exp.Star):
-        return _rewrite_star(sel_expr, alias_map, cte_names, lookup, conn, handled)
+        return _rewrite_star(alias_map, cte_names, lookup, conn, handled)
 
     # Handle table.* (e.g. SELECT c.* FROM customers c)
     if isinstance(sel_expr, exp.Column) and isinstance(sel_expr.this, exp.Star):
@@ -927,7 +927,6 @@ def _conditional(mask_sql: str, col_sql: str, column: exp.Column, policy: dict) 
 
 
 def _rewrite_star(
-    star_expr: exp.Star,
     alias_map: dict[str, str],
     cte_names: set[str],
     lookup: dict[tuple[str, str, str], dict],

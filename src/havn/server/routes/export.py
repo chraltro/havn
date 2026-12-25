@@ -10,17 +10,15 @@ home with you.
 
 from __future__ import annotations
 
-import os
 import shutil
 import tempfile
 from pathlib import Path
 
-import duckdb
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 
 from havn.engine.resource_manager import get_resource_manager
-from havn.server.deps import _get_backend, _get_config, _require_permission
+from havn.server.deps import _get_backend, _require_permission
 
 router = APIRouter()
 

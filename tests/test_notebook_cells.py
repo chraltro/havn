@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 
 import duckdb
-import pytest
 
 from havn.engine.notebook import (
     execute_cell,

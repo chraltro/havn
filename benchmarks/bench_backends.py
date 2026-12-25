@@ -22,8 +22,6 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import gc
-import shutil
-import statistics
 import sys
 import tempfile
 import time

@@ -5,10 +5,6 @@ from __future__ import annotations
 import textwrap
 from pathlib import Path
 
-import duckdb
-import pytest
-
-from havn.engine.database import ensure_meta_table
 from havn.engine.sql_analysis import (
     clear_lineage_cache,
     extract_column_lineage as extract_column_lineage_sql,
@@ -19,16 +15,6 @@ from havn.engine.transform import (
     extract_column_lineage,
     impact_analysis,
 )
-
-
-@pytest.fixture
-def db(tmp_path):
-    """Create a DuckDB connection with metadata tables."""
-    db_path = tmp_path / "test.duckdb"
-    conn = duckdb.connect(str(db_path))
-    ensure_meta_table(conn)
-    conn.execute("CREATE SCHEMA IF NOT EXISTS landing")
-    return conn
 
 
 class TestColumnLineage:

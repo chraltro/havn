@@ -60,7 +60,7 @@ class ClaudeCodeAdapter(AgentAdapter):
 
         try:
             self._process = await spawn_cli(cmd, cwd=self._project_path)
-        except (FileNotFoundError, OSError) as exc:
+        except (FileNotFoundError, OSError):
             yield {"type": "error", "content": "Claude Code not found. Install it with: npm install -g @anthropic-ai/claude-code"}
             yield {"type": "done", "content": ""}
             return

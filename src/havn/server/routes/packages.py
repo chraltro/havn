@@ -14,27 +14,14 @@ class InstallPackagesRequest(BaseModel):
     upgrade: bool = False
 
 
-def _counts(root) -> tuple[int, int]:
-    from havn.engine.macros import _discover_all_python_macros, _discover_sql_macros
-    from havn.engine.transform import discover_package_models
-
-    try:
-        models = len(discover_package_models(root))
-    except Exception:
-        models = 0
-    scalars, tables = _discover_all_python_macros(root.macros_dir, package=root.name)
-    macros = len(scalars) + len(tables) + len(_discover_sql_macros(root.macros_dir))
-    return models, macros
-
-
 def _listing(project_dir) -> list[dict]:
-    from havn.engine.packages import package_roots, read_lock
+    from havn.engine.packages import package_counts, package_roots, read_lock
 
     lock = read_lock(project_dir)
     out: list[dict] = []
     for root in package_roots(project_dir):
         entry = lock.get(root.name)
-        models, macros = _counts(root)
+        models, macros = package_counts(root)
         out.append({
             "name": root.name,
             "source": entry.source if entry else "",

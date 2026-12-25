@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import duckdb
@@ -356,7 +355,7 @@ class TestFreshnessAssertions:
 
     def test_freshness_in_contract(self, tmp_path: Path):
         """Test freshness assertion within a full contract evaluation."""
-        from havn.engine.contracts import evaluate_contract, Contract, _ensure_contracts_table
+        from havn.engine.contracts import evaluate_contract, Contract
 
         conn = self._setup_with_model_state(tmp_path, hours_ago=1)
 
@@ -633,39 +632,6 @@ class TestAlertRouting:
 # ---------------------------------------------------------------------------
 # API Integration Tests
 # ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def project_with_contracts(tmp_path):
-    """Create a test project with contracts and a warehouse."""
-    (tmp_path / "project.yml").write_text("name: test\ndatabase:\n  path: warehouse.duckdb\nstreams:\n  test:\n    steps:\n      - transform: [all]\n")
-    (tmp_path / "transform" / "bronze").mkdir(parents=True)
-    (tmp_path / "transform" / "bronze" / "test.sql").write_text(
-        "-- config: materialized=table, schema=bronze\nSELECT 1 AS id, 'Alice' AS name"
-    )
-    (tmp_path / "ingest").mkdir()
-    (tmp_path / "export").mkdir()
-
-    # Create contracts
-    contracts_dir = tmp_path / "contracts"
-    contracts_dir.mkdir()
-    (contracts_dir / "test.yml").write_text(
-        "contracts:\n"
-        "  - name: test_contract\n"
-        "    model: bronze.test\n"
-        "    assertions:\n"
-        "      - row_count > 0\n"
-    )
-
-    # Create warehouse
-    conn = duckdb.connect(str(tmp_path / "warehouse.duckdb"))
-    from havn.engine.database import ensure_meta_table
-    ensure_meta_table(conn)
-    conn.execute("CREATE SCHEMA IF NOT EXISTS bronze")
-    conn.execute("CREATE TABLE bronze.test AS SELECT 1 AS id, 'Alice' AS name")
-    conn.close()
-
-    return tmp_path
 
 
 @pytest.fixture
@@ -1425,7 +1391,6 @@ class TestSchemaDriftWarning:
             assert [e.message for e in errors] == []
         finally:
             conn.close()
-
 
 
 def test_previous_is_the_build_before_the_latest(tmp_path: Path):

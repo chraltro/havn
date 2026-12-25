@@ -20,11 +20,9 @@ def _is_safe_model_name(name: str) -> bool:
 from havn.server.deps import (
     DbConn,
     DbConnReadOnlyOptional,
-    _discover_models_cached,
     _get_project_dir,
     _is_governed,
     _require_permission,
-    _serialize,
     build_dag,
     discover_all_models,
     ensure_meta_table,
