@@ -978,7 +978,8 @@ def run_check(request: Request, conn_opt: DbConnReadOnlyOptional = None) -> dict
     conn = conn_opt
     user = _require_permission(request, "read")
     errors = validate_models(
-        conn, models, known_tables=known_tables, source_columns=source_columns
+        conn, models, known_tables=known_tables, source_columns=source_columns,
+        deny_rules=config.policies.deny,
     )
     if conn is not None:
         from havn.engine.governance.report import governance_warnings

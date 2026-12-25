@@ -169,3 +169,24 @@ def test_a_single_schema_may_be_written_without_brackets(tmp_path):
     assert load_project(project).policies.deny[0].forbid_in_schemas == ["gold"]
     _run("transform", project)
     assert "gold.people" not in _tables(project)
+
+
+def test_the_check_endpoint_reports_a_violation(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import havn.server.app as server_app
+    from havn.server import deps
+
+    project = _project(tmp_path, RULE, "SELECT id, national_id FROM silver.customers")
+    monkeypatch.setattr(server_app, "PROJECT_DIR", project)
+    monkeypatch.setattr(server_app, "AUTH_ENABLED", False)
+    deps.reset_shared_conn()
+    deps._clear_config_cache()
+    try:
+        body = TestClient(server_app.app).post("/api/check").json()
+    finally:
+        deps.reset_shared_conn()
+        deps._clear_config_cache()
+    [error] = [e for e in body["errors"] if "Policy violation" in e["message"]]
+    assert error["model"] == "gold.people" and error["severity"] == "error"
+    assert "stays in silver" in error["message"] and body["passed"] is False

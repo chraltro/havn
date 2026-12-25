@@ -172,21 +172,24 @@ All notable changes to havn are documented in this file.
   such as `silver.customers.national_id` now forbids that column. `havn validate`
   warns about an entry that matches nothing, `forbid_in_schemas: gold` works
   like `[gold]`, and `* EXCLUDE (national_id)` no longer counts as using it.
+  `POST /api/check` reports a model that breaks a rule, as `havn check` does.
 - **Pipeline Rewind could restore the wrong rows.** Whether a build had the same
   data as before was judged by the first column of a table, and by the number of
   rows alone for a view, so a build that changed anything else was recorded with
-  the older data. All of the data is compared now. Runs recorded by an earlier
-  version may still have the wrong file.
+  the older data. All of the data is compared now. A run that an earlier version
+  recorded as unchanged is refused, with the run whose data the file holds.
 - **Whole-number totals came back as decimals.** A `HUGEINT` column, which is
-  what `SUM` of whole numbers gives, was restored as a rounded `DOUBLE` by
-  Rewind, `havn version restore` and the rollback of a failed deploy. It keeps
+  what `SUM` of whole numbers gives, came out as a rounded `DOUBLE` of Rewind,
+  `havn version restore`, the rollback of a failed deploy and `havn migrate`. It keeps
   its type and every digit, and so do enums, intervals and the like.
 - A model that is a view can be restored in Rewind. It failed with an error.
 - **A contract with `severity: warn` failed the command.** `havn contracts` and
   `havn check` exited with 1 for it. They now print a warning and exit with 0,
-  unless `escalate_after` has made it an error.
+  unless `escalate_after` has made it an error. `havn check` did the same for an
+  `@assert` with `severity=warn`, which is now a warning too.
 - The **Scheduler** section in the web UI's settings was always empty. It lists
-  the streams that have a schedule.
+  the streams that have a schedule, with when each last ran on it and how that
+  went.
 - A `.dpnb` file made with **+** on a folder in the file list was empty and did
   not open as a notebook.
 - **Simple view:** an answer to a question about one month shows that month first,
