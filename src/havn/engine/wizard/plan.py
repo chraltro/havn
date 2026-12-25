@@ -458,6 +458,7 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
                 out.append(failure("plan_drill", "drill.aggregate is ratio, so drill.sql must select drill.denominator_column."))
             if drill.get("scale") is not None and not (_limit(drill["scale"]) or 0) > 0:
                 out.append(failure("plan_drill", "drill.scale must be a number above 0: 100 for a percentage, else 1."))
+    out += [failure("plan_drill", p) for p in _also_problems(drill, spec_metrics[1:], dims, plan_models, ctx)]
     if drill.get("aggregate") not in AGGREGATES:
         out.append(failure("plan_drill", f"drill.aggregate must be one of {', '.join(AGGREGATES)}."))
 
@@ -475,7 +476,13 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
             out.append(failure("plan_controls", f"control {cid} {problem}."))
             continue
         out += [failure("plan_controls", f"control {cid}: {p}") for p in _control_shape(csql, ctx)]
-        if metric := plan_metrics.get(spec_metrics[0]) if spec_metrics else None:
+        if c.get("metric") is not None and c["metric"] not in spec_metrics:
+            out.append(failure("plan_controls", f"control {cid}: metric must be one of the answer's metrics."))
+            continue
+        if c.get("newest") and (not grain or c.get("of")):
+            out.append(failure("plan_controls", f"control {cid}: newest is for a whole number per period."))
+        spoken = [m for m in (plan_metrics.get(n) for n in ([c["metric"]] if c.get("metric") else spec_metrics)) if m]
+        if metric := next((m for m in spoken if c.get("of") and _holds_part(m.measure, str(c["of"]))), spoken[0] if spoken else None):
             out += [failure("plan_controls", f"control {cid}: {p}") for p in _part_problems(c, metric, plan, ctx)]
 
     # 12. How rows of two sources find each other.
@@ -487,6 +494,54 @@ def _gold_columns(plan: dict, metric: Any) -> list[str]:
     """The columns of the plan's gold model that ``metric`` reads; empty when they cannot be told."""
     gold = next((f for f in plan.get("files") or [] if model_name(str(f.get("path") or "")) == metric.model.lower()), {})
     return _selected_names(sql_body(str(gold.get("content") or "")))
+
+
+def _holds_part(measure: str, of: str) -> bool:
+    from havn.engine.wizard.parts import aggregates, expression
+
+    tree = expression(measure)
+    return tree is not None and expression(of) in aggregates(tree)
+
+
+def _also_problems(drill: dict, extras: list[str], dims: list[str], plan_models: set[str], ctx: PlanContext) -> list[str]:
+    """What is wrong with ``drill.also``: how the rows of a further number in the table are recomputed.
+
+    Each entry names the metric and what a drill has (``measure_column``,
+    ``aggregate``, ``denominator_column``, ``scale``), read from the drill's
+    own rows or from a ``sql`` with the same parameters. It is for the ready
+    questions; a model's plan has one number that counts.
+    """
+    also = drill.get("also")
+    if also is None:
+        return []
+    if not ctx.playbook:
+        return ["drill.also is not allowed."]
+    if not isinstance(also, list) or not all(isinstance(a, dict) for a in also):
+        return ["drill.also must be a list of objects."]
+    out = []
+    for a in also:
+        name = f"drill.also for {a.get('metric')}"
+        sql = str(a.get("sql") or drill.get("sql") or "")
+        if a.get("metric") not in extras:
+            out.append(f"{name}: not a further metric of the answer.")
+        if problem := _is_read_only(sql):
+            out.append(f"{name}: sql {problem}.")
+            continue
+        refs, ref_problems = table_refs(sql)
+        out += [f"{name}: {p}." for p in ref_problems]
+        out += [f"{name}: reads {r}, which is not there." for r in
+                sorted(refs - plan_models - ctx.existing_models - ctx.source_tables)]
+        if extra := sorted(set(_PARAM_RE.findall(sql)) - {str(p) for p in drill.get("params") or []}):
+            out.append(f"{name}: sql uses {', '.join(extra)}, which is not in drill.params.")
+        needs = {str(a.get("measure_column") or "").lower()}
+        if a.get("aggregate") == "ratio":
+            needs.add(str(a.get("denominator_column") or "").lower())
+        elif a.get("aggregate") not in AGGREGATES or a["aggregate"] == "none":
+            out.append(f"{name}: aggregate must be one of {', '.join(x for x in AGGREGATES if x != 'none')}.")
+        names = _selected_names(_PARAM_RE.sub("NULL", sql))
+        if "" in needs or (names and "*" not in names and needs - set(names)):
+            out.append(f"{name}: sql must select {', '.join(sorted(needs))}.")
+    return out
 
 
 def _part_problems(control: dict, metric: Any, plan: dict, ctx: PlanContext) -> list[str]:

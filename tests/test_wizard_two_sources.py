@@ -93,7 +93,7 @@ def test_an_answer_over_both_sources(project, provider):  # noqa: F811
         body = step_to(c, body, "build", expect="result")
         checks = {ch["id"]: ch["status"] for ch in body["step"]["props"]["checks"]}
         assert checks == {"answer_runs": "pass", "drill_sums_match": "pass", "control_order_lines": "pass",
-                          "metric_product_group_margin_percent": "warn"}
+                          "control_order_line_sales": "pass", "metric_product_group_margin_percent": "pass"}
         body = step_to(c, body, "confirm", expect="schedule")
         step_to(c, body, "save", {"selected": "daily"}, expect="question_done")
 
