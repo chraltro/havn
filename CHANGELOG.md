@@ -150,6 +150,10 @@ All notable changes to havn are documented in this file.
   view. It does now, and `havn serve` adds what an existing project lacks to
   `.havn/.gitignore`. Your own `.gitignore` is not changed. If
   `git ls-files .havn/snapshots` lists files, they are already in the history.
+- **`policies.deny` with a table in front of the column did nothing.** An entry
+  such as `silver.customers.national_id` now forbids that column. `havn validate`
+  warns about an entry that matches nothing, `forbid_in_schemas: gold` works
+  like `[gold]`, and `* EXCLUDE (national_id)` no longer counts as using it.
 - A user with the attribute `simple_only` got 403 on public dashboard links that
   open for anyone who is not signed in. A dashboard link that needs an account
   still refuses them.

@@ -429,6 +429,39 @@ def _catalog_names(config, project_dir: Path) -> set[str] | None:
     return {r[0] for r in rows}
 
 
+def _deny_rule_warnings(config, project_dir: Path, models: list, warehouse_ready: bool) -> list[str]:
+    """Warnings for ``policies.deny`` entries that no table, column or schema matches."""
+    from havn.engine.seeds import discover_seeds
+    from havn.engine.transform.deny import unmatched_rules
+
+    columns: dict[str, set[str]] = {}
+    schemas: set[str] = set()
+    for src in config.sources:
+        for t in src.tables:
+            columns[f"{src.schema}.{t.name}"] = {c.name for c in t.columns}
+    for seed in discover_seeds(project_dir / "seeds"):
+        columns.setdefault(seed["full_name"], set())
+    if warehouse_ready:
+        from havn.engine.database import open_warehouse
+        from havn.engine.sql_analysis import fetch_column_catalog
+
+        try:
+            conn = open_warehouse(config, project_dir, read_only=True)
+        except Exception as e:
+            return [f"policies.deny could not be compared with the warehouse: {e}"]
+        try:
+            for table, cols in fetch_column_catalog(conn).items():
+                columns[table] = columns.get(table, set()) | set(cols)
+            schemas = {r[0] for r in conn.execute(
+                "SELECT schema_name FROM information_schema.schemata "
+                "WHERE catalog_name = current_database()"
+            ).fetchall()}
+        finally:
+            conn.close()
+    schemas |= {t.rpartition(".")[0] for t in columns}
+    return unmatched_rules(config.policies.deny, models, columns=columns, schemas=schemas)
+
+
 @app.command()
 def validate(
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
@@ -594,6 +627,10 @@ def validate(
             console.print(
                 f"[green]bind[/green] {len(models)} models resolved against the warehouse"
             )
+
+    # 5b2. Deny rules that match nothing protect nothing.
+    if config.policies.deny:
+        warnings.extend(_deny_rule_warnings(config, project_dir, models, warehouse_ready))
 
     # 5c. Governance: PII reaching gold/exported tables unmasked, models whose
     # readers an inherited row policy shows nothing, untraceable lineage.

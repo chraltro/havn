@@ -336,9 +336,10 @@ class SentinelConfig(BaseModel):
 class DenyRule(BaseModel):
     """A single column-level deny rule.
 
-    Models in any of ``forbid_in_schemas`` may not reference ``column``.
-    Caught at compile time by ``havn check`` / ``havn transform`` and
-    again at runtime by the masking rewriter for ad-hoc queries.
+    Models in any of ``forbid_in_schemas`` may not reference ``column``: a
+    name alone, or a column of one table (``silver.customers.national_id``).
+    ``havn check`` reports a model that does and ``havn transform`` does not
+    build it (engine/transform/deny.py). Ad-hoc queries are not checked.
     """
     model_config = ConfigDict(extra="ignore")
 
@@ -1069,11 +1070,13 @@ def load_project(
     deny_rules = []
     for rule_raw in policies_raw.get("deny", []) or []:
         if not isinstance(rule_raw, dict):
-            continue
+            # Kept without schemas, so that `havn validate` says it does nothing.
+            rule_raw = {"column": rule_raw}
+        schemas = rule_raw.get("forbid_in_schemas") or []
         deny_rules.append(DenyRule(
-            column=str(rule_raw.get("column", "")),
-            forbid_in_schemas=list(rule_raw.get("forbid_in_schemas", []) or []),
-            reason=str(rule_raw.get("reason", "")),
+            column=str(rule_raw.get("column") or ""),
+            forbid_in_schemas=[str(s) for s in (schemas if isinstance(schemas, list) else [schemas])],
+            reason=str(rule_raw.get("reason") or ""),
         ))
     policies = PoliciesConfig(deny=deny_rules)
 
