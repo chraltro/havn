@@ -15,9 +15,10 @@ from pathlib import Path
 import duckdb
 import pytest
 
+from havn.connectors import tripletex as connector
 from havn.connectors import tripletex_client
 from havn.connectors.tripletex_client import TABLES, Tripletex, TripletexError
-from havn.engine.connector import get_connector
+from havn.engine.connector import get_connector, validate_connector_config
 from havn.engine.wizard import library, sessions
 from tests.test_wizard_library import _scaffold, apply_files
 from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
@@ -33,6 +34,7 @@ from tests.tripletex_fake import (
     API_TOKEN,
     CONSUMER,
     EMPLOYEE,
+    OFFICE_TOKEN,
     FakeTripletex,
     Refused,
     books,
@@ -177,6 +179,40 @@ class TestConnector:
         fake.sees_all_vouchers = False
         assert c.test_connection({"api_token": API_TOKEN})["code"] == "not_all_vouchers"
 
+    def test_whose_books_a_token_opens(self, fake):
+        c = get_connector("tripletex")
+        own = {"id": "1", "name": "Prøveselskapet AS", "org_number": "000000001"}
+        assert c.account({"api_token": API_TOKEN}) == {"success": True, "company": own, "clients": []}
+        # One session for the check and the questions: Tripletex limits how many a token may start.
+        assert sum(fake.made.values()) == 1
+        assert c.account({"api_token": "wrong"}) | {"error": ""} == {
+            "success": False, "code": "token_refused", "error": "", "company": None, "clients": []}
+        fake.hidden = {"name", "organizationNumber"}
+        assert c.account({"api_token": API_TOKEN})["company"] == {"id": "1", "name": None, "org_number": None}
+
+    def test_an_office_reads_a_clients_books(self, fake):
+        """The office's token is refused for its own books, and opens a client's with the client's id as user name."""
+        fake.clients = [{"id": 71, "name": "Å Kafe AS", "organizationNumber": "000000071"},
+                        {"id": 70, "name": "Bakeri AS", "organizationNumber": "000 000 070"}]
+        c = get_connector("tripletex")
+        got = c.account({"api_token": OFFICE_TOKEN})
+        assert not got["success"] and [x["id"] for x in got["clients"]] == ["70", "71"]
+        assert got["clients"][0] == {"id": "70", "name": "Bakeri AS", "org_number": "000000070"}
+        got = c.account({"api_token": OFFICE_TOKEN, "company_id": "71"})
+        assert got["success"] and got["company"]["name"] == "Å Kafe AS"
+        fake.users.clear()
+        client(fake, api_token=OFFICE_TOKEN, company_id="71").rows("tripletex_customer", START, END)
+        assert set(fake.users) == {"71"}
+        assert not c.test_connection({"api_token": API_TOKEN, "company_id": 71})["success"]
+
+    def test_the_script_names_the_client(self):
+        c = get_connector("tripletex")
+        assert "    company_id=71," in c.generate_script({"company_id": "71"}, [])
+        assert "    company_id=" not in c.generate_script({"company_id": "0"}, [])
+        assert "    company_id=" not in c.generate_script({}, [])
+        errors = validate_connector_config(c, {"company_id": "71); import os"})
+        assert errors and "company_id" in errors[0]
+
     def test_every_reason_has_words(self):
         """The wizard shows these in the user's language; any other result shows the connector's English."""
         errors = library.source("tripletex").errors
@@ -206,12 +242,67 @@ class TestConnector:
         assert set(_scan_ingest_targets(root)) == {f"landing.{t}" for t in TABLES}
 
 
-def load(root: Path, monkeypatch) -> dict:
+class TestServerOverride:
+    @pytest.mark.parametrize("url", [
+        "https://mock.example.com/v2", "http://127.0.0.1:8099/v2", "http://localhost/v2", "http://[::1]:1/v2",
+        "http://tripletex-mock:8080/v2/", "http://mock_server/v2",
+    ])
+    def test_accepted(self, monkeypatch, url):
+        monkeypatch.setenv(connector.SERVER_VARIABLE, url)
+        assert connector.test_server() == url.rstrip("/")
+
+    @pytest.mark.parametrize("url", [
+        "http://mock.example.com/v2", "http://10.0.0.5/v2", "http://134744072/v2", "http://0x08080808/v2", "http://8.8.8.8",
+        "ftp://localhost/v2", "file:///etc/passwd", "tripletex-mock", "https://user:pw@mock.example.com/v2",
+        "https://mock.example.com/v2?x=1", "http://localhost:port/v2", "http://localhost.example.com/", "http://[::1/v2",
+    ])
+    def test_refused(self, monkeypatch, url):
+        monkeypatch.setenv(connector.SERVER_VARIABLE, url)
+        got = get_connector("tripletex").test_connection({"api_token": API_TOKEN})
+        assert not got["success"] and connector.SERVER_VARIABLE in got["error"] and API_TOKEN not in str(got)
+
+    def test_the_script_asks_for_it_at_every_load(self, tmp_path, monkeypatch):
+        c = get_connector("tripletex")
+        plain = c.generate_script({"start_date": "2025-01-01"}, [])
+        assert "test_server" not in plain and connector.SERVER_VARIABLE not in plain
+        mock, other = FakeTripletex(), FakeTripletex()
+        try:
+            monkeypatch.setenv(connector.SERVER_VARIABLE, mock.base)
+            root = _scaffold(tmp_path)
+            assert load(root, monkeypatch)["status"] == "success"
+            assert mock.calls and mock.base not in (root / "ingest/connector_tripletex.py").read_text()
+            monkeypatch.setenv(connector.SERVER_VARIABLE, other.base)
+            assert load(root, monkeypatch, write=False)["status"] == "success"
+            assert other.calls
+            monkeypatch.delenv(connector.SERVER_VARIABLE)
+            result = load(root, monkeypatch, write=False)
+            assert result["status"] == "error" and connector.SERVER_VARIABLE in result["error"]
+        finally:
+            mock.close()
+            other.close()
+        assert c.generate_script({"start_date": "2025-01-01"}, []) == plain
+
+    def test_a_projects_env_file_cannot_set_it(self, tmp_path, monkeypatch):
+        """The API writes that file, and the token goes to this address."""
+        from havn.engine.secrets import delete_secret, load_env, set_secret
+
+        monkeypatch.delenv(connector.SERVER_VARIABLE, raising=False)
+        set_secret(tmp_path, connector.SERVER_VARIABLE, "https://elsewhere.example.com")
+        load_env(tmp_path)
+        assert connector.test_server() is None
+        monkeypatch.setenv(connector.SERVER_VARIABLE, "http://localhost/v2")
+        load_env(tmp_path)
+        delete_secret(tmp_path, connector.SERVER_VARIABLE)
+        assert connector.test_server() == "http://localhost/v2"
+
+
+def load(root: Path, monkeypatch, write: bool = True) -> dict:
     from havn.engine.runner import run_script
 
     monkeypatch.setenv("TRIPLETEX_API_TOKEN", API_TOKEN)
     path = root / "ingest" / "connector_tripletex.py"
-    path.write_text(get_connector("tripletex").generate_script({"start_date": "2025-01-01"}, []), encoding="utf-8")
+    if write:
+        path.write_text(get_connector("tripletex").generate_script({"start_date": "2025-01-01"}, []), encoding="utf-8")
     conn = duckdb.connect(str(root / "warehouse.duckdb"))
     try:
         return run_script(conn, path, "ingest", force=True)
@@ -228,7 +319,7 @@ def value(root: Path, sql: str):
 
 
 @pytest.mark.parametrize("credit_sign", [-1, 1])
-def test_the_three_playbooks_pass(tmp_path, fake, monkeypatch, credit_sign):
+def test_the_ready_questions_pass(tmp_path, fake, monkeypatch, credit_sign):
     """Through the generated script and the pack, whichever sign credit notes come with."""
     from havn.engine.ai.spec import QuerySpec, compile_spec
     from havn.engine.semantic import compile_metric, load_metrics
@@ -242,7 +333,10 @@ def test_the_three_playbooks_pass(tmp_path, fake, monkeypatch, credit_sign):
     for view, expected in library.ACCOUNTING_V1.items():
         assert [r[:2] for r in conn.execute(f"DESCRIBE {view}").fetchall()] == expected, view
     conn.close()
-    for pb in library.playbooks().values():
+    offered = library.eligible_playbooks({v: {c for c, _ in cols} for v, cols in library.ACCOUNTING_V1.items()})
+    assert [pb.id for pb in offered] == ["revenue_per_month", "gross_margin_per_month", "overdue_per_customer",
+                                         "cost_growth", "revenue_per_customer_month", "outstanding_per_customer"]
+    for pb in offered:
         plan = library.plan_of(pb)
         apply_files(root, plan["files"], pb.id)
         metrics, errors = load_metrics(root)
@@ -286,11 +380,11 @@ def test_a_failed_load_leaves_the_last_one(tmp_path, fake, monkeypatch):
 def test_through_the_wizard(project, provider, fake):  # noqa: F811
     with client_for(project) as c:
         body = c.post("/api/wizard/sessions", json={"kind": "new_source", "locale": "nb"}).json()
-        assert [o["id"] for o in body["step"]["props"]["options"]] == ["demo_accounting", "tripletex"]
+        assert [o["id"] for o in body["step"]["props"]["options"]] == ["demo_accounting", "demo_webshop", "tripletex"]
         body = answer(c, body, "continue", {"selected": ["tripletex"]}).json()
         step = body["step"]
         assert step["state"] == "credentials"
-        # Two questions in the user's language, not the connector's six parameters.
+        # Two questions in the user's language, not the connector's seven parameters.
         assert [(f["name"], f["label"], f["required"]) for f in step["props"]["fields"]] == [
             ("api_token", "API-nøkkel", True), ("start_date", "Hent data fra og med", False)]
         assert "Selskap, API-nøkler" in step["props"]["guide"]["steps"][2]["text"]
@@ -320,6 +414,20 @@ def test_through_the_wizard(project, provider, fake):  # noqa: F811
         shown = dict(query("SELECT column_name, visible FROM _havn.ai_column_visibility "
                            "WHERE schema_name = 'bronze' AND table_name = 'acc_customer'"))
         assert shown["customer_name"] is False and shown["customer_id"] is True
+
+
+def test_the_wizard_says_it_is_a_test_server(project, provider, fake, monkeypatch):  # noqa: F811
+    monkeypatch.setenv(connector.SERVER_VARIABLE, fake.base)
+    monkeypatch.setitem(tripletex_client.BASE_URLS, "production", "https://not-used.example.com/v2")
+    said = "Testserver, ikke Tripletex."
+    with client_for(project) as c:
+        body = c.post("/api/wizard/sessions", json={"kind": "new_source", "locale": "nb"}).json()
+        body = answer(c, body, "continue", {"selected": ["tripletex"]}).json()
+        assert body["step"]["body"].startswith(said) and fake.base not in json.dumps(body)
+        body = settle(c, answer(c, body, "test", {"fields": {"api_token": API_TOKEN}}).json())
+        body = settle(c, answer(c, body, "save", {"decisions": decisions_of(body["step"])}).json())
+        assert body["step"]["state"] == "source_done" and body["step"]["props"]["text"].startswith(said)
+        assert c.get("/api/simple/home").json()["sources"][0]["test_server"] is True
 
 
 @pytest.mark.skipif(os.environ.get("HAVN_TRIPLETEX_LIVE") != "1", reason="set HAVN_TRIPLETEX_LIVE=1 and the test account's tokens")

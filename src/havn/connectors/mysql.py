@@ -11,6 +11,7 @@ from havn.engine.connector import (
     register_connector,
     validate_identifier,
 )
+from havn.engine.connector_script import comment, from_env, fstring, sql_name, sql_text
 
 
 @register_connector
@@ -44,7 +45,7 @@ class MySQLConnector(BaseConnector):
         try:
             conn.execute("INSTALL mysql; LOAD mysql;")
             conn_str = self._conn_string(config)
-            conn.execute(f"ATTACH '{conn_str}' AS ext_db (TYPE MYSQL, READ_ONLY)")
+            conn.execute(f"ATTACH '{sql_text(conn_str)}' AS ext_db (TYPE MYSQL, READ_ONLY)")
             conn.execute(
                 "SELECT COUNT(*) FROM information_schema.tables "
                 "WHERE table_catalog = 'ext_db'"
@@ -62,7 +63,7 @@ class MySQLConnector(BaseConnector):
         try:
             conn.execute("INSTALL mysql; LOAD mysql;")
             conn_str = self._conn_string(config)
-            conn.execute(f"ATTACH '{conn_str}' AS ext_db (TYPE MYSQL, READ_ONLY)")
+            conn.execute(f"ATTACH '{sql_text(conn_str)}' AS ext_db (TYPE MYSQL, READ_ONLY)")
             rows = conn.execute(
                 "SELECT table_schema, table_name FROM information_schema.tables "
                 "WHERE table_catalog = 'ext_db'"
@@ -94,12 +95,8 @@ class MySQLConnector(BaseConnector):
         if cdc_column:
             validate_identifier(cdc_column, "cdc_column")
 
-        password_env = config.get("password", "")
-        if isinstance(password_env, str) and password_env.startswith("${") and password_env.endswith("}"):
-            env_var = password_env[2:-1]
-            password_line = f'password = os.environ.get("{env_var}", "")'
-        else:
-            password_line = 'password = os.environ.get("MYSQL_PASSWORD", "")'
+        password_line = "password = " + from_env(config.get("password"), "MYSQL_PASSWORD")
+        conn_str = fstring(f"host={host} port={port} database={database} user={user} password=", "password")
 
         table_list = ", ".join(f'"{t}"' for t in tables)
 
@@ -115,7 +112,7 @@ class MySQLConnector(BaseConnector):
         return f'''\
 """Auto-generated MySQL ingest script.
 
-Syncs tables from {database} into {target_schema}.* via DuckDB's mysql extension.
+Syncs tables from {comment(database)} into {target_schema}.* via DuckDB's mysql extension.
 Includes retry logic and per-table error handling.
 """
 
@@ -123,16 +120,17 @@ import os
 import time
 
 {password_line}
-conn_str = f"host={host} port={port} database={database} user={user} password={{password}}"
+conn_str = {conn_str}
 
 db.execute("INSTALL mysql; LOAD mysql;")
 
 
 def _attach_with_retry(conn_str, max_retries=3):
     """Attach MySQL with retry and exponential backoff."""
+    sql_conn_str = conn_str.replace("'", "''")
     for attempt in range(max_retries + 1):
         try:
-            db.execute(f"ATTACH '{{conn_str}}' AS mysql_src (TYPE MYSQL, READ_ONLY)")
+            db.execute(f"ATTACH '{{sql_conn_str}}' AS mysql_src (TYPE MYSQL, READ_ONLY)")
             return
         except Exception as e:
             if attempt == max_retries:
@@ -166,11 +164,12 @@ def _full_refresh_sync_block(
     database: str,
     attach_alias: str,
 ) -> str:
+    src = fstring(f"{attach_alias}.{sql_name(database)}.", "table")
     return f'''\
 total_rows = 0
 errors = []
 for table in tables:
-    src = f"{attach_alias}.{database}.{{table}}"
+    src = {src}
     dest = f"{target_schema}.{{table}}"
     try:
         db.execute(f"CREATE OR REPLACE TABLE {{dest}} AS SELECT * FROM {{src}}")
@@ -188,6 +187,7 @@ def _incremental_sync_block(
     cdc_column: str,
     attach_alias: str,
 ) -> str:
+    src = fstring(f"{attach_alias}.{sql_name(database)}.", "table")
     return f'''\
 # Incremental sync via high-watermark on "{cdc_column}"
 from havn.engine.cdc import ensure_cdc_table, get_watermark, update_watermark
@@ -198,7 +198,7 @@ CONNECTOR_NAME = "mysql_sync"
 total_rows = 0
 errors = []
 for table in tables:
-    src = f"{attach_alias}.{database}.{{table}}"
+    src = {src}
     dest = f"{target_schema}.{{table}}"
     full_name = f"{target_schema}.{{table}}"
     try:

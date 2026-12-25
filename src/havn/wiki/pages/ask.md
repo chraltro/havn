@@ -77,10 +77,28 @@ ai:
   exploratory_sql: false
   share_dimension_values: false
   summarize_results: false
+  ask_monthly_token_cap: 0     # tokens Ask may use per calendar month; 0 = no limit
 ```
 
 The key itself never goes in project.yml: put `ANTHROPIC_API_KEY=...` in
 `.env`.
+
+### Token use and the monthly limit
+
+Every model call Ask makes (the Ask page, `havn ask`, the `ask` MCP tool,
+summaries, exploratory SQL and `--eval`) is recorded in `_havn.ai_calls`, and
+`havn ai usage` shows the tokens per day and model. The question and the answer
+are not recorded there.
+
+`ask_monthly_token_cap` is Ask's own limit, off by default. It counts input
+and output tokens since the first of the month (UTC). Once they reach it, Ask
+answers that the limit is used up until the next month. It is checked before
+each call, so the call that crosses the limit still completes. The simple
+view's `ai.wizard.monthly_token_cap` counts only the simple view.
+
+Without a running server, `havn ask` writes the numbers to the warehouse after
+answering. If another process has the file open at that moment, the answer is
+still given and a warning says that its tokens were not recorded.
 
 ### The sidebar's agent: no API key
 

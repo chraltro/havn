@@ -271,6 +271,45 @@ def test_visibility(world):
                      "AND table_name = 'acc_customer' AND column_name = 'customer_name'") == [(False,)]
 
 
+def test_tables_loaded_outside_the_wizard(world):
+    def tables(who):
+        got = c.get("/api/simple/tables", headers=h(world, who)).json()
+        return {f"{t['schema']}.{t['name']}": t for t in got["tables"]}, got["can_decide"]
+
+    with serve(world["project"]) as c:
+        before, _ = tables("admin")
+        assert before and all(t["source"] == "demo_accounting" and t["undecided"] == 0 for t in before.values()), before
+        query("CREATE TABLE landing.\"Budsjett 2026\" AS SELECT 'Kari' AS kontaktperson, 5 AS belop")
+        query("CREATE VIEW bronze.budsjett AS SELECT * FROM landing.\"Budsjett 2026\"")
+        query("CREATE TABLE landing.gone AS SELECT 1 AS x")
+        query("CREATE VIEW bronze.broken AS SELECT * FROM landing.gone")
+        query("DROP TABLE landing.gone")
+        try:
+            assert c.get("/api/simple/tables").status_code == 401
+            seen, can_decide = tables("vi")
+            assert not can_decide
+            assert seen["bronze.budsjett"] == {"schema": "bronze", "name": "budsjett", "source": None, "columns": 2, "undecided": 2}
+            at = "/api/simple/sources/landing.Budsjett%202026/visibility"
+            assert c.get(at, headers=h(world, "ed")).status_code == 403
+            (table,) = c.get(at, headers=h(world, "admin")).json()["tables"]
+            assert table["row_count"] == 1
+            assert {col["name"]: col["visible"] for col in table["columns"]} == {"kontaktperson": False, "belop": True}
+            assert c.put(at, json={"decisions": {}}, headers=h(world, "admin")).status_code == 400
+            chosen = {"landing.Budsjett 2026": {"kontaktperson": False, "belop": True}}
+            assert c.put(at, json={"decisions": chosen}, headers=h(world, "admin")).status_code == 200
+            seen, _ = tables("admin")
+            assert seen["landing.Budsjett 2026"]["undecided"] == 0 and seen["bronze.budsjett"]["undecided"] == 2
+
+            assert c.get("/api/simple/sources/bronze.broken/visibility", headers=h(world, "admin")).status_code == 409
+            # A source's own tables are decided on under the source, and other schemas not at all.
+            for name in ("landing.demo_customer", "gold.revenue_per_customer_month", "_havn.users"):
+                assert c.get(f"/api/simple/sources/{name}/visibility", headers=h(world, "admin")).status_code == 404
+        finally:
+            query("DROP VIEW bronze.budsjett")
+            query("DROP VIEW bronze.broken")
+            query("DROP TABLE landing.\"Budsjett 2026\"")
+
+
 def test_usage(world):
     with serve(world["project"]) as c:
         assert c.get("/api/simple/usage", headers=h(world, "ed")).status_code == 403

@@ -1168,9 +1168,12 @@ def get_scheduler_history(
 
     One row per fire: when it was due (UTC), when it started and finished,
     how late it started, and its status (success, failed, skipped_overlap,
-    missed, interrupted, cancelled, queued, running).
+    missed, interrupted, cancelled, queued, running). Reports are included
+    for those who may see them (write permission).
     """
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
+    from havn.engine.auth import has_permission
     from havn.engine.schedule_history import read_history
 
-    return {"history": read_history(conn, limit=limit, name=name, status=status)}
+    reports = has_permission(user["role"], "write")
+    return {"history": read_history(conn, limit=limit, name=name, status=status, reports=reports)}

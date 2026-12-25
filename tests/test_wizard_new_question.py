@@ -150,7 +150,7 @@ def step_to(c, body, action_id, values=None, text=None, expect=None) -> dict:
     assert r.status_code == 200, r.text
     body = settle(c, r.json())
     if expect:
-        assert body["step"]["state"] == expect, body["step"]
+        assert body["step"]["state"] == expect, json.dumps(body["step"], ensure_ascii=False)
     return body
 
 
@@ -186,7 +186,7 @@ class TestReady:
             connect_sample(c)
             body = start_question(c)
             ids = [o["id"] for o in body["step"]["props"]["options"]]
-            assert "revenue_per_customer_month" in ids and len(ids) <= 6
+            assert "revenue_per_customer_month" in ids and "margin_per_product_group_month" not in ids
 
             body = step_to(c, body, "continue", {"selected": ["revenue_per_customer_month"]}, expect="plan_review")
             props = body["step"]["props"]

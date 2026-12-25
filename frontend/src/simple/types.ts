@@ -131,6 +131,19 @@ export interface Source {
   rows: number;
   last_sync_at: string | null;
   status: "ok" | "failed" | "never";
+  /** The rows came from a stand-in for the system the source is named after. */
+  test_server?: boolean;
+  /** Whose books these are, with the organisation number, when the system tells. */
+  company?: string | null;
+}
+
+/** A table a question can read. `source` is null when it was loaded outside this view. */
+export interface SourceTable {
+  schema: string;
+  name: string;
+  source: string | null;
+  columns: number;
+  undecided: number;
 }
 
 export interface Home {
@@ -140,6 +153,8 @@ export interface Home {
   sources: Source[];
   answers: AnswerCard[];
   open_sessions: { id: string; kind: string; state: string; updated_at: string }[];
+  /** Drafts a schedule made that nobody has prepared yet. */
+  review?: (ReportCard & { refresh_failed: boolean })[];
 }
 
 export interface Answer {
@@ -180,3 +195,126 @@ export interface ReviewTable {
 }
 
 export type Decisions = Record<string, Record<string, boolean>>;
+
+export interface ReportPeriod {
+  id: string;
+  kind: "month" | "quarter" | "ytd";
+  start: string;
+  /** The first day after the period. */
+  end: string;
+}
+
+export interface ReportCard {
+  id: string;
+  title: string;
+  company: string;
+  period: ReportPeriod;
+  state: "draft" | "ready";
+  prepared_at: string | null;
+  review: boolean;
+}
+
+export interface ReportSchedule {
+  id: string;
+  title: string;
+  period_kind: ReportPeriod["kind"];
+  day: number;
+  hour: number;
+  next_run_at: string | null;
+  /** False when nothing on the server starts jobs at their time. */
+  scheduler_runs: boolean;
+}
+
+export interface ReportList {
+  reports: ReportCard[];
+  schedules: ReportSchedule[];
+  has_answers: boolean;
+  can: { edit: boolean; schedule: boolean };
+}
+
+export interface ReportChoices {
+  title: string;
+  company: string;
+  period: string;
+  periods: ReportPeriod[];
+  answers: { slug: string; title: string; kind: "period" | "as_of"; split: boolean; failed: boolean; selected: boolean }[];
+}
+
+export interface ReportChange {
+  kind: "previous" | "year_ago";
+  period: ReportPeriod;
+  value: number;
+  difference: number;
+  percent: number | null;
+}
+
+/** One answer in a report. A section with a `problem` has none of the figures. */
+export interface ReportSection {
+  slug: string;
+  title: string;
+  comment: string;
+  checks: Check[];
+  limited: boolean;
+  problem: "coarser" | "hidden" | "failed" | "deleted" | "withheld" | null;
+  kind?: "period" | "as_of";
+  metric?: string;
+  label?: string | null;
+  unit?: string | null;
+  /** The period one row covers, on a section whose problem is "coarser". */
+  grain?: "quarter" | "year";
+  value?: number | null;
+  changes?: ReportChange[];
+  /** Oldest first; null where the data has no row. */
+  chart?: { form: "columns" | "line"; grain: string; points: [string, number | null][] } | null;
+  table?: Table | null;
+  checked_at?: string | null;
+  loaded_at?: string | null;
+  built_at?: string | null;
+  /** The last month there is data for, when that is before the period's end. */
+  data_until?: string | null;
+  loaded_early?: boolean;
+  by_week?: boolean;
+}
+
+export interface ReportContent {
+  title: string;
+  company: string;
+  period: ReportPeriod;
+  summary: string;
+  locale: Locale;
+  sections: ReportSection[];
+  refresh_failed: { at: string; loaded_at: string | null } | null;
+  prepared_at: string | null;
+}
+
+export interface SharedReportData extends ReportContent {
+  expires_at: string;
+}
+
+export interface ReportLink {
+  id: string;
+  token_hint: string;
+  status: "active" | "expired" | "revoked";
+  created_at: string;
+  created_by: string;
+  expires_at: string;
+  view_count: number;
+  last_viewed_at: string | null;
+}
+
+export interface Report extends ReportContent {
+  id: string;
+  state: "draft" | "ready";
+  digest: string | null;
+  prepared_by: string | null;
+  newer_data: boolean;
+  schedule: ReportSchedule | null;
+  links: ReportLink[];
+  sharing: { enabled: boolean; days: number[] };
+  can: { edit: boolean; schedule: boolean };
+}
+
+export interface ReportText {
+  summary?: string;
+  comments?: Record<string, string>;
+}

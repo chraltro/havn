@@ -23,7 +23,8 @@ export function headlineSentence(locale: Locale, h: Headline, columns: string[])
   const by = columns.filter((c) => c !== h.metric && c !== h.grain);
   if (h.count !== null && by.length) {
     const id = `count.${by[0]}`;
-    const known = by.length === 1 && id in STRINGS;
+    // A largest one is named only when the answer has a single dimension; what follows it is more metrics.
+    const known = (by.length === 1 || h.top !== null) && id in STRINGS;
     parts.push(tr(locale, known ? (id as StringId) : "count.other", { count: figure(locale, h.count) }));
   }
   if (h.top) parts.push(tr(locale, "figure.largest", { label: h.top.label, value: measured(locale, h.top.value, h.unit) }));
@@ -44,10 +45,14 @@ export interface CheckLine {
   text: string;
 }
 
-/** The one line about an answer's checks: the worst news first, else the check against the source. */
+/**
+ * The one line about an answer's checks: the worst news first, else the check against the source.
+ * The figure above the line is the first metric. That a second one has no control of its own is said
+ * in the list of checks, and is not news about the figure.
+ */
 export function checksLine(locale: Locale, checks: Check[], status: string, checking: boolean): CheckLine {
   if (checking) return { tone: "wait", text: tr(locale, "checks.running") };
-  const bad = checks.find((c) => c.status === "fail") ?? checks.find((c) => c.status === "warn");
+  const bad = checks.find((c) => c.status === "fail") ?? checks.find((c) => c.status === "warn" && !c.id.startsWith("metric_"));
   if (bad) {
     const tone = bad.status as "warn" | "fail";
     return { tone, text: `${bad.label}: ${bad.detail ?? tr(locale, `check.${tone}`)}.`.replace(/\.\.$/, ".") };

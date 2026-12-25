@@ -135,15 +135,9 @@ def _last_built(conn, models: list[str]) -> Any:
 
 
 def _last_sync(conn, script: str) -> tuple[Any, Any, str | None]:
-    """When the ingest script last loaded data, when it last ran, and how that run ended."""
-    name = script.rsplit("/", 1)[-1]
-    try:
-        row = conn.execute(
-            "SELECT max(coalesce(finished_at, started_at)) FILTER (WHERE status = 'success'), "
-            "max(coalesce(finished_at, started_at)), arg_max(status, started_at) FROM _havn.run_log WHERE target IN (?, ?)", [script, name]).fetchone()
-    except Exception:  # noqa: BLE001 - no run log yet
-        return None, None, None
-    return row
+    from havn.engine.wizard import warehouse
+
+    return warehouse.last_sync(conn, script)
 
 
 # ---------------------------------------------------------------------------
@@ -160,16 +154,20 @@ def simple_config() -> dict:
 def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
     _require_enabled()
     user = _require_permission(request, "read")
-    from havn.engine.wizard import answers, library, sessions, warehouse
+    from havn.engine.wizard import answers, sessions, warehouse
     from havn.engine.wizard.copy import pick
-    from havn.engine.wizard.flows.new_source import connections
+    from havn.engine.wizard.flows.new_source import (
+        company_text,
+        connections,
+        source_label,
+    )
     from havn.engine.wizard.plan import caveat
+    from havn.server.routes.simple_reports import drafts_to_review
 
     project_dir = _get_project_dir()
     locale = _locale(request)
     sources = []
     for name, entry in sorted(connections(project_dir).items()):
-        src = library.source(entry.get("connector") or "")
         rows = 0
         for table in entry.get("tables") or []:
             if warehouse.table_exists(conn, "landing", table):
@@ -178,11 +176,13 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
         sources.append({
             "name": name,
             "connector": entry.get("connector"),
-            "label": pick(src.label, locale) if src else name,
+            "label": source_label(name, entry, locale),
             "tables": list(entry.get("tables") or []),
             "rows": rows,
             "last_sync_at": _stamp(ran),
             "status": "ok" if status == "success" else ("failed" if status else "never"),
+            "test_server": bool(entry.get("test_server")),
+            "company": company_text(entry.get("company"), locale),
         })
 
     metrics = _metrics()
@@ -220,6 +220,7 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
             {"id": s.id, "kind": s.kind, "state": s.state, "updated_at": s.updated_at}
             for s in sessions.list_open(project_dir, str(user.get("username")))
         ],
+        "review": drafts_to_review(conn, user),
     }
 
 
@@ -490,10 +491,28 @@ def _source_tables(conn, name: str) -> tuple[dict, list[dict]]:
 
     entry = connections(_get_project_dir()).get(name)
     if entry is None:
-        raise HTTPException(404, "Source not found")
+        return {}, _loose_table(conn, name)
     loaded = [{"schema": "landing", "name": t, "row_count": warehouse.row_count(conn, "landing", t)}
               for t in entry.get("tables") or [] if warehouse.table_exists(conn, "landing", t)]
     return entry, loaded
+
+
+def _loose_table(conn, name: str) -> list[dict]:
+    """A landing or bronze table named ``schema.table`` that no source of the wizard's made."""
+    import duckdb
+
+    from havn.engine.wizard import warehouse
+    from havn.engine.wizard.tables import source_tables
+
+    found = next((t for t in source_tables(conn, _get_project_dir())
+                  if not t["source"] and f"{t['schema']}.{t['name']}".lower() == name.lower()), None)
+    if found is None:
+        raise HTTPException(404, "Source not found")
+    try:
+        rows = warehouse.row_count(conn, found["schema"], found["name"])
+    except duckdb.Error:  # a view of something that is gone
+        raise HTTPException(409, "The table cannot be read") from None
+    return [{"schema": found["schema"], "name": found["name"], "row_count": rows}]
 
 
 def _visibility_props(conn, name: str, locale: str) -> tuple[dict, dict]:
@@ -506,8 +525,19 @@ def _visibility_props(conn, name: str, locale: str) -> tuple[dict, dict]:
     return entry, props
 
 
+@router.get("/api/simple/tables")
+def list_tables(request: Request, conn: DbConnReadOnly) -> dict:
+    """Every table a question can read: its source, and how many columns have no choice yet."""
+    _require_enabled()
+    user = _require_permission(request, "read")
+    from havn.engine.wizard.tables import source_tables
+
+    return {"tables": source_tables(conn, _get_project_dir()), "can_decide": _has(user, "manage_users")}
+
+
 @router.get("/api/simple/sources/{name}/visibility")
 def get_visibility(name: str, request: Request, conn: DbConnReadOnly) -> dict:
+    """The columns of a source's tables. ``name`` is the source's, or ``schema.table`` for a table without one."""
     _require_enabled()
     _require_permission(request, "manage_users")
     _, props = _visibility_props(conn, name, _locale(request))

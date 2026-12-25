@@ -30,6 +30,12 @@ havn serve --auth --schedule
 `--schedule` matters: without it, the refresh a user picks is saved as a job but
 never runs on its own. Schedules follow the workspace's timezone.
 
+The first person to open the page creates the admin account. If others can reach
+the address, start the server with a setup code
+([auth.md](auth.md#servers-others-can-reach)). When `default_view` is `simple`
+and `locale` is `nb`, the pages for signing in and creating that account are in
+Norwegian, and the new admin lands in the simple view.
+
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `simple_view.enabled` | `false` | Off: `/simple` says it is turned off, and its API answers 404 |
@@ -37,7 +43,13 @@ never runs on its own. Schedules follow the workspace's timezone.
 | `simple_view.locale` | `nb` | Language of the steps |
 
 To try it without data of your own, pick the sample company as the source. It
-is 24 months of invented invoices and ledger postings for a Norwegian company.
+is the books of an invented Norwegian trading company over the last 24 full
+months: customers, invoices with the day they were paid, and a ledger with
+purchases, payroll, VAT, running costs and the bank. Every voucher balances.
+In the latest October the gross margin falls, and the reason is in the second
+sample source, the company's webshop: its orders carry the same invoice numbers
+as the books. The month the data ends can be fixed with
+`HAVN_DEMO_END_MONTH=YYYY-MM`.
 
 ## Connect Tripletex
 
@@ -61,20 +73,102 @@ dated from that day until today.
   than 10,000 customers, is more than Tripletex returns for one request. The
   load then stops with an error.
 
+The last step and the sources page name the company, with its organisation
+number. The language model is not told. Connecting again with a login for another
+company stops and asks before anything is replaced.
+
+An accounting office can use its own token. When the token opens the books of
+several companies, a step asks which one to load. A project holds one. havn
+lists the clients with `GET /company/>withLoginAccess` and logs in with the
+client's id as the user name (`company_id` in the engineer view and with
+`havn connect`).
+
 A commercial integration with a consumer token and an employee token, or a
 Tripletex test account, is set up from the engineer view or with
 `havn connect tripletex --set auth_mode=consumer_token --set environment=test`.
 
-The connector is built from Tripletex's API document and has not yet been run
-against a real account.
+The connector is built from Tripletex's API document (version 2.75.25) and its
+developer pages, and has not yet been run against a real account, neither for a
+company's own token nor for an accounting office's.
+
+### Demonstrate without an account
+
+Whoever runs havn can set `HAVN_TRIPLETEX_URL` in the environment of
+`havn serve` to the address of a server that stands in for Tripletex, for
+example `http://tripletex-mock:8080/v2`. Every request then goes there, token
+included, from the wizard and from every later load. Plain http is accepted for
+this machine and for a host name without dots, such as a container on the same
+network; anything else must be https. The token step, the last step and the
+sources page then say "Test server, not Tripletex".
+
+The variable has to be in the server's own environment: it is not read from a
+project's `.env`, and no form or API call sets it. A source connected this way
+stops loading, with an error, when the variable is gone. It does not turn to
+Tripletex.
 
 ## One connection per source
 
 Each source loads into its own fixed tables, so a project has one connection to
 it. Connecting the same source again replaces the connection: the next load
 brings in the new account's data, and the answers already saved are then about
-that data. The form says so first. A connection made in the engineer view is
+that data. The form says so first. The old login stays in use until the new one
+has loaded. A connection made in the engineer view is
 left alone, and has to be changed there.
+
+Different sources live side by side, each with its own job. Two of the same
+kind, such as two accounting systems, do not: both would fill the same shared
+tables. Picking Tripletex while the sample company is connected offers to remove
+the sample company first.
+
+An answer over two sources is in both their jobs, and each of those jobs loads
+both sources before it builds the answer.
+
+## The ready questions
+
+| Question | Needs |
+|----------|-------|
+| Revenue per month | invoices, ledger |
+| Gross profit per month, with the margin in percent | ledger |
+| Bank balance per month, and how many months it lasts | ledger with opening balances |
+| Overdue per customer, and how many days | invoices |
+| The costs that grow the most, last six full months against the same months a year earlier | ledger covering 18 months |
+| Revenue per customer per month | invoices, ledger |
+| Gross profit per product group and month | webshop orders and invoices |
+| Outstanding per customer | invoices |
+| Days paid late per customer | invoices with the day they were paid |
+
+A question is offered when the connected sources have the tables and columns it
+needs. The sample company and its webshop have them all. Tripletex is not
+offered three of them: the connector loads neither opening balances nor the day
+an invoice was paid, and no real webshop can be
+connected in the simple view yet.
+
+Overdue days are counted to the latest invoice date in the data, not to today,
+so the number and the control it is compared with stay the same between two
+loads.
+
+## Disconnect a source
+
+"Koble fra" / "Disconnect" on the sources page removes what connecting the
+source made: its landing tables, login, ingest script, connection, update job
+and column choices, and the models and metrics the wizard wrote on top of it.
+Answers that read the source go too, and the confirm step names them. It needs
+the same permissions as connecting.
+
+What someone made or changed in the engineer view stays, and so does a model of
+the wizard's that such a model reads. The confirm step lists what stops working.
+If the ingest script itself was changed, the source has to be disconnected in
+the engineer view. For a source connected with 0.5.0, which kept no record of
+its script, a copy is left in `.havn/wizard/removed/`.
+
+## Tables loaded some other way
+
+A question can also read landing and bronze tables that a script or an engineer
+made. The language model is told that such a table exists and what its columns
+are called, and nothing about a column until someone has chosen to show it. The
+sources page lists these tables under "Andre tabeller" / "Other tables" with the
+same choice, and the question page says when a table has columns nobody has
+decided on. A column that appears in a source later shows up there too.
 
 ## Who can do what
 
@@ -83,7 +177,10 @@ left alone, and has to be changed there.
 | See the front page, an answer, and the rows behind a number | `read` |
 | Refresh an answer now | `execute` |
 | Ask a new question | `write`, `execute` |
-| Connect a source | `write`, `execute`, `manage_secrets`, `manage_users` |
+| Read a prepared meeting report | `read` |
+| Write, prepare, share or delete a meeting report | `write` |
+| Have a meeting report drafted on a schedule | `write`, `execute` |
+| Connect or disconnect a source | `write`, `execute`, `manage_secrets`, `manage_users` |
 | Change what the language model may see | `manage_users` |
 
 Answers and the rows behind them are read as the signed-in user, so masking and
@@ -106,15 +203,20 @@ curl -X PUT http://localhost:3000/api/users/kari/attributes \
 
 The request replaces all of the user's attributes, so include the ones to keep.
 
+On the server, `havn users create kari --password-stdin --attribute simple_only=true`
+creates the account with the attribute in place.
+
 The server then answers that user on the simple view and its API, and refuses
-every other request with 403, the assistant's connection included. They cannot
+every other request with 403, the connections for the assistant and for shared
+editing sessions included. A public
+link to a dashboard opens for them as it does for anyone; a dashboard link that
+needs an account does not. They cannot
 remove the attribute themselves. The change applies to sessions already signed
 in. Things to know:
 
 - The lock needs `havn serve --auth`. Without it there are no users to lock.
 - It covers the web server. Flight SQL, if you turn it on, is a separate port
-  that still accepts the user's token for reading. So is the socket for shared
-  editing sessions, for someone who knows a session's id.
+  that still accepts the user's token for reading.
 
 ## How an answer is checked
 
@@ -230,10 +332,73 @@ to it.
 
 "Check again" on an answer runs the same checks on the tables as they are now.
 
+## Meeting reports
+
+A meeting report puts several answers together for one closed period, for
+example when an accountant goes through the month with a client. Open
+**Meeting reports** from the front page.
+
+**Set it up.** Choose a month, a quarter, the year so far or last year. Only
+periods that are over are offered, and the last closed month is chosen
+already. Choose which answers to include and in what order. For the period,
+each answer shows:
+
+- the figure, computed again from the answer's own query. An average or a share
+  is worked out over the whole period, not from other figures;
+- the change from the period before and from the same period last year. A
+  comparison the data does not reach back to is left out, and so is the
+  percentage when the earlier figure is zero or negative;
+- a chart of up to 24 months with the period in colour, and the five largest
+  rows when the answer is split by something;
+- how the figure was checked, or that it was not. The checks cover the whole
+  answer and not only the period.
+
+An answer without time in it, such as what is outstanding, is shown as it
+stands, with the date the data was loaded. An answer whose table has one row
+per quarter has no figure for a single month, and the report says so.
+
+**Write on it.** There is a summary at the top and a comment for each answer.
+Both are plain text and are saved as you type. No language model reads or
+writes them.
+
+**Prepare it.** A draft reads the figures again each time it is opened.
+**Prepare** freezes the figures and the text. After that the report does not
+change when data is refreshed. **Prepare again** opens it as a draft with
+today's figures; readers and links keep the prepared one until the new one is
+ready. Figures are read as the person who prepares the report. If a masking or
+row policy limits that person, the report says that something may be missing.
+A signed-in reader a policy limits does not see the sections it concerns in a
+report someone else prepared, and cannot share that report.
+
+**Share it.** A link opens the prepared report without a login, for 7, 30 or 90
+days. It shows the frozen report and runs no query. Only a hash of the key is
+stored, so copy the link when it is made. A link can be withdrawn at any time,
+and the report lists every link with how many times it was opened.
+`sharing.public_links: false` in `project.yml` turns these links off together
+with public dashboards, and `sharing.max_public_link_days` caps how long they
+last. Set `reports.base_url` when havn is behind another address than the one
+you use yourself.
+
+**Print or save as PDF** opens the browser's print dialog. The page is laid out
+for A4, in light colours and without buttons. Chromium browsers add page
+numbers. havn itself does not write the PDF.
+
+**Have it made automatically.** Under a report, choose a day of the month and a
+time. havn then loads the sources, builds the models and puts a draft for the
+last closed period on the front page as "Ready for review". Nothing is
+prepared or shared by itself. If the load fails, the draft still comes, and says that
+new data was not loaded and which date its data has. This is a job in
+`orchestration/` named `simple-report-...`, and it needs `havn serve
+--schedule`. There is no e-mail.
+
+Reports, comments and link hashes are in the warehouse (`_havn.meeting_reports`,
+`_havn.meeting_report_links`, `_havn.meeting_schedules`), not in project files,
+because they hold the company's figures. They are in `havn backup`.
+
 ## The language model
 
-The three ready questions need no language model. Neither does connecting the
-sample company, or refreshing and checking an answer. A model is used for four
+The ready questions need no language model. Neither does connecting the
+sample sources, or refreshing and checking an answer. A model is used for four
 things:
 
 | Purpose | When | Model |
@@ -269,7 +434,9 @@ ai:
 
 `monthly_token_cap` counts the wizard's input and output tokens over the
 calendar month. At the cap, typed questions stop working until the next month;
-the ready questions, refreshes and existing answers carry on.
+the ready questions, refreshes and existing answers carry on. `havn ask` and the
+Ask page are not counted here; they have a limit of their own,
+`ai.ask_monthly_token_cap` (see [ask.md](ask.md)).
 
 ## What the language model sees
 

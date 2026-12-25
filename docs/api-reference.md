@@ -28,6 +28,8 @@ Check if auth is enabled and whether initial setup is needed.
 
 Returns: `{"auth_enabled": true, "needs_setup": false}`
 
+While setup is needed on a server started with `HAVN_SETUP_CODE`, the answer also has `"setup_code_required": true`. With `HAVN_SETUP=off`, `needs_setup` is always `false`.
+
 ### POST /api/auth/setup
 
 Create the first admin user. Only works when no users exist. Passwords set through the API must be at least 8 characters.
@@ -35,6 +37,8 @@ Create the first admin user. Only works when no users exist. Passwords set throu
 ```json
 {"username": "admin", "password": "a-long-passphrase", "role": "admin"}
 ```
+
+With `HAVN_SETUP_CODE` set on the server, add `"setup_code"`; without the right code the answer is 403. With `HAVN_SETUP=off` it is always 403. See [Servers others can reach](auth.md#servers-others-can-reach).
 
 ## User Management
 
@@ -624,6 +628,10 @@ Create a verified backup with SHA-256 checksum. Optional body:
 
 Returns: `{path, size_bytes, sha256, timestamp}`
 
+`db_path` is optional: the warehouse file the caller means. The server answers
+409 if it has another one open. `tables_counted` in the answer is how many
+tables had their row counts compared with the copy.
+
 ### GET /api/backups
 
 List all tracked backups from the manifest.
@@ -869,9 +877,36 @@ See [Live models](live-models.md).
 |---|---|---|---|
 | GET | `/metrics` | `telemetry.prometheus` token, or read when auth is on | Prometheus scrape endpoint; 404 while `telemetry.prometheus.enabled` is false. See [Telemetry](telemetry.md) |
 | GET | `/health` | none | Liveness alias |
-| GET | `/api/health` | none | Health check |
+| GET | `/api/health` | none | Health check for a monitor |
+| GET | `/api/health/details` | read | The same with names and times |
 | GET | `/api/metrics` | see route | Platform metrics summary |
 | GET | `/api/metrics/models` | see route | Per-model metrics |
+
+### GET /api/health
+
+Returns whether the server answers, and what a monitor should watch. Counts and booleans only, because it needs no login:
+
+```json
+{
+  "status": "ok", "database": true, "boot": 1798200000.0,
+  "healthy": true, "disk_low": false, "scheduler_running": true,
+  "schedules": 4, "schedules_failing": 0
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `status` | `ok` whenever the server answers, also when nothing else is |
+| `database` | The warehouse can be read |
+| `healthy` | `false` when the warehouse cannot be read, a schedule is failing, schedules exist but no scheduler runs, or the disk is low. Watch this one |
+| `disk_low` | Less than 1 GB free, or less than the size of the warehouse file (a backup needs that much) |
+| `scheduler_running` | A scheduler has reported within the last three minutes |
+| `schedules` | Scheduled streams, jobs and reports; `null` when the warehouse cannot be read |
+| `schedules_failing` | How many of them last failed, were cut off or were missed. A later run that succeeds, also one started by hand, clears it |
+
+### GET /api/health/details
+
+Needs `read`. The same picture with names: `schedules` lists each stream, job and report (reports only for users who can write) with `last_status`, `last_success_at`, `last_failure_at` and `failing`; `last_failure` is the newest one still failing; `disk` has `free_bytes` and `total_bytes`; `scheduler` has `last_seen`.
 
 ## Notebooks
 

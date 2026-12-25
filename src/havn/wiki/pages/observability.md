@@ -34,7 +34,9 @@ scrape_configs:
 
 Returns `{"status":"ok"}` without touching the warehouse. Use for Docker /
 Kubernetes liveness probes; use `/api/health` (defined in the metrics
-router) for a deeper DB-connectivity check.
+router) to watch the workspace: its `healthy` field is false when the
+warehouse cannot be read, a scheduled run failed or was missed, or the disk is
+nearly full.
 
 ## Structured logs
 

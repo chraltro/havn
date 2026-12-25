@@ -52,7 +52,7 @@ from typing import Callable
 
 import duckdb
 
-from . import _0001_baseline, _0002_lowercase_model_keys, _0003_ai_tables
+from . import _0001_baseline, _0002_lowercase_model_keys, _0003_ai_tables, _0004_meeting_reports
 
 logger = logging.getLogger("havn.migrations")
 
@@ -75,6 +75,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline", _0001_baseline.up),
     Migration(2, "lowercase_model_keys", _0002_lowercase_model_keys.up),
     Migration(3, "ai_tables", _0003_ai_tables.up),
+    Migration(4, "meeting_reports", _0004_meeting_reports.up),
 )
 
 CURRENT_VERSION = MIGRATIONS[-1].version

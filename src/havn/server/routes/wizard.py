@@ -21,6 +21,8 @@ router = APIRouter()
 class CreateRequest(BaseModel):
     kind: str
     locale: str | None = None
+    #: The connection the session is about, for ``remove_source`` or to replace a source's data.
+    source: str | None = Field(default=None, max_length=200)
 
 
 class AnswerRequest(BaseModel):
@@ -86,11 +88,16 @@ def create_session(body: CreateRequest, request: Request):
     from havn.engine.wizard import flows
 
     try:
-        flows.flow_for(body.kind)
+        flow = flows.flow_for(body.kind)
     except KeyError:
         raise HTTPException(400, f"Unknown wizard kind: {body.kind}")
     rt = _runtime()
-    return _session_call(lambda: flows.create(rt, body.kind, user, _locale(body.locale)))
+    if body.source is not None or flow.kind == "remove_source":
+        from havn.engine.wizard.flows.new_source import connections
+
+        if flow.begin is None or body.source not in connections(rt.project_dir):
+            raise HTTPException(404, "Source not found")
+    return _session_call(lambda: flows.create(rt, body.kind, user, _locale(body.locale), source=body.source))
 
 
 @router.get("/api/wizard/sessions")

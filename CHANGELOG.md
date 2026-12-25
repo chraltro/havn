@@ -6,6 +6,16 @@ All notable changes to havn are documented in this file.
 
 ### Added
 
+- **Meeting reports in the simple view.** Several saved answers put together
+  for a closed month, quarter or year so far, with the change from the period
+  before and from last year, a chart, the largest rows, how each figure was
+  checked, and your own summary and comments. Preparing a report freezes its
+  figures. A prepared report can be printed or saved as a PDF from the browser
+  and shared with a link that expires, needs no login and runs no query. A
+  schedule can load the sources and put a draft on the front page. See
+  `docs/simple-view.md`.
+- Jobs take `after:`, which says what havn does when the job has ended. Meeting
+  reports use it. See `docs/scheduler.md`.
 - **Simple view: numbers from two sources can be checked.** Each part of the
   number is compared with its own source, the parts are put into the formula
   again, a source nothing was checked against is named, and the page says how
@@ -22,9 +32,55 @@ All notable changes to havn are documented in this file.
 - **Simple view: what differs from the question stands at the number**, on the
   result, the saved answer and the first page, together with what the answer
   takes for granted.
+- **Six more ready questions in the simple view**: gross profit and margin per
+  month, bank balance and how long it lasts, overdue per customer, the costs
+  that grow the most, gross profit per product group, and days paid late per
+  customer. Each needs no language model and is offered only when the connected
+  sources have the data for it.
+- **Sample webshop connector** (`demo_webshop`): the orders behind two thirds of
+  the sample company's invoices, with products, discounts and unit costs. It can
+  be connected next to the sample company, and one ready question reads both.
+- **Ask is metered.** The tokens of `havn ask`, the Ask page and the `ask` MCP
+  tool are recorded, and `havn ai usage` shows them beside the simple view's,
+  in a new `used_by` column (last in the CSV). `ai.ask_monthly_token_cap` sets
+  a monthly limit for Ask; there is none unless you set it.
+- **A setup code for the first account.** On a server started with `--auth`, the
+  first visitor becomes the admin. With `HAVN_SETUP_CODE` set, that also takes
+  the code; with `HAVN_SETUP=off`, it is refused altogether. Neither is on
+  unless you set it.
+- **`havn users create` takes the password from standard input**
+  (`--password-stdin`) and sets attributes (`--attribute key=value`).
+- **`/api/health` says whether the workspace is healthy.** New fields count the
+  schedules and those that are failing, and say whether the scheduler runs and
+  the disk is nearly full; `status` is unchanged. `/api/health/details` names
+  them for users who are signed in.
+- **`havn serve --trusted-proxy ADDRESS`** (or `server.trusted_proxies` in
+  `project.yml`) for a reverse proxy on another host or in another container,
+  where every user shared the proxy's address in rate limits and the audit log.
+  Without it, only a proxy on the same machine is believed, as before.
+- **Signing in is in Norwegian on a server whose default view is the simple view
+  in Norwegian**, and creating the first account there leads to the simple view.
+- **Disconnect a source** from the simple view's sources page. The confirm step
+  names the answers that go with it. Data, login, script, jobs and the models
+  the wizard made are removed; anything made or changed in the engineer view
+  stays.
+- **Which company a Tripletex login is for** is shown on the last step and the
+  sources page. Connecting again with a login for another company asks first,
+  and an accounting office picks which client to load. The connector takes a
+  `company_id` for this. Not yet run against a real account.
+- **Tables loaded outside the simple view** are listed on its sources page with
+  the choice of what the language model may see. Their columns used to stay
+  hidden from the model without anyone being told. The question page says when a
+  table has undecided columns.
+- **`HAVN_TRIPLETEX_URL`** points the Tripletex connector at a stand-in server,
+  for demonstrations without an account. Only the environment `havn serve` was
+  started with can set it, and the simple view says that the data is from a test
+  server.
 
 ### Changed
 
+- The metadata schema is at version 4, with tables for the meeting reports. The
+  upgrade runs the first time havn opens the warehouse for writing.
 - **Simple view: shares and margins are checked row by row.** They used to
   carry the warning "not checked row by row".
 - **Simple view: an impossible number is refused**, such as a negative number of
@@ -33,9 +89,31 @@ All notable changes to havn are documented in this file.
 - **Simple view: a number with a part that is zero over all the data is not
   shown as an answer**, and neither is one that is more than a quarter off a
   control total.
+- **The sample company has complete books.** Its ledger had sales, salary and
+  rent; it now also has stock, suppliers, payroll tax, VAT, running costs, a bank
+  account and opening balances on 28 accounts, and invoices have the day they
+  were paid. Customers, invoices and revenue are unchanged. Connect the sample
+  company again to get them: a file 0.5.0 wrote is updated, and one that someone
+  has edited is left alone.
+- The front page of the simple view names the check against the source even when
+  the answer has a second number without a check of its own. The list of checks
+  still says so.
+- On a narrow screen the number that opens its rows stays in view, not the last
+  column.
+- `havn serve` warns when it listens on an address others can reach without
+  sign-in, as the Docker image does by default. The Docker examples now use
+  `--auth`, and `HAVN_AUTH=1` and `HAVN_SCHEDULE=1` in the environment turn
+  sign-in and the scheduler on without changing the command.
+- **Scheduled reports follow `scheduler:` in `project.yml`.** With
+  `scheduler.timezone` set, a report's schedule is now read in that zone, as
+  streams and jobs already were; it used to be read in the server's local time,
+  which is still what applies without the setting.
 
 ### Fixed
 
+- A user with the attribute `simple_only` got 403 on public dashboard links that
+  open for anyone who is not signed in. A dashboard link that needs an account
+  still refuses them.
 - **Simple view: the answer to "What do you mean?" reaches the calculation.** The
   choice was used to pick a way forward and then forgotten, so the plan could
   use another definition.
@@ -45,6 +123,55 @@ All notable changes to havn are documented in this file.
 - Simple view: every number in a column has the same number of decimals.
 - Simple view: one row is no longer "1 rows", and negative numbers in the checks
   use the minus sign.
+- **A scheduled report was dropped when its minute passed unseen**, because
+  another run held the scheduler or the server was down. It is now sent when
+  the scheduler gets to it, `scheduler.catchup` covers reports, and every fire
+  is in `havn schedule --history`. `havn schedule` also starts when reports are
+  the only thing scheduled.
+
+- **`havn serve` stopped with SIGTERM** (systemd, `docker stop`, `kill`) left
+  `.havn/serve.json` behind, so other commands still looked for the server, and
+  cut a scheduled run off. It now cleans up and gives the run its 30 seconds,
+  as Ctrl+C did. A second SIGTERM ends it at once.
+- **A `simple_only` user could still join a shared editing session** when they
+  knew its id. The connection is now refused, and closed if the lock is set
+  while it is open.
+- **Values typed in a connector form could become code** in the script havn
+  writes for it, for every connector that takes an address, a database name or
+  the like. They are now always data. A quote in a password or a path no longer
+  breaks the script either, nor does a space in a Google sheet's name, and a
+  Shopify token is sent only to a `myshopify.com` address. Run
+  `havn connectors regenerate NAME` to write an existing script again.
+- **A scheduled run could fail without an alert** when it never got started, for
+  example because its models form a cycle or the warehouse was locked, and a
+  scheduled report always did. Both now send `alerts.on_failure`. The scheduler
+  says at start when no alerts are set up.
+- **Report names refused æ, ø and å**, and every other letter outside English.
+  A subject with a line break no longer stops the mail.
+- **`havn backup` beside a running server lost data.** The command could not
+  open the warehouse, copied the file without its write-ahead log and called
+  the result verified. The running server now takes the backup (set
+  `HAVN_TOKEN` if it runs with `--auth`), and when no consistent backup can be
+  made the command says so and exits 1. A backup records the row count of every
+  table; `havn backup-verify` and `havn backup-restore` compare with it.
+  Existing backups still verify and restore.
+- **A backup through the server's API released DuckDB's file lock** on Linux
+  and macOS, after which another process could open the warehouse for writing.
+- **`havn backup-restore` replaced the warehouse under a running server.** It
+  now refuses while another process has the file open.
+- **An answer the simple view could not read was metered as free.** When the
+  language model had answered but its answer was cut off or did not parse, no
+  output tokens were recorded. The tokens the provider reports are now counted,
+  also toward `ai.wizard.monthly_token_cap`.
+- After trying the sample company, Tripletex could not be connected in the same
+  workspace, and the wizard said so only after it had loaded the books. It now
+  says so before it asks for a token, and offers to remove the sample company
+  first.
+- "Go back" on the login step of a source asked for the login first.
+- Columns that hold a STRUCT, LIST, MAP or JSON value were suggested visible to
+  the language model even when a field inside them held personal data. They are
+  suggested hidden. Text columns named for a person's role, such as `selger` or
+  `kontaktperson`, are too.
 
 ## [0.5.0] - 2026-12-22
 

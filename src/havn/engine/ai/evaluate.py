@@ -193,7 +193,7 @@ def run_eval(cases: list[EvalCase], ctx) -> dict:
             "expected": case.expect,
         }
         try:
-            planned = plan(case.question, ctx, metrics, catalog, history)
+            planned = plan(case.question, ctx, metrics, catalog, history, purpose="ask_eval")
             entry["kind"] = planned.kind if planned.spec is not None or planned.kind != "query" else "unanswerable"
             entry["spec"] = planned.spec.to_dict() if planned.spec else None
             entry["spec_errors"] = planned.errors

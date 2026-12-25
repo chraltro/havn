@@ -1116,3 +1116,29 @@ def test_databricks_connector_rejects_bad_cdc_column():
             ["users"],
             "landing",
         )
+
+
+def test_an_outside_connector_does_not_hide_the_built_in_ones():
+    """The built-ins loaded only into an empty registry, so registering one first left just that one."""
+    import subprocess
+    import sys
+
+    code = """
+from havn.engine.connector import BaseConnector, get_connector, list_connectors, register_connector
+
+class Mine(BaseConnector):
+    name, display_name, description = "mine", "Mine", ""
+    test_connection = discover = generate_script = lambda self, *a, **k: None
+
+class MyCsv(Mine):
+    name = "csv"
+
+register_connector(Mine)
+register_connector(MyCsv)
+names = {c["name"] for c in list_connectors()}
+assert {"mine", "csv", "postgres", "shopify", "tripletex"} <= names, names
+assert type(get_connector("csv")) is MyCsv
+assert get_connector("postgres").name == "postgres"
+"""
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr

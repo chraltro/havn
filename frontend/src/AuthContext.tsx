@@ -7,6 +7,7 @@ interface AuthState {
   /** The server has authentication on (authRequired only says a login is due now). */
   authEnabled: boolean;
   needsSetup: boolean;
+  setupCodeRequired: boolean;
   currentUser: UserInfo | null;
   handleLogin: (result: { username: string; role?: string }) => void;
   handleLogout: () => void;
@@ -20,6 +21,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authRequired, setAuthRequired] = useState(false);
   const [authEnabled, setAuthEnabled] = useState(false);
   const [needsSetup, setNeedsSetup] = useState(false);
+  const [setupCodeRequired, setSetupCodeRequired] = useState(false);
   const [currentUser, setCurrentUser] = useState<UserInfo | null>(null);
 
   const checkAuth = useCallback(async () => {
@@ -33,6 +35,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       if (status.needs_setup) {
         setNeedsSetup(true);
+        setSetupCodeRequired(!!status.setup_code_required);
         setAuthRequired(true);
         setAuthChecked(true);
         return;
@@ -80,7 +83,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ authChecked, authRequired, authEnabled, needsSetup, currentUser, handleLogin, handleLogout, isAuthenticated }}
+      value={{ authChecked, authRequired, authEnabled, needsSetup, setupCodeRequired, currentUser, handleLogin, handleLogout, isAuthenticated }}
     >
       {children}
     </AuthContext.Provider>

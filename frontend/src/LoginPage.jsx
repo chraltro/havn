@@ -1,12 +1,112 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { api } from "./api";
+import { useAuth } from "./AuthContext";
+import { isSimplePath, rememberView, simpleConfig } from "./simple/entry";
+
+const TEXT = {
+  en: {
+    signIn: "Sign in",
+    signInLead: "Sign in to your data platform",
+    create: "Create account",
+    createForm: "Create admin account",
+    createLead: "Create your admin account",
+    displayName: "Display Name",
+    displayNameHint: "Your name",
+    username: "Username",
+    usernameHint: "Enter username",
+    password: "Password",
+    passwordHint: "Enter password",
+    code: "Setup code",
+    codeHint: "The code this server was started with",
+    working: "...",
+  },
+  nb: {
+    signIn: "Logg inn",
+    signInLead: "Logg inn for å se tallene",
+    create: "Opprett konto",
+    createForm: "Opprett konto",
+    createLead: "Opprett den første kontoen",
+    displayName: "Navn",
+    displayNameHint: "Fornavn og etternavn",
+    username: "Brukernavn",
+    usernameHint: "Bokstavene a til z, tall, punktum og strek",
+    password: "Passord",
+    passwordHint: "Minst 8 tegn",
+    code: "Oppsettskode",
+    codeHint: "Koden du fikk sammen med adressen",
+    working: "Et øyeblikk",
+  },
+};
+
+/** What went wrong, in Norwegian. The server and the request layer answer in English. */
+function errorInNorwegian(message) {
+  if (/Authentication required|Invalid credentials/.test(message)) return "Feil brukernavn eller passord.";
+  if (/setup code/i.test(message)) return "Oppsettskoden stemmer ikke.";
+  if (/\(429\)|Rate limited/.test(message)) return "For mange forsøk. Vent et minutt og prøv igjen.";
+  if (/> password:/.test(message)) return "Passordet må ha minst 8 tegn.";
+  if (/> username:/.test(message)) return "Brukernavnet kan ha bokstavene a til z, tall, punktum og strek.";
+  if (/Setup already completed/.test(message)) return "Kontoen er alt opprettet. Last siden på nytt og logg inn.";
+  if (/Network error|timed out/.test(message)) return "Fikk ikke kontakt med serveren. Prøv igjen.";
+  return "Det gikk ikke. Prøv igjen om litt.";
+}
+
+// A server that does not say which view it opens with gets the English page.
+const CONFIG_WAIT_MS = 1500;
+
+/**
+ * "nb" on a server that opens with the simple view in Norwegian, otherwise
+ * "en"; null until the server has said which.
+ */
+function useLoginLocale() {
+  const [locale, setLocale] = useState(null);
+  useEffect(() => {
+    let stopped = false;
+    const settle = (value) => !stopped && setLocale((known) => known ?? value);
+    simpleConfig().then(
+      (c) => settle(c.enabled && c.default_view === "simple" && c.locale === "nb" ? "nb" : "en"),
+      () => settle("en"),
+    );
+    const timer = setTimeout(() => settle("en"), CONFIG_WAIT_MS);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, []);
+  return locale;
+}
+
+function Field({ id, label, hint, value, onChange, type, required, ...rest }) {
+  return (
+    <div style={st.fieldGroup}>
+      <label htmlFor={id} style={st.label}>{label}</label>
+      <input
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={hint}
+        type={type}
+        style={st.input}
+        aria-required={required ? "true" : undefined}
+        {...rest}
+      />
+    </div>
+  );
+}
 
 export default function LoginPage({ onLogin, needsSetup }) {
+  const { setupCodeRequired } = useAuth();
+  const locale = useLoginLocale();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [setupCode, setSetupCode] = useState("");
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
+
+  if (!locale) return null;
+  const t = TEXT[locale];
+  const norwegian = locale === "nb";
+  const needsCode = needsSetup && setupCodeRequired;
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -15,69 +115,61 @@ export default function LoginPage({ onLogin, needsSetup }) {
     try {
       let result;
       if (needsSetup) {
-        result = await api.setup(username, password, displayName || username);
+        result = await api.setup(username, password, displayName || username, needsCode ? setupCode.trim() : undefined);
       } else {
         result = await api.login(username, password);
       }
       api.setToken(result.token);
+      if (needsSetup && norwegian && !isSimplePath(window.location.pathname)) {
+        // The workspace is empty and its owner starts in the simple view,
+        // whichever address they arrived on.
+        rememberView("simple");
+        window.location.replace("/simple");
+        return;
+      }
       onLogin(result);
     } catch (err) {
-      setError(err.message);
+      setError(norwegian ? errorInNorwegian(err.message) : err.message);
     }
     setLoading(false);
   }
 
+  // The Norwegian hints are rules for a new account, which nobody needs to sign in.
+  const hints = needsSetup || !norwegian;
+  const action = needsSetup ? t.create : t.signIn;
   return (
-    <div style={st.backdrop}>
-      <form onSubmit={handleSubmit} style={st.card} aria-label={needsSetup ? "Create admin account" : "Sign in"}>
+    <div style={st.backdrop} lang={locale}>
+      <form onSubmit={handleSubmit} style={st.card} aria-label={needsSetup ? t.createForm : t.signIn}>
         <div style={st.logo}>
           <img src="/logo.svg" alt="havn" width="48" height="48" style={{ marginBottom: "8px" }} />
           <div>havn</div>
         </div>
-        <div style={st.subtitle}>
-          {needsSetup ? "Create your admin account" : "Sign in to your data platform"}
-        </div>
+        <div style={st.subtitle}>{needsSetup ? t.createLead : t.signInLead}</div>
 
         {error && <div style={st.error} role="alert">{error}</div>}
 
-        {needsSetup && (
-          <div style={st.fieldGroup}>
-            <label htmlFor="login-display-name" style={st.label}>Display Name</label>
-            <input
-              id="login-display-name"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="Your name"
-              style={st.input}
-            />
-          </div>
+        {needsCode && (
+          <Field
+            id="login-setup-code" label={t.code} hint={t.codeHint} value={setupCode} onChange={setSetupCode}
+            required autoFocus autoComplete="off" spellCheck={false}
+          />
         )}
-        <div style={st.fieldGroup}>
-          <label htmlFor="login-username" style={st.label}>Username</label>
-          <input
-            id="login-username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            placeholder="Enter username"
-            style={st.input}
-            autoFocus
-            aria-required="true"
+        {needsSetup && (
+          <Field
+            id="login-display-name" label={t.displayName} hint={t.displayNameHint}
+            value={displayName} onChange={setDisplayName}
           />
-        </div>
-        <div style={st.fieldGroup}>
-          <label htmlFor="login-password" style={st.label}>Password</label>
-          <input
-            id="login-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Enter password"
-            type="password"
-            style={st.input}
-            aria-required="true"
-          />
-        </div>
-        <button type="submit" disabled={loading || !username || !password} style={st.btn} aria-label={needsSetup ? "Create account" : "Sign in"}>
-          {loading ? "..." : needsSetup ? "Create account" : "Sign in"}
+        )}
+        <Field
+          id="login-username" label={t.username} hint={hints ? t.usernameHint : undefined}
+          value={username} onChange={setUsername} required autoFocus={!needsCode}
+        />
+        <Field
+          id="login-password" label={t.password} hint={hints ? t.passwordHint : undefined}
+          value={password} onChange={setPassword} type="password" required
+        />
+        <button type="submit" disabled={loading || !username || !password || (needsCode && !setupCode)} style={st.btn} aria-label={action}>
+          {loading ? t.working : action}
         </button>
       </form>
     </div>

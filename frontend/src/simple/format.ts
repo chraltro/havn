@@ -1,5 +1,5 @@
 import { tr } from "./strings";
-import type { Column, Locale } from "./types";
+import type { Column, Locale, ReportPeriod } from "./types";
 
 const TAG: Record<Locale, string> = { nb: "nb-NO", en: "en-GB" };
 
@@ -94,6 +94,36 @@ export function when(locale: Locale, v: string | null | undefined, now = new Dat
   if (days === 1) return tr(locale, "when.yesterday", { time });
   const date = new Intl.DateTimeFormat(TAG[locale], { day: "numeric", month: "short", year: "numeric" }).format(d);
   return tr(locale, "when.date", { date, time });
+}
+
+/** A moment with its date written out, for what is read on another day than it is written. */
+export const moment = (locale: Locale, v: string) => when(locale, v, new Date(0));
+
+/** A difference, with its sign. */
+export function difference(locale: Locale, v: number): string {
+  const digits = Math.abs(v) >= 1000 || Number.isInteger(v) ? 0 : 2;
+  return new Intl.NumberFormat(TAG[locale], {
+    signDisplay: "exceptZero",
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(v);
+}
+
+export function percent(locale: Locale, v: number): string {
+  return new Intl.NumberFormat(TAG[locale], { style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 1 }).format(v / 100);
+}
+
+/** A report's period: "november 2026", "4. kvartal 2026", "januar til november 2026", "2026". */
+export function span(locale: Locale, p: ReportPeriod): string {
+  if (p.kind !== "ytd") return period(locale, p.start, p.kind);
+  const end = calendarDate(p.end);
+  if (!end) return p.start;
+  const months = end.getUTCMonth() || 12;
+  if (months === 12) return period(locale, p.start, "year");
+  if (months === 1) return period(locale, p.start, "month");
+  const from = new Intl.DateTimeFormat(TAG[locale], { month: "long", timeZone: "UTC" }).format(calendarDate(p.start)!);
+  const last = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - 1, 1)).toISOString();
+  return tr(locale, "period.span", { from, to: period(locale, last, "month") });
 }
 
 const GRAINS = ["day", "week", "month", "quarter", "year"];

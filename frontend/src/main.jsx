@@ -10,16 +10,24 @@ import { isSimplePath, opensSimple } from "./simple/entry";
 // Published dashboards (/p/<key>) are a separate, chrome-less page: load only
 // what they need, so a phone opening a shared link never downloads the editor.
 const publishedMatch = /^\/p\/[^/]+\/?$/.test(window.location.pathname);
+// So is a shared meeting report (/r/<key>), which has no login either.
+const sharedMatch = /^\/r\/[^/]+\/?$/.test(window.location.pathname);
 // So is the simple view (/simple): it shares the login and the theme with the
 // engineer view and nothing else.
 const simpleMatch = isSimplePath(window.location.pathname);
 const App = lazy(() => import("./App"));
 const SimpleApp = lazy(() => import("./simple/SimpleApp"));
+const SharedReport = lazy(() => import("./simple/SharedReport"));
 const PublishedDashboard = lazy(() => import("./PublishedDashboard"));
 
 function Published() {
   const key = decodeURIComponent(window.location.pathname.replace(/^\/p\//, "").replace(/\/$/, ""));
   return <PublishedDashboard shareKey={key} />;
+}
+
+function Shared() {
+  const key = decodeURIComponent(window.location.pathname.replace(/^\/r\//, "").replace(/\/$/, ""));
+  return <SharedReport shareKey={key} />;
 }
 
 function render() {
@@ -32,6 +40,8 @@ function render() {
           <Suspense fallback={null}>
             {publishedMatch ? (
               <Published />
+            ) : sharedMatch ? (
+              <Shared />
             ) : simpleMatch ? (
               <AuthProvider>
                 <SimpleApp />
@@ -51,7 +61,7 @@ function render() {
 }
 
 // Decided before anything renders, so neither view flashes on the way to the other.
-if (publishedMatch || simpleMatch) render();
+if (publishedMatch || sharedMatch || simpleMatch) render();
 else
   opensSimple(window.location.pathname).then((simple) => {
     if (simple) window.location.replace("/simple");

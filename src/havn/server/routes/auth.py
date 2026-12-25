@@ -45,6 +45,10 @@ class CreateUserRequest(BaseModel):
     display_name: str | None = Field(default=None, max_length=200)
 
 
+class SetupRequest(CreateUserRequest):
+    setup_code: str | None = Field(default=None, max_length=500)
+
+
 class UpdateUserRequest(BaseModel):
     role: str | None = Field(default=None, pattern=r"^(admin|editor|viewer)$")
     password: str | None = Field(default=None, min_length=MIN_PASSWORD_LENGTH, max_length=500)
@@ -115,8 +119,14 @@ def get_auth_status(conn: DbConn) -> dict:
     if not _get_auth_enabled():
         return {"auth_enabled": False, "needs_setup": False}
     from havn.engine.auth import has_any_users
+    from havn.server import setup_guard
 
-    return {"auth_enabled": True, "needs_setup": not has_any_users(conn)}
+    guard = setup_guard.current()
+    needs_setup = not guard.closed and not has_any_users(conn)
+    status = {"auth_enabled": True, "needs_setup": needs_setup}
+    if needs_setup and guard.code is not None:
+        status["setup_code_required"] = True
+    return status
 
 
 # Serialises first-run setup: without it two concurrent calls could both see an
@@ -126,7 +136,7 @@ _setup_lock = threading.Lock()
 
 
 @router.post("/api/auth/setup")
-def initial_setup(request: Request, req: CreateUserRequest, conn: DbConn) -> dict:
+def initial_setup(request: Request, req: SetupRequest, conn: DbConn) -> dict:
     """Create the first admin user (only works when no users exist)."""
     # Without --auth there is nothing to set up, and /api/auth/status says so,
     # so this endpoint is closed rather than left as an unauthenticated way
@@ -141,10 +151,17 @@ def initial_setup(request: Request, req: CreateUserRequest, conn: DbConn) -> dic
     client_ip = request.client.host if request.client else "unknown"
     _check_rate_limit(f"setup:{client_ip}")
     from havn.engine.auth import authenticate, create_user, has_any_users
+    from havn.server import setup_guard
 
+    guard = setup_guard.current()
+    if guard.closed:
+        raise HTTPException(403, "Setup is turned off on this server")
     with _setup_lock:
         if has_any_users(conn):
             raise HTTPException(400, "Setup already completed")
+        if not guard.accepts(req.setup_code):
+            logger.warning("Setup refused for %s: the setup code is missing or wrong", client_ip)
+            raise HTTPException(403, "The setup code is missing or wrong")
         create_user(conn, req.username, req.password, "admin", req.display_name)
     token = authenticate(conn, req.username, req.password)
     return {"token": token, "username": req.username, "role": "admin"}

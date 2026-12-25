@@ -68,14 +68,20 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 class Tripletex:
-    """One company's data, through a session made from its tokens."""
+    """One company's data, through a session made from its tokens.
+
+    ``company_id`` is the user name of every request: 0 for the company the
+    token belongs to, or the id of a client that ``clients`` lists, for an
+    accounting office that reads a client's books with its own token.
+    """
 
     def __init__(self, base: str, api_token: str = "", consumer_token: str = "", employee_token: str = "",
-                 max_wait: float = 120, send=None, sleep=time.sleep) -> None:
+                 max_wait: float = 120, send=None, sleep=time.sleep, company_id: str | int = 0) -> None:
         self.base = base.rstrip("/")
         self.api_token = api_token.strip()
         self.consumer_token = consumer_token.strip()
         self.employee_token = employee_token.strip()
+        self.company_id = int(str(company_id or "").strip() or 0)
         self.max_wait = max_wait
         self._send = send or build_opener(_NoRedirect()).open
         self._sleep = sleep
@@ -141,12 +147,13 @@ class Tripletex:
         return TripletexError(f"Tripletex answered HTTP {e.code}" + (f": {said}" if said else ""), reason, e.code,
                               int(detail.get("code") or 0))
 
-    def get(self, path: str, **params) -> dict:
+    def get(self, path: str, *, as_company: int | None = None, **params) -> dict:
+        company = self.company_id if as_company is None else as_company
         url = self.base + quote(path, safe="/:") + ("?" + urlencode(params) if params else "")
         for fresh in (False, True):
             if fresh or not self._session:
                 self._new_session()
-            login = base64.b64encode(f"0:{self._session}".encode()).decode()
+            login = base64.b64encode(f"{company}:{self._session}".encode()).decode()
             try:
                 return self._call(Request(url, headers={"Authorization": f"Basic {login}"}))
             except TripletexError as e:
@@ -155,11 +162,11 @@ class Tripletex:
                     raise
         raise AssertionError("unreachable")
 
-    def list(self, path: str, fields: str, **params) -> list[dict]:
+    def list(self, path: str, fields: str, *, as_company: int | None = None, **params) -> list[dict]:
         """Every page of a list. ``fullResultSize`` is not exact, so a short page is the end."""
         rows: list[dict] = []
         while True:
-            values = self.get(path, **params, fields=fields, sorting="id", count=PAGE, **{"from": len(rows)}).get("values") or []
+            values = self.get(path, as_company=as_company, **params, fields=fields, sorting="id", count=PAGE, **{"from": len(rows)}).get("values") or []
             rows += values
             if len(values) < PAGE:
                 return rows
@@ -185,12 +192,27 @@ class Tripletex:
             found.update((r.get("id"), r) for r in rows)
         return list(found.values())
 
+    # -- which company ------------------------------------------------------
+
+    def company(self) -> dict:
+        """``{"id", "name", "org_number"}`` of the company the token belongs to. Tripletex leaves
+        out fields a user may not see, so a name or number can be None."""
+        me = self.get("/token/session/>whoAmI", as_company=0,
+                      fields="companyId,company(id,name,organizationNumber)").get("value") or {}
+        found = me.get("company") or {}
+        return _company(me.get("companyId") or found.get("id"), found)
+
+    def clients(self) -> list[dict]:
+        """The clients an accounting office's token opens, by name. Empty for any other company's token."""
+        rows = self.list("/company/>withLoginAccess", "id,name,organizationNumber", as_company=0)
+        return sorted((_company(r["id"], r) for r in rows if r.get("id")), key=lambda c: (c["name"] or "").lower())
+
     # -- what havn loads ----------------------------------------------------
 
     def check(self) -> None:
         """Raise unless the tokens can read everything the load needs."""
         today = datetime.now(timezone.utc).date()
-        self.get("/token/session/>whoAmI")
+        self.get("/token/session/>whoAmI", as_company=0)
         days = {"dateFrom": today.isoformat(), "dateTo": (today + timedelta(days=1)).isoformat()}
         try:
             # Tripletex leaves out rows a user may not see without saying so. This
@@ -241,6 +263,11 @@ class Tripletex:
         return [(r["id"], r["date"], _of(r, "voucher", "id"), _of(r, "voucher", "number"), _of(r, "voucher", "year"),
                  _of(r, "account", "id"), _of(r, "account", "number"), _of(r, "customer", "id"), r["amount"],
                  r.get("description")) for r in found]
+
+
+def _company(company_id, found: dict) -> dict:
+    return {"id": str(company_id or ""), "name": (found.get("name") or "").strip() or None,
+            "org_number": (found.get("organizationNumber") or "").replace(" ", "") or None}
 
 
 def _of(row: dict, ref: str, field: str):

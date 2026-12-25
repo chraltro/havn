@@ -98,6 +98,8 @@ describe("the lines under a figure", () => {
       "17 kunder. Størst er Aasen Landskap AS med 293 334. Oktober 2026 viste 1 488 151.",
     );
     expect(plain(headlineSentence("nb", { ...headline, unit: "kr" }, preview.columns))).toContain("med 293 334 kr.");
+    // With a second number in the table the rows are still customers.
+    expect(plain(headlineSentence("nb", headline, [...preview.columns, "days_overdue"]))).toMatch(/^17 kunder\./);
     const bare = { ...headline, top: null, previous: null, count: null };
     expect(headlineSentence("nb", bare, preview.columns)).toBe("");
   });
@@ -139,6 +141,9 @@ describe("the lines under a figure", () => {
     });
     const failed = [...checks, { id: "x", label: "Totalen", status: "fail", detail: "Avviker med 10,00" }];
     expect(checksLine("nb", failed, "failed", false)).toEqual({ tone: "fail", text: "Totalen: Avviker med 10,00." });
+    // A second number without a control of its own does not hide that the first one agrees.
+    const second = { id: "metric_margin", label: "Dekningsgrad", status: "warn", detail: "ikke kontrollert mot kilden" };
+    expect(checksLine("nb", [...checks, second], "ok", false).tone).toBe("pass");
     expect(checksLine("nb", checks, "stale", false).tone).toBe("wait");
     expect(checksLine("nb", [], "ok", false).tone).toBe("wait");
   });

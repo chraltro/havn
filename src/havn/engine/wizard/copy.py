@@ -17,6 +17,8 @@ COPY: dict[str, dict[str, str]] = {
     "action.engineer": {"nb": "Åpne ingeniørvisningen", "en": "Open the engineer view"},
     "action.home": {"nb": "Til forsiden", "en": "Go to the first page"},
     "action.cancel": {"nb": "Avbryt", "en": "Cancel"},
+    # --- meeting reports ----------------------------------------------------
+    "report.title": {"nb": "Møterapport", "en": "Meeting report"},
     # --- shared states -------------------------------------------------------
     "problem.title": {"nb": "Dette gikk ikke", "en": "This did not work"},
     "problem.text": {
@@ -71,13 +73,80 @@ COPY: dict[str, dict[str, str]] = {
     # --- new_source ----------------------------------------------------------
     "choose_source.title": {"nb": "Hvor ligger dataene?", "en": "Where is the data?"},
     "choose_source.placeholder": {
-        "nb": "Eller skriv hva du bruker, for eksempel Fiken",
-        "en": "Or type what you use, for example Fiken",
+        "nb": "Eller skriv hva du bruker, for eksempel Tripletex",
+        "en": "Or type what you use, for example Tripletex",
     },
     "choose_source.engineer_made": {
         "nb": "{source} er allerede koblet til fra ingeniørvisningen. Tilkoblingen må endres der.",
         "en": "{source} is already connected from the engineer view. Change the connection there.",
     },
+    "source.test_server": {"nb": "Testserver, ikke {source}.", "en": "Test server, not {source}."},
+    "company.with_number": {"nb": "{name} (org.nr. {number})", "en": "{name} (org. no. {number})"},
+    "company.unnamed": {"nb": "et selskap uten navn", "en": "a company without a name"},
+    "choose_company.title": {"nb": "Hvilket selskap skal hentes?", "en": "Which company should be loaded?"},
+    "choose_company.body": {
+        "nb": "Innloggingen hos {source} åpner regnskapet til flere selskaper. En kilde henter ett av dem.",
+        "en": "The login at {source} opens the books of several companies. A source loads one of them.",
+    },
+    "choose_company.field": {"nb": "Selskap", "en": "Company"},
+    "other_company.title": {"nb": "Dette er et annet selskap", "en": "This is another company"},
+    "other_company.text": {
+        "nb": "{source} henter nå regnskapet til {old}. Innloggingen du ga, er for {new}. "
+              "Bytter du, blir alle tall og svar for {new}.",
+        "en": "{source} loads the books of {old} now. The login you gave is for {new}. "
+              "If you switch, every number and answer will be for {new}.",
+    },
+    "other_company.back": {"nb": "Bruk en annen innlogging", "en": "Use another login"},
+    "other_company.replace": {"nb": "Bytt selskap", "en": "Switch company"},
+    "other_company.keep": {"nb": "Behold det som er", "en": "Keep what is there"},
+    "slot_taken.title": {"nb": "Arbeidsområdet har allerede et regnskap", "en": "This workspace already has accounting data"},
+    "slot_taken.sample": {
+        "nb": "Tallene kommer nå fra {existing}. Arbeidsområdet kan bare ha ett regnskap om gangen, "
+              "så {existing} må fjernes før du kobler til {source}.",
+        "en": "The numbers come from {existing} now. A workspace can only have one set of accounts at a time, "
+              "so {existing} has to be removed before you connect {source}.",
+    },
+    "slot_taken.other": {
+        "nb": "Tallene kommer nå fra {existing}. Arbeidsområdet kan bare ha ett regnskap om gangen. "
+              "Koble fra {existing} på siden Datakilder før du kobler til {source}.",
+        "en": "The numbers come from {existing} now. A workspace can only have one set of accounts at a time. "
+              "Disconnect {existing} on the Data sources page before you connect {source}.",
+    },
+    "slot_taken.file": {
+        "nb": "{source} trenger filen {existing}, og den er laget eller endret i ingeniørvisningen. "
+              "Den må flyttes derfra før du kan koble til.",
+        "en": "{source} needs the file {existing}, and it was made or changed in the engineer view. "
+              "It has to be moved there before you can connect.",
+    },
+    "slot_taken.clear": {"nb": "Fjern {existing} og fortsett", "en": "Remove {existing} and continue"},
+    "slot_taken.sources": {"nb": "Gå til Datakilder", "en": "Go to Data sources"},
+    "clearing.title": {"nb": "Fjerner {existing}", "en": "Removing {existing}"},
+    # --- remove_source ---------------------------------------------------------
+    "remove.title": {"nb": "Koble fra {source}?", "en": "Disconnect {source}?"},
+    "remove.text": {
+        "nb": "havn sletter dataene som er hentet, innloggingen og oppdateringene. Ingenting endres hos {source}.",
+        "en": "havn deletes the data it loaded, the login and the updates. Nothing changes at {source}.",
+    },
+    "remove.answers": {"nb": "Disse svarene forsvinner", "en": "These answers go away"},
+    "remove.left": {
+        "nb": "Dette er laget i ingeniørvisningen og slutter å virke",
+        "en": "This was made in the engineer view and stops working",
+    },
+    "remove.edited": {
+        "nb": "Hentingen fra {source} er endret i ingeniørvisningen. Kilden må kobles fra der.",
+        "en": "The way {source} is loaded was changed in the engineer view. Disconnect the source there.",
+    },
+    "remove.confirm": {"nb": "Koble fra", "en": "Disconnect"},
+    "remove.keep": {"nb": "Behold kilden", "en": "Keep the source"},
+    "remove.running": {"nb": "Kobler fra en datakilde", "en": "Disconnecting a data source"},
+    "removing.title": {"nb": "Kobler fra {source}", "en": "Disconnecting {source}"},
+    "task.remove_answers": {"nb": "Fjerner svar og oppdateringer", "en": "Removing answers and updates"},
+    "task.remove_files": {"nb": "Fjerner innloggingen og beregningene", "en": "Removing the login and the calculations"},
+    "task.remove_data": {"nb": "Sletter dataene", "en": "Deleting the data"},
+    "removed.title": {"nb": "Kilden er koblet fra", "en": "The source is disconnected"},
+    "removed.text": {"nb": "Dataene fra {source} er slettet her.", "en": "The data from {source} is deleted here."},
+    "removed.sources": {"nb": "Til datakildene", "en": "Go to the data sources"},
+    "removed.connect": {"nb": "Koble til en datakilde", "en": "Connect a data source"},
     "credentials.again": {
         "nb": "{source} er allerede koblet til. Fortsetter du, erstatter den nye tilkoblingen den gamle, "
               "og svarene du har bygger på dataene du kobler til nå.",
@@ -109,8 +178,8 @@ COPY: dict[str, dict[str, str]] = {
     "identify.title": {"nb": "Finner kilden", "en": "Finding the source"},
     "task.identify": {"nb": "Ser hva du bruker", "en": "Looking up what you use"},
     "choose_source.demo_description": {
-        "nb": "Et oppdiktet firma med kunder, fakturaer og hovedbok. Krever ingen innlogging.",
-        "en": "An invented company with customers, invoices and a ledger. No login needed.",
+        "nb": "Et oppdiktet handelsfirma med kunder, fakturaer og hovedbok. Krever ingen innlogging.",
+        "en": "An invented trading company with customers, invoices and a ledger. No login needed.",
     },
     "task.save_visibility": {"nb": "Lagrer hva språkmodellen får se", "en": "Saving what the language model may see"},
     "choose_tables.title": {"nb": "Hvilke tabeller skal hentes?", "en": "Which tables should be loaded?"},
@@ -145,6 +214,18 @@ COPY: dict[str, dict[str, str]] = {
     "reason.name_person": {"nb": "navnet tyder på personopplysninger", "en": "the name suggests personal data"},
     "reason.name_contact": {"nb": "navnet tyder på personopplysninger", "en": "the name suggests personal data"},
     "reason.free_text": {"nb": "fritekst som kan inneholde navn", "en": "free text that may contain names"},
+    "reason.nested": {
+        "nb": "feltet er sammensatt og kan inneholde flere opplysninger",
+        "en": "the field is made up of several values and may contain anything",
+    },
+    "reason.nested_person": {
+        "nb": "feltet er sammensatt, og navnet på en av delene tyder på personopplysninger",
+        "en": "the field is made up of several values, and the name of one suggests personal data",
+    },
+    "reason.nested_contact": {
+        "nb": "feltet er sammensatt, og navnet på en av delene tyder på personopplysninger",
+        "en": "the field is made up of several values, and the name of one suggests personal data",
+    },
     "preparing.title": {"nb": "Gjør dataene klare", "en": "Preparing the data"},
     "task.pack": {"nb": "Legger dataene i felles form", "en": "Putting the data in the shared shape"},
     "task.pack_build": {"nb": "Bygger tabellene", "en": "Building the tables"},
@@ -158,12 +239,21 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "{rows|rad|rader} fra {tables|tabell|tabeller} er hentet fra {source}.",
         "en": "Loaded {rows|row|rows} from {tables|table|tables} in {source}.",
     },
+    "source_done.company": {"nb": "Koblet til {company}.", "en": "Connected to {company}."},
     "source_done.ask": {"nb": "Still det første spørsmålet", "en": "Ask the first question"},
     "source_done.another": {"nb": "Koble til en kilde til", "en": "Connect another source"},
     "unsupported.title": {"nb": "Den kilden kan vi ikke ennå", "en": "That source is not supported yet"},
     "unsupported.text": {
         "nb": "Vi har notert at du bruker den. Du kan prøve eksempelfirmaet i mellomtiden.",
         "en": "We have noted that you use it. You can try the sample company in the meantime.",
+    },
+    "preparing.second_provider": {
+        "nb": "Arbeidsområdet har allerede en kilde av samme slag ({existing}). Det kan bare være én om gangen.",
+        "en": "This workspace already has a source of the same kind ({existing}). There can only be one at a time.",
+    },
+    "preparing.file_changed": {
+        "nb": "Filen {path} er endret av noen andre, så havn skriver ikke over den.",
+        "en": "The file {path} was changed by someone else, so havn does not write over it.",
     },
     # --- new_question --------------------------------------------------------
     "goal.title": {"nb": "Hva vil du vite?", "en": "What do you want to know?"},
