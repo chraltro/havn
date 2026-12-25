@@ -218,3 +218,40 @@ def test_a_second_sigterm_ends_the_wait(serve, slow_job):
     server.proc.terminate()
     assert server.proc.wait(timeout=3) == -signal.SIGTERM
     assert not (slow_job / "finished").exists()
+
+
+# --- who can reach it ---------------------------------------------------------
+
+
+OPEN = "can run scripts on this machine"
+
+
+@pytest.mark.parametrize("host, flags, env, warned", [
+    ("0.0.0.0", [], {}, True),
+    ("127.0.0.1", [], {}, False),
+    ("0.0.0.0", ["--auth"], {}, False),
+    ("0.0.0.0", [], {"HAVN_AUTH": "1", "HAVN_SCHEDULE": "1"}, False),
+    ("0.0.0.0", [], {"HAVN_AUTH": "0"}, True),
+], ids=["open", "this machine", "--auth", "HAVN_AUTH=1", "HAVN_AUTH=0"])
+def test_an_open_server_says_so(serve, host, flags, env, warned):
+    server = serve(*flags, host=host, **env)
+    assert (OPEN in server.output()) is warned
+    signed_out = server.request("/api/files")[0]
+    assert signed_out == (200 if warned or host == "127.0.0.1" else 401)
+    assert ("Scheduler enabled" in server.output()) is ("HAVN_SCHEDULE" in env)
+
+
+def test_a_misspelt_setting_does_not_start_an_open_server(serve):
+    server = serve(host="0.0.0.0", up=False, HAVN_AUTH="ture")
+    assert server.proc.wait(timeout=30) != 0
+    assert "HAVN_AUTH" in server.output()
+
+
+@pytest.mark.parametrize("host, loopback", [
+    ("127.0.0.1", True), ("127.1.2.3", True), ("localhost", True), ("::1", True),
+    ("0.0.0.0", False), ("::", False), ("192.168.1.4", False), ("havn.internal", False), ("", False),
+])
+def test_loopback(host, loopback):
+    from havn.cli.admin import _is_loopback
+
+    assert _is_loopback(host) is loopback

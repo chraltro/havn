@@ -29,6 +29,10 @@ All notable changes to havn are documented in this file.
 
 ### Changed
 
+- `havn serve` warns when it listens on an address others can reach without
+  sign-in, as the Docker image does by default. The Docker examples now use
+  `--auth`, and `HAVN_AUTH=1` and `HAVN_SCHEDULE=1` in the environment turn
+  sign-in and the scheduler on without changing the command.
 - **Scheduled reports follow `scheduler:` in `project.yml`.** With
   `scheduler.timezone` set, a report's schedule is now read in that zone, as
   streams and jobs already were; it used to be read in the server's local time,

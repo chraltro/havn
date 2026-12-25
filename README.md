@@ -218,8 +218,13 @@ are only for working on havn itself.
 With Docker, from a project directory:
 
 ```bash
-docker run -v "$(pwd)":/project -p 3000:3000 ghcr.io/chraltro/havn
+docker run -v "$(pwd)":/project -p 3000:3000 ghcr.io/chraltro/havn \
+  serve --host 0.0.0.0 --auth
 ```
+
+Open http://localhost:3000 and create the first account. Without `--auth`,
+which the image does not turn on by itself, everyone who can reach the port is
+an admin.
 
 From source (for development):
 

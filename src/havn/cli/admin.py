@@ -20,8 +20,8 @@ def serve(
     host: Annotated[str, typer.Option(help="Host to bind to")] = "127.0.0.1",
     port: Annotated[int, typer.Option(help="Port to bind to")] = 3000,
     watch_files: Annotated[bool, typer.Option("--watch", "-w", help="Watch files for changes")] = False,
-    scheduler_on: Annotated[bool, typer.Option("--schedule", "-s", help="Enable cron scheduler")] = False,
-    auth: Annotated[bool, typer.Option("--auth", help="Enable authentication")] = False,
+    scheduler_on: Annotated[bool, typer.Option("--schedule", "-s", envvar="HAVN_SCHEDULE", help="Enable cron scheduler")] = False,
+    auth: Annotated[bool, typer.Option("--auth", envvar="HAVN_AUTH", help="Enable authentication")] = False,
     trusted_proxy: Annotated[Optional[list[str]], typer.Option("--trusted-proxy", help="Address or network of a reverse proxy whose X-Forwarded-For is believed (repeatable; 'none' believes nobody)")] = None,
     env: Annotated[Optional[str], typer.Option("--env", "-e", help="Environment to use")] = None,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
@@ -137,6 +137,12 @@ def serve(
             f"Pass --port {original_port} to fail fast instead.[/yellow]"
         )
 
+    if not auth and not _is_loopback(host):
+        console.print(
+            f"[bold red]WARNING: this server is open.[/bold red] It listens on {host} without sign-in, so "
+            f"everyone who can reach port {port} is an admin and can run scripts on this machine. "
+            "Turn sign-in on with --auth or HAVN_AUTH=1."
+        )
     console.print(f"[bold]Starting havn server at http://{host}:{port}[/bold]")
 
     # Sidecar lockfile so other CLI processes (havn query, havn tables, havn
@@ -182,6 +188,15 @@ def serve(
         if terminated:
             # Whoever sent it (systemd, Docker) sees the signal, not an error.
             signal.raise_signal(signal.SIGTERM)
+
+
+def _is_loopback(host: str) -> bool:
+    import ipaddress
+
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host == "localhost"
 
 
 def _configured_proxies(project_dir: Path) -> list[str]:

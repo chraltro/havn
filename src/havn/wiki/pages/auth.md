@@ -41,6 +41,8 @@ havn serve --auth
 
 Without `--auth`, all endpoints are accessible without authentication (suitable for local development).
 
+`HAVN_AUTH=1` in the environment does the same, which is handy in a container. The Docker image has sign-in off unless you turn it on, and `havn serve` warns when it is off on an address others can reach: everyone who can reach the server is then an admin who can run scripts.
+
 ## Initial Setup
 
 On first launch with `--auth`, no users exist. The web UI presents a setup screen to create the first admin user. Alternatively, use the API:

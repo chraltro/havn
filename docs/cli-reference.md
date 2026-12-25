@@ -1004,11 +1004,14 @@ havn serve [--port PORT] [--host HOST] [--auth] [--watch] [--schedule] [--truste
 |------|---------|-------------|
 | `--port` | 3000 | Server port |
 | `--host` | 127.0.0.1 | Server host |
-| `--auth` | false | Enable authentication |
+| `--auth` | false | Enable authentication. Also `HAVN_AUTH=1` in the environment |
 | `--watch, -w` | false | Rebuild when a file changes |
-| `--schedule, -s` | false | Run the scheduler |
+| `--schedule, -s` | false | Run the scheduler. Also `HAVN_SCHEDULE=1` in the environment |
 | `--trusted-proxy` | none | Address or network of a reverse proxy whose `X-Forwarded-For` is believed; repeatable. See [Behind a reverse proxy](auth.md#behind-a-reverse-proxy) |
 | `--env` | none | Environment to use |
+
+A server that listens on another address than this machine's own without
+`--auth` prints a warning: everyone who can reach it is an admin.
 
 ## Version
 
