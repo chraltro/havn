@@ -11,10 +11,11 @@ the owner's current role, through the shared governed read path. Demoting
 the owner narrows what the next delivery contains; deleting the owner stops
 the report. Filters and parameters must be ones the dashboard declares.
 
-Scheduling: ``SchedulerThread`` (``engine/scheduler.py``) calls
-:func:`run_due_reports_for_project` every poll. A report fires at most once
-per cron minute; the fired minute is stored on the report row, so a restart
-inside the minute does not send twice.
+Scheduling: ``SchedulerThread`` (``engine/scheduler.py``) treats a report
+like a scheduled stream or job, with the project's ``scheduler:`` settings
+for time zone, overlap and catch-up, and records its fires in
+``_havn.schedule_history``. The newest fire is also stored on the report row,
+so a restart inside the minute does not send twice.
 """
 
 from __future__ import annotations
@@ -853,41 +854,34 @@ def run_report(
 # ---------------------------------------------------------------------------
 
 
-def claim_due_reports(conn: duckdb.DuckDBPyConnection, now: _dt.datetime | None = None) -> list[dict]:
-    """Reports whose cron matches ``now``'s minute and have not fired in it; marks them fired."""
-    from havn.engine.cron import cron_matches
-
-    now = now or _dt.datetime.now()
-    minute = now.replace(second=0, microsecond=0)
-    due = []
-    for report in list_reports(conn):
-        if not report["enabled"] or not report["schedule"]:
-            continue
-        try:
-            if not cron_matches(report["schedule"], now):
-                continue
-        except Exception:
-            continue
-        last = report.get("last_fired_minute")
-        if last and _dt.datetime.fromisoformat(last) >= minute:
-            continue
-        rows = conn.execute(
-            "UPDATE _havn.reports SET last_fired_minute = ? WHERE id = ? "
-            "AND (last_fired_minute IS NULL OR last_fired_minute < ?) RETURNING id",
-            [minute, report["id"], minute],
-        ).fetchall()
-        if rows:
-            due.append(report)
-    return due
+def mark_fired(conn: duckdb.DuckDBPyConnection, report_id: str, fire: _dt.datetime) -> None:
+    """Record the cron fire a scheduled run is for (stored as server local time)."""
+    minute = fire.astimezone().replace(second=0, microsecond=0, tzinfo=None) if fire.tzinfo else fire
+    conn.execute(
+        "UPDATE _havn.reports SET last_fired_minute = ? WHERE id = ? "
+        "AND (last_fired_minute IS NULL OR last_fired_minute < ?)",
+        [minute, report_id, minute],
+    )
 
 
-def run_due_reports(conn: duckdb.DuckDBPyConnection, config, now: _dt.datetime | None = None) -> list[dict]:
-    """Run every report due at ``now``. Returns the delivery records."""
-    out = []
-    for report in claim_due_reports(conn, now):
-        logger.info("Scheduler sending report: %s", report["name"])
-        out.append(run_report(conn, report, config, trigger="schedule"))
-    return out
+def next_run_at(report: dict, config) -> str | None:
+    """When the report's schedule fires next, as an ISO timestamp.
+
+    In ``scheduler.timezone`` with its offset, or, without that setting, in
+    server local time without one.
+    """
+    from havn.engine.schedule_time import ScheduleTimezoneError, load_zone, next_fire
+
+    if not report.get("enabled") or not report.get("schedule"):
+        return None
+    try:
+        tz = load_zone(getattr(getattr(config, "scheduler", None), "timezone", None))
+    except ScheduleTimezoneError:
+        return None
+    fire = next_fire(report["schedule"], _dt.datetime.now(_dt.timezone.utc), tz)
+    if fire is None:
+        return None
+    return fire.astimezone(tz).isoformat() if tz is not None else fire.astimezone().replace(tzinfo=None).isoformat()
 
 
 def inline_images(html: str, images: dict[str, bytes]) -> str:
@@ -923,28 +917,3 @@ def render_file(conn: duckdb.DuckDBPyConnection, report: dict, config, fmt: str)
         return png, "image/png", f"{base}.png"
     html = inline_images(rendered.html, rendered.inline_images)
     return html.encode("utf-8"), "text/html; charset=utf-8", f"{base}.html"
-
-
-def run_due_reports_for_project(project_dir: Path, now: _dt.datetime | None = None, config=None) -> list[dict]:
-    """Scheduler entry point: open the warehouse, run due reports, close it.
-
-    ``config``: the project config the scheduler resolved (its host's
-    environment); None loads project.yml as is.
-    """
-    from havn.config import load_project
-    from havn.engine.backends import create_backend
-    from havn.engine.database import open_warehouse
-
-    if config is None:
-        config = load_project(project_dir)
-    if not create_backend(config.database, project_dir=project_dir).exists():
-        return []
-    conn = open_warehouse(config, project_dir)
-    try:
-        try:
-            conn.execute("SELECT 1 FROM _havn.reports LIMIT 1")
-        except duckdb.CatalogException:
-            return []
-        return run_due_reports(conn, config, now)
-    finally:
-        conn.close()

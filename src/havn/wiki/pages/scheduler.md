@@ -213,7 +213,7 @@ This gives you:
 
 The scheduler is a daemon thread running a dispatch loop, plus a pool of daemon worker threads:
 
-- The loop wakes every 30 seconds, reloads `project.yml` and `orchestration/*.yml`, and hands due streams, jobs and the dashboard report check to the pool
+- The loop wakes every 30 seconds, reloads `project.yml` and `orchestration/*.yml`, and hands due streams, jobs and dashboard reports to the pool
 - Workers run them; with the default `max_concurrent: 1` one at a time, because overlapping runs in one DuckDB warehouse can fail on write-write conflicts
 - Each fire is written to `_havn.schedule_history` (status, lateness, duration), and a heartbeat to `_havn.scheduler_state`
 - On start, fires that passed while no scheduler was running are recorded as `missed`; with `catchup: true` the newest runs once

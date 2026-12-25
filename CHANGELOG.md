@@ -11,7 +11,20 @@ All notable changes to havn are documented in this file.
   in a new `used_by` column (last in the CSV). `ai.ask_monthly_token_cap` sets
   a monthly limit for Ask; there is none unless you set it.
 
+### Changed
+
+- **Scheduled reports follow `scheduler:` in `project.yml`.** With
+  `scheduler.timezone` set, a report's schedule is now read in that zone, as
+  streams and jobs already were; it used to be read in the server's local time,
+  which is still what applies without the setting.
+
 ### Fixed
+
+- **A scheduled report was dropped when its minute passed unseen**, because
+  another run held the scheduler or the server was down. It is now sent when
+  the scheduler gets to it, `scheduler.catchup` covers reports, and every fire
+  is in `havn schedule --history`. `havn schedule` also starts when reports are
+  the only thing scheduled.
 
 - **`havn backup` beside a running server lost data.** The command could not
   open the warehouse, copied the file without its write-ahead log and called

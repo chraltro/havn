@@ -413,52 +413,185 @@ def test_preview_does_not_send(client, project, dashboard, smtp):
 # ---------------------------------------------------------------------------
 
 
-def test_scheduler_fires_once_per_minute(client, project, dashboard, smtp):
-    rep = _create(client, project, dashboard, schedule="30 6 * * *", recipients={"email": ["boss@example.com"]})
-    client.post("/api/reports", json={
-        "name": "disabled", "dashboard_id": dashboard["id"], "schedule": "30 6 * * *", "enabled": False,
-        "recipients": {"email": ["boss@example.com"]},
-    }, headers=_h(project, "eve"))
-    import havn.server.deps as deps
+UTC = dt.timezone.utc
+
+
+def _local(*args) -> dt.datetime:
+    """A server local time as an instant."""
+    return dt.datetime(*args).astimezone(UTC)
+
+
+class _Scheduler:
+    """A scheduler driven by hand, at injected times."""
+
+    def __init__(self, project, start: dt.datetime, **kw):
+        from havn.engine.scheduler import SchedulerThread
+
+        self.now = start
+        self.thread = SchedulerThread(project, clock=lambda: self.now, **kw)
+        self.thread._startup(start)
+        assert self.thread.wait_idle(20)
+
+    def at(self, now: dt.datetime) -> None:
+        self.now = now
+        self.thread._tick(now)
+        assert self.thread.wait_idle(20)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.thread.stop()
+
+
+def _fires(project) -> list[tuple[str, str, str]]:
     from havn.config import load_project
-    from havn.engine.reports import run_due_reports
-    from havn.engine.write_queue import cursor_for
+    from havn.engine.database import open_warehouse
+    from havn.engine.schedule_history import read_history
 
-    cfg = load_project(project)
-    cur = cursor_for(deps._get_shared_conn())
+    conn = open_warehouse(load_project(project), project)
     try:
-        assert run_due_reports(cur, cfg, dt.datetime(2026, 10, 9, 6, 29)) == []
-        fired = run_due_reports(cur, cfg, dt.datetime(2026, 10, 9, 6, 30, 5))
-        again = run_due_reports(cur, cfg, dt.datetime(2026, 10, 9, 6, 30, 40))
-        next_day = run_due_reports(cur, cfg, dt.datetime(2026, 10, 10, 6, 30, 1))
+        return [(h["scheduled_for"], h["status"], h["trigger"])
+                for h in reversed(read_history(conn)) if h["kind"] == "report"]
     finally:
-        cur.close()
-    assert [d["report_id"] for d in fired] == [rep["id"]]
-    assert fired[0]["status"] == "sent" and fired[0]["trigger"] == "schedule"
-    assert again == []
-    assert len(next_day) == 1
+        conn.close()
+
+
+def _set_scheduler(project, text: str) -> None:
+    path = project / "project.yml"
+    path.write_text(path.read_text(encoding="utf-8") + text, encoding="utf-8")
+
+
+def _set_row(rep: dict, **values) -> None:
+    import havn.server.deps as deps
+
+    cur = deps._get_shared_conn().cursor()
+    for column, value in values.items():
+        cur.execute(f"UPDATE _havn.reports SET {column} = ? WHERE id = ?", [value, rep["id"]])
+    cur.close()
+
+
+#: Before the days these tests put the scheduler's clock at.
+LONG_AGO = dt.datetime(2026, 1, 1)
+BOSS = {"email": ["boss@example.com"]}
+
+
+def _scheduled(client, project, dashboard, **kw) -> dict:
+    rep = _create(client, project, dashboard, **{"schedule": "30 6 * * *", "recipients": BOSS, **kw})
+    _set_row(rep, updated_at=LONG_AGO)
+    return rep
+
+
+def test_scheduler_fires_once_per_minute(client, project, dashboard, smtp):
+    """Without a time zone: the server's local time."""
+    rep = _scheduled(client, project, dashboard)
+    _scheduled(client, project, dashboard, name="disabled", enabled=False)
+    with _Scheduler(project, _local(2026, 10, 9, 6, 29)) as s:
+        s.at(_local(2026, 10, 9, 6, 29, 30))
+        assert smtp.messages == []
+        s.at(_local(2026, 10, 9, 6, 30, 5))
+        s.at(_local(2026, 10, 9, 6, 30, 40))
+        assert len(smtp.messages) == 1
+    # A restart in the same minute does not send it again.
+    with _Scheduler(project, _local(2026, 10, 9, 6, 30, 50)) as s:
+        s.at(_local(2026, 10, 9, 6, 30, 55))
+        assert len(smtp.messages) == 1
+        s.at(_local(2026, 10, 10, 6, 30, 1))
     assert len(smtp.messages) == 2
+    deliveries = client.get(f"/api/reports/{rep['id']}", headers=_h(project, "eve")).json()["deliveries"]
+    assert [(d["status"], d["trigger"]) for d in deliveries] == [("sent", "schedule")] * 2
 
 
-def test_scheduler_thread_hook(project, dashboard, client, smtp, monkeypatch):
-    """SchedulerThread's loop calls the report hook (smoke test of the wiring)."""
-    import havn.engine.reports as reports
+def test_schedule_is_in_the_workspaces_time_zone(client, project, dashboard, smtp):
+    _set_scheduler(project, "scheduler:\n  timezone: Asia/Tokyo\n")
+    rep = _scheduled(client, project, dashboard, schedule="0 7 * * *")
+    with _Scheduler(project, dt.datetime(2026, 10, 9, 21, 58, tzinfo=UTC)) as s:
+        s.at(dt.datetime(2026, 10, 9, 21, 59, tzinfo=UTC))
+        assert smtp.messages == []
+        s.at(dt.datetime(2026, 10, 9, 22, 0, 10, tzinfo=UTC))  # 07:00 in Tokyo
+        assert len(smtp.messages) == 1
+    from havn.server.deps import _clear_config_cache
+
+    _clear_config_cache()
+    shown = client.get(f"/api/reports/{rep['id']}", headers=_h(project, "eve")).json()
+    assert shown["next_run_at"].endswith("T07:00:00+09:00")
+
+
+def test_a_fire_between_two_polls_is_sent_late(client, project, dashboard, smtp):
+    _scheduled(client, project, dashboard)
+    with _Scheduler(project, _local(2026, 10, 9, 6, 0)) as s:
+        s.at(_local(2026, 10, 9, 6, 1))
+        s.at(_local(2026, 10, 9, 6, 47))
+    assert len(smtp.messages) == 1
+
+
+def test_a_report_waits_for_the_stream_that_holds_the_worker(client, project, dashboard, smtp):
+    _set_scheduler(project, 'streams:\n  long:\n    schedule: "0 6 * * *"\n    steps:\n      - transform: [all]\n')
+    _scheduled(client, project, dashboard)
     from havn.engine.scheduler import SchedulerThread
 
-    called = threading.Event()
+    release, started = threading.Event(), threading.Event()
 
-    def fake(project_dir, now=None, config=None):
-        called.set()
-        return []
+    def runner(task):
+        if task.spec.kind == "stream":
+            started.set()
+            assert release.wait(20)
+            return "success", None
+        return thread._default_runner(task)
 
-    monkeypatch.setattr(reports, "run_due_reports_for_project", fake)
-    t = SchedulerThread(project)
-    t.start()
+    now = [_local(2026, 10, 9, 5, 59)]
+    thread = SchedulerThread(project, clock=lambda: now[0], runner=runner, max_concurrent=1)
+    thread._startup(now[0])
     try:
-        assert called.wait(10)
+        for t in (_local(2026, 10, 9, 6, 0, 5), _local(2026, 10, 9, 6, 30, 5), _local(2026, 10, 9, 6, 31, 5)):
+            now[0] = t
+            thread._tick(t)
+            assert started.wait(10)
+        assert smtp.messages == []
+        now[0] = _local(2026, 10, 9, 6, 45)
+        release.set()
+        assert thread.wait_idle(20)
+        assert len(smtp.messages) == 1
     finally:
-        t.stop()
-        t.join(5)
+        release.set()
+        thread.stop()
+
+
+@pytest.mark.parametrize("catchup, sent", [(False, 0), (True, 1)])
+def test_fires_missed_while_down_follow_catchup(client, project, dashboard, smtp, catchup, sent):
+    _set_scheduler(project, f"scheduler:\n  catchup: {str(catchup).lower()}\n  timezone: UTC\n")
+    _scheduled(client, project, dashboard)
+    with _Scheduler(project, dt.datetime(2026, 10, 7, 12, 0, tzinfo=UTC)) as s:
+        s.at(dt.datetime(2026, 10, 7, 12, 1, tzinfo=UTC))
+    with _Scheduler(project, dt.datetime(2026, 10, 9, 8, 0, tzinfo=UTC)) as s:
+        s.at(dt.datetime(2026, 10, 9, 8, 1, tzinfo=UTC))
+    assert len(smtp.messages) == sent
+    newest = ("success", "catchup") if catchup else ("missed", "schedule")
+    assert _fires(project) == [
+        ("2026-10-08T06:30:00Z", "missed", "schedule"), ("2026-10-09T06:30:00Z", *newest),
+    ]
+
+
+def test_a_paused_report_does_not_send_what_passed_meanwhile(client, project, dashboard, smtp):
+    rep = _scheduled(client, project, dashboard)
+    with _Scheduler(project, _local(2026, 10, 9, 6, 0)) as s:
+        s.at(_local(2026, 10, 9, 6, 1))
+        _set_row(rep, enabled=False)
+        s.at(_local(2026, 10, 9, 6, 11))
+        s.at(_local(2026, 10, 9, 6, 40))
+        _set_row(rep, enabled=True)
+        s.at(_local(2026, 10, 9, 7, 1))
+        assert smtp.messages == []
+        s.at(_local(2026, 10, 10, 6, 30))
+        assert len(smtp.messages) == 1
+
+
+def test_a_failed_delivery_is_a_failed_fire(client, project, dashboard, smtp):
+    _scheduled(client, project, dashboard, recipients={"slack": ["${NOT_SET_ANYWHERE}"]})
+    with _Scheduler(project, _local(2026, 10, 9, 6, 29)) as s:
+        s.at(_local(2026, 10, 9, 6, 30, 5))
+    ((_, status, _),) = _fires(project)
+    assert status == "failed"
 
 
 # ---------------------------------------------------------------------------

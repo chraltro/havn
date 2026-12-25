@@ -52,8 +52,7 @@ def _audit(conn, request: Request, user: dict, action: str, resource: str, detai
 
 
 def _decorate(conn, report: dict) -> dict:
-    from havn.engine.cron import next_cron_fire
-    from havn.engine.reports import public_view
+    from havn.engine.reports import next_run_at, public_view
 
     out = public_view(report)
     try:
@@ -61,13 +60,9 @@ def _decorate(conn, report: dict) -> dict:
         out["dashboard_name"] = row[0] if row else None
     except Exception:
         out["dashboard_name"] = None
-    nxt = None
-    if report.get("enabled") and report.get("schedule"):
-        try:
-            nxt = next_cron_fire(report["schedule"])
-        except Exception:
-            nxt = None
-    out["next_run_at"] = nxt.isoformat() if nxt else None
+    config = _get_config()
+    out["next_run_at"] = next_run_at(report, config)
+    out["timezone"] = config.scheduler.timezone
     return out
 
 
