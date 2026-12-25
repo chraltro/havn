@@ -48,6 +48,18 @@ def columns_of(conn, schema: str, table: str) -> list[tuple[str, str]]:
     return [(str(c), str(t)) for c, t in rows]
 
 
+def source_columns(conn) -> dict[str, set[str]]:
+    """``schema.table`` to column names, in lower case, for every bronze and landing relation."""
+    rows = conn.execute(
+        "SELECT lower(table_schema), lower(table_name), lower(column_name) FROM information_schema.columns "
+        "WHERE lower(table_schema) IN ('bronze', 'landing')"
+    ).fetchall()
+    out: dict[str, set[str]] = {}
+    for schema, table, column in rows:
+        out.setdefault(f"{schema}.{table}", set()).add(column)
+    return out
+
+
 def row_count(conn, schema: str, table: str) -> int:
     if not (_IDENT_RE.match(schema) and _IDENT_RE.match(table)):
         raise ValueError(f"invalid table name {schema}.{table}")

@@ -12,6 +12,14 @@ R3 one check per control: the metric's grand total equals a number read
 straight from a bronze or landing table, so a join that repeats rows is
 caught even when the model's own rows agree with themselves.
 
+
+A control may check one part of the number instead (``of``, an aggregate over
+the metric's gold model). ``parts`` then puts the controls' own values into
+the metric's formula and compares the result with the number shown.
+``sources`` says whether every source the number is calculated from has a
+control that agrees, and names the ones that do not. Each of the plan's
+``links`` gets a check of how many rows found a partner in the other source.
+
 R2 and R3 are about the first metric, the one the answer's figure shows. Any
 other metric gets a warning that says it was not checked.
 
@@ -23,13 +31,20 @@ back to a model.
 from __future__ import annotations
 
 import random
+from dataclasses import replace
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from havn.engine.wizard.parts import SourceMap
 
 TOLERANCE = Decimal("0.005")
 TOP_ROWS = 5
 SAMPLE_ROWS = 20
 LOCALES = ("nb", "en")
+#: The share of rows, and of the amount on them, that must find a partner in the other source. A few
+#: orders without a customer are normal in real books; more than one in fifty changes what a number says.
+LINK_SHARE = Decimal("0.98")
 #: The check a repair may not answer: the data gives an impossible number.
 BOUNDS_CHECK = "within_bounds"
 
@@ -110,13 +125,14 @@ def answer_sql(plan: dict, metrics: dict) -> str:
     return compile_spec(QuerySpec.from_dict(plan["answer"]["spec"]), metrics)
 
 
-def reconcile(conn, plan: dict, metrics: dict, *, seed: str, locale: str | None = None) -> list[dict]:
-    """The three kinds of check for a built plan, in order.
+def reconcile(conn, plan: dict, metrics: dict, *, seed: str, locale: str | None = None,
+              sources: SourceMap | None = None) -> list[dict]:
+    """Every check of a built plan, in order. Without ``sources``, what comes from where is not checked.
 
     Without a ``locale`` every text is ``{nb, en}``: checks are stored, and
     read later by someone who may use the other language.
     """
-    checks = _reconcile(conn, plan, metrics, seed)
+    checks = _reconcile(conn, plan, metrics, seed, sources)
     return checks if locale is None else in_locale(checks, locale)
 
 
@@ -136,10 +152,9 @@ def _f(value: Decimal | None) -> dict[str, str]:
     return {lo: _fmt(value, lo) for lo in LOCALES}
 
 
-def _reconcile(conn, plan: dict, metrics: dict, seed: str) -> list[dict]:
+def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | None) -> list[dict]:
     from havn.engine.ai.gate import scrub_text
     from havn.engine.ai.spec import QuerySpec
-    from havn.engine.semantic import compile_metric
     from havn.engine.wizard.plan import column_labels
 
     named = {lo: column_labels(plan["answer"], lo) for lo in LOCALES}
@@ -184,22 +199,16 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str) -> list[dict]:
         checks.append(_drill_check(conn, columns, rows, spec, metric_name, drill, seed, label))
 
     # R3
-    try:
-        (total,) = conn.execute(compile_metric(metrics[metric_name])).fetchone()
-        total = _dec(total)
-    except Exception as e:  # noqa: BLE001
-        total = None
-        total_error = scrub_text(f"{type(e).__name__}: {e}", [])
-    else:
-        total_error = None
-    for control in plan.get("controls") or []:
+    #: The value of each control that agrees with the answer, by its place in the plan.
+    agreed: dict[int, Decimal | None] = {}
+    controls = plan.get("controls") or []
+    for i, control in enumerate(controls):
         cid = f"control_{control.get('id')}"
         clabel = control.get("label") or str(control.get("id"))
         strict = bool(control.get("strict"))
-        if total_error:
-            checks.append(_check(cid, clabel, "fail", total_error))
-            continue
         try:
+            metric = metrics[metric_name]
+            total = _total(conn, replace(metric, measure=control["of"]) if control.get("of") else metric)
             cur = conn.execute(str(control["sql"]))
             names = [d[0].lower() for d in cur.description]
             got = cur.fetchall()
@@ -211,17 +220,151 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str) -> list[dict]:
             continue
         diff = (total or Decimal(0)) - (value or Decimal(0))
         if _same(total, value):
+            agreed[i] = value
             checks.append(_check(cid, clabel, "pass", _t("check.control_pass", value=_f(value)),
                                  left=_f(total), right=_f(value), difference=_f(diff)))
         else:
             checks.append(_check(cid, clabel, "fail" if strict else "warn",
                                  _t("check.warn_both", difference=_f(diff), left=_f(total), right=_f(value)),
-                                 f"the metric's grand total differs from control {control.get('id')}",
+                                 f"{'the part ' + str(control['of']) if control.get('of') else 'the metric'}"
+                                 f"'s grand total differs from control {control.get('id')}",
                                  left=_f(total), right=_f(value), difference=_f(diff)))
+    if any(c.get("of") for c in controls):
+        checks += _parts_check(conn, metrics[metric_name], controls, agreed, named)
+    if sources is not None:
+        checks += _sources_check(metrics[metric_name], controls, agreed, sources)
+    for i, link in enumerate(plan.get("links") or []):
+        checks.append(_link_check(conn, i, link, sources))
     for extra in spec.metrics[1:]:
         checks.append(_check(f"metric_{extra}", {lo: named[lo].get(extra.lower(), extra) for lo in LOCALES}, "warn",
                              _t("check.not_checked")))
     return checks
+
+
+def _total(conn, metric) -> Decimal | None:
+    from havn.engine.semantic import compile_metric
+
+    return _dec(conn.execute(compile_metric(metric)).fetchone()[0])
+
+
+def _parts_check(conn, metric, controls: list[dict], agreed: dict, named: dict) -> list[dict]:
+    """Whether the metric's formula over the controlled parts gives the number shown.
+
+    The formula is computed from the controls' values, not from the answer's,
+    so what stands here rests on the sources alone.
+    """
+    from havn.engine.wizard.parts import columns_in, cover
+
+    if len(agreed) < len(controls):
+        # The part that differs says so on its own line; the formula over the rest proves nothing.
+        return []
+    label = _t("check.parts")
+    found = cover(metric.measure, [str(c.get("of") or metric.measure) for c in controls])
+    if found is None or not found.used:
+        return [_check("parts", label, "warn", _t("check.parts_unused"))]
+    if found.left:
+        columns = list(dict.fromkeys(c for tree in found.left for c in columns_in(tree)))
+        names = {lo: ", ".join(named[lo].get(c, c.replace("_", " ")) for c in columns) or metric.name for lo in LOCALES}
+        return [_check("parts", label, "warn", _t("check.parts_left", name=names))]
+    got, shown = _dec(conn.execute(found.sql(agreed)).fetchone()[0]), _total(conn, metric)
+    if _same(got, shown) and (got is None) == (shown is None):
+        return [_check("parts", label, "pass", _t("check.parts_pass", value=_f(got)))]
+    return [_check("parts", label, "fail", _t("check.warn_both", difference=_f((shown or Decimal(0)) - (got or Decimal(0))),
+                                              left=_f(shown), right=_f(got)),
+                   "the metric's formula over the controlled parts does not give the metric's grand total")]
+
+
+def _sources_check(metric, controls: list[dict], agreed: dict, sources: SourceMap) -> list[dict]:
+    """Whether every source the number is calculated from has a control that agrees; nothing for a single source."""
+    from havn.engine.wizard.parts import aggregates, cover, expression
+    from havn.engine.wizard.plan import table_refs
+
+    tree, model = expression(metric.measure), metric.model.lower()
+    if tree is None:
+        return []
+    needed = {s for part in aggregates(tree) for s in sources.of_expression(model, part)}
+    if len(needed) < 2:
+        return []
+    found = cover(metric.measure, [str(c.get("of") or metric.measure) for c in controls])
+    covered: set[str] = set()
+    for i in (found.used if found else set()) & set(agreed):
+        part = expression(str(controls[i].get("of") or metric.measure))
+        reads = {sources.source_of.get(t) for t in table_refs(str(controls[i]["sql"]))[0]}
+        covered |= reads & sources.of_expression(model, part)
+    missing = sorted(needed - covered)
+
+    def names(of: list[str]) -> dict[str, str]:
+        return {lo: ", ".join(sources.name(s, lo) for s in of) for lo in LOCALES}
+
+    if missing:
+        return [_check("sources", _t("check.sources"), "warn", _t("check.sources_missing", name=names(missing)))]
+    return [_check("sources", _t("check.sources"), "pass", _t("check.sources_all", name=names(sorted(needed))))]
+
+
+def _link_key(column: str, steps: list[str]) -> str:
+    from havn.engine.wizard.plan import LINK_PERIODS
+    from havn.engine.wizard.warehouse import _q
+
+    if steps and steps[0] in LINK_PERIODS:
+        return f"CAST(date_trunc('{steps[0]}', TRY_CAST({_q(column)} AS TIMESTAMP)) AS VARCHAR)"
+    key = f"CAST({_q(column)} AS VARCHAR)"
+    for step in ("trim", "lower"):
+        if step in steps:
+            key = f"{step}({key})"
+    return f"nullif({key}, '')"
+
+
+def _matched(conn, side: str, other: str, link: dict) -> tuple[int, int, Decimal | None, Decimal]:
+    """Rows of ``side``, those with a partner in ``other``, the amount on the rest, and the matched share of it all."""
+    from havn.engine.wizard.warehouse import _q
+
+    steps = list(link.get("normalise") or [])
+    amount = link.get(f"{side}_amount")
+    tables = {s: ".".join(_q(p) for p in str(link[s]).lower().split(".", 1)) for s in (side, other)}
+    rows, found, lost, lost_size, size = conn.execute(
+        f"WITH mine AS (SELECT {_link_key(link[side + '_column'], steps)} AS k, "
+        f"TRY_CAST(({amount or 'NULL'}) AS DECIMAL(38, 2)) AS a FROM {tables[side]}), "
+        f"theirs AS (SELECT DISTINCT {_link_key(link[other + '_column'], steps)} AS k FROM {tables[other]}) "
+        "SELECT count(*), count(t.k), sum(m.a) FILTER (WHERE t.k IS NULL), "
+        "sum(abs(m.a)) FILTER (WHERE t.k IS NULL), sum(abs(m.a)) FROM mine m LEFT JOIN theirs t ON t.k = m.k").fetchone()
+    share = 1 - (_dec(lost_size) or Decimal(0)) / _dec(size) if size else Decimal(1)
+    return rows, found, (_dec(lost) or Decimal(0)) if amount else None, share
+
+
+def _link_check(conn, i: int, link: dict, sources: SourceMap | None) -> dict:
+    """How many of the left table's rows found a partner in the right one, and the other way round.
+
+    Only the left side is held to :data:`LINK_SHARE`: every order should have a
+    customer, but a customer without an order is no error.
+    """
+    from havn.engine.ai.gate import scrub_text
+    from havn.engine.wizard.copy import pick
+
+    def name(table: str, locale: str) -> str:
+        key = sources.source_of.get(table.lower()) if sources else None
+        return sources.name(key, locale) if sources and key else table.split(".", 1)[-1]
+
+    label = _t("check.link", left={lo: name(link["left"], lo) for lo in LOCALES},
+               right={lo: name(link["right"], lo) for lo in LOCALES})
+    try:
+        rows, found, lost, share = _matched(conn, "left", "right", link)
+        others, other_found, other_lost, _ = _matched(conn, "right", "left", link)
+    except Exception as e:  # noqa: BLE001
+        return _check(f"link_{i + 1}", label, "fail", scrub_text(f"{type(e).__name__}: {e}", []))
+    share = min(share, Decimal(found) / rows if rows else Decimal(0))
+    number = {k: _f(Decimal(v)) for k, v in {"rows": rows, "found": found, "others": others, "back": other_found}.items()}
+    parts = [_t("check.link_found", all=number["rows"], found=number["found"],
+                rows={lo: pick(link.get("rows"), lo) for lo in LOCALES},
+                finds={lo: pick(link.get("finds"), lo) for lo in LOCALES})]
+    if lost:
+        parts.append(_t("check.link_lost", value=_f(lost)))
+    parts.append(_t("check.link_back", found=number["back"], all=number["others"],
+                    name={lo: name(link["right"], lo) for lo in LOCALES}))
+    if other_lost:
+        parts.append(_t("check.link_lost", value=_f(other_lost)))
+    status = "fail" if not found else "pass" if share >= LINK_SHARE else "warn"
+    return _check(f"link_{i + 1}", label, status, {lo: " ".join(p[lo] for p in parts) for lo in LOCALES},
+                  f"{found} of {rows} rows of {link['left']} have a partner in {link['right']} on the link's columns")
 
 
 def out_of_bounds(value: Any, answer: dict) -> bool:

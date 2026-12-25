@@ -15,7 +15,7 @@ import threading
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from havn.engine.wizard import jobs, library
 from havn.engine.wizard import plan as plans
@@ -32,6 +32,9 @@ from havn.engine.wizard.flows import (
 )
 from havn.engine.wizard.steps import action, make_step
 
+if TYPE_CHECKING:
+    from havn.engine.wizard.parts import SourceMap
+
 logger = logging.getLogger("havn.wizard")
 
 #: Held while a session decides which files it may write, reuse or remove, and
@@ -41,7 +44,6 @@ _files_lock = threading.RLock()
 MAX_PLAYBOOK_OPTIONS = 6
 MAX_CLARIFY_ROUNDS = 2
 MAX_CHANGE_ROUNDS = 3
-SOURCE_SCHEMAS = ("bronze", "landing")
 #: ``(id, copy key, cron)``; ``None`` means the job only runs when asked.
 SCHEDULES = (
     ("daily", "schedule.daily", "0 6 * * *"),
@@ -66,14 +68,14 @@ def _workspace(ctx: Ctx) -> dict[str, set[str]]:
     """``schema.table`` → column names, for every bronze and landing relation."""
     from havn.engine.wizard import warehouse
 
-    out: dict[str, set[str]] = {}
     with ctx.rt.read_cursor() as cur:
-        if cur is None:
-            return out
-        for schema in SOURCE_SCHEMAS:
-            for table in warehouse.tables_in(cur, schema):
-                out[f"{schema}.{table.lower()}"] = {c.lower() for c, _ in warehouse.columns_of(cur, schema, table)}
-    return out
+        return warehouse.source_columns(cur) if cur is not None else {}
+
+
+def _sources(ctx: Ctx, columns: dict[str, set[str]]) -> SourceMap:
+    from havn.engine.wizard.parts import source_map
+
+    return source_map(ctx.rt.project_dir, _models(ctx), columns)
 
 
 def _all_playbooks(ctx: Ctx) -> dict:
@@ -109,6 +111,7 @@ def _plan_context(ctx: Ctx, columns: dict[str, set[str]], *, playbook: bool) -> 
         existing_relations=_built_relations(ctx) - own_models,
         session_files=own,
         playbook=playbook,
+        sources=_sources(ctx, columns),
     )
 
 
@@ -384,6 +387,8 @@ def _planning_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     else:
         ctx.data["plan"] = _model_plan(ctx, handle, columns)
         ctx.data["plan_source"] = "model"
+        if _ask_about_overlap(ctx, ctx.data["plan"], columns):
+            return "clarify"
     _remember_names(ctx, columns, ctx.data["plan"])
     return "plan_review"
 
@@ -394,11 +399,13 @@ def _route(ctx: Ctx, columns: dict[str, set[str]]) -> str:
     from havn.engine.wizard.llm import InvalidModelOutput
 
     offered = _eligible(ctx, columns)
+    known = _sources(ctx, columns)
     payload = {
         "text": ctx.data.get("goal") or "",
         "clarifications": list(ctx.data.get("clarifications") or []),
         "playbooks": library.describe_for_router(offered, ctx.locale),
-        "tables": sorted(columns),
+        "tables": [{"table": t, "source": known.name(known.source_of[t], ctx.locale), "columns": sorted(columns[t])}
+                   for t in sorted(columns)],
     }
     try:
         out = _call(ctx, "route_question", prompts.ROUTE_QUESTION, payload, prompts.ROUTE_QUESTION_SCHEMA, "router")
@@ -412,10 +419,36 @@ def _route(ctx: Ctx, columns: dict[str, set[str]]) -> str:
     if (decision == "clarify" and out.get("question")
             and int(ctx.data.get("clarify_rounds") or 0) < MAX_CLARIFY_ROUNDS):
         ctx.data["pending_question"] = {"question": str(out["question"])[:300],
-                                        "options": [str(o)[:120] for o in (out.get("options") or [])][:4]}
+                                        "options": [str(o)[:120] for o in (out.get("options") or [])][:4],
+                                        "about": out.get("about")}
         return "clarify"
     ctx.data["mode"] = "build"
     return "build"
+
+
+def _ask_about_overlap(ctx: Ctx, plan: dict, columns: dict[str, set[str]]) -> bool:
+    """Whether the user must first say if two sources hold the same amounts; sets the question.
+
+    Only the user knows whether the webshop's orders are invoiced in the books
+    too. The model cannot see it, and guessing wrong gives a number that
+    passes every check, so this is decided from the plan's SQL and not left
+    to the model. Asked once per question.
+    """
+    from havn.engine.wizard.parts import combined
+
+    if ctx.data.get("overlap_settled"):
+        return False
+    known = _sources(ctx, columns)
+    names = [known.name(s, ctx.locale) for s in combined(plan, known)]
+    if not names:
+        return False
+    a, b = ", ".join(names[:-1]), names[-1]
+    options = [ctx.t("overlap.apart"), ctx.t("overlap.unknown")]
+    if len(names) == 2:
+        options = [ctx.t("overlap.inside", a=a, b=b), ctx.t("overlap.inside", a=b, b=a), *options]
+    ctx.data["pending_question"] = {"question": ctx.t("overlap.question", a=a, b=b), "options": options,
+                                    "about": "overlap", "then": "build"}
+    return True
 
 
 def _playbook_plan(ctx: Ctx, columns: dict[str, set[str]]) -> dict:
@@ -443,7 +476,10 @@ def _build_payload(ctx: Ctx, columns: dict[str, set[str]], pctx: plans.PlanConte
     with ctx.rt.read_cursor() as cur:
         for key in sorted(columns):
             schema, table = key.split(".", 1)
-            tables.append(table_context(cur, schema, table, wizard.sample_rows, project_dir=ctx.rt.project_dir))
+            shown = table_context(cur, schema, table, wizard.sample_rows, project_dir=ctx.rt.project_dir)
+            if pctx.sources:
+                shown["source"] = pctx.sources.name(pctx.sources.source_of[key], ctx.locale)
+            tables.append(shown)
     return {
         "goal": ctx.data.get("goal") or "",
         "clarifications": list(ctx.data.get("clarifications") or []),
@@ -528,7 +564,9 @@ def _clarify_handle(ctx: Ctx, answer: Answer) -> Go:
         given.append(choice)
         ctx.data["clarify_rounds"] = int(ctx.data.get("clarify_rounds") or 0) + 1
     ctx.data["pending_question"] = {**q, "answered": True}
-    ctx.data["mode"] = "route"
+    if q.get("about") == "overlap":
+        ctx.data["overlap_settled"] = True
+    ctx.data["mode"] = q.get("then") or "route"
     return Go("planning")
 
 
@@ -630,6 +668,8 @@ def _building_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
         handle.task("repair", "failed" if found else "done")
         ctx.data["plan"] = plan
         _remember_names(ctx, columns, plan)
+        if not found and _ask_about_overlap(ctx, plan, columns):
+            return "clarify"
         pending = found or None
 
 
@@ -754,7 +794,7 @@ def _attempt(ctx: Ctx, handle: jobs.JobHandle, plan: dict) -> dict:
     metrics, _ = load_metrics(rt.project_dir)
     try:
         with rt.read_cursor() as cur:
-            checks = reconcile(cur, plan, metrics, seed=ctx.session.id)
+            checks = reconcile(cur, plan, metrics, seed=ctx.session.id, sources=_sources(ctx, _workspace(ctx)))
     except Exception as e:  # noqa: BLE001 - a plan whose metric does not load
         return _failed(ctx, handle, "reconcile", "reconcile", f"{type(e).__name__}: {e}")
     shown = {c["id"]: c.get("detail") or c["label"] for c in _shown_checks(ctx, plan, checks)}

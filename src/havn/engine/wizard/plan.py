@@ -13,18 +13,27 @@ from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
+if TYPE_CHECKING:
+    from havn.engine.wizard.parts import SourceMap
+
 MAX_FILES = 8
 MAX_CONTROLS = 5
+MAX_LINKS = 3
+#: What may be done to a link's keys before they are compared: the text ones, or a period the dates fall in.
+LINK_TEXT = ("trim", "lower")
+LINK_PERIODS = ("day", "week", "month", "quarter", "year")
+_LINK_KEYS = {"left", "left_column", "left_amount", "right", "right_column", "right_amount", "normalise", "rows", "finds"}
 MAX_FILE_CHARS = 20_000
 MAX_CAVEAT = 240
 #: What ``answer`` may hold beyond its query and chart; each is optional, and an answer file has the same keys.
 ANSWER_EXTRAS = ("unit", "labels", "caveat", "range")
 #: Those of them that hold words in the session's language.
 _ANSWER_TEXTS = ("unit", "labels", "caveat")
+_LINK_TEXTS = ("rows", "finds")
 #: ``ratio`` is scale * sum(measure_column) / sum(denominator_column) over the drill's rows.
 AGGREGATES = ("sum", "avg", "count", "min", "max", "ratio", "none")
 _PATH_RE = re.compile(r"(transform/(silver|gold)/[a-z0-9_]+\.sql|metrics/[a-z0-9_]+\.yml|tests/unit/[a-z0-9_]+\.yml)")
@@ -70,6 +79,8 @@ class PlanContext:
     session_files: set[str] = field(default_factory=set)
     #: A playbook may reuse a file that exists with identical content.
     playbook: bool = False
+    #: Which source each table comes from; None where that is not known, and the rules about it are left out.
+    sources: SourceMap | None = None
 
 
 def failure(check: str, summary: str) -> dict:
@@ -225,7 +236,7 @@ def _selected_names(sql: str) -> list[str]:
 
 
 def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
-    """Every way ``plan`` breaks the eleven rules; empty when it may be built."""
+    """Every way ``plan`` breaks the rules; empty when it may be built."""
     from havn.engine.changesets.store import ChangeSetError, check_path
     from havn.engine.wizard.library import same_content
 
@@ -383,12 +394,13 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
     answer = plan.get("answer") if isinstance(plan.get("answer"), dict) else {}
     spec_raw = answer.get("spec") if isinstance(answer.get("spec"), dict) else {}
     dims: list[str] = []
+    spec_metrics: list[str] = []
     grain = None
     from havn.engine.ai.spec import QuerySpec, SpecError, validate_spec
 
     try:
         spec = QuerySpec.from_dict(spec_raw)
-        dims, grain = list(spec.dimensions), spec.grain
+        dims, grain, spec_metrics = list(spec.dimensions), spec.grain, list(spec.metrics)
         if not spec.metrics:
             out.append(failure("plan_answer", "answer.spec names no metric."))
         for m in spec.metrics:
@@ -457,6 +469,82 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
             out.append(failure("plan_controls", f"control {cid} {problem}."))
             continue
         out += [failure("plan_controls", f"control {cid}: {p}") for p in _control_shape(csql, ctx)]
+        if metric := plan_metrics.get(spec_metrics[0]) if spec_metrics else None:
+            out += [failure("plan_controls", f"control {cid}: {p}") for p in _part_problems(c, metric, plan, ctx)]
+
+    # 12. How rows of two sources find each other.
+    out += [failure("plan_links", p) for p in _link_problems(plan, ctx)]
+    return out
+
+
+def _part_problems(control: dict, metric: Any, plan: dict, ctx: PlanContext) -> list[str]:
+    """Why ``control`` cannot be compared with the part of the metric it names, or with the metric itself."""
+    from havn.engine.wizard import parts
+
+    of = control.get("of")
+    if of is not None and (not isinstance(of, str) or not of.strip()):
+        return ["of must be an aggregate expression such as SUM(revenue)."]
+    amount = not parts.may_be_ratio(str(control.get("sql") or ""))
+    if of is None:
+        tree = parts.expression(metric.measure)
+        percent = "%" in _in_words((plan.get("answer") or {}).get("unit"))
+        if amount and not ctx.playbook and (percent or (tree is not None and parts.is_ratio(tree))):
+            return [f"it adds up an amount, but {metric.name} is a ratio. Name the part it checks in of, "
+                    "such as SUM(revenue)."]
+        return []
+    if problem := _expression_problem(of):
+        return [f"of {problem}."]
+    tree = parts.expression(of)
+    if tree is None or not parts.aggregates(tree) or parts.bare_columns(tree):
+        return ["of must be an aggregate expression such as SUM(revenue)."]
+    gold = next((f for f in plan.get("files") or [] if model_name(str(f.get("path") or "")) == metric.model.lower()), {})
+    has = _selected_names(sql_body(str(gold.get("content") or "")))
+    out = []
+    if has and "*" not in has:
+        out = [f"of uses {c}, which {metric.model} does not have." for c in parts.columns_in(tree) if c not in has]
+    if amount and parts.is_ratio(tree):
+        out.append("it adds up an amount, but its of is a ratio. Check each sum with its own control.")
+    return out
+
+
+def _link_problems(plan: dict, ctx: PlanContext) -> list[str]:
+    links = plan.get("links")
+    if links is None:
+        links = []
+    if not isinstance(links, list) or not all(isinstance(ln, dict) for ln in links):
+        return ["links must be a list of objects."]
+    out = [f"The plan has {len(links)} links; at most {MAX_LINKS} are allowed."] if len(links) > MAX_LINKS else []
+    joined: list[set] = []
+    for ln in links:
+        name = f"link {ln.get('left')} to {ln.get('right')}"
+        if unknown := sorted(set(ln) - _LINK_KEYS):
+            out.append(f"{name}: unknown {', '.join(unknown)}.")
+        for side in ("left", "right"):
+            table, column = str(ln.get(side) or "").lower(), str(ln.get(f"{side}_column") or "")
+            if table not in ctx.source_tables:
+                out.append(f"{name}: {side} must be a bronze or landing table that exists.")
+            elif not column or (ctx.sources and column.lower() not in ctx.sources.columns.get(table, {column.lower()})):
+                out.append(f"{name}: {table} has no column {column or '(empty)'}.")
+            amount = ln.get(f"{side}_amount")
+            if amount is not None and (problem := _expression_problem(f"sum({amount})")):
+                out.append(f"{name}: {side}_amount {problem}.")
+        steps = ln.get("normalise") or []
+        periods = [s for s in steps if s in LINK_PERIODS] if isinstance(steps, list) else []
+        if (not isinstance(steps, list) or any(s not in LINK_TEXT + LINK_PERIODS for s in steps)
+                or (periods and len(steps) > 1)):
+            out.append(f"{name}: normalise may hold {' and '.join(LINK_TEXT)}, or one of {', '.join(LINK_PERIODS)}.")
+        for key in ("rows", "finds"):
+            if not all(isinstance(t, str) and t.strip() for t in _in_words(ln.get(key))):
+                out.append(f"{name}: {key} must say in words what the rows are.")
+        if ctx.sources:
+            joined.append({ctx.sources.source_of.get(str(ln.get(s) or "").lower()) for s in ("left", "right")})
+    if ctx.sources and not ctx.playbook:
+        known = ctx.sources.with_plan(plan)
+        for model in plan_models(plan):
+            both = known.joins_sources(model)
+            if both and not any(len(pair) == 2 and pair <= both for pair in joined):
+                out.append(f"{model} joins {' and '.join(sorted(known.name(s, 'en') for s in both))}, two different "
+                           "sources: say in links which columns their rows are joined on.")
     return out
 
 
@@ -558,6 +646,9 @@ def localise(plan: dict, locale: str) -> dict:
             c["label"] = {locale: c["label"]}
         controls.append(c)
     out["controls"] = controls
+    if isinstance(out.get("links"), list):
+        out["links"] = [{k: {locale: v} if k in _LINK_TEXTS and isinstance(v, str) else v for k, v in ln.items()}
+                        for ln in out["links"]]
     if isinstance(out.get("answer"), dict):
         answer = dict(out["answer"])
         if isinstance(answer.get("unit"), str):
@@ -579,6 +670,8 @@ def plain(plan: dict) -> dict:
         if isinstance(out.get(key), dict):
             out[key] = pick(out[key], "en")
     out["controls"] = [{**c, "label": pick(c.get("label"), "en")} for c in out.get("controls") or []]
+    if isinstance(out.get("links"), list):
+        out["links"] = [{k: pick(v, "en") if k in _LINK_TEXTS else v for k, v in ln.items()} for ln in out["links"]]
     if isinstance(out.get("answer"), dict):
         out["answer"] = {k: pick(v, "en") if k in _ANSWER_TEXTS else v for k, v in out["answer"].items()}
     return out
@@ -604,6 +697,24 @@ def caveat(answer: dict, locale: str) -> str | None:
     from havn.engine.wizard.copy import pick
 
     return str(pick(answer.get("caveat"), locale) or "").strip() or None
+
+
+def first_metric(plan: dict) -> Any | None:
+    """The definition of the metric the answer's figure shows, from the plan's own files."""
+    from havn.engine.semantic import SemanticError, _parse_metric
+
+    wanted = str(((plan.get("answer") or {}).get("spec") or {}).get("metrics", [""])[0])
+    for f in plan.get("files") or []:
+        path = str(f.get("path") or "")
+        raw = _plain_yaml(str(f.get("content") or "")) if path.startswith("metrics/") else None
+        for entry in (raw.get("metrics") if isinstance(raw, dict) else None) or []:
+            try:
+                m = _parse_metric(entry, path)
+            except (SemanticError, ValueError):
+                continue
+            if m.name == wanted:
+                return m
+    return None
 
 
 def gold_models(plan: dict) -> list[str]:

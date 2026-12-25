@@ -192,6 +192,13 @@ COPY: dict[str, dict[str, str]] = {
     "task.repair": {"nb": "Retter feil", "en": "Fixing what failed"},
     "plan_review.needs_text": {"nb": "Skriv hva som skal være annerledes.", "en": "Write what should be different."},
     "result.needs_text": {"nb": "Skriv hva som er feil.", "en": "Write what is wrong."},
+    "overlap.question": {
+        "nb": "Svaret bruker beløp fra to steder: {a} og {b}. Er noe av det samme ført begge steder?",
+        "en": "The answer uses amounts from two places: {a} and {b}. Is some of the same money in both?",
+    },
+    "overlap.inside": {"nb": "Ja, alt i {a} er også med i {b}", "en": "Yes, everything in {a} is also in {b}"},
+    "overlap.apart": {"nb": "Nei, det er ulike beløp", "en": "No, they are different amounts"},
+    "overlap.unknown": {"nb": "Jeg vet ikke", "en": "I do not know"},
     "clarify.needs_text": {"nb": "Velg et svar eller skriv med egne ord.", "en": "Pick an answer or say it in your own words."},
     "result.title": {"nb": "Svaret", "en": "The answer"},
     "result.confirm": {"nb": "Dette stemmer", "en": "This is right"},
@@ -227,6 +234,29 @@ COPY: dict[str, dict[str, str]] = {
     "check.too_high": {
         "nb": "{name} ble {value}, og kan ikke være over {limit}. Som regel mangler dataene da noe beregningen trenger.",
         "en": "{name} came out as {value}, and cannot be above {limit}. The data then usually lacks something the calculation needs.",
+    },
+    "check.parts": {"nb": "Delene gir tallet", "en": "The parts give the number"},
+    "check.parts_pass": {
+        "nb": "de kontrollerte delene gir {value}, regnet ut på nytt fra kildene",
+        "en": "the checked parts give {value}, calculated again from the sources",
+    },
+    "check.parts_left": {
+        "nb": "Denne delen av tallet er ikke kontrollert mot en kilde: {name}",
+        "en": "This part of the number is not checked against a source: {name}",
+    },
+    "check.parts_unused": {
+        "nb": "kontrollene gjelder ikke det tallet er regnet ut av",
+        "en": "the controls are not about what the number is calculated from",
+    },
+    "check.sources": {"nb": "Alle kildene er kontrollert", "en": "Every source is checked"},
+    "check.sources_all": {"nb": "tallet stemmer med {name}", "en": "the number agrees with {name}"},
+    "check.sources_missing": {"nb": "ikke kontrollert mot {name}", "en": "not checked against {name}"},
+    "check.link": {"nb": "Kobling mellom {left} og {right}", "en": "Link between {left} and {right}"},
+    "check.link_found": {"nb": "{found} av {all} {rows} fant {finds}.", "en": "{found} of {all} {rows} found {finds}."},
+    "check.link_lost": {"nb": "Beløp uten treff: {value}.", "en": "Amount without a match: {value}."},
+    "check.link_back": {
+        "nb": "Motsatt vei har {found} av {all} rader i {name} treff.",
+        "en": "The other way, {found} of {all} rows in {name} have a match.",
     },
     "check.not_checked": {"nb": "ikke kontrollert mot kilden", "en": "not checked against the source"},
     "schedule.title": {"nb": "Hvor ofte skal tallene oppdateres?", "en": "How often should the numbers be updated?"},

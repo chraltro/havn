@@ -64,6 +64,7 @@ def from_plan(plan: dict) -> dict:
         **{k: answer[k] for k in ANSWER_EXTRAS if answer.get(k)},
         "drill": plan.get("drill"),
         "controls": plan.get("controls"),
+        **({"links": plan["links"]} if plan.get("links") else {}),
     }
 
 
@@ -224,6 +225,7 @@ def relations_behind(answer: dict) -> set[str]:
     for sql in [(answer.get("drill") or {}).get("sql"), *(c.get("sql") for c in answer.get("controls") or [])]:
         if sql:
             out |= table_refs(str(sql))[0]
+    out |= {str(ln[s]).lower() for ln in answer.get("links") or [] for s in ("left", "right")}
     return out
 
 
@@ -343,4 +345,5 @@ def as_plan(answer: dict) -> dict:
     from havn.engine.wizard.plan import ANSWER_EXTRAS
 
     return {"answer": {k: answer.get(k) for k in ("spec", "chart", *ANSWER_EXTRAS)},
-            "drill": answer.get("drill") or {}, "controls": answer.get("controls") or []}
+            "drill": answer.get("drill") or {}, "controls": answer.get("controls") or [],
+            "links": answer.get("links") or []}

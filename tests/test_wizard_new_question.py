@@ -21,7 +21,7 @@ from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
     run_sample_company,
     settle,
 )
-from tests.wizard_plans import margin_plan
+from tests.wizard_plans import load_orders, margin_plan, webshop_plan
 
 PURPOSE_BY_SYSTEM = {
     prompts.ROUTE_QUESTION: "route_question",
@@ -160,6 +160,17 @@ def ask_typed(c, text="revenue per customer") -> dict:
 
 def relations(schema: str) -> set[str]:
     return {r[0] for r in query("SELECT table_name FROM information_schema.tables WHERE table_schema = ?", [schema])}
+
+
+def add_orders() -> None:
+    """A webshop's orders next to the sample company's books."""
+    from havn.server.deps import _get_shared_conn
+
+    cur = _get_shared_conn().cursor()
+    try:
+        load_orders(cur)
+    finally:
+        cur.close()
 
 
 def ai_calls() -> list[tuple]:
@@ -365,6 +376,64 @@ class TestBuilt:
         from havn.engine.wizard.registry import problems_elsewhere
 
         assert problems_elsewhere(cand) == []
+
+    def test_two_sources_with_the_same_money_are_asked_about(self, project, provider):
+        fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[webshop_plan()])
+        with client_for(project) as c:
+            connect_sample(c)
+            add_orders()
+            body = ask_typed(c, "share from the webshop")
+            step = body["step"]
+            assert step["state"] == "clarify", step
+            assert "nettbutikk_ordre" in step["body"] and "Sample company" in step["body"]
+            options = {o["label"]: o["id"] for o in step["props"]["options"]}
+            inside = "Yes, everything in nettbutikk_ordre is also in Sample company"
+            assert inside in options and "I do not know" in options
+            tables = {t["table"]: t for t in fake.calls[0]["payload"]["tables"]}
+            assert tables["bronze.acc_invoice"]["source"] == tables["landing.demo_invoice"]["source"] == "Sample company"
+            assert "kundenavn" in tables["landing.nettbutikk_ordre"]["columns"]
+
+            body = step_to(c, body, "continue", {"selected": [options[inside]]}, expect="plan_review")
+            assert fake.purposes() == ["route_question", "build_plan", "build_plan"]
+            assert fake.calls[-1]["payload"]["clarifications"][-1]["answer"] == inside
+            assert body["step"]["props"]["choices"] == [inside]
+
+            body = step_to(c, body, "build", expect="result")
+            checks = {ch["id"]: ch for ch in body["step"]["props"]["checks"]}
+            assert {ch["status"] for ch in checks.values()} == {"pass"}, checks
+            assert {"control_books_revenue", "control_webshop_orders", "parts", "sources", "link_1"} <= set(checks)
+            # "Change something" builds on the same choice and does not ask again.
+            body = step_to(c, body, "wrong", text="only this year", expect="plan_review")
+            assert fake.calls[-1]["payload"]["clarifications"][-1]["answer"] == inside
+            step_to(c, step_to(c, body, "build", expect="result"), "confirm", expect="schedule")
+            again = c.post("/api/simple/answers/nettbutikkens-andel/check").json()["checks"]
+            assert {ch["id"]: ch["status"] for ch in again} == {k: "pass" for k in checks}
+        cand = yaml.safe_load(next((project.parent / "registry/inbox/playbooks").glob("*.yml")).read_text())
+        assert {"landing.nettbutikk_ordre", "bronze.acc_customer"} <= {r["table"] for r in cand["requires"]}
+        from havn.engine.wizard.registry import problems_elsewhere
+
+        assert problems_elsewhere(cand) == []
+
+    def test_a_repair_that_brings_in_another_source_asks_too(self, project, provider):
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[FAN_OUT], repair_plan=[webshop_plan()])
+        with client_for(project) as c:
+            connect_sample(c)
+            add_orders()
+            body = step_to(c, ask_typed(c), "build", expect="clarify")
+            assert "nettbutikk_ordre" in body["step"]["body"]
+            assert not list((project / "transform/gold").glob("wz_*"))
+
+    def test_the_router_may_ask_about_the_same_money(self, project, provider):
+        asks = {"decision": "clarify", "playbook_id": None, "question": "Are webshop orders invoiced too?",
+                "options": ["Yes", "No"], "about": "overlap"}
+        fake = provider["p"] = Scripted(route_question=[asks, ROUTE_BUILD], build_plan=[webshop_plan()])
+        with client_for(project) as c:
+            connect_sample(c)
+            add_orders()
+            body = ask_typed(c, "share from the webshop")
+            assert body["step"]["body"] == "Are webshop orders invoiced too?"
+            step_to(c, body, "continue", {"selected": ["o1"]}, expect="plan_review")
+        assert fake.purposes() == ["route_question", "route_question", "build_plan"]
 
     def test_routing_to_a_playbook_uses_it(self, project, provider):
         fake = provider["p"] = Scripted(route_question=[

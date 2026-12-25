@@ -113,6 +113,14 @@ def _metrics() -> dict:
     return metrics
 
 
+def _sources(conn) -> Any:
+    from havn.engine.transform.discovery import discover_all_models
+    from havn.engine.wizard import parts, warehouse
+
+    project_dir = _get_project_dir()
+    return parts.source_map(project_dir, discover_all_models(project_dir, _get_config()), warehouse.source_columns(conn))
+
+
 def _has(user: dict, *permissions: str) -> bool:
     from havn.engine.auth import has_permission
 
@@ -306,7 +314,8 @@ def check_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
     from havn.engine.wizard.reconcile import reconcile
 
     a = _answer_or_404(slug)
-    checks = reconcile(conn, answers.as_plan(a), _metrics(), seed=str(a.get("session_id") or slug))
+    checks = reconcile(conn, answers.as_plan(a), _metrics(), seed=str(a.get("session_id") or slug),
+                       sources=_sources(conn))
     built = answers.built_at(conn, list(a.get("models") or []))
     saved = answers.save_checks(_get_project_dir(), slug, checks, built=built)
     return {**saved, "checks": answers.shown_checks(conn, _get_project_dir(), saved["checks"], a, user, _locale(request))}

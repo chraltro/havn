@@ -18,7 +18,7 @@ from havn.engine.wizard.plan import (
     table_refs,
 )
 from tests.test_wizard_new_question import built_plan
-from tests.wizard_plans import margin_plan
+from tests.wizard_plans import margin_plan, webshop_plan
 
 SOURCES = {"bronze.acc_invoice", "bronze.acc_customer", "bronze.acc_ledger_posting", "landing.demo_invoice"}
 
@@ -56,6 +56,59 @@ def test_a_correct_plan_passes(ctx):
 
 def test_a_ratio_plan_passes(ctx):
     assert run(margin_plan(), ctx) == []
+
+
+@pytest.fixture
+def two_sources(tmp_path):
+    """The books, and an uploaded file next to them."""
+    from havn.engine.wizard.parts import SourceMap
+
+    columns = {"bronze.acc_invoice": {"invoice_id", "customer_id", "amount_ex_vat"},
+               "bronze.acc_customer": {"customer_id", "customer_name"},
+               "landing.nettbutikk_ordre": {"ordrenr", "ordredato", "kundenavn", "belop_eks_mva"}}
+    known = SourceMap(source_of={t: "books" if t.startswith("bronze") else t for t in columns},
+                      names={"books": {"nb": "Regnskap", "en": "Accounting"},
+                             "landing.nettbutikk_ordre": {"nb": "nettbutikk", "en": "webshop"}}, columns=columns)
+    return PlanContext(project_dir=tmp_path, source_tables=set(columns), existing_models=set(), existing_metrics=set(),
+                       sources=known)
+
+
+def test_a_plan_over_two_sources_passes(two_sources):
+    assert run(webshop_plan(), two_sources) == []
+
+
+def test_what_a_number_is_calculated_from(two_sources):
+    from havn.engine.wizard.parts import combined
+
+    known = two_sources.sources
+    assert combined(webshop_plan(), known) == {"landing.nettbutikk_ordre": ["web_revenue"], "books": ["revenue"]}
+    # Another source that only groups the rows gives no amount.
+    plan = built_plan()
+    plan["files"][0]["content"] = plan["files"][0]["content"].replace("bronze.acc_customer", "landing.nettbutikk_ordre")
+    assert combined(plan, known) == {}
+    assert known.with_plan(plan).joins_sources("silver.wz_invoices") == {"books", "landing.nettbutikk_ordre"}
+    assert known.with_plan(plan).joins_sources("gold.wz_revenue_by_customer") == set()
+
+
+@pytest.mark.parametrize("change,expect", [
+    (lambda p: p["controls"][0].pop("of"), "adds up an amount, but wz_web_share is a ratio"),
+    (lambda p: p["controls"][0].update(of="SUM(turnover)"), "of uses turnover, which gold.wz_web_share_by_customer does not have"),
+    (lambda p: p["controls"][0].update(of="revenue"), "of must be an aggregate expression"),
+    (lambda p: p["controls"][0].update(of="(SELECT 1)"), "of "),
+    (lambda p: p["controls"][0].update(of="SUM(web_revenue) / SUM(revenue)"), "its of is a ratio"),
+    (lambda p: p.pop("links"), "joins Accounting and webshop, two different sources"),
+    (lambda p: p["links"][0].update(right="silver.wz_sales_lines"), "right must be a bronze or landing table"),
+    (lambda p: p["links"][0].update(left_column="kunde"), "landing.nettbutikk_ordre has no column kunde"),
+    (lambda p: p["links"][0].update(left_amount="(SELECT 1)"), "left_amount "),
+    (lambda p: p["links"][0].update(left_amount="belop_eks_mva), max(ordrenr"), "left_amount "),
+    (lambda p: p["links"][0].update(normalise=["month", "trim"]), "normalise may hold"),
+    (lambda p: p.update(links=p["links"] * 4), "at most 3 are allowed"),
+])
+def test_what_a_plan_over_two_sources_must_say(two_sources, change, expect):
+    plan = webshop_plan()
+    change(plan)
+    found = run(plan, two_sources)
+    assert found and any(expect in f["summary"] for f in found), found
 
 
 def test_a_control_may_read_its_table_in_steps(ctx):
