@@ -176,8 +176,8 @@ All notable changes to havn are documented in this file.
 - **Pipeline Rewind could restore the wrong rows.** Whether a build had the same
   data as before was judged by the first column of a table, and by the number of
   rows alone for a view, so a build that changed anything else was recorded with
-  the older data. All of the data is compared now. Runs recorded by an earlier
-  version may still have the wrong file.
+  the older data. All of the data is compared now. A run that an earlier version
+  recorded as unchanged is refused, with the run whose data the file holds.
 - **Whole-number totals came back as decimals.** A `HUGEINT` column, which is
   what `SUM` of whole numbers gives, came out as a rounded `DOUBLE` of Rewind,
   `havn version restore`, the rollback of a failed deploy and `havn migrate`. It keeps
