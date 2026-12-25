@@ -34,6 +34,8 @@ All notable changes to havn are documented in this file.
   is in `havn schedule --history`. `havn schedule` also starts when reports are
   the only thing scheduled.
 
+- **Report names refused æ, ø and å**, and every other letter outside English.
+  A subject with a line break no longer stops the mail.
 - **`havn backup` beside a running server lost data.** The command could not
   open the warehouse, copied the file without its write-ahead log and called
   the result verified. The running server now takes the backup (set

@@ -594,6 +594,66 @@ def test_a_failed_delivery_is_a_failed_fire(client, project, dashboard, smtp):
     assert status == "failed"
 
 
+@pytest.mark.parametrize("given, stored", [
+    ("Månedsrapport for Ærfugl og Østbyen", None),
+    ("Ma\u030anedsrapport", "Månedsrapport"),  # as a Mac types it: a + combining ring
+    ("売上レポート 2026", None),
+    ("बिक्री रिपोर्ट", None),
+    ("Q3 v1.2_b-c", None),
+])
+def test_a_name_in_any_language_survives_mail_file_and_download(client, project, dashboard, smtp, given, stored):
+    from urllib.parse import unquote
+
+    from havn.engine.report_render import safe_filename
+
+    name = stored or given
+    rep = _create(client, project, dashboard, name=given, recipients=BOSS, formats=["csv", "pdf"])
+    assert rep["name"] == name
+    admin = _h(project, "ada")
+    assert client.post(f"/api/reports/{rep['id']}/send", headers=admin, json={}).status_code == 200
+    message = smtp.messages[0]["message"]
+    assert message["Subject"] == name
+    files = [part.get_filename() for part in message.iter_attachments()]
+    base = safe_filename(name)
+    assert f"{base}.pdf" in files and all(f.startswith(base) for f in files)
+    got = client.get(f"/api/reports/{rep['id']}/render?format=html", headers=admin)
+    assert got.status_code == 200
+    header = got.headers["content-disposition"]
+    assert header.isascii()
+    said = header.partition("filename*=UTF-8''")[2] or header.partition('filename="')[2].rstrip('"')
+    assert unquote(said) == f"{base}.html"
+
+
+@pytest.mark.parametrize("name", [
+    "", " ", ".skjult", "..", "../x", "a/b", "a\\b", "a\nBcc: x@example.com", "a\x00b", "a\u202eb", "a\u200bb",
+    '"a"', "a;b", "-a", "\u030aa", "a" * 101,
+])
+def test_a_name_that_is_not_safe_as_a_file_or_header_is_refused(client, project, dashboard, name):
+    r = client.post("/api/reports", headers=_h(project, "eve"),
+                    json={"name": name, "dashboard_id": dashboard["id"], "recipients": BOSS})
+    assert r.status_code in (400, 422), r.text
+
+
+def test_names_differing_only_in_how_a_letter_is_encoded_are_the_same(client, project, dashboard):
+    _create(client, project, dashboard, name="Månedsrapport", recipients=BOSS)
+    r = client.post("/api/reports", headers=_h(project, "eve"),
+                    json={"name": "Ma\u030anedsrapport", "dashboard_id": dashboard["id"], "recipients": BOSS})
+    assert r.status_code == 409
+    from havn.engine.reports import find_report
+    import havn.server.deps as deps
+
+    cur = deps._get_shared_conn().cursor()
+    assert find_report(cur, "ma\u030anedsrapport")["name"] == "Månedsrapport"
+    cur.close()
+
+
+def test_a_line_break_in_the_subject_does_not_stop_the_mail(client, project, dashboard, smtp):
+    rep = _create(client, project, dashboard, recipients=BOSS, subject="Uke 41\r\nBcc: x@example.com")
+    assert client.post(f"/api/reports/{rep['id']}/send", headers=_h(project, "ada"), json={}).status_code == 200
+    ((message),) = [m["message"] for m in smtp.messages]
+    assert message["Subject"] == "Uke 41 Bcc: x@example.com" and message["Bcc"] is None
+
+
 # ---------------------------------------------------------------------------
 # Rendering
 # ---------------------------------------------------------------------------

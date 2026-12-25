@@ -116,6 +116,10 @@ until it is recreated.
 Every delivery is recorded (Reports › click the status to see the history)
 and audited as `report_delivery`, with each channel's result.
 
+A report's name is 1 to 100 letters and digits of any language, spaces, `.`,
+`_` and `-`, and starts with a letter or a digit. It becomes the subject of the
+mail and the name of the files unless you give a subject.
+
 ### Schedules
 
 Schedules are standard five-field cron (`0 7 * * 1-5` is weekdays at 07:00),

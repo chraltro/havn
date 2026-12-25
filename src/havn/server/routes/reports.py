@@ -210,6 +210,18 @@ def inline_images(html: str, images: dict[str, bytes]) -> str:
     return _inline(html, images)
 
 
+def _attachment(filename: str) -> str:
+    """The Content-Disposition for a download. A header is ASCII, so a name
+    with other letters goes in ``filename*`` (RFC 6266) beside a plain one."""
+    from urllib.parse import quote
+
+    plain = f'attachment; filename="{filename}"'
+    if filename.isascii():
+        return plain
+    fallback = "".join(c if c.isascii() else "_" for c in filename)
+    return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename, safe='')}"
+
+
 @router.get("/api/reports/{report_id}/render")
 def render_report_endpoint(request: Request, report_id: str, conn: DbConn, format: str = "pdf"):
     """Download the report as it would be sent: ``pdf``, ``png`` or ``html``."""
@@ -225,5 +237,5 @@ def render_report_endpoint(request: Request, report_id: str, conn: DbConn, forma
     return Response(
         content=content,
         media_type=media_type,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
+        headers={"Content-Disposition": _attachment(filename), "Cache-Control": "no-store"},
     )

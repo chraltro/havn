@@ -110,10 +110,10 @@ curl -X PUT http://localhost:3000/api/users/kari/attributes \
   -d '{"attributes": {"simple_only": true}}'
 ```
 
+The request replaces all of the user's attributes, so include the ones to keep.
+
 On the server, `havn users create kari --password-stdin --attribute simple_only=true`
 creates the account with the attribute in place.
-
-The request replaces all of the user's attributes, so include the ones to keep.
 
 The server then answers that user on the simple view and its API, and refuses
 every other request with 403, the assistant's connection included. They cannot

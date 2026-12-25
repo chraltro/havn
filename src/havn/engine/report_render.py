@@ -22,6 +22,7 @@ import html
 import io
 import logging
 import math
+import unicodedata
 from typing import Any
 
 logger = logging.getLogger("havn.engine.report_render")
@@ -156,7 +157,11 @@ def widget_csv(widget: dict) -> bytes:
 
 
 def safe_filename(name: str, default: str = "widget") -> str:
-    keep = "".join(c if c.isalnum() or c in "-_ " else "_" for c in (name or ""))
+    """``name`` without anything a file system or a header would read as more than text."""
+    def ok(c: str) -> bool:
+        return c.isalnum() or c in "-_ " or unicodedata.category(c)[0] == "M"
+
+    keep = "".join(c if ok(c) else "_" for c in unicodedata.normalize("NFC", name or ""))
     keep = "_".join(keep.split())[:60].strip("_")
     return keep or default
 

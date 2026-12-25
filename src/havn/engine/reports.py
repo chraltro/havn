@@ -27,6 +27,7 @@ import re
 import secrets
 import smtplib
 import ssl
+import unicodedata
 from dataclasses import dataclass, field
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
@@ -47,7 +48,8 @@ CONDITION_OPS = {
 MAX_RECIPIENTS = 50
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$")
 _ENV_REF_RE = re.compile(r"^\$\{(\w+)\}$")
-_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,99}$")
+_NAME_PUNCTUATION = " _.-"
+MAX_NAME = 100
 
 
 class ReportError(Exception):
@@ -146,7 +148,7 @@ def find_report(conn: duckdb.DuckDBPyConnection, name_or_id: str) -> dict | None
         return report
     try:
         row = conn.execute(
-            f"SELECT {_REPORT_COLUMNS} FROM _havn.reports WHERE lower(name) = lower(?)", [name_or_id]
+            f"SELECT {_REPORT_COLUMNS} FROM _havn.reports WHERE lower(name) = lower(?)", [clean_name(name_or_id)]
         ).fetchone()
     except duckdb.CatalogException:
         return None
@@ -243,15 +245,38 @@ def validate_condition(condition: dict | None, widget_ids: set[str]) -> dict | N
     return out
 
 
+def clean_name(name: str | None) -> str:
+    """The one spelling of a name: "å" can also be typed as "a" and a combining ring."""
+    return unicodedata.normalize("NFC", name or "").strip()
+
+
+def _is_safe_name(name: str) -> bool:
+    """Letters and digits of any language, plus a little punctuation.
+
+    The name ends up in file names, mail headers, URLs and log lines, so
+    nothing that is a path part, a control or an invisible formatting
+    character is in the list, and it cannot start with a dot or a dash.
+    """
+    if not 1 <= len(name) <= MAX_NAME or not name[0].isalnum():
+        return False
+    # Marks (category M) are the vowel signs of scripts such as Devanagari.
+    return all(c.isalnum() or c in _NAME_PUNCTUATION or unicodedata.category(c)[0] == "M" for c in name)
+
+
+def _header_text(text: str) -> str:
+    """One line, without control characters: what a mail header can hold."""
+    return "".join(c for c in " ".join(text.split()) if unicodedata.category(c) != "Cc")
+
+
 def _validate_definition(conn: duckdb.DuckDBPyConnection, fields: dict, config) -> dict:
     from havn.engine.cron import CronError, parse_cron
     from havn.engine.dashboard_queries import FilterValueError, load_dashboard, runs_query, validate_viewer_inputs
 
     out = dict(fields)
     if "name" in out:
-        name = (out["name"] or "").strip()
-        if not _NAME_RE.match(name):
-            raise ReportError(400, "name: 1-100 letters, digits, spaces, '.', '_' or '-'")
+        name = clean_name(out["name"])
+        if not _is_safe_name(name):
+            raise ReportError(400, "name: 1-100 letters, digits, spaces, '.', '_' or '-', starting with a letter or digit")
         out["name"] = name
     dashboard = load_dashboard(conn, out["dashboard_id"])
     if dashboard is None:
@@ -595,7 +620,7 @@ def render_report(conn: duckdb.DuckDBPyConnection, report: dict, data: dict, con
     if description and report.get("condition"):
         subject = f"{subject}: {description}" if met else subject
     return RenderedReport(
-        subject=subject[:250],
+        subject=_header_text(subject)[:250],
         html=render_html(data, cids),
         text=render_text(data),
         attachments=attachments,
