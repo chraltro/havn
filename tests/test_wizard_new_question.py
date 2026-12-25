@@ -150,7 +150,7 @@ def step_to(c, body, action_id, values=None, text=None, expect=None) -> dict:
     assert r.status_code == 200, r.text
     body = settle(c, r.json())
     if expect:
-        assert body["step"]["state"] == expect, body["step"]
+        assert body["step"]["state"] == expect, json.dumps(body["step"], ensure_ascii=False)
     return body
 
 

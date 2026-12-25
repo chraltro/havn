@@ -57,6 +57,22 @@ All notable changes to havn are documented in this file.
   Without it, only a proxy on the same machine is believed, as before.
 - **Signing in is in Norwegian on a server whose default view is the simple view
   in Norwegian**, and creating the first account there leads to the simple view.
+- **Disconnect a source** from the simple view's sources page. The confirm step
+  names the answers that go with it. Data, login, script, jobs and the models
+  the wizard made are removed; anything made or changed in the engineer view
+  stays.
+- **Which company a Tripletex login is for** is shown on the last step and the
+  sources page. Connecting again with a login for another company asks first,
+  and an accounting office picks which client to load. The connector takes a
+  `company_id` for this. Not yet run against a real account.
+- **Tables loaded outside the simple view** are listed on its sources page with
+  the choice of what the language model may see. Their columns used to stay
+  hidden from the model without anyone being told. The question page says when a
+  table has undecided columns.
+- **`HAVN_TRIPLETEX_URL`** points the Tripletex connector at a stand-in server,
+  for demonstrations without an account. Only the environment `havn serve` was
+  started with can set it, and the simple view says that the data is from a test
+  server.
 
 ### Changed
 
@@ -137,6 +153,15 @@ All notable changes to havn are documented in this file.
   language model had answered but its answer was cut off or did not parse, no
   output tokens were recorded. The tokens the provider reports are now counted,
   also toward `ai.wizard.monthly_token_cap`.
+- After trying the sample company, Tripletex could not be connected in the same
+  workspace, and the wizard said so only after it had loaded the books. It now
+  says so before it asks for a token, and offers to remove the sample company
+  first.
+- "Go back" on the login step of a source asked for the login first.
+- Columns that hold a STRUCT, LIST, MAP or JSON value were suggested visible to
+  the language model even when a field inside them held personal data. They are
+  suggested hidden. Text columns named for a person's role, such as `selger` or
+  `kontaktperson`, are too.
 
 ## [0.5.0] - 2026-12-22
 

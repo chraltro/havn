@@ -14,6 +14,7 @@ import type {
   ReportList,
   ReportText,
   ReviewTable,
+  SourceTable,
 } from "./types";
 
 export { StatusError };
@@ -31,8 +32,9 @@ const drillQuery = (params: DrillParams, locale: Locale) =>
   ]);
 
 export const simple = {
-  create: (kind: string, locale: Locale) =>
-    request<Payload>("/wizard/sessions", { ...body({ kind, locale }), accept: [403] }),
+  /** `source` is the connection the session is about, for one that changes or removes it. */
+  create: (kind: string, locale: Locale, source?: string) =>
+    request<Payload>("/wizard/sessions", { ...body({ kind, locale, source }), accept: [403] }),
   // The wizard does its own waiting and retrying, so a dropped poll shows at once.
   session: (id: string) => request<Payload>(at(id), { retryable: false, accept: [404] }),
   answer: (id: string, data: { step_id: string; action: string; values?: unknown; text?: string | null }) =>
@@ -53,9 +55,11 @@ export const simple = {
   drill: (slug: string, params: DrillParams, locale: Locale) =>
     request<Drill>(`${answerAt(slug)}/drill?${drillQuery(params, locale)}`, { accept: [403] }),
 
+  tables: () => request<{ tables: SourceTable[]; can_decide: boolean }>("/simple/tables"),
+  /** `name` is a source's, or `schema.table` for a table that has none. */
   visibility: (name: string, locale: Locale) =>
     request<{ tables: ReviewTable[] }>(`/simple/sources/${encodeURIComponent(name)}/visibility?${lang(locale)}`, {
-      accept: [403, 404],
+      accept: [403, 404, 409],
     }),
   saveVisibility: (name: string, decisions: Decisions, locale: Locale) =>
     request<{ tables: ReviewTable[] }>(`/simple/sources/${encodeURIComponent(name)}/visibility?${lang(locale)}`, {

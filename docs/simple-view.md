@@ -73,24 +73,52 @@ dated from that day until today.
   than 10,000 customers, is more than Tripletex returns for one request. The
   load then stops with an error.
 
+The last step and the sources page name the company, with its organisation
+number. The language model is not told. Connecting again with a login for another
+company stops and asks before anything is replaced.
+
+An accounting office can use its own token. When the token opens the books of
+several companies, a step asks which one to load. A project holds one. havn
+lists the clients with `GET /company/>withLoginAccess` and logs in with the
+client's id as the user name (`company_id` in the engineer view and with
+`havn connect`).
+
 A commercial integration with a consumer token and an employee token, or a
 Tripletex test account, is set up from the engineer view or with
 `havn connect tripletex --set auth_mode=consumer_token --set environment=test`.
 
-The connector is built from Tripletex's API document and has not yet been run
-against a real account.
+The connector is built from Tripletex's API document (version 2.75.25) and its
+developer pages, and has not yet been run against a real account, neither for a
+company's own token nor for an accounting office's.
+
+### Demonstrate without an account
+
+Whoever runs havn can set `HAVN_TRIPLETEX_URL` in the environment of
+`havn serve` to the address of a server that stands in for Tripletex, for
+example `http://tripletex-mock:8080/v2`. Every request then goes there, token
+included, from the wizard and from every later load. Plain http is accepted for
+this machine and for a host name without dots, such as a container on the same
+network; anything else must be https. The token step, the last step and the
+sources page then say "Test server, not Tripletex".
+
+The variable has to be in the server's own environment: it is not read from a
+project's `.env`, and no form or API call sets it. A source connected this way
+stops loading, with an error, when the variable is gone. It does not turn to
+Tripletex.
 
 ## One connection per source
 
 Each source loads into its own fixed tables, so a project has one connection to
 it. Connecting the same source again replaces the connection: the next load
 brings in the new account's data, and the answers already saved are then about
-that data. The form says so first. A connection made in the engineer view is
+that data. The form says so first. The old login stays in use until the new one
+has loaded. A connection made in the engineer view is
 left alone, and has to be changed there.
 
 Different sources live side by side, each with its own job. Two of the same
 kind, such as two accounting systems, do not: both would fill the same shared
-tables.
+tables. Picking Tripletex while the sample company is connected offers to remove
+the sample company first.
 
 An answer over two sources is in both their jobs, and each of those jobs loads
 both sources before it builds the answer.
@@ -119,6 +147,29 @@ Overdue days are counted to the latest invoice date in the data, not to today,
 so the number and the control it is compared with stay the same between two
 loads.
 
+## Disconnect a source
+
+"Koble fra" / "Disconnect" on the sources page removes what connecting the
+source made: its landing tables, login, ingest script, connection, update job
+and column choices, and the models and metrics the wizard wrote on top of it.
+Answers that read the source go too, and the confirm step names them. It needs
+the same permissions as connecting.
+
+What someone made or changed in the engineer view stays, and so does a model of
+the wizard's that such a model reads. The confirm step lists what stops working.
+If the ingest script itself was changed, the source has to be disconnected in
+the engineer view. For a source connected with 0.5.0, which kept no record of
+its script, a copy is left in `.havn/wizard/removed/`.
+
+## Tables loaded some other way
+
+A question can also read landing and bronze tables that a script or an engineer
+made. The language model is told that such a table exists and what its columns
+are called, and nothing about a column until someone has chosen to show it. The
+sources page lists these tables under "Andre tabeller" / "Other tables" with the
+same choice, and the question page says when a table has columns nobody has
+decided on. A column that appears in a source later shows up there too.
+
 ## Who can do what
 
 | Action | Permissions |
@@ -129,7 +180,7 @@ loads.
 | Read a prepared meeting report | `read` |
 | Write, prepare, share or delete a meeting report | `write` |
 | Have a meeting report drafted on a schedule | `write`, `execute` |
-| Connect a source | `write`, `execute`, `manage_secrets`, `manage_users` |
+| Connect or disconnect a source | `write`, `execute`, `manage_secrets`, `manage_users` |
 | Change what the language model may see | `manage_users` |
 
 Answers and the rows behind them are read as the signed-in user, so masking and

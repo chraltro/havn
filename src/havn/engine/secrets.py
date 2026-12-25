@@ -13,6 +13,12 @@ import re
 from pathlib import Path
 
 
+#: For the server alone. A project's .env is written through the API, and what is
+#: in os.environ reaches every script, so these are never copied from one to the
+#: other. (server/setup_guard.py reads the setup code from the file itself.)
+OPERATOR_ONLY = frozenset({"HAVN_TRIPLETEX_URL", "HAVN_SETUP_CODE"})
+
+
 def load_env(project_dir: Path) -> dict[str, str]:
     """Load secrets from .env file into os.environ. Returns loaded keys."""
     env_path = project_dir / ".env"
@@ -32,9 +38,7 @@ def load_env(project_dir: Path) -> dict[str, str]:
         # Strip surrounding quotes
         if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
             value = value[1:-1]
-        # The setup code is for the server alone (server/setup_guard.py), and
-        # what is in os.environ reaches every script.
-        if key != "HAVN_SETUP_CODE":
+        if key not in OPERATOR_ONLY:
             os.environ[key] = value
         loaded[key] = value
 
@@ -94,7 +98,8 @@ def set_secret(project_dir: Path, key: str, value: str) -> None:
         os.chmod(env_path, 0o600)
     except OSError:
         pass
-    os.environ[key] = value
+    if key not in OPERATOR_ONLY:
+        os.environ[key] = value
 
 
 def delete_secret(project_dir: Path, key: str) -> bool:
@@ -116,7 +121,8 @@ def delete_secret(project_dir: Path, key: str) -> bool:
 
     if found:
         env_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        os.environ.pop(key, None)
+        if key not in OPERATOR_ONLY:
+            os.environ.pop(key, None)
 
     return found
 

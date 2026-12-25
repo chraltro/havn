@@ -131,6 +131,19 @@ export interface Source {
   rows: number;
   last_sync_at: string | null;
   status: "ok" | "failed" | "never";
+  /** The rows came from a stand-in for the system the source is named after. */
+  test_server?: boolean;
+  /** Whose books these are, with the organisation number, when the system tells. */
+  company?: string | null;
+}
+
+/** A table a question can read. `source` is null when it was loaded outside this view. */
+export interface SourceTable {
+  schema: string;
+  name: string;
+  source: string | null;
+  columns: number;
+  undecided: number;
 }
 
 export interface Home {

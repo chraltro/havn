@@ -95,6 +95,17 @@ def get_visibility(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> 
     return {str(c): bool(v) for c, v in rows}
 
 
+def decided_columns(conn: duckdb.DuckDBPyConnection) -> dict[str, set[str]]:
+    """``schema.table`` → its columns somebody has decided on, shown or hidden."""
+    out: dict[str, set[str]] = {}
+    if _visibility_table_ready(conn):
+        for schema, table, column in conn.execute(
+            "SELECT schema_name, table_name, column_name FROM _havn.ai_column_visibility"
+        ).fetchall():
+            out.setdefault(f"{schema}.{table}", set()).add(str(column))
+    return out
+
+
 def _visibility_table_ready(conn: duckdb.DuckDBPyConnection) -> bool:
     try:
         return bool(conn.execute(
@@ -103,6 +114,21 @@ def _visibility_table_ready(conn: duckdb.DuckDBPyConnection) -> bool:
         ).fetchall())
     except duckdb.Error:
         return False
+
+
+def forget_visibility(conn: duckdb.DuckDBPyConnection, tables: list[tuple[str, str]], username: str) -> None:
+    """Delete the decisions for ``(schema, table)`` pairs that no longer exist."""
+    if not _visibility_table_ready(conn):
+        return
+    from havn.engine.audit import log_audit
+
+    for schema, table in tables:
+        conn.execute("DELETE FROM _havn.ai_column_visibility WHERE schema_name = ? AND table_name = ?",
+                     [schema.lower(), table.lower()])
+        try:
+            log_audit(conn, username, "ai_visibility_change", f"{schema.lower()}.{table.lower()}", "forgotten")
+        except Exception:  # noqa: BLE001 - the audit row is best effort, as in set_visibility
+            continue
 
 
 def set_visibility(
@@ -159,6 +185,21 @@ def is_visible(visibility: dict[str, bool], column: str) -> bool:
 _PERSON_TOKENS = {"name", "navn", "fornavn", "etternavn", "contact", "kontakt"}
 # Tokens that make a name column a person's name wherever it is.
 _PERSON_QUALIFIERS = {"first", "last", "fornavn", "etternavn", "contact", "kontakt", "person"}
+# Norwegian writes compounds as one word. These end in ``navn`` or ``name`` and
+# name a thing; any other compound (``kundenavn``, ``fullname``) may name a person.
+_THING_NAMES = (
+    "produkt", "vare", "artikkel", "konto", "prosjekt", "avdeling", "kategori", "gruppe", "land", "sted", "by",
+    "kommune", "butikk", "lager", "kampanje", "fil", "tabell", "kolonne", "enhet", "merke", "modell",
+    "file", "table", "column", "host", "domain", "path", "product", "item", "brand", "account", "project", "category",
+)
+# Words for someone's part in a thing. A text column that ends in one holds their
+# name (``selger``, ``Kundeansvarlig``), unless its values are numbers.
+_ROLE_ENDINGS = (
+    "person", "ansvarlig", "ansatt", "medarbeider", "selger", "leder", "behandler", "innkjoper", "kjoper", "bestiller",
+    "eier", "medlem", "elev", "pasient", "foresatt", "leietaker", "forer", "sjafor", "montor", "konsulent", "signatur",
+    "attestant", "kunde", "leverandor", "employee", "owner", "manager", "seller", "salesperson", "buyer", "member",
+    "patient", "tenant", "driver", "consultant", "customer", "supplier", "client", "assignee",
+)
 # Tables whose rows are never people: a bare ``name`` there names a product,
 # an account or an organisation. Customers, suppliers and companies are left
 # out on purpose: a customer can be a private person, and a sole
@@ -176,7 +217,7 @@ _FREE_TEXT_TOKENS = {
 }
 _CONTACT_PARTS = (
     "email", "epost", "e_post", "phone", "telefon", "mobil", "address", "adresse",
-    "birth", "fodsel", "ssn", "fnr", "personnummer", "iban", "kontonummer", "account_number",
+    "tlf", "birth", "fodsel", "fodt", "ssn", "fnr", "personnummer", "iban", "kontonummer", "account_number",
 )
 _LEDGER_PARTS = ("kontonummer", "account_number")
 _LEDGER_TABLE_WORDS = ("ledger", "posting", "hovedbok", "konto", "account", "voucher", "bilag")
@@ -184,6 +225,19 @@ _LEDGER_TABLE_WORDS = ("ledger", "posting", "hovedbok", "konto", "account", "vou
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 _PHONE_RE = re.compile(r"^(?:\+47|0047)?\d{8}$")
 _ELEVEN_RE = re.compile(r"^\d{11}$")
+
+
+def _tokens(name: str) -> list[str]:
+    """The words of a column name: ``contactPerson``, ``Contact person`` and ``contact_person`` are the same two."""
+    parted = re.sub(r"(?<=[a-z0-9æøå])(?=[A-ZÆØÅ])", "_", str(name))
+    return [t for t in re.split(r"[^0-9a-zæøå]+", parted.lower()) if t]
+
+
+def _person_compound(token: str) -> bool:
+    for ending in ("navn", "name"):
+        if token.endswith(ending) and token not in _PERSON_TOKENS:
+            return token[:-len(ending)] not in _THING_NAMES
+    return False
 
 
 def _name_person(column: str, table: str) -> bool:
@@ -195,7 +249,9 @@ def _name_person(column: str, table: str) -> bool:
     person-table word. That keeps ``product.name`` and ``ledger_account.name``
     visible and hides ``customer.name`` and ``account_users.name``.
     """
-    tokens = column.lower().split("_")
+    tokens = _tokens(column)
+    if any(_person_compound(t) for t in tokens):
+        return True
     if not any(t in _PERSON_TOKENS for t in tokens):
         return False
     plain_name = tokens[-1] in ("name", "navn")
@@ -209,7 +265,7 @@ def _name_person(column: str, table: str) -> bool:
 
 
 def _name_contact(column: str, table: str) -> bool:
-    col = column.lower()
+    col = "_".join(_tokens(column)).replace("ø", "o")
     table_l = table.lower()
     for part in _CONTACT_PARTS:
         if part not in col:
@@ -220,10 +276,15 @@ def _name_contact(column: str, table: str) -> bool:
     return False
 
 
+def _name_role(column: str) -> bool:
+    tokens = _tokens(column)
+    return bool(tokens) and tokens[-1].replace("ø", "o").replace("å", "a").endswith(_ROLE_ENDINGS)
+
+
 def _name_free_text(column: str) -> bool:
     """A column people write in. ``Faktura 10023 Kari Nordmann`` is too short for the value check."""
-    tokens = column.lower().split("_")
-    return tokens[-1] in _FREE_TEXT_TOKENS and "credit" not in tokens
+    tokens = _tokens(column)
+    return bool(tokens) and tokens[-1] in _FREE_TEXT_TOKENS and "credit" not in tokens
 
 
 def _mod11(digits: str, weights: tuple[int, ...]) -> int | None:
@@ -287,29 +348,135 @@ def _columns(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> list[t
     return [(str(c), str(t)) for c, t in rows]
 
 
+_NESTED_RE = re.compile(r"^(STRUCT|MAP|UNION|JSON|VARIANT)\b|\]$", re.IGNORECASE)
+_KEYED_RE = re.compile(r"\b(MAP|JSON|VARIANT)\b", re.IGNORECASE)
+_WHOLE_NUMBER_RE = re.compile(r"^U?(BIG|HUGE)INT$", re.IGNORECASE)
+
+
+def _is_nested(col_type: str) -> bool:
+    """A column whose value holds more columns, or a list of them."""
+    return bool(_NESTED_RE.search(col_type.strip()))
+
+
+def _type_fields(col_type: str) -> list[str]:
+    """Every field name inside a nested type: ``STRUCT(a INTEGER, b STRUCT("c d" VARCHAR)[])`` has a, b and c d."""
+    out: list[str] = []
+
+    def walk(t) -> None:
+        try:
+            children = t.children
+        except duckdb.Error:  # a type without parts
+            return
+        for name, child in children:
+            if not hasattr(child, "children"):
+                continue
+            if t.id in ("struct", "union") and name:
+                out.append(str(name))
+            walk(child)
+
+    try:
+        walk(duckdb.type(col_type))
+    except (duckdb.Error, RuntimeError):
+        # A type only this connection knows. Its quoted and bare words include every field name.
+        out += [a or b for a, b in re.findall(r'"((?:[^"]|"")+)"|([A-Za-z_]\w*)', col_type)]
+    return out
+
+
+def _json_keys(value: Any, found: set[str], depth: int = 0) -> None:
+    if depth > 8 or len(found) > 500:
+        return
+    if isinstance(value, dict):
+        for k, v in value.items():
+            found.add(str(k))
+            _json_keys(v, found, depth + 1)
+    elif isinstance(value, list):
+        for v in value[:20]:
+            _json_keys(v, found, depth + 1)
+
+
+def _parsed(values: list[str]) -> list[Any]:
+    """The values that are JSON objects or lists."""
+    import json
+
+    out = []
+    for v in values:
+        if v.lstrip()[:1] in ("{", "["):
+            try:
+                out.append(json.loads(v))
+            except (ValueError, RecursionError):
+                continue
+    return out
+
+
+def _nested_reason(fields) -> str:
+    """Why a nested column is suggested hidden: a field in it that names a person or a contact, else that it is nested."""
+    # The table does not say what a field inside a value is about, so no business table exempts it.
+    for f in fields:
+        if _name_person(f, ""):
+            return "nested_person"
+        if _name_contact(f, ""):
+            return "nested_contact"
+    return "nested"
+
+
+def _column_reason(column: str, col_type: str, table: str, values_of) -> str | None:
+    """Why to suggest hiding ``column``, or None. ``values_of()`` reads up to :data:`DETECT_VALUES` of its values as text."""
+    if _name_person(column, table):
+        return "name_person"
+    if _name_contact(column, table):
+        return "name_contact"
+    if _is_nested(col_type):
+        fields = _type_fields(col_type)
+        if _KEYED_RE.search(col_type):
+            found: set[str] = set()
+            for v in _parsed(values_of()):
+                _json_keys(v, found)
+            fields += sorted(found)
+        return _nested_reason(fields)
+    kind = col_type.upper()
+    if kind.startswith("VARCHAR"):
+        if _name_free_text(column):
+            return "free_text"
+        values = values_of()
+        if _name_role(column) and any(any(ch.isalpha() for ch in v) for v in values):
+            return "name_person"
+        parsed = _parsed(values)
+        if values and len(parsed) / len(values) >= DETECT_SHARE:
+            found = set()
+            for v in parsed:
+                _json_keys(v, found)
+            return _nested_reason(sorted(found))
+        return _value_reason(values, col_type)
+    if kind.startswith("ENUM"):
+        return _value_reason(values_of(), "VARCHAR")
+    if _WHOLE_NUMBER_RE.match(kind):
+        # Eleven digits with the right control digit. Eight digits prove nothing here: ids and amounts have them too.
+        if _share(values_of(), lambda v: valid_birth_number(v.zfill(11)) or valid_bank_account(v.zfill(11))
+                  if len(v) in (10, 11) else False) >= DETECT_SHARE:
+            return "value_national_id"
+    return None
+
+
 def detect_columns(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> list[dict]:
     """A show or hide suggestion for each column, with the reason for a hide.
 
     Plain code, no model. Value checks read up to :data:`DETECT_VALUES`
-    non-null values of a text column in the server and keep none of them.
+    non-null values of a column in the server and keep none of them.
     """
     out = []
     rel = _relation(schema, table)
     for column, col_type in _columns(conn, schema, table):
-        reason = None
-        if _name_person(column, table):
-            reason = "name_person"
-        elif _name_contact(column, table):
-            reason = "name_contact"
-        elif col_type.upper().startswith("VARCHAR") and _name_free_text(column):
-            reason = "free_text"
-        elif col_type.upper().startswith("VARCHAR"):
-            values = [
+
+        def values_of(column=column, col_type=col_type) -> list[str]:
+            # A MAP prints as {k=v}; as JSON its keys can be told from its values.
+            text = f"CAST(to_json({_q(column)}) AS VARCHAR)" if _is_nested(col_type) else f"CAST({_q(column)} AS VARCHAR)"
+            return [
                 str(r[0]) for r in conn.execute(
-                    f"SELECT {_q(column)} FROM {rel} WHERE {_q(column)} IS NOT NULL LIMIT {DETECT_VALUES}"
+                    f"SELECT {text} FROM {rel} WHERE {_q(column)} IS NOT NULL LIMIT {DETECT_VALUES}"
                 ).fetchall()
             ]
-            reason = _value_reason(values, col_type)
+
+        reason = _column_reason(column, col_type, table, values_of)
         out.append({
             "column": column,
             "type": col_type,
