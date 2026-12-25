@@ -131,6 +131,9 @@ All notable changes to havn are documented in this file.
 - **The metric `havn_warehouse_size_bytes` was always 0.** It is now measured at
   each scrape: the file of a DuckDB warehouse, the Parquet files of a DuckLake
   one.
+- **Webhook events were never deleted from `_havn.webhook_staging`** after they
+  had been moved to `landing`, so the table kept growing. They now go about an
+  hour after they arrived. An event that has not been moved is never deleted.
 - A user with the attribute `simple_only` got 403 on public dashboard links that
   open for anyone who is not signed in. A dashboard link that needs an account
   still refuses them.
