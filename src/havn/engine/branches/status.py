@@ -402,6 +402,7 @@ def build_branch(
         results = run_transform(
             conn, project_dir / "transform", targets=plan, force=force,
             project_dir=project_dir, db_config=config.database, defer=spec,
+            assertion_alerts=False,
         ) or {}
 
     from havn.engine.deploy import _OK_STATUSES

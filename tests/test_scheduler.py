@@ -1,6 +1,5 @@
 """Tests for the scheduler."""
 
-from pathlib import Path
 
 from havn.engine.scheduler import SchedulerThread, get_scheduled_streams
 

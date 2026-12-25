@@ -77,10 +77,13 @@ In the web UI, **Data Sources** (under **Data**) has the same list, with a butto
 
 The state is stored in `_havn.cdc_state`: `connector_name`, `table_name`, `cdc_mode`, `watermark_value`, `file_mtime`, `last_sync_at` and `rows_synced`.
 
+`cdc_mode` records how a table was fetched: `high_watermark`, `file_tracking` or `full_refresh`. It is not a setting. havn reads no `cdc_mode` or `cdc_column` for single tables from `project.yml`; what a sync does is decided by its script in `ingest/`.
+
 ## Good to Know
 
 - The source should have an index on the watermark column, or every sync reads the whole table there.
 - A row that is saved with an older value than the watermark is never fetched. This happens when a long transaction in the source commits late.
+- A connector sync does not wake a [live model](live-models.md). Add `advance_source` to the script if one reads the table; see [Sources, sequences and watermarks](live-models.md#sources-sequences-and-watermarks).
 - Reset the watermark when the source table gets a new column. Adding rows to a table with other columns fails.
 
 ## Related Pages

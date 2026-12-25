@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
 from dataclasses import dataclass
 from typing import Callable
 
@@ -34,6 +35,11 @@ from havn.engine.utils import validate_identifier
 logger = logging.getLogger("havn.streaming.webhook")
 
 STAGING_TABLE = "_havn.webhook_staging"
+
+#: How long a flushed event stays in the staging table, and how often the
+#: worker deletes the ones past that, in seconds.
+KEEP_FLUSHED = 3600
+PURGE_INTERVAL = 600
 
 
 # ---------------------------------------------------------------------------
@@ -123,6 +129,7 @@ class FlushWorker:
         self._batch_size = batch_size
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._next_purge = 0.0  # on the monotonic clock; 0 means at the first pass
         self.stats = FlushStats()
 
     def start(self) -> None:
@@ -153,7 +160,20 @@ class FlushWorker:
                 self.stats.errors += 1
                 self.stats.last_error = str(e)[:500]
                 logger.warning("flush loop error: %s", e)
+            self._purge_when_due()
             self._stop.wait(self._interval)
+
+    def _purge_when_due(self) -> None:
+        """Delete old flushed events, at most once per ``PURGE_INTERVAL``."""
+        if time.monotonic() < self._next_purge:
+            return
+        self._next_purge = time.monotonic() + PURGE_INTERVAL
+        try:
+            deleted = self.purge_flushed(KEEP_FLUSHED)
+            if deleted:
+                logger.debug("deleted %d flushed webhook events", deleted)
+        except Exception as e:
+            logger.warning("could not delete flushed webhook events: %s", e)
 
     def flush_once(self) -> int:
         """Drain one batch. Returns rows flushed this call."""
@@ -256,23 +276,26 @@ class FlushWorker:
             logger.warning("live advance for %s failed: %s", target, e)
         return len(ids)
 
-    def purge_flushed(self, older_than_seconds: int = 3600) -> int:
-        """Delete flushed rows older than ``older_than_seconds`` (housekeeping)."""
+    def purge_flushed(self, older_than_seconds: int = KEEP_FLUSHED) -> int:
+        """Delete flushed events older than ``older_than_seconds``; return how many.
+
+        ``flushed`` is set by a statement of its own, after the one that wrote
+        the event to its landing table has committed. An event with the flag
+        is therefore in landing; one whose flush failed or is still running
+        does not have it, and stays whatever its age.
+        """
         conn, owns = self._acquire_conn()
         try:
             WebhookStaging.ensure(conn)
-            res = conn.execute(
+            row = conn.execute(
                 f"""
                 DELETE FROM {STAGING_TABLE}
                 WHERE flushed = true
                   AND received_at < current_timestamp - INTERVAL '1 second' * ?
                 """,
                 [older_than_seconds],
-            )
-            try:
-                return res.rowcount  # type: ignore[attr-defined]
-            except Exception:
-                return 0
+            ).fetchone()
+            return int(row[0]) if row else 0
         finally:
             if owns:
                 try:

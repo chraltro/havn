@@ -629,6 +629,7 @@ def run_deploy(
             results = run_transform(
                 conn, co.path / "transform", targets=planned,
                 db_path=db_path, project_dir=co.path, pipeline_run_id=record["id"],
+                assertion_alerts=False,
             ) or {}
             record["results"] = {n: results.get(n) for n in planned}
             not_built = {n: s for n, s in record["results"].items() if s not in _OK_STATUSES}

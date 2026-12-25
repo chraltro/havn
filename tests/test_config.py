@@ -1,6 +1,5 @@
 """Tests for project configuration."""
 
-from pathlib import Path
 
 import pytest
 from pydantic import ValidationError

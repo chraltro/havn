@@ -149,6 +149,23 @@ All notable changes to havn are documented in this file.
 
 ### Fixed
 
+- **A misspelled setting value in `@config` or `@model` was built anyway.** An
+  unknown `incremental_strategy`, such as `mrege`, loaded the model with the
+  default strategy, and an unknown `on_schema_change` counted as the default. An unknown
+  `materialized`, `incremental_strategy`, `on_schema_change`, `strategy`,
+  `hard_deletes` or `batch_size` now fails `havn validate` and the build of that
+  model, also when the setting has no effect on it or the model was built
+  before. The message names the allowed values and the closest one.
+- **`alerts.on_assertion_failure` did nothing.** When an assertion rejects a
+  model in `havn transform`, a stream or a job, an alert now names the model and
+  the assertion. It is on unless you set it to `false`, whatever `on_failure`
+  is, and comes besides the alert that the run failed. Assertions with severity `warn` send none.
+- **The metric `havn_warehouse_size_bytes` was always 0.** It is now measured at
+  each scrape: the file of a DuckDB warehouse, the Parquet files of a DuckLake
+  one.
+- **Webhook events were never deleted from `_havn.webhook_staging`** after they
+  had been moved to `landing`, so the table kept growing. They now go about an
+  hour after they arrived. An event that has not been moved is never deleted.
 - A user with the attribute `simple_only` got 403 on public dashboard links that
   open for anyone who is not signed in. A dashboard link that needs an account
   still refuses them.

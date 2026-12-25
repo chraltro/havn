@@ -19,6 +19,7 @@ from .build_helpers import (
     _temp_columns,
     resolve_query,
 )
+from .config_checks import check_config_values
 from .discovery import (
     _clear_block,
     _compute_upstream_hash,
@@ -391,6 +392,8 @@ def execute_model(
     from havn.engine.observability import ROWS_PROCESSED, TRANSFORM_DURATION
     from havn.engine.resource_manager import get_resource_manager
 
+    check_config_values(model)
+
     if model.materialized == "ephemeral":
         # Nothing to build: consumers carry the query as a CTE. The only work
         # is clearing whatever an earlier materialization left behind.
@@ -640,6 +643,9 @@ def _execute_single_model(
     py_output: list[str] = []
     try:
         ensure_meta_table(conn)
+        # Before change detection: a model built before its typo was refused
+        # would otherwise be skipped as unchanged.
+        check_config_values(model)
         model.upstream_hash = _compute_upstream_hash(model, model_map)
 
         if model.materialized == "ephemeral":
