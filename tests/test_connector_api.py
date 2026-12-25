@@ -1,6 +1,5 @@
 """Tests for the connector API endpoints."""
 
-from pathlib import Path
 
 import duckdb
 import pytest

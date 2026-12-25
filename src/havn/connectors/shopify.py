@@ -58,7 +58,6 @@ class ShopifyConnector(BaseConnector):
     ]
 
     def test_connection(self, config: dict[str, Any]) -> dict:
-        import json
         from urllib.request import Request, urlopen
 
         store = config.get("store", "")
