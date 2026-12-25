@@ -1,4 +1,4 @@
-import { figure, measured, period, sentence } from "./format";
+import { figure, figures, measured, period, sentence } from "./format";
 import { STRINGS, tr, type StringId } from "./strings";
 import type { Check, Headline, Locale } from "./types";
 
@@ -49,6 +49,16 @@ export function headlineSentence(locale: Locale, h: Headline, columns: string[],
         period: before.charAt(0).toUpperCase() + before.slice(1),
         value: measured(locale, h.previous, h.unit),
       }),
+    );
+  }
+  for (const a of h.also ?? []) {
+    const say = figures(locale, a.previous === null ? [a.value] : [a.value, a.previous]);
+    const value = say(a.value);
+    const before = a.previous !== null && h.previous_period;
+    parts.push(
+      before
+        ? tr(locale, "figure.also", { label: a.label, value, previous: say(a.previous!), period: period(locale, h.previous_period!, h.grain) })
+        : tr(locale, "figure.also_alone", { label: a.label, value }),
     );
   }
   return parts.join(" ");

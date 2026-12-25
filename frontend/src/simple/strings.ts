@@ -130,6 +130,8 @@ export const STRINGS = {
   },
   "figure.in": { nb: "i {period}", en: "in {period}" },
   "figure.largest": { nb: "Størst er {label} med {value}.", en: "The largest is {label} with {value}." },
+  "figure.also": { nb: "{label}: {value}, mot {previous} i {period}.", en: "{label}: {value}, against {previous} in {period}." },
+  "figure.also_alone": { nb: "{label}: {value}.", en: "{label}: {value}." },
   "figure.previous": { nb: "{period} viste {value}.", en: "{period} showed {value}." },
 
   "checks.title": { nb: "Kontroller", en: "Checks" },

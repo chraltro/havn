@@ -70,6 +70,8 @@ export interface Headline {
   previous_period: string | null;
   count: number | null;
   top: { label: string; value: number } | null;
+  /** The answer's other numbers in the same period, and in the one before. */
+  also?: { label: string; value: number; previous: number | null }[];
   /** What the figure counts: "%", "dager". */
   unit?: string | null;
   /** The number came out as something that cannot be, and is left out. */

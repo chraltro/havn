@@ -79,8 +79,12 @@ def test_an_answer_over_both_sources(project, provider):  # noqa: F811
         # A question about the books alone gets the books' job and nothing else.
         body = step_to(c, start_question(c), "continue", {"selected": ["gross_margin_per_month"]}, expect="plan_review")
         body = step_to(c, body, "build", expect="result")
+        head, rows = body["step"]["props"]["headline"], body["step"]["props"]["table"]["rows"]
+        (also,) = head["also"]
+        assert also["label"] and [also["value"], also["previous"]] == [r[2] for r in rows[:2]] and rows[0][0] == head["period"]
         body = step_to(c, body, "confirm", expect="schedule")
         step_to(c, body, "save", {"selected": "weekly"}, expect="question_done")
+        assert c.get("/api/simple/answers/gross-margin-per-month").json()["headline"]["also"] == head["also"]
         jobs = project / "orchestration"
         assert [p.name for p in jobs.glob("*.yml")] == ["simple-demo-accounting.yml"]
         books = yaml.safe_load((jobs / "simple-demo-accounting.yml").read_text())

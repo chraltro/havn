@@ -149,6 +149,20 @@ def answer_sql(answer: dict, metrics: dict) -> str:
 HEADLINE_PERIODS = 24
 
 
+def _beside(head: dict, metrics: list[str], names: list[str], table: dict) -> list[dict]:
+    """The answer's other metrics in the figure's period and the one before, from the rows already read."""
+    at = names.index(str(head["grain"]).lower())
+    rows = {str(r[at])[:10]: r for r in table["rows"]}
+    now, before = (rows.get(str(head[k])[:10]) for k in ("period", "previous_period"))
+    masked = {m.lower() for m in table.get("masked") or []}
+    out = []
+    for m in metrics:
+        if m.lower() in names and m.lower() not in masked and now and now[names.index(m.lower())] is not None:
+            i = names.index(m.lower())
+            out.append({"metric": m, "value": now[i], "previous": before[i] if before else None})
+    return out
+
+
 def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict:
     """The one figure that stands for the answer, and the facts a sentence about it may use.
 
@@ -163,13 +177,14 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict
     from havn.engine.wizard.reconcile import mostly_outside, out_of_bounds
 
     spec = QuerySpec.from_dict(answer["spec"])
+    spec_metrics = list(spec.metrics)
     metric, grain, dims = spec.metrics[0], spec.grain, spec.dimensions
     spec.metrics, spec.dimensions = [metric], []
     spec.order_by = [OrderTerm(grain)] if grain else []
     spec.limit = HEADLINE_PERIODS if grain else None
     totals = read_rows(conn, compile_spec(spec, metrics), user)["rows"]
     out: dict[str, Any] = {"value": None, "metric": metric, "grain": grain, "period": None, "previous": None,
-                           "previous_period": None, "count": None, "top": None, "periods": [], "impossible": False, "comparison": None}
+                           "previous_period": None, "count": None, "top": None, "periods": [], "impossible": False, "comparison": None, "also": []}
     names = [c.lower() for c in table["columns"]]
     if metric.lower() in names and mostly_outside([r[names.index(metric.lower())] for r in table["rows"]], answer):
         # New data can make a number that was right impossible. It is then no answer to show.
@@ -199,6 +214,8 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict
 
     if out_of_bounds(out["value"], answer):
         return {**out, "value": None, "previous": None, "periods": [], "comparison": None, "impossible": True}
+    if grain and not dims and grain.lower() in names and not table["truncated"]:
+        out["also"] = _beside(out, spec_metrics[1:], names, table)
     if not dims or metric.lower() not in names or table["truncated"]:
         return out
     at = names.index(metric.lower())

@@ -198,6 +198,8 @@ All notable changes to havn are documented in this file.
   went.
 - A `.dpnb` file made with **+** on a folder in the file list was empty and did
   not open as a notebook.
+- **Simple view:** the sentence under a figure also gives the answer's second number,
+  so a question about the margin is answered in percent and not only in kroner.
 - **Simple view:** an answer to a question about one month shows that month first,
   and not the newest one.
 - **Simple view:** a budget or forecast is no longer asked about as if it could be
