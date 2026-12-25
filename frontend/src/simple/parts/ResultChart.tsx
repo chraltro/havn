@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { niceScale } from "../../chartUtils";
 import { useCopy } from "../context";
-import { figure, measured, period, sentence, whole } from "../format";
+import { figures, measured, period, sentence, whole } from "../format";
 import { columnLabel } from "../strings";
 import type { Chart, Headline, Locale, Table } from "../types";
 
@@ -132,6 +132,7 @@ function Largest({ table, chart }: { table: Table; chart: Chart }) {
     .sort((a, b) => b[value] - a[value])
     .slice(0, TOP);
   if (rows.length < 2) return null;
+  const write = figures(locale, rows.map((r) => r[value]));
   const most = Math.max(...rows.map((r) => Math.abs(r[value]))) || 1;
   return (
     <figure className="sv-chart">
@@ -145,7 +146,7 @@ function Largest({ table, chart }: { table: Table; chart: Chart }) {
             <span className="sv-bar-track" aria-hidden="true">
               <span style={{ width: `${(Math.abs(r[value]) / most) * 100}%` }} />
             </span>
-            <span className="sv-num">{figure(locale, r[value])}</span>
+            <span className="sv-num">{write(r[value])}</span>
           </li>
         ))}
       </ol>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amount, cell, figure, measured, period, when } from "../format";
+import { amount, cell, decimals, figure, figures, measured, period, when } from "../format";
 import { columnLabel, STRINGS, tr } from "../strings";
 import { checksLine, headlineSentence } from "../summary";
 import { fixtures } from "./helpers";
@@ -67,6 +67,18 @@ describe("format", () => {
     expect(measured("en", 84.5, "%")).toBe("84.50%");
     expect(plain(measured("nb", 31, "dager"))).toBe("31 dager");
     expect(measured("nb", 31, null)).toBe("31");
+  });
+});
+
+describe("numbers in one column", () => {
+  it("have the same decimals, whatever noise a float carries", () => {
+    expect(decimals([100, 100.00000000000001, null], "DOUBLE")).toBe(0);
+    expect(cell("nb", 100.00000000000001, { name: "share", type: "DOUBLE" })).toBe("100");
+    expect(decimals([100, 61.68], "DOUBLE")).toBe(2);
+    expect(cell("nb", 100, { name: "share", type: "DOUBLE" }, 2)).toBe("100,00");
+    expect(plain(measured("nb", 99.99999999999999, "%"))).toBe("100 %");
+    const write = figures("nb", [100, 88.13]);
+    expect([write(100), write(88.13)]).toEqual(["100,00", "88,13"]);
   });
 });
 

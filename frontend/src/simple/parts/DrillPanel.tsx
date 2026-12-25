@@ -14,6 +14,8 @@ export interface DrillAt {
   value: number;
   /** The number's column type: a count has no decimals. */
   type?: string;
+  /** The decimals it has in the table it was pressed in. */
+  places?: number;
   /** The parameters in words: "november 2026, Aasen Landskap AS". */
   where: string;
 }
@@ -55,6 +57,7 @@ export default function DrillPanel({ at, load, onClose }: Props) {
     return () => root.classList.remove("sv-locked");
   }, []);
 
+  const shown = amount(locale, at.value, at.type, at.places);
   const sum = got?.aggregate_value ?? null;
   const same = sum !== null && Math.abs(sum - at.value) < 0.005;
   return createPortal(
@@ -62,7 +65,7 @@ export default function DrillPanel({ at, load, onClose }: Props) {
       <FocusTrap className="sv-sheet" labelledBy={title} onEscape={onClose} style={undefined} onClick={undefined}>
         <header className="sv-sheet-head">
           <div>
-            <h2 id={title}>{t("drill.title", { value: amount(locale, at.value, at.type) })}</h2>
+            <h2 id={title}>{t("drill.title", { value: shown })}</h2>
             {at.where && <p>{at.where}</p>}
           </div>
           <Button small onClick={onClose}>
@@ -90,13 +93,13 @@ export default function DrillPanel({ at, load, onClose }: Props) {
                 <Mark tone={same ? "pass" : "fail"} />
                 <span>
                   {t(same ? "drill.sum_same" : "drill.sum_differs", {
-                    value: amount(locale, sum, at.type),
-                    shown: amount(locale, at.value, at.type),
+                    value: amount(locale, sum, at.type, at.places),
+                    shown,
                   })}
                 </span>
               </p>
             )}
-            <DataTable table={without(got, Object.keys(at.params))} label={t("drill.title", { value: amount(locale, at.value, at.type) })} />
+            <DataTable table={without(got, Object.keys(at.params))} label={t("drill.title", { value: shown })} />
             {got.chain.length > 0 && (
               <section className="sv-section">
                 <h3>{t("drill.chain")}</h3>
