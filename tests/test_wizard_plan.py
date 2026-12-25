@@ -281,3 +281,17 @@ def test_helpers():
     assert local["controls"][0]["label"] == {"nb": "All invoices"}
     back = plain(local)
     assert back["title"] == "Revenue per customer" and back["controls"][0]["label"] == "All invoices"
+
+
+def test_the_prompt_the_schema_and_the_checks_agree_on_the_limits(ctx):
+    from havn.engine.wizard import prompts
+    from havn.engine.wizard.llm import validate_json
+    from havn.engine.wizard.plan import MAX_CONTROLS
+
+    plan = built_plan()
+    plan["controls"] = [dict(plan["controls"][0], id=f"c{i}") for i in range(MAX_CONTROLS)]
+    assert validate_json(plan, prompts.PLAN_SCHEMA) == [] and run(plan, ctx) == []
+    plan["controls"].append(dict(plan["controls"][0], id="one_more"))
+    assert validate_json(plan, prompts.PLAN_SCHEMA) and run(plan, ctx)
+    assert f"One to {MAX_CONTROLS} controls" in prompts.BUILD_PLAN
+    assert "<MAX" not in prompts.REPAIR_PLAN

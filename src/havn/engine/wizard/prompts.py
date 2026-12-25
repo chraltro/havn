@@ -7,6 +7,13 @@ then against what was offered.
 
 from __future__ import annotations
 
+from havn.engine.wizard.plan import (
+    AGGREGATES,
+    MAX_CONTROLS,
+    MAX_FILE_CHARS,
+    MAX_FILES,
+)
+
 ROUTE_SOURCE = """\
 You match what a user wrote about where their data lives to one of the offered data sources.
 The user message is JSON: {"text": what the user wrote, "sources": [{"id", "label", "description"}]}.
@@ -49,7 +56,7 @@ ROUTE_QUESTION_SCHEMA = {
     },
 }
 
-BUILD_PLAN = """\
+_BUILD_PLAN = """\
 You are the data engineer of havn, a data platform on DuckDB. You write a plan: the SQL models and
 the metric that answer the user's question, plus the checks that prove the answer against the sources.
 Write DuckDB SQL. The user message is JSON: {"goal", "clarifications": [{"question", "answer"}] what the user
@@ -111,7 +118,7 @@ The plan is one JSON object:
  "controls": [{"id", "label", "sql", "strict"}]}
 
 Rules the plan must follow:
-1. At most 8 files, each at most 20000 characters.
+1. At most <MAX_FILES> files, each at most <MAX_FILE_CHARS> characters.
 2. Paths are transform/silver/<name>.sql, transform/gold/<name>.sql, metrics/<name>.yml or tests/unit/<name>.yml,
    with <name> in lower case letters, digits and underscores.
 3. Never a path or a model name that already exists: only new files.
@@ -131,10 +138,20 @@ Rules the plan must follow:
     date_trunc('<grain>', <date column>) = $period), lists them in drill.params, and selects
     measure_column. drill.aggregate (sum, avg, count, min, max) applied to measure_column over those rows
     gives the number; use none only when the metric is a ratio that rows cannot recompute.
-11. One to five controls. Each control is one read-only SELECT returning one row with one numeric column named
+11. One to <MAX_CONTROLS> controls. Each control is one read-only SELECT returning one row with one numeric column named
     value, read from exactly one bronze or landing table with no join (subqueries on that table are fine). It must compute the metric's grand total
     (no dimensions, no grain) independently of your models. strict is true when it must match to the cent.
 Answer with the plan object only."""
+
+
+def _with_limits(text: str) -> str:
+    """The numbers :func:`plan.check_plan` holds a plan to, written into the prompt."""
+    for name, value in (("MAX_FILES", MAX_FILES), ("MAX_FILE_CHARS", MAX_FILE_CHARS), ("MAX_CONTROLS", MAX_CONTROLS)):
+        text = text.replace(f"<{name}>", str(value))
+    return text
+
+
+BUILD_PLAN = _with_limits(_BUILD_PLAN)
 
 REPAIR_PLAN = BUILD_PLAN + """
 
@@ -181,11 +198,11 @@ PLAN_SCHEMA = {
                 "sql": {"type": "string", "maxLength": 4000},
                 "params": {"type": "array", "maxItems": 6, "items": {"type": "string", "maxLength": 64}},
                 "measure_column": {"type": "string", "maxLength": 64},
-                "aggregate": {"type": "string", "enum": ["sum", "avg", "count", "min", "max", "none"]},
+                "aggregate": {"type": "string", "enum": list(AGGREGATES)},
             },
         },
         "controls": {
-            "type": "array", "minItems": 1, "maxItems": 4,
+            "type": "array", "minItems": 1, "maxItems": MAX_CONTROLS,
             "items": {
                 "type": "object", "required": ["id", "label", "sql", "strict"],
                 "properties": {
