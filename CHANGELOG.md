@@ -20,6 +20,10 @@ All notable changes to havn are documented in this file.
   schedules and those that are failing, and say whether the scheduler runs and
   the disk is nearly full; `status` is unchanged. `/api/health/details` names
   them for users who are signed in.
+- **`havn serve --trusted-proxy ADDRESS`** (or `server.trusted_proxies` in
+  `project.yml`) for a reverse proxy on another host or in another container,
+  where every user shared the proxy's address in rate limits and the audit log.
+  Without it, only a proxy on the same machine is believed, as before.
 - **Signing in is in Norwegian on a server whose default view is the simple view
   in Norwegian**, and creating the first account there leads to the simple view.
 

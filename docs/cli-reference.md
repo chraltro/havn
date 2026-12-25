@@ -997,7 +997,7 @@ The password must be at least 8 characters. `--role, -r` defaults to `viewer`.
 Start the web UI server.
 
 ```bash
-havn serve [--port PORT] [--host HOST] [--auth] [--env NAME] [--project PATH]
+havn serve [--port PORT] [--host HOST] [--auth] [--watch] [--schedule] [--trusted-proxy ADDRESS]... [--env NAME] [--project PATH]
 ```
 
 | Flag | Default | Description |
@@ -1005,6 +1005,9 @@ havn serve [--port PORT] [--host HOST] [--auth] [--env NAME] [--project PATH]
 | `--port` | 3000 | Server port |
 | `--host` | 127.0.0.1 | Server host |
 | `--auth` | false | Enable authentication |
+| `--watch, -w` | false | Rebuild when a file changes |
+| `--schedule, -s` | false | Run the scheduler |
+| `--trusted-proxy` | none | Address or network of a reverse proxy whose `X-Forwarded-For` is believed; repeatable. See [Behind a reverse proxy](auth.md#behind-a-reverse-proxy) |
 | `--env` | none | Environment to use |
 
 ## Version

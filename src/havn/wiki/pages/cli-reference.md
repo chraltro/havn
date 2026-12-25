@@ -788,6 +788,7 @@ havn serve [--port PORT] [--host HOST] [--auth] [--watch] [--schedule] [--env NA
 | `--auth` | false | Enable authentication |
 | `--watch, -w` | false | Enable file watcher for auto-rebuild |
 | `--schedule, -s` | false | Enable cron scheduler |
+| `--trusted-proxy` | none | Address or network of a reverse proxy whose `X-Forwarded-For` is believed; repeatable. See [Behind a reverse proxy](auth.md#behind-a-reverse-proxy) |
 | `--env` | none | Environment to use |
 
 ## Version

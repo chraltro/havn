@@ -67,6 +67,20 @@ class StreamConfig(BaseModel):
 SCHEDULER_OVERLAP_POLICIES = ("skip", "queue")
 
 
+class ServerConfig(BaseModel):
+    """``server:`` in project.yml: how ``havn serve`` listens."""
+    model_config = ConfigDict(extra="ignore")
+
+    # Addresses or networks of reverse proxies whose X-Forwarded-For is
+    # believed; checked by server/trusted_proxy.py.
+    trusted_proxies: list[str] = Field(default_factory=list)
+
+
+def _parse_server(raw: Any) -> ServerConfig:
+    given = _mapping(raw or None, "server").get("trusted_proxies") or []
+    return ServerConfig(trusted_proxies=[str(a) for a in (given if isinstance(given, list) else [given])])
+
+
 class SchedulerConfig(BaseModel):
     """``scheduler:`` in project.yml: how ``havn schedule`` / ``serve --schedule`` run.
 
@@ -614,6 +628,7 @@ class ProjectConfig(BaseModel):
     connections: dict[str, ConnectionConfig] = Field(default_factory=dict)
     streams: dict[str, StreamConfig] = Field(default_factory=dict)
     scheduler: SchedulerConfig = Field(default_factory=SchedulerConfig)
+    server: ServerConfig = Field(default_factory=ServerConfig)
     lint: LintConfig = Field(default_factory=LintConfig)
     alerts: AlertsConfig = Field(default_factory=AlertsConfig)
     quality: QualityConfig = Field(default_factory=QualityConfig)
@@ -1139,6 +1154,7 @@ def load_project(
         connections=connections,
         streams=streams,
         scheduler=_parse_scheduler(raw.get("scheduler")),
+        server=_parse_server(raw.get("server")),
         lint=lint,
         alerts=alerts,
         quality=quality,

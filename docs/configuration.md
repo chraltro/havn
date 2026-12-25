@@ -127,6 +127,15 @@ scheduler:
 file in `orchestration/` can set its own. `timezone: local` on a stream or
 job means the server's local time even when the project default is a zone.
 
+### Server
+
+```yaml
+server:
+  trusted_proxies: [172.18.0.0/16]   # whose X-Forwarded-For is believed
+```
+
+See [Behind a reverse proxy](auth.md#behind-a-reverse-proxy). `havn serve --trusted-proxy` replaces the list.
+
 ### Lint
 
 Configure SQLFluff SQL linting:

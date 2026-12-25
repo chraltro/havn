@@ -22,6 +22,7 @@ def serve(
     watch_files: Annotated[bool, typer.Option("--watch", "-w", help="Watch files for changes")] = False,
     scheduler_on: Annotated[bool, typer.Option("--schedule", "-s", help="Enable cron scheduler")] = False,
     auth: Annotated[bool, typer.Option("--auth", help="Enable authentication")] = False,
+    trusted_proxy: Annotated[Optional[list[str]], typer.Option("--trusted-proxy", help="Address or network of a reverse proxy whose X-Forwarded-For is believed (repeatable; 'none' believes nobody)")] = None,
     env: Annotated[Optional[str], typer.Option("--env", "-e", help="Environment to use")] = None,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
@@ -44,6 +45,14 @@ def serve(
         setup_guard.configure(project_dir)
     except setup_guard.SetupGuardError as e:
         console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1)
+
+    from havn.server.trusted_proxy import forwarding_options
+
+    try:
+        forwarding = forwarding_options(trusted_proxy or _configured_proxies(project_dir))
+    except ValueError as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
         raise typer.Exit(1)
 
     server_app.PROJECT_DIR = project_dir
@@ -144,7 +153,7 @@ def serve(
         "auth": auth,
     }), encoding="utf-8")
     try:
-        uvicorn.run(server_app.app, host=host, port=port)
+        uvicorn.run(server_app.app, host=host, port=port, **forwarding)
     finally:
         try:
             serve_info.unlink()
@@ -156,6 +165,16 @@ def serve(
             # a run still going after that ends with the process.
             scheduler.stop()
             scheduler.join(timeout=scheduler.shutdown_grace + 5)
+
+
+def _configured_proxies(project_dir: Path) -> list[str]:
+    from havn.config import load_project
+
+    try:
+        return load_project(project_dir).server.trusted_proxies
+    except Exception as e:  # the server starts without a readable project.yml too
+        console.print(f"[yellow]Could not read server.trusted_proxies: {escape(str(e))}[/yellow]")
+        return []
 
 
 # --- snapshot ---

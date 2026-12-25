@@ -208,11 +208,31 @@ Passwords are stored using PBKDF2 with SHA-256 and 600,000 iterations (current O
 The login endpoint is rate-limited to prevent brute-force attacks, with two limits:
 
 - **Per client address:** 5 attempts per 60 seconds.
-- **Per username:** 10 failed attempts per 15 minutes, counted across all addresses. The username is compared case-insensitively. A successful sign-in does not count. This limit holds when attempts are spread over many addresses, or when havn runs behind a reverse proxy and every client appears to come from the same address.
+- **Per username:** 10 failed attempts per 15 minutes, counted across all addresses. The username is compared case-insensitively. A successful sign-in does not count. This limit holds when attempts are spread over many addresses, or when every client appears to come from the same address (see [Behind a reverse proxy](#behind-a-reverse-proxy)).
 
 Either limit returns `429 Too many login attempts. Try again later.` The per-username limit applies the same way whether the username exists or not, so it does not reveal which accounts exist. Someone who knows a username can still use up its limit and keep that user from signing in for up to 15 minutes; the audit log records each failed attempt with its address.
 
 First-run setup (`POST /api/auth/setup`) is limited to 5 attempts per 60 seconds per address, and creates the first admin only once even if two requests arrive together.
+
+### Behind a reverse proxy
+
+havn takes a client's address from the connection. A reverse proxy opens that connection itself, so every user has the proxy's address in the rate limits and the audit log, unless havn believes the `X-Forwarded-For` header the proxy adds. Anyone can send that header, so havn believes it only from a proxy you name:
+
+```bash
+havn serve --auth --trusted-proxy 172.18.0.0/16
+```
+
+or in `project.yml`:
+
+```yaml
+server:
+  trusted_proxies:
+    - 172.18.0.0/16
+```
+
+- Give the address, or the network, that the proxy connects *from*: for a proxy in another container, the container network. `--trusted-proxy` can be repeated and replaces the list in `project.yml`.
+- With nothing given, only a proxy on the same machine (127.0.0.1) is believed. `--trusted-proxy none` believes nobody.
+- The proxy must set the header itself. Caddy and Traefik do. nginx needs `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`, and without that line it passes on whatever the client wrote.
 
 ## Secrets Management
 
