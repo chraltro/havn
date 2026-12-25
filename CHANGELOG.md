@@ -17,6 +17,10 @@ All notable changes to havn are documented in this file.
   and macOS, after which another process could open the warehouse for writing.
 - **`havn backup-restore` replaced the warehouse under a running server.** It
   now refuses while another process has the file open.
+- **An answer the simple view could not read was metered as free.** When the
+  language model had answered but its answer was cut off or did not parse, no
+  output tokens were recorded. The tokens the provider reports are now counted,
+  also toward `ai.wizard.monthly_token_cap`.
 
 ## [0.5.0] - 2026-12-22
 
