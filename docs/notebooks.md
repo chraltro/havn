@@ -4,7 +4,7 @@ A notebook is a page of cells you run one at a time: Python, SQL, text and data 
 
 ## Working in a Notebook
 
-In the **Editor**, click `+` above the file list, choose the type **Notebook** and give it a name. It is saved in `notebooks/` and opens from the file list like any other file. The buttons at the top add **SQL**, **Code**, **Ingest** and **Markdown** cells, save the notebook, and run all cells. Cells can be dragged into another order. Changes are not saved until you press **Save**.
+In the **Editor**, click `+` above the file list, choose the type **Notebook** and give it a name. It is saved in `notebooks/` and opens from the file list like any other file. To make one in another folder, such as `ingest/`, use `+` on that folder and end the name with `.dpnb`. The buttons at the top add **SQL**, **Code**, **Ingest** and **Markdown** cells, save the notebook, and run all cells. Cells can be dragged into another order. Changes are not saved until you press **Save**.
 
 The Python cells of one notebook share their variables. **Run all** starts with none.
 

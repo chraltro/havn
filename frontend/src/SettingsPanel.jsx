@@ -109,7 +109,7 @@ function SchedulerSection() {
         api.getScheduler(),
         api.getHistory()
       ]);
-      setStreams(sched.streams || []);
+      setStreams(sched.scheduled_streams || []);
       setHistory(hist || []);
     } catch (e) {
       setError(e.message || 'Failed to load scheduler data');
@@ -122,6 +122,7 @@ function SchedulerSection() {
     const parts = cron.split(' ');
     if (parts.length !== 5) return cron;
     const [min, hour, dom, mon, dow] = parts;
+    if (!/^\d+$/.test(min) || !/^\d+$/.test(hour)) return cron;
     if (dom === '*' && mon === '*' && dow === '*') return `Daily at ${hour.padStart(2,'0')}:${min.padStart(2,'0')}`;
     if (dom === '*' && mon === '*') return `${cron} (weekly)`;
     return cron;
@@ -152,7 +153,7 @@ function SchedulerSection() {
       <p style={sec.desc}>Configured pipeline schedules and their status.</p>
       {error && <p role="alert" style={{ color: "var(--havn-red)", fontSize: "12px", margin: "4px 0" }}>{error}</p>}
       {loading ? <p style={{ color: 'var(--havn-text-secondary)' }}>Loading...</p> : streams.length === 0 ? (
-        <p style={{ color: 'var(--havn-text-secondary)' }}>No streams configured in project.yml</p>
+        <p style={{ color: 'var(--havn-text-secondary)' }}>No streams with a schedule in project.yml</p>
       ) : (
         <table style={sec.table}>
           <thead>

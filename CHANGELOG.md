@@ -167,6 +167,10 @@ All notable changes to havn are documented in this file.
 - **A contract with `severity: warn` failed the command.** `havn contracts` and
   `havn check` exited with 1 for it. They now print a warning and exit with 0,
   unless `escalate_after` has made it an error.
+- The **Scheduler** section in the web UI's settings was always empty. It lists
+  the streams that have a schedule.
+- A `.dpnb` file made with **+** on a folder in the file list was empty and did
+  not open as a notebook.
 - A user with the attribute `simple_only` got 403 on public dashboard links that
   open for anyone who is not signed in. A dashboard link that needs an account
   still refuses them.
