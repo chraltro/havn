@@ -833,3 +833,17 @@ def package_roots(project_dir: Path) -> list[PackageRoot]:
             )
         )
     return roots
+
+
+def package_counts(root: PackageRoot) -> tuple[int, int]:
+    """How many models and macros a package contributes, for listings."""
+    from havn.engine.macros import _discover_all_python_macros, _discover_sql_macros
+    from havn.engine.transform import discover_package_models
+
+    try:
+        models = len(discover_package_models(root))
+    except Exception:
+        models = 0
+    scalars, tables = _discover_all_python_macros(root.macros_dir, package=root.name)
+    macros = len(scalars) + len(tables) + len(_discover_sql_macros(root.macros_dir))
+    return models, macros

@@ -8,6 +8,7 @@ import logging
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
+from havn.engine.utils import serialize_value
 from havn.server.deps import (
     DbConn,
     DbConnReadOnly,
@@ -508,20 +509,11 @@ def get_step_preview(
     try:
         result = conn.execute(governed.sql)
         columns = [desc[0] for desc in result.description]
-        rows = [[_serialize_cell(v) for v in row] for row in result.fetchall()]
+        rows = [[serialize_value(v) for v in row] for row in result.fetchall()]
         rows = governed.post_mask(columns, rows, conn)
         return {"columns": columns, "rows": rows, "table": fqn}
     except Exception as e:
         raise HTTPException(404, f"Table not found: {fqn} ({e})")
-
-
-def _serialize_cell(value):
-    """Make a cell value JSON-safe."""
-    if value is None:
-        return None
-    if isinstance(value, (int, float, bool, str)):
-        return value
-    return str(value)
 
 
 @router.post("/api/job-runs/{run_id}/cancel")

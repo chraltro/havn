@@ -65,6 +65,7 @@ def trace_columns(
     from havn.engine.sql_analysis import (
         SKIP_SCHEMAS,
         _LINEAGE_DIALECT,
+        _disambiguate,
         _leaf_sources,
         _mapping_schema,
         _table_alias_map,
@@ -115,7 +116,7 @@ def trace_columns(
         except Exception as e:
             logger.debug("Governance lineage failed for %s: %s", name, e)
             traced = False
-            columns[_dedupe(name, columns)] = {"sources": [], "passthrough": None, "unresolved": True}
+            columns[_disambiguate(name, columns)] = {"sources": [], "passthrough": None, "unresolved": True}
             continue
         sources = _leaf_sources(node, alias_map)
         unresolved = any(s.get("resolved") is False for s in sources)
@@ -126,17 +127,8 @@ def trace_columns(
         if unresolved:
             entry["unresolved"] = True
             traced = False
-        columns[_dedupe(name, columns)] = entry
+        columns[_disambiguate(name, columns)] = entry
     return {"columns": columns, "reads": tables, "traced": traced}
-
-
-def _dedupe(name: str, taken: dict) -> str:
-    if name not in taken:
-        return name
-    n = 1
-    while f"{name}_{n}" in taken:
-        n += 1
-    return f"{name}_{n}"
 
 
 # ---------------------------------------------------------------------------

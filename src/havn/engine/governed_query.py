@@ -39,6 +39,8 @@ from typing import Any, Iterator
 
 import duckdb
 
+from havn.engine.utils import serialize_value
+
 logger = logging.getLogger("havn.engine.governed_query")
 
 # Cap applied when neither the SQL nor the caller sets a limit, so DuckDB
@@ -199,12 +201,6 @@ def apply_post_query_governance(
     if prepared.governed is None:
         return rows
     return prepared.governed.post_mask(columns, rows, conn)
-
-
-def _serialize(value: Any) -> Any:
-    if value is None or isinstance(value, (int, float, str, bool)):
-        return value
-    return str(value)
 
 
 _WRAP_PREFIX = "SELECT * FROM ("
@@ -423,7 +419,7 @@ def run_governed_query(
     truncated = fetch_cap is not None and len(raw_rows) > fetch_cap
     if truncated:
         raw_rows = raw_rows[:fetch_cap]
-    rows = [[_serialize(v) for v in row] for row in raw_rows]
+    rows = [[serialize_value(v) for v in row] for row in raw_rows]
     rows = apply_post_query_governance(prepared, columns, rows, identity, conn)
     return {
         "columns": columns,

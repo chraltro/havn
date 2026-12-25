@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -19,6 +20,18 @@ def validate_identifier(value: str, label: str = "identifier") -> str:
     if not _IDENTIFIER_RE.match(value):
         raise ValueError(f"Invalid {label}: {value!r} (must match [A-Za-z_][A-Za-z0-9_]*)")
     return value
+
+
+def quote_identifier(name: str) -> str:
+    """Double-quote an identifier for SQL, escaping quotes inside it."""
+    return '"' + name.replace('"', '""') + '"'
+
+
+def serialize_value(value: Any) -> Any:
+    """A cell value as something JSON can hold: scalars as they are, the rest as text."""
+    if value is None or isinstance(value, (int, float, str, bool)):
+        return value
+    return str(value)
 
 
 def in_transaction(conn) -> bool:

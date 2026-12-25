@@ -121,19 +121,7 @@ def explain_analyze_endpoint(request: Request, req: ExplainRequest, conn: DbConn
 @router.post("/api/query/profile")
 def profile_query(request: Request, req: ExplainRequest, conn: DbConnReadOnly) -> dict:
     """Run EXPLAIN ANALYZE on a SQL query and return the profiled plan."""
-    user = _require_permission(request, "read")
-    _validate_query_sql(req.sql, conn, user)
-    sql = _govern(req.sql, user, conn, params=req.params).sql
-    try:
-        from havn.engine.explain import explain_analyze_query as _explain_analyze, plan_to_dict
-        from havn.engine.governed_query import read_only_execution
-
-        # EXPLAIN ANALYZE runs the query: same read-only transaction as /api/query.
-        plan_node, raw = _explain_analyze(conn, sql, params=req.params, guard=read_only_execution)
-        return {"plan": plan_to_dict(plan_node), "raw": raw}
-    except Exception as e:
-        logger.warning("EXPLAIN ANALYZE failed: %s", e)
-        raise HTTPException(400, str(e))
+    return explain_analyze_endpoint(request, req, conn)
 
 
 # --- Slow query metrics ---

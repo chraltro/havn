@@ -12,12 +12,11 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any
 
 import duckdb
 
 from havn.engine.database import ensure_meta_table, log_run
-from havn.engine.utils import validate_identifier
+from havn.engine.utils import serialize_value, validate_identifier
 
 logger = logging.getLogger("havn.importer")
 
@@ -63,7 +62,7 @@ def preview_file(file_path: str, limit: int = 100) -> dict:
         return {
             "columns": columns,
             "column_types": col_types,
-            "rows": [[_serialize(v) for v in row] for row in rows],
+            "rows": [[serialize_value(v) for v in row] for row in rows],
             "total_preview": len(rows),
             "source": file_path,
             "source_type": ext.lstrip("."),
@@ -262,12 +261,3 @@ def _build_connection_string(connection_type: str, params: dict) -> str:
     elif connection_type == "sqlite":
         return params.get("path", params.get("database", ""))
     return ""
-
-
-def _serialize(value: Any) -> Any:
-    """Make values JSON-serializable."""
-    if value is None:
-        return None
-    if isinstance(value, (int, float, str, bool)):
-        return value
-    return str(value)

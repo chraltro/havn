@@ -45,7 +45,7 @@ from typing import Any, Iterator
 
 from sqlglot import exp
 
-from havn.engine.selectors import descendants
+from havn.engine.selectors import descendants, model_rel_path
 from havn.textio import read_project_text
 from havn.engine.sql_analysis import (
     _CONFIG_PAREN,
@@ -421,16 +421,6 @@ def _combined_aliases(parsed: exp.Expression) -> dict[str, str]:
 # ---------------------------------------------------------------------------
 
 
-def _model_path(model: Any, project_dir: Path | None) -> str:
-    path = Path(model.path)
-    if project_dir is not None:
-        try:
-            path = path.relative_to(Path(project_dir))
-        except ValueError:
-            pass
-    return path.as_posix()
-
-
 def is_package_path(path: str) -> bool:
     """True when ``path`` lives inside an installed package checkout.
 
@@ -469,7 +459,7 @@ def _site_from_span(
         return None
     return RenameSite(
         model=model.full_name,
-        path=_model_path(model, project_dir),
+        path=model_rel_path(model, project_dir),
         line=line,
         col=col,
         start=start,
@@ -540,7 +530,7 @@ def _scan_blockers(
     model: Any, project_dir: Path | None, parsed: exp.Expression
 ) -> list[Blocker]:
     """Model-wide constructs a reference index cannot see a column through."""
-    path = _model_path(model, project_dir)
+    path = model_rel_path(model, project_dir)
     found: list[Blocker] = []
     if any(parsed.find_all(exp.Columns)):
         found.append(
@@ -657,7 +647,7 @@ def _directive_sites(
     if not text:
         return []
     pattern = re.compile(rf"\b{re.escape(column)}\b", re.IGNORECASE)
-    path = _model_path(model, root)
+    path = model_rel_path(model, root)
     sites: list[RenameSite] = []
     offset = 0
     for index, line in enumerate(text.split("\n"), start=1):
@@ -698,7 +688,7 @@ def _config_sites(
     if not text:
         return [], []
     word = re.compile(rf"\b{re.escape(column)}\b", re.IGNORECASE)
-    path = _model_path(model, root)
+    path = model_rel_path(model, root)
     starts = _line_starts(text)
     sites: list[RenameSite] = []
     blocked: list[Blocker] = []
@@ -785,7 +775,7 @@ def _alias_clause_sites(
     if not candidates:
         return sites, blocked
 
-    path = _model_path(model, root)
+    path = model_rel_path(model, root)
     known = schemas or {}
     shadowed = any(
         column in {name.lower() for name, _ in known.get(rel, []) or []}
@@ -968,7 +958,7 @@ def _index_definition(
     schemas: dict[str, list[tuple[str, str]]] | None = None,
 ) -> bool:
     """Record the defining site in the target model. True if it was found."""
-    path = _model_path(target, root)
+    path = model_rel_path(target, root)
     if getattr(target, "is_python", False):
         report.blocked.append(Blocker(PYTHON, target.full_name, path, PYTHON_MESSAGE))
         return False
@@ -1059,7 +1049,7 @@ def _index_downstream(
     Returns True when the model re-exports the column under the same name, so
     the caller knows to carry the rename on to the model's own children.
     """
-    path = _model_path(model, root)
+    path = model_rel_path(model, root)
     if getattr(model, "is_python", False):
         # Reading the column through ref() is invisible to a SQL index, so
         # the model is a blocker rather than a silent miss.

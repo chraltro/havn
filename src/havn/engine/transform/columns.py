@@ -17,13 +17,11 @@ import logging
 
 import duckdb
 
+from havn.engine.utils import quote_identifier
+
 from .models import SQLModel
 
 logger = logging.getLogger("havn.transform")
-
-
-def _quote_ident(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
 
 
 def describe_object(
@@ -33,7 +31,7 @@ def describe_object(
     parts = full_name.split(".")
     if len(parts) != 2:
         return []
-    target = f"{_quote_ident(parts[0])}.{_quote_ident(parts[1])}"
+    target = f"{quote_identifier(parts[0])}.{quote_identifier(parts[1])}"
     try:
         rows = conn.execute(f"DESCRIBE {target}").fetchall()
     except Exception as e:

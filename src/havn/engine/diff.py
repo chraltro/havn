@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 
 import duckdb
 
+from havn.engine.utils import serialize_value
+
 logger = logging.getLogger("havn.diff")
 
 
@@ -157,21 +159,12 @@ def _rows_to_dicts(
         columns = [desc[0] for desc in result.description]
         rows = result.fetchall()
         return [
-            {col: _serialize(val) for col, val in zip(columns, row)}
+            {col: serialize_value(val) for col, val in zip(columns, row)}
             for row in rows
         ]
     except Exception as e:
         logger.debug("Could not detect schema changes: %s", e)
         return []
-
-
-def _serialize(value):
-    """Make a value JSON-serializable."""
-    if value is None:
-        return None
-    if isinstance(value, (int, float, str, bool)):
-        return value
-    return str(value)
 
 
 def _table_exists(

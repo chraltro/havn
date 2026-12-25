@@ -23,6 +23,7 @@ from havn.engine.transform import (
     discover_models,
     run_transform as run_transform,
 )
+from havn.engine.utils import serialize_value
 
 logger = logging.getLogger("havn.server")
 
@@ -1144,14 +1145,8 @@ def _release_rate_limit(key: str) -> None:
 # Utility functions
 # ---------------------------------------------------------------------------
 
-
-def _serialize(value: Any) -> Any:
-    """Make values JSON-serializable."""
-    if value is None:
-        return None
-    if isinstance(value, (int, float, str, bool)):
-        return value
-    return str(value)
+# The name route modules import it by.
+_serialize = serialize_value
 
 
 def _detect_language(path: Path) -> str:
