@@ -172,6 +172,7 @@ All notable changes to havn are documented in this file.
   such as `silver.customers.national_id` now forbids that column. `havn validate`
   warns about an entry that matches nothing, `forbid_in_schemas: gold` works
   like `[gold]`, and `* EXCLUDE (national_id)` no longer counts as using it.
+  `POST /api/check` reports a model that breaks a rule, as `havn check` does.
 - **Pipeline Rewind could restore the wrong rows.** Whether a build had the same
   data as before was judged by the first column of a table, and by the number of
   rows alone for a view, so a build that changed anything else was recorded with
