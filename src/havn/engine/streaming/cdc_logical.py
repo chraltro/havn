@@ -1,6 +1,6 @@
 """Postgres logical-replication CDC consumer.
 
-Wraps ``pypgoutput`` (vendored under :mod:`havn.vendor.pypgoutput`) to stream
+Wraps ``pypgoutput`` (expected at :mod:`havn.vendor.pypgoutput`) to stream
 WAL events from a Postgres source into havn landing tables with low latency.
 
 Design:
@@ -15,9 +15,9 @@ Design:
   row, or for a delete the old key) and ``_havn_seq``. Each flush is a live
   source commit, so a bronze model with ``cdc_op=op, cdc_seq=lsn`` applies
   the changes within seconds.
-- If ``pypgoutput`` is not importable at runtime (user hasn't installed the
-  optional ``psycopg`` extra), :func:`build_consumer` raises
-  :class:`LogicalCDCUnavailable` with an actionable message.
+- ``pypgoutput`` is not shipped: until someone adds it,
+  :func:`build_consumer` raises :class:`LogicalCDCUnavailable`, which says how.
+- Nothing in havn starts a consumer; a Python program does.
 
 This is a thin orchestration layer: the hard parts (WAL decoding, replication
 slots) are delegated to pypgoutput.
@@ -61,8 +61,8 @@ def _require_pypgoutput():
         from havn.vendor import pypgoutput  # type: ignore[import-not-found]
     except Exception as e:  # pragma: no cover - exercised only when vendor missing
         raise LogicalCDCUnavailable(
-            "pypgoutput not vendored. See havn/vendor/pypgoutput/README for the "
-            "drop-in steps, and install the 'psycopg[binary]' optional extra."
+            "pypgoutput is not included with havn. The steps to add it are in "
+            "havn/vendor/pypgoutput/__init__.py; it also needs psycopg[binary]."
         ) from e
     return pypgoutput
 
