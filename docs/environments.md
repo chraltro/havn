@@ -26,7 +26,7 @@ environments:
       path: ":memory:"             # In-memory database for tests
 ```
 
-Each environment can override the `database.path` setting. The active environment is resolved in this order:
+Each environment can override `database.path` and `connections`. The active environment is resolved in this order:
 
 1. `--env <name>` on the command line
 2. the name in `.havn-env` (written by `havn env use`)
@@ -91,7 +91,12 @@ havn seed --env dev
 
 # Check freshness in production
 havn freshness --env prod
+
+# Check the columns of the sources in production
+havn sentinel check --env prod
 ```
+
+`havn contracts` has no `--env` flag. Switch with `havn env use`, or run `havn check --env <name>`, which includes the contracts.
 
 ### Web UI
 
@@ -101,7 +106,9 @@ Start the server with a specific environment:
 havn serve --env staging
 ```
 
-You can also switch environments at runtime through the API:
+The environment pill in the top bar shows the active environment, in red for one that looks like production. Click it to switch to another. Every page then reads the other warehouse: Tables, Query, Quality, Runs and the DAG. Switching needs write permission when sign-in is on.
+
+The same through the API:
 
 ```bash
 curl -X PUT http://localhost:3000/api/environment/prod \
@@ -120,9 +127,13 @@ Returns:
 {
   "active": "staging",
   "available": ["dev", "staging", "prod", "test"],
-  "database_path": "staging_warehouse.duckdb"
+  "database_path": "staging_warehouse.duckdb",
+  "defer": null,
+  "branch": { "active": false }
 }
 ```
+
+`defer` is described under [Defer](#defer), and `branch` belongs to [Branches](branches.md).
 
 ## Deploying to an environment
 
@@ -266,7 +277,7 @@ lock. Defer is scoped to the run, not the process, so they do not interfere:
   connection to the same warehouse file. havn counts the runs using it, so the
   target stays attached until the last deferred run finishes rather than being
   detached by the first one to end;
-- two runs deferring to two *different* environments each get their own
+- two runs deferring to two different environments each get their own
   attach alias, so both targets are readable at once.
 
 ### Not supported yet
@@ -348,6 +359,8 @@ environments:
 havn transform --env test
 havn check --env test
 ```
+
+This suits a CI job that should build the models without keeping the result.
 
 ### Isolated Feature Development
 

@@ -1,14 +1,16 @@
 # Pull Requests
 
-havn includes a local pull request system designed for data teams. PRs are JSON files stored in `.havn/prs/` and committed to git alongside your SQL models, so review history travels with the repository without needing a hosted service.
+havn has its own pull requests, for reviewing a change to the models together with the data it produces. A PR is a JSON file in `.havn/prs/`, committed to git next to your SQL, so the review history travels with the repository and needs no hosted service.
 
-The key capability beyond standard git review is **build-in-worktree**: havn clones your warehouse into an isolated git worktree, runs the PR branch's transforms against real data, and produces a row-level data diff before anyone merges. Reviewers see what actually changes in the warehouse, not just which SQL lines changed.
+havn can **build** the PR: it copies your warehouse, runs the branch's models on the copy, and compares every table with the original. Reviewers then see which rows change, as well as which lines of SQL.
+
+If your team reviews on GitHub, `havn ci generate` puts the same kind of data diff on GitHub pull requests instead; see [Branches](branches.md).
 
 ## Concepts
 
-- **PR JSON files** -- `.havn/prs/<id>.json` stores the PR state (title, branch refs, comments, approvals). Committed to git; shared by pushing the branch.
-- **Build results** -- `_havn.pr_builds` in the warehouse stores the worktree diff output. Local to each developer's machine.
-- **AI review** -- The review prompt is sent to the developer's own connected agent (Claude Code, Codex, or Gemini) via the agent sidebar. No server-side API keys are used.
+- **PR files**: `.havn/prs/<id>.json` stores the PR state (title, branches, comments, approvals). It is committed to git and shared by pushing the branch.
+- **Build results**: `_havn.pr_builds` in the warehouse stores the outcome of each build. It stays on the machine that built.
+- **AI review**: the review prompt goes to your own agent (Claude Code, Codex or Gemini) in the agent sidebar. The server needs no API key for it.
 
 ## Creating a PR
 
@@ -37,7 +39,7 @@ After creation, commit and push `.havn/prs/<id>.json` to share the PR with teamm
 
 ### Via Web UI
 
-Go to **Develop -> Git -> Reviews** and click **New PR**. Fill in the title, description, and branch, then save.
+Open the **Git** tab (under **Build**), choose **Reviews** and click **+ New PR**.
 
 ## Building a PR
 
@@ -126,7 +128,7 @@ havn pr merge <pr-id> --user alice
 Preconditions checked before merge:
 
 1. PR status is `open`.
-2. If `require_approval` is true, at least one reviewer has approved.
+2. Unless the PR was created with `--no-approval`, someone other than the author has approved the latest commit. A new commit on the branch makes earlier approvals stale.
 3. No reviewer has an outstanding change request.
 4. `git merge-tree` reports no conflicts (virtual merge, does not touch the working tree).
 5. The working tree must be clean.
@@ -149,9 +151,9 @@ havn pr close <pr-id> --user alice
 
 Marks the PR as `closed` without merging. The branch is not deleted.
 
-## Web UI (Reviews Panel)
+## Web UI
 
-In **Develop -> Git**, the **Reviews** sub-tab shows all PRs with:
+The **Reviews** page of the **Git** tab (under **Build**) shows all PRs with:
 
 - Status badges (open, merged, closed)
 - Approval and change-request state
@@ -162,19 +164,15 @@ Click a PR row to expand the comment thread, build diff, and action buttons (App
 
 If the project is not yet a git repository, both the **Status** and **Reviews** sub-tabs show an **Initialize git** button.
 
+**Ship** is the page to merge from. For the selected change it draws the changed models and everything downstream of them, shows the build and which tables' data differ, and lists what merging still needs. If the project defines metrics, the build also shows how each affected metric moves. After a merge, **Deploy** builds the base branch in an environment; see [Environments](environments.md#deploying-to-an-environment).
+
 ## Storage Layout
 
 ```
 .havn/
   prs/
-    <pr-id>.json    -- PR state (commit this to share)
-  pr-build/         -- Transient worktrees (gitignored)
-```
-
-Inside `warehouse.duckdb`:
-
-```
-_havn.pr_builds     -- Build results per PR (local only)
+    <pr-id>.json    # PR state (commit this to share)
+  pr-build/         # temporary worktrees (gitignored)
 ```
 
 ## Full CLI Reference
@@ -197,4 +195,4 @@ _havn.pr_builds     -- Build results per PR (local only)
 
 - [Versioning](versioning.md) -- Pre-merge snapshots and restore
 - [Lineage](lineage.md) -- Column-level impact analysis included in build output
-- [Git](index.md) -- Git integration overview
+- [Branches](branches.md) -- A warehouse per git branch, data diff on GitHub pull requests
