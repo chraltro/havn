@@ -572,7 +572,7 @@ def _bindable_query(model: SQLModel) -> str:
     if "{start}" not in model.query and "{end}" not in model.query:
         return model.query
 
-    from .execution import (
+    from .microbatch import (
         parse_event_time,
         shift_batch,
         substitute_batch_window,
@@ -604,7 +604,7 @@ def _shadow_body(model: SQLModel, snapshot_settings: object | None) -> str:
     if model.materialized != "snapshot":
         return "\n" + _bindable_query(model)
 
-    from .execution import SnapshotSettings
+    from .snapshot_model import SnapshotSettings
 
     st = snapshot_settings if snapshot_settings is not None else SnapshotSettings()
     meta = [
@@ -700,7 +700,7 @@ def bind_models(
         # this project actually writes.
         snapshot_settings = None
         if any(m.materialized == "snapshot" for m in ordered):
-            from .execution import snapshot_settings_for
+            from .snapshot_model import snapshot_settings_for
 
             snapshot_settings = snapshot_settings_for(project_dir)
 

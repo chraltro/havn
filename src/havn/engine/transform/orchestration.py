@@ -29,13 +29,13 @@ from .discovery import (
     discover_models,
 )
 from .execution import (
-    BatchRange,
     _execute_single_model,
     _log_build,
     _record_ephemeral,
     execute_model,
-    snapshot_settings_for,
 )
+from .microbatch import BatchRange
+from .snapshot_model import snapshot_settings_for
 from .models import ModelResult, SQLModel
 from .quality import (
     _save_assertions,

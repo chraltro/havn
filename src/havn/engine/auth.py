@@ -262,7 +262,7 @@ def _issue_token(
     first (the check finds a different hash and no token is issued) or
     conflicts with this transaction. The check and the token insert share one
     transaction, opened here unless the caller's connection is already inside
-    one, which is then joined (as ``engine/transform/execution.py`` does) and
+    one, which is then joined (as ``engine/transform/build_helpers.py`` does) and
     left for its owner to commit.
     """
     from havn.engine.utils import begin_transaction

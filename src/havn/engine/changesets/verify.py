@@ -262,7 +262,7 @@ def verify_change_set(
 
 
 def _bind_check(conn, ordered, affected, unsafe_models, overlay) -> dict:
-    from havn.engine.transform.analysis import _bind_errors
+    from havn.engine.transform.validation import _bind_errors
     from havn.engine.transform.bind import ancestor_closure
 
     targets = [m.full_name for m in ordered if m.full_name in affected and m.full_name not in unsafe_models]

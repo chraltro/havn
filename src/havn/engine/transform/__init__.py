@@ -43,23 +43,27 @@ from .quality import (
 )
 
 # Execution
+from .build_helpers import resolve_query
 from .execution import (
+    _execute_incremental as _execute_incremental,
+    _execute_single_model as _execute_single_model,
+    execute_model,
+)
+from .microbatch import (
     BatchRange,
     MicrobatchError,
-    SchemaChangeError,
-    SnapshotError,
-    SnapshotSettings,
-    _execute_incremental as _execute_incremental,
     _execute_microbatch,
-    _execute_single_model as _execute_single_model,
-    _execute_snapshot,
     compute_batch_windows,
-    execute_model,
     parse_event_time,
-    resolve_query,
     shift_batch,
     substitute_batch_window,
     truncate_to_batch,
+)
+from .schema_change import SchemaChangeError
+from .snapshot_model import (
+    SnapshotError,
+    SnapshotSettings,
+    _execute_snapshot,
     snapshot_settings_for,
     snapshot_settings_from_config,
 )
@@ -86,12 +90,9 @@ from .bind import (
 )
 
 # Analysis, validation, lineage, freshness
-from .analysis import (
-    check_freshness,
-    extract_column_lineage,
-    impact_analysis,
-    validate_models,
-)
+from .freshness import check_freshness
+from .lineage import extract_column_lineage, impact_analysis
+from .validation import validate_models
 
 # Orchestration
 from .orchestration import (
