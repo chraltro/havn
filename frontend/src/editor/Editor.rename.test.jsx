@@ -40,7 +40,7 @@ vi.mock("@monaco-editor/react", () => ({
   loader: { init: () => Promise.resolve(h.monaco) },
 }));
 
-vi.mock("./api", () => ({
+vi.mock("../api", () => ({
   getMacros: vi.fn().mockResolvedValue([]),
   api: {
     listTables: vi.fn().mockResolvedValue([]),
@@ -55,14 +55,10 @@ vi.mock("./api", () => ({
   },
 }));
 
-import { api } from "./api";
-import {
-  renameTargetAt,
-  blockerLines,
-  siteLabel,
-  qualifierBefore,
-  editorContext,
-} from "./Editor";
+import { api } from "../api";
+import "./Editor";
+import { renameTargetAt, blockerLines, siteLabel, qualifierBefore } from "./references";
+import { editorContext } from "./editorContext";
 
 const BIND = {
   model: "silver.customers",

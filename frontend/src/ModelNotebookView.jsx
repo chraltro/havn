@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import "./monacoSetup";
+import "./editor/monacoSetup";
 import MonacoEditor from "@monaco-editor/react";
 import { api } from "./api";
-import { ensureSqlLanguageSupport } from "./sqlLanguageSupport";
+import { ensureSqlLanguageSupport } from "./editor/sqlLanguageSupport";
 
 /**
  * Notebook-style view for a model, SQL or Python.

@@ -84,7 +84,7 @@ const deferred = () => {
   return { promise, resolve };
 };
 
-vi.mock("./api", () => ({
+vi.mock("../api", () => ({
   getMacros: vi.fn().mockResolvedValue([]),
   api: {
     listTables: vi.fn().mockResolvedValue([]),
@@ -99,8 +99,10 @@ vi.mock("./api", () => ({
   },
 }));
 
-import { api } from "./api";
-import Editor, { BIND_MARKER_OWNER, MAX_OPEN_MODELS, pruneOpenModels } from "./Editor";
+import { api } from "../api";
+import Editor from "./Editor";
+import { BIND_MARKER_OWNER } from "./diagnostics";
+import { MAX_OPEN_MODELS, pruneOpenModels } from "./editorContext";
 
 const A = "transform/silver/a.sql";
 const B = "transform/silver/b.sql";

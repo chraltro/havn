@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // Mock api module before any imports that use it
-vi.mock("./api", async (importOriginal) => {
+vi.mock("../api", async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
@@ -13,7 +13,7 @@ vi.mock("./api", async (importOriginal) => {
   };
 });
 
-import { getMacros } from "./api";
+import { getMacros } from "../api";
 
 const SCALAR_MACRO = {
   name: "mask_email",

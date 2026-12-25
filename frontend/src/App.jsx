@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef, Suspense } from "react
 import { createPortal } from "react-dom";
 import { api } from "./api";
 import FileTree from "./FileTree";
-import { bindStatusLabel, stripModelDirectives } from "./editorStatus";
+import { bindStatusLabel, stripModelDirectives } from "./editor/editorStatus";
 import { hasUnsavedNotebooks } from "./notebookDrafts";
 import OutputPanel from "./OutputPanel";
 import OverviewPanel from "./OverviewPanel";
@@ -38,7 +38,7 @@ import { lazyWithPreload, preloadAll, whenIdle, PanelFallback } from "./lazyLoad
 // the Home page are in the first download. Every other page, the editor and
 // the agent sidebar are fetched the first time they are needed; see
 // lazyLoad.jsx for how they are preloaded before that.
-const Editor = lazyWithPreload(() => import("./Editor"));
+const Editor = lazyWithPreload(() => import("./editor/Editor"));
 const ModelWorkbench = lazyWithPreload(() => import("./ModelWorkbench"));
 const NotebookPanel = lazyWithPreload(() => import("./NotebookPanel"));
 const ModelNotebookView = lazyWithPreload(() => import("./ModelNotebookView"));

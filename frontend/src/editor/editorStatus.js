@@ -1,8 +1,7 @@
 /*
  * Small editor helpers the app shell needs before the editor itself has
  * loaded. Kept out of Editor.jsx so App.jsx can use them without pulling the
- * editor (and its Monaco wiring) into the first download. Editor.jsx
- * re-exports both, so existing imports keep working.
+ * editor (and its Monaco wiring) into the first download.
  */
 
 /** Legacy SQL-comment directive forms, kept in step with the backend's _META_PREFIXES. */

@@ -35,7 +35,7 @@ vi.mock("@monaco-editor/react", () => ({
   loader: { init: () => Promise.resolve(h.monaco) },
 }));
 
-vi.mock("./api", () => ({
+vi.mock("../api", () => ({
   getMacros: vi.fn().mockResolvedValue([]),
   api: {
     listTables: vi.fn().mockResolvedValue([]),
@@ -50,7 +50,8 @@ vi.mock("./api", () => ({
   },
 }));
 
-import { editorContext, projectPathFromUri } from "./Editor";
+import "./Editor";
+import { editorContext, projectPathFromUri } from "./editorContext";
 
 const PATH = "transform/silver/customers.sql";
 const fileUri = (p) => ({ scheme: "file", path: `/${p}`, toString: () => `file:///${p}` });

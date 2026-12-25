@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import "./monacoSetup";
+import "./editor/monacoSetup";
 import MonacoEditor from "@monaco-editor/react";
 import { api } from "./api";
 import { drafts, hasUnsavedNotebooks } from "./notebookDrafts";
-import { ensureSqlLanguageSupport } from "./sqlLanguageSupport";
+import { ensureSqlLanguageSupport } from "./editor/sqlLanguageSupport";
 
 const LINE_HEIGHT = 19;
 const MIN_CELL_LINES = 3;

@@ -37,7 +37,7 @@ vi.mock("@monaco-editor/react", () => ({
   loader: { init: () => Promise.resolve(h.monaco) },
 }));
 
-vi.mock("./api", () => ({
+vi.mock("../api", () => ({
   getMacros: vi.fn().mockResolvedValue([]),
   api: {
     listTables: vi.fn().mockResolvedValue([]),
@@ -52,13 +52,9 @@ vi.mock("./api", () => ({
   },
 }));
 
-import {
-  relationKey,
-  upstreamSchema,
-  resolveColumnType,
-  renameTargetAt,
-  editorContext,
-} from "./Editor";
+import "./Editor";
+import { relationKey, upstreamSchema, resolveColumnType, renameTargetAt } from "./references";
+import { editorContext } from "./editorContext";
 
 const PATH = "transform/silver/customers.sql";
 // POST /api/bind lower-cases every upstream key.

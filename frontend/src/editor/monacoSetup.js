@@ -7,7 +7,7 @@
 // @monaco-editor/react, to /monaco/vs; the dev server serves the same files
 // from node_modules (see vite.config.js).
 //
-// Import this before anything calls loader.init(): Editor.jsx does at module
+// Import this before anything calls loader.init(): providers.js does at module
 // load. The `in` check keeps tests that mock @monaco-editor/react without a
 // loader working (reading a missing export from such a mock throws).
 import * as monacoReact from "@monaco-editor/react";

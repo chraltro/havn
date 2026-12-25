@@ -36,7 +36,7 @@ vi.mock("@monaco-editor/react", () => ({
   loader: { init: () => Promise.resolve(h.monaco) },
 }));
 
-vi.mock("./api", () => ({
+vi.mock("../api", () => ({
   getMacros: vi.fn().mockResolvedValue([]),
   api: {
     listTables: vi.fn().mockResolvedValue([]),
@@ -51,7 +51,8 @@ vi.mock("./api", () => ({
   },
 }));
 
-import Editor, { editorContext } from "./Editor";
+import Editor from "./Editor";
+import { editorContext } from "./editorContext";
 
 const PACKAGE_FILE = "havn_packages/crm/transform/silver/customers.sql";
 

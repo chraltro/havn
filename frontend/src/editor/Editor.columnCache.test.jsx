@@ -35,7 +35,7 @@ vi.mock("@monaco-editor/react", () => ({
   loader: { init: () => Promise.resolve(h.monaco) },
 }));
 
-vi.mock("./api", () => ({
+vi.mock("../api", () => ({
   getMacros: vi.fn().mockResolvedValue([]),
   api: {
     listTables: vi.fn().mockResolvedValue([]),
@@ -50,13 +50,10 @@ vi.mock("./api", () => ({
   },
 }));
 
-import { api } from "./api";
-import {
-  seedColumnsFromBind,
-  splitRelationKey,
-  invalidateSchemaCaches,
-  editorContext,
-} from "./Editor";
+import { api } from "../api";
+import "./Editor";
+import { seedColumnsFromBind, splitRelationKey, invalidateSchemaCaches } from "./caches";
+import { editorContext } from "./editorContext";
 
 const PATH = "transform/silver/customers.sql";
 const SQL = "SELECT c.email\nFROM bronze.customers c\n";

@@ -38,7 +38,7 @@ vi.mock("@monaco-editor/react", () => ({
   loader: { init: () => Promise.resolve(h.monaco) },
 }));
 
-vi.mock("./api", () => ({
+vi.mock("../api", () => ({
   getMacros: vi.fn().mockResolvedValue([]),
   api: {
     listTables: vi.fn().mockResolvedValue([]),
@@ -54,8 +54,10 @@ vi.mock("./api", () => ({
   },
 }));
 
-import { api } from "./api";
-import Editor, { cteLocalNames, renameTargetAt, targetPrompt, editorContext } from "./Editor";
+import { api } from "../api";
+import Editor from "./Editor";
+import { cteLocalNames, renameTargetAt, targetPrompt } from "./references";
+import { editorContext } from "./editorContext";
 
 const PATH = "transform/silver/orders.sql";
 const CTE_SQL = `@config materialized=table

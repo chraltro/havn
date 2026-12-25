@@ -30,10 +30,10 @@ vi.mock("./api", () => ({
   },
 }));
 
-vi.mock("./sqlLanguageSupport", () => ({ ensureSqlLanguageSupport: vi.fn() }));
+vi.mock("./editor/sqlLanguageSupport", () => ({ ensureSqlLanguageSupport: vi.fn() }));
 
 import { api } from "./api";
-import { ensureSqlLanguageSupport } from "./sqlLanguageSupport";
+import { ensureSqlLanguageSupport } from "./editor/sqlLanguageSupport";
 import ModelNotebookView from "./ModelNotebookView";
 
 const PATH = "transform/silver/customers.sql";

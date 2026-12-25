@@ -46,7 +46,7 @@ vi.mock("@monaco-editor/react", () => ({
   loader: { init: () => Promise.resolve(h.monaco) },
 }));
 
-vi.mock("./api", () => ({
+vi.mock("../api", () => ({
   getMacros: vi.fn().mockResolvedValue([]),
   api: {
     listTables: vi.fn().mockResolvedValue([]),
@@ -58,23 +58,12 @@ vi.mock("./api", () => ({
   },
 }));
 
-import { api } from "./api";
-import {
-  bindErrorsToMarkers,
-  lintViolationsToMarkers,
-  bindStatusLabel,
-  createRequestGuard,
-  findModelDefinition,
-  qualifiedRefAt,
-  pickActiveCte,
-  stripModelDirectives,
-  resolveColumnType,
-  modelUriFor,
-  pathFromUri,
-  isTransformSql,
-  editorContext,
-  PREVIEW_CTE_COMMAND,
-} from "./Editor";
+import { api } from "../api";
+import "./Editor";
+import { bindErrorsToMarkers, lintViolationsToMarkers, createRequestGuard } from "./diagnostics";
+import { bindStatusLabel, stripModelDirectives } from "./editorStatus";
+import { findModelDefinition, qualifiedRefAt, pickActiveCte, resolveColumnType } from "./references";
+import { modelUriFor, pathFromUri, isTransformSql, editorContext, PREVIEW_CTE_COMMAND } from "./editorContext";
 
 const SEV = { error: 8, warning: 4 };
 

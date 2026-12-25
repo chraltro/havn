@@ -41,7 +41,7 @@ vi.mock("@monaco-editor/react", () => ({
   loader: { init: () => Promise.resolve(h.monaco) },
 }));
 
-vi.mock("./api", () => ({
+vi.mock("../api", () => ({
   getMacros: vi.fn().mockResolvedValue([]),
   api: {
     listTables: vi.fn().mockResolvedValue([]),
@@ -57,8 +57,10 @@ vi.mock("./api", () => ({
   },
 }));
 
-import { api } from "./api";
-import Editor, { editorContext, bufferIsDirty, renamedContentFor } from "./Editor";
+import { api } from "../api";
+import Editor from "./Editor";
+import { editorContext, bufferIsDirty } from "./editorContext";
+import { renamedContentFor } from "./references";
 
 const PATH = "transform/silver/customers.sql";
 const DISK = "SELECT depth_km AS depth_km\nFROM bronze.quakes\n";
