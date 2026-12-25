@@ -208,6 +208,7 @@ export const st = {
     display: "flex",
     gap: "4px",
     flexWrap: "wrap",
+    minWidth: 0,
   },
   toolChip: {
     display: "inline-flex",
@@ -231,6 +232,9 @@ export const st = {
     color: "var(--havn-text-secondary)",
     fontSize: "10px",
     marginLeft: "2px",
+    minWidth: 0,
+    whiteSpace: "normal",
+    overflowWrap: "anywhere",
   },
   toolInputBlock: {
     padding: "4px 6px",
