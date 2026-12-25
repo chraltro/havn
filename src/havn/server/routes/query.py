@@ -366,6 +366,13 @@ def list_tables(
     return [{"schema": r[0], "name": r[1], "type": r[2]} for r in rows]
 
 
+def _shown_type(user: dict, kind: str) -> str:
+    """A type as somebody may see it. An ENUM lists the values of the column, which may be masked."""
+    from havn.engine.governance.source import type_label
+
+    return kind if user.get("role") == "admin" else type_label(kind)
+
+
 @router.get("/api/tables/{schema}/{table}")
 def describe_table(
     request: Request, schema: str, table: str, conn: DbConnReadOnly
@@ -373,7 +380,7 @@ def describe_table(
     """Get column info for a table."""
     from havn.server.deps import _validate_schema_label
 
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     catalog, schema_name = _validate_schema_label(schema)
     _validate_identifier(table, "table")
     if catalog is None:
@@ -415,7 +422,7 @@ def describe_table(
         "schema": schema,
         "name": table,
         "columns": [
-            {"name": c[0], "type": c[1], "nullable": c[2] == "YES"} for c in cols
+            {"name": c[0], "type": _shown_type(user, c[1]), "nullable": c[2] == "YES"} for c in cols
         ],
     }
 
@@ -515,7 +522,7 @@ def profile_table(
         profiles = []
         for col_name, col_type in cols:
             qcol = f'"{col_name}"'
-            stats: dict = {"name": col_name, "type": col_type}
+            stats: dict = {"name": col_name, "type": _shown_type(user, col_type)}
             post_masked = col_name.lower() in residual
 
             basic = conn.execute(
@@ -585,7 +592,7 @@ def profile_table(
 @router.get("/api/autocomplete")
 def get_autocomplete(request: Request, conn: DbConnReadOnly) -> dict:
     """Get table and column names for query autocomplete."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     tables = conn.execute(
         """
         SELECT table_schema, table_name
@@ -622,7 +629,7 @@ def get_autocomplete(request: Request, conn: DbConnReadOnly) -> dict:
                 "schema": c[0],
                 "table": c[1],
                 "name": c[2],
-                "type": c[3],
+                "type": _shown_type(user, c[3]),
                 "full_name": f"{c[0]}.{c[1]}.{c[2]}",
             }
             for c in columns

@@ -19,7 +19,8 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any
+import re
+from typing import Any, Iterable
 
 import duckdb
 from sqlglot import exp
@@ -27,29 +28,16 @@ from sqlglot import exp
 logger = logging.getLogger("havn.governance")
 
 # record = {"columns": {out: {"sources": [[table, col], ...], "passthrough": [t, c] | None}},
-#           "reads": [table, ...], "traced": bool}
+#           "reads": [table, ...], "traced": bool, "calls": [function, ...],
+#           "rows": [[table, col], ...], "v": VERSION}
 
+#: Of the rules a record was written by. What an older havn wrote may leave out a column it did not recognise.
+VERSION = 2
 
-def _identity_source(node: Any) -> tuple[str, str] | None:
-    """(table, column) when ``node`` is a bare column chain down to one table column."""
-    from havn.engine.sql_analysis import _table_fqn, _unquote
-
-    seen = 0
-    while True:
-        seen += 1
-        if seen > 64:
-            return None
-        expression = node.expression
-        if not node.downstream:
-            source = node.source
-            if isinstance(source, exp.Table) and source.db:
-                column = _unquote(node.name.rpartition(".")[2])
-                return (_table_fqn(source), column) if column and column != "*" else None
-            return None
-        inner = expression.this if isinstance(expression, exp.Alias) else expression
-        if not isinstance(inner, exp.Column) or len(node.downstream) != 1:
-            return None
-        node = node.downstream[0]
+#: Functions that read a table named in a text, and what the storage knows of its values.
+READS_ANYTHING = frozenset({"query", "query_table", "pragma_storage_info", "storage_info", "pragma_metadata_info"})
+#: Functions that bring in something their arguments do not show.
+_BRINGS_IN = READS_ANYTHING | {"getvariable", "stats"}
 
 
 def trace_columns(
@@ -60,83 +48,53 @@ def trace_columns(
     """Lineage record for ``query``, or None when it cannot be traced at all.
 
     ``query`` must reference its tables schema-qualified (the governance
-    catalog canonicalises view bodies before tracing them).
+    catalog canonicalises view bodies before tracing them). ``calls`` are the
+    functions in it that are not DuckDB's own as far as sqlglot knows, and
+    ``rows`` the columns that decided how many rows one row became.
     """
-    from havn.engine.sql_analysis import (
-        SKIP_SCHEMAS,
-        _LINEAGE_DIALECT,
-        _leaf_sources,
-        _mapping_schema,
-        _table_alias_map,
-        _table_fqn,
-        parse_sql,
-    )
+    from havn.engine.sql_analysis import SKIP_SCHEMAS, _disambiguate, _table_fqn, parse_sql
+
+    from .trace import Tracer, fully_read, function_name, resolve, spell_out
 
     parsed = parse_sql(query)
     if parsed is None or not isinstance(parsed, exp.Query):
         return None
+    parsed = spell_out(parsed.copy())
     tables = sorted({
         _table_fqn(t) for t in parsed.find_all(exp.Table)
         if t.db and isinstance(t.this, exp.Identifier)
         and (t.db or "").lower() not in SKIP_SCHEMAS
     })
-    mapping = _mapping_schema(parsed, list(reads or []), column_catalog, None)
+    calls = sorted({function_name(f) for f in parsed.find_all(exp.Func)})
+    record: dict[str, Any] = {"columns": {}, "reads": tables, "traced": False, "calls": calls, "rows": [], "v": VERSION}
+    if not fully_read(query, parsed):
+        return record
+    found = resolve(parsed, column_catalog or {}, reads or [])
+    if found is None:
+        return record
+    root, _ = found
+    tracer = Tracer(root, column_catalog or {}, lambda f: function_name(f) not in _BRINGS_IN)
+    record["traced"] = True
     try:
-        from sqlglot.lineage import to_node
-        from sqlglot.optimizer import build_scope, qualify
+        for index, select in enumerate(root.expression.selects):
+            if isinstance(select, exp.Star) or (isinstance(select, exp.Column) and isinstance(select.this, exp.Star)):
+                record["traced"] = False  # an unexpandable star: no idea which columns came out
+                continue
+            name = (select.alias_or_name or "").lower() or f"_col_{index}"
+            origin = tracer.output(root, index)
+            through = tracer.passed_on(root, select) if isinstance(root.expression, exp.Select) else None
+            entry: dict[str, Any] = {"sources": sorted(map(list, origin.sources)), "passthrough": list(through) if through else None}
+            if not origin.known:
+                entry["unresolved"] = True
+                record["traced"] = False
+            record["columns"][_disambiguate(name, record["columns"])] = entry
+        rows = tracer.row_making()
+        record["rows"] = sorted(map(list, rows.sources))
+    except Exception as e:  # noqa: BLE001 - not followed is an answer here
+        logger.debug("Governance lineage failed: %s", e)
+        record.update(columns={}, traced=False)
+    return record
 
-        qualified = qualify.qualify(
-            parsed.copy(),
-            dialect=_LINEAGE_DIALECT,
-            schema=mapping,
-            infer_schema=True,
-            validate_qualify_columns=False,
-            quote_identifiers=False,
-            identify=False,
-        )
-        scope = build_scope(qualified)
-    except Exception as e:
-        logger.debug("Could not qualify for governance lineage: %s", e)
-        return {"columns": {}, "reads": tables, "traced": False}
-    if scope is None or not isinstance(scope.expression, exp.Query):
-        return {"columns": {}, "reads": tables, "traced": False}
-    alias_map = _table_alias_map(qualified)
-    columns: dict[str, dict] = {}
-    traced = True
-    for index, select in enumerate(scope.expression.selects):
-        name = (select.alias_or_name or "").lower() or f"_col_{index}"
-        if isinstance(select, exp.Star) or (
-            isinstance(select, exp.Column) and isinstance(select.this, exp.Star)
-        ):
-            traced = False  # an unexpandable star: no idea which columns came out
-            continue
-        try:
-            node = to_node(index, scope, _LINEAGE_DIALECT, trim_selects=False)
-        except Exception as e:
-            logger.debug("Governance lineage failed for %s: %s", name, e)
-            traced = False
-            columns[_dedupe(name, columns)] = {"sources": [], "passthrough": None, "unresolved": True}
-            continue
-        sources = _leaf_sources(node, alias_map)
-        unresolved = any(s.get("resolved") is False for s in sources)
-        entry = {
-            "sources": [[s["source_table"], s["source_column"]] for s in sources if s.get("resolved") is not False],
-            "passthrough": list(_identity_source(node) or ()) or None,
-        }
-        if unresolved:
-            entry["unresolved"] = True
-            traced = False
-        columns[_dedupe(name, columns)] = entry
-    return {"columns": columns, "reads": tables, "traced": traced}
-
-
-def _dedupe(name: str, taken: dict) -> str:
-    if name not in taken:
-        return name
-    n = 1
-    while f"{name}_{n}" in taken:
-        n += 1
-    return f"{name}_{n}"
 
 
 # ---------------------------------------------------------------------------
@@ -156,12 +114,14 @@ def save_model_lineage(conn: duckdb.DuckDBPyConnection, model: Any) -> None:
     try:
         from havn.engine.sql_analysis import fetch_column_catalog
 
-        record = trace_columns(model.query, fetch_column_catalog(conn), list(model.depends_on or []))
+        columns = with_inlined(fetch_column_catalog(conn), load_model_lineage(conn))
+        record = trace_columns(model.query, columns, list(model.depends_on or []))
         if record is None:
-            record = {"columns": {}, "reads": sorted(set(model.depends_on or [])), "traced": False}
+            record = {"columns": {}, "reads": sorted(set(model.depends_on or [])), "traced": False, "v": VERSION}
         # A model's own dependency list is the better record of what it read
         # (it also has @depends_on and refs sqlglot found outside projections).
-        record["reads"] = sorted(set(record.get("reads", [])) | {d.lower() for d in model.depends_on or []})
+        record["reads"] = sorted(set(record.get("reads", [])) | {d.lower() for d in model.depends_on or []}
+                                 | named_in_code(model, columns))
         ensure_lineage_table(conn)
         conn.execute("DELETE FROM _havn.model_lineage WHERE model_path = ?", [model.full_name])
         conn.execute(
@@ -173,20 +133,54 @@ def save_model_lineage(conn: duckdb.DuckDBPyConnection, model: Any) -> None:
         logger.debug("Could not save lineage for %s: %s", getattr(model, "full_name", "?"), e)
 
 
+def named_in_code(model: Any, relations: Iterable[str]) -> set[str]:
+    """The relations a Python model names anywhere in its file or its helpers.
+
+    ``depends_on`` has those of ``ref`` and of SQL written where it is run.
+    One put together first, or read with ``db.table``, is only seen here. What
+    a placeholder stands for (``f"{layer}.customers"``) can be any schema.
+    """
+    info = getattr(model, "python", None)
+    if info is None:
+        return set()
+    text = ""
+    helpers = [root / h for h in info.helpers for root in info.search_path]
+    for file in [model.path, *helpers]:
+        try:
+            text += file.read_text(encoding="utf-8") + "\n"
+        except (OSError, UnicodeDecodeError):
+            continue
+    return relations_named(text, relations) - {model.full_name.lower()}
+
+
+def relations_named(text: str, relations: Iterable[str]) -> set[str]:
+    """Those of ``relations`` that ``text``, SQL or Python, has the name of."""
+    named = {(s.lower(), t.lower()) for s, t in re.findall(r"""([\w}]+)["']?\s*\.\s*["']?(\w+)""", text)}
+    anywhere = {t for s, t in named if s.endswith("}")}
+    return {rel for rel in map(str.lower, relations) if (key := rel.split(".", 1)) and len(key) == 2
+            and ((key[0], key[1]) in named or key[1] in anywhere)}
+
+
+def with_inlined(columns: dict[str, list[str]], records: dict[str, dict]) -> dict[str, list[str]]:
+    """``columns`` with those of the ephemeral models, which the database does not have."""
+    return {**{path: list(record.get("columns") or {}) for path, record in records.items()
+               if record.get("materialized") == "ephemeral"}, **columns}
+
+
 def load_model_lineage(conn: duckdb.DuckDBPyConnection) -> dict[str, dict]:
     """``{model_path: record}`` for every model built since lineage was recorded."""
     try:
         rows = conn.execute(
-            "SELECT model_path, materialized, lineage FROM _havn.model_lineage"
+            "SELECT model_path, materialized, lineage, content_hash FROM _havn.model_lineage"
         ).fetchall()
     except duckdb.Error:
         return {}
     out: dict[str, dict] = {}
-    for path, materialized, raw in rows:
+    for path, materialized, raw, content_hash in rows:
         try:
             record = json.loads(raw) if isinstance(raw, str) else dict(raw or {})
         except (TypeError, ValueError):
             continue
-        record["materialized"] = materialized
+        record["materialized"], record["content_hash"] = materialized, content_hash
         out[str(path).lower()] = record
     return out

@@ -264,13 +264,14 @@ class TestRewriter:
         assert rewritten == sql
 
     def test_no_matching_columns(self, conn):
-        """Policy on email but query selects name -- no rewrite needed."""
+        """A column without a policy comes out as it is, read through the masked table."""
         _create_policy(conn)
         from havn.engine.masking_rewriter import rewrite_query_with_masking
 
         sql = "SELECT name FROM gold.customers"
         rewritten, ok, handled = rewrite_query_with_masking(sql, "viewer", conn)
-        assert not ok
+        assert ok
+        assert sorted(conn.execute(rewritten).fetchall()) == sorted(conn.execute(sql).fetchall())
 
     def test_parse_failure_fallback(self, conn):
         """Unparseable SQL should fall back gracefully."""
@@ -493,8 +494,8 @@ class TestMaskedColumnAccessDenial:
         sql = "SELECT id, name FROM gold.customers WHERE name = 'Alice'"
         # Should not raise -- name is not masked
         rewritten, ok, handled = rewrite_query_with_masking(sql, "viewer", conn)
-        # No masking needed in SELECT (email not selected)
-        assert not ok or len(handled) == 0
+        assert ok
+        assert conn.execute(rewritten).fetchall() == conn.execute(sql).fetchall()
 
     def test_admin_can_filter_on_masked_column(self, conn):
         _create_policy(conn)

@@ -207,6 +207,6 @@ def test_column_catalog_for_lineage_is_local(two_warehouses):
 
 
 def test_star_expansion_for_masking_is_local(two_warehouses):
-    from havn.engine.masking_rewriter import _expand_star
+    from havn.engine.masking_rewriter import _table_columns
 
-    assert _expand_star(two_warehouses, "silver", "orders") == LOCAL_COLUMNS
+    assert list(_table_columns(two_warehouses, "silver", "orders")) == LOCAL_COLUMNS

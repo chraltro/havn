@@ -36,6 +36,8 @@ import duckdb
 import sqlglot
 from sqlglot import exp
 
+from .lineage import READS_ANYTHING
+from .trace import fully_read, function_name, spell_out
 from .viewer import Viewer
 
 logger = logging.getLogger("havn.governance")
@@ -96,6 +98,8 @@ class CatalogInfo:
         self.tables: set[Key] = set()
         self.views: dict[Key, ViewInfo] = {}
         self.macros: dict[str, MacroInfo] = {}
+        #: ``(schema, table, column)`` of the columns whose type is a list of values (ENUM).
+        self.listed: set[tuple[str, str, str]] = set()
         self._names: dict[str, set[Key]] = {}
 
     # -- loading ---------------------------------------------------------
@@ -123,6 +127,12 @@ class CatalogInfo:
         ).fetchall():
             key = (str(schema).lower(), str(name).lower())
             info.tables.add(key)
+        info.listed = {
+            (str(s).lower(), str(t).lower(), str(c).lower()) for s, t, c in conn.execute(
+                "SELECT schema_name, table_name, column_name FROM duckdb_columns() "
+                "WHERE database_name = current_database() AND data_type LIKE '%ENUM(%'"
+            ).fetchall()
+        }
         view_rows = conn.execute(
             "SELECT schema_name, view_name, sql FROM duckdb_views() "
             "WHERE database_name = current_database() AND NOT internal AND NOT temporary"
@@ -157,7 +167,11 @@ class CatalogInfo:
         target = parsed.this
         if isinstance(target, exp.Schema):
             view.columns = [c.name.lower() for c in target.expressions if isinstance(c, exp.Identifier) or hasattr(c, "name")]
-        body = parsed.expression
+        body = spell_out(parsed.expression)
+        text = _view_body(view.sql)
+        if text is None or not fully_read(text, body):
+            view.query = None
+            return
         search = (view.key[0], "main")
         self.canonicalize(body, search=search)
         view.query = body.sql(dialect="duckdb")
@@ -180,6 +194,7 @@ class CatalogInfo:
                 for key in self._conservative_keys(table, schema):
                     info.refs[key] += 1
             info.macro_calls = called_functions(parsed)
+            info.parsed = not info.macro_calls & READS_ANYTHING
         self.macros[name] = info
 
     def _conservative_keys(self, table: exp.Table, schema: str) -> set[Key]:
@@ -242,9 +257,10 @@ class CatalogInfo:
         query's columns could refer to the relation (``FROM customers`` keeps
         ``customers.x`` working as ``FROM main.customers AS customers``).
         Three-part column references to a re-spelled relation are shortened
-        to its alias. CTE references and names in ``skip`` (registered
-        DataFrames) are left alone.
+        to its alias. A CTE named like a relation gets another name. Names in
+        ``skip`` (registered DataFrames) are left alone.
         """
+        _rename_shadowing(tree, {name for _schema, name in [*self.tables, *self.views]})
         respelled: dict[tuple[str, str, str], str] = {}
         for table in list(tree.find_all(exp.Table)):
             if not isinstance(table.this, exp.Identifier):
@@ -327,38 +343,80 @@ class CatalogInfo:
         return out
 
 
+def _view_body(sql: str) -> str | None:
+    """The query of a ``CREATE VIEW name (columns) AS query``."""
+    from sqlglot.tokens import TokenType
+
+    depth = 0
+    for token in sqlglot.tokenize(sql, read="duckdb"):
+        depth += {TokenType.L_PAREN: 1, TokenType.R_PAREN: -1}.get(token.token_type, 0)
+        if token.token_type == TokenType.ALIAS and depth == 0:
+            return sql[token.end + 1:].strip().rstrip(";")
+    return None
+
+
 def called_functions(tree: exp.Expression) -> set[str]:
-    """Lowercased names of the non-builtin functions ``tree`` calls."""
-    return {(f.name or "").lower() for f in tree.find_all(exp.Anonymous) if f.name}
+    """Lowercased names of the functions ``tree`` calls."""
+    return {name for f in tree.find_all(exp.Func) if (name := function_name(f))}
 
 
 def is_cte_reference(table: exp.Table) -> bool:
     """Whether an unqualified ``table`` names a CTE visible where it stands."""
-    if table.db or table.catalog:
-        return False
-    name = (table.name or "").lower()
-    node: exp.Expression | None = table
-    while node is not None:
-        with_ = node.args.get("with_") or node.args.get("with") if isinstance(node, exp.Expression) else None
-        if isinstance(with_, exp.With):
-            for cte in with_.expressions:
-                if (cte.alias or "").lower() == name:
-                    return True
-        node = node.parent
-    return False
+    return not (table.db or table.catalog) and _cte_of(table) is not None
 
 
 def _cte_of(table: exp.Table) -> exp.CTE | None:
+    """The CTE that DuckDB reads for the unqualified name, or None when it reads a relation of the database.
+
+    A CTE sees the ones before it, not itself and not those after it, so
+    ``WITH people AS (FROM people)`` reads the table. The one exception is the
+    second half of a recursive UNION.
+    """
     name = (table.name or "").lower()
+    path: list[exp.Expression] = [table]
     node = table.parent
     while node is not None:
         with_ = node.args.get("with_") or node.args.get("with")
         if isinstance(with_, exp.With):
             for cte in with_.expressions:
-                if (cte.alias or "").lower() == name:
+                own = any(cte is step for step in path)
+                if (cte.alias or "").lower() == name and (not own or _is_recursion(with_, cte, path)):
                     return cte
+                if own:
+                    break
+        path.append(node)
         node = node.parent
     return None
+
+
+def _is_recursion(with_: exp.With, cte: exp.CTE, path: list[exp.Expression]) -> bool:
+    body = cte.this
+    return (bool(with_.args.get("recursive")) and isinstance(body, exp.Union) and not body.args.get("by_name")
+            and any(body.expression is step for step in path))
+
+
+def _rename_shadowing(tree: exp.Expression, taken: set[str]) -> None:
+    """Give a CTE named like a relation of the database a name of its own.
+
+    A reference taken for the CTE then finds the CTE or nothing. It can never
+    read the relation, whatever DuckDB makes of the name.
+    """
+    found = [(table, cte) for table in tree.find_all(exp.Table)
+             if isinstance(table.this, exp.Identifier) and not table.db and not table.catalog
+             and (table.name or "").lower() in taken and (cte := _cte_of(table)) is not None]
+    names: dict[int, str] = {}
+    for cte in tree.find_all(exp.CTE):
+        if (cte.alias or "").lower() in taken:
+            names[id(cte)] = f"havn_cte_{len(names)}_{cte.alias}"
+    for table, cte in found:
+        if not table.alias:
+            given = table.args.get("alias")
+            columns = given.columns if given is not None else None
+            table.set("alias", exp.TableAlias(this=exp.to_identifier(table.name, quoted=True), columns=columns or None))
+        table.set("this", exp.to_identifier(names[id(cte)], quoted=True))
+    for cte in tree.find_all(exp.CTE):
+        if id(cte) in names:
+            cte.args["alias"].set("this", exp.to_identifier(names[id(cte)], quoted=True))
 
 
 def _cte_use_counts(tree: exp.Expression) -> dict[int, int]:
@@ -449,6 +507,18 @@ class GovernanceSnapshot:
 
     # -- per viewer ------------------------------------------------------
 
+    def behind(self, key: Key) -> set[Key]:
+        """``key`` and everything it was made from, through built tables and views."""
+        found: set[Key] = set()
+        left = [key]
+        while left:
+            at = left.pop()
+            if at not in found:
+                found.add(at)
+                left += (self.lineage.get(at) or {}).get("_reads_keys", [])
+                left += self.catalog.closure(at)
+        return found
+
     def for_viewer(self, viewer: Viewer) -> "ViewerPolicies":
         from havn.engine.row_policies import policy_applies
 
@@ -466,10 +536,9 @@ class GovernanceSnapshot:
             masked_base |= set(self.catalog.closure(key))
         opaque = {}
         for key, reason in self.opaque.items():
-            reach = set(self.catalog.closure(key)) if self.catalog.is_view(key) else set(
-                (self.lineage.get(key) or {}).get("_reads_keys", [])
-            )
-            if reach & masked_base or key in masked:
+            reach = self.behind(key)
+            if reach & masked_base or key in masked or (
+                    (masks or rows) and any((self.lineage.get(k) or {}).get("_reads_anything") for k in reach)):
                 opaque[key] = reason
         return ViewerPolicies(
             viewer=viewer,
@@ -539,7 +608,7 @@ def fingerprint(conn: duckdb.DuckDBPyConnection, project_dir: Path | None) -> st
         _fingerprint_part(conn, "SELECT md5(string_agg(CAST(p AS VARCHAR), '|' ORDER BY id)) FROM _havn.row_policies p"),
         _fingerprint_part(conn, "SELECT md5(string_agg(model_path || coalesce(content_hash, '') || CAST(built_at AS VARCHAR), '|' ORDER BY model_path)) FROM _havn.model_lineage"),
         _fingerprint_part(conn, "SELECT md5(string_agg(schema_name || '.' || view_name || sql, '|' ORDER BY schema_name, view_name)) FROM duckdb_views() WHERE database_name = current_database() AND NOT internal"),
-        _fingerprint_part(conn, "SELECT md5(string_agg(schema_name || '.' || table_name, '|' ORDER BY schema_name, table_name)) FROM duckdb_tables() WHERE database_name = current_database()"),
+        _fingerprint_part(conn, "SELECT md5(string_agg(schema_name || '.' || table_name || sql, '|' ORDER BY schema_name, table_name)) FROM duckdb_tables() WHERE database_name = current_database()"),
         _fingerprint_part(conn, "SELECT md5(string_agg(function_name || coalesce(macro_definition, ''), '|' ORDER BY function_name)) FROM duckdb_functions() WHERE function_type IN ('macro', 'table_macro') AND NOT internal"),
     ]
     if project_dir is not None:
@@ -605,19 +674,44 @@ def clear_cache() -> None:
         _cache.clear()
 
 
+#: What havn adds to a snapshot model's rows that says nothing of their values.
+_SNAPSHOT_COLUMNS = frozenset({"valid_from", "valid_to", "is_current", "is_deleted"})
+
+
+def _as_built(record: dict, actual: list[str], column_catalog: dict[str, list[str]]) -> dict[str, dict]:
+    """The record's columns under the names the relation has, and an entry for every column it does not explain.
+
+    DuckDB names an expression without an alias after its text. A column an
+    older version of the model left behind, or one havn added, can hold
+    anything the model reads.
+    """
+    columns = dict(record.get("columns") or {})
+    missing = [c for c in actual if c not in columns]
+    if record.get("materialized") == "snapshot":
+        missing = [c for c in missing if c not in _SNAPSHOT_COLUMNS]
+    unnamed = [c for c in columns if c.startswith("_col_") and c not in actual]
+    if missing and len(missing) == len(unnamed):
+        given = dict(zip(unnamed, missing))
+        return {given.get(c, c): entry for c, entry in columns.items()}
+    everything = [[t, c.lower()] for t in record.get("reads", []) for c in column_catalog.get(str(t).lower(), [])]
+    for c in missing:
+        columns[c] = {"sources": everything, "passthrough": None, "unresolved": True}
+    return columns
+
+
 def compute_snapshot(conn: duckdb.DuckDBPyConnection, project_dir: Path | None) -> GovernanceSnapshot:
     from havn.engine.masking import load_policies
     from havn.engine.row_policies import filter_columns, load_row_policies
     from havn.engine.sql_analysis import fetch_column_catalog
 
-    from .lineage import load_model_lineage, trace_columns
+    from .lineage import VERSION, load_model_lineage, named_in_code, trace_columns, with_inlined
 
     catalog = CatalogInfo.load(conn)
     explicit_masks = load_policies(conn)
     explicit_rows = load_row_policies(conn)
     persisted = load_model_lineage(conn)
     models = _project_models(project_dir)
-    column_catalog = fetch_column_catalog(conn)
+    column_catalog = with_inlined(fetch_column_catalog(conn), persisted)
 
     # -- what each relation was made from ---------------------------------
     lineage: dict[Key, dict] = {}
@@ -634,31 +728,52 @@ def compute_snapshot(conn: duckdb.DuckDBPyConnection, project_dir: Path | None) 
             record["columns"] = renamed
         record["kind"] = "view"
         lineage[key] = record
-    for key in catalog.tables:
+    # An ephemeral model has no table: its consumers read what is behind it, through its record.
+    inlined = {tuple(name.split(".", 1)) for name, record in persisted.items() if record.get("materialized") == "ephemeral"}
+    for key in sorted(catalog.tables | (inlined - set(catalog.views))):
         name = f"{key[0]}.{key[1]}"
         record = persisted.get(name)
-        if record is None and name in models:
-            model = models[name]
+        model = models.get(name)
+        if record is not None and record.get("v") != VERSION:
+            # Written by an older havn, which could miss a column. The model's file says the same only if it is the same.
+            stale, record = record, None
+            if model is None or model.content_hash != stale["content_hash"]:
+                model, record = None, {**stale, "columns": {}, "traced": False}
+        if record is None and model is not None:
             try:
                 tree = sqlglot.parse_one(model.query, read="duckdb")
+                known = fully_read(model.query, spell_out(tree))
                 catalog.canonicalize(tree, search=("main",))
-                record = trace_columns(tree.sql(dialect="duckdb"), column_catalog, list(model.depends_on))
+                record = trace_columns(tree.sql(dialect="duckdb"), column_catalog, list(model.depends_on)) if known else None
             except Exception:
                 record = None
-            if record is not None:
-                record["reads"] = sorted(set(record.get("reads", [])) | {d.lower() for d in model.depends_on})
+            record = record or {"columns": {}, "traced": False}
+            record["reads"] = sorted(set(record.get("reads", [])) | {d.lower() for d in model.depends_on}
+                                     | named_in_code(model, column_catalog))
+            record["materialized"] = model.materialized
         if record is not None:
             record = dict(record)
             record["kind"] = "table"
             lineage[key] = record
 
     for key, record in lineage.items():
+        name = f"{key[0]}.{key[1]}"
+        calls = set(record.get("calls") or []) | (catalog.views[key].macro_calls if key in catalog.views else set())
+        record["_reads_anything"] = bool(calls & READS_ANYTHING) or any(m in catalog.macros and not catalog.macros[m].parsed for m in calls)
+        if record["_reads_anything"]:
+            record["traced"] = False
+        behind = {base for m in calls for base in catalog.macro_closure(m)}
+        if behind:  # a SQL macro that reads a table brings values no column lineage shows
+            record["reads"] = sorted({*record.get("reads", []), *(".".join(b) for b in behind)})
+            record["traced"] = False
         keys: list[Key] = []
         for ref in record.get("reads", []):
-            schema, _, name = str(ref).lower().partition(".")
-            if name and catalog.exists((schema, name)):
-                keys.append((schema, name))
+            schema, _, table = str(ref).lower().partition(".")
+            if table and (catalog.exists((schema, table)) or (schema, table) in lineage):
+                keys.append((schema, table))
         record["_reads_keys"] = keys
+        if record.get("traced", True) and key not in inlined:
+            record["columns"] = _as_built(record, [c.lower() for c in column_catalog.get(name, [])], column_catalog)
 
     declassified: dict[Key, dict[str, str]] = {}
     pii_directives: dict[Key, list[str]] = {}
@@ -685,7 +800,7 @@ def compute_snapshot(conn: duckdb.DuckDBPyConnection, project_dir: Path | None) 
         state[key] = 2
         order.append(key)
 
-    for key in sorted(set(catalog.tables) | set(catalog.views)):
+    for key in sorted(set(catalog.tables) | set(catalog.views) | set(lineage)):
         visit(key)
 
     explicit_mask_at: dict[tuple[str, str, str], dict] = {}
@@ -724,6 +839,8 @@ def compute_snapshot(conn: duckdb.DuckDBPyConnection, project_dir: Path | None) 
         reads_classified = any(
             (r[0], r[1]) == (s, t) for r in reads for (s, t, _c) in eff_class
         )
+        if record.get("_reads_anything"):
+            reads_masked, reads_classified = bool(eff_mask or rows_at), bool(eff_class)
         if not record.get("traced", True) and "*" not in declass and (reads_masked or reads_classified):
             if reads_masked:
                 opaque[key] = (
@@ -734,6 +851,10 @@ def compute_snapshot(conn: duckdb.DuckDBPyConnection, project_dir: Path | None) 
                 "relation": f"{key[0]}.{key[1]}", "kind": "untraced",
                 "message": "column lineage could not be traced; classifications do not follow it",
             })
+        unseen = sorted({str(t) for col, entry in (record.get("columns") or {}).items() if col not in declass
+                         for t, _c in entry.get("sources", []) if tuple(str(t).split(".", 1)) in opaque})
+        if unseen and "*" not in declass:
+            opaque.setdefault(key, f"it is made from {unseen[0]}, whose column lineage could not be traced")
         for col, entry in (record.get("columns") or {}).items():
             ckey = (key[0], key[1], col)
             if col in declass or "*" in declass:
@@ -830,8 +951,8 @@ def compute_snapshot(conn: duckdb.DuckDBPyConnection, project_dir: Path | None) 
 
     return GovernanceSnapshot(
         catalog=catalog,
-        masks=list(explicit_masks) + inherited_masks,
-        row_policies=list(explicit_rows) + inherited_rows,
+        masks=list(explicit_masks) + [p for p in inherited_masks if catalog.exists((p["schema_name"], p["table_name"]))],
+        row_policies=list(explicit_rows) + [p for p in inherited_rows if catalog.exists((p["schema_name"], p["table_name"]))],
         classifications=classifications,
         opaque=opaque,
         lineage=lineage,

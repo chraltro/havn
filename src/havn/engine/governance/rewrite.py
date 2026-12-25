@@ -10,18 +10,20 @@
    whose lineage could not be traced while it reads masked columns, a SQL
    macro whose body reads a governed table, a dynamic ``PIVOT`` over one,
    storage-statistics functions;
-3. applies column masking (``masking_rewriter``, with explicit and
-   lineage-inherited policies);
-4. applies row policies: every view whose body reads a row-protected table
-   is inlined, and every reference to a row-protected table becomes
-   ``(SELECT * FROM t WHERE <filter>) AS t``, so aliases, CTEs, subqueries,
-   joins, set operations, LATERAL and correlated subqueries all read the
-   filtered rows;
-5. asks DuckDB for the plan (``EXPLAIN``) and checks that no governed table
-   is scanned more often than the rewritten query accounts for. That is the
-   backstop for anything step 1 did not see: a path DuckDB resolves that the
-   rewriter does not know about shows up as an extra scan, and the query is
-   refused.
+3. applies column masking, with explicit and lineage-inherited policies:
+   every reference to a relation with a masked column becomes ``(SELECT *
+   REPLACE (<mask> AS col) FROM t) AS t`` (:mod:`.source`);
+4. applies row policies the same way: every view whose body reads a
+   row-protected table is inlined, and every reference to a row-protected
+   table becomes ``(SELECT * FROM t WHERE <filter>) AS t``. Aliases, CTEs,
+   subqueries, joins, set operations, LATERAL, correlated subqueries and
+   every way DuckDB has to name a column all work on what comes out of that;
+5. checks that DuckDB's own parser finds no more governed tables in the
+   result than were wrapped, and asks for the plan (``EXPLAIN``) to see that
+   none of them is scanned more often than the rewritten query accounts for.
+   That is the backstop for anything step 1 did not see: a path DuckDB
+   resolves that the rewriter does not know about shows up as an extra
+   table or scan, and the query is refused.
 """
 
 from __future__ import annotations
@@ -49,6 +51,8 @@ from .catalog import (
     get_snapshot,
     is_cte_reference,
 )
+from .source import read_through, shorten_columns, write_targets
+from .trace import spell_out
 from .viewer import Viewer, viewer_from_user
 
 logger = logging.getLogger("havn.governance")
@@ -68,6 +72,12 @@ class GovernanceError(MaskedColumnAccessError):
 _STATS_FUNCTIONS = frozenset({
     "pragma_storage_info", "storage_info", "pragma_metadata_info",
 })
+# The same for an expression: ``stats(col)`` is worked out from what the
+# storage knows of the whole column, before any filter.
+_COLUMN_STATS_FUNCTIONS = frozenset({"stats"})
+
+#: Where the database describes its own tables.
+_ABOUT_TYPES = frozenset({"information_schema", "pg_catalog", "sqlite_master", "sqlite_schema"})
 
 _EXPLAIN_RE = re.compile(
     r"^\s*explain(?![A-Za-z0-9_])\s*(?:analy[sz]e(?![A-Za-z0-9_])\s*)?(?:\([^()]*\)\s*)?",
@@ -159,31 +169,6 @@ def _mentions(sql: str, names: set[str]) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def _write_targets(tree: exp.Expression) -> set[int]:
-    """ids of Table nodes a statement writes to (never wrapped)."""
-    targets: set[int] = set()
-
-    def table_of(node):
-        if isinstance(node, exp.Schema):
-            node = node.this
-        return node if isinstance(node, exp.Table) else None
-
-    for node in tree.walk():
-        if isinstance(node, (exp.Insert, exp.Create, exp.Merge)):
-            t = table_of(node.this)
-            if t is not None:
-                targets.add(id(t))
-        elif isinstance(node, (exp.Update, exp.Delete)):
-            t = table_of(node.this)
-            if t is not None:
-                targets.add(id(t))
-        elif isinstance(node, exp.Copy) and node.args.get("kind"):
-            t = table_of(node.this)
-            if t is not None:
-                targets.add(id(t))
-    return targets
-
-
 def _check_references(
     tree: exp.Expression,
     vp: ViewerPolicies,
@@ -221,7 +206,7 @@ def _check_references(
             if view.query is None and reach & governed:
                 _refuse(f"The view {key[0]}.{key[1]} could not be analysed, and it reads governed data.")
     for name in called_functions(tree):
-        if name in _STATS_FUNCTIONS:
+        if name in _STATS_FUNCTIONS or (name in _COLUMN_STATS_FUNCTIONS and _reaches(tree, vp, catalog, governed)):
             _refuse(f"{name}() reads storage statistics and is not available to you.")
         macro = catalog.macros.get(name)
         if macro is None:
@@ -236,6 +221,25 @@ def _check_references(
             "A PIVOT statement over governed data cannot be governed. Use "
             "PIVOT ... ON col IN (...) inside a SELECT, or aggregate with FILTER."
         )
+
+
+def _check_types(tree: exp.Expression | None, vp: ViewerPolicies) -> None:
+    """Refuse a question about types while a masked column is an ENUM: the type is the list of its values."""
+    listed = sorted(
+        ".".join(at) for at in vp.snapshot.catalog.listed
+        if any(at == (p["schema_name"].lower(), p["table_name"].lower(), p["column_name"].lower()) for p in vp.masks)
+    )
+    if not listed:
+        return
+    plain = tree is not None and not isinstance(tree, (exp.Command, exp.Describe, exp.Show))
+    if plain and not any(t.this == exp.DataType.Type.USERDEFINED for t in tree.find_all(exp.DataType)) and not any(
+        (t.db or t.name).lower() in _ABOUT_TYPES or t.name.lower().startswith("duckdb_")
+        if isinstance(t.this, exp.Identifier) else t.this.name.lower().startswith(("duckdb_", "pragma_"))
+        for t in tree.find_all(exp.Table)
+    ):
+        return
+    _refuse(f"The type of {listed[0]}, which is masked, lists its values, so types are not shown to you. "
+            "Name the columns you want in a SELECT.")
 
 
 def _reaches(tree: exp.Expression, vp: ViewerPolicies, catalog: CatalogInfo, governed: set[Key]) -> bool:
@@ -271,28 +275,8 @@ def _filter_condition(policies: list[dict], viewer: Viewer) -> exp.Expression:
     return cond
 
 
-def _alias_parts(node: exp.Expression, default: str) -> tuple[exp.Identifier, list]:
-    alias = node.args.get("alias")
-    if isinstance(alias, exp.TableAlias) and alias.this is not None:
-        return alias.this.copy(), [c.copy() for c in alias.columns]
-    return exp.to_identifier(default), []
-
-
-def _wrap(source: exp.Expression, condition: exp.Expression, alias: exp.Identifier, columns: list) -> exp.Subquery:
-    select = exp.Select(expressions=[exp.Star()]).from_(source, copy=False).where(condition, copy=False)
-    return exp.Subquery(this=select, alias=exp.TableAlias(this=alias, columns=columns or None))
-
-
-def _replace_relation(table: exp.Table, replacement: exp.Subquery) -> None:
-    parent = table.parent
-    if isinstance(parent, exp.Summarize):
-        # SUMMARIZE takes a query, not an aliased subquery.
-        table.replace(replacement.this)
-        return
-    pivots = table.args.get("pivots")
-    if pivots:
-        replacement.set("pivots", pivots)
-    table.replace(replacement)
+def _filtered(source: exp.Expression, condition: exp.Expression) -> exp.Select:
+    return exp.Select(expressions=[exp.Star()]).from_(source, copy=False).where(condition, copy=False)
 
 
 def apply_row_security(
@@ -328,31 +312,49 @@ def apply_row_security(
                 _refuse(f"The view {key[0]}.{key[1]} could not be analysed to apply row policies.")
             body = sqlglot.parse_one(view.query, read="duckdb")
             body = apply_row_security(body, vp, catalog, depth=depth + 1)
-            alias, columns = _alias_parts(table, key[1])
-            if not columns and view.columns:
-                columns = [exp.to_identifier(c) for c in view.columns]
-            sub = exp.Subquery(this=body, alias=exp.TableAlias(this=alias, columns=columns or None))
+            named = exp.TableAlias(this=exp.to_identifier(key[1], quoted=True),
+                                   columns=[exp.to_identifier(c, quoted=True) for c in view.columns] or None)
+            inside = exp.Select(expressions=[exp.Star()]).from_(exp.Subquery(this=body, alias=named), copy=False)
             if key in vp.rows:  # an explicit policy on the view itself
-                inner = sub.copy()
-                inner.set("alias", exp.TableAlias(this=exp.to_identifier(key[1]), columns=columns or None))
-                sub = _wrap(inner, _filter_condition(vp.rows[key], viewer), alias, [])
-            _replace_relation(table, sub)
+                inside = inside.where(_filter_condition(vp.rows[key], viewer), copy=False)
+            _read_through(table, lambda _bare, inside=inside: inside)
         elif key in vp.rows:
-            alias, columns = _alias_parts(table, key[1])
-            inner = table.copy()
-            inner.set("alias", None)
-            inner.set("pivots", None)
-            sub = _wrap(inner, _filter_condition(vp.rows[key], viewer), alias, columns)
-            _replace_relation(table, sub)
+            _read_through(table, lambda bare, key=key: _filtered(bare, _filter_condition(vp.rows[key], viewer)))
     return tree
+
+
+def _read_through(table: exp.Table, build: Callable[[exp.Table], exp.Query]) -> None:
+    try:
+        read_through(table, build)
+    except ValueError as e:
+        _refuse(f"This query reads {table.db}.{table.name} in a way row policies cannot follow: {e}.")
+
+
+def _names_from_target(stmt: exp.Expression, target: exp.Table) -> set[str | None]:
+    """Every name in ``stmt`` that could be a column of the table it writes to, and None for the row as a whole.
+
+    The target cannot be read through its masks, so any use of a name counts,
+    however it is written.
+    """
+    row = {target.name.lower(), target.alias.lower()}
+    names: set[str | None] = set()
+    for node in stmt.walk():
+        if isinstance(node, (exp.Star, exp.Columns)) and not isinstance(node.parent, exp.Count):
+            names.add(None)
+        elif isinstance(node, exp.Identifier) and not node.find_ancestor(exp.Table, exp.TableAlias):
+            whole = node.name.lower() in row and not (isinstance(node.parent, exp.Column) and node.arg_key != "this")
+            names.add(None if whole else node.name.lower())
+    return names
 
 
 def _restrict_dml_target(tree: exp.Expression, vp: ViewerPolicies, catalog: CatalogInfo) -> None:
     """UPDATE/DELETE on a row-protected table touch only the rows the viewer sees."""
     stmt = tree
-    if not isinstance(stmt, (exp.Update, exp.Delete, exp.Merge)):
+    # INSERT ... ON CONFLICT DO UPDATE can read the row that was there.
+    rereads = isinstance(stmt, exp.Insert) and stmt.args.get("conflict") is not None
+    if not rereads and not isinstance(stmt, (exp.Update, exp.Delete, exp.Merge)):
         return
-    target = stmt.this
+    target = stmt.this.this if isinstance(stmt.this, exp.Schema) else stmt.this
     if not isinstance(target, exp.Table):
         return
     key = catalog.resolve(target)
@@ -363,14 +365,17 @@ def _restrict_dml_target(tree: exp.Expression, vp: ViewerPolicies, catalog: Cata
         if (p["schema_name"].lower(), p["table_name"].lower()) == key
     }
     if masked_cols:
-        used = {c.name.lower() for c in stmt.find_all(exp.Column)}
-        if used & masked_cols:
+        used = _names_from_target(stmt, target)
+        if None in used or used & masked_cols:
+            named = ", ".join(sorted(used & masked_cols)) or "the whole row"
             _refuse(
                 f"This statement reads masked columns of {key[0]}.{key[1]} "
-                f"({', '.join(sorted(used & masked_cols))}), which would copy their raw values."
+                f"({named}), which would copy their raw values."
             )
     if key not in vp.rows:
         return
+    if rereads:
+        _refuse(f"INSERT with ON CONFLICT into {key[0]}.{key[1]}, which has row policies, is not available to you.")
     if isinstance(stmt, exp.Merge):
         _refuse(f"MERGE into {key[0]}.{key[1]}, which has row policies, is not available to you.")
     cond = _filter_condition(vp.rows[key], vp.viewer)
@@ -388,19 +393,6 @@ def _restrict_dml_target(tree: exp.Expression, vp: ViewerPolicies, catalog: Cata
         stmt.set("where", exp.Where(this=exp.and_(exp.Paren(this=where.this), cond)))
     else:
         stmt.set("where", exp.Where(this=cond))
-
-
-def _fix_qualified_columns(tree: exp.Expression) -> None:
-    """``silver.customers.x`` -> ``customers.x`` where the relation was wrapped.
-
-    After wrapping, a relation is a subquery with an alias, and DuckDB no
-    longer accepts a schema in front of its columns.
-    """
-    for column in tree.find_all(exp.Column):
-        if column.args.get("db") is None:
-            continue
-        column.set("catalog", None)
-        column.set("db", None)
 
 
 # ---------------------------------------------------------------------------
@@ -446,6 +438,39 @@ def allowed_scans(tree: exp.Expression, catalog: CatalogInfo, skip: frozenset[st
         for base, m in catalog.macro_closure(name).items():
             allowed[base] += m
     return allowed
+
+
+def _tables_seen(sql: str) -> Counter | None:
+    """``(catalog, schema, name)`` of every table reference DuckDB's parser finds in ``sql``, or None."""
+    from havn.engine.sql_safety import parse_tree
+
+    tree = parse_tree(sql)
+    if tree is None:
+        return None
+    found: Counter = Counter()
+    stack: list = [tree]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, list):
+            stack.extend(node)
+        elif isinstance(node, dict):
+            if node.get("type") == "BASE_TABLE":
+                found[tuple(str(node.get(k) or "").lower() for k in ("catalog_name", "schema_name", "table_name"))] += 1
+            stack.extend(v for v in node.values() if isinstance(v, (dict, list)))
+    return found
+
+
+def verify_references(sql: str, tree: exp.Expression, governed: set[Key]) -> None:
+    """Refuse ``sql`` when DuckDB reads a governed name in it more often than ``tree``, which was wrapped, does."""
+    found = _tables_seen(sql)
+    if found is None:
+        return
+    known = Counter((t.catalog.lower(), t.db.lower(), t.name.lower()) for t in tree.find_all(exp.Table)
+                    if isinstance(t.this, exp.Identifier))
+    names = {name for _schema, name in governed}
+    for ref, count in found.items():
+        if ref[2] in names and count > known.get(ref, 0):
+            _refuse(f"This query reads {ref[2]} in a way governance could not follow, so it was refused.")
 
 
 def verify_plan(
@@ -527,9 +552,11 @@ def govern_query(
                 "This query reads governed data but could not be analysed. "
                 "Rewrite it as a plain SELECT."
             )
+        _check_types(tree, vp)
         if not isinstance(tree, exp.Command):
             verify_plan(conn, body, None, vp, catalog, params)
         return GovernedQuery(sql=sql, viewer=v, masks=vp.masks)
+    _check_types(tree, vp)
     if isinstance(tree, (exp.Describe, exp.Show)):
         return GovernedQuery(sql=sql, viewer=v)
 
@@ -537,20 +564,21 @@ def govern_query(
     if not is_query and not allow_writes:
         _refuse("Only queries can be governed on this surface.")
 
-    targets = _write_targets(tree)
+    if any(isinstance(d.expression, exp.Func) for d in tree.find_all(exp.Dot)):
+        tree = spell_out(tree)  # so that the checks below know name.trim() for a use of the column
     catalog.canonicalize(tree, skip=registered)
-    targets = _write_targets(tree)
+    targets = write_targets(tree)
     _check_references(tree, vp, catalog, targets)
     _restrict_dml_target(tree, vp, catalog)
 
     canonical = tree.sql(dialect="duckdb")
-    handled: set[str] = set()
     masked_sql = canonical
-    masking_rewritten = False
-    # Only the policies of relations this query can reach: the masking
-    # rewriter matches unqualified columns by name, and a policy on a table
-    # the query never reads has no business masking a same-named column.
-    reach: set[Key] = set()
+    # Only the policies of relations this query can reach: the checks match
+    # unqualified columns by name, and a policy on a table the query never
+    # reads has no business with a same-named column. A table of an attached
+    # database counts by its schema and name (deferred reads are one).
+    reach: set[Key] = {(t.db.lower(), t.name.lower()) for t in tree.find_all(exp.Table)
+                       if t.db and catalog.resolve(t) == "external"}
     for key in catalog.reference_counts(tree):
         reach.add(key)
         reach |= set(catalog.closure(key))
@@ -560,25 +588,25 @@ def govern_query(
     if masks:
         from havn.engine.masking_rewriter import rewrite_query_with_masking
 
-        rewritten, ok, handled = rewrite_query_with_masking(canonical, v.role, conn, policies=masks)
-        if ok:
-            masked_sql = rewritten
-            masking_rewritten = True
+        masked_sql, _, _ = rewrite_query_with_masking(canonical, v.role, conn, policies=masks)
 
     final_tree = sqlglot.parse_one(masked_sql, read="duckdb")
-    targets = _write_targets(final_tree)
+    targets = write_targets(final_tree)
     if vp.rows:
         final_tree = apply_row_security(final_tree, vp, catalog, targets=targets, skip=registered)
-        _fix_qualified_columns(final_tree)
+        shorten_columns(final_tree, set(vp.rows) | {k for k in catalog.views if vp.reaches_rls(k)})
     final_sql = final_tree.sql(dialect="duckdb")
+    if vp.masked or vp.rows:
+        verify_references(final_sql, final_tree, vp.masked | set(vp.rows) | vp.governed_base_tables())
     verify_plan(conn, final_sql, final_tree, vp, catalog, params, skip=registered)
     return GovernedQuery(
         sql=prefix + final_sql,
         viewer=v,
         rewritten=final_sql != body,
-        handled_ids=set(handled),
+        # What a view or a built table took from a masked column has a policy of its own.
+        handled_ids={p["id"] for p in masks},
         masks=masks,
-        masking_rewritten=masking_rewritten,
+        masking_rewritten=bool(masks),
     )
 
 

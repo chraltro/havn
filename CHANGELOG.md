@@ -4,6 +4,30 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-25
+
+### Security
+
+- **Masked values could be read with some queries.** A masking policy covered the usual ways to name a
+  column, but not all the ways DuckDB has. A viewer or an editor could get the real values of a masked
+  column, use it in a filter, and see it in a table or view built with such a query. Masking is now
+  done where the table is read, so the rest of the query only has the masked values, whatever it says.
+  Lineage reads such queries too, and what it cannot follow is refused to those the policy applies to. Upgrade
+  if you use masking. Models are checked again after the upgrade without a new build, except where the
+  file was changed after the last build: those are refused to the same people until they are built.
+- **Row policies did not follow the data into some tables**: those built from an ephemeral model, and those a
+  Python model made from a table it named in another way than with `ref` or a plain SQL text. The
+  largest and smallest value of a column could also come from rows that are kept from the reader.
+- A table built from one whose lineage could not be traced is refused to those a mask applies to, as the
+  first one is. This includes a Python model that names a masked table in its code. `@declassify *` in a SQL
+  model opens that model, also when it reads such a table.
+- The values an ENUM type lists are no longer shown to those who see the column masked.
+- The report on a change set left masked values in its sample rows when the change gave them another
+  column. Those rows are now left out for people the policy applies to.
+
+What is different for those who see a column masked: an empty value stays empty and does not become `***`,
+`rowid` cannot be used on the table, and `GROUP BY` on a column masked with `hash` takes longer on large tables.
+
 ## [0.5.0] - 2026-12-22
 
 ### Added

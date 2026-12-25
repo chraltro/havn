@@ -245,15 +245,9 @@ When a user queries data:
 
 ## How Masking Is Applied
 
-Masking uses a two-tier approach: **pre-query SQL rewriting** (primary) with a **post-query fallback**.
+The values are masked where the table is read. Before a query runs, havn puts a subquery in place of every table that has a masked column, and the subquery gives the masked values. The rest of the query only has those, whatever it says and however it names the column. A query that masking cannot follow is refused.
 
-### Pre-query rewriting (primary)
-
-Before a query executes, havn parses the SQL using SQLGlot and rewrites masked columns inline with their masking expressions. This prevents alias bypass -- `SELECT email AS x` still gets masked because the rewriter operates on the parsed AST, not column names in results. All 14 masking methods are supported in the rewriter.
-
-### Post-query fallback
-
-When SQLGlot cannot parse a query (e.g., DuckDB-specific syntax), havn falls back to post-query masking -- applying masking functions to result columns after execution. This ensures masking is always applied, even for edge-case SQL.
+An empty value stays empty. `rowid` cannot be used on a table with masked columns. When the column's type is an `ENUM`, which lists its values, those who see it masked cannot ask about types in SQL either.
 
 ### Matching behavior
 
