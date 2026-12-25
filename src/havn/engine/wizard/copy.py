@@ -7,6 +7,8 @@ when a key lacks either language.
 
 from __future__ import annotations
 
+import re
+
 COPY: dict[str, dict[str, str]] = {
     # --- shared actions -----------------------------------------------------
     "action.continue": {"nb": "Fortsett", "en": "Continue"},
@@ -153,8 +155,8 @@ COPY: dict[str, dict[str, str]] = {
     },
     "source_done.title": {"nb": "Kilden er klar", "en": "The source is ready"},
     "source_done.text": {
-        "nb": "{rows} rader fra {tables} tabeller er hentet fra {source}.",
-        "en": "{rows} rows from {tables} tables were loaded from {source}.",
+        "nb": "{rows|rad|rader} fra {tables|tabell|tabeller} er hentet fra {source}.",
+        "en": "Loaded {rows|row|rows} from {tables|table|tables} in {source}.",
     },
     "source_done.ask": {"nb": "Still det første spørsmålet", "en": "Ask the first question"},
     "source_done.another": {"nb": "Koble til en kilde til", "en": "Connect another source"},
@@ -205,12 +207,12 @@ COPY: dict[str, dict[str, str]] = {
     "result.wrong": {"nb": "Noe er feil", "en": "Something is wrong"},
     "result.placeholder": {"nb": "Hva er feil?", "en": "What is wrong?"},
     "check.answer_runs": {"nb": "Svaret har rader", "en": "The answer has rows"},
-    "check.rows": {"nb": "{rows} rader", "en": "{rows} rows"},
+    "check.rows": {"nb": "{rows|rad|rader}", "en": "{rows|row|rows}"},
     "check.drill_sums_match": {"nb": "Hver sum stemmer med radene bak", "en": "Every sum equals the rows behind it"},
     "check.not_row_by_row": {"nb": "ikke kontrollert rad for rad", "en": "not checked row by row"},
     "check.drill_checked": {
-        "nb": "{rows} rader kontrollert mot radene bak dem",
-        "en": "{rows} rows checked against the rows behind them",
+        "nb": "{rows|rad|rader} kontrollert mot radene bak",
+        "en": "{rows|row|rows} checked against the rows behind",
     },
     "check.drill_differs": {
         "nb": "Raden {where} viser {left}, men radene bak gir {right}",
@@ -306,13 +308,22 @@ COPY: dict[str, dict[str, str]] = {
 }
 
 
+_COUNTED_RE = re.compile(r"\{(\w+)\|([^|}]*)\|([^}]*)\}")
+
+
 def t(key: str, locale: str, **fmt) -> str:
-    """The text for ``key`` in ``locale`` (falling back to English)."""
+    """The text for ``key`` in ``locale`` (falling back to English).
+
+    ``{rows}`` is the value; ``{rows|row|rows}`` is the value and the word for one or for several.
+    """
     entry = COPY.get(key)
     if entry is None:
         raise KeyError(f"no copy for {key!r}")
     text = entry.get(locale) or entry["en"]
-    return text.format(**fmt) if fmt else text
+    if not fmt:
+        return text
+    text = _COUNTED_RE.sub(lambda m: f"{{{m[1]}}} {m[2] if str(fmt.get(m[1])) == '1' else m[3]}", text)
+    return text.format(**fmt)
 
 
 def num(value, locale: str) -> str:

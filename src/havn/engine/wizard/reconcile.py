@@ -106,7 +106,7 @@ def _fmt(value: Decimal | None, locale: str) -> str:
     whole = value.as_tuple().exponent == 0
     text = f"{value:,}" if whole else f"{value.quantize(Decimal('0.01')):,}"
     if locale == "nb":
-        text = text.replace(",", "\u00a0").replace(".", ",")
+        text = text.replace(",", "\u00a0").replace(".", ",").replace("-", "\u2212")
     return text
 
 

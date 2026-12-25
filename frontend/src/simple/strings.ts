@@ -55,8 +55,8 @@ export const STRINGS = {
     en: "Ask the first question, and the number will stand here.",
   },
   "home.source": {
-    nb: "er koblet til: {tables} tabeller, {rows} rader, hentet {when}.",
-    en: "is connected: {tables} tables, {rows} rows, loaded {when}.",
+    nb: "er koblet til: {tables|tabell|tabeller}, {rows|rad|rader}, hentet {when}.",
+    en: "is connected: {tables|table|tables}, {rows|row|rows}, loaded {when}.",
   },
   "home.source_never": { nb: "er koblet til, men ikke hentet ennå.", en: "is connected, but not loaded yet." },
   "home.source_failed": { nb: "ble ikke hentet sist. Forsøkt {when}.", en: "did not load last time. Tried {when}." },
@@ -131,7 +131,7 @@ export const STRINGS = {
   "answer.fetching": { nb: "Kontrollerer", en: "Checking" },
 
   "sources.title": { nb: "Datakilder", en: "Data sources" },
-  "sources.rows": { nb: "{tables} tabeller, {rows} rader", en: "{tables} tables, {rows} rows" },
+  "sources.rows": { nb: "{tables|tabell|tabeller}, {rows|rad|rader}", en: "{tables|table|tables}, {rows|row|rows}" },
   "sources.loaded": { nb: "Hentet {when}", en: "Loaded {when}" },
   "sources.failed": { nb: "Siste henting feilet {when}", en: "The last load failed {when}" },
   "sources.never": { nb: "Ikke hentet ennå", en: "Not loaded yet" },
@@ -171,7 +171,7 @@ export const STRINGS = {
   "columns.by_you": { nb: "I {table}. Skjult av deg.", en: "In {table}. Hidden by you." },
   "columns.count": { nb: "{hidden} av {total} kolonner er skjult", en: "{hidden} of {total} columns are hidden" },
   "columns.see_visible": { nb: "Se de {count} synlige", en: "See the {count} visible" },
-  "columns.table_rows": { nb: "{rows} rader", en: "{rows} rows" },
+  "columns.table_rows": { nb: "{rows|rad|rader}", en: "{rows|row|rows}" },
 
   "plan.steps": { nb: "Fremgangsmåte", en: "Method" },
   "plan.choices": { nb: "Du svarte", en: "You answered" },
@@ -208,7 +208,7 @@ export const STRINGS = {
   "drill.sum_same": { nb: "Radene gir {value}, det samme som tallet du trykket på.", en: "The rows give {value}, the same as the number you pressed." },
   "drill.sum_differs": { nb: "Radene gir {value}, men tallet du trykket på er {shown}.", en: "The rows give {value}, but the number you pressed is {shown}." },
   "drill.chain": { nb: "Veien fra kilden", en: "The way from the source" },
-  "drill.chain_rows": { nb: "{rows} rader", en: "{rows} rows" },
+  "drill.chain_rows": { nb: "{rows|rad|rader}", en: "{rows|row|rows}" },
   "drill.failed": { nb: "Radene kunne ikke hentes.", en: "The rows could not be loaded." },
 
   "when.today": { nb: "i dag kl. {time}", en: "today at {time}" },
@@ -235,15 +235,21 @@ export const STRINGS = {
   "column.is_credit_note": { nb: "Kreditnota", en: "Credit note" },
   "column.amount_ex_vat": { nb: "Beløp uten mva", en: "Amount excl. VAT" },
   "column.amount_inc_vat": { nb: "Beløp med mva", en: "Amount incl. VAT" },
-  "count.customer_name": { nb: "{count} kunder.", en: "{count} customers." },
-  "count.other": { nb: "{count} rader.", en: "{count} rows." },
+  "count.customer_name": { nb: "{count|kunde|kunder}.", en: "{count|customer|customers}." },
+  "count.other": { nb: "{count|rad|rader}.", en: "{count|row|rows}." },
 } satisfies Record<string, Record<Locale, string>>;
 
 export type StringId = keyof typeof STRINGS;
 
+/** `{rows}` is the value; `{rows|row|rows}` is the value and the word for one or for several. */
 export function tr(locale: Locale, id: StringId, values?: Record<string, string | number>): string {
   const text: string = STRINGS[id][locale];
-  return values ? text.replace(/\{(\w+)\}/g, (whole, key) => (key in values ? String(values[key]) : whole)) : text;
+  if (!values) return text;
+  return text.replace(/\{(\w+)(?:\|([^|}]*)\|([^}]*))?\}/g, (whole, key, one, many) => {
+    if (!(key in values)) return whole;
+    const value = String(values[key]);
+    return one === undefined ? value : `${value} ${value === "1" ? one : many}`;
+  });
 }
 
 /** A column's name in words: the answer's own word for it, else a known one translated, else the name as written. */

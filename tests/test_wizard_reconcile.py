@@ -132,8 +132,15 @@ def test_one_impossible_row_is_enough(conn):
     conn.execute("UPDATE gold.wz_revenue_by_customer SET revenue = -23.9 WHERE customer_name = 'Customer 7'")
     checks = reconcile(conn, plan, metrics, seed="ws_1", locale="nb")
     found = next(c for c in checks if c["id"] == "within_bounds")
-    assert found["status"] == "fail" and "23,90, og kan ikke være under 0" in found["detail"]
+    assert found["status"] == "fail" and "ble −23,90, og kan ikke være under 0" in found["detail"]
     assert "23" not in found["summary"] and "never clamp" in found["summary"]
+
+
+def test_one_row_is_not_written_in_the_plural():
+    from havn.engine.wizard.copy import t
+
+    assert t("check.rows", "nb", rows=1) == "1 rad" and t("check.rows", "en", rows=2) == "2 rows"
+    assert t("source_done.text", "nb", rows="1", tables=3, source="X") == "1 rad fra 3 tabeller er hentet fra X."
 
 
 def test_a_row_that_does_not_add_up_fails_without_naming_it_to_the_model(conn):

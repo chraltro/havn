@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { amount, cell, figure, measured, period, when } from "../format";
-import { columnLabel, STRINGS } from "../strings";
+import { columnLabel, STRINGS, tr } from "../strings";
 import { checksLine, headlineSentence } from "../summary";
 import { fixtures } from "./helpers";
 
@@ -10,7 +10,7 @@ describe("strings", () => {
   const entries = Object.entries(STRINGS) as [string, { nb: string; en: string }][];
 
   it("has both languages for every key, with the same placeholders", () => {
-    const holes = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join();
+    const holes = (s: string) => (s.match(/\{\w+/g) ?? []).sort().join();
     for (const [key, { nb, en }] of entries) {
       expect(nb?.trim(), key).toBeTruthy();
       expect(en?.trim(), key).toBeTruthy();
@@ -67,6 +67,14 @@ describe("format", () => {
     expect(measured("en", 84.5, "%")).toBe("84.50%");
     expect(plain(measured("nb", 31, "dager"))).toBe("31 dager");
     expect(measured("nb", 31, null)).toBe("31");
+  });
+});
+
+describe("one of something", () => {
+  it("is not written in the plural", () => {
+    expect(tr("nb", "sources.rows", { tables: 1, rows: "1" })).toBe("1 tabell, 1 rad");
+    expect(tr("en", "sources.rows", { tables: 2, rows: "1,055" })).toBe("2 tables, 1,055 rows");
+    expect(tr("nb", "count.customer_name", { count: "1" })).toBe("1 kunde.");
   });
 });
 
