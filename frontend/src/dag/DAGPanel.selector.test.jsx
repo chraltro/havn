@@ -6,7 +6,7 @@ const listModels = vi.fn();
 const runSelection = vi.fn();
 const getRewindRuns = vi.fn();
 
-vi.mock("./api", () => ({
+vi.mock("../api", () => ({
   api: {
     getDAG: () => Promise.resolve(DAG),
     getLineage: () => Promise.resolve(null),
@@ -17,7 +17,7 @@ vi.mock("./api", () => ({
   },
 }));
 
-vi.mock("./PipelineContext", () => ({
+vi.mock("../PipelineContext", () => ({
   usePipeline: () => ({ runSelection: (...args) => runSelection(...args) }),
 }));
 

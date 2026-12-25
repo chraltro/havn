@@ -4,7 +4,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 const getRewindRuns = vi.fn();
 
-vi.mock("./api", () => ({
+vi.mock("../api", () => ({
   api: {
     getDAG: () => Promise.resolve({
       nodes: [{ id: "bronze.orders", schema: "bronze", type: "table", path: "transform/bronze/orders.sql" }],
@@ -18,7 +18,7 @@ vi.mock("./api", () => ({
   },
 }));
 
-vi.mock("./PipelineContext", () => ({
+vi.mock("../PipelineContext", () => ({
   usePipeline: () => ({ runSelection: vi.fn() }),
 }));
 
