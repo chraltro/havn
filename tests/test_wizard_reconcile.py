@@ -513,3 +513,12 @@ def test_numbers_in_checks_follow_the_language():
     assert _fmt(Decimal("32244933.00"), "en") == "32,244,933.00"
     assert _fmt(Decimal("32244933.00"), "nb") == "32\u00a0244\u00a0933,00"
     assert _fmt(Decimal("40"), "nb") == "40"
+
+
+def test_an_uploaded_file_is_called_what_the_user_called_it(tmp_path):
+    from havn.engine.wizard.flows.new_source import _record_connection
+    from havn.engine.wizard.parts import source_map
+
+    _record_connection(tmp_path, "sheet_mal", {"connector": "spreadsheet", "tables": ["sheet_mal"], "label": "Salgsmål"})
+    known = source_map(tmp_path, [], {"landing.sheet_mal": {"belop"}})
+    assert known.name(known.source_of["landing.sheet_mal"], "nb") == "Salgsmål"

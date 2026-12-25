@@ -149,6 +149,10 @@ All notable changes to havn are documented in this file.
 
 ### Fixed
 
+- **Simple view:** an answer to a question about one month shows that month first,
+  and not the newest one.
+- **Simple view:** a budget or forecast is no longer asked about as if it could be
+  the same money as the sales, and an uploaded file goes by the name you gave it.
 - **A misspelled setting value in `@config` or `@model` was built anyway.** An
   unknown `incremental_strategy`, such as `mrege`, loaded the model with the
   default strategy, and an unknown `on_schema_change` counted as the default. An unknown
