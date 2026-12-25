@@ -1,6 +1,7 @@
-"""Periods a dashboard can be seen in, as dates.
+"""The stretches of time a dashboard can be seen in: ``last12``, ``this_year``,
+``last_year``, ``all`` or a month (``2026-11``), and what each is held against.
 
-``last12``, ``this_year``, ``last_year``, ``all`` or a month (``2026-11``).
+Month arithmetic is :mod:`havn.engine.wizard.periods`'.
 """
 
 from __future__ import annotations
@@ -9,6 +10,8 @@ import datetime as _dt
 import re
 from dataclasses import dataclass
 from typing import Any
+
+from havn.engine.wizard.periods import add_months
 
 PERIODS = ("last12", "this_year", "last_year", "all")
 DEFAULT_PERIOD = "last12"
@@ -31,12 +34,6 @@ def workspace_today(config) -> _dt.date:
     return _dt.datetime.now(_dt.timezone.utc).astimezone(zone).date()
 
 
-def add_months(day: _dt.date, months: int) -> _dt.date:
-    """The first of the month ``months`` away from ``day``'s."""
-    at = day.year * 12 + day.month - 1 + months
-    return _dt.date(at // 12, at % 12 + 1, 1)
-
-
 def valid_period(text: Any) -> bool:
     if text in PERIODS:
         return True
@@ -53,7 +50,7 @@ class Range:
 
 
 @dataclass(frozen=True)
-class Period:
+class Window:
     id: str
     range: Range
     #: ``then`` is what ``now`` is held against. ``now`` is shorter than ``range``
@@ -66,7 +63,7 @@ class Period:
         return self.id if self.id in PERIODS or self.id == "custom" else "month"
 
 
-def resolve(period_id: str, today: _dt.date, last: _dt.date | None) -> Period:
+def resolve(period_id: str, today: _dt.date, last: _dt.date | None) -> Window:
     """The dates of ``period_id``. ``last`` is the newest month with data on the dashboard.
 
     The last twelve months are whole ones, and end where the data ends: a load
@@ -76,25 +73,25 @@ def resolve(period_id: str, today: _dt.date, last: _dt.date | None) -> Period:
     last = (last or add_months(running, -1)).replace(day=1)
     whole_to = min(add_months(last, 1), running)
     if period_id == "all":
-        return Period("all", Range())
+        return Window("all", Range())
     if period_id == "last12":
         now = Range(add_months(whole_to, -12), whole_to)
-        return Period("last12", now, now, Range(add_months(whole_to, -24), now.start))
+        return Window("last12", now, now, Range(add_months(whole_to, -24), now.start))
     if period_id in ("this_year", "last_year"):
         year = running.year - (period_id == "last_year")
         whole = Range(_dt.date(year, 1, 1), _dt.date(year + 1, 1, 1))
         end = min(whole.end, whole_to)
         if end <= whole.start:
-            return Period(period_id, whole)
-        return Period(period_id, whole, Range(whole.start, end),
+            return Window(period_id, whole)
+        return Window(period_id, whole, Range(whole.start, end),
                       Range(_dt.date(year - 1, 1, 1), add_months(end, -12)))
     m = _MONTH_RE.match(period_id)
     if not m:
         raise ValueError(f"not a period: {period_id!r}")
     now = Range(_dt.date(int(m[1]), int(m[2]), 1), add_months(_dt.date(int(m[1]), int(m[2]), 1), 1))
     if now.start >= running:
-        return Period(period_id, now)
-    return Period(period_id, now, now, Range(add_months(now.start, -1), now.start))
+        return Window(period_id, now)
+    return Window(period_id, now, now, Range(add_months(now.start, -1), now.start))
 
 
 def applies(kind: str, grain: str) -> bool:

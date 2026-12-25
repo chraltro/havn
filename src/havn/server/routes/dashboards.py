@@ -191,7 +191,7 @@ def _store_cache(cache_key: str, result: dict, cache_ttl: int) -> None:
 
 def _open_run(conn, dashboard: dict, identity, *, filters: dict, parameters: dict, period: str | None):
     """The dashboard as ``identity`` reads it. A period that is not one is refused."""
-    from havn.engine.dashboards.periods import valid_period
+    from havn.engine.dashboards.windows import valid_period
     from havn.engine.dashboards.tiles import DashboardRun
 
     if period is not None and not valid_period(period):

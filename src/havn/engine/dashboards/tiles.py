@@ -25,11 +25,10 @@ from typing import Any
 
 from havn.engine.dashboards import store
 from havn.engine.dashboards.forms import default_form, fit_form, form_of, forms_for, size_of
-from havn.engine.dashboards.periods import (
+from havn.engine.dashboards.windows import (
     DEFAULT_PERIOD,
-    Period,
     Range,
-    add_months,
+    Window,
     applies,
     on_buckets,
     resolve,
@@ -50,6 +49,7 @@ from havn.engine.dashboards.queries import (
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity
 from havn.engine.sharing import strip_sql
 from havn.engine.wizard import answers
+from havn.engine.wizard.periods import MONTHS_IN, add_months, aligned
 
 logger = logging.getLogger("havn.engine.dashboards")
 
@@ -178,6 +178,16 @@ class Reader:
         sql = self.sql(r, metrics=[self.metric], dimensions=[], grain=grain, order_by=[OrderTerm(grain, "desc")])
         return [(_day(row[0]), _number(row[-1])) for row in reversed(self.rows(sql)["rows"]) if row[0] is not None]
 
+    def finest(self) -> str:
+        """The longest stretch of time one row of the answer's model covers, at most the answer's own.
+
+        An answer per quarter can be built from a model with one row per
+        quarter, and then there is no number for a month in it.
+        """
+        candidates = {"year": ("year", "quarter"), "quarter": ("quarter",)}.get(str(self.grain), ())
+        days = [d for d, _ in self.series("day")] if candidates else []
+        return next((u for u in candidates if days and all(aligned(d, u) for d in days)), "month")
+
     def parts(self, r: Range | None = None) -> list[tuple[Any, Any]]:
         """The first number per value of the first dimension, in the answer's own order or largest first."""
         from havn.engine.ai.spec import OrderTerm
@@ -220,7 +230,7 @@ _STEPS = ("day", "week", "month", "quarter", "year")
 def _next(day: _dt.date, grain: str) -> _dt.date:
     if grain in ("day", "week"):
         return day + _dt.timedelta(days=1 if grain == "day" else 7)
-    return add_months(day, {"month": 1, "quarter": 3, "year": 12}[grain])
+    return add_months(day, MONTHS_IN[grain])
 
 
 def _filled(points: list[tuple[_dt.date, Any]], grain: str) -> list[tuple[_dt.date, Any]]:
@@ -247,9 +257,12 @@ def _change(kind: str, now: Any, before: Any, r_now: Range, r_then: Range) -> di
             "now": [r_now.start, r_now.end], "then": [r_then.start, r_then.end]}
 
 
-def _timed(reader: Reader, history: list[tuple[_dt.date, Any]], period: Period) -> dict:
+def _timed(reader: Reader, history: list[tuple[_dt.date, Any]], period: Window) -> dict:
     """Figure, change and points of an answer with a time in it, in ``period``."""
     grain = str(reader.grain)
+    if not applies(period.kind, grain) and applies(period.kind, finer := reader.finest()):
+        # Per year, from rows per month: a month of it can be read.
+        grain, history = finer, reader.series(finer)
     if not applies(period.kind, grain):
         # The newest number, as on the answer's own page.
         at, value = history[-1]
@@ -261,7 +274,7 @@ def _timed(reader: Reader, history: list[tuple[_dt.date, Any]], period: Period) 
         return out
     r = on_buckets(period.range, grain)
     inside = _inside(history, r)
-    out = {"in_period": True, "value": reader.total(r) if inside else None, "grain": grain, "mark": None,
+    out = {"in_period": True, "range": r, "value": reader.total(r) if inside else None, "grain": grain, "mark": None,
            "from": inside[0][0] if inside else r.start, "to": _next(inside[-1][0], grain) if inside else r.end}
     if period.now and period.then and inside:
         now, then = on_buckets(period.now, grain), on_buckets(period.then, grain)
@@ -281,17 +294,16 @@ def _timed(reader: Reader, history: list[tuple[_dt.date, Any]], period: Period) 
     return out
 
 
-def _figures(reader: Reader, form: str, history: list | None, period: Period, project_dir: Path, locale: str) -> dict:
+def _figures(reader: Reader, form: str, history: list | None, period: Window, project_dir: Path, locale: str) -> dict:
     out: dict[str, Any] = {}
     r: Range | None = None
     if history is not None:
         if not history:
             return {"problem": "empty"}
         out = _timed(reader, history, period)
-        if out["in_period"]:
-            r = on_buckets(period.range, str(reader.grain))
-            if not _inside(history, r):
-                return {**out, "points": [], "problem": "empty"}
+        r = out.pop("range", None)
+        if r is not None and out["value"] is None and not out["points"]:
+            return {**out, "problem": "empty"}
     else:
         out = {"in_period": False, "value": reader.total()}
     # Points and bars come along whatever the form is, so that switching shows at once.
@@ -400,7 +412,7 @@ class DashboardRun:
         self._found: dict[str, dict | None] = {}
         self._history: dict[str, tuple[list | None, str | None]] = {}
         self._trust: dict[str, dict] = {}
-        self._period: Period | None = None
+        self._period: Window | None = None
 
     # -- what the widgets refer to ---------------------------------------
 
@@ -480,7 +492,7 @@ class DashboardRun:
         return [d for w in self.referring() for d, _ in self.history(w)[0] or []]
 
     @property
-    def period(self) -> Period:
+    def period(self) -> Window:
         """The same dates for every tile: they end where the newest of the dashboard's numbers is."""
         if self._period is None:
             # The newest number can be dated ahead, such as an invoice for next month.
@@ -515,7 +527,7 @@ class DashboardRun:
         spec = answer.get("spec") or {}
         form = fit_form(answer, form_of(widget, timed=bool(spec.get("grain"))))
         _, dates, missed = self._filters_for(answer)
-        period = Period("custom", dates) if dates else self.period
+        period = Window("custom", dates) if dates else self.period
         rows, problem = self.history(widget)
         got: dict = {}
         if problem is None:

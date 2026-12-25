@@ -184,6 +184,10 @@ def free_title(conn: duckdb.DuckDBPyConnection, title: Any) -> str:
     return title
 
 
+def rename(conn: duckdb.DuckDBPyConnection, dashboard_id: str, title: Any) -> None:
+    conn.execute("UPDATE _havn.dashboards SET name = ? WHERE id = ?", [clean_title(title), dashboard_id])
+
+
 def _page(widget: dict) -> str:
     return str((widget.get("config") or {}).get("page_id") or "")
 
@@ -237,6 +241,19 @@ def save_order(conn: duckdb.DuckDBPyConnection, dashboard_id: str, widgets: list
     places = lay_out(widgets)
     for i, w in enumerate(widgets):
         update_widget(conn, dashboard_id, w["id"], {"position": places[w["id"]], "sort_order": i})
+
+
+def reorder(conn: duckdb.DuckDBPyConnection, d: dict, order: list[str]) -> None:
+    """Put the widgets in ``order``. One the caller did not name stays after the one it stood behind."""
+    place = {widget_id: i for i, widget_id in enumerate(order)}
+    keys, last = {}, -1
+    was = in_reading_order(d)
+    for n, w in enumerate(was):
+        last = place.get(w["id"], last)
+        keys[w["id"]] = (last, w["id"] not in place, n)
+    now = sorted(was, key=lambda w: keys[w["id"]])
+    if [w["id"] for w in now] != [w["id"] for w in was]:
+        save_order(conn, d["id"], now)
 
 
 def answer_widget(answer: dict, form: Any = None, size: Any = None, title: str = "") -> dict:

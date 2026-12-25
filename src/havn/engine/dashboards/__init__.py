@@ -5,7 +5,7 @@
   of the simple view, or a metric; the last two are references, so the tile
   follows what it refers to.
 * :mod:`.forms` says how a widget is drawn and which forms suit its data.
-* :mod:`.periods` turns "the last twelve months" into dates.
+* :mod:`.windows` turns "the last twelve months" into dates.
 * :mod:`.queries` runs a widget's own SQL with filters and parameters bound.
 * :mod:`.tiles` runs every widget, whatever its source.
 
