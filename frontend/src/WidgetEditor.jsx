@@ -1,11 +1,10 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { api } from "./api";
 import { useDashboard } from "./DashboardContext";
-import { DASHBOARD_CHART_TYPES, analyzeColumns, detectBestChart, fmtNum, COLORS } from "./chartUtils";
-import { formatNumber } from "./chartStyleDefaults";
-import ChartPanel from "./ChartPanel";
-import DashboardChart from "./DashboardCharts";
-import SortableTable from "./SortableTable";
+import { analyzeColumns, detectBestChart, pivotByColor } from "./charts/columns";
+import { DARK, LIGHT, surface } from "./charts/style";
+import { CHART_TYPES } from "./charts/types";
+import WidgetContent from "./WidgetContent";
 import FocusTrap from "./FocusTrap";
 import LoadError from "./LoadError";
 import { clickable } from "./a11y";
@@ -339,14 +338,14 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
         const analysis = analyzeColumns(result.columns, result.rows);
         const best = detectBestChart(analysis, result.rows.length);
         const suggs = [best.type];
-        if (best.type === "bar") suggs.push("hbar", "stacked", "treemap");
+        if (best.type === "bar") suggs.push("hbar", "stacked", "donut");
+        if (best.type === "hbar") suggs.push("bar", "treemap");
         if (best.type === "line") suggs.push("area", "sparkline");
-        if (best.type === "donut") suggs.push("pie", "funnel");
         if (best.type === "kpi") suggs.push("gauge", "progress");
         if (best.type === "scatter") suggs.push("bubble");
         setSuggestions([...new Set(suggs)]);
-        // Auto-select best chart type if first time
-        if (!chartType || chartType === "bar") setChartType(best.type);
+        // A new widget takes the form that suits the result, until one is chosen.
+        if (isNew && !chartPickedRef.current && best.type !== "kpi") setChartType(best.type);
       }
     } catch (e) {
       setPreviewError(e.message || "Query failed");
@@ -539,7 +538,7 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
   // Chart type groups
   const typeGroups = useMemo(() => {
     const groups = {};
-    for (const t of DASHBOARD_CHART_TYPES) {
+    for (const t of CHART_TYPES) {
       if (!groups[t.group]) groups[t.group] = [];
       groups[t.group].push(t);
     }
@@ -677,6 +676,7 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
               widgetType={widgetType}
               chartType={chartType}
               widgetConfig={widgetConfig}
+              title={title}
               mode={mode}
               hasTable={!!selectedTable}
               hasColumns={selectedColumns.length > 0}
@@ -1213,20 +1213,22 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
 
       {/* Series Colors */}
       {previewData?.columns?.length > 1 && (() => {
-        // Detect Y-series columns (numeric columns after the first column, which is typically X)
-        const yCols = previewData.columns.slice(1);
+        // One column per series: the values of the colour column, or the columns after the first.
+        const drawn = pivotByColor(previewData.columns, previewData.rows, widgetConfig.columnEncoding) || previewData;
+        const yCols = drawn.columns.slice(1, 11);
+        const palette = document.documentElement.style.colorScheme === "light" ? LIGHT : DARK;
         if (yCols.length === 0) return null;
         return (
           <>
             {sectionHeader("seriesColors", "Series Colors")}
             {openSections.seriesColors && (
               <div style={{ padding: "4px 16px 10px", display: "flex", flexDirection: "column", gap: 6 }}>
-                {yCols.map(col => (
+                {yCols.map((col, i) => (
                   <div key={col} style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <span style={{ fontSize: 12, color: "var(--havn-text)", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={col}>{col}</span>
                     <input
                       type="color"
-                      value={(widgetConfig.seriesColors || {})[col] || "#6366f1"}
+                      value={(widgetConfig.seriesColors || {})[col] || palette[i % palette.length]}
                       style={{ width: 32, height: 28, border: "1px solid var(--havn-border)", borderRadius: 4, padding: 1, cursor: "pointer", background: "none" }}
                       onChange={(e) => {
                         const updated = { ...(widgetConfig.seriesColors || {}), [col]: e.target.value };
@@ -1275,27 +1277,6 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
               />
             </div>
           </div>
-          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--havn-text)" }}>
-            <input type="checkbox" checked={!!widgetConfig.logScale} onChange={(e) => upd({ logScale: e.target.checked })} style={{ accentColor: "var(--havn-accent)" }} />
-            Log scale
-          </label>
-          <div>
-            <label style={{ ...st.fieldLabel, marginLeft: 0, marginBottom: 3 }}>Label rotation</label>
-            <div style={{ display: "flex", gap: 4 }}>
-              {["auto", "0", "45", "90"].map(v => (
-                <label key={v} style={{ display: "flex", alignItems: "center", gap: 3, fontSize: 12, color: "var(--havn-text)", cursor: "pointer" }}>
-                  <input
-                    type="radio"
-                    name="labelRotation"
-                    checked={(widgetConfig.labelRotation || "auto") === v}
-                    onChange={() => upd({ labelRotation: v })}
-                    style={{ accentColor: "var(--havn-accent)" }}
-                  />
-                  {v === "auto" ? "Auto" : v + "\u00B0"}
-                </label>
-              ))}
-            </div>
-          </div>
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
             <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--havn-text)" }}>
               <input type="checkbox" checked={!!widgetConfig.hideXLabels} onChange={(e) => upd({ hideXLabels: e.target.checked })} style={{ accentColor: "var(--havn-accent)" }} />
@@ -1319,7 +1300,7 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
                     <input
                       type="radio"
                       name="gridlineStyle"
-                      checked={(widgetConfig.gridlineStyle || "dashed") === v}
+                      checked={(widgetConfig.gridlineStyle || "solid") === v}
                       onChange={() => upd({ gridlineStyle: v })}
                       style={{ accentColor: "var(--havn-accent)" }}
                     />
@@ -1329,6 +1310,45 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Number format */}
+      {sectionHeader("numberFormat", "Number Format")}
+      {openSections.numberFormat && (
+        <div style={{ padding: "4px 16px 10px", display: "flex", gap: 8 }}>
+          <select
+            aria-label="Number format"
+            style={{ ...st.select, margin: 0, flex: 2 }}
+            value={widgetConfig.numberFormat || "auto"}
+            onChange={(e) => upd({ numberFormat: e.target.value === "auto" ? undefined : e.target.value })}
+          >
+            <option value="auto">Auto</option>
+            <option value="plain">Plain</option>
+            <option value="compact">Compact (K/M/B)</option>
+            <option value="percent">Percentage</option>
+            <option value="currency">Currency</option>
+          </select>
+          {widgetConfig.numberFormat === "currency" && (
+            <input
+              aria-label="Currency code"
+              style={{ ...st.input, margin: 0, width: 64, maxWidth: "none", flex: 1 }}
+              value={widgetConfig.currency || ""}
+              maxLength={3}
+              placeholder="USD"
+              onChange={(e) => upd({ currency: e.target.value.toUpperCase() || undefined })}
+            />
+          )}
+          <input
+            type="number"
+            aria-label="Decimals"
+            min={0}
+            max={6}
+            style={{ ...st.input, margin: 0, width: 64, maxWidth: "none", flex: 1 }}
+            value={widgetConfig.decimalPrecision ?? ""}
+            placeholder="Decimals"
+            onChange={(e) => upd({ decimalPrecision: e.target.value === "" ? undefined : Number(e.target.value) })}
+          />
         </div>
       )}
 
@@ -1569,12 +1589,12 @@ function ChartAndTypeConfig({
             <div style={st.suggestions}>
               <span style={{ fontSize: 11, color: "var(--havn-text-secondary)" }}>Recommended: </span>
               {suggestions.map(s => {
-                const info = DASHBOARD_CHART_TYPES.find(t => t.id === s);
+                const info = CHART_TYPES.find(t => t.id === s);
                 return (
                   <button key={s} style={{ ...st.suggChip, ...(chartType === s ? st.suggChipActive : {}) }}
-                    onClick={() => setChartType(s)}
+                    onClick={() => (s === "kpi" ? setWidgetType(s) : setChartType(s))}
                     title={info?.desc || s}>
-                    {info?.label || s}
+                    {info?.label || "KPI card"}
                   </button>
                 );
               })}
@@ -1912,37 +1932,8 @@ function ChartAndTypeConfig({
 // Preview Area
 // ---------------------------------------------------------------------------
 
-function pivotPreviewByColor(columns, rows, encoding) {
-  if (!encoding?.color) return null;
-  const colorCol = encoding.color;
-  // Find the color column — may be aliased with _suffix
-  let colorIdx = columns.indexOf(colorCol);
-  if (colorIdx === -1) colorIdx = columns.findIndex(c => c === colorCol || c.startsWith(colorCol));
-  if (colorIdx === -1) return null;
-
-  // X = first column that's not the color column (typically the date)
-  const xIdx = encoding.x ? columns.findIndex(c => c === encoding.x || c.startsWith(encoding.x + "_")) : columns.findIndex((_, i) => i !== colorIdx);
-  // Y = first column that's not X and not color
-  const yIdx = encoding.y ? columns.findIndex(c => c === encoding.y || c.startsWith(encoding.y + "_")) : columns.findIndex((_, i) => i !== colorIdx && i !== xIdx);
-  if (xIdx === -1 || yIdx === -1) return null;
-
-  const colorValues = [...new Set(rows.map(r => String(r[colorIdx] ?? "")))].sort();
-  const pivotMap = new Map();
-  for (const row of rows) {
-    const xVal = row[xIdx];
-    const cVal = String(row[colorIdx] ?? "");
-    const yVal = row[yIdx];
-    const key = String(xVal);
-    if (!pivotMap.has(key)) pivotMap.set(key, { _x: xVal });
-    pivotMap.get(key)[cVal] = yVal;
-  }
-  return {
-    columns: [columns[xIdx], ...colorValues],
-    rows: [...pivotMap.values()].map(entry => [entry._x, ...colorValues.map(cv => entry[cv] ?? null)]),
-  };
-}
-
-function PreviewArea({ previewing, previewError, previewData, widgetType, chartType, widgetConfig, mode, hasTable, hasColumns }) {
+function PreviewArea({ previewing, previewError, previewData, widgetType, chartType, widgetConfig, title, mode, hasTable, hasColumns }) {
+  const widget = useMemo(() => ({ widget_type: widgetType, chart_type: chartType, config: widgetConfig, title }), [widgetType, chartType, widgetConfig, title]);
   if (previewing) return <div style={st.previewCenter}>Running query...</div>;
   if (previewError) return <div style={{ ...st.previewCenter, color: "var(--havn-red)" }}>{previewError}</div>;
 
@@ -1953,92 +1944,14 @@ function PreviewArea({ previewing, previewError, previewData, widgetType, chartT
     return <div style={st.previewCenter}>Loading...</div>;
   }
 
-  let { columns, rows } = previewData;
-
-  // Apply color encoding pivot for chart preview
-  const encoding = widgetConfig?.columnEncoding;
-  if (encoding?.color && widgetType === "chart") {
-    const pivoted = pivotPreviewByColor(columns, rows, encoding);
-    if (pivoted) {
-      columns = pivoted.columns;
-      rows = pivoted.rows;
-    }
-  }
-
+  const { columns, rows } = previewData;
   return (
-    <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", background: widgetConfig?.bgColor || undefined, borderRadius: widgetConfig?.bgColor ? 6 : undefined }}>
-      <div style={{ flex: 1, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>
-        {widgetType === "table" ? (
-          // Fills the bounded pane and scrolls itself, header pinned; a
-          // scroll wrapper of our own would take the header away.
-          <SortableTable fill columns={columns} rows={rows} />
-        ) : widgetType === "text" ? (
-          <div style={{ flex: 1, padding: 16, color: "var(--havn-text)" }}>
-            {widgetConfig?.content || "No content"}
-          </div>
-        ) : widgetType === "kpi" ? (
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", flex: 1 }}>
-            <KPIPreview columns={columns} rows={rows} config={widgetConfig} />
-          </div>
-        ) : (
-          <div style={{ flex: 1, padding: 8, overflow: "hidden" }}>
-            {["gauge", "treemap", "heatmap", "funnel", "waterfall", "histogram", "radar", "bubble", "sparkline", "progress", "bullet", "sankey"].includes(chartType) ? (
-              <DashboardChart type={chartType} columns={columns} rows={rows} width={420} height={300} config={widgetConfig} />
-            ) : (
-              <ChartPanel columns={columns} rows={rows} forcedType={chartType} compact={true} />
-            )}
-          </div>
-        )}
-      </div>
+    <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", borderRadius: 6, ...surface(widgetConfig?.bgColor) }}>
+      <WidgetContent widget={widget} data={previewData} />
       <div style={st.previewMeta}>
         {previewData.row_count ?? rows?.length ?? 0} rows, {columns?.length ?? 0} columns
         {previewData.truncated && <span style={{ color: "var(--havn-yellow)", marginLeft: 8 }}>(truncated)</span>}
       </div>
-    </div>
-  );
-}
-
-function KPIPreview({ columns, rows, config }) {
-  if (!rows?.length) return <span style={{ opacity: 0.4 }}>No data</span>;
-  const valCol = config?.value_column || columns[0];
-  const idx = columns.indexOf(valCol);
-  const value = idx >= 0 ? rows[0][idx] : rows[0][0];
-  const n = Number(value);
-  const prefix = config?.prefix || "";
-  const suffix = config?.suffix || "";
-  const displayValue = config?.kpiValueFormat
-    ? formatNumber(value, config.kpiValueFormat, config.kpiDecimals ?? null, config.currency)
-    : (isNaN(n) ? String(value) : fmtNum(n));
-
-  // Conditional color rules
-  let valueColor = "var(--havn-text)";
-  if (config?.kpiConditionalRules?.length > 0 && !isNaN(n)) {
-    for (const rule of config.kpiConditionalRules) {
-      const rv = Number(rule.value);
-      if (isNaN(rv)) continue;
-      let match = false;
-      switch (rule.op) {
-        case ">": match = n > rv; break;
-        case "<": match = n < rv; break;
-        case ">=": match = n >= rv; break;
-        case "<=": match = n <= rv; break;
-        case "=": match = n === rv; break;
-        default: break;
-      }
-      if (match) { valueColor = rule.color; break; }
-    }
-  }
-
-  return (
-    <div style={{ textAlign: "center" }}>
-      <div style={{ fontSize: 48, fontWeight: 700, color: valueColor }}>
-        {prefix}{displayValue}{suffix}
-      </div>
-      {config?.kpiSubtitle && (
-        <div style={{ fontSize: 13, color: "var(--havn-text-secondary)", marginTop: 4 }}>
-          {config.kpiSubtitle}
-        </div>
-      )}
     </div>
   );
 }

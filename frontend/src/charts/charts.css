@@ -3,6 +3,20 @@
  * own, one series in the accent, the grid a step from the page. `--hv-soft`
  * is what a page may set when its secondary text needs more contrast.
  */
+:root {
+  --hv-1: light-dark(#17907a, #1fae93);
+  --hv-2: light-dark(#d95a1a, #e76624);
+  --hv-3: light-dark(#257de0, #338ced);
+  --hv-4: light-dark(#a97a00, #d28e05);
+  --hv-5: light-dark(#d8528f, #e24d8b);
+  --hv-6: light-dark(#4d8b12, #6fa82a);
+  --hv-7: light-dark(#7a4fd8, #9887ef);
+  --hv-8: light-dark(#c93a3a, #eb6263);
+  /* Every series past the eighth. */
+  --hv-rest: light-dark(#7b8088, #8b9098);
+  /* What a chart stands on, for a page that sets it on something else. */
+  --hv-page: var(--havn-bg);
+}
 .hv-chart {
   --hv-ink: var(--hv-soft, color-mix(in srgb, var(--havn-text) 30%, var(--havn-text-secondary)));
   position: relative;
@@ -20,16 +34,58 @@
 .hv-chart svg:focus { outline: none; }
 .hv-chart svg:focus-visible { outline: 2px solid var(--havn-accent); outline-offset: 4px; border-radius: 2px; }
 .hv-chart text { fill: var(--hv-ink); font-family: var(--havn-font); font-variant-numeric: tabular-nums; }
+.hv-chart text.hv-name, .hv-chart text.hv-strong, .hv-chart text.hv-big { fill: var(--havn-text); }
+.hv-chart text.hv-strong, .hv-chart text.hv-big { font-weight: 500; }
+.hv-chart text.hv-halo { stroke: var(--hv-page); stroke-width: 3px; stroke-linejoin: round; paint-order: stroke; }
 .hv-empty { font-size: 14px; color: var(--hv-ink); }
+.hv-fill.hv-empty { align-items: center; justify-content: center; text-align: center; }
+.hv-note { margin: 6px 0 0; font-size: 12.5px; color: var(--hv-ink); }
 
+.hv-in { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.hv-fill .hv-in { flex: 1; min-height: 0; }
+.hv-in .hv-plot { min-width: 0; }
+.hv-keys { display: flex; flex-wrap: wrap; gap: 3px 14px; max-height: 4.2em; margin: 0; padding: 0; overflow: auto; list-style: none; font-size: 12.5px; line-height: 1.4; }
+.hv-keys li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.hv-key { flex: none; width: 10px; height: 10px; border-radius: 2px; }
+.hv-key-line { height: 3px; border-radius: 2px; }
+.hv-key-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hv-key-value { color: var(--hv-ink); font-variant-numeric: tabular-nums; }
+.hv-beside { container-type: inline-size; }
+@container (min-width: 380px) {
+  .hv-beside .hv-in { flex-direction: row-reverse; align-items: stretch; gap: 20px; }
+  .hv-beside .hv-plot { flex: 1; }
+  .hv-beside .hv-keys { flex: 0 1 auto; flex-flow: column nowrap; align-self: center; gap: 5px; min-width: 34%; max-width: 48%; max-height: 100%; }
+  .hv-beside .hv-key-value { margin-left: auto; padding-left: 12px; }
+}
+
+/* Each mark is drawn in --hv-c, the colour of its series. */
 .hv-grid { stroke: var(--havn-border); stroke-width: 1; shape-rendering: crispEdges; }
 .hv-axis { stroke: var(--havn-text-dim); stroke-width: 1; shape-rendering: crispEdges; }
-.hv-cross { stroke: var(--havn-text-dim); stroke-width: 1; }
-.hv-mark { fill: var(--havn-accent); transition: fill 120ms; }
+.hv-cross, .hv-link { stroke: var(--havn-text-dim); stroke-width: 1; }
+.hv-mark { fill: var(--hv-c); transition: fill 120ms; }
 /* Mixed with the page and not see-through, so the grid stays behind the marks. */
-.hv-quiet { fill: color-mix(in srgb, var(--havn-accent) 40%, var(--havn-bg)); }
-.hv-line { fill: none; stroke: var(--havn-accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.hv-dot { fill: var(--havn-accent); stroke: var(--havn-bg); stroke-width: 2; }
+.hv-quiet { fill: color-mix(in srgb, var(--hv-c) 40%, var(--hv-page)); }
+.hv-line { fill: none; stroke: var(--hv-c); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.hv-dot { fill: var(--hv-c); stroke: var(--hv-page); stroke-width: 2; }
+.hv-area { fill: var(--hv-c); opacity: 0.14; }
+.hv-piece { fill: var(--hv-c); stroke: var(--hv-page); stroke-width: 1; }
+.hv-point { fill: var(--hv-c); fill-opacity: 0.45; stroke: var(--hv-c); stroke-width: 1; }
+.hv-point.hv-on { fill-opacity: 1; stroke: var(--havn-text); stroke-width: 2; }
+.hv-slice { fill: var(--hv-c); stroke: var(--hv-page); stroke-width: 1.5; stroke-linejoin: round; transition: opacity 120ms; }
+.hv-dim { opacity: 0.4; }
+.hv-track { fill: color-mix(in srgb, var(--havn-text) 11%, var(--hv-page)); }
+.hv-target { stroke: var(--havn-text); stroke-width: 2; }
+.hv-none { fill: none; stroke: var(--havn-border); }
+.hv-read { stroke: var(--havn-text); stroke-width: 2; }
+.hv-between { fill: color-mix(in srgb, var(--havn-text) 7%, var(--hv-page)); }
+.hv-flow { fill: var(--hv-c); opacity: 0.32; transition: opacity 120ms; }
+.hv-flow.hv-on { opacity: 0.7; }
+.hv-web { fill: none; stroke: var(--havn-border); }
+.hv-shape { fill: var(--hv-c); fill-opacity: 0.16; stroke: var(--hv-c); stroke-width: 2; stroke-linejoin: round; }
+.hv-box line, .hv-box rect { stroke: var(--hv-c); stroke-width: 1.5; }
+.hv-box rect { fill: color-mix(in srgb, var(--hv-c) 28%, var(--hv-page)); }
+.hv-box .hv-median { stroke-width: 3; }
+.hv-box circle { fill: var(--hv-c); }
 
 .hv-tip {
   position: absolute;
@@ -42,11 +98,25 @@
   font: 400 13px/1.35 var(--havn-font);
   white-space: nowrap;
   pointer-events: none;
-  transform: translate(-50%, calc(-100% - 8px));
+  transform: translateX(-50%);
 }
 .hv-tip b { font-weight: 500; font-size: 15px; font-variant-numeric: tabular-nums; }
-.hv-tip-start { transform: translate(-12px, calc(-100% - 8px)); }
-.hv-tip-end { transform: translate(calc(-100% + 12px), calc(-100% - 8px)); }
+.hv-tip dl { display: grid; gap: 1px; margin: 3px 0 0; }
+.hv-tip dl div { display: flex; align-items: center; gap: 7px; }
+.hv-tip i { flex: none; width: 8px; height: 8px; border-radius: 2px; }
+.hv-tip dt { overflow: hidden; max-width: 200px; text-overflow: ellipsis; }
+.hv-tip dd { margin: 0 0 0 auto; padding-left: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.hv-tip-start { transform: translateX(-12px); }
+.hv-tip-end { transform: translateX(calc(-100% + 12px)); }
+.hv-tip-right { transform: none; }
+.hv-tip-left { transform: translateX(-100%); }
+
+.hv-kpi { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 6px 12px; text-align: center; container-type: size; }
+.hv-kpi p { margin: 0; font-size: 12.5px; color: var(--hv-ink); }
+.hv-kpi .hv-kpi-value { font-size: clamp(24px, min(34cqh, 13cqw), 56px); font-weight: 600; line-height: 1.1; color: var(--havn-text); font-variant-numeric: tabular-nums; }
+.hv-kpi .hv-kpi-change { font-size: 14px; font-weight: 500; }
+.hv-kpi .hv-up { color: var(--havn-green); }
+.hv-kpi .hv-down { color: var(--havn-red); }
 
 .hv-bars ol { list-style: none; margin: 0; padding: 0; }
 .hv-bars li {
@@ -80,7 +150,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hv-mark { transition: none; }
+  .hv-mark, .hv-slice, .hv-flow { transition: none; }
 }
 @media print {
   .hv-chart { break-inside: avoid; print-color-adjust: exact; }

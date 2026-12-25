@@ -642,7 +642,10 @@ class DashboardRun:
             self.conn, widget["sql_query"], self.identity, parameters={**defaults, **self.parameters},
             row_cap=SQL_TILE_ROWS))
         kind = widget.get("widget_type")
-        config = strip_sql({k: v for k, v in (widget.get("config") or {}).items() if k != "_visual"})
+        saved = widget.get("config") or {}
+        config = strip_sql({k: v for k, v in saved.items() if k != "_visual"})
+        if names := (saved.get("_visual") or {}).get("columnDisplayNames"):
+            config["_visual"] = {"columnDisplayNames": names}
         return _plain({**base, "form": {"kpi": "figure", "table": "table"}.get(str(kind), "chart"), "forms": [],
                        "title": widget.get("title") or "", "chart_type": widget.get("chart_type"), "config": config,
                        "result": {k: got[k] for k in ("columns", "column_types", "rows", "truncated")} if got else None,

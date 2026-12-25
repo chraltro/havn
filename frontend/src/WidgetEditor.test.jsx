@@ -12,7 +12,6 @@ vi.mock("./api", () => ({
 }));
 // Charts measure the DOM; the editor's save/close logic is what is under test.
 vi.mock("./ChartPanel", () => ({ default: () => <div data-testid="chart" /> }));
-vi.mock("./DashboardCharts", () => ({ default: () => <div data-testid="chart" /> }));
 
 const { api } = await import("./api");
 const { default: DashboardContext } = await import("./DashboardContext");

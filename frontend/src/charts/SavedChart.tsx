@@ -1,0 +1,56 @@
+import { useMemo } from "react";
+import Chart, { type ChartProps } from "./Chart";
+import { pivotByColor } from "./columns";
+import type { ChartConfig, Row } from "./types";
+
+/** What a saved widget says about its columns, on top of how its chart looks. */
+export interface SavedConfig extends ChartConfig {
+  columnEncoding?: { x?: string; y?: string; color?: string } | null;
+  nullHandling?: string | null;
+  _visual?: { columnDisplayNames?: Record<string, string> | null } | null;
+}
+
+/** Nulls as the widget asks for them. Left alone, a chart has a gap there. */
+export function withoutNulls(rows: Row[], handling?: string | null): Row[] {
+  const instead = handling === "zero" ? 0 : handling === "na" ? "N/A" : undefined;
+  return instead === undefined ? rows : rows.map((row) => row.map((v) => v ?? instead));
+}
+
+export const displayNames = (columns: string[], config?: SavedConfig | null): string[] => columns.map((c) => config?._visual?.columnDisplayNames?.[c] || c);
+
+type Props = Omit<ChartProps, "x" | "y" | "config"> & { config?: SavedConfig | null };
+
+/** The chart of a saved widget, from the rows its query gives. `onPick` gets the column as the query names it. */
+export default function SavedChart({ columns, rows, config, onPick, ...rest }: Props) {
+  const shown = useMemo(() => {
+    const pivoted = pivotByColor(columns, rows, config?.columnEncoding);
+    const data = pivoted ?? { columns, rows };
+    const names = displayNames(data.columns, config);
+    const named = new Map(data.columns.map((c, i) => [c, names[i]]));
+    const own = config?.seriesColors;
+    return {
+      source: data.columns,
+      columns: names,
+      rows: withoutNulls(data.rows, config?.nullHandling),
+      // Each value of the colour column is a series, however many there are.
+      y: pivoted ? names.slice(1).map((_, i) => i + 1) : undefined,
+      // Colours and columns are saved under the names the query gives.
+      config: {
+        ...config,
+        seriesColors: own && Object.fromEntries(Object.entries(own).map(([k, v]) => [named.get(k) ?? k, v])),
+        comboBarColumns: config?.comboBarColumns?.map((c) => named.get(c) ?? c),
+      },
+    };
+  }, [columns, rows, config]);
+  return (
+    <Chart
+      {...rest}
+      columns={shown.columns}
+      rows={shown.rows}
+      x={shown.y && 0}
+      y={shown.y}
+      config={shown.config}
+      onPick={onPick && ((name, value) => onPick(shown.source[shown.columns.indexOf(name)], value))}
+    />
+  );
+}
