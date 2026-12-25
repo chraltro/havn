@@ -27,7 +27,7 @@ jobs:
         run: pip install mkdocs-material
 
       - name: Build MkDocs into docs subfolder
-        run: mkdocs build --site-dir _site/docs
+        run: mkdocs build --strict --site-dir _site/docs
 
       - name: Copy landing page to root
         run: |

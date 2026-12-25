@@ -19,44 +19,63 @@ theme:
     - search.suggest
     - content.code.copy
 
+# The sections are also the categories of the in-app wiki, in this order.
 nav:
-  - Home: index.md
-  - Getting Started: getting-started.md
-  - Configuration: configuration.md
-  - Transforms: transforms.md
-  - Python Models: python-models.md
-  - Seeds: seeds.md
-  - Sources: sources.md
-  - Data Quality: quality.md
-  - Unit Tests: unit-tests.md
-  - Contracts: contracts.md
-  - Macros: macros.md
-  - Packages: packages.md
-  - Semantic Layer: semantic-layer.md
-  - Ask: ask.md
-  - Simple View: simple-view.md
-  - Lineage: lineage.md
-  - Masking: masking.md
-  - Governance: governance.md
-  - Dashboards and Sharing: dashboards-sharing.md
-  - Notebooks: notebooks.md
-  - Pipelines: pipelines.md
-  - Scheduler: scheduler.md
-  - Connectors: connectors.md
-  - CDC: cdc.md
-  - Live Models: live-models.md
-  - Versioning: versioning.md
-  - Environments: environments.md
-  - Branches: branches.md
-  - Refactoring: refactoring.md
-  - Performance: performance.md
-  - Telemetry: telemetry.md
-  - Auth: auth.md
-  - MCP Server: mcp.md
-  - Upgrading: upgrading.md
-  - What havn Supports: limitations.md
-  - CLI Reference: cli-reference.md
-  - API Reference: api-reference.md
+  - Getting Started:
+      - index.md
+      - getting-started.md
+      - configuration.md
+      - limitations.md
+      - upgrading.md
+  - Core Concepts:
+      - transforms.md
+      - python-models.md
+      - macros.md
+      - packages.md
+      - pipelines.md
+      - orchestration-jobs.md
+      - streams-to-jobs.md
+      - scheduler.md
+      - notebooks.md
+      - refactoring.md
+      - performance.md
+  - Data Integration:
+      - connectors.md
+      - cdc.md
+      - streaming.md
+      - live-models.md
+      - seeds.md
+      - sources.md
+  - Data Quality:
+      - quality.md
+      - unit-tests.md
+      - contracts.md
+      - lineage.md
+      - sentinel.md
+  - Metrics and Sharing:
+      - semantic-layer.md
+      - ask.md
+      - simple-view.md
+      - dashboards-sharing.md
+  - Security:
+      - auth.md
+      - masking.md
+      - governance.md
+  - Versions and Branches:
+      - environments.md
+      - branches.md
+      - pull-requests.md
+      - versioning.md
+  - Operations:
+      - resources.md
+      - observability.md
+      - telemetry.md
+  - Reference:
+      - cli-reference.md
+      - api-reference.md
+      - sql-api.md
+      - flight-sql.md
+      - mcp.md
 
 markdown_extensions:
   - pymdownx.highlight
@@ -64,3 +83,8 @@ markdown_extensions:
   - admonition
   - toc:
       permalink: true
+
+validation:
+  links:
+    unrecognized_links: warn
+    anchors: warn
