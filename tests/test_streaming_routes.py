@@ -123,3 +123,32 @@ def test_invalid_streaming_section_keeps_the_defaults(tmp_path):
 
     (tmp_path / "project.yml").write_text("name: test\nstreaming:\n  flush_interval: 0\n")
     assert load_project(tmp_path).streaming.flush_interval == 15
+
+
+def test_no_route_is_defined_twice():
+    """Of two routes with one path, only the first ever answers."""
+    from collections import Counter
+
+    import havn.server.app as server_app
+
+    def walk(routes):
+        for route in routes:
+            inner = getattr(route, "original_router", None)  # an included router, in newer FastAPI
+            if inner is not None:
+                yield from walk(inner.routes)
+            else:
+                yield from ((m, route.path) for m in getattr(route, "methods", None) or ())
+
+    counts = Counter(walk(server_app.app.routes))
+    assert counts["GET", "/api/streaming/pollers"] == 1
+    assert [route for route, n in counts.items() if n > 1] == []
+
+
+def test_pollers_are_listed_with_their_state(client):
+    from havn.engine.cdc import update_watermark
+    from havn.server.deps import _get_write_queue
+
+    with client:
+        update_watermark(_get_write_queue().conn, "orders_api", "orders", "high_watermark", watermark_value="42")
+        [poller] = client.get("/api/streaming/pollers").json()
+    assert (poller["connector"], poller["watermark"], poller["status"]) == ("orders_api", "42", "idle")
