@@ -155,7 +155,11 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
     user = _require_permission(request, "read")
     from havn.engine.wizard import answers, sessions, warehouse
     from havn.engine.wizard.copy import pick
-    from havn.engine.wizard.flows.new_source import connections, source_label
+    from havn.engine.wizard.flows.new_source import (
+        company_text,
+        connections,
+        source_label,
+    )
 
     project_dir = _get_project_dir()
     locale = _locale(request)
@@ -175,6 +179,7 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
             "last_sync_at": _stamp(ran),
             "status": "ok" if status == "success" else ("failed" if status else "never"),
             "test_server": bool(entry.get("test_server")),
+            "company": company_text(entry.get("company"), locale),
         })
 
     metrics = _metrics()

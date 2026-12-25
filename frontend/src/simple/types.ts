@@ -111,6 +111,8 @@ export interface Source {
   status: "ok" | "failed" | "never";
   /** The rows came from a stand-in for the system the source is named after. */
   test_server?: boolean;
+  /** Whose books these are, with the organisation number, when the system tells. */
+  company?: string | null;
 }
 
 export interface Home {

@@ -73,6 +73,24 @@ COPY: dict[str, dict[str, str]] = {
         "en": "{source} is already connected from the engineer view. Change the connection there.",
     },
     "source.test_server": {"nb": "Testserver, ikke {source}.", "en": "Test server, not {source}."},
+    "company.with_number": {"nb": "{name} (org.nr. {number})", "en": "{name} (org. no. {number})"},
+    "company.unnamed": {"nb": "et selskap uten navn", "en": "a company without a name"},
+    "choose_company.title": {"nb": "Hvilket selskap skal hentes?", "en": "Which company should be loaded?"},
+    "choose_company.body": {
+        "nb": "Innloggingen hos {source} åpner regnskapet til flere selskaper. En kilde henter ett av dem.",
+        "en": "The login at {source} opens the books of several companies. A source loads one of them.",
+    },
+    "choose_company.field": {"nb": "Selskap", "en": "Company"},
+    "other_company.title": {"nb": "Dette er et annet selskap", "en": "This is another company"},
+    "other_company.text": {
+        "nb": "{source} henter nå regnskapet til {old}. Innloggingen du ga, er for {new}. "
+              "Bytter du, blir alle tall og svar for {new}.",
+        "en": "{source} loads the books of {old} now. The login you gave is for {new}. "
+              "If you switch, every number and answer will be for {new}.",
+    },
+    "other_company.back": {"nb": "Bruk en annen innlogging", "en": "Use another login"},
+    "other_company.replace": {"nb": "Bytt selskap", "en": "Switch company"},
+    "other_company.keep": {"nb": "Behold det som er", "en": "Keep what is there"},
     "slot_taken.title": {"nb": "Arbeidsområdet har allerede et regnskap", "en": "This workspace already has accounting data"},
     "slot_taken.sample": {
         "nb": "Tallene kommer nå fra {existing}. Arbeidsområdet kan bare ha ett regnskap om gangen, "
@@ -213,6 +231,7 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "{rows} rader fra {tables} tabeller er hentet fra {source}.",
         "en": "{rows} rows from {tables} tables were loaded from {source}.",
     },
+    "source_done.company": {"nb": "Koblet til {company}.", "en": "Connected to {company}."},
     "source_done.ask": {"nb": "Still det første spørsmålet", "en": "Ask the first question"},
     "source_done.another": {"nb": "Koble til en kilde til", "en": "Connect another source"},
     "unsupported.title": {"nb": "Den kilden kan vi ikke ennå", "en": "That source is not supported yet"},

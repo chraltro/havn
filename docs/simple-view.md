@@ -61,12 +61,23 @@ dated from that day until today.
   than 10,000 customers, is more than Tripletex returns for one request. The
   load then stops with an error.
 
+The last step and the sources page name the company, with its organisation
+number. The language model is not told. Connecting again with a login for another
+company stops and asks before anything is replaced.
+
+An accounting office can use its own token. When the token opens the books of
+several companies, a step asks which one to load. A project holds one. havn
+lists the clients with `GET /company/>withLoginAccess` and logs in with the
+client's id as the user name (`company_id` in the engineer view and with
+`havn connect`).
+
 A commercial integration with a consumer token and an employee token, or a
 Tripletex test account, is set up from the engineer view or with
 `havn connect tripletex --set auth_mode=consumer_token --set environment=test`.
 
-The connector is built from Tripletex's API document and has not yet been run
-against a real account.
+The connector is built from Tripletex's API document (version 2.75.25) and its
+developer pages, and has not yet been run against a real account, neither for a
+company's own token nor for an accounting office's.
 
 ### Demonstrate without an account
 
@@ -88,7 +99,8 @@ Tripletex.
 Each source loads into its own fixed tables, so a project has one connection to
 it. Connecting the same source again replaces the connection: the next load
 brings in the new account's data, and the answers already saved are then about
-that data. The form says so first. A connection made in the engineer view is
+that data. The form says so first. The old login stays in use until the new one
+has loaded. A connection made in the engineer view is
 left alone, and has to be changed there.
 
 A project also has one set of accounts at a time. Picking Tripletex while the

@@ -50,6 +50,11 @@ def _connector(name: str):
     return get_connector(name)
 
 
+def _back(ctx: Ctx) -> dict:
+    """The way back, which takes nothing that was typed or picked with it."""
+    return {**action("back", ctx.t("action.back"), "quiet"), "skip_values": True}
+
+
 def _source_label(ctx: Ctx) -> str:
     src = library.source(ctx.data["source"])
     return pick(src.label, ctx.locale) if src else ctx.data["source"]
@@ -268,7 +273,7 @@ def _slot_taken_step(ctx: Ctx) -> dict:
 
     project_dir = ctx.rt.project_dir
     holder = _slot_holder(project_dir, library.source(ctx.data["source"])) or {}
-    source, back = _source_label(ctx), action("back", ctx.t("action.back"), "quiet")
+    source, back = _source_label(ctx), _back(ctx)
     title = ctx.t("slot_taken.title")
     name = holder.get("connection")
     if not name:
@@ -432,15 +437,14 @@ def _credentials_step(ctx: Ctx) -> dict:
         props=props,
         actions=[
             action("test", ctx.t("credentials.test"), "primary"),
-            action("back", ctx.t("action.back"), "quiet"),
+            _back(ctx),
         ],
     )
 
 
 def _credentials_handle(ctx: Ctx, answer: Answer) -> Go:
     from havn.engine.ai.gate import scrub_text
-    from havn.engine.connector import discover_connector, test_connector
-    from havn.engine.secrets import set_secret
+    from havn.engine.connector import discover_connector
 
     if answer.action == "back":
         return Go("choose_source")
@@ -448,41 +452,184 @@ def _credentials_handle(ctx: Ctx, answer: Answer) -> Go:
     secret_names = {p.name for p in connector.params if p.secret}
     values = dict(answer.values.get("fields") or {})
     ctx.data["kept"] = {k: v for k, v in values.items() if k not in secret_names}
-    result = test_connector(ctx.data["source"], values)
-    src = library.source(ctx.data["source"])
-    known = src.errors.get(str(result.get("code"))) if src else None
-    if not result.get("success") and known:
-        return Go("credentials", error=pick(known, ctx.locale))
-    if not result.get("success"):
-        secrets_given = [str(v) for k, v in values.items() if k in secret_names and v]
-        message = str(result.get("error") or "")
-        for s in secrets_given:
-            message = message.replace(s, "<secret>")
-        message = scrub_text(message, list(values)) or ctx.t("problem.unexpected")
-        return Go("credentials", error=ctx.t("credentials.failed", message=message))
+    result = _login(ctx, values)
+    own = result.get("company") if result.get("success") else None
+    companies = [*([{**own, "id": "0"}] if own else []), *(result.get("clients") or [])]
+    if not result.get("success") and not companies:
+        return Go("credentials", error=_login_error(ctx, result, values))
     try:
         discovered = discover_connector(ctx.data["source"], values)
     except Exception as e:  # noqa: BLE001 - shown to the user, scrubbed
-        message = str(e)
-        for k in secret_names:
-            if values.get(k):
-                message = message.replace(str(values[k]), "<secret>")
+        message = _without_secrets(str(e), values, secret_names)
         return Go("credentials", error=ctx.t("credentials.failed", message=scrub_text(message, list(values))))
-    config: dict[str, str] = {}
-    for name, value in values.items():
-        if name in secret_names:
-            key = _secret_key(ctx.data["connection"], name)
-            set_secret(ctx.rt.project_dir, key, str(value))
-            config[name] = f"${{{key}}}"
-        else:
-            config[name] = value
-    ctx.data["config"] = config
+    _store_login(ctx, values, secret_names)
     ctx.data["discovered"] = discovered
-    if src and {r["name"] for r in discovered} <= src.pack_reads():
+    ctx.data["companies"], ctx.data["company"] = companies, own
+    if len(companies) > 1:
+        return Go("choose_company")
+    if not result.get("success"):
+        return _take_company(ctx, companies[0]["id"])
+    return _logged_in(ctx)
+
+
+def _login(ctx: Ctx, values: dict) -> dict:
+    """The connector's test result, with ``company`` and ``clients`` from one that can tell whose books it opens."""
+    from havn.engine.connector import test_connector, validate_connector_config
+
+    connector = _connector(ctx.data["source"])
+    if not hasattr(connector, "account") or validate_connector_config(connector, values):
+        return test_connector(ctx.data["source"], values)
+    return connector.account(values)
+
+
+def _without_secrets(message: str, values: dict, secret_names) -> str:
+    for name in secret_names:
+        if values.get(name):
+            message = message.replace(str(values[name]), "<secret>")
+    return message
+
+
+def _login_error(ctx: Ctx, result: dict, values: dict) -> str:
+    from havn.engine.ai.gate import scrub_text
+
+    src = library.source(ctx.data["source"])
+    known = src.errors.get(str(result.get("code"))) if src else None
+    if known:
+        return pick(known, ctx.locale)
+    secret_names = {p.name for p in _connector(ctx.data["source"]).params if p.secret}
+    message = _without_secrets(str(result.get("error") or ""), values, secret_names)
+    return ctx.t("credentials.failed", message=scrub_text(message, list(values)) or ctx.t("problem.unexpected"))
+
+
+def _store_login(ctx: Ctx, values: dict, secret_names) -> None:
+    """Secrets to the secret store, everything else and references to them to the session.
+
+    A connection that already loads keeps its own login until the new one has
+    been set up: the user can still say no, and its schedule runs meanwhile.
+    """
+    from havn.engine.secrets import set_secret
+
+    again = ctx.data["connection"] in connections(ctx.rt.project_dir)
+    config, unfinished = {}, []
+    for name, value in values.items():
+        if name not in secret_names:
+            config[name] = value
+            continue
+        key = _secret_key(ctx.data["connection"], name)
+        if again:
+            key = pending_key(key)
+            unfinished.append(key)
+        set_secret(ctx.rt.project_dir, key, str(value))
+        config[name] = f"${{{key}}}"
+    ctx.data["config"], ctx.data["unfinished"] = config, unfinished
+
+
+def _drop_unfinished(ctx: Ctx) -> None:
+    from havn.engine.secrets import delete_secret
+
+    for key in ctx.data.pop("unfinished", None) or []:
+        delete_secret(ctx.rt.project_dir, key)
+
+
+def _logged_in(ctx: Ctx) -> Go:
+    """On to the tables, unless the login is for another company than the source holds now."""
+    company = ctx.data.get("company") or {}
+    before = _company_before(ctx)
+    if company.get("id") and before.get("id") and _company_key(company) != _company_key(before):
+        return Go("other_company")
+    return _to_tables(ctx)
+
+
+def _to_tables(ctx: Ctx) -> Go:
+    src = library.source(ctx.data["source"])
+    found = [r["name"] for r in ctx.data.get("discovered") or []]
+    if src and set(found) <= src.pack_reads():
         # Without any one of them the pack cannot be built: there is nothing to choose.
-        ctx.data["tables"] = [r["name"] for r in discovered]
+        ctx.data["tables"] = found
         return Go("loading")
     return Go("choose_tables")
+
+
+# ---------------------------------------------------------------------------
+# choose_company, other_company: whose books
+# ---------------------------------------------------------------------------
+
+
+def _company_before(ctx: Ctx) -> dict:
+    entry = connections(ctx.rt.project_dir).get(ctx.data["connection"]) or {}
+    return entry.get("company") or {}
+
+
+def _company_key(company: dict) -> str:
+    """The organisation number when it is known: an office and the company itself know it by different ids."""
+    return str(company.get("org_number") or company["id"])
+
+
+def company_text(company: dict | None, locale: str) -> str | None:
+    """``Name (org. no. 123 456 789)``, or None for a company without a name."""
+    from havn.engine.wizard.copy import t as tr
+
+    if not company or not company.get("name"):
+        return None
+    number = str(company.get("org_number") or "")
+    if not number:
+        return str(company["name"])
+    if len(number) == 9 and number.isdigit():
+        number = f"{number[:3]} {number[3:6]} {number[6:]}"
+    return tr("company.with_number", locale, name=company["name"], number=number)
+
+
+def _choose_company_step(ctx: Ctx) -> dict:
+    companies = ctx.data.get("companies") or []
+    options = [{"id": c["id"], "label": company_text(c, ctx.locale) or c["id"]} for c in companies]
+    before = _company_before(ctx)
+    now = next((c["id"] for c in companies if before.get("id") and _company_key(c) == _company_key(before)), None)
+    field = {"name": "company", "label": ctx.t("choose_company.field"), "type": "select", "required": True, "options": options}
+    if now:
+        field["value"] = now
+    return make_step(
+        "choose_company", "form", ctx.t("choose_company.title"),
+        body=ctx.t("choose_company.body", source=_source_label(ctx)),
+        props={"fields": [field]},
+        actions=[action("continue", ctx.t("action.continue"), "primary"),
+                 _back(ctx)])
+
+
+def _choose_company_handle(ctx: Ctx, answer: Answer) -> Go:
+    if answer.action == "back":
+        return Go("credentials")
+    return _take_company(ctx, str(answer.values["fields"]["company"]))
+
+
+def _take_company(ctx: Ctx, company_id: str) -> Go:
+    """Load the books of the company with ``company_id``, once the login is seen to open them."""
+    companies = ctx.data.get("companies") or []
+    chosen = next(c for c in companies if c["id"] == company_id)
+    ctx.data["config"]["company_id"] = company_id
+    values = _resolve(ctx.data["config"], ctx.rt.project_dir)
+    result = _login(ctx, values)
+    if not result.get("success"):
+        return Go("choose_company" if len(companies) > 1 else "credentials", error=_login_error(ctx, result, values))
+    ctx.data["company"] = {**chosen, "id": (result.get("company") or chosen)["id"]}
+    return _logged_in(ctx)
+
+
+def _other_company_step(ctx: Ctx) -> dict:
+    new = company_text(ctx.data.get("company"), ctx.locale) or ctx.t("company.unnamed")
+    old = company_text(_company_before(ctx), ctx.locale) or ctx.t("company.unnamed")
+    return make_step(
+        "other_company", "message", ctx.t("other_company.title"),
+        props={"tone": "info", "text": ctx.t("other_company.text", source=_source_label(ctx), old=old, new=new)},
+        actions=[action("back", ctx.t("other_company.back"), "primary"),
+                 action("replace", ctx.t("other_company.replace"), "secondary"),
+                 action("keep", ctx.t("other_company.keep"), "quiet")])
+
+
+def _other_company_handle(ctx: Ctx, answer: Answer) -> Go:
+    if answer.action == "replace":
+        return _to_tables(ctx)
+    _drop_unfinished(ctx)
+    return Go("cancelled" if answer.action == "keep" else "credentials")
 
 
 # ---------------------------------------------------------------------------
@@ -500,8 +647,7 @@ def _choose_tables_step(ctx: Ctx) -> dict:
         "choose_tables", "choice", ctx.t("choose_tables.title"),
         props={"options": options, "multiple": True, "min": 1, "max": max(len(options), 1),
                "selected": defaults},
-        actions=[action("continue", ctx.t("action.continue"), "primary"),
-                 action("back", ctx.t("action.back"), "quiet")],
+        actions=[action("continue", ctx.t("action.continue"), "primary"), _back(ctx)],
     )
 
 
@@ -570,6 +716,13 @@ def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
             message = message.replace(s, "<secret>")
         raise WizardProblem(ctx.t("problem.run_failed", message=scrub_text(message, list(config))))
     _only_on_request(rt.project_dir, ctx.data["connection"])
+    if ctx.data.get("unfinished"):
+        # setup_connector has put the login under the connection's own key.
+        secret = {p.name for p in _connector(ctx.data["source"]).params if p.secret}
+        ctx.data["config"] = {k: f"${{{_secret_key(ctx.data['connection'], k)}}}" if k in secret else v
+                              for k, v in ctx.data["config"].items()}
+        handle.checkpoint(config=ctx.data["config"])
+        _drop_unfinished(ctx)
     rt.invalidate()
     ctx.data["tables"] = list(result.get("tables") or ctx.data.get("tables") or [])
     ctx.data["script"] = Path(result.get("script_path") or f"ingest/connector_{_sanitize_name(ctx.data['connection'])}.py").name
@@ -594,6 +747,8 @@ def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     ctx.data["loaded"] = loaded
     entry = {"connector": ctx.data["source"], "script": rel, "tables": [t["name"] for t in loaded],
              "script_sha": script_sha}
+    if ctx.data.get("company"):
+        entry["company"] = ctx.data["company"]
     if test_server:
         entry["test_server"] = True
     ctx.data["test_server"] = test_server
@@ -772,6 +927,9 @@ def _source_done_step(ctx: Ctx) -> dict:
     loaded = ctx.data.get("loaded") or []
     text = ctx.t("source_done.text", rows=num(sum(t["row_count"] for t in loaded), ctx.locale),
                  tables=len(loaded), source=_source_label(ctx))
+    company = company_text(ctx.data.get("company"), ctx.locale)
+    if company:
+        text = ctx.t("source_done.company", company=company) + " " + text
     if ctx.data.get("test_server"):
         text = ctx.t("source.test_server", source=_source_label(ctx)) + " " + text
     return make_step(
@@ -827,6 +985,7 @@ FLOW = register_flow(Flow(
     permissions=("write", "execute", "manage_secrets", "manage_users"),
     forbidden_key="needs_admin",
     identifiers=_identifiers,
+    abandon=_drop_unfinished,
     states={
         "choose_source": State("choose_source", _choose_source_step, _choose_source_handle, index=1),
         "slot_taken": State("slot_taken", _slot_taken_step, _slot_taken_handle, index=1),
@@ -834,6 +993,8 @@ FLOW = register_flow(Flow(
         "identify": State("identify", _identify_step, job=_identify_job,
                           tasks=lambda ctx: [("identify", "task.identify")], index=1),
         "credentials": State("credentials", _credentials_step, _credentials_handle, index=2),
+        "choose_company": State("choose_company", _choose_company_step, _choose_company_handle, index=2),
+        "other_company": State("other_company", _other_company_step, _other_company_handle, index=2),
         "choose_tables": State("choose_tables", _choose_tables_step, _choose_tables_handle, index=3),
         "loading": State("loading", _loading_step, job=_loading_job,
                          tasks=lambda ctx: [("setup", "task.setup"), ("load", "task.load"), ("count", "task.count")],

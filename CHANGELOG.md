@@ -10,6 +10,10 @@ All notable changes to havn are documented in this file.
   names the answers that go with it. Data, login, script, jobs and the models
   the wizard made are removed; anything made or changed in the engineer view
   stays.
+- **Which company a Tripletex login is for** is shown on the last step and the
+  sources page. Connecting again with a login for another company asks first,
+  and an accounting office picks which client to load. The connector takes a
+  `company_id` for this. Not yet run against a real account.
 - **`HAVN_TRIPLETEX_URL`** points the Tripletex connector at a stand-in server,
   for demonstrations without an account. Only the environment `havn serve` was
   started with can set it, and the simple view says that the data is from a test
@@ -21,6 +25,7 @@ All notable changes to havn are documented in this file.
   workspace, and the wizard said so only after it had loaded the books. It now
   says so before it asks for a token, and offers to remove the sample company
   first.
+- "Go back" on the login step of a source asked for the login first.
 - Columns that hold a STRUCT, LIST, MAP or JSON value were suggested visible to
   the language model even when a field inside them held personal data. They are
   suggested hidden.
