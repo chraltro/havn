@@ -100,6 +100,7 @@ COPY: dict[str, dict[str, str]] = {
     "other_company.replace": {"nb": "Bytt selskap", "en": "Switch company"},
     "other_company.keep": {"nb": "Behold det som er", "en": "Keep what is there"},
     "slot_taken.title": {"nb": "Arbeidsområdet har allerede et regnskap", "en": "This workspace already has accounting data"},
+    "slot_taken.file_title": {"nb": "{source} kan ikke kobles til ennå", "en": "{source} cannot be connected yet"},
     "slot_taken.sample": {
         "nb": "Tallene kommer nå fra {existing}. Arbeidsområdet kan bare ha ett regnskap om gangen, "
               "så {existing} må fjernes før du kobler til {source}.",

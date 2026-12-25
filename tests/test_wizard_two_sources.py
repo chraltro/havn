@@ -22,9 +22,13 @@ from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
 CROSS = "margin_per_product_group_month"
 
 
-def connect(c, connector: str) -> dict:
+def pick(c, connector: str) -> dict:
     body = c.post("/api/wizard/sessions", json={"kind": "new_source", "locale": "nb"}).json()
-    body = settle(c, answer(c, body, "continue", {"selected": [connector]}).json())
+    return settle(c, answer(c, body, "continue", {"selected": [connector]}).json())
+
+
+def connect(c, connector: str) -> dict:
+    body = pick(c, connector)
     assert body["step"]["state"] == "column_review", body["step"]
     return settle(c, answer(c, body, "save", {"decisions": decisions_of(body["step"])}).json())
 
@@ -110,15 +114,14 @@ def test_an_answer_over_both_sources(project, provider):  # noqa: F811
 
 
 def test_a_second_accounting_system_is_still_refused(project, provider):  # noqa: F811
-    path = project / ".havn/wizard/providers.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"accounting.v1": {"connector": "tripletex", "label": "Tripletex"},
-                                "webshop.v1": {"connector": "other_shop", "label": "Min butikk"}}))
+    folder = project / ".havn/wizard"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "connections.json").write_text(json.dumps({"books": {"connector": "tripletex", "tables": []}}))
+    (folder / "providers.json").write_text(json.dumps({"accounting.v1": {"connector": "tripletex", "connection": "books"}}))
     with client_for(project) as c:
-        step = connect(c, "demo_accounting")["step"]
-        assert step["state"] == "problem" and "regnskapssystem (Tripletex)" in step["props"]["details"]
-        step = connect(c, "demo_webshop")["step"]
-        assert step["state"] == "problem" and "kilde av samme slag (Min butikk)" in step["props"]["details"]
+        step = pick(c, "demo_accounting")["step"]
+        assert step["state"] == "slot_taken" and "Tripletex" in step["props"]["text"]
+        assert connect(c, "demo_webshop")["step"]["state"] == "source_done"
 
 
 def test_connecting_again_brings_an_older_pack_up_to_date(project, provider):  # noqa: F811
@@ -131,6 +134,6 @@ def test_connecting_again_brings_an_older_pack_up_to_date(project, provider):  #
         assert connect(c, "demo_accounting")["step"]["state"] == "source_done"
         assert library.same_content(path.read_text(), entry["content"])
         path.write_text(entry["content"] + "-- an engineer's change\n")
-        step = connect(c, "demo_accounting")["step"]
-        assert step["state"] == "problem" and "acc_ledger_posting.sql" in step["props"]["details"]
+        step = pick(c, "demo_accounting")["step"]
+        assert step["state"] == "slot_taken" and "acc_ledger_posting.sql" in step["props"]["text"]
         assert path.read_text().endswith("-- an engineer's change\n")

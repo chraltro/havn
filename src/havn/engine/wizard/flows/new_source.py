@@ -298,7 +298,7 @@ def _slot_taken_step(ctx: Ctx) -> dict:
     title = ctx.t("slot_taken.title")
     name = holder.get("connection")
     if not name:
-        return make_step("slot_taken", "message", title, actions=[back], props={
+        return make_step("slot_taken", "message", ctx.t("slot_taken.file_title", source=source), actions=[back], props={
             "tone": "info", "text": ctx.t("slot_taken.file", existing=holder.get("path"), source=source)})
     entry = connections(project_dir)[name]
     existing = source_label(name, entry, ctx.locale)
