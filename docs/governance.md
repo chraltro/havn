@@ -84,7 +84,7 @@ table holds is what its model said when it was built). At query time:
   the filter's columns through unchanged (renames are followed). If it does
   not (it aggregates them away), the policy's subjects see **no rows** of it,
   unless the model says `@declassify rows: <reason>`.
-- Views are not inherited onto: they are inlined, so their rows are filtered at
+- Views inherit nothing. havn inlines them, so their rows are filtered at
   the base table and aggregates over them are computed over visible rows.
 
 `havn pii [schema.table]` lists classified columns (source, origin, masking),
@@ -136,6 +136,10 @@ governance:
   isolation: best_effort  # or: strict (refuse where the OS cannot isolate the file)
   pii_schemas: [gold]
 ```
+
+These are the default values, and at the moment the only ones: havn does not
+read the section from `project.yml` yet, so `python: refuse`, `isolation: strict`
+and other schemas have no effect.
 
 ### Residual risk (read this)
 
