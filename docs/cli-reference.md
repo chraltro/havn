@@ -226,7 +226,7 @@ havn transform [TARGETS...] [--select SEL] [--exclude SEL] [--force] [--sequenti
 | `--sequential` | false | Disable parallel execution; run models one at a time (independent models run concurrently by default) |
 | `--workers, -w` | 4 | Max parallel workers |
 | `--env, -e` | none | Environment override |
-| `--skip-check` | false | Skip pre-transform validation |
+| `--skip-check` | false | Accepted, no effect: `havn transform` runs no check before the build |
 | `--event-time-start` | none | Backfill microbatch models from this event time (UTC), e.g. `2024-01-01` |
 | `--event-time-end` | none | Backfill microbatch models up to this event time (UTC), exclusive |
 | `--defer / --no-defer` | on when the environment declares `defer:` | Read models this warehouse has not built from the environment's defer target |
