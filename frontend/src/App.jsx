@@ -478,7 +478,7 @@ function AppContent() {
         )}
       </div>
 
-      {!onboardingOpen && <Hint onNavigate={navigateToTab} />}
+      {!onboardingOpen && <Hint page={activeTab} onNavigate={navigateToTab} />}
       <Onboarding onComplete={handleOnboardingComplete} isOpen={onboardingOpen} onNavigate={navigateToTab} tables={tables} onSelectTable={handleSelectTable} files={files} onOpenFile={openFile} isSample={isSampleProject} onClearSample={confirmClearSample} />
 
       <AppDialogs
