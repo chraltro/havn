@@ -624,6 +624,10 @@ Create a verified backup with SHA-256 checksum. Optional body:
 
 Returns: `{path, size_bytes, sha256, timestamp}`
 
+`db_path` is optional: the warehouse file the caller means. The server answers
+409 if it has another one open. `tables_counted` in the answer is how many
+tables had their row counts compared with the copy.
+
 ### GET /api/backups
 
 List all tracked backups from the manifest.

@@ -76,7 +76,12 @@ havn backup [--output PATH] [--no-verify] [--note TEXT] [--keep N] [--project PA
 | `--note` | none | Attach a note to the backup manifest entry |
 | `--keep` | none | Retention: keep only the last N backups, remove older ones |
 
-Flushes the DuckDB WAL, copies the database file, computes a SHA-256 checksum, and tracks the backup in `_backups/manifest.json`.
+A backup holds the warehouse as of one moment. The command copies the database file while holding checkpoints back, counts the rows of every table, opens the copy and compares. The counts and a SHA-256 checksum are recorded in `_backups/manifest.json`.
+
+Only the process that has a DuckDB file open can copy it safely, so:
+
+- With `havn serve` running, the server takes the backup and the command reports it. If the server runs with `--auth`, set `HAVN_TOKEN` to an API token of an editor or admin.
+- With another process holding the warehouse, or a write that does not finish within a minute, no backup is made. The command says why and exits with status 1, so a scheduled `havn backup` that failed can be noticed.
 
 ### havn backup-list
 
@@ -93,6 +98,8 @@ Verify the integrity of a backup file against its stored checksum.
 ```bash
 havn backup-verify BACKUP_PATH [--project PATH]
 ```
+
+The file must match its recorded checksum, open as a DuckDB database, and hold as many rows in every table as were recorded with the backup. Backups made before havn recorded row counts are checked without them.
 
 ### havn backup-restore
 

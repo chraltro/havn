@@ -4,6 +4,20 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`havn backup` beside a running server lost data.** The command could not
+  open the warehouse, copied the file without its write-ahead log and called
+  the result verified. The running server now takes the backup (set
+  `HAVN_TOKEN` if it runs with `--auth`), and when no consistent backup can be
+  made the command says so and exits 1. A backup records the row count of every
+  table; `havn backup-verify` and `havn backup-restore` compare with it.
+  Existing backups still verify and restore.
+- **A backup through the server's API released DuckDB's file lock** on Linux
+  and macOS, after which another process could open the warehouse for writing.
+- **`havn backup-restore` replaced the warehouse under a running server.** It
+  now refuses while another process has the file open.
+
 ## [0.5.0] - 2026-12-22
 
 ### Added
