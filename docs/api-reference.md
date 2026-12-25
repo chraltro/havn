@@ -1,479 +1,258 @@
 # API Reference
 
-havn exposes a REST API via FastAPI at `http://localhost:3000`. All endpoints are prefixed with `/api/`. When authentication is enabled (`havn serve --auth`), include an `Authorization: Bearer <token>` header.
+Everything the web UI does goes through this API, and so can your own programs. `havn serve` answers on `http://localhost:3000`. The running server has the same list with every field at `http://localhost:3000/docs`, and as an OpenAPI file at `http://localhost:3000/openapi.json`. The page `/docs` loads its scripts from the internet; the file does not.
 
-## Every route
+With `havn serve --auth`, send a token with each request:
 
-This page does not list every endpoint. Feature pages describe the routes for their own area, for example [Notebooks](notebooks), [Versioning](versioning) and [Masking](masking). The running server lists all of them: open `http://localhost:3000/docs` for the interactive page, or fetch `http://localhost:3000/openapi.json` for the OpenAPI schema. The `/docs` page loads its scripts from a CDN, so it needs internet access; `/openapi.json` does not.
-
-## Authentication
-
-### POST /api/auth/login
-
-Authenticate and receive a token.
-
-```json
-{"username": "admin", "password": "your-password"}
+```bash
+curl http://localhost:3000/api/tables -H "Authorization: Bearer $HAVN_TOKEN"
 ```
 
-Returns: `{"token": "...", "username": "admin"}`
+[Authentication](auth.md#tokens) tells how to get one. **Permission** in the tables is what the user's role must have: a viewer has `read`; an editor has `read`, `write` and `execute`; an admin has those and `admin`, which covers users, secrets and policies. `none` needs no token. Without `--auth`, everything is open.
 
-### GET /api/auth/me
+Bodies are JSON, and a field with `?` may be left out. Errors come as `{"detail": "..."}` with a status such as 400 (something wrong in the request), 403 (not allowed), 404 (not found) or 409 (something else is running, or has changed). Results are limited by [masking](masking.md) and [row policies](governance.md) in the same way as in the web UI.
 
-Get the current authenticated user. Returns username, role, and display name.
+## Queries and Tables
 
-### GET /api/auth/status
-
-Check if auth is enabled and whether initial setup is needed.
-
-Returns: `{"auth_enabled": true, "needs_setup": false}`
-
-While setup is needed on a server started with `HAVN_SETUP_CODE`, the answer also has `"setup_code_required": true`. With `HAVN_SETUP=off`, `needs_setup` is always `false`.
-
-### POST /api/auth/setup
-
-Create the first admin user. Only works when no users exist. Passwords set through the API must be at least 8 characters.
-
-```json
-{"username": "admin", "password": "a-long-passphrase", "role": "admin"}
-```
-
-With `HAVN_SETUP_CODE` set on the server, add `"setup_code"`; without the right code the answer is 403. With `HAVN_SETUP=off` it is always 403. See [Servers others can reach](auth.md#servers-others-can-reach).
-
-## User Management
-
-Requires `admin` role.
-
-### GET /api/users
-
-List all users (no passwords returned).
-
-### POST /api/users
-
-Create a new user.
-
-```json
-{"username": "analyst", "password": "analyst-passphrase", "role": "viewer", "display_name": "Data Analyst"}
-```
-
-### PUT /api/users/{username}
-
-Update user role, password, or display name. Changing the password revokes all of the user's tokens (an admin changing their own password keeps the session that sent the request).
-
-```json
-{"role": "editor", "display_name": "Senior Analyst"}
-```
-
-### DELETE /api/users/{username}
-
-Delete a user and revoke all their tokens.
-
-## Secrets
-
-Requires `admin` role.
-
-### GET /api/secrets
-
-List secrets (keys and masked values).
-
-### POST /api/secrets
-
-Set or update a secret.
-
-```json
-{"key": "DB_PASSWORD", "value": "new_value"}
-```
-
-### DELETE /api/secrets/{key}
-
-Delete a secret from `.env`.
-
-## Files
-
-### GET /api/files
-
-List project files as a tree structure.
-
-### GET /api/files/{path}
-
-Read a file's content. Returns `{path, content, language}`.
-
-### PUT /api/files/{path}
-
-Save or create a file. Allowed extensions: `.sql`, `.py`, `.yml`, `.yaml`, `.dpnb`, `.sqlfluff`.
-
-```json
-{"content": "SELECT 1"}
-```
-
-### PUT /api/files
-
-Save several files as one unit: all of them land, or none do. Every file is
-hash-checked before any is written, and anything already written is restored
-if a later write fails. Returns `409` with `{conflict, stale, current_hashes}`
-when a file no longer matches its `expected_hash`.
-
-```json
-{"files": [{"path": "transform/silver/customers.sql", "content": "SELECT 1", "expected_hash": "a1b2c3"}]}
-```
-
-### DELETE /api/files/{path}
-
-Delete a file. Optional `?drop_object=true` to also drop the corresponding database object.
-
-## Query
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| POST | `/api/query` | read | Run one query that only reads. Body: `sql`, `limit?`, `offset?`, `params?` |
+| POST | `/api/query/explain` | read | The query plan. Body: `sql`, `params?` |
+| POST | `/api/query/explain-analyze` | read | Runs the query and gives the plan with timings, as text and as a tree |
+| POST | `/api/query/profile` | read | Runs the query and gives the plan with the time of each step |
+| POST | `/api/query/export-csv` | read | The whole result as CSV, without a limit on rows. Body: `sql`, `params?` |
+| GET | `/api/tables` | read | Tables and views: `[{schema, name, type}]`. `?schema=gold` for one schema |
+| GET | `/api/tables/{schema}/{table}` | read | The columns: `{schema, name, columns: [{name, type, nullable}]}` |
+| GET | `/api/tables/{schema}/{table}/sample` | read | Some rows. `?limit=100&offset=0` |
+| GET | `/api/tables/{schema}/{table}/profile` | read | Empty values, distinct values, lowest, highest and average for each column |
+| GET | `/api/autocomplete` | read | Names of tables and columns |
 
 ### POST /api/query
-
-Execute an ad-hoc SQL query with a role-based timeout (admin 300s, editor 120s, viewer 60s by default).
 
 ```json
 {"sql": "SELECT * FROM gold.summary WHERE region = $region", "params": {"region": "US"}, "limit": 1000, "offset": 0}
 ```
 
-`params` binds named `$name` placeholders as DuckDB prepared-statement values (no string interpolation, so values cannot inject SQL). Numbers and booleans are bound typed; strings can be cast in SQL (`$day::DATE`).
+`params` gives values to placeholders such as `$region`. They are never put into the text of the SQL, so a value cannot change the query. Numbers and booleans keep their type; turn a text into something else in the SQL, as in `$day::DATE`.
 
-Returns: `{columns, column_types, rows, truncated, offset, limit}`
+The answer is `{columns, column_types, rows, truncated, offset, limit}`. A query is stopped after 60 seconds for a viewer, 120 for an editor and 300 for an admin.
 
-Also intercepts masking SQL commands: `SHOW MASKING POLICIES`, `CREATE MASKING POLICY ON ...`, `DROP MASKING POLICY <id>`.
+It also understands `SHOW MASKING POLICIES`, `CREATE MASKING POLICY ON ...` and `DROP MASKING POLICY <id>`.
 
-### POST /api/query/explain
+For results from other systems, and for queries that take long, see [SQL API](sql-api.md):
 
-Return the DuckDB EXPLAIN plan (structured + raw text). Accepts the same `sql` and `params` fields.
-
-### POST /api/query/export-csv
-
-Stream full query results as a CSV download (no row limit). Accepts the same `sql` and `params` fields.
-
-## Tables
-
-### GET /api/tables
-
-List warehouse tables and views. Optional `?schema=gold` filter.
-
-Returns: `[{schema, name, type}]`
-
-### GET /api/tables/{schema}/{table}
-
-Describe a table's columns.
-
-Returns: `{schema, name, columns: [{name, type, nullable}]}`
-
-### GET /api/tables/{schema}/{table}/sample
-
-Get sample rows with pagination.
-
-Query params: `?limit=100&offset=0`
-
-Returns: `{schema, table, columns, rows, limit, offset}`
-
-### GET /api/tables/{schema}/{table}/profile
-
-Get column-level statistics: null counts, distinct counts, min/max, averages, sample values.
-
-### GET /api/autocomplete
-
-Get table and column names for query editor autocomplete.
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| POST | `/v1/sql` | execute | Start a statement and get an id |
+| GET | `/v1/sql/{statement_id}` | read | Its state |
+| GET | `/v1/sql/{statement_id}/result` | read | Its rows |
+| DELETE | `/v1/sql/{statement_id}` | execute | Cancel it |
+| GET | `/v1/export/duckdb` | execute | A copy of the warehouse as a DuckDB file |
 
 ## Models
 
-### GET /api/models
-
-List SQL transform models with metadata.
-
-Query parameters:
-
-| Name | Description |
-|---|---|
-| `select` | Graph selector filtering the list, e.g. `tag:daily`, `+gold.orders`, `gold.fct_*`. Omit to list everything. `state:` is not available here: this endpoint is read-only and has no warehouse connection to compare hashes against. |
-
-Returns: `[{name, schema, full_name, materialized, depends_on, path, content_hash, tags}]`
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/models` | read | The models. `?select=` takes a [selector](transforms.md#selecting-models), but not `state:` |
+| GET | `/api/models/workbench` | read | What the editor shows for the model in `?path=` |
+| GET | `/api/models/{model_name}/columns` | read | Columns and types from the last build |
+| GET | `/api/models/{model_name}/explain` | execute | The query plan. `?analyze=true` runs the query |
+| GET | `/api/models/{model_name}/notebook-view` | read | SQL, sample rows and dependencies in one answer |
+| POST | `/api/models/create` | write | Make a model file. Body: `name`, `schema_name?`, `materialized?`, `sql?`, `language?` (`sql` or `python`) |
+| POST | `/api/models/preview-python` | write and execute | Run a Python model and get its first rows, without saving. Body: `path`, `content?`, `limit?` |
+| POST | `/api/transform` | execute | Build models and wait for them. Body: `targets?`, `exclude?`, `force?`, `event_time_start?`, `event_time_end?`, `defer?`, `defer_snapshot?` |
+| POST | `/api/transform/start` | execute | Build in the background. Body: `targets?`, `force?` |
+| POST | `/api/validate` | read | Check dependencies and settings |
+| POST | `/api/check` | read | The same, and run assertions and contracts, but not unit tests |
+| POST | `/api/bind` | read | Find the output columns and errors of SQL that is not saved. Body: `content`, `path?` |
+| POST | `/api/sql/ctes` | read | The `WITH` parts of a query, with a preview query for each. Body: `content`, `line?` |
+| POST | `/api/format-sql` | read | Format SQL. Body: `sql` |
+| POST | `/api/diff` | read | Compare what the SQL gives with the tables. Body: `targets?`, `target_schema?`, `full?`, `mode?` (`all`, `changed` or `single`) |
+| GET | `/api/macros` | read | Macros that SQL can use |
 
 ### POST /api/transform
 
-Run the SQL transformation pipeline.
+`targets` and `exclude` are the same selectors as for `havn transform`. `"gold.orders"` is that one model.
 
 ```json
-{"targets": null, "exclude": null, "force": false}
+{"targets": ["state:modified+"], "exclude": ["tag:expensive"], "force": false}
 ```
 
-`targets` and `exclude` are graph selectors, the same grammar as
-`havn transform` (see [Selecting models](transforms#selecting-models)). A plain
-`"gold.orders"` is an exact match, so a caller that sends one model name keeps
-working.
-
-```json
-{"targets": ["state:modified+"], "exclude": ["tag:expensive"]}
-```
-
-A selector that matches nothing is a 400 naming it, not an empty success: a
-typo would otherwise be indistinguishable from "everything was already up to
-date". When some selectors matched and others did not, the run goes ahead and
-the response carries the rest:
+A selector that matches nothing gives 400 with its name, because a typing error would otherwise look like "everything is up to date". If other selectors matched, the build goes on and the answer tells about it:
 
 ```json
 {"results": {"gold.orders": "built"}, "warnings": ["Unknown selector method 'taggg'."]}
 ```
 
-### POST /api/models/create
+### GET /api/models/workbench
 
-Create a new SQL model file.
+`?path=transform/silver/orders.sql`, a path from the project folder. 404 if there is no model in the file. The answer has `model`, `materialized`, `description`, `upstream` and `downstream` (the nearest, each with its `path`), `downstream_all` (all of them, nearest first), `columns` (name, type from the last build, `@col` description), `checks` (each `@assert` and `@grain` with its latest `passed`, `detail` and `checked_at`, and `failing_sql`, a query for the rows that fail, or `null` for `row_count` checks), the last 10 `runs`, and `state` (`built`, `last_run_at`, `row_count`, `changed_since_build`).
 
-```json
-{"name": "my_model", "schema_name": "silver", "materialized": "table", "sql": "SELECT 1"}
-```
+## Lineage and Renaming
 
-### POST /api/check
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/dag` | read | Models and what they read, as nodes and edges |
+| GET | `/api/dag/full` | read | The same with seeds, sources, ingest scripts and exposures. `package` on a model is the package it comes from, or `null` |
+| GET | `/api/dag/orchestration` | read | The graph that the job editor shows |
+| GET | `/api/lineage` | read | Where each column comes from, for all models |
+| GET | `/api/lineage/{model_name}` | read | The same for one model: `{model, columns, depends_on}` |
+| GET | `/api/impact/{model_name}` | read | What a change to a model touches. `?column=` for one column |
+| GET | `/api/rename/references` | read | Every place a column is written. `?model=silver.customers&column=customer_id` |
+| POST | `/api/rename/plan` | read | What a rename would change. Writes nothing. Body: `model`, `column`, `new_name`, `force?` |
+| POST | `/api/rename/apply` | write | Rename in every file, or in none. Body as above, with `hashes?` |
 
-Validate models, run assertions, and run contracts.
-
-### POST /api/diff
-
-Compare SQL output against materialized tables.
-
-```json
-{"targets": null, "target_schema": null, "full": false}
-```
-
-### GET /api/models/{model_name}/notebook-view
-
-Get a notebook-style view combining SQL source, sample data, lineage, and dependencies.
-
-### GET /api/models/workbench?path=transform/silver/orders.sql
-
-Everything the editor workbench shows for the model defined in `path` (a
-project-relative file path; 404 if no model is defined there): `model`,
-`materialized`, `description`, `upstream` / `downstream` (direct, each with
-its file `path`), `downstream_all` (transitive, nearest first), `columns`
-(name, type from the last build, `@col` description), `checks` (every
-`@assert` and `@grain` with its latest `passed` / `detail` / `checked_at`, plus
-`failing_sql`, a query returning the violating rows, or `null` for
-`row_count` checks), the last 10 transform `runs`, and `state` (`built`,
-`last_run_at`, `row_count`, `changed_since_build`).
-
-## Home
-
-### GET /api/home
-
-The Home page in one call:
-
-- `project_name`, `is_sample`, `has_data`.
-- `tiles.models`: `total`, `changed`, `never_built`, `up_to_date`.
-- `tiles.checks`: `passed`, `failed`, `warned`, `contracts_failed`, from the
-  latest result of each check still declared in its model.
-- `tiles.last_run`: the latest pipeline run.
-- `tiles.warehouse`: `size_bytes` and `last_backup`.
-- `attention`: up to 25 items `{kind, severity, title, subject, detail, at,
-  path, sql}`, errors first. `kind` is `build`, `assertion`, `contract`,
-  `freshness` or `anomaly`. `sql` returns a failed check's violating rows.
-- `attention_total`: the count before the 25-item cap.
-- `runs`: pipeline runs from the last 24 hours, oldest first.
-- `layers`: `[{schema, models: [{name, full_name, path, status, ...}]}]`.
-  `status` is `failing`, `blocked`, `changed`, `never_built`, `fresh` or
-  `source`.
-
-## Deploy
-
-### GET /api/deploy/targets
-
-`{environments: [{name, active, production, database, exists}], default_ref}`.
-With no `environments:` in project.yml, the one warehouse is `default`.
-
-### GET /api/deploy/plan?env=prod&ref=main
-
-The models deploying `ref` to `env` would rebuild, in build order: `{env, ref,
-commit, models}`. Changes nothing.
-
-### POST /api/deploys
-
-Body `{env, ref, pr_id?}`, execute permission. Starts the deploy in the
-background and returns its record with `status: "running"`.
-
-### GET /api/deploys?pr_id=&limit= and GET /api/deploys/{id}
-
-Deploy records: `{id, env, ref, commit, pr_id, deployed_by, status, started_at,
-finished_at, duration_ms, models, results, failed, version_id, restored,
-error, restorable}`. `status` is `running`, `success`, `up_to_date`,
-`rolled_back` or `error`. `failed` maps each model that did not build to
-`{status, error}`. `restorable` is true for a deploy a server restart cut
-short whose pre-deploy snapshot survived.
-
-### POST /api/deploys/{id}/restore
-
-Execute permission. Puts an interrupted deploy's target back as it was before
-the deploy, from its snapshot, and returns the record with `status:
-"rolled_back"`. 409 when the deploy has nothing to restore or another deploy
-is running. Home lists restorable deploys under "Needs attention".
-
-## DAG
-
-### GET /api/dag
-
-Get the model dependency DAG (nodes and edges).
-
-### GET /api/dag/full
-
-Get the full DAG including seeds, sources, ingest scripts, and exposures.
-
-Each model node carries `package`: `null` for the project's own models, the
-package name for models that came from `havn_packages/`.
-
-## Packages
-
-### GET /api/packages
-
-Installed packages with their source, rev, resolved commit, manifest version
-and model/macro counts, plus `declared` (the `packages:` block) and `missing`
-(declared but not installed).
-
-### POST /api/packages/install
-
-Install every declared package and rewrite `havn_packages.lock`. Body:
-`{"upgrade": false}`. Requires execute permission. Returns one result per
-package (`status` is `installed`, `unchanged` or `error`) plus the refreshed
-listing.
-
-## Lineage
-
-### GET /api/lineage/{model_name}
-
-Get column-level lineage for a model. Returns `{model, columns, depends_on}`.
-
-### GET /api/lineage
-
-Get column-level lineage for all models.
-
-### GET /api/impact/{model_name}
-
-Analyze downstream impact. Optional `?column=name` for column-level analysis.
-
-## Rename
-
-See [Refactoring](refactoring.md) for what the blockers mean.
-
-### GET /api/rename/references
-
-`?model=silver.customers&column=customer_id`. Every place the column is
-written, with a character range per site, plus the places the index could not
-see through. Read permission.
-
-Returns `{model, column, sites, blocked, models}`.
-
-### POST /api/rename/plan
-
-The splices a rename would make and the file contents they produce. Writes
-nothing. Read permission. A refusal comes back as `{error}` with an empty
-`edits`, not as an HTTP error.
-
-```json
-{"model": "silver.customers", "column": "customer_id", "new_name": "cust_id", "force": false}
-```
-
-Returns `{model, column, new_name, sites, blocked, edits, files}`. Each entry
-in `files` carries the new `content` and the `file_hash` of what is on disk
-now, to hand back to `/apply`.
-
-### POST /api/rename/apply
-
-Apply the rename to every file it touches, or to none of them. Write
-permission. `409` when a file changed since the plan was made, `400` when the
-rename is refused.
+`references` answers `{model, column, sites, blocked, models}`, with a range of characters for each place, and the places havn cannot see through in `blocked`. `plan` adds `edits` and `files`; each file has the new `content` and the `file_hash` of what is on disk now. Give the hashes to `apply`:
 
 ```json
 {"model": "silver.customers", "column": "customer_id", "new_name": "cust_id",
  "hashes": {"transform/silver/customers.sql": "a1b2c3"}}
 ```
 
-## Pipeline
+It answers 409 when a file has changed since the plan, and 400 when the rename is refused. `plan` tells about a refusal as `{error}` with empty `edits`. [Refactoring](refactoring.md) explains what blocks a rename.
 
-### POST /api/run
+## Files
 
-Run an ingest or export script.
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/files` | read | The files of the project as a tree |
+| GET | `/api/files/{file_path}` | read | The content of one file |
+| PUT | `/api/files/{file_path}` | write | Save or make a file. Body: `content`, `expected_hash?`, `create_only?` |
+| PUT | `/api/files` | write | Save several files, all or none. Body: `files` |
+| POST | `/api/files/{file_path}/move` | write | Move or rename. Body: `destination` |
+| DELETE | `/api/files/{file_path}` | write | Delete. `?drop_object=true` also drops the table or view of a model |
+| POST | `/api/upload` | execute | Upload a file to `data/`, as the form field `file` |
+
+Files that can be saved are `.sql`, `.py`, `.yml`, `.yaml`, `.dpnb`, `.csv`, `.md` and `.sqlfluff`.
+
+`PUT /api/files` compares every file with its `expected_hash` before it writes any, and puts back what it has written if a later one fails. It answers 409 with `{conflict, stale, current_hashes}` when a file has changed.
 
 ```json
-{"script_path": "ingest/customers.py"}
+{"files": [{"path": "transform/silver/customers.sql", "content": "SELECT 1", "expected_hash": "a1b2c3"}]}
 ```
 
-### POST /api/stream/{stream_name}/start
+## Running Pipelines
 
-Start a pipeline in a background thread. Returns immediately with
-`{"status": "started", "stream_name": "..."}` or `{"status": "already_running"}`.
-This is the preferred entry point; the legacy single-shot
-`POST /api/stream/{name}` still works for short pipelines.
+Only one of these runs at a time in a project. Starting another gives 409, or `"status": "already_running"` from the endpoints that end in `/start`.
 
-Optional query parameter: `?force=true`.
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| POST | `/api/run` | execute | Run one script and wait. Body: `script_path`, `force?` |
+| POST | `/api/run/start` | execute | Run one script in the background |
+| POST | `/api/pipeline/start` | execute | Run ingest, transform and export in the background. Body: `steps?`, `force?` |
+| GET | `/api/streams` | read | The [streams](pipelines.md) in `project.yml` |
+| POST | `/api/stream/{stream_name}/start` | execute | Start a stream in the background. `?force=true` |
+| POST | `/api/stream/{stream_name}` | execute | Run a stream and wait |
+| GET | `/api/stream/{stream_name}/events` | execute | Older: start a stream and follow it in one request |
+| GET | `/api/stream/events` | read | Follow what is running, as server-sent events. `?from_event=0` |
+| GET | `/api/stream/active` | read | What is running now |
+| POST | `/api/stream/cancel` | execute | Stop what is running |
+| GET | `/api/history` | read | What has run. `?limit=50` |
+| GET | `/api/history/runs` | read | The same, one row per run |
+| GET | `/api/history/runs/{pipeline_run_id}` | read | The models of one run |
+| GET | `/api/history/runs/{pipeline_run_id}/comparison` | read | A run next to the one before it |
 
 ### GET /api/stream/events
 
-Server-sent events for the currently running pipeline. Emits:
-`start`, `step_start`, `model_start`, `model_end`, `complete`, `error`.
-Events are pushed via a server-side `threading.Condition`, so listeners do
-not poll. Heartbeat (`: keepalive`) every 15 seconds when idle.
+Sends everything from event number `from_event`, then each new event, until the run ends with `complete`. When nothing happens, `: keepalive` comes every 15 seconds.
 
 ### GET /api/stream/active
 
-Snapshot of the current pipeline state: `{ running, operation,
-operation_label, stream_name, started_at, total_events, finished, status,
-duration_seconds }`. Stale runs older than 10 minutes are auto-cleared.
+`{running, operation, operation_label, stream_name, started_at, total_events, finished, status, duration_seconds}`. A run without a sign of life for 10 minutes is no longer shown as running.
 
 ### POST /api/stream/cancel
 
-Request cancellation of the running pipeline. No new script or model
-starts. A running ingest or export script is stopped (DuckDB is interrupted
-and the script thread is stopped, as a timeout does) and reported with
-status `skipped` and the error "Cancelled while running"; a model being
-built finishes. The run's `complete` event (status `cancelled`) comes only
-once nothing is running, and only then can another run start. A script that
-cannot be interrupted (blocked in a long call) keeps the run cancelling until
-it returns; so does a script run in a governed child process.
+No new script or model starts. A script that is running is stopped and gets the status `skipped` with the error "Cancelled while running". A model that is being built is finished first. The run's `complete` event, with the status `cancelled`, comes when nothing is running any more, and only then can something else start. A script that cannot be interrupted, because it waits in a long call or runs in a process of its own, holds the run until it returns.
 
-### GET /api/stream/{name}/events
+## Jobs and Schedules
 
-Legacy: starts stream `name` and streams its events. Answers 409 when
-another operation (or a scheduled run) is in progress, instead of streaming
-that operation's events.
+See [Orchestration Jobs](orchestration-jobs.md) and [Scheduler](scheduler.md).
 
-### GET /api/streams
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/jobs` | read | The jobs, with the last and next run |
+| POST | `/api/jobs` | write | Make a job. Body: `name` and the fields of the job file |
+| GET | `/api/jobs/{name}` | read | One job |
+| PATCH | `/api/jobs/{name}` | write | Change the fields you send |
+| DELETE | `/api/jobs/{name}` | write | Delete it |
+| GET | `/api/jobs/{name}/plan` | read | What it would run |
+| POST | `/api/jobs/{name}/run` | execute | Start it. `?force=true` also builds models that have not changed |
+| GET | `/api/jobs/{name}/history` | read | Its runs. `?limit=` |
+| GET | `/api/job-runs` | read | Runs of all jobs. `?job=&limit=` |
+| GET | `/api/job-runs/{run_id}` | read | One run with its steps |
+| POST | `/api/job-runs/{run_id}/cancel` | execute | Stop it |
+| GET | `/api/step-preview/{schema_name}/{table_name}` | read | Some rows of the table a step has built. `?limit=10` |
+| GET | `/api/scheduler` | read | Streams with a schedule, and their next run |
+| GET | `/api/scheduler/history` | read | What the scheduler has started, missed and skipped. `?limit=&name=&status=` |
 
-List configured streams with steps and schedules.
+## Quality
 
-### GET /api/history
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/assertions` | read | The latest result of every assertion. `?limit=100` |
+| GET | `/api/assertions/{model_name}` | read | The same for one model |
+| GET | `/api/profiles` | read | Row counts, empty and distinct values, for all models |
+| GET | `/api/profiles/{model_name}` | read | The same for one model |
+| GET | `/api/freshness` | read | Models that are too old. `?max_hours=24&include_sources=true&source_min_rows=0` |
+| GET | `/api/contracts` | read | The [contracts](contracts.md) of the project |
+| POST | `/api/contracts/run` | read | Run them and wait |
+| POST | `/api/contracts/run/start` | execute | Run them in the background |
+| GET | `/api/contracts/history` | read | Earlier results |
+| GET | `/api/contracts/{model_name}/history` | read | Earlier results for one model |
+| GET | `/api/unit-tests` | read | The [unit tests](unit-tests.md), and files that could not be read |
+| POST | `/api/unit-tests/run` | execute | Run them, in memory. Body: `model?` |
+| GET | `/api/anomalies` | read | Unusual changes in the data. `?model=&limit=` |
+| GET | `/api/anomalies/{model_name}` | read | The same for one model |
+| GET | `/api/anomalies/{model_name}/history` | read | The numbers behind them |
+| GET | `/api/anomalies/config` | read | The settings |
+| PUT | `/api/anomalies/config` | write | Change them. Body: `enabled?`, `lookback?`, `threshold?`. See [Quality](quality.md) for what they affect |
+| GET | `/api/alerts` | read | Alerts that were sent. `?limit=50` |
+| POST | `/api/alerts/test` | execute | Send a test. Body: `channel`, `slack_webhook_url?`, `webhook_url?` |
+| POST | `/api/lint` | execute | Check the SQL files. `?fix=true` also corrects them |
+| POST | `/api/lint/start` | execute | The same in the background |
+| POST | `/api/lint/file` | write | Check one file. Body: `path`, `fix?`, `content?` |
+| GET | `/api/lint/config` | read | The content of `.sqlfluff` |
+| PUT | `/api/lint/config` | write | Save it. Body: `content` |
+| DELETE | `/api/lint/config` | write | Delete it, and go back to the defaults |
 
-Get run history. Optional `?limit=50`.
+## Sentinel
 
-### GET /api/scheduler
+See [Sentinel](sentinel.md).
 
-Get scheduler status and scheduled streams.
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| POST | `/api/sentinel/check` | read | Look for changes in the sources now |
+| GET | `/api/sentinel/sources` | read | The sources that are watched |
+| GET | `/api/sentinel/diffs` | read | Changes that were found. `?limit=50` |
+| GET | `/api/sentinel/impacts/{diff_id}` | read | The models a change touches |
+| GET | `/api/sentinel/history/{source_name}` | read | Earlier columns of a source. `?limit=20` |
+| POST | `/api/sentinel/apply-fix` | write | Rename a column in one model file. Body: `model_path`, `old_name`, `new_name` |
+| POST | `/api/sentinel/resolve` | write | Mark an impact as dealt with. Body: `diff_id`, `model_name` |
 
-## Connectors
+## Connectors and Import
 
-### GET /api/connectors/available
+See [Connectors](connectors.md).
 
-List all available connector types with parameters.
-
-### GET /api/connectors
-
-List connectors configured in the project.
-
-### POST /api/connectors/test
-
-Test a connector without setup.
-
-```json
-{"connector_type": "postgres", "config": {"host": "...", "database": "..."}}
-```
-
-### POST /api/connectors/discover
-
-Discover available resources for a connector.
-
-```json
-{"connector_type": "postgres", "config": {"host": "..."}}
-```
-
-### POST /api/connectors/setup
-
-Full connector setup: test, generate script, update config.
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/connectors/available` | read | The types there are, with their settings |
+| GET | `/api/connectors` | read | The connections of the project |
+| GET | `/api/connectors/health` | read | The last sync of each |
+| POST | `/api/connectors/test` | execute | Try settings without saving them. Body: `connector_type`, `config` |
+| POST | `/api/connectors/discover` | execute | The tables that can be fetched. Body: `connector_type`, `config` |
+| POST | `/api/connectors/setup` | execute | Test, write the ingest script and save |
+| POST | `/api/connectors/regenerate/{connection_name}` | execute | Write the script again |
+| POST | `/api/connectors/sync/{connection_name}` | execute | Fetch now |
+| DELETE | `/api/connectors/{connection_name}` | write | Delete the script and the settings |
+| POST | `/api/import/preview-file` | execute | The first rows of an uploaded file. Body: `file_path`, `target_schema?`, `target_table?` |
+| POST | `/api/import/file` | execute | Load it into a table. Same body |
+| POST | `/api/import/test-connection` | execute | Try a database. Body: `connection_type`, `params` |
+| POST | `/api/import/from-connection` | execute | Copy a table once. Body: `connection_type`, `params`, `source_table`, `target_schema?`, `target_table?` |
+| GET | `/api/seeds` | read | The [seeds](seeds.md) |
+| POST | `/api/seeds` | execute | Load them. Body: `force?`, `schema_name?` |
+| GET | `/api/sources` | read | The [sources](sources.md) in `sources.yml` |
+| GET | `/api/sources/freshness` | read | Whether they are fresh enough |
+| GET | `/api/exposures` | read | The exposures in `exposures.yml` |
 
 ```json
 {
@@ -486,113 +265,293 @@ Full connector setup: test, generate script, update config.
 }
 ```
 
-### POST /api/connectors/regenerate/{connection_name}
+is a body for `POST /api/connectors/setup`. The last three fields may be left out.
 
-Regenerate the ingest script for an existing connector.
+### Webhooks, Polling and CDC
 
-### POST /api/connectors/sync/{connection_name}
+See [Streaming](streaming.md) and [CDC](cdc.md).
 
-Run sync for a configured connector.
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| POST | `/api/webhook/{webhook_name}` | a shared secret | Receive JSON from another service into `landing.<name>_inbox` |
+| POST | `/api/ingest/webhook/{source}` | execute | Receive one event into a buffer that is written in batches |
+| GET | `/api/streaming/webhook/status` | read | How many events wait |
+| POST | `/api/streaming/webhook/flush` | execute | Write them now |
+| GET | `/api/streaming/pollers` | read | Connections that can be polled, and how far they have come |
+| POST | `/api/streaming/pollers/{connector_name}/start` | execute | Poll once |
+| POST | `/api/streaming/pollers/{connector_name}/poll-once` | execute | Poll once and wait |
+| GET | `/api/cdc` | read | How far each connector has come |
+| GET | `/api/cdc/{connector_name}` | read | The same for one connector |
+| POST | `/api/cdc/{connector_name}/reset` | write | Forget it, so the next sync starts over |
 
-### DELETE /api/connectors/{connection_name}
+`/api/webhook/{webhook_name}` has no user, but needs a shared secret in the header `X-Havn-Webhook-Secret`. Set it as `HAVN_WEBHOOK_SECRET_<NAME>` for one webhook, or `HAVN_WEBHOOK_SECRET` for all. `HAVN_WEBHOOK_OPEN=true` turns the check off; use it only on your own computer. A body can have 5 MB.
 
-Remove a connector (script and config).
+## Live Models
 
-### GET /api/connectors/health
+See [Live Models](live-models.md).
 
-Get last sync status for each connector.
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/live/status` | read | State, delay and events per second for each live model |
+| GET | `/api/live/events` | read | Refreshes as they happen, as server-sent events. `?after=&max_idle=` |
+| POST | `/api/live/start` | execute | Start refreshing |
+| POST | `/api/live/stop` | execute | Stop |
+| POST | `/api/live/models/{model}/pause` | execute | Pause one model |
+| POST | `/api/live/models/{model}/resume` | execute | Go on with it |
+| POST | `/api/live/models/{model}/refresh` | execute | Refresh it now |
+| POST | `/api/live/sources/{source}/advance` | execute | Tell that rows have been added to a landing table |
 
-### POST /api/webhook/{webhook_name}
+## Metrics and Ask
 
-Receive webhook data and store in `landing.<name>_inbox`.
+See [Semantic Layer](semantic-layer.md) and [Ask](ask.md).
 
-Authentication: requires a shared secret. Set
-`HAVN_WEBHOOK_SECRET_<NAME>` (per-webhook) or `HAVN_WEBHOOK_SECRET` (global)
-and pass it as the `X-Havn-Webhook-Secret` header. To run open for local
-development set `HAVN_WEBHOOK_OPEN=true`. Payloads are capped at 5 MB.
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/semantic/metrics` | read | The metrics in `metrics/`, and files that could not be read |
+| POST | `/api/semantic/query` | read | The numbers. Body: `metric`, `dimensions?`, `grain?`, `start?`, `end?`, `limit?` |
+| POST | `/api/semantic/compile` | read | Only the SQL. Same body |
+| GET | `/api/ask/status` | read | Whether a language model is set up |
+| POST | `/api/ask` | read | Answer a question. Body: `question`, `history?`, `exploratory?`, `summarize?` |
+| POST | `/api/ask/accept-metric` | write | Save a suggested metric. Body: `definition`, `path?` |
+| POST | `/api/ask/eval` | read | Test questions with known answers. Body: `paths?` |
 
-## CDC
+## Dashboards
 
-### GET /api/cdc
+See [Dashboards and Sharing](dashboards-sharing.md).
 
-Get CDC state for all tracked connectors.
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/dashboards` | read | All dashboards |
+| POST | `/api/dashboards` | write | Make one. Body: `name`, `description?`, `template_id?` |
+| GET | `/api/dashboards/templates` | read | Dashboards marked as templates |
+| POST | `/api/dashboards/import` | write | Make one from an export. Body: `dashboard`, `widgets` |
+| GET | `/api/dashboards/{dashboard_id}` | read | One dashboard with its widgets |
+| PUT | `/api/dashboards/{dashboard_id}` | write | Change `name`, `description`, `layout`, `filters`, `settings` or `is_template` |
+| DELETE | `/api/dashboards/{dashboard_id}` | write | Delete it |
+| POST | `/api/dashboards/{dashboard_id}/clone` | write | Copy it. `?name=` |
+| GET | `/api/dashboards/{dashboard_id}/export` | read | The dashboard as JSON |
+| POST | `/api/dashboards/{dashboard_id}/widgets` | write | Add a widget. Body: `widget_type`, `position`, `chart_type?`, `title?`, `sql_query?`, `config?`, `filters?`, `cache_ttl?`, `sort_order?` |
+| PUT | `/api/dashboards/{dashboard_id}/widgets/{widget_id}` | write | Change a widget. The same fields |
+| DELETE | `/api/dashboards/{dashboard_id}/widgets/{widget_id}` | write | Remove a widget |
+| PATCH | `/api/dashboards/{dashboard_id}/widgets/positions` | write | Move widgets. Body: `positions` |
+| POST | `/api/dashboards/{dashboard_id}/widgets/{widget_id}/query` | read | Run the query of one widget. Body: `filters?`, `parameters?`, `timeout?` |
+| POST | `/api/dashboards/{dashboard_id}/query-batch` | read | Run all of them. Body: `filters?`, `parameters?` |
+| DELETE | `/api/dashboards/{dashboard_id}/cache` | write | Forget saved results |
 
-### GET /api/cdc/{connector_name}
+### Sharing
 
-Get CDC state for a specific connector.
+A shared dashboard is a page at `/p/<key>`, where the key is the id of a link for people who sign in, or the secret of a public link. Other websites can show it in a frame if `sharing.embed.allowed_origins` lists them.
 
-### POST /api/cdc/{connector_name}/reset
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/dashboards/{dashboard_id}/shares` | write | The links to a dashboard |
+| POST | `/api/dashboards/{dashboard_id}/shares` | write; admin for a public link | Make a link. Body: `mode`, `label?`, `expires_at?`, `expires_in_days?`, `view_as_user?`, `view_as_role?` |
+| GET | `/api/shares` | write | All links |
+| PATCH | `/api/shares/{share_id}` | write; admin for a public link | Change when it ends. Body: `expires_at?`, `expires_in_days?`, `clear_expiry?` |
+| DELETE | `/api/shares/{share_id}` | write; admin for a public link | Stop it |
+| GET | `/api/published/{key}` | none for a public link, else read | The dashboard, without its SQL |
+| POST | `/api/published/{key}/query` | as above | The numbers. Body: `filters?`, `parameters?`, `widget_ids?` |
+| POST | `/api/published/{key}/filters/{filter_id}/options` | as above | The choices in a filter |
 
-Reset CDC watermarks for a connector.
+### Reports
 
-## Data Quality
+Only the owner of a report or an admin can change, send or preview it.
 
-### GET /api/freshness
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/reports/capabilities` | write | Whether the server can send mail and draw charts, PDF and PNG |
+| GET | `/api/reports` | write | All reports |
+| POST | `/api/reports` | write | Make one. Body: `name?`, `dashboard_id?`, `widget_id?`, `schedule?`, `enabled?`, `recipients?`, `formats?`, `filters?`, `parameters?`, `condition?`, `subject?`, `message?` |
+| GET | `/api/reports/{report_id}` | write | One report |
+| PUT | `/api/reports/{report_id}` | write | Change it. The same fields |
+| DELETE | `/api/reports/{report_id}` | write | Delete it |
+| POST | `/api/reports/{report_id}/send` | write | Send it now. `?force=true` sends even if its condition is not met |
+| POST | `/api/reports/{report_id}/preview` | write | Make it without sending |
+| GET | `/api/reports/{report_id}/render` | write | Download it. `?format=pdf`, `png` or `html` |
 
-Check model freshness. Optional `?max_hours=24`.
+## Notebooks
 
-### GET /api/profiles
+`{name}` is the name without `.dpnb`, or a path from the project folder. See [Notebooks](notebooks.md).
 
-Get profile stats for all models.
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/notebooks` | read | All notebooks |
+| POST | `/api/notebooks/create/{name}` | write | Make one. `?title=` |
+| GET | `/api/notebooks/open/{name}` | read | Its content |
+| POST | `/api/notebooks/save/{name}` | write | Save it. Body: `notebook` |
+| POST | `/api/notebooks/run/{name}` | execute | Run all cells |
+| POST | `/api/notebooks/run-cell/{name}` | execute | Run one cell. Body: `source`, `cell_type?`, `cell_id?`, `reset?` |
+| POST | `/api/notebooks/promote-to-model` | write | Make a model from SQL. Body: `sql_source`, `model_name`, `target_schema?`, `description?`, `overwrite?` |
+| POST | `/api/notebooks/model-to-notebook/{model_name}` | write | Make a notebook from a model |
+| POST | `/api/notebooks/debug/{model_name}` | write | Make a notebook to find out why a model failed |
 
-### GET /api/profiles/{model_name}
+## Versions, Rewind and Backups
 
-Get profile stats for a specific model.
+See [Versioning](versioning.md). Snapshots (`havn snapshot`) are only on the command line.
 
-### GET /api/assertions
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/versions` | read | All versions |
+| POST | `/api/versions` | write | Save one now. It has no body, so a description can only be given with `havn version create --desc` |
+| GET | `/api/versions/{version_id}` | read | One version with its tables |
+| GET | `/api/versions/{from_version}/diff` | read | Compare with `?to_version=`, or with the data as it is now |
+| POST | `/api/versions/{version_id}/restore` | write | Go back to it |
+| GET | `/api/versions/timeline/{table_name}` | read | One table through all versions |
+| GET | `/api/rewind/runs` | read | Runs that Rewind has saved. `?limit=` |
+| GET | `/api/rewind/snapshots` | read | What was saved. `?limit=` |
+| GET | `/api/rewind/snapshots/{run_id}` | read | What was saved in one run |
+| GET | `/api/rewind/sample/{run_id}/{model_name}` | read | Some rows. `?limit=` |
+| GET | `/api/rewind/downstream/{model_name}` | read | The models that read this one |
+| POST | `/api/rewind/restore` | execute | Put a model back. Body: `run_id`, `model_name`, `cascade?` |
+| POST | `/api/rewind/gc` | execute | Delete what is too old |
+| GET | `/api/backups` | read | All backups |
+| POST | `/api/backup` | write | Make one. Body: `note?`, `verify?`, `db_path?` |
+| POST | `/api/backup/verify` | read | Check one. `?path=` |
+| POST | `/api/backup/restore` | write | Go back to one. Body: `backup_path`, `verify?` |
+| POST | `/api/backup/cleanup` | write | Delete old ones. `?keep=10` |
 
-Get recent assertion results. Optional `?limit=100`.
+`POST /api/backup` needs a body, but it can be `{}`. `db_path` is the warehouse file the caller means. The server answers 409 if it has another one open. `tables_counted` in the answer is how many tables had their row counts compared with the copy.
 
-### GET /api/assertions/{model_name}
+## Git, Pull Requests and Branches
 
-Get assertion results for a specific model.
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/git/status` | read | Branch, changed files and last commit. `{is_git_repo: false}` when there is no repository |
+| GET | `/api/git/log` | read | Commits. `?limit=20` |
+| GET | `/api/git/diff` | read | Changes as text. `?file=&staged=false` |
+| GET | `/api/git/branches` | read | Branches: `[{name, current}]` |
+| GET | `/api/git/remote` | read | The address of the remote |
+| GET | `/api/git/stash` | read | Changes put aside |
+| POST | `/api/git/init` | write | Make the project a repository. Body: `initial_branch?` |
+| POST | `/api/git/stage` | write | Choose files for the next commit. Body: `files` |
+| POST | `/api/git/unstage` | write | Take them out again. Body: `files` |
+| POST | `/api/git/commit` | write | Commit. Body: `message` |
+| POST | `/api/git/pull` | write | Body: `remote?`, `branch?` |
+| POST | `/api/git/push` | write | Body: `remote?`, `branch?` |
+| POST | `/api/git/branch` | write | Make a branch. Body: `name`, `checkout?` |
+| DELETE | `/api/git/branch` | write | Delete a branch. `?name=` |
+| POST | `/api/git/checkout` | write | Change branch. Body: `branch` |
+| POST | `/api/git/stash` | write | Put changes aside. Body: `message?` |
+| POST | `/api/git/stash/pop` | write | Take them back |
+| POST | `/api/git/discard` | write | Throw changes away. Body: `files` |
 
-### GET /api/alerts
+The [pull requests](pull-requests.md) inside havn:
 
-Get alert history. Optional `?limit=50`.
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/prs` | read | All of them. `?status=open`, `merged` or `closed` |
+| POST | `/api/prs` | write; admin without approval | Make one. Body: `title`, `base_ref`, `head_ref`, `description?`, `author?`, `require_approval?` |
+| GET | `/api/prs/state-status` | read | Whether there are changes to them in git that are not committed or pushed |
+| GET | `/api/prs/{pr_id}` | read | One of them |
+| PATCH | `/api/prs/{pr_id}` | write; admin to change the approval rule | Change `title`, `description` or `require_approval` |
+| GET | `/api/prs/{pr_id}/review` | read | Everything the **Ship** page shows |
+| GET | `/api/prs/{pr_id}/diff` | read | The files that differ |
+| GET | `/api/prs/{pr_id}/lineage-impact` | read | The models the change touches |
+| GET | `/api/prs/{pr_id}/review-prompt` | read | A text for an AI assistant |
+| GET | `/api/prs/{pr_id}/build` | read | The last build |
+| POST | `/api/prs/{pr_id}/build` | execute | Build the branch and compare the data |
+| GET | `/api/prs/{pr_id}/comments` | read | Comments |
+| POST | `/api/prs/{pr_id}/comments` | write | Add one. Body: `body`, `author?`, `comment_type?`, `file?`, `line?` |
+| POST | `/api/prs/{pr_id}/approve` | write | Approve. Body: `reviewer?`, `reason?` |
+| POST | `/api/prs/{pr_id}/request-changes` | write | Ask for changes. Same body |
+| POST | `/api/prs/{pr_id}/merge` | execute | Merge. Body: `user?` |
+| POST | `/api/prs/{pr_id}/close` | write | Close without merging. Body: `user?` |
 
-### POST /api/alerts/test
+With sign-in on, the name of the author or reviewer is always the user who signed in.
 
-Send a test alert.
+[Branch warehouses](branches.md) need `branches.enabled` in `project.yml`:
 
-```json
-{"channel": "slack", "slack_webhook_url": "https://hooks.slack.com/..."}
-```
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/branch` | read | The branch and its warehouse |
+| GET | `/api/branch/status` | read | What is built on the branch, and what is read from the base |
+| POST | `/api/branch/build` | execute | Build what the branch has changed. Body: `force?`, `prune?`, `plan?` |
+| POST | `/api/branch/diff` | read | Compare the data with the base. Body: `models?`, `full?` |
+| GET | `/api/branch/list` | read | Branch warehouses on disk |
 
-### GET /api/contracts
+## Deploy and Environments
 
-List all discovered contracts.
+See [Environments](environments.md).
 
-### POST /api/contracts/run
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/environment` | read | The active environment and the others |
+| PUT | `/api/environment/{env_name}` | write | Change it |
+| GET | `/api/deploy/targets` | read | `{environments: [{name, active, production, database, exists}], default_ref}`. Without `environments:` in `project.yml` there is one, `default` |
+| GET | `/api/deploy/plan` | read | The models that `?env=prod&ref=main` would build, in order: `{env, ref, commit, models}`. Changes nothing |
+| POST | `/api/deploys` | execute | Deploy in the background. Body: `env`, `ref`, `pr_id?` |
+| GET | `/api/deploys` | read | Deploys so far. `?pr_id=&limit=` |
+| GET | `/api/deploys/{deploy_id}` | read | One deploy |
+| POST | `/api/deploys/{deploy_id}/restore` | execute | Undo a deploy that was cut short |
 
-Run all data contracts.
+A deploy is `{id, env, ref, commit, pr_id, deployed_by, status, started_at, finished_at, duration_ms, models, results, failed, version_id, restored, error, restorable}`. `status` is `running`, `success`, `up_to_date`, `rolled_back` or `error`. `failed` has `{status, error}` for each model that was not built. `restorable` is true when the server was restarted during the deploy and the data from before it is still there. `restore` puts that data back and answers with the status `rolled_back`, or with 409 when there is nothing to restore or another deploy is running. **Home** shows such deploys under "Needs attention".
 
-### GET /api/contracts/history
+## Packages
 
-Get contract evaluation history.
+See [Packages](packages.md).
 
-### GET /api/unit-tests
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/packages` | read | What is installed, what is `declared` in `project.yml`, and what is `missing` |
+| POST | `/api/packages/install` | execute | Install all and write `havn_packages.lock`. Body: `upgrade?`. The `status` of each is `installed`, `unchanged` or `error` |
 
-List the model unit tests declared in `tests/unit/*.yml`, plus any load errors.
+## Change Sets
 
-### POST /api/unit-tests/run
+Changes proposed by an agent, tested before they are used. See [Ask](ask.md).
 
-Run the unit tests, optionally filtered to one model. Requires `execute`
-permission; the tests themselves run in memory and never touch the warehouse.
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/changesets` | write | All of them. `?open=true` for those not yet used |
+| POST | `/api/changesets` | write | Propose one; it is tested at once. Body: `files`, `title?`, `source?`, `change_set_id?`, `verify?` |
+| GET | `/api/changesets/{cs_id}` | write | Its files and the test report |
+| POST | `/api/changesets/{cs_id}/verify` | write | Test it again |
+| POST | `/api/changesets/{cs_id}/apply` | write | Write the files into the project, all or none |
+| POST | `/api/changesets/{cs_id}/discard` | write | Throw it away |
 
-```json
-{"model": "silver.customers"}
-```
+## Users and Sign-in
 
-## Masking
+See [Authentication](auth.md).
 
-### GET /api/masking/policies
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| POST | `/api/auth/login` | none | Sign in: `username`, `password`. Answers `{token, username}` |
+| GET | `/api/auth/me` | any user | Who the token belongs to |
+| GET | `/api/auth/status` | none | `{auth_enabled, needs_setup}` |
+| POST | `/api/auth/setup` | none | Make the first user. Body: `username`, `password`, `role?`, `display_name?`, `setup_code?` |
+| GET | `/api/users` | admin | All users, without passwords |
+| POST | `/api/users` | admin | Add one. Body: `username`, `password`, `role?`, `display_name?` |
+| PUT | `/api/users/{username}` | admin | Change `role`, `password` or `display_name` |
+| PUT | `/api/users/{username}/attributes` | admin | Replace the attributes. Body: `attributes` |
+| DELETE | `/api/users/{username}` | admin | Delete the user and the user's tokens |
+| GET | `/api/secrets` | admin | The names in `.env`, with masked values |
+| POST | `/api/secrets` | admin | Save one. Body: `key`, `value` |
+| DELETE | `/api/secrets/{key}` | admin | Delete one |
+| GET | `/api/audit` | read | Who did what. `?limit=100&user=&action=&resource=` |
 
-List all masking policies.
+While setup is needed on a server started with `HAVN_SETUP_CODE`, the answer from `/api/auth/status` also has `"setup_code_required": true`. With `HAVN_SETUP=off`, `needs_setup` is always `false`.
 
-### POST /api/masking/policies
+`/api/auth/setup` only works when there are no users. With `HAVN_SETUP_CODE` set on the server, add `"setup_code"`; without the right code the answer is 403. With `HAVN_SETUP=off` it is always 403. See [Servers others can reach](auth.md#servers-others-can-reach).
 
-Create a new masking policy.
+## Masking and Governance
+
+See [Masking](masking.md) and [Governance](governance.md).
+
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/masking/methods` | read | The methods, with an example and the settings of each |
+| GET | `/api/masking/policies` | write | All masking policies |
+| POST | `/api/masking/policies` | admin | Add one |
+| GET | `/api/masking/policies/{policy_id}` | write | One of them |
+| PUT | `/api/masking/policies/{policy_id}` | admin | Change it. The fields you leave out stay |
+| DELETE | `/api/masking/policies/{policy_id}` | admin | Delete it |
+| GET | `/api/governance` | read | Classified columns, row policies, and personal data that reaches gold |
+| GET | `/api/governance/row-policies` | admin | All row policies |
+| POST | `/api/governance/row-policies` | admin | Add one. Body: `schema_name`, `table_name`, `filter_sql`, `name?`, `applies_to_roles?`, `applies_to_users?`, `exempted_roles?`, `exempted_users?`, `follow_lineage?`, `enabled?`, `description?` |
+| PUT | `/api/governance/row-policies/{policy_id}` | admin | Change it |
+| DELETE | `/api/governance/row-policies/{policy_id}` | admin | Delete it |
+| POST | `/api/governance/preview` | admin | Run a query as another user would see it. Body: `username`, `sql`, `limit?` |
+
+A body for a masking policy:
 
 ```json
 {
@@ -600,287 +559,54 @@ Create a new masking policy.
   "table_name": "customers",
   "column_name": "email",
   "method": "hash",
+  "method_config": {},
+  "condition_column": null,
+  "condition_value": null,
   "exempted_roles": ["admin"]
 }
 ```
 
-### GET /api/masking/policies/{policy_id}
+## Performance and Resources
 
-Get a specific masking policy.
+See [Performance](performance.md) and [Resources](resources.md). Plans and error messages can contain values from the data, so those endpoints need `write`.
 
-### PUT /api/masking/policies/{policy_id}
-
-Update a masking policy.
-
-### DELETE /api/masking/policies/{policy_id}
-
-Delete a masking policy.
-
-## Backup
-
-### POST /api/backup
-
-Create a verified backup with SHA-256 checksum. Optional body:
-
-```json
-{"no_verify": false, "note": "before deploy", "keep": 10}
-```
-
-Returns: `{path, size_bytes, sha256, timestamp}`
-
-`db_path` is optional: the warehouse file the caller means. The server answers
-409 if it has another one open. `tables_counted` in the answer is how many
-tables had their row counts compared with the copy.
-
-### GET /api/backups
-
-List all tracked backups from the manifest.
-
-### POST /api/backup/verify
-
-Verify a backup file's integrity against its stored checksum.
-
-```json
-{"path": "_backups/warehouse_20260407_120000.duckdb"}
-```
-
-### POST /api/backup/restore
-
-Restore the warehouse from a backup.
-
-```json
-{"path": "_backups/warehouse_20260407_120000.duckdb"}
-```
-
-### POST /api/backup/cleanup
-
-Remove old backups, keeping the most recent N.
-
-```json
-{"keep": 5}
-```
-
-## Catalog
-
-### GET /api/seeds
-
-List all seed CSV files.
-
-### POST /api/seeds
-
-Load all seeds. Body: `{"force": false, "schema_name": "seeds"}`
-
-### GET /api/sources
-
-List declared sources from sources.yml.
-
-### GET /api/sources/freshness
-
-Check source freshness against SLAs.
-
-### GET /api/exposures
-
-List declared exposures.
-
-### GET /api/environment
-
-Get current and available environments.
-
-### PUT /api/environment/{env_name}
-
-Switch the active environment.
-
-### GET /api/overview
-
-Get platform overview: schemas, tables, rows, recent runs, connectors.
-
-## Versioning
-
-### GET /api/versions
-
-List all warehouse versions.
-
-### POST /api/versions
-
-Create a new version snapshot.
-
-### GET /api/versions/{version_id}
-
-Get version details.
-
-### GET /api/versions/{from_version}/diff
-
-Diff two versions. Optional `?to_version=...` (defaults to current state).
-
-### POST /api/versions/{version_id}/restore
-
-Restore tables from a version.
-
-### GET /api/versions/timeline/{table_name}
-
-Get version history for a specific table.
-
-## Documentation
-
-### GET /api/docs/markdown
-
-Generate markdown documentation for the project.
-
-### GET /api/docs/structured
-
-Generate structured documentation for the UI.
-
-## Lint
-
-### POST /api/lint
-
-Lint SQL files. Body: `{"fix": false}`
-
-## Git
-
-### GET /api/git/status
-
-Get git status: branch, dirty flag, changed files, last commit.
-
-## Wiki
-
-### GET /api/wiki
-
-List all wiki pages with slugs, titles, and categories.
-
-### GET /api/wiki/{slug}
-
-Get a wiki page by slug. Returns title, content (markdown), and category.
-
-## Collaboration
-
-### WebSocket /ws/collaborate
-
-Real-time collaboration WebSocket for concurrent file editing.
-
-## Governance
-
-Admin-only endpoints need the `manage_users` permission (the admin role). Changes are audit logged. See [Governance](governance.md).
-
-| Method | Path | Permission | Description |
+| Method | Path | Permission | What it does |
 |---|---|---|---|
-| GET | `/api/governance` | read | Governance report: policies, classifications, PII reaching gold |
-| GET | `/api/governance/row-policies` | admin | List row-level security policies |
-| POST | `/api/governance/row-policies` | admin | Create a row policy |
-| PUT | `/api/governance/row-policies/{policy_id}` | admin | Update a row policy |
-| DELETE | `/api/governance/row-policies/{policy_id}` | admin | Delete a row policy |
-| PUT | `/api/users/{username}/attributes` | admin | Set a user's attributes, read in policies through `havn_attr('key')` |
-| POST | `/api/governance/preview` | admin | Run a query as another user or role to see what they see |
-
-## Branches
-
-Requires `branches.enabled` in `project.yml`. See [Branches](branches.md).
-
-| Method | Path | Permission | Description |
-|---|---|---|---|
-| GET | `/api/branch` | read | Active branch and whether branch warehouses are enabled |
-| GET | `/api/branch/status` | read | Branch, warehouse, locally built versus deferred models |
-| POST | `/api/branch/build` | execute | Build the models the branch changed |
-| POST | `/api/branch/diff` | read | Data diff of the branch's models against the base |
-| GET | `/api/branch/list` | read | Branch warehouses on disk |
-
-## Sharing and Published Dashboards
-
-Published pages are served at `/p/<key>` (a signed-in link id or a public link token) and are the only pages that may be framed, by origins in `sharing.embed.allowed_origins`. See [Dashboards and sharing](dashboards-sharing.md).
-
-| Method | Path | Permission | Description |
-|---|---|---|---|
-| GET | `/p/{key}` | link | Published dashboard page (served by the web UI; data comes from `/api/published/...`) |
-| GET | `/api/dashboards/{dashboard_id}/shares` | write | Links for a dashboard |
-| POST | `/api/dashboards/{dashboard_id}/shares` | write (public links: admin) | Create a signed-in or public link |
-| GET | `/api/shares` | write | All links |
-| PATCH | `/api/shares/{share_id}` | write (public links: admin) | Change expiry or the identity a public link runs as |
-| DELETE | `/api/shares/{share_id}` | write (public links: admin) | Revoke a link |
-| GET | `/api/published/{key}` | none for public links, read for signed-in | The dashboard definition and data freshness |
-| POST | `/api/published/{key}/query` | same | Run one of the dashboard's saved queries |
-| POST | `/api/published/{key}/filters/{filter_id}/options` | same | Options for a dashboard filter |
-
-## Reports
-
-Scheduled dashboard reports. Changes, sends and previews need the report's owner or an admin.
-
-| Method | Path | Permission | Description |
-|---|---|---|---|
-| GET | `/api/reports/capabilities` | write | Whether charts, PDF and PNG are available |
-| GET | `/api/reports` | write | List reports |
-| POST | `/api/reports` | write | Create a report |
-| GET | `/api/reports/{report_id}` | write | Get a report |
-| PUT | `/api/reports/{report_id}` | write | Update a report |
-| DELETE | `/api/reports/{report_id}` | write | Delete a report |
-| POST | `/api/reports/{report_id}/send` | write | Send now; `?force=true` ignores the condition |
-| POST | `/api/reports/{report_id}/preview` | write | Render without sending |
-| GET | `/api/reports/{report_id}/render` | write | Rendered report; `?format=pdf`, `png` or `html` |
-
-## Ask
-
-| Method | Path | Permission | Description |
-|---|---|---|---|
-| GET | `/api/ask/status` | read | Whether a provider is configured |
-| POST | `/api/ask` | read | Answer a question from the metrics catalog |
-| POST | `/api/ask/accept-metric` | write | Save a suggested metric definition to `metrics/` |
-| POST | `/api/ask/eval` | read | Run question to spec evals and report accuracy |
-
-## Change Sets
-
-Verified agent edits. See [Ask and change sets](ask.md).
-
-| Method | Path | Permission | Description |
-|---|---|---|---|
-| GET | `/api/changesets` | write | List change sets (`?open=true` for unapplied) |
-| GET | `/api/changesets/{cs_id}` | write | Files and verification report |
-| POST | `/api/changesets` | write | Submit a change set; it is verified on submission |
-| POST | `/api/changesets/{cs_id}/verify` | write | Re-run verification |
-| POST | `/api/changesets/{cs_id}/apply` | write | Write a verified change set into the project |
-| POST | `/api/changesets/{cs_id}/discard` | write | Discard without applying |
-
-## Performance
-
-Endpoints that return plans or build errors need `write`, because those carry literal values. See [Performance](performance.md).
-
-| Method | Path | Permission | Description |
-|---|---|---|---|
-| GET | `/api/perf/summary` | read | Totals over `?days=` |
-| GET | `/api/perf/slowest` | read | Slowest models |
-| GET | `/api/perf/trend` | read | Duration trend for `?models=` |
-| GET | `/api/perf/regressions` | read | Builds much slower than their own history |
-| GET | `/api/perf/advice` | read | Advice with evidence |
-| POST | `/api/perf/advice/state` | write | Dismiss, snooze or reopen an advice rule |
-| GET | `/api/perf/models/{model}` | write | Build history and captured plans for a model |
+| GET | `/api/perf/summary` | read | Totals. `?days=7` |
+| GET | `/api/perf/slowest` | read | The slowest models. `?days=&limit=` |
+| GET | `/api/perf/trend` | read | Build time per day. `?models=&days=` |
+| GET | `/api/perf/regressions` | read | Builds that took much longer than before. `?days=&model=` |
+| GET | `/api/perf/advice` | read | Advice, most important first. `?model=&include_dismissed=true` |
+| POST | `/api/perf/advice/state` | write | Dismiss, postpone or reopen advice. Body: `model`, `rule`, `status`, `days?`, `note?` |
+| GET | `/api/perf/models/{model}` | write | Builds, plan and advice for one model |
 | GET | `/api/perf/builds/{build_id}` | write | One build with its plan |
-| GET | `/api/perf/diff` | write | Plan diff between a fast and a slow build (`?fast=&slow=`) |
-| GET | `/api/perf/runs` | write | Recent pipeline runs |
-| GET | `/api/perf/runs/{run_id}/critical-path` | read | Critical path of a run |
+| GET | `/api/perf/diff` | write | Two builds next to each other. `?fast=&slow=` |
+| GET | `/api/perf/runs` | write | Recent runs. `?limit=` |
+| GET | `/api/perf/runs/{run_id}/critical-path` | read | The models that decided how long a run took |
+| GET | `/api/resources` | read | What uses memory and threads now |
+| GET | `/api/resources/stream` | read | The same as server-sent events |
+| PUT | `/api/resources/allocation` | write | Change the limits of a category. Body: `category`, `memory_gb`, `threads`, `max_concurrent` |
+| POST | `/api/resources/cancel/{task_id}` | execute | Cancel a task |
+| GET | `/api/config/database` | read | The memory and thread limits of DuckDB |
+| PUT | `/api/config/database` | write | Change them in `project.yml`. Body: `memory_limit?`, `threads?` |
+| GET | `/api/circuits` | read | Scripts that failed three times in a row, which havn skips for a minute before it tries again |
+| POST | `/api/circuits/{name}/reset` | execute | Let one run again at once |
 
-## Live Models
+## Health and Metrics
 
-See [Live models](live-models.md).
+See [Observability](observability.md) and [Telemetry](telemetry.md).
 
-| Method | Path | Permission | Description |
+| Method | Path | Permission | What it does |
 |---|---|---|---|
-| GET | `/api/live/status` | read | Live models: status, lag, events per second |
-| GET | `/api/live/events` | read | Event stream of refreshes (`?after=`) |
-| POST | `/api/live/start` | execute | Start the live runner in the server |
-| POST | `/api/live/stop` | execute | Stop it |
-| POST | `/api/live/models/{model}/pause` | execute | Pause a live model |
-| POST | `/api/live/models/{model}/resume` | execute | Resume a live model |
-| POST | `/api/live/models/{model}/refresh` | execute | Refresh a live model now |
-| POST | `/api/live/sources/{source}/advance` | execute | Announce rows committed to a landing table |
-
-## Metrics and Health
-
-| Method | Path | Permission | Description |
-|---|---|---|---|
-| GET | `/metrics` | `telemetry.prometheus` token, or read when auth is on | Prometheus scrape endpoint; 404 while `telemetry.prometheus.enabled` is false. See [Telemetry](telemetry.md) |
-| GET | `/health` | none | Liveness alias |
+| GET | `/health` | none | `{"status": "ok"}` as long as the server answers |
 | GET | `/api/health` | none | Health check for a monitor |
 | GET | `/api/health/details` | read | The same with names and times |
-| GET | `/api/metrics` | see route | Platform metrics summary |
-| GET | `/api/metrics/models` | see route | Per-model metrics |
+| GET | `/metrics` | a token from `telemetry.prometheus`, or read | Numbers for Prometheus. 404 until it is turned on |
+| GET | `/api/metrics` | read | Models by status, average build time, rows, size of the warehouse, slowest models |
+| GET | `/api/metrics/models` | read | Numbers for each model |
+| GET | `/api/metrics/slow-queries` | read | Queries that took five seconds or more. `?limit=` |
+| GET | `/api/home` | read | Everything on the **Home** page |
+| GET | `/api/overview` | read | An older summary: schemas, tables, rows, recent runs and connectors |
 
 ### GET /api/health
 
@@ -908,8 +634,57 @@ Returns whether the server answers, and what a monitor should watch. Counts and 
 
 Needs `read`. The same picture with names: `schedules` lists each stream, job and report (reports only for users who can write) with `last_status`, `last_success_at`, `last_failure_at` and `failing`; `last_failure` is the newest one still failing; `disk` has `free_bytes` and `total_bytes`; `scheduler` has `last_seen`.
 
-## Notebooks
+### GET /api/home
 
-### Various notebook endpoints
+- `project_name`, `is_sample`, `has_data`
+- `tiles.models`: `total`, `changed`, `never_built`, `up_to_date`
+- `tiles.checks`: `passed`, `failed`, `warned`, `contracts_failed`, from the latest result of each check that is still in its model
+- `tiles.last_run`: the latest run
+- `tiles.warehouse`: `size_bytes` and `last_backup`
+- `attention`: up to 25 items `{kind, severity, title, subject, detail, at, path, sql}`, errors first. `kind` is `build`, `assertion`, `contract`, `freshness` or `anomaly`. `sql` gives the rows that fail a check
+- `attention_total`: how many there are without the limit of 25
+- `runs`: the runs of the last 24 hours, oldest first
+- `layers`: `[{schema, models: [{name, full_name, path, status, ...}]}]`. `status` is `failing`, `blocked`, `changed`, `never_built`, `fresh` or `source`
 
-Notebook endpoints handle listing, reading, executing cells, and saving `.dpnb` files. See the FastAPI auto-generated docs at `/docs` for the full notebook API.
+## Documentation and the Wiki
+
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/docs/markdown` | read | Documentation of the project's own tables as Markdown |
+| GET | `/api/docs/structured` | read | The same, as the **Docs** page shows it |
+| GET | `/api/wiki` | none | The pages of this wiki |
+| GET | `/api/wiki/{slug}` | none | One page: title, Markdown and category |
+| GET | `/api/wiki/search/{query}` | none | Pages with a word in them |
+
+## Working Together
+
+Several people can work in one query session.
+
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/sessions` | read | Open sessions |
+| POST | `/api/sessions` | write | Open one. Body: `name?` |
+| GET | `/api/sessions/{session_id}` | read | Who is there, the SQL they share, and the last 20 queries |
+| DELETE | `/api/sessions/{session_id}` | write | Close it |
+| POST | `/api/sessions/{session_id}/query` | read | Run a query that all can see. Body: `sql`, `user_id?` |
+
+The WebSocket `/ws/session/{session_id}` carries cursors, changes to the SQL and messages.
+
+## The Project and the Agent
+
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| POST | `/api/project/clear-sample` | write | Turn the sample project into an empty one. It deletes the same files as [`havn clear`](cli-reference.md#havn-clear) |
+| GET | `/api/agents` | read | Coding agents that are installed on the server |
+
+The WebSocket `/ws/agent` is the agent in the side panel. Send `{"type": "start", "agent": "claude"}`, then `{"type": "message", "message": "..."}`. The answers have the type `ready`, `chunk`, `done` or `error`.
+
+## The Simple View
+
+The [simple view](simple-view.md) has endpoints of its own under `/api/simple/` and `/api/wizard/`. They serve its screens only and change with them, so they are not listed here. `/openapi.json` has them.
+
+## Related Pages
+
+- [SQL API](sql-api.md): queries from other programs
+- [Authentication](auth.md): tokens, roles and the audit log
+- [CLI Reference](cli-reference.md): the same work from a terminal
