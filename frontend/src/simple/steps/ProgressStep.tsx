@@ -37,7 +37,7 @@ export default function ProgressStep({ step, sending, cancel, note }: StepProps)
         {step.progress && <span>{t("step.of", step.progress)}</span>}
       </div>
       {step.body && <p className="sv-lead">{step.body}</p>}
-      <ul className="sv-rows sv-tasks">
+      <ul className="sv-panel sv-rows sv-tasks">
         {tasks.map((x) => (
           <li key={x.id} data-status={x.status}>
             <Mark tone={TONE[x.status]} />

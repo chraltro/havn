@@ -7,7 +7,7 @@ export default function MessageStep(p: StepProps) {
   const { tone, text, details, groups } = p.step.props;
   const mark = TONE[tone as keyof typeof TONE];
   return (
-    <StepShell {...p}>
+    <StepShell {...p} flat>
       <p className="sv-line sv-message">
         {mark && <Mark tone={mark} />}
         <span>{text}</span>

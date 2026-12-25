@@ -358,7 +358,7 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-guide ol { padding-left: 20px; }
 .sv-guide li { margin-top: var(--sv-1); }
 .sv-guide a { color: var(--havn-text); }
-.sv-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--sv-1) var(--sv-6); margin: var(--sv-9) 0 var(--sv-3); }
+.sv-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--sv-1) var(--sv-6); margin: var(--sv-6) 0 0; }
 .sv-facts dt { color: var(--sv-soft); }
 .sv-facts dd { overflow-wrap: anywhere; }
 
@@ -673,9 +673,9 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
    shared page, which has no theme to follow. */
 .sv-root.sv-paper {
   color-scheme: light !important;
-  --havn-bg: #ffffff !important;
+  --havn-bg: #f4f6f8 !important;
   --havn-bg-secondary: #e8ecf0 !important;
-  --havn-bg-tertiary: #f4f6f8 !important;
+  --havn-bg-tertiary: #ffffff !important;
   --havn-border: #d0d7df !important;
   --havn-border-light: #bcc5d0 !important;
   --havn-text: #0b0e14 !important;
@@ -707,7 +707,7 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 }
 
 @media print {
-  .sv-root {
+  .sv-root, .sv-root.sv-paper {
     color-scheme: light !important;
     --havn-bg: #ffffff !important;
     --havn-bg-secondary: #e8ecf0 !important;
@@ -727,6 +727,7 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
   .sv-top, .sv-bar, .sv-noprint { display: none !important; }
   .sv-printonly { display: block; }
   .sv-page, .sv-shared { padding: 0; max-width: none; }
+  .sv .sv-panel { margin: 0; padding: 0; border: 0; background: none; }
   .sv-together, .sv-chart, .sv-short, .sv table, .sv-checks > li { break-inside: avoid; }
   .sv h2, .sv h3, .sv-words > .sv-small, .sv-answer > .sv-together:first-child { break-after: avoid; }
   .sv-typed { orphans: 3; widows: 3; font-size: 11pt; }

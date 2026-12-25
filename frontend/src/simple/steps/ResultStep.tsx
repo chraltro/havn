@@ -11,7 +11,8 @@ export default function ResultStep(p: StepProps) {
   const id = p.session.id;
   const loadDrill = useCallback((params: DrillParams) => simple.sessionDrill(id, params, locale), [id, locale]);
   return (
-    <StepShell {...p} asks={{ action: "wrong", back: t("change.back_result") }}>
+    <StepShell
+      flat {...p} asks={{ action: "wrong", back: t("change.back_result") }}>
       <article className="sv-panel">
       <h2 className="sv-answer-title">{answer.title}</h2>
       <ResultView
