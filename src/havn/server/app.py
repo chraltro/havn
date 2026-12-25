@@ -201,6 +201,14 @@ async def security_headers(request, call_next):
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Robots-Tag"] = "noindex, nofollow"
         response.headers["Cache-Control"] = "no-store"
+    elif request.url.path.startswith(_SHARED_REPORT_PREFIX):
+        # A shared meeting report (/r/<key>): the key is a credential here
+        # too. The page may be framed by nobody and may load from nowhere else.
+        response.headers["Content-Security-Policy"] = _SHARED_REPORT_POLICY
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Robots-Tag"] = "noindex, nofollow"
+        response.headers["Cache-Control"] = "no-store"
     else:
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
@@ -208,6 +216,11 @@ async def security_headers(request, call_next):
 
 
 _PUBLISHED_PAGE_PREFIX = "/p/"
+_SHARED_REPORT_PREFIX = "/r/"
+_SHARED_REPORT_POLICY = (
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
+    "img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
 
 
 def _published_frame_policy() -> str:
@@ -419,6 +432,7 @@ from havn.server.routes.ask import router as ask_router  # noqa: E402
 from havn.server.routes.changesets import router as changesets_router  # noqa: E402
 from havn.server.routes.wizard import router as wizard_router  # noqa: E402
 from havn.server.routes.simple import router as simple_router  # noqa: E402
+from havn.server.routes.simple_reports import router as simple_reports_router  # noqa: E402
 
 app.include_router(auth_router)
 app.include_router(files_router)
@@ -468,6 +482,7 @@ app.include_router(ask_router)
 app.include_router(changesets_router)
 app.include_router(wizard_router)
 app.include_router(simple_router)
+app.include_router(simple_reports_router)
 
 # Register WebSocket endpoints (can't use APIRouter for WebSocket)
 register_websocket(app)

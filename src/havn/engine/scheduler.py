@@ -99,10 +99,12 @@ def _run_job_task(project_dir_str: str, job_name: str, trigger: str = "scheduled
     from havn.config import load_project
     from havn.engine.database import ensure_meta_table, open_warehouse
     from havn.engine.orchestration import (
+        JobResult,
         _find_job,
         ensure_job_runs_table,
         execute_job,
         resolve_execution_plan,
+        run_after_job,
     )
     from havn.engine.transform.discovery import build_dag, discover_all_models
 
@@ -116,15 +118,20 @@ def _run_job_task(project_dir_str: str, job_name: str, trigger: str = "scheduled
     try:
         ensure_meta_table(conn)
         ensure_job_runs_table(conn)
-        dag = build_dag(discover_all_models(project_dir, config))
-        plan = resolve_execution_plan(
-            job.targets or [job.target],
-            dag,
-            project_dir,
-            conn=conn,
-            resolve=job.resolve,
-            exclude=job.exclude or None,
-        )
+        try:
+            dag = build_dag(discover_all_models(project_dir, config))
+            plan = resolve_execution_plan(
+                job.targets or [job.target],
+                dag,
+                project_dir,
+                conn=conn,
+                resolve=job.resolve,
+                exclude=job.exclude or None,
+            )
+        except Exception as e:
+            # Nothing ran, and what waits for the job must still hear of it.
+            run_after_job(job, JobResult(job_name=job.name, status="failure", error=str(e)), conn, project_dir)
+            raise
         result = execute_job(job, plan, conn, project_dir, trigger=trigger)
         return {"job": job_name, "status": result.status, "error": result.error}
     finally:

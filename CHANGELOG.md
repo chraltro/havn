@@ -4,6 +4,30 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Meeting reports in the simple view.** Several saved answers put together
+  for a closed month, quarter or year so far, with the change from the period
+  before and from last year, a chart, the largest rows, how each figure was
+  checked, and your own summary and comments. Preparing a report freezes its
+  figures. A prepared report can be printed or saved as a PDF from the browser
+  and shared with a link that expires, needs no login and runs no query. A
+  schedule can load the sources and put a draft on the front page. See
+  `docs/simple-view.md`.
+- Jobs take `after:`, which says what havn does when the job has ended. Meeting
+  reports use it. See `docs/scheduler.md`.
+
+### Changed
+
+- The metadata schema is at version 4, with tables for the meeting reports. The
+  upgrade runs the first time havn opens the warehouse for writing.
+
+### Fixed
+
+- A user with the attribute `simple_only` got 403 on public dashboard links that
+  open for anyone who is not signed in. A dashboard link that needs an account
+  still refuses them.
+
 ## [0.5.0] - 2026-12-22
 
 ### Added

@@ -10,7 +10,7 @@ const PLOT = { left: 72, right: 4, top: 8, bottom: 28 };
 const TOP = 10;
 const LABEL_PX = 68;
 
-function axisNumber(locale: Locale, v: number) {
+export function axisNumber(locale: Locale, v: number) {
   return new Intl.NumberFormat(locale === "nb" ? "nb-NO" : "en-GB", {
     notation: "compact",
     maximumSignificantDigits: 3,
@@ -18,7 +18,7 @@ function axisNumber(locale: Locale, v: number) {
 }
 
 /** A period short enough for the axis; the year only where it is news. */
-function tick(locale: Locale, v: string, grain: string | null, before?: string) {
+export function tick(locale: Locale, v: string, grain: string | null, before?: string) {
   if (grain !== "month") return period(locale, v, grain === "week" ? "day" : grain);
   const d = new Date(Date.UTC(+v.slice(0, 4), +v.slice(5, 7) - 1, 1));
   const tag = locale === "nb" ? "nb-NO" : "en-GB";
@@ -26,7 +26,7 @@ function tick(locale: Locale, v: string, grain: string | null, before?: string) 
   return new Intl.DateTimeFormat(tag, { month: "short", ...year, timeZone: "UTC" }).format(d);
 }
 
-function useWidth() {
+export function useWidth() {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(720);
   useLayoutEffect(() => {

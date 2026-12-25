@@ -1,11 +1,27 @@
 import { request, StatusError } from "../api";
-import type { Answer, Check, Decisions, Drill, DrillParams, Home, Locale, Payload, ReviewTable } from "./types";
+import type {
+  Answer,
+  Check,
+  Decisions,
+  Drill,
+  DrillParams,
+  Home,
+  Locale,
+  Payload,
+  Report,
+  ReportChoices,
+  ReportLink,
+  ReportList,
+  ReportText,
+  ReviewTable,
+} from "./types";
 
 export { StatusError };
 
 const body = (data: unknown) => ({ method: "POST", body: JSON.stringify(data) });
 const at = (id: string) => `/wizard/sessions/${encodeURIComponent(id)}`;
 const answerAt = (slug: string) => `/simple/answers/${encodeURIComponent(slug)}`;
+const reportAt = (id: string) => `/simple/reports/${encodeURIComponent(id)}`;
 const lang = (locale: Locale) => `locale=${locale}`;
 /** A query string has no null: `null=customer_name` says the row's own cell is empty. */
 const drillQuery = (params: DrillParams, locale: Locale) =>
@@ -47,4 +63,28 @@ export const simple = {
       body: JSON.stringify({ decisions }),
       accept: [400],
     }),
+
+  reports: () => request<ReportList>("/simple/reports"),
+  reportChoices: (locale: Locale) => request<ReportChoices>(`/simple/reports/new?${lang(locale)}`, { accept: [403] }),
+  createReport: (data: { title: string; company: string; period: string; answers: string[] }, locale: Locale) =>
+    request<{ id: string }>(`/simple/reports?${lang(locale)}`, { ...body(data), accept: [400] }),
+  report: (id: string, locale: Locale) => request<Report>(`${reportAt(id)}?${lang(locale)}`, { accept: [403, 404] }),
+  changeReport: (
+    id: string,
+    data: ReportText & { title?: string; company?: string; period?: string; answers?: string[] },
+    locale: Locale,
+  ) =>
+    request(`${reportAt(id)}?${lang(locale)}`, { method: "PATCH", body: JSON.stringify(data), accept: [400, 404, 409] }),
+  prepareReport: (id: string, digest: string, locale: Locale) =>
+    request<Report>(`${reportAt(id)}/prepare?${lang(locale)}`, { ...body({ digest }), accept: [409] }),
+  reopenReport: (id: string, locale: Locale) =>
+    request<Report>(`${reportAt(id)}/reopen?${lang(locale)}`, { method: "POST" }),
+  restoreReport: (id: string, locale: Locale) =>
+    request<Report>(`${reportAt(id)}/restore?${lang(locale)}`, { method: "POST" }),
+  deleteReport: (id: string) => request(reportAt(id), { method: "DELETE" }),
+  shareReport: (id: string, days: number) =>
+    request<{ link: ReportLink; path: string; url: string | null }>(`${reportAt(id)}/links`, { ...body({ days }), accept: [403] }),
+  revokeLink: (id: string, link: string) => request(`${reportAt(id)}/links/${encodeURIComponent(link)}`, { method: "DELETE" }),
+  scheduleReport: (id: string, day: number, hour: number) => request(`${reportAt(id)}/schedule`, body({ day, hour })),
+  deleteSchedule: (id: string) => request(`/simple/report-schedules/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };

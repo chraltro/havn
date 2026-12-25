@@ -41,6 +41,8 @@ audit log as `dashboard_publish` and `dashboard_unpublish`.
   loaded"), and the freshness line shows when the data was built, not which
   models it came from.
 * Requests are rate-limited per link and client address.
+* A browser signed in as a `simple_only` user (see `simple-view.md`) opens a
+  public link like anyone else. A link for signed-in viewers answers 403.
 * Turn public links off for a project with `sharing.public_links: false`
   (existing links stop working too), and cap their lifetime with
   `sharing.max_public_link_days`.

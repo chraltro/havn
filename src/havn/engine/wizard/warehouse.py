@@ -154,6 +154,18 @@ def last_built(conn, model: str) -> Any:
     return rows[0][0] if rows else None
 
 
+def last_sync(conn, script: str) -> tuple[Any, Any, str | None]:
+    """When the ingest script last loaded data, when it last ran, and how that run ended."""
+    name = script.rsplit("/", 1)[-1]
+    try:
+        return conn.execute(
+            "SELECT max(coalesce(finished_at, started_at)) FILTER (WHERE status = 'success'), "
+            "max(coalesce(finished_at, started_at)), arg_max(status, started_at) FROM _havn.run_log WHERE target IN (?, ?)",
+            [script, name]).fetchall()[0]
+    except duckdb.Error:  # no run log yet
+        return None, None, None
+
+
 # ---------------------------------------------------------------------------
 # Metering
 # ---------------------------------------------------------------------------
