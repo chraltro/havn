@@ -149,9 +149,9 @@ def test_usage_per_day_and_model(used):
     assert "1,500" in out and "~7" in out and "1,507" in out and "estimated" in out
     rows = list(csv.reader(io.StringIO(run(cli, [*args, "--csv"]).output)))
     assert rows == [
-        ["day", "model", "calls", "input_tokens", "output_tokens", "estimated"],
-        ["2026-12-01", "small", "2", "1500", "15", "false"],
-        ["2026-12-02", "large", "1", "7", "3", "true"],
+        ["day", "model", "calls", "input_tokens", "output_tokens", "estimated", "used_by"],
+        ["2026-12-01", "small", "2", "1500", "15", "false", "simple view"],
+        ["2026-12-02", "large", "1", "7", "3", "true", "simple view"],
     ]
 
 

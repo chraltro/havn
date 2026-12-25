@@ -4,6 +4,13 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Ask is metered.** The tokens of `havn ask`, the Ask page and the `ask` MCP
+  tool are recorded, and `havn ai usage` shows them beside the simple view's,
+  in a new `used_by` column (last in the CSV). `ai.ask_monthly_token_cap` sets
+  a monthly limit for Ask; there is none unless you set it.
+
 ### Fixed
 
 - **`havn backup` beside a running server lost data.** The command could not

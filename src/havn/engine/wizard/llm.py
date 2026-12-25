@@ -15,6 +15,7 @@ import json
 import logging
 from typing import Any, Callable
 
+from havn.engine.ai.metering import billed_tokens
 from havn.engine.ai.providers import LLMProvider
 from havn.engine.wizard import warehouse
 from havn.engine.wizard.copy import t
@@ -168,15 +169,7 @@ def call(
         error = scrub_text(str(e), [])
     # Also set when the call failed after the model had answered (an answer
     # cut off at max_tokens, a refusal): those tokens were billed.
-    usage = getattr(prov, "last_usage", None)
-    if usage and usage.get("input_tokens") is not None:
-        row["input_tokens"] = int(usage.get("input_tokens") or 0)
-        row["output_tokens"] = int(usage.get("output_tokens") or 0)
-        row["estimated"] = False
-    else:
-        row["input_tokens"] = (len(system) + len(message)) // 4
-        row["output_tokens"] = len(json.dumps(result, ensure_ascii=False)) // 4 if result is not None else 0
-        row["estimated"] = True
+    row.update(billed_tokens(prov, len(system) + len(message), result))
     row["ok"] = error is None
     row["error"] = error
     try:

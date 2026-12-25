@@ -1081,7 +1081,7 @@ havn registry reject ID               # delete the candidate
 
 ### havn ai usage
 
-Tokens used by the simple view's language model, per day and model. A `~` marks a figure estimated from the length of the text, for providers that report no count.
+Tokens used by the language model, per day and model, for the simple view and for Ask (`used_by`). A `~` marks a figure estimated from the length of the text, for providers that report no count.
 
 ```bash
 havn ai usage                    # this month (UTC)

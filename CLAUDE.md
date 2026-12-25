@@ -64,7 +64,7 @@ havn packages remove crm        # delete a package checkout and its lock entry
 havn ls package:crm             # package: selector (package: alone = your own models)
 havn registry list              # questions the simple view has learned, for review
 havn registry approve <id>      # offer one to every workspace on the registry
-havn ai usage --month 2026-12   # simple view: model tokens per day and model
+havn ai usage --month 2026-12   # simple view and Ask: model tokens per day and model
 havn test                       # run model unit tests (tests/unit/*.yml)
 havn test --model silver.customers -v   # one model, with row diffs
 havn check                      # validate + assertions + contracts + unit tests

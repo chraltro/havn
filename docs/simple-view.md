@@ -185,7 +185,9 @@ ai:
 
 `monthly_token_cap` counts the wizard's input and output tokens over the
 calendar month. At the cap, typed questions stop working until the next month;
-the ready questions, refreshes and existing answers carry on.
+the ready questions, refreshes and existing answers carry on. `havn ask` and the
+Ask page are not counted here; they have a limit of their own,
+`ai.ask_monthly_token_cap` (see [ask.md](ask.md)).
 
 ## What the language model sees
 
