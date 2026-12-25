@@ -246,3 +246,80 @@ def test_webhook_rejects_bad_name(client):
         json={"event": "test"},
     )
     assert resp.status_code == 400
+
+
+# --- Secrets in the list ---
+
+
+def _builtin_connectors():
+    from havn.engine.connector import CONNECTORS, _ensure_connectors_loaded
+
+    _ensure_connectors_loaded()
+    return sorted((n, c) for n, c in CONNECTORS.items() if c.__module__.startswith("havn.connectors."))
+
+
+def test_no_builtin_connector_returns_a_secret(client, project):
+    """Every parameter a connector calls secret, given as clear text and through .env."""
+    import yaml
+
+    connectors = _builtin_connectors()
+    assert len(connectors) >= 17
+    config = yaml.safe_load((project / "project.yml").read_text())
+    config["connections"], env = {}, []
+    for name, cls in connectors:
+        for how in ("clear", "env"):
+            params = {"type": name}
+            for p in cls.params:
+                value = f"LEAK-{how}-{name}-{p.name}" if p.secret else f"plain-{p.name}"
+                if p.secret and how == "env":
+                    var = f"LEAK_{name}_{p.name}".upper().replace("-", "_")
+                    env.append(f"{var}={value}")
+                    value = "${" + var + "}"
+                params[p.name] = value
+            config["connections"][f"{name}_{how}".replace("-", "_")] = params
+    (project / "project.yml").write_text(yaml.safe_dump(config))
+    (project / ".env").write_text("\n".join(env) + "\n")
+
+    resp = client.get("/api/connectors")
+    assert resp.status_code == 200
+    assert "LEAK" not in resp.text
+    listed = {c["name"]: c["params"] for c in resp.json()}
+    assert len(listed) == 2 * len(connectors)
+    for name, cls in connectors:
+        params = listed[f"{name}_clear".replace("-", "_")]
+        for p in cls.params:
+            if p.secret:
+                assert params[p.name] == "***", (name, p.name)
+            elif p.name != "headers":
+                assert params[p.name] == f"plain-{p.name}", (name, p.name)
+
+
+def test_undeclared_secrets_are_masked(client, project):
+    import yaml
+
+    leaks = {
+        "api_token": "LEAK1", "clientSecret": "LEAK2", "private_key": "LEAK3", "PASSWORD": "LEAK4",
+        "bearer": "LEAK5", "sas_token": "LEAK6", "account_key": 12345678, "ssl": {"key_password": "LEAK7"},
+        "url": "https://user:LEAK8@example.com/v1?api_key=LEAK9&page=1",
+        "dsn": "Server=db;User Id=app;Password=LEAK10;", "git": "https://LEAK11@example.com/x",
+        "odd": "postgres://app:LEAK/12@db/crm", "headers": {"X-Custom": "LEAK13", "Accept": "text/csv"},
+        "extra": '{"token": "LEAK14", "page": 2}', "replicas": [{"password": "LEAK15", "host": "r1"}],
+    }
+    plain = {"host": "db.example.com", "port": 5432, "primary_key": "id", "author": "kari", "password": ""}
+    config = yaml.safe_load((project / "project.yml").read_text())
+    config["connections"] = {
+        "of_no_known_type": {"type": "something_else", **leaks, **plain},
+        "rest": {"type": "rest_api", "url": "https://x.example.com", "pagination_key": "next",
+                 "headers": '{"X-Api-Key": "LEAK16"}'},
+    }
+    (project / "project.yml").write_text(yaml.safe_dump(config))
+    resp = client.get("/api/connectors")
+    assert "LEAK" not in resp.text and "12345678" not in resp.text
+    listed = {c["name"]: c["params"] for c in resp.json()}
+    params = listed["of_no_known_type"]
+    assert {k: params[k] for k in plain} == plain
+    assert params["url"] == "https://user:***@example.com/v1?api_key=***&page=1"
+    assert params["dsn"] == "Server=db;User Id=app;Password=***;"
+    assert params["headers"] == {"X-Custom": "***", "Accept": "text/csv"}
+    assert params["replicas"] == [{"password": "***", "host": "r1"}]
+    assert listed["rest"]["pagination_key"] == "next"

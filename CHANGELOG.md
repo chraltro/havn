@@ -138,6 +138,12 @@ All notable changes to havn are documented in this file.
 - **`streaming:` in `project.yml` was ignored.** It now sets how often webhook
   events reach `landing`, how many at a time, and when a DuckLake warehouse is
   tidied. See `docs/streaming.md`.
+- **`GET /api/connectors` returned secrets in clear text** to everyone who may
+  read the project: only keys with one of five names were hidden, so the access
+  token of Shopify and Databricks, the Tripletex tokens, the BigQuery key, the
+  AWS keys and the `Authorization` header of a REST API were not. Every
+  parameter a connector calls secret is now hidden, and so are other keys that
+  look like one and logins inside addresses.
 - A user with the attribute `simple_only` got 403 on public dashboard links that
   open for anyone who is not signed in. A dashboard link that needs an account
   still refuses them.
