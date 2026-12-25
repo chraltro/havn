@@ -537,7 +537,6 @@ export default function SortableTable({
 
     // Conditional formatting: check rules for this column/value
     let condBg = null;
-    let condColor = null;
     if (conditionalRules?.length > 0 && value !== null && value !== undefined) {
       const n = Number(value);
       const colName = columns[ci];
@@ -558,13 +557,6 @@ export default function SortableTable({
           }
           if (match) {
             condBg = rule.bgColor || "#22c55e";
-            // Auto-contrast text color
-            const hex = condBg.replace("#", "");
-            const r = parseInt(hex.substring(0, 2), 16) / 255;
-            const g = parseInt(hex.substring(2, 4), 16) / 255;
-            const b = parseInt(hex.substring(4, 6), 16) / 255;
-            const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-            condColor = lum > 0.4 ? "#000" : "#fff";
             break;
           }
         }
@@ -582,7 +574,9 @@ export default function SortableTable({
           : isOddRow
             ? "rgba(128,128,128,0.04)"
             : "transparent",
-      color: condBg ? condBg : undefined,
+      // Mostly the theme's text colour: the rule's own colour on a tint of
+      // itself is close to unreadable in the light themes.
+      color: condBg ? `color-mix(in srgb, ${condBg} 30%, var(--havn-text))` : undefined,
       fontWeight: condBg ? 600 : undefined,
       transition: isCopied ? "background-color 0.5s" : undefined,
       width: hasFixedWidths ? fixedWidths[ci] : undefined,
