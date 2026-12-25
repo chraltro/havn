@@ -357,7 +357,6 @@ For the feature-by-feature version of that answer - what works today, what works
 
 ## Documentation
 
-- **[CLAUDE.md](CLAUDE.md)** - Full technical reference (architecture, conventions, development workflow)
 - **[docs/](docs/index.md)** - User guides and the CLI and API references
 - **[CONTRIBUTING.md](CONTRIBUTING.md)** - How to contribute
 - Model docs are auto-generated from your warehouse schema and `@description` / `@col` directives, and are browsable in the web UI (`havn serve`)

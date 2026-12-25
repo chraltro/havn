@@ -20,6 +20,10 @@ frontend/dist/
 .continue/
 .copilot/
 .claude/
+/CLAUDE.md
+/.cursorrules
+/.mcp.json
+/.github/copilot-instructions.md
 
 # Internal working files (not distributed)
 docs/internal/
