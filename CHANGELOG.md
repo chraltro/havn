@@ -4,6 +4,31 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Six more ready questions in the simple view**: gross profit and margin per
+  month, bank balance and how long it lasts, overdue per customer, the costs
+  that grow the most, gross profit per product group, and days paid late per
+  customer. Each needs no language model and is offered only when the connected
+  sources have the data for it.
+- **Sample webshop connector** (`demo_webshop`): the orders behind two thirds of
+  the sample company's invoices, with products, discounts and unit costs. It can
+  be connected next to the sample company, and one ready question reads both.
+
+### Changed
+
+- **The sample company has complete books.** Its ledger had sales, salary and
+  rent; it now also has stock, suppliers, payroll tax, VAT, running costs, a bank
+  account and opening balances on 28 accounts, and invoices have the day they
+  were paid. Customers, invoices and revenue are unchanged. Connect the sample
+  company again to get them: a file 0.5.0 wrote is updated, and one that someone
+  has edited is left alone.
+- The front page of the simple view names the check against the source even when
+  the answer has a second number without a check of its own. The list of checks
+  still says so.
+- On a narrow screen the number that opens its rows stays in view, not the last
+  column.
+
 ## [0.5.0] - 2026-12-22
 
 ### Added
