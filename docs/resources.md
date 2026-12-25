@@ -1,67 +1,54 @@
 # Resource Manager
 
-havn runs every heavy DuckDB operation through a small, per-category
-resource governor. This prevents one runaway transform or query from
-eating the whole warehouse, and surfaces live task info in the web UI so
-you know what's actually running.
+havn sorts heavy work into four categories. Each has a limit on how many tasks run at once, so a long build cannot keep every query waiting, and ten queries cannot start on top of each other.
 
 ## Categories
 
-Four categories, each with independent memory, thread, and concurrency budgets:
+| Category | Covers | Memory | Threads | At once |
+|----------|--------|--------|---------|---------|
+| `transform` | Building models | 4 GB | 4 | 2 |
+| `query` | Queries, dashboards, reports, notebooks, the [SQL API](sql-api.md) and [Flight](flight-sql.md) | 2 GB | 2 | 8 |
+| `streaming` | Ingest scripts, webhook batches, changes from Postgres | 1 GB | 2 | 4 |
+| `system` | Export scripts, DuckLake maintenance, export to a DuckDB file | 1 GB | 2 | 2 |
 
-| Category   | Covers                                                                |
-|------------|-----------------------------------------------------------------------|
-| transform  | SQL model builds                                                      |
-| query      | ad-hoc SQL (Query panel, dashboards, `/v1/sql`, Flight), notebooks    |
-| streaming  | webhook flush, CDC consumers, API pollers, **ingest scripts**         |
-| system     | sentinel, diff, quality, backup, compaction, **export scripts**       |
+The numbers are the defaults. When a category is full, new tasks wait for a free place.
 
-Budgets are set in `project.yml` under the optional `resources:` key:
+Only **At once** is a firm limit. Memory and threads are set on DuckDB when a task starts, and DuckDB has one such setting for the whole process, so the task that started last decides for everything that is running. When DuckDB reaches the memory limit it writes to disk where it can.
+
+## Changing the Limits
+
+In project.yml. Leave out the categories you do not want to change:
 
 ```yaml
 resources:
   transform:
-    memory_gb: 4
-    threads: 4
-    max_concurrent: 2
-  query:
-    memory_gb: 2
-    threads: 2
-    max_concurrent: 8
-  streaming:
-    memory_gb: 1
-    threads: 2
-    max_concurrent: 4
-  system:
-    memory_gb: 1
-    threads: 2
+    memory_gb: 16
+    threads: 8
     max_concurrent: 2
 ```
 
-Defaults are safe on a laptop. Tune upward as you give havn more headroom.
+Or on a running server, which also saves it in project.yml:
 
-## HTTP surface
+```bash
+curl -X PUT http://localhost:3000/api/resources/allocation \
+  -H "Content-Type: application/json" \
+  -d '{"category": "transform", "memory_gb": 16, "threads": 8, "max_concurrent": 2}'
+```
 
-| Endpoint                                    | Purpose                                 |
-|---------------------------------------------|-----------------------------------------|
-| `GET  /api/resources`                       | One-shot snapshot                       |
-| `GET  /api/resources/stream`                | Server-Sent Events, emits every 2s      |
-| `POST /api/resources/cancel/{task_id}`      | Cancel a running task                   |
-| `PUT  /api/resources/allocation`            | Update a category's budget (persists to project.yml) |
+The **Settings** page has a memory limit and a thread count of its own under **Resources**. Those are the `database:` settings that every connection starts with; see [Configuration](configuration.md).
 
-## In the web UI
+## Seeing and Cancelling Tasks
 
-`Observe → Resources` shows:
+| Endpoint | Permission | Purpose |
+|----------|------------|---------|
+| `GET /api/resources` | read | Limits, running tasks and the last 20 finished ones |
+| `GET /api/resources/stream` | read | The same as server-sent events, every 2 seconds |
+| `POST /api/resources/cancel/{task_id}` | execute | Cancel a running task |
+| `PUT /api/resources/allocation` | write | Change the limits of a category |
 
-- **Capacity bar** — the total memory budget, sliced by category.
-- **Category cards** — live active/max, utilization, and editable dials.
-- **Active tasks** — sortable list with a Cancel button per row.
-- **Recent tasks** — last 20 completions with duration and status.
+Cancelling interrupts the statement in DuckDB. It works for model builds. Queries, notebooks, scripts and statements from the SQL API are listed too, but cancelling them does not stop them yet.
 
-## Cancelling tasks
+## Related Pages
 
-Every task registered with the manager exposes its DuckDB connection's
-`interrupt()` as a cancellation callback. Clicking Cancel in the UI (or
-hitting `POST /api/resources/cancel/{task_id}`) raises
-`duckdb.InterruptException` inside the statement, unwinding cleanly and
-marking the task as `cancelled` in the recent list.
+- [Performance](performance.md): slow models and what to do about them
+- [Telemetry](telemetry.md): the same numbers in Prometheus

@@ -1,75 +1,114 @@
-# Streaming ingestion
+# Streaming Ingestion
 
-havn handles three shapes of streaming input without the operational weight
-of Kafka or Debezium:
+havn takes in events as they happen in three ways:
 
-| Shape     | Entry point                                 | Use it for                    |
-|-----------|---------------------------------------------|-------------------------------|
-| Webhook   | `POST /api/ingest/webhook/{source}`         | External services that POST   |
-| CDC (WAL) | `engine/streaming/cdc_logical.py`           | Postgres sources, sub-second  |
-| Poll      | Existing `engine/cdc.py` high-watermark mode | REST APIs without webhooks   |
+| Way | Start with | Use it for |
+|-----|------------|------------|
+| Webhook | `POST /api/ingest/webhook/{source}` | Services that can send events |
+| Polling | `havn poll` | REST APIs that cannot |
+| Postgres log | `engine/streaming/cdc_logical.py` | Changes in Postgres. Needs a package havn does not ship |
 
-## Webhook path
+All three fill a table in `landing`. A [live model](live-models.md) can then rebuild within seconds of new rows.
 
-Every POST lands in a single staging table (`_havn.webhook_staging`), and a
-background worker drains it every ~15 seconds into `landing.<source>`. This
-lets havn batch inserts (which matters for DuckLake inlining) rather than
-one DuckDB write per request.
+## Webhooks
 
 ```bash
 curl -X POST http://localhost:3000/api/ingest/webhook/orders \
-  -H 'Content-Type: application/json' \
-  -H 'Authorization: Bearer $HAVN_TOKEN' \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $HAVN_TOKEN" \
   -d '{"id": 42, "total": 19.99}'
-# → 202 {"status": "staged", "source": "orders"}
+# 202 {"status": "staged", "source": "orders"}
 ```
 
-Support endpoints:
+The sender needs execute permission when sign-in is on. The event goes to `_havn.webhook_staging`, and a background worker moves the events in batches to `landing.orders` every 15 seconds. That table has `id`, `received_at` and `payload` (JSON), and `_havn_seq`, a number that grows with every batch.
 
-- `GET  /api/streaming/webhook/status` — backlog + worker stats.
-- `POST /api/streaming/webhook/flush`  — manual flush, returns rows flushed.
+| Endpoint | Purpose |
+|----------|---------|
+| `GET /api/streaming/webhook/status` | Events waiting, and what the worker has done |
+| `POST /api/streaming/webhook/flush` | Move the waiting events now |
 
-## Logical-replication CDC
+There is also an older endpoint, `POST /api/webhook/{name}`. It checks a shared secret instead of a user, and writes to `landing.<name>_inbox` right away. Use that one for a service that can send a secret header and has no havn token; see the [webhook connector](connectors.md#webhook-connector).
 
-Vendored `pypgoutput` decodes Postgres WAL events. Configure a consumer per
-source:
+## Polling a REST API
+
+Describe the API as a connection in project.yml:
+
+```yaml
+connections:
+  tickets:
+    type: rest_api
+    url: https://api.example.com/v1/tickets
+    auth_header: Bearer ${TICKETS_TOKEN}
+    json_path: data.items
+    watermark_field: updated_at
+    watermark_param: since
+    poll_interval_seconds: 300
+```
+
+```bash
+havn poll once --connector tickets                 # one poll, for example from cron
+havn poll start --connector tickets                # keep polling, Ctrl+C stops
+havn poll start --connector tickets --background
+havn poll status
+havn poll stop --connector tickets
+```
+
+Rows land in `landing.tickets`. With a `watermark_field`, havn remembers the highest value it has seen and asks only for newer rows. Without one it fetches everything each time. Fetched rows are always added to the table, so remove duplicates in the bronze model.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `url` | required | The address to fetch |
+| `method` | `GET` | HTTP method |
+| `headers` | | Extra headers |
+| `auth_header` | | Value of the `Authorization` header |
+| `json_path` | `$` | Where the rows are in the answer, for example `data.items` |
+| `timeout` | 30 | Seconds to wait for the answer |
+| `watermark_field` | | The field whose highest value is remembered |
+| `watermark_param` | `watermark_field` | The query parameter that carries it |
+| `pagination_key` | | The field with the address of the next page |
+| `max_pages_per_poll` | 10 | Pages to fetch in one poll |
+| `poll_interval_seconds` | 60 | Seconds between polls |
+
+`GET /api/streaming/pollers` lists the pollers with their last value, and `POST /api/streaming/pollers/{connector_name}/poll-once` polls once.
+
+## Postgres Changes From the Log
+
+havn has a consumer that reads inserts, updates and deletes from the Postgres write-ahead log. The part that decodes the log, `pypgoutput`, is not included: until you add it, the consumer stops with a message that says so. `src/havn/vendor/pypgoutput/__init__.py` in the source has the steps.
+
+With it in place, a consumer is started from Python:
 
 ```python
-from havn.engine.streaming.cdc_logical import (
-    LogicalCDCConfig,
-    build_consumer,
-)
+from havn.engine.streaming.cdc_logical import LogicalCDCConfig, build_consumer
 
-cfg = LogicalCDCConfig(
+config = LogicalCDCConfig(
     dsn="postgres://repl:secret@db.internal/prod",
     slot_name="havn_prod",
     publication="havn_pub",
     tables=["public.orders", "public.customers"],
-    flush_interval=10.0,
-    flush_rows=50,
 )
-consumer = build_consumer(cfg, connection_factory=lambda: backend.connect())
+consumer = build_consumer(config, connection_factory=open_connection)
 consumer.start()
 ```
 
-Events are buffered per table; the consumer flushes every 10 seconds or at
-50 rows, whichever comes first. The `pypgoutput` vendor is a placeholder in
-core — follow `src/havn/vendor/pypgoutput/__init__.py` for the drop-in
-steps.
+`open_connection` is a function that returns a DuckDB connection to the warehouse. The consumer writes every 10 seconds, or when 50 changes are waiting for a table. [Live Models](live-models.md#cdc-inserts-updates-and-deletes) shows how to turn the changes back into a table.
 
-## DuckLake maintenance
+For most Postgres sources the [Postgres connector](connectors.md) with a [high watermark](cdc.md) is enough, and works without any of this.
 
-When the backend is DuckLake the server's lifespan starts a
-`MaintenanceScheduler` that periodically:
+## DuckLake Maintenance
 
-- Flushes inlined rows to Parquet (every 10 minutes).
-- Merges adjacent small files (every 30 minutes).
-- Checkpoints the catalog and expires snapshots older than 7 days (daily).
+On a DuckLake warehouse, `havn serve` also keeps the files in order:
 
-On a DuckDB-backed warehouse the scheduler is a no-op.
+- writes small inserts that DuckLake keeps in its catalog out to Parquet (every 10 minutes)
+- merges small files (every 30 minutes)
+- makes a checkpoint and drops snapshots older than 7 days (once a day)
 
-## Observability
+A DuckDB warehouse does not need this.
 
-Every flush increments `havn_streaming_events_total{source, status}` and
-`havn_rows_processed_total{category="streaming"}` — scrape them from
-`/metrics`.
+## Metrics
+
+`havn_streaming_events_total` and `havn_rows_processed_total{category="streaming"}` on `/metrics` count the events. See [Telemetry](telemetry.md).
+
+## Related Pages
+
+- [Live Models](live-models.md): rebuild models from new events
+- [Change Data Capture](cdc.md): fetch only what changed, on a schedule
