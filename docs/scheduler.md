@@ -357,7 +357,8 @@ Run one scheduler per warehouse: either `havn schedule` or `havn serve --schedul
 - `havn schedule --history --status failed` (or `missed`, `skipped_overlap`) shows what did not go to plan
 - Check `havn history` for the step-level log of each run
 - Use `havn freshness` to detect if scheduled pipelines have stopped running
-- Configure webhook notifications on streams for immediate failure alerts
+- Set up [`alerts:`](configuration#alerts) in `project.yml` to be told when a scheduled stream, job or report fails. Without it, a failure is only in the history, and the scheduler says so when it starts
+- Point an uptime monitor at [`/api/health`](api-reference.md#get-apihealth) and have it look for `"healthy":true`. It also notices what an alert cannot: a server that is down, a scheduler that is not running and a run that was missed
 
 ## Related Pages
 

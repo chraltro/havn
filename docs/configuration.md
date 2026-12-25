@@ -239,7 +239,7 @@ alerts:
 - `slack_webhook_url` -- Slack incoming webhook URL
 - `webhook_url` -- Custom webhook URL for alerts
 - `on_success` -- Send alerts on pipeline success (default: true)
-- `on_failure` -- Send alerts on pipeline failure (default: true)
+- `on_failure` -- Send alerts when a stream, a job or a scheduled report fails (default: true)
 
 ### Connectors (CDC)
 

@@ -16,6 +16,10 @@ All notable changes to havn are documented in this file.
   unless you set it.
 - **`havn users create` takes the password from standard input**
   (`--password-stdin`) and sets attributes (`--attribute key=value`).
+- **`/api/health` says whether the workspace is healthy.** New fields count the
+  schedules and those that are failing, and say whether the scheduler runs and
+  the disk is nearly full; `status` is unchanged. `/api/health/details` names
+  them for users who are signed in.
 - **Signing in is in Norwegian on a server whose default view is the simple view
   in Norwegian**, and creating the first account there leads to the simple view.
 
@@ -34,6 +38,10 @@ All notable changes to havn are documented in this file.
   is in `havn schedule --history`. `havn schedule` also starts when reports are
   the only thing scheduled.
 
+- **A scheduled run could fail without an alert** when it never got started, for
+  example because its models form a cycle or the warehouse was locked, and a
+  scheduled report always did. Both now send `alerts.on_failure`. The scheduler
+  says at start when no alerts are set up.
 - **Report names refused æ, ø and å**, and every other letter outside English.
   A subject with a line break no longer stops the mail.
 - **`havn backup` beside a running server lost data.** The command could not

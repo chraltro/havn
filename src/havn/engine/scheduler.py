@@ -648,6 +648,13 @@ class SchedulerThread(threading.Thread):
         except BaseException:
             self.release_lock()
             raise
+        from havn.engine.pipeline_alerts import alerts_configured
+
+        if not alerts_configured((self._config or self._load_config()).alerts):
+            console.print(
+                "[yellow]No alerts are set up: a scheduled run that fails is only in "
+                "`havn schedule --history` and /api/health. See alerts: in project.yml.[/yellow]"
+            )
 
     # -- one scheduler per warehouse ---------------------------------------
 
@@ -1228,17 +1235,26 @@ class SchedulerThread(threading.Thread):
         logger.info("Scheduler triggering %s", label)
         console.print(f"[bold blue]Scheduler:[/bold blue] Running {label}")
         config = self._config or self._load_config()
-        if spec.kind == "report":
-            conn = self._connect()
-            try:
-                status, error = _run_report_task(conn, spec.ref, config, task.scheduled_for)
-            finally:
-                conn.close()
-            result = {"status": "success" if status == "success" else "error", "error": error}
-        elif spec.kind == "stream":
-            result = _run_stream_task(str(self.project_dir), spec.name, config=config)
-        else:
-            result = _run_job_task(str(self.project_dir), spec.name, config=config)
+        began = time.monotonic()
+        # Streams and jobs send the project's alert when they end. What never
+        # got that far, and a report, which sends none, is alerted from here.
+        try:
+            if spec.kind == "report":
+                conn = self._connect()
+                try:
+                    status, error = _run_report_task(conn, spec.ref, config, task.scheduled_for)
+                finally:
+                    conn.close()
+                result = {"status": "success" if status == "success" else "error", "error": error}
+            elif spec.kind == "stream":
+                result = _run_stream_task(str(self.project_dir), spec.name, config=config)
+            else:
+                result = _run_job_task(str(self.project_dir), spec.name, config=config)
+        except Exception as e:
+            self._alert_failure(spec, config, str(e), time.monotonic() - began)
+            raise
+        if spec.kind != "stream" and result.get("status") == "error":
+            self._alert_failure(spec, config, result.get("error"), time.monotonic() - began)
         ok = result.get("status") == "success"
         error = result.get("error")
         if ok:
@@ -1250,6 +1266,25 @@ class SchedulerThread(threading.Thread):
             f"[bold red]Scheduler:[/bold red] {title} failed: {error or 'see the log above'}"
         )
         return "failed", error
+
+    def _alert_failure(self, spec: ScheduleSpec, config, error: str | None, seconds: float) -> None:
+        """Send ``alerts.on_failure`` for a scheduled run that could not send it itself."""
+        from havn.engine.pipeline_alerts import alerts_configured, send_pipeline_alert
+
+        if not alerts_configured(config.alerts):
+            return
+        conn = None
+        try:
+            conn = self._connect()
+        except Exception as e:  # the alert itself matters more than its log row
+            logger.warning("Scheduler: could not log the alert for %s: %s", spec.name, e)
+        try:
+            target = spec.name if spec.kind == "stream" else f"{spec.kind}:{spec.name}"
+            send_pipeline_alert(config.alerts, target, ok=False, duration_s=round(seconds, 1),
+                                conn=conn, error=error)
+        finally:
+            if conn is not None:
+                conn.close()
 
 
 class FileWatcher(threading.Thread):

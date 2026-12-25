@@ -877,9 +877,36 @@ See [Live models](live-models.md).
 |---|---|---|---|
 | GET | `/metrics` | `telemetry.prometheus` token, or read when auth is on | Prometheus scrape endpoint; 404 while `telemetry.prometheus.enabled` is false. See [Telemetry](telemetry.md) |
 | GET | `/health` | none | Liveness alias |
-| GET | `/api/health` | none | Health check |
+| GET | `/api/health` | none | Health check for a monitor |
+| GET | `/api/health/details` | read | The same with names and times |
 | GET | `/api/metrics` | see route | Platform metrics summary |
 | GET | `/api/metrics/models` | see route | Per-model metrics |
+
+### GET /api/health
+
+Returns whether the server answers, and what a monitor should watch. Counts and booleans only, because it needs no login:
+
+```json
+{
+  "status": "ok", "database": true, "boot": 1798200000.0,
+  "healthy": true, "disk_low": false, "scheduler_running": true,
+  "schedules": 4, "schedules_failing": 0
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `status` | `ok` whenever the server answers, also when nothing else is |
+| `database` | The warehouse can be read |
+| `healthy` | `false` when the warehouse cannot be read, a schedule is failing, schedules exist but no scheduler runs, or the disk is low. Watch this one |
+| `disk_low` | Less than 1 GB free, or less than the size of the warehouse file (a backup needs that much) |
+| `scheduler_running` | A scheduler has reported within the last three minutes |
+| `schedules` | Scheduled streams, jobs and reports; `null` when the warehouse cannot be read |
+| `schedules_failing` | How many of them last failed, were cut off or were missed. A later run that succeeds, also one started by hand, clears it |
+
+### GET /api/health/details
+
+Needs `read`. The same picture with names: `schedules` lists each stream, job and report (reports only for users who can write) with `last_status`, `last_success_at`, `last_failure_at` and `failing`; `last_failure` is the newest one still failing; `disk` has `free_bytes` and `total_bytes`; `scheduler` has `last_seen`.
 
 ## Notebooks
 
