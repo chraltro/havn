@@ -1,0 +1,126 @@
+id: overdue_per_customer
+version: 1
+order: 40
+provider: accounting.v1
+requires:
+  - table: bronze.acc_invoice
+    columns: [invoice_id, invoice_number, customer_id, invoice_date, due_date, amount_outstanding]
+  - table: bronze.acc_customer
+    columns: [customer_id, customer_name]
+examples:
+  nb:
+    - Forfalt og ikke betalt per kunde
+    - Hvem har ikke betalt i tide?
+    - Hvilke kunder bør vi purre på?
+  en:
+    - Overdue per customer
+    - Who has not paid on time?
+    - Which customers should we remind?
+plan:
+  title: {nb: Forfalt per kunde, en: Overdue per customer}
+  summary:
+    nb: Ubetalt beløp der forfallsdatoen er passert, per kunde, og hvor mange dager den eldste fakturaen er på overtid.
+    en: The unpaid amount past its due date per customer, and how many days overdue the oldest invoice is.
+  steps:
+    nb:
+      - Finner den siste fakturadatoen i dataene og bruker den som dagens dato.
+      - Plukker ut fakturaer med utestående beløp som forfalt før den datoen.
+      - Summerer beløpet per kunde og teller dager siden den eldste fakturaen forfalt.
+      - Sammenligner totalen med de samme fakturaene i kilden.
+    en:
+      - Finds the latest invoice date in the data and uses it as today's date.
+      - Picks the invoices with an amount outstanding that fell due before that date.
+      - Adds up the amount per customer and counts the days since the oldest invoice fell due.
+      - Compares the total with the same invoices in the source.
+  assumptions:
+    nb:
+      - Dager måles fram til den siste fakturadatoen i dataene, så tallet er likt til det kommer nye fakturaer.
+      - Beløpene er med mva, slik de står på fakturaen.
+    en:
+      - Days are counted up to the latest invoice date in the data, so the number stays the same until new invoices arrive.
+      - The amounts include VAT, as they stand on the invoice.
+  files:
+    - path: transform/silver/overdue_invoices.sql
+      content: |
+        @config materialized=table, schema=silver
+        @description Invoices with an amount outstanding that fell due before the latest invoice date in the data
+        @col measured_on: The latest invoice date in the data, which days overdue are counted to
+        @col days_overdue: Days from the due date to measured_on
+        @assert unique(invoice_id)
+        @assert days_overdue > 0
+
+        WITH latest AS (
+            SELECT MAX(invoice_date) AS measured_on
+            FROM bronze.acc_invoice
+        )
+        SELECT
+            i.invoice_id,
+            i.invoice_number,
+            i.invoice_date,
+            i.due_date,
+            i.customer_id,
+            c.customer_name,
+            i.amount_outstanding,
+            latest.measured_on,
+            date_diff('day', i.due_date, latest.measured_on) AS days_overdue
+        FROM bronze.acc_invoice AS i
+        CROSS JOIN latest
+        LEFT JOIN bronze.acc_customer AS c ON c.customer_id = i.customer_id
+        WHERE i.amount_outstanding <> 0
+            AND i.due_date < latest.measured_on
+    - path: transform/gold/overdue_by_customer.sql
+      content: |
+        @config materialized=table, schema=gold
+        @description Overdue amount per customer and the age of the oldest overdue invoice
+        @col overdue: Sum of the unpaid amounts past their due date, including VAT
+        @col overdue_invoices: Number of invoices past their due date
+        @col days_overdue: Days since the oldest of them fell due
+        @assert row_count > 0
+        @assert unique(customer_id)
+
+        SELECT
+            customer_id,
+            customer_name,
+            SUM(amount_outstanding) AS overdue,
+            COUNT(*) AS overdue_invoices,
+            MAX(days_overdue) AS days_overdue
+        FROM silver.overdue_invoices
+        GROUP BY customer_id, customer_name
+    - path: metrics/overdue.yml
+      content: |
+        metrics:
+          - name: overdue
+            description: Unpaid amount past its due date, including VAT
+            model: gold.overdue_by_customer
+            measure: SUM(overdue)
+            dimensions: [customer_name]
+          - name: days_overdue
+            description: Days since the oldest unpaid invoice fell due
+            model: gold.overdue_by_customer
+            measure: MAX(days_overdue)
+            dimensions: [customer_name]
+  answer:
+    slug: overdue-per-customer
+    spec: {metrics: [overdue, days_overdue], dimensions: [customer_name], grain: null, filters: [], start: null, end: null, order_by: [overdue desc], limit: 5000}
+    chart: {type: bar, x: customer_name, y: overdue, series: null}
+    labels:
+      nb: {customer_name: Kunde, overdue: Forfalt, days_overdue: Dager på overtid, invoice_number: Fakturanummer, invoice_date: Fakturadato, due_date: Forfall, amount_outstanding: Utestående}
+      en: {customer_name: Customer, overdue: Overdue, days_overdue: Days overdue, invoice_number: Invoice number, invoice_date: Invoice date, due_date: Due date, amount_outstanding: Outstanding}
+  drill:
+    sql: >-
+      SELECT invoice_number, invoice_date, due_date, days_overdue, amount_outstanding
+      FROM silver.overdue_invoices
+      WHERE customer_name IS NOT DISTINCT FROM $customer_name
+      ORDER BY due_date, invoice_number
+    params: [customer_name]
+    measure_column: amount_outstanding
+    aggregate: sum
+  controls:
+    - id: invoices_overdue
+      label:
+        nb: Forfalte beløp på alle fakturaer
+        en: Overdue amounts over all invoices
+      sql: >-
+        SELECT SUM(amount_outstanding) AS value FROM bronze.acc_invoice
+        WHERE due_date < (SELECT MAX(invoice_date) FROM bronze.acc_invoice)
+      strict: true

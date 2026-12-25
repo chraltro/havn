@@ -228,7 +228,7 @@ def value(root: Path, sql: str):
 
 
 @pytest.mark.parametrize("credit_sign", [-1, 1])
-def test_the_three_playbooks_pass(tmp_path, fake, monkeypatch, credit_sign):
+def test_the_ready_questions_pass(tmp_path, fake, monkeypatch, credit_sign):
     """Through the generated script and the pack, whichever sign credit notes come with."""
     from havn.engine.ai.spec import QuerySpec, compile_spec
     from havn.engine.semantic import compile_metric, load_metrics
@@ -242,7 +242,10 @@ def test_the_three_playbooks_pass(tmp_path, fake, monkeypatch, credit_sign):
     for view, expected in library.ACCOUNTING_V1.items():
         assert [r[:2] for r in conn.execute(f"DESCRIBE {view}").fetchall()] == expected, view
     conn.close()
-    for pb in library.playbooks().values():
+    offered = library.eligible_playbooks({v: {c for c, _ in cols} for v, cols in library.ACCOUNTING_V1.items()})
+    assert [pb.id for pb in offered] == ["revenue_per_month", "gross_margin_per_month", "overdue_per_customer",
+                                         "cost_growth", "revenue_per_customer_month", "outstanding_per_customer"]
+    for pb in offered:
         plan = library.plan_of(pb)
         apply_files(root, plan["files"], pb.id)
         metrics, errors = load_metrics(root)
@@ -286,7 +289,7 @@ def test_a_failed_load_leaves_the_last_one(tmp_path, fake, monkeypatch):
 def test_through_the_wizard(project, provider, fake):  # noqa: F811
     with client_for(project) as c:
         body = c.post("/api/wizard/sessions", json={"kind": "new_source", "locale": "nb"}).json()
-        assert [o["id"] for o in body["step"]["props"]["options"]] == ["demo_accounting", "tripletex"]
+        assert [o["id"] for o in body["step"]["props"]["options"]] == ["demo_accounting", "demo_webshop", "tripletex"]
         body = answer(c, body, "continue", {"selected": ["tripletex"]}).json()
         step = body["step"]
         assert step["state"] == "credentials"

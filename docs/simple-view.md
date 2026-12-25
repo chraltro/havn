@@ -37,7 +37,13 @@ never runs on its own. Schedules follow the workspace's timezone.
 | `simple_view.locale` | `nb` | Language of the steps |
 
 To try it without data of your own, pick the sample company as the source. It
-is 24 months of invented invoices and ledger postings for a Norwegian company.
+is the books of an invented Norwegian trading company over the last 24 full
+months: customers, invoices with the day they were paid, and a ledger with
+purchases, payroll, VAT, running costs and the bank. Every voucher balances.
+In the latest October the gross margin falls, and the reason is in the second
+sample source, the company's webshop: its orders carry the same invoice numbers
+as the books. The month the data ends can be fixed with
+`HAVN_DEMO_END_MONTH=YYYY-MM`.
 
 ## Connect Tripletex
 
@@ -75,6 +81,37 @@ it. Connecting the same source again replaces the connection: the next load
 brings in the new account's data, and the answers already saved are then about
 that data. The form says so first. A connection made in the engineer view is
 left alone, and has to be changed there.
+
+Different sources live side by side, each with its own job. Two of the same
+kind, such as two accounting systems, do not: both would fill the same shared
+tables.
+
+An answer over two sources is in both their jobs, and each of those jobs loads
+both sources before it builds the answer.
+
+## The ready questions
+
+| Question | Needs |
+|----------|-------|
+| Revenue per month | invoices, ledger |
+| Gross profit per month, with the margin in percent | ledger |
+| Bank balance per month, and how many months it lasts | ledger with opening balances |
+| Overdue per customer, and how many days | invoices |
+| The costs that grow the most, last six full months against the same months a year earlier | ledger covering 18 months |
+| Revenue per customer per month | invoices, ledger |
+| Gross profit per product group and month | webshop orders and invoices |
+| Outstanding per customer | invoices |
+| Days paid late per customer | invoices with the day they were paid |
+
+A question is offered when the connected sources have the tables and columns it
+needs. The sample company and its webshop have them all. Tripletex is not
+offered three of them: the connector loads neither opening balances nor the day
+an invoice was paid, and no real webshop can be
+connected in the simple view yet.
+
+Overdue days are counted to the latest invoice date in the data, not to today,
+so the number and the control it is compared with stay the same between two
+loads.
 
 ## Who can do what
 
@@ -275,8 +312,8 @@ because they hold the company's figures. They are in `havn backup`.
 
 ## The language model
 
-The three ready questions need no language model. Neither does connecting the
-sample company, or refreshing and checking an answer. A model is used for four
+The ready questions need no language model. Neither does connecting the
+sample sources, or refreshing and checking an answer. A model is used for four
 things:
 
 | Purpose | When | Model |

@@ -149,7 +149,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await test.step("5. what to ask", async () => {
         await button(page, "Still det første spørsmålet").click();
         await expect(heading(page, "Hva vil du vite?")).toBeVisible();
-        await expect(button(page, /per kunde|per måned/)).toHaveCount(3);
+        await expect(button(page, /per kunde|per måned|Kostnadene/)).toHaveCount(8);
         await expect(page.getByRole("textbox")).toBeVisible();
         await shot("05-goal");
       });

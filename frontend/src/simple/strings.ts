@@ -235,6 +235,8 @@ export const STRINGS = {
   "column.is_credit_note": { nb: "Kreditnota", en: "Credit note" },
   "column.amount_ex_vat": { nb: "Beløp uten mva", en: "Amount excl. VAT" },
   "column.amount_inc_vat": { nb: "Beløp med mva", en: "Amount incl. VAT" },
+  "count.account": { nb: "{count|konto|kontoer}.", en: "{count|account|accounts}." },
+  "count.product_group": { nb: "{count|varegruppe|varegrupper}.", en: "{count|product group|product groups}." },
   "count.customer_name": { nb: "{count|kunde|kunder}.", en: "{count|customer|customers}." },
   "count.other": { nb: "{count|rad|rader}.", en: "{count|row|rows}." },
 
