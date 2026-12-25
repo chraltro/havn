@@ -616,7 +616,7 @@ def transform(
 
         # Finish the Pipeline Rewind run
         if run_id and config.rewind.enabled:
-            status = "failed" if errors else ("partial" if assertions_failed else "success")
+            status = "failed" if errors or policy_denied else ("partial" if assertions_failed else "success")
             models_run = list(results.keys())
             finish_run(project_dir, run_id, status, models_run)
             # Run garbage collection
@@ -638,17 +638,18 @@ def transform(
         # Send alerts if configured. Through the shared helper, so a project
         # with only `channels: [log]` (no Slack or webhook URL) alerts here
         # the same way streams and jobs do, and delivery cannot fail the run.
-        failed = bool(errors or assertions_failed)
+        failed = bool(errors or assertions_failed or policy_denied)
         if failed or built > 0:
             from havn.engine.pipeline_alerts import send_pipeline_alert
 
             send_pipeline_alert(
                 config.alerts, "transform", ok=not failed, duration_s=0, conn=conn,
-                error=f"{errors} errors, {assertions_failed} assertion failures",
+                error=f"{errors} errors, {assertions_failed} assertion failures"
+                      + (f", {policy_denied} policy denials" if policy_denied else ""),
                 models_built=built,
             )
 
-        if errors or assertions_failed:
+        if failed:
             raise typer.Exit(1)
     finally:
         conn.close()

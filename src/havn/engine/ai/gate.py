@@ -68,18 +68,6 @@ def _relation(schema: str, table: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _table_exists(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> bool:
-    from havn.engine.database import meta_table_exists
-
-    return meta_table_exists(conn, table) if schema == "_havn" else bool(
-        conn.execute(
-            "SELECT 1 FROM information_schema.tables WHERE lower(table_schema) = ? "
-            "AND lower(table_name) = ?",
-            [schema.lower(), table.lower()],
-        ).fetchall()
-    )
-
-
 def get_visibility(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> dict[str, bool]:
     """``{column: visible}`` for the columns the user decided on.
 

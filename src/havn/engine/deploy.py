@@ -34,6 +34,7 @@ from typing import Any
 
 import duckdb
 
+from havn.engine.parquet_copy import select_copy
 from havn.engine.utils import quote_identifier
 
 logger = logging.getLogger("havn.deploy")
@@ -414,9 +415,9 @@ def _restore_objects(conn, project_dir: Path, snap: dict) -> list[str]:
         elif now is not None:
             conn.execute(f"DROP TABLE IF EXISTS {q}")
         if before["kind"] == "BASE TABLE":
-            path = str((project_dir / snap["parquet"][full]).resolve()).replace("'", "''")
+            select = select_copy(conn, (project_dir / snap["parquet"][full]).resolve())
             conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
-            conn.execute(f"CREATE TABLE {q} AS SELECT * FROM read_parquet('{path}')")
+            conn.execute(f"CREATE TABLE {q} AS {select}")
         elif before["kind"] == "VIEW" and before.get("sql"):
             conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
             conn.execute(before["sql"])
@@ -629,6 +630,7 @@ def run_deploy(
             results = run_transform(
                 conn, co.path / "transform", targets=planned,
                 db_path=db_path, project_dir=co.path, pipeline_run_id=record["id"],
+                assertion_alerts=False,
             ) or {}
             record["results"] = {n: results.get(n) for n in planned}
             not_built = {n: s for n, s in record["results"].items() if s not in _OK_STATUSES}

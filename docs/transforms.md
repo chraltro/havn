@@ -90,6 +90,8 @@ Sets materialization, schema, and per-model engine settings:
 | `live_interval`         | least time between refreshes, e.g. `10s`, `5m` (live only) | as often as the runner cycles |
 | `cdc_op`, `cdc_seq`, `cdc_deletes` | operation column, sequence column, `hard` or `soft` deletes (live CDC apply) | none, `hard`     |
 
+A value that is not in the list for `materialized`, `incremental_strategy`, `on_schema_change`, `strategy`, `hard_deletes` or `batch_size` is an error: `havn validate` reports it and the model is not built.
+
 `live`, `live_interval` and the `cdc_*` keys are described in [Live models](live-models.md).
 
 Keys that only apply to incremental models (`incremental_strategy`, `incremental_filter`, `partition_by`, `watermark`) have no effect on a `table` or `view`; `havn validate` and `havn check` warn when a model sets one. `unique_key` on a table does not change how it is built. `havn diff` matches the rows of a SQL model with a `-- havn:primary_key = col` comment, and uses `unique_key` only for Python models; snapshots require `unique_key`.
@@ -265,13 +267,13 @@ havn transform --workers 4
 
 Independent models run concurrently by default. Models at the same level in the DAG (no dependencies between them) execute in parallel, up to `--workers` at a time (default 4). `--sequential` turns this off and builds one model at a time.
 
-### Skip Validation
+### Check Before a Build
 
 ```bash
-havn transform --skip-check
+havn check && havn transform
 ```
 
-Skips the check of SQL, references and columns that runs before the build.
+`havn transform` does not check SQL, references and columns first: a model that is wrong fails when its turn comes, and the models that do not depend on it are still built. `--skip-check` is accepted and has no effect. A stream does run the check before it builds.
 
 ### Environment Override
 
@@ -493,7 +495,7 @@ What to expect:
 Two limits:
 
 - **`@assert` is rejected on an ephemeral model.** There is no table to query after the build. `havn check` says so and points you at moving the assertion to a consumer.
-- **`{this}`, `@watermark` and `incremental_filter` are rejected.** They all name a target table, and an ephemeral model has none.
+- **`{this}`, `watermark` and `incremental_filter` are rejected.** They all name a target table, and an ephemeral model has none.
 
 The trade, which dbt makes too: a DuckDB error inside a three-level inlined query reports a line the user never wrote. Naming each CTE after the model it came from is what makes the message readable.
 
@@ -560,7 +562,7 @@ An explicit range also substitutes `{start}` and `{end}` inside an `incremental_
 
 - **The window holding "now" is processed too**, even though it is not over. The alternative is that data written in the last hour waits for the hour to turn.
 - **Columns evolve per window** under the model's `on_schema_change` policy, the same as any incremental model. A column added part-way through a backfill is `NULL` for the windows already written.
-- **`incremental_filter` and `@watermark` are rejected.** The batch window is already the filter; a second one would narrow every window and leave gaps nothing refills.
+- **`incremental_filter` and `watermark` are rejected.** The batch window is already the filter; a second one would narrow every window and leave gaps nothing refills.
 - **A window count above 100,000 is refused** rather than attempted. `begin=1970-01-01` with `batch_size=hour` is close to half a million windows and is almost always a typo.
 - **Failures name the window.** The error says which window of how many failed, how many are committed, and that re-running resumes there.
 
@@ -641,7 +643,7 @@ havn transform silver.dim_customer
 - **`--force` re-runs the merge; it never drops history.** Forcing a rebuild must not be a way to lose years of versions by accident. If you really do want to start over, drop the table: `havn query "DROP TABLE silver.dim_customer"`, then run the model again.
 - **New source columns are appended**, `NULL` for every row already in history, exactly as an incremental model does it. A removed or retyped column is an error, because a snapshot cannot rewrite what it already wrote.
 - **`@assert`, `@grain` and profiling work** the same as for a `table` model; they run against the history table after the merge, so an assertion can talk about `is_current` directly.
-- **`incremental_filter` and `@watermark` are rejected.** A snapshot has to read the source's current state in full: filtering the read would look exactly like a hard delete of every filtered-out row.
+- **`incremental_filter` and `watermark` are rejected.** A snapshot has to read the source's current state in full: filtering the read would look exactly like a hard delete of every filtered-out row.
 - **All timestamps are the warehouse's `current_timestamp`** unless `strategy=timestamp` dates them from the source.
 
 #### Coming from dbt

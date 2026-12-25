@@ -377,6 +377,34 @@ class TestBuilt:
 
         assert problems_elsewhere(cand) == []
 
+    def test_a_question_about_one_month_shows_that_month_first(self, project, provider):
+        plan = margin_plan()
+        plan["answer"]["period"] = "2026-10-01"
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[plan])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = step_to(c, ask_typed(c, "what was the margin in October?"), "build", expect="result")
+            props = body["step"]["props"]
+            months = {r[0][:10]: r[1] for r in props["table"]["rows"]}
+            head = props["headline"]
+            assert max(months) == "2026-11-01" and head["period"][:10] == "2026-10-01"
+            assert head["value"] == pytest.approx(months["2026-10-01"])
+            assert head["previous_period"][:10] == "2026-09-01" and head["comparison"] is None
+            assert head["previous"] == pytest.approx(months["2026-09-01"])
+            step_to(c, body, "confirm", expect="schedule")
+            saved = c.get("/api/simple/answers/driftsmargin-per-maaned").json()["headline"]
+            assert saved["period"][:10] == "2026-10-01"
+
+    @pytest.mark.parametrize("period", ["October", "2026-13-01"])
+    def test_a_period_that_is_no_date_is_refused(self, period, project, provider):
+        plan = margin_plan()
+        plan["answer"]["period"] = period
+        fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[plan], repair_plan=[margin_plan()])
+        with client_for(project) as c:
+            connect_sample(c)
+            ask_typed(c, "margin in October")
+        assert "answer.period" in str(fake.calls[-1]["payload"]["failures"])
+
     def test_a_question_about_a_change_is_answered_for_its_own_period(self, project, provider):
         plan = margin_plan(comparison=WHY_OCTOBER)
         provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[plan])

@@ -9,7 +9,6 @@ from __future__ import annotations
 from havn.textio import read_project_text
 
 import os
-import re
 from pathlib import Path
 
 

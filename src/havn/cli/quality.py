@@ -105,6 +105,8 @@ def check(
                         for ar in results:
                             if ar.passed:
                                 console.print(f"  [green]pass[/green]  [bold]{model.full_name}[/bold]: {ar.expression}")
+                            elif ar.severity == "warn":
+                                console.print(f"  [yellow]warn[/yellow]  [bold]{model.full_name}[/bold]: {ar.expression} ({ar.detail})")
                             else:
                                 console.print(f"  [red]FAIL[/red]  [bold]{model.full_name}[/bold]: {ar.expression} ({ar.detail})")
                                 assertion_failures += 1
@@ -127,14 +129,17 @@ def check(
                 for contract in contract_list:
                     try:
                         cr = evaluate_contract(conn, contract)
-                        status = "[green]pass[/green]" if cr.passed else "[red]FAIL[/red]"
+                        bad = "[yellow]warn[/yellow]" if cr.only_warns else "[red]FAIL[/red]"
+                        status = "[green]pass[/green]" if cr.passed else bad
                         console.print(f"  {status}  [bold]{cr.contract_name}[/bold] ({cr.model}) [{cr.duration_ms}ms]")
                         for ar in cr.results:
                             if not ar["passed"]:
-                                console.print(f"         [red]FAIL[/red]  {ar['expression']} ({ar['detail']})")
+                                console.print(f"         {bad}  {ar['expression']} ({ar['detail']})")
                             elif ar.get("severity") == "warning":
                                 console.print(f"         [yellow]warn[/yellow]  {ar['expression']} ({ar['detail']})")
-                        if not cr.passed:
+                        if cr.error:
+                            console.print(f"         {bad}  {cr.error}")
+                        if not cr.passed and not cr.only_warns:
                             contract_failures += 1
                     except Exception as e:
                         console.print(f"  [red]FAIL[/red]  [bold]{contract.name}[/bold]: {e}")
@@ -463,9 +468,9 @@ def contracts(
         console.print(f"[bold]Running {len(results)} contract(s)...[/bold]")
         console.print()
 
-        all_passed = True
         for cr in results:
-            status = "[green]PASS[/green]" if cr.passed else "[red]FAIL[/red]"
+            bad = "[yellow]WARN[/yellow]" if cr.only_warns else "[red]FAIL[/red]"
+            status = "[green]PASS[/green]" if cr.passed else bad
             console.print(f"  {status}  [bold]{cr.contract_name}[/bold] ({cr.model}) [{cr.duration_ms}ms]")
             contract = declared.get(cr.contract_name)
             if contract is not None and contract.columns:
@@ -479,23 +484,25 @@ def contracts(
                     console.print(f"           {col.name} {col.type}{null_note}{desc}")
             for ar in cr.results:
                 if not ar["passed"]:
-                    console.print(f"         [red]FAIL[/red]  {ar['expression']} ({ar['detail']})")
+                    console.print(f"         {bad}  {ar['expression']} ({ar['detail']})")
                 elif ar.get("severity") == "warning":
                     console.print(f"         [yellow]warn[/yellow]  {ar['expression']} ({ar['detail']})")
                 else:
                     console.print(f"         [green]pass[/green]  {ar['expression']}")
-            if not cr.passed:
-                all_passed = False
             if cr.error:
                 console.print(f"         [red]Error:[/red] {cr.error}")
 
         console.print()
         passed = sum(1 for cr in results if cr.passed)
-        failed = len(results) - passed
-        if all_passed:
-            console.print(f"[green]All {passed} contract(s) passed.[/green]")
-        else:
-            console.print(f"[red]{failed} contract(s) failed[/red], {passed} passed.")
+        warned = sum(1 for cr in results if cr.only_warns)
+        failed = len(results) - passed - warned
+        with_warnings = f", {warned} with a warning" if warned else ""
+        if failed:
+            console.print(f"[red]{failed} contract(s) failed[/red], {passed} passed{with_warnings}.")
             raise typer.Exit(1)
+        if warned:
+            console.print(f"[yellow]{warned} contract(s) with a warning[/yellow], {passed} passed.")
+        else:
+            console.print(f"[green]All {passed} contract(s) passed.[/green]")
     finally:
         conn.close()

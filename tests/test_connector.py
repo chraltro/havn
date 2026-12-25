@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import duckdb
@@ -704,7 +703,6 @@ def test_regenerate_connector(tmp_path):
     assert result["status"] == "success"
 
     script_path = project_dir / "ingest" / "connector_regen_test.py"
-    original_content = script_path.read_text()
     original_mtime = script_path.stat().st_mtime
 
     # Regenerate

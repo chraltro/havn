@@ -185,6 +185,7 @@ function AppContent() {
       content={fileContent}
       language={fileLang}
       onChange={(val) => {
+        fileContentRef.current = val; // a save right after the keystroke reads this
         setFileContent(val);
         setDirty(true);
       }}
@@ -380,7 +381,7 @@ function AppContent() {
                   onBuildDownstream={handleBuildSelection}
                   onOpenFile={openFile}
                   onOpenDag={() => navigateToTab("DAG")}
-                  onEditContent={(text) => { setFileContent(text); setDirty(true); }}
+                  onEditContent={(text) => { fileContentRef.current = text; setFileContent(text); setDirty(true); }}
                 >
                   {editorElement}
                 </ModelWorkbench>
@@ -477,7 +478,7 @@ function AppContent() {
         )}
       </div>
 
-      {!onboardingOpen && <Hint onNavigate={navigateToTab} />}
+      {!onboardingOpen && <Hint page={activeTab} onNavigate={navigateToTab} />}
       <Onboarding onComplete={handleOnboardingComplete} isOpen={onboardingOpen} onNavigate={navigateToTab} tables={tables} onSelectTable={handleSelectTable} files={files} onOpenFile={openFile} isSample={isSampleProject} onClearSample={confirmClearSample} />
 
       <AppDialogs

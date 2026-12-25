@@ -332,3 +332,32 @@ def test_migrate_rejects_invalid_target(tmp_path):
         assert e.exit_code == 1
     except SystemExit as e:
         assert e.code == 1
+
+
+@pytest.mark.parametrize("dest_is_duckdb", [True, False])
+def test_copied_tables_keep_whole_number_totals(tmp_path, dest_is_duckdb):
+    """The table copy itself, between two DuckDB files, so it runs without the ducklake extension."""
+    from havn.cli.migrate import _copy_table
+
+    big = 123456789012345678901234567890
+    src, dest = (duckdb.connect(str(tmp_path / f"{n}.duckdb")) for n in ("src", "dest"))
+    try:
+        for c in (src, dest):
+            c.execute("CREATE SCHEMA gold")
+        src.execute(
+            f"""CREATE TABLE gold.t AS SELECT sum({big}::HUGEINT) AS total, 'a'::ENUM('a', 'b, c') AS e,
+                '101'::BIT AS b, INTERVAL '1 day 1 microsecond' AS i,
+                {{'n': {big}::HUGEINT, 'e': 'a'::ENUM('a', 'it''s')}} AS s"""
+        )
+        _copy_table(src, dest, "gold", "t", tmp_path / "t.parquet", dest_is_duckdb)
+        read = "SELECT total, e::VARCHAR, b::VARCHAR, i::VARCHAR, s.n FROM gold.t"
+        assert dest.execute(read).fetchall() == src.execute(read).fetchall()
+        assert dest.execute(read).fetchone()[0] == big
+        types = [r[1] for r in dest.execute("DESCRIBE gold.t").fetchall()]
+        if dest_is_duckdb:
+            assert types == [r[1] for r in src.execute("DESCRIBE gold.t").fetchall()]
+        else:  # DuckLake has no ENUM or BIT
+            assert types == ["HUGEINT", "VARCHAR", "VARCHAR", "INTERVAL", "STRUCT(n HUGEINT, e VARCHAR)"]
+    finally:
+        src.close()
+        dest.close()

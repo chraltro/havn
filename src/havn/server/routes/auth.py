@@ -15,7 +15,6 @@ from havn.server.deps import (
     DbConn,
     _check_login_user_limit,
     _check_rate_limit,
-    _get_config,
     _get_project_dir,
     _release_rate_limit,
     _require_permission,

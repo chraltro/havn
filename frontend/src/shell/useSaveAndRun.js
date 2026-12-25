@@ -26,7 +26,10 @@ export function useSaveAndRun({
   async function saveFile({ runAfter = true } = {}) {
     if (!activeFile) return false;
     const path = activeFile;
-    const content = fileContent;
+    // The ref, not the state: Ctrl+S within the same few milliseconds as the
+    // last keystroke runs before the state has rendered, and wrote a file
+    // without the last characters.
+    const content = fileContentRef.current;
     try {
       let res;
       try {

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import duckdb
 import pytest
 
@@ -87,7 +89,7 @@ def test_purge_flushed_drops_old_rows(tmp_path):
 
     worker = FlushWorker(connection_factory=lambda: duckdb.connect(path))
     worker.flush_once()
-    worker.purge_flushed(older_than_seconds=0)
+    assert worker.purge_flushed(older_than_seconds=0) == 1
 
     verify = duckdb.connect(path)
     try:
@@ -97,6 +99,82 @@ def test_purge_flushed_drops_old_rows(tmp_path):
         assert remaining == 0
     finally:
         verify.close()
+
+
+def _staged(path) -> list[tuple]:
+    c = duckdb.connect(path)
+    try:
+        return c.execute(
+            f"SELECT payload->>'$.n', flushed FROM {STAGING_TABLE} ORDER BY 1"
+        ).fetchall()
+    finally:
+        c.close()
+
+
+def test_purge_keeps_events_that_are_not_flushed(tmp_path):
+    path = str(tmp_path / "wh.duckdb")
+    prep = duckdb.connect(path)
+    try:
+        for n in ("flushed_old", "flushed_new", "waiting_old", "waiting_new"):
+            append_event(prep, "ev", {"n": n})
+        prep.execute(f"UPDATE {STAGING_TABLE} SET flushed = true WHERE payload->>'$.n' LIKE 'flushed%'")
+        prep.execute(
+            f"UPDATE {STAGING_TABLE} SET received_at = received_at - INTERVAL 30 DAY "
+            "WHERE payload->>'$.n' LIKE '%old'"
+        )
+    finally:
+        prep.close()
+
+    worker = FlushWorker(connection_factory=lambda: duckdb.connect(path))
+    assert worker.purge_flushed() == 1
+    assert _staged(path) == [("flushed_new", True), ("waiting_new", False), ("waiting_old", False)]
+
+
+def test_an_event_whose_flush_fails_is_kept(tmp_path):
+    """The landing table cannot take the event, so the flag is never set."""
+    path = str(tmp_path / "wh.duckdb")
+    prep = duckdb.connect(path)
+    try:
+        prep.execute("CREATE SCHEMA landing")
+        prep.execute("CREATE TABLE landing.ev (something_else INTEGER)")
+        append_event(prep, "ev", {"n": "1"})
+        prep.execute(f"UPDATE {STAGING_TABLE} SET received_at = received_at - INTERVAL 30 DAY")
+    finally:
+        prep.close()
+
+    worker = FlushWorker(connection_factory=lambda: duckdb.connect(path))
+    with pytest.raises(duckdb.Error):
+        worker.flush_once()
+    assert worker.purge_flushed(older_than_seconds=0) == 0
+    assert _staged(path) == [("1", False)]
+
+
+def test_the_worker_purges_after_it_flushes(tmp_path):
+    path = str(tmp_path / "wh.duckdb")
+    shared = duckdb.connect(path)
+    try:
+        append_event(shared, "ev", {"n": "old"})
+        append_event(shared, "ev", {"n": "new"})
+        shared.execute(
+            f"UPDATE {STAGING_TABLE} SET received_at = received_at - INTERVAL 2 HOUR "
+            "WHERE payload->>'$.n' = 'old'"
+        )
+        worker = FlushWorker(shared_conn=shared, flush_interval=0.05)
+        worker.start()
+        try:
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                left = shared.cursor().execute(f"SELECT payload->>'$.n' FROM {STAGING_TABLE}").fetchall()
+                if left == [("new",)]:
+                    break
+                time.sleep(0.05)
+        finally:
+            worker.stop()
+        assert left == [("new",)]
+        landed = shared.execute("SELECT payload->>'$.n' FROM landing.ev ORDER BY 1").fetchall()
+        assert landed == [("new",), ("old",)]
+    finally:
+        shared.close()
 
 
 def test_rejects_bad_source_identifier(conn):

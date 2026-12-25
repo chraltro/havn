@@ -46,7 +46,6 @@ class StripeConnector(BaseConnector):
     ]
 
     def test_connection(self, config: dict[str, Any]) -> dict:
-        import json
         from urllib.request import Request, urlopen
 
         api_key = config.get("api_key", "")

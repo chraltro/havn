@@ -12,6 +12,7 @@ from pathlib import Path
 
 import duckdb
 
+from havn.engine.parquet_copy import select_copy, stored_types, table_columns, write_copy
 from havn.engine.utils import validate_identifier
 
 logger = logging.getLogger("havn.snapshots")
@@ -256,10 +257,10 @@ def _compute_checksum(
     warehouse_conn: duckdb.DuckDBPyConnection,
     model_name: str,
 ) -> str:
-    """Compute a content checksum for a model's current output.
+    """Compute a content checksum for a model's current output, "" when it cannot be read.
 
-    For tables under ~1M rows, hashes the full output.
-    For larger tables, uses a proxy (row count + schema + sample rows).
+    Covers every row and column and the column names and types, and does not
+    depend on the order of the rows, which a view does not have.
     """
     try:
         fqn = _safe_model_fqn(model_name)
@@ -267,52 +268,15 @@ def _compute_checksum(
         logger.warning("Snapshot checksum skipped: %s", e)
         return ""
     try:
-        row_count = warehouse_conn.execute(
-            f"SELECT COUNT(*) FROM {fqn}"
-        ).fetchone()[0]
-    except Exception:
+        # A table's alias stands for its whole row, unless a column has that name.
+        rows, content = warehouse_conn.execute(
+            f"SELECT count(*), sum(hash(__havn_row)::HUGEINT) FROM {fqn} AS __havn_row"
+        ).fetchone()
+        schema_hash, _ = _compute_schema_hash(warehouse_conn, model_name)
+    except Exception as e:
+        logger.debug("No checksum for %s: %s", model_name, e)
         return ""
-
-    if row_count == 0:
-        return hashlib.sha256(b"empty").hexdigest()[:16]
-
-    if row_count <= 1_000_000:
-        try:
-            result = warehouse_conn.execute(
-                f"SELECT md5(string_agg(COLUMNS(*)::VARCHAR, '|' ORDER BY rowid)) FROM {fqn}"
-            ).fetchone()
-            if result and result[0]:
-                return hashlib.sha256(result[0].encode()).hexdigest()[:16]
-        except Exception:
-            pass
-
-    try:
-        parts = model_name.split(".")
-        if len(parts) == 2:
-            schema, name = parts
-        else:
-            schema, name = "main", model_name
-        cols = warehouse_conn.execute(
-            "SELECT column_name, data_type FROM information_schema.columns "
-            "WHERE table_catalog = current_database() "
-            "AND table_schema = ? AND table_name = ? "
-            "ORDER BY ordinal_position",
-            [schema, name],
-        ).fetchall()
-        schema_str = "|".join(f"{c[0]}:{c[1]}" for c in cols)
-
-        first_sample = warehouse_conn.execute(
-            f"SELECT md5(string_agg(COLUMNS(*)::VARCHAR, '|')) FROM (SELECT * FROM {fqn} LIMIT 1000)"
-        ).fetchone()[0] or ""
-
-        last_sample = warehouse_conn.execute(
-            f"SELECT md5(string_agg(COLUMNS(*)::VARCHAR, '|')) FROM (SELECT * FROM {fqn} ORDER BY rowid DESC LIMIT 1000)"
-        ).fetchone()[0] or ""
-
-        combined = f"{row_count}|{schema_str}|{first_sample}|{last_sample}"
-        return hashlib.sha256(combined.encode()).hexdigest()[:16]
-    except Exception:
-        return hashlib.sha256(str(row_count).encode()).hexdigest()[:16]
+    return hashlib.sha256(f"{rows}|{content}|{schema_hash}".encode()).hexdigest()[:16]
 
 
 def _compute_schema_hash(
@@ -378,6 +342,11 @@ def capture_snapshot(
             if prev:
                 prev_file = prev[0]
 
+        if prev_file and os.path.exists(project_dir / prev_file) and not (
+            stored_types(meta_conn, project_dir / prev_file)
+        ):
+            prev_file = None  # from before the types were kept: numbers may be rounded in it
+
         if prev_file and os.path.exists(project_dir / prev_file):
             # Dedup: point to existing file
             size_bytes = os.path.getsize(project_dir / prev_file)
@@ -393,7 +362,7 @@ def capture_snapshot(
             return False
 
         try:
-            fqn = _safe_model_fqn(model_name)
+            _safe_model_fqn(model_name)
         except ValueError as e:
             logger.warning("Snapshot rejected: %s", e)
             return False
@@ -407,10 +376,8 @@ def capture_snapshot(
         rel_path = snapshot_path.relative_to(project_dir).as_posix()
 
         try:
-            safe_path = str(snapshot_path).replace("'", "''")
-            warehouse_conn.execute(
-                f"COPY (SELECT * FROM {fqn}) TO '{safe_path}' (FORMAT PARQUET, COMPRESSION ZSTD)"
-            )
+            schema, _, name = model_name.rpartition(".")
+            write_copy(warehouse_conn, schema or "main", name, snapshot_path, compression="ZSTD")
         except Exception as e:
             logger.warning("Failed to write snapshot for %s: %s", model_name, e)
             return False
@@ -627,6 +594,30 @@ def get_all_snapshots(
         _close_meta_db(meta_conn)
 
 
+def _doubtful_record(meta_conn: duckdb.DuckDBPyConnection, full_path: Path, run_id: str) -> str | None:
+    """Why the file of a record may hold other rows than its run built, None when it is right.
+
+    A build recorded with an earlier build's file has the same data only if
+    all of it was compared. havn did not do that before it stored the column
+    types in the file, and the record does not have enough to check it now.
+    """
+    source = full_path.stem  # the run that wrote the file
+    if source == run_id or stored_types(meta_conn, full_path):
+        return None
+    row = meta_conn.execute("SELECT started_at FROM runs WHERE run_id = ?", [source]).fetchone()
+    when = f" ({row[0]:%Y-%m-%d %H:%M:%S})" if row and row[0] else ""
+    message = (
+        f"The data of run {run_id[:8]} may not have been kept. An earlier version of havn recorded it "
+        f"as unchanged since run {source[:8]}{when} without comparing every column."
+    )
+    # The older record can have expired while this one keeps the file.
+    if meta_conn.execute(
+        "SELECT 1 FROM snapshots WHERE run_id = ? AND file_path IS NOT NULL", [source]
+    ).fetchone():
+        message += f" Use run {source[:8]} to see or restore the data in the file."
+    return message
+
+
 def get_snapshot_sample(
     project_dir: Path,
     run_id: str,
@@ -650,6 +641,9 @@ def get_snapshot_sample(
 
         if not file_path.resolve().is_relative_to(project_dir.resolve()):
             return {"error": "Snapshot path escapes project", "columns": [], "rows": []}
+        doubt = _doubtful_record(meta_conn, file_path, run_id)
+        if doubt:
+            return {"error": doubt, "columns": [], "rows": []}
         read_conn = duckdb.connect(":memory:")
         try:
             safe_path = str(file_path).replace("'", "''")
@@ -670,6 +664,33 @@ def get_snapshot_sample(
 # ---------------------------------------------------------------------------
 
 
+def _is_view(conn: duckdb.DuckDBPyConnection, schema: str, name: str) -> bool:
+    return conn.execute(
+        "SELECT 1 FROM information_schema.tables WHERE table_catalog = current_database() "
+        "AND table_schema = ? AND table_name = ? AND table_type = 'VIEW'",
+        [schema, name],
+    ).fetchone() is not None
+
+
+def _replace_view(conn: duckdb.DuckDBPyConnection, fqn: str, model_name: str, select: str) -> None:
+    """Put a table with the rows of ``select`` in the place of a view, or leave the view."""
+    from havn.engine.database import meta_column_exists
+    from havn.engine.utils import begin_transaction
+
+    own = begin_transaction(conn)
+    try:
+        conn.execute(f"DROP VIEW {fqn}")
+        conn.execute(f"CREATE TABLE {fqn} AS {select}")
+        if meta_column_exists(conn, "model_state"):
+            conn.execute("DELETE FROM _havn.model_state WHERE model_path = ?", [model_name])
+        if own:
+            conn.execute("COMMIT")
+    except Exception:
+        if own:
+            conn.execute("ROLLBACK")
+        raise
+
+
 def restore_snapshot(
     project_dir: Path,
     warehouse_conn: duckdb.DuckDBPyConnection,
@@ -677,6 +698,10 @@ def restore_snapshot(
     model_name: str,
 ) -> dict:
     """Restore a model to a snapshot state.
+
+    A model that is a view holds no data, so the restored rows are put in a
+    table in its place. Its build state is forgotten, so the next build makes
+    it a view again even when its SQL has not changed.
 
     Returns:
         {"status": "success"|"error", "message": str, "schema_warning": bool}
@@ -713,19 +738,29 @@ def restore_snapshot(
             return {"status": "error", "message": str(e), "schema_warning": False}
         if not full_path.resolve().is_relative_to(project_dir.resolve()):
             return {"status": "error", "message": "Snapshot path escapes project", "schema_warning": False}
+        doubt = _doubtful_record(meta_conn, full_path, run_id)
+        if doubt:
+            return {"status": "error", "message": f"Nothing was restored. {doubt}", "schema_warning": False}
         parts = model_name.split(".")
         if len(parts) == 2:
             schema, _name = parts
             validate_identifier(schema, "schema")
             warehouse_conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
-        safe_path = str(full_path).replace("'", "''")
-        warehouse_conn.execute(
-            f"CREATE OR REPLACE TABLE {fqn} AS SELECT * FROM read_parquet('{safe_path}')"
-        )
+        schema, _, name = model_name.rpartition(".")
+        schema = schema or "main"
+        # A file without its own types gets the table's, when they are known to be the same.
+        current = table_columns(warehouse_conn, schema, name) if old_schema_hash == current_hash else None
+        select = select_copy(warehouse_conn, full_path, current)
+        message = f"Restored {model_name} from run {run_id}"
+        if _is_view(warehouse_conn, schema, name):
+            _replace_view(warehouse_conn, fqn, model_name, select)
+            message += ". It is a view, so the rows are in a table until the model is built again"
+        else:
+            warehouse_conn.execute(f"CREATE OR REPLACE TABLE {fqn} AS {select}")
 
         return {
             "status": "success",
-            "message": f"Restored {model_name} from run {run_id}",
+            "message": message,
             "schema_warning": schema_warning,
         }
     finally:
@@ -812,6 +847,7 @@ def restore_with_cascade(
             force=True,
             db_path=db_path,
             db_config=db_config,
+            project_dir=project_dir,
         )
 
         # Capture snapshots for rebuilt downstream models
@@ -830,7 +866,7 @@ def restore_with_cascade(
 
     # 6. Finish the cascade run
     all_models = [model_name] + list(cascade_results.keys())
-    has_errors = any(s in ("error", "assertion_failed") for s in cascade_results.values())
+    has_errors = any(s in ("error", "assertion_failed", "policy_denied") for s in cascade_results.values())
     status = "partial" if has_errors else "success"
     finish_run(project_dir, cascade_run_id, status, all_models)
 

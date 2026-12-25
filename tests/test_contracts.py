@@ -1495,3 +1495,73 @@ def test_mixed_case_metadata_keys_are_lowercased_once(tmp_path: Path):
         ("silver.customers",)
     ]
     conn.close()
+
+
+class TestSeverityAndExitCode:
+    """`severity: warn` reports; only `error` fails a command."""
+
+    def _run(self, tmp_path, contracts: str, *commands: str):
+        from typer.testing import CliRunner
+
+        from havn.cli import app
+
+        (tmp_path / "project.yml").write_text("name: t\ndatabase:\n  path: warehouse.duckdb\n")
+        (tmp_path / "transform" / "gold").mkdir(parents=True)
+        (tmp_path / "transform" / "gold" / "t.sql").write_text("SELECT 1 AS a\n")
+        (tmp_path / "contracts").mkdir()
+        (tmp_path / "contracts" / "c.yml").write_text("contracts:\n" + contracts)
+        conn = duckdb.connect(str(tmp_path / "warehouse.duckdb"))
+        conn.execute("CREATE SCHEMA gold; CREATE TABLE gold.t AS SELECT 1 AS a")
+        conn.close()
+        out = []
+        for command in commands:
+            r = CliRunner().invoke(app, [command, "--project", str(tmp_path)], env={"COLUMNS": "300"})
+            out.append((r.exit_code, " ".join(r.output.split())))
+        return out
+
+    @staticmethod
+    def _contract(name, severity, *, extra="", model="gold.t", rule="row_count > 5"):
+        return (f"  - name: {name}\n    model: {model}\n    severity: {severity}\n{extra}"
+                f"    assertions: ['{rule}']\n")
+
+    @pytest.mark.parametrize("command", ["contracts", "check"])
+    def test_warn_reports_and_exits_0(self, tmp_path, command):
+        [(code, out)] = self._run(tmp_path, self._contract("soft", "warn"), command)
+        assert code == 0, out
+        assert "warn soft (gold.t)" in out.replace("WARN", "warn") and "row_count > 5" in out
+        assert "FAIL" not in out
+
+    @pytest.mark.parametrize("command", ["contracts", "check"])
+    def test_error_beside_a_warning_exits_1(self, tmp_path, command):
+        both = self._contract("soft", "warn") + self._contract("hard", "error")
+        [(code, out)] = self._run(tmp_path, both, command)
+        assert code == 1
+        assert "FAIL hard" in out and "FAIL soft" not in out
+
+    def test_a_missing_table_follows_the_severity(self, tmp_path):
+        [(code, out), (check, _)] = self._run(
+            tmp_path, self._contract("soft", "warn", model="gold.nope"), "contracts", "check")
+        assert (code, check) == (0, 0) and "does not exist" in out
+
+    def test_an_escalated_warning_exits_1(self, tmp_path):
+        runs = self._run(tmp_path, self._contract("soft", "warn", extra="    escalate_after: 2\n"),
+                         "contracts", "contracts")
+        assert [code for code, _ in runs] == [0, 1]
+
+    @pytest.mark.parametrize("severity, code", [("warn", 0), ("error", 1)])
+    def test_check_follows_the_severity_of_an_inline_assertion(self, tmp_path, severity, code):
+        from typer.testing import CliRunner
+
+        from havn.cli import app
+
+        (tmp_path / "project.yml").write_text("name: t\ndatabase:\n  path: warehouse.duckdb\n")
+        (tmp_path / "transform" / "gold").mkdir(parents=True)
+        (tmp_path / "transform" / "gold" / "t.sql").write_text(
+            f"@assert row_count > 5, severity={severity}\nSELECT 1 AS a\n")
+        conn = duckdb.connect(str(tmp_path / "warehouse.duckdb"))
+        conn.execute("CREATE SCHEMA gold; CREATE TABLE gold.t AS SELECT 1 AS a")
+        conn.close()
+        result = CliRunner().invoke(app, ["check", "--project", str(tmp_path)], env={"COLUMNS": "300"})
+        assert result.exit_code == code, result.output
+        assert "row_count > 5" in result.output
+        assert ("FAIL" in result.output) == (severity == "error")

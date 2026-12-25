@@ -69,7 +69,8 @@ async def _lifespan(app: FastAPI):
     """Server lifecycle hooks.
 
     On startup, start the DuckLake maintenance scheduler if the configured
-    backend is DuckLake (no-op for DuckDB).
+    backend is DuckLake (no-op for DuckDB), the live runner if the project has
+    a live model, and the streaming flush worker if webhook events are waiting.
 
     On shutdown, stop the live runner, the streaming flush worker and the
     maintenance loop, then close the warehouse connection: they all use it.
@@ -79,12 +80,16 @@ async def _lifespan(app: FastAPI):
 
     setup_guard.configure(PROJECT_DIR)
     _close_out_interrupted_work()
+    from havn.engine.local_state import ensure_ignored
+
+    ensure_ignored(PROJECT_DIR)
     try:
-        from havn.engine.streaming.maintenance import MaintenanceScheduler
+        from havn.engine.streaming.maintenance import MaintenanceConfig, MaintenanceScheduler
         from havn.engine.write_queue import cursor_for
-        from havn.server.deps import _get_backend, _get_shared_conn
+        from havn.server.deps import _get_backend, _get_config, _get_shared_conn
 
         backend = _get_backend()
+        schedule = _get_config().streaming.maintenance
         # Reuse the shared write connection: DuckLake with a local-file
         # catalog rejects a second ATTACH from the same process, so a
         # fresh backend.connect() inside the scheduler thread fails. The
@@ -93,6 +98,12 @@ async def _lifespan(app: FastAPI):
         _maintenance = MaintenanceScheduler(
             connection_factory=lambda: cursor_for(_get_shared_conn()),
             backend_name=backend.name,
+            config=MaintenanceConfig(
+                flush_interval_s=schedule.flush_interval,
+                merge_interval_s=schedule.merge_interval,
+                checkpoint_interval_s=schedule.checkpoint_interval,
+                snapshot_retention_days=schedule.snapshot_retention_days,
+            ),
         )
         _maintenance.start()
     except Exception:
@@ -107,6 +118,13 @@ async def _lifespan(app: FastAPI):
         start_live_runner()
     except Exception as e:
         logger.warning("Live runner not started: %s", e)
+
+    try:
+        from havn.server.routes.streaming import start_flush_worker_if_staged
+
+        start_flush_worker_if_staged()
+    except Exception as e:
+        logger.warning("Webhook flush worker not started: %s", e)
 
     yield
 

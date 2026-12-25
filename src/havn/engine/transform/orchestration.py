@@ -15,7 +15,9 @@ from rich.console import Console
 from rich.markup import escape
 
 from havn.engine.database import ensure_meta_table, log_run
+from havn.engine.pipeline_alerts import send_assertion_alert
 
+from .config_checks import ConfigValueError, check_config_values
 from .discovery import (
     _compute_upstream_hash,
     _clear_block,
@@ -71,6 +73,7 @@ def run_transform(
     exclude: list[str] | None = None,
     batch_range: BatchRange | None = None,
     defer: object | None = None,
+    assertion_alerts: bool = True,
 ) -> dict[str, str]:
     """Run the full transformation pipeline.
 
@@ -86,7 +89,8 @@ def run_transform(
         parallel: Enable parallel execution of independent models
         max_workers: Max number of parallel workers
         db_path: Explicit database path (required for parallel mode)
-        project_dir: Project root (for snapshot capture)
+        project_dir: Project root, where project.yml is read (deny rules,
+            alerts, snapshot settings). Default: the parent of ``transform_dir``.
         rewind_config: RewindConfig from project settings
         run_id: Pipeline run ID (for snapshot tagging)
         pipeline_run_id: Shared ID grouping all model executions in this pipeline run
@@ -102,6 +106,9 @@ def run_transform(
             read-only for the length of the run and every model reference
             this warehouse cannot satisfy is read from there instead. Writes
             are unaffected: they always land in this warehouse.
+        assertion_alerts: Send ``alerts.on_assertion_failure`` when an
+            assertion rejects a model. Off for builds that are a trial or
+            are undone on failure (a PR, a branch warehouse, a deploy).
 
     Returns:
         Dict of model_name -> status ("built", "skipped", "error")
@@ -116,9 +123,9 @@ def run_transform(
     # "The whole DAG" includes installed packages, so go through the project
     # root whenever transform_dir is a project's own -- a caller that handed
     # us some other directory meant that directory and nothing else.
-    _root = Path(project_dir) if project_dir else transform_dir.parent
-    if _root / "transform" == transform_dir:
-        all_models = discover_all_models(_root)
+    project_dir = Path(project_dir) if project_dir else transform_dir.parent
+    if project_dir / "transform" == transform_dir:
+        all_models = discover_all_models(project_dir)
     else:
         all_models = discover_models(transform_dir)
 
@@ -137,10 +144,7 @@ def run_transform(
             targets,
             all_models,
             conn=conn,
-            # ``path:`` selectors are written relative to the project root,
-            # which is transform/'s parent whether or not the caller bothered
-            # to pass project_dir (the API does not).
-            project_dir=project_dir or transform_dir.parent,
+            project_dir=project_dir,
             exclude=exclude,
         )
         chosen = set(selection.selected)
@@ -172,7 +176,7 @@ def run_transform(
     # run recorded. A caller already instrumenting this pipeline_run_id
     # keeps its own run; this one then joins it.
     with instrument_run(
-        conn, project_dir=_root, pipeline_run_id=pipeline_run_id, kind="transform",
+        conn, project_dir=project_dir, pipeline_run_id=pipeline_run_id, kind="transform",
         attributes={"havn.run.parallel": parallel, "havn.run.selected": len(models)},
     ), instrument_step(pipeline_run_id, "transform", "transform"), \
             _defer_context(conn, defer, models) as query_rewriter:
@@ -182,13 +186,14 @@ def run_transform(
                 project_dir=project_dir, rewind_config=rewind_config, run_id=run_id,
                 pipeline_run_id=pipeline_run_id, db_config=db_config,
                 all_models=all_models, batch_range=batch_range,
-                query_rewriter=query_rewriter,
+                query_rewriter=query_rewriter, assertion_alerts=assertion_alerts,
             )
         return _run_transform_sequential(
             conn, models, force,
             project_dir=project_dir, rewind_config=rewind_config, run_id=run_id,
             pipeline_run_id=pipeline_run_id, all_models=all_models,
             batch_range=batch_range, query_rewriter=query_rewriter,
+            assertion_alerts=assertion_alerts,
         )
 
 
@@ -265,30 +270,13 @@ def _evaluate_deny_rules(
     if not deny_rules:
         return {}
 
-    from sqlglot import exp as _exp
+    from .deny import violated_rules
 
     out: dict[str, str] = {}
     for model in models:
-        parsed = model.ast
-        if parsed is None:
-            continue  # parse errors surface elsewhere
-        schema_lower = model.schema.lower()
-        referenced: set[str] = set()
-        for col in parsed.find_all(_exp.Column):
-            if col.name:
-                referenced.add(col.name.lower())
-        for rule in deny_rules:
-            forbidden = {s.lower() for s in (rule.forbid_in_schemas or [])}
-            if schema_lower not in forbidden:
-                continue
-            col = (rule.column or "").lower()
-            if col and col in referenced:
-                reason = f" ({rule.reason})" if rule.reason else ""
-                out[model.full_name] = (
-                    f"column {rule.column!r} forbidden in schema "
-                    f"{model.schema!r}{reason}"
-                )
-                break
+        for rule in violated_rules(model, deny_rules)[:1]:
+            reason = f" ({rule.reason})" if rule.reason else ""
+            out[model.full_name] = f"column {rule.column!r} forbidden in schema {model.schema!r}{reason}"
     return out
 
 
@@ -386,6 +374,7 @@ def build_one_model(
     assertions: bool = True,
     profile: bool = True,
     echo: bool = True,
+    assertion_alerts: bool = True,
 ) -> ModelOutcome:
     """Build one model the way ``havn transform`` does.
 
@@ -445,6 +434,29 @@ def build_one_model(
         return ModelOutcome("skipped_upstream_blocked",
                             error=f"upstream blocked: {', '.join(upstream_blocked)}")
 
+    py_output: list[str] = []
+
+    def failed(e: Exception) -> ModelOutcome:
+        if log_runs:
+            log_run(
+                conn, "transform", model.full_name, "error", error=str(e),
+                log_output=getattr(e, "output", None) or "".join(py_output) or None,
+                pipeline_run_id=pipeline_run_id,
+            )
+        say(f"  [red]fail[/red]  {label}: {escape(str(e))}")
+        if echo:
+            _print_python_output(py_output)
+        results[model.full_name] = "error"
+        blocked.add(model.full_name)
+        return ModelOutcome("error", error=str(e))
+
+    # Before change detection: a model built before its typo was refused
+    # would otherwise be skipped as unchanged.
+    try:
+        check_config_values(model)
+    except ConfigValueError as e:
+        return failed(e)
+
     # Ephemeral models are never built: every consumer carries their query
     # as a CTE instead. Reported as "inlined" rather than "skipped", which
     # would read as "unchanged, the table on disk is current".
@@ -471,7 +483,6 @@ def build_one_model(
     if stale is not None:
         return stale
 
-    py_output: list[str] = []
     try:
         from havn.engine.instrumentation import instrument_build
 
@@ -543,6 +554,8 @@ def build_one_model(
                 results[model.full_name] = "assertion_failed"
                 blocked.add(model.full_name)
                 _invalidate_state(conn, model)
+                if assertion_alerts:
+                    send_assertion_alert(project_dir, model.full_name, failed_error, conn)
                 return ModelOutcome(
                     "assertion_failed", duration_ms, row_count,
                     error="; ".join(f"assert {ar.expression}: {ar.detail}" for ar in failed_error),
@@ -562,18 +575,7 @@ def build_one_model(
         return ModelOutcome("built", duration_ms, row_count, assertion_results=assertion_results)
 
     except Exception as e:
-        if log_runs:
-            log_run(
-                conn, "transform", model.full_name, "error", error=str(e),
-                log_output=getattr(e, "output", None) or "".join(py_output) or None,
-                pipeline_run_id=pipeline_run_id,
-            )
-        say(f"  [red]fail[/red]  {label}: {escape(str(e))}")
-        if echo:
-            _print_python_output(py_output)
-        results[model.full_name] = "error"
-        blocked.add(model.full_name)
-        return ModelOutcome("error", error=str(e))
+        return failed(e)
 
 
 def _print_assertions(say: Callable[..., None], assertion_results: list) -> None:
@@ -755,6 +757,7 @@ def _run_transform_sequential(
     all_models: list[SQLModel] | None = None,
     batch_range: BatchRange | None = None,
     query_rewriter: Callable[[str], str] | None = None,
+    assertion_alerts: bool = True,
 ) -> dict[str, str]:
     """Run models sequentially (original behavior + assertions + profiling).
 
@@ -802,6 +805,7 @@ def _run_transform_sequential(
             force=force, project_dir=project_dir, rewind_config=rewind_config,
             run_id=run_id, pipeline_run_id=pipeline_run_id, batch_range=batch_range,
             query_rewriter=query_rewriter, run_profiles=_run_profiles,
+            assertion_alerts=assertion_alerts,
         )
 
     detect_run_anomalies(conn, _run_profiles, project_dir)
@@ -823,6 +827,7 @@ def _run_transform_parallel(
     all_models: list[SQLModel] | None = None,
     batch_range: BatchRange | None = None,
     query_rewriter: Callable[[str], str] | None = None,
+    assertion_alerts: bool = True,
 ) -> dict[str, str]:
     """Run models in parallel by DAG tiers.
 
@@ -877,6 +882,7 @@ def _run_transform_parallel(
                 project_dir=project_dir, rewind_config=rewind_config, run_id=run_id,
                 pipeline_run_id=pipeline_run_id, all_models=all_models,
                 batch_range=batch_range, query_rewriter=query_rewriter,
+                assertion_alerts=assertion_alerts,
             )
 
     # Resolve database path explicitly (only used when db_config is None).
@@ -895,6 +901,7 @@ def _run_transform_parallel(
             project_dir=project_dir, rewind_config=rewind_config, run_id=run_id,
             pipeline_run_id=pipeline_run_id, all_models=all_models,
             batch_range=batch_range, query_rewriter=query_rewriter,
+            assertion_alerts=assertion_alerts,
         )
 
     results: dict[str, str] = {}
@@ -978,6 +985,7 @@ def _run_transform_parallel(
                 force=force, project_dir=project_dir, rewind_config=rewind_config,
                 run_id=run_id, pipeline_run_id=pipeline_run_id, batch_range=batch_range,
                 query_rewriter=query_rewriter, run_profiles=run_profiles,
+                assertion_alerts=assertion_alerts,
             )
             continue
 
@@ -1023,6 +1031,8 @@ def _run_transform_parallel(
             results[model_name] = model_result.status
             if model_result.status in ("error", "assertion_failed"):
                 failed_models.add(model_name)
+            if model_result.status == "assertion_failed" and assertion_alerts:
+                send_assertion_alert(project_dir, model_name, model_result.assertions, conn)
             if model_result.status == "built" and model_result.profile is not None:
                 run_profiles[model_name] = model_result.profile
 

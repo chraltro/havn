@@ -7,14 +7,13 @@ contract: a class that can test, discover, and generate scripts.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
-import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from havn.engine.database import connect, ensure_meta_table, log_run
 
 logger = logging.getLogger("havn.connector")
 
@@ -588,6 +587,93 @@ def remove_connector(
     }
 
 
+# Words that make a key a secret when they stand alone in it, so that `auth` and
+# `authHeader` count and `author` does not.
+_SECRET_WORDS = frozenset((
+    "password", "passwords", "passwd", "passphrase", "passcode", "pass", "pwd", "pw",
+    "secret", "secrets", "token", "tokens", "credential", "credentials", "creds",
+    "auth", "authorization", "bearer", "jwt", "cookie", "signature", "sig",
+    "apikey", "accesskey", "secretkey", "privatekey",
+))
+# `key` alone is often a column name (primary_key, pagination_key).
+_SECRET_KEY_PREFIXES = frozenset((
+    "api", "access", "account", "auth", "client", "encryption", "license", "master",
+    "private", "secret", "service", "shared", "signing", "storage", "subscription",
+))
+_PLAIN_HEADERS = frozenset(("accept", "accept-encoding", "accept-language", "content-type", "user-agent"))
+_URL_LOGIN = re.compile(r"(?<=://)([^/?#\s:@]*):[^\s]*@")
+_URL_TOKEN = re.compile(r"(?<=://)[^/?#\s:@]+@")
+_ASSIGNMENT = re.compile(r"([\w.-]+)(\s*=\s*)('[^']*'|\"[^\"]*\"|[^;&\s]+)")
+
+
+def looks_secret(key: str) -> bool:
+    """Whether a setting with this name most likely holds a secret."""
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(key))
+    words = [w for w in re.split(r"[^a-z0-9]+", spaced.lower()) if w]
+    if any(w in _SECRET_WORDS for w in words):
+        return True
+    return any(w in ("key", "keys") and before in _SECRET_KEY_PREFIXES
+               for before, w in zip(words, words[1:]))
+
+
+def _mask_text(value: str) -> str:
+    """Mask logins inside a value: URLs, connection strings and JSON objects."""
+    if value.lstrip().startswith(("{", "[")):
+        try:
+            return json.dumps(_mask_value(json.loads(value)))
+        except ValueError:
+            pass
+    # user:password@host keeps the user name; token@host has nothing to keep.
+    value = _URL_LOGIN.sub(r"\1:***@", value)
+    value = _URL_TOKEN.sub(lambda m: m.group(0) if "***" in m.group(0) else "***@", value)
+    return _ASSIGNMENT.sub(
+        lambda m: f"{m.group(1)}{m.group(2)}***" if looks_secret(m.group(1)) else m.group(0), value
+    )
+
+
+def _mask_value(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _mask_param(k, v, frozenset()) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_mask_value(v) for v in value]
+    return _mask_text(value) if isinstance(value, str) else value
+
+
+def _mask_param(key: str, value: Any, secret_names: frozenset[str], known: frozenset[str] = frozenset()) -> Any:
+    if value is None or value == "":
+        return value
+    if key in secret_names or (key not in known and looks_secret(key)):
+        return "***"
+    if str(key).lower() == "headers":
+        headers = value
+        if isinstance(value, str):
+            try:
+                headers = json.loads(value)
+            except ValueError:
+                return "***"
+        if not isinstance(headers, dict):
+            return "***"
+        masked = {h: v if str(h).lower() in _PLAIN_HEADERS else "***" for h, v in headers.items()}
+        return json.dumps(masked) if isinstance(value, str) else masked
+    return _mask_value(value)
+
+
+def mask_connection_params(connector_type: str, params: dict[str, Any]) -> dict[str, Any]:
+    """The settings of a connection, safe to show to anyone who may read the project.
+
+    Masked are the parameters the connector itself calls secret, every other
+    key that looks like one, and logins inside URLs and connection strings.
+    A parameter the connector declares without ``secret`` is shown whatever its
+    name (``auth_mode``, ``pagination_key``).
+    """
+    _ensure_connectors_loaded()
+    connector = CONNECTORS.get(connector_type)
+    specs = connector.params if connector is not None else []
+    secret_names = frozenset(p.name for p in specs if p.secret)
+    known = frozenset(p.name for p in specs)
+    return {k: _mask_param(k, v, secret_names, known) for k, v in params.items()}
+
+
 def list_configured_connectors(project_dir: Path) -> list[dict[str, Any]]:
     """List connectors that are configured in project.yml."""
     from havn.config import load_project
@@ -602,7 +688,7 @@ def list_configured_connectors(project_dir: Path) -> list[dict[str, Any]]:
             "type": conn_config.type,
             "has_script": script_path.exists(),
             "script_path": f"ingest/connector_{safe_name}.py",
-            "params": {k: "***" if k in ("password", "api_key", "token", "secret", "credentials") else v for k, v in conn_config.params.items()},
+            "params": mask_connection_params(conn_config.type, conn_config.params),
         })
     return results
 

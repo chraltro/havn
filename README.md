@@ -114,7 +114,7 @@ havn changes list
 Every model build records its duration, rows, memory, spill and the plan DuckDB ran. `havn perf` lists slow models, regressions against a model's own history, advice with evidence, and the critical path of a run. Prometheus `/metrics`, OpenTelemetry traces (`havn[otel]`) and OpenLineage events are available and off by default. See [Performance](docs/performance.md) and [Telemetry](docs/telemetry.md).
 
 ### Live Models
-`@config live=true` on an incremental model or view refreshes it within seconds of new data landing from a webhook, CDC or API-poll source, and the refresh follows downstream through live models. See [Live models](docs/live-models.md).
+`@config live=true` on an incremental model or view refreshes it within seconds of new data landing from a webhook or an API poll, and the refresh follows downstream through live models. See [Live models](docs/live-models.md).
 
 ```bash
 havn live status

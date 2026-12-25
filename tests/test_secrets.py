@@ -1,6 +1,5 @@
 """Tests for secrets management."""
 
-from pathlib import Path
 
 from havn.engine.secrets import (
     delete_secret,

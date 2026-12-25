@@ -52,13 +52,13 @@ Set with `@config materialized=...` at the top of a model.
 |---|---|---|
 | `view` | Supported | |
 | `table` | Supported | Rebuilt in full when the model's content hash or any upstream hash changes. `incremental_strategy`, `incremental_filter`, `partition_by` and `watermark` do nothing here, and `havn validate` and `havn check` warn when a table sets one. `unique_key` does not change how a table is built. `havn diff` matches rows of a SQL model with a `-- havn:primary_key = col` comment. |
-| `incremental`, `delete+insert` | Supported | Default strategy. Needs `unique_key`. |
-| `incremental`, `merge` | Supported | Needs `unique_key`. Updates every matched row rather than only changed ones. |
+| `incremental`, `delete+insert` | Supported | Default strategy. Needs `unique_key`: without one the rows are appended and nothing is replaced, and havn does not warn. |
+| `incremental`, `merge` | Supported | Needs `unique_key`, as `delete+insert` does. Updates every matched row rather than only changed ones. |
 | `incremental`, `append` | Supported | No `unique_key` needed and no dedup. |
 | `on_schema_change` policy | Supported | `append_new_columns` (default), `ignore`, `fail`, `sync_all_columns`, set with `@config on_schema_change=`. Staging and target are compared on name and type in both directions before any write, so a policy that refuses the change leaves the target untouched. No option backfills old rows for a newly added column, and only top-level columns are tracked: a field inside a `STRUCT`, `MAP` or `LIST` is invisible to the comparison. |
-| `ephemeral` | Supported | Inlined into every consumer as a `__havn_`-prefixed CTE rather than materialized; chains and the model's own CTEs are hoisted in dependency order, and aliases are preserved. Reported as `inlined`. `@assert`, `@grain`, `{this}`, `@watermark` and `incremental_filter` are rejected on an ephemeral model, because each of them needs a target table that never exists. |
-| `snapshot` (SCD2 history) | Supported | `@config materialized=snapshot, unique_key=...` with `strategy=check` (optionally `check_cols=`) or `strategy=timestamp, updated_at=`, and `hard_deletes=ignore|invalidate|new_record`. Writes `valid_from`, `valid_to`, `is_current`, `row_hash` (plus `is_deleted` under `new_record`), renameable project-wide under `snapshots.meta_columns`. Replays are no-ops; a duplicate `unique_key` in the query is refused before any write; `--force` re-runs the merge and never drops history, so dropping the table is the reset. New source columns are appended with NULL history, removed or retyped columns are an error, and `incremental_filter` / `@watermark` are rejected. Not to be confused with `havn snapshot` / `havn rewind`, which save whole-warehouse restore points. |
-| `incremental`, `microbatch` | Supported | `@config incremental_strategy=microbatch, event_time=, batch_size=hour\|day\|month\|year, begin=, lookback=` (dbt's names). The model filters itself on the `{start}` and `{end}` placeholders; havn adds no WHERE clause of its own. Each window is a DELETE plus INSERT in its own transaction, recorded in `_havn.batch_state`, so a failed backfill resumes at the window that failed. Boundaries are UTC and naive. `havn transform --event-time-start/--event-time-end` backfills an explicit range; `--force` reprocesses from `begin`. `incremental_filter` and `@watermark` are rejected with it, and more than 100,000 windows is refused rather than attempted. No parallel batches: windows run in order, one at a time. |
+| `ephemeral` | Supported | Inlined into every consumer as a `__havn_`-prefixed CTE rather than materialized; chains and the model's own CTEs are hoisted in dependency order, and aliases are preserved. Reported as `inlined`. An ephemeral model has no table of its own, so `{this}`, `watermark` and `incremental_filter` in one fail the build of every model that reads it, and `havn check` reports `@assert` and `@grain` as errors. `havn transform` does not: it builds without running them. |
+| `snapshot` (SCD2 history) | Supported | `@config materialized=snapshot, unique_key=...` with `strategy=check` (optionally `check_cols=`) or `strategy=timestamp, updated_at=`, and `hard_deletes=ignore|invalidate|new_record`. Writes `valid_from`, `valid_to`, `is_current`, `row_hash` (plus `is_deleted` under `new_record`), renameable project-wide under `snapshots.meta_columns`. Replays are no-ops; a duplicate `unique_key` in the query is refused before any write; `--force` re-runs the merge and never drops history, so dropping the table is the reset. New source columns are appended with NULL history, removed or retyped columns are an error, and `incremental_filter` / `watermark` are rejected. Not to be confused with `havn snapshot` / `havn rewind`, which save whole-warehouse restore points. |
+| `incremental`, `microbatch` | Supported | `@config incremental_strategy=microbatch, event_time=, batch_size=hour\|day\|month\|year, begin=, lookback=` (dbt's names). The model filters itself on the `{start}` and `{end}` placeholders; havn adds no WHERE clause of its own. Each window is a DELETE plus INSERT in its own transaction, recorded in `_havn.batch_state`, so a failed backfill resumes at the window that failed. Boundaries are UTC and naive. `havn transform --event-time-start/--event-time-end` backfills an explicit range; `--force` reprocesses from `begin`. `incremental_filter` and `watermark` are rejected with it, and more than 100,000 windows is refused rather than attempted. No parallel batches: windows run in order, one at a time. |
 
 ## Validation
 
@@ -72,7 +72,7 @@ Set with `@config materialized=...` at the top of a model.
 | Column-level lineage | Partial | See the per-construct table below. |
 | Contract column declarations | Supported | A contract's `columns:` block is checked against the schema the bind pass infers, so a break is reported before the build rather than after it. See [Testing](#testing). |
 | Schema drift without a contract | Partial | Off by default behind `validation.schema_drift: warn` and `--schema-drift`. See [Testing](#testing). |
-| Unknown `@config` keys | Supported | An unrecognised key or an unsupported `materialized` value is an error in `havn validate`, `havn check` and the check that runs before `havn transform`, with a suggestion when the name is close (`materialised` gives "Did you mean 'materialized'?"). A key that does nothing for the model's materialization, such as `incremental_strategy` on a `table`, is a warning. |
+| Unknown `@config` keys and values | Partial | An unrecognised key is an error in `havn validate`, in `havn check` and in the check before a stream builds, with a suggestion when the name is close (`materialised` gives "Did you mean 'materialized'?"). `havn transform` does not look for one and builds the model without the setting. An unsupported value of `materialized`, `incremental_strategy`, `on_schema_change`, `strategy`, `hard_deletes` or `batch_size` also fails the build of the model. A key that does nothing for the model's materialization, such as `incremental_strategy` on a `table`, is a warning. |
 
 ### Column lineage, per construct
 
@@ -116,7 +116,7 @@ source mapping against a written-out expectation. See
 | Defer on the DuckLake backend | Not supported | DuckLake already occupies the ATTACH slot defer would use. A deferred run on it stops with that message rather than half-working. |
 | Defer across machines | Not supported | The defer target is a warehouse file this machine can open. A remote environment would need a copy on local disk. |
 | Defer status in the web UI | Supported | The header shows the active environment's defer target with a green dot when the target can be attached read-only right now and amber when it cannot. The tooltip carries the path, why the probe failed, and the `--defer-snapshot` way out. It describes the instant it was fetched, since the lock can be taken a moment later. |
-| Scheduler | Supported | Cron schedules in job files, run by `havn schedule`, plus `havn watch` for rebuild on file change. |
+| Scheduler | Supported | Cron schedules of jobs, streams and dashboard reports, run by `havn schedule` or `havn serve --schedule`, plus `havn watch` for rebuild on file change. |
 | Parallel execution | Supported | Independent models run concurrently by default; `--sequential` turns it off. |
 | DuckDB version | Partial | havn runs on DuckDB 1.5 or 2.0. DuckDB 2.0 needs Python 3.11 or later, so an install on Python 3.10 stays on 1.5. |
 
@@ -143,11 +143,13 @@ fonts and images from the havn server, so they work without internet access and
 make no request to a third party of their own accord. The editor (Monaco) and
 the font files are served from the build. An image widget on a dashboard loads
 whatever URL its author entered, and requests you configure yourself
-(connectors, alert webhooks, `havn ask` providers) go where you point them.
+(connectors, alert webhooks, the language model of `havn ask` and the simple
+view) go where you point them.
 
 The interactive API pages are the exception: `/docs` loads Swagger UI from
-`cdn.jsdelivr.net`, and `/redoc` loads ReDoc from there and fonts from
-`fonts.googleapis.com`. FastAPI does this by default.
+`cdn.jsdelivr.net`, `/redoc` loads ReDoc from there and fonts from
+`fonts.googleapis.com`, and both load an icon from `fastapi.tiangolo.com`.
+FastAPI does this by default.
 
 ## Reuse
 
@@ -190,7 +192,7 @@ The interactive API pages are the exception: `/docs` loads Swagger UI from
 | Python models as `view`, `ephemeral` or `microbatch` | Not supported | A `.py` model builds as a table, incremental (not microbatch) or snapshot. View and ephemeral are stored SQL that something reads, and microbatch substitutes `{start}` and `{end}` into SQL text. |
 | Column lineage through a Python model | Not supported | Lineage is not traced through a function. Impact analysis lists a Python consumer as possibly affected and `havn rename-column` reports it as a blocker to edit by hand. See [Python models](python-models.md#everything-else). |
 | Report charts | Partial | Chart widgets in scheduled reports need `pip install "havn[reports]"` (matplotlib). Without it reports carry tables and a text-only PDF. |
-| Report schedules | Partial | Cron schedules are evaluated in the server's local time by the scheduler that also runs job schedules. |
+| Report schedules | Supported | Run by the scheduler that also runs jobs and streams, in the zone of `scheduler.timezone` in `project.yml`, or the server's local time without it. One report cannot have a zone of its own. |
 | Live models: hard deletes downstream | Partial | With the default `cdc_deletes=hard` a deleted key's row is removed, so a live model downstream never sees the delete. Use `cdc_deletes=soft` and filter `WHERE NOT _havn_deleted` there. |
 | Live models: writes from other processes | Partial | The in-process event bus wakes the runner instantly; writes from another process are seen at the next `poll_interval`. |
 | Live models: full-refresh sources | Not supported | A table replaced wholesale has no ordering a watermark could follow. |

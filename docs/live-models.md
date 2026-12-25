@@ -1,7 +1,7 @@
 # Live models
 
 A live model refreshes within seconds of new data landing from a streaming
-source (webhook, Postgres CDC, API poll), instead of waiting for the next
+source (webhook or API poll), instead of waiting for the next
 `havn transform` or job run. A chain `bronze -> silver -> gold` of live models
 moves in one refresh cycle, in DAG order.
 
@@ -36,12 +36,12 @@ BIGINT`, assigned by havn when a batch is committed, increasing in commit
 order. The built-in streaming ingest stamps and announces every commit:
 
 - webhook flush (`POST /api/ingest/webhook/{source}` -> `landing.<source>`),
-- Postgres logical-replication CDC (`engine/streaming/cdc_logical.py`),
 - API poll consumers (`havn poll`, `/api/streaming/pollers/...`),
-- connector high-watermark syncs (`engine/cdc.py`).
+- the Postgres logical-replication consumer, which you have to complete and
+  start yourself; see [Streaming](streaming.md#postgres-changes-from-the-log).
 
-Any other writer (an ingest script, an external tool) announces its rows the
-same way:
+Any other writer (an ingest script, the script of a connector, an external
+tool) announces its rows the same way:
 
 ```python
 db.execute("INSERT INTO landing.orders (order_id, amount) SELECT ...")
@@ -229,5 +229,5 @@ model), `live_advances` (one row per commit, pruned once consumed),
   first refresh (it has no consumed watermark yet). `merge` and `delete+insert`
   absorb that; for `append`, drop the table first.
 - Hard CDC tombstones are kept indefinitely (one row per deleted key).
-- The Postgres logical-replication consumer needs the vendored `pypgoutput`
-  (see `src/havn/vendor/pypgoutput`).
+- havn does not start the Postgres logical-replication consumer, and does not
+  ship the package it needs; see [Streaming](streaming.md#postgres-changes-from-the-log).

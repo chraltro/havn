@@ -105,12 +105,12 @@ function SchedulerSection() {
     setLoading(true);
     setError(null);
     try {
-      const [sched, hist] = await Promise.all([
-        api.getScheduler(),
-        api.getHistory()
-      ]);
-      setStreams(sched.streams || []);
-      setHistory(hist || []);
+      const sched = await api.getScheduler();
+      const scheduled = sched.scheduled_streams || [];
+      // Asked for per stream, so one that runs often does not push the others out.
+      const hist = await Promise.all(scheduled.map(s => api.getSchedulerHistory(s.name)));
+      setStreams(scheduled);
+      setHistory(hist.flatMap(h => h.history || []));
     } catch (e) {
       setError(e.message || 'Failed to load scheduler data');
     }
@@ -122,16 +122,17 @@ function SchedulerSection() {
     const parts = cron.split(' ');
     if (parts.length !== 5) return cron;
     const [min, hour, dom, mon, dow] = parts;
+    if (!/^\d+$/.test(min) || !/^\d+$/.test(hour)) return cron;
     if (dom === '*' && mon === '*' && dow === '*') return `Daily at ${hour.padStart(2,'0')}:${min.padStart(2,'0')}`;
     if (dom === '*' && mon === '*') return `${cron} (weekly)`;
     return cron;
   };
 
   const getLastRun = (streamName) => {
-    const runs = history.filter(h => h.stream === streamName || h.name === streamName);
-    if (runs.length === 0) return { status: '—', time: '—' };
-    const last = runs[0];
-    return { status: last.status || last.result || '—', time: last.started_at || last.timestamp || '—' };
+    // Newest first. A job can have the stream's name, and a missed or skipped run never started.
+    const last = history.find(h => h.kind === 'stream' && h.name === streamName && h.started_at);
+    if (!last) return { status: '—', time: '—' };
+    return { status: last.status, time: new Date(last.started_at).toLocaleString() };
   };
 
   const handleRunNow = async (streamName) => {
@@ -152,7 +153,7 @@ function SchedulerSection() {
       <p style={sec.desc}>Configured pipeline schedules and their status.</p>
       {error && <p role="alert" style={{ color: "var(--havn-red)", fontSize: "12px", margin: "4px 0" }}>{error}</p>}
       {loading ? <p style={{ color: 'var(--havn-text-secondary)' }}>Loading...</p> : streams.length === 0 ? (
-        <p style={{ color: 'var(--havn-text-secondary)' }}>No streams configured in project.yml</p>
+        <p style={{ color: 'var(--havn-text-secondary)' }}>No streams with a schedule in project.yml</p>
       ) : (
         <table style={sec.table}>
           <thead>
@@ -160,7 +161,7 @@ function SchedulerSection() {
               <th style={sec.th}>Stream</th>
               <th style={sec.th}>Description</th>
               <th style={sec.th}>Schedule</th>
-              <th style={sec.th}>Last Run</th>
+              <th style={sec.th}>Last Scheduled Run</th>
               <th style={sec.th}>Status</th>
               <th style={sec.th}>Actions</th>
             </tr>
@@ -177,8 +178,8 @@ function SchedulerSection() {
                   <td style={sec.td}>
                     <span style={{
                       padding: '2px 8px', borderRadius: 'var(--havn-radius)', fontSize: 11, fontWeight: 500,
-                      background: last.status === 'success' ? 'color-mix(in srgb, var(--havn-green) 15%, transparent)' : last.status === 'error' ? 'color-mix(in srgb, var(--havn-red) 15%, transparent)' : 'var(--havn-btn-bg)',
-                      color: last.status === 'success' ? 'var(--havn-green)' : last.status === 'error' ? 'var(--havn-red)' : 'var(--havn-text-secondary)'
+                      background: last.status === 'success' ? 'color-mix(in srgb, var(--havn-green) 15%, transparent)' : last.status === 'failed' ? 'color-mix(in srgb, var(--havn-red) 15%, transparent)' : 'var(--havn-btn-bg)',
+                      color: last.status === 'success' ? 'var(--havn-green)' : last.status === 'failed' ? 'var(--havn-red)' : 'var(--havn-text-secondary)'
                     }}>{last.status}</span>
                   </td>
                   <td style={sec.td}>

@@ -415,3 +415,20 @@ def test_a_build_in_the_target_since_the_snapshot_blocks_a_restore(project, prod
 
     with pytest.raises(DeployError, match="built in this environment since"):
         restore_interrupted_deploy(prod, prod, project, interrupted)
+
+
+def test_rollback_keeps_whole_number_totals(tmp_path):
+    from havn.engine.database import ensure_meta_table
+    from havn.engine.deploy import _restore, _snapshot
+
+    big = 123456789012345678901234567890
+    conn = duckdb.connect(str(tmp_path / "w.duckdb"))
+    try:
+        ensure_meta_table(conn)
+        conn.execute(f"CREATE SCHEMA gold; CREATE TABLE gold.t AS SELECT sum({big}::HUGEINT) AS total")
+        snap = _snapshot(conn, tmp_path, ["gold.t"], "x")
+        conn.execute("CREATE OR REPLACE TABLE gold.t AS SELECT 0 AS total")
+        assert _restore(conn, tmp_path, snap) == ["gold.t"]
+        assert conn.execute("SELECT typeof(total), total FROM gold.t").fetchone() == ("HUGEINT", big)
+    finally:
+        conn.close()
