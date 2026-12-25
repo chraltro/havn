@@ -182,7 +182,7 @@ Home shows whether your data is OK, and where to click if it is not:
 - **Query**: ad-hoc SQL. Select part of the SQL to run only that part. Named parameters such as `$region` get an input field and are bound on the server, so a value cannot change the query. **Export CSV** writes every row, not only those shown.
 - **Ask**: questions in words, answered from your metrics. See [Ask](ask.md).
 - **Tables**: every table and view by schema, with column types, profile and sample rows.
-- **DAG**: the graph of models, sources, seeds and exposures.
+- **DAG**: the graph of the models and the tables and scripts that feed them.
 - **Dashboards** and **Reports**: see [Dashboards and Sharing](dashboards-sharing.md).
 - **Data Sources**: connect databases, APIs and files. See [Connectors](connectors.md).
 

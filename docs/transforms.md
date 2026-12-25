@@ -669,7 +669,7 @@ Open a model from the file tree in the **Editor** tab (under **Build**). The edi
 
 **Run on save** builds the model every time you save it. The **Run** button in the top bar runs the whole project (ingest, transform, export). Its menu lets you choose the steps, rebuild unchanged models too, and run **Lint** or **Contracts**.
 
-The **DAG** tab (under **Data**) draws every model with its seeds, sources, ingest scripts and exposures. Hover over a node to see what it reads and what reads it; select one to see its column lineage. See [Lineage](lineage.md).
+The **DAG** tab (under **Data**) draws every model, the tables they read from outside, and the ingest scripts that load those. Hover over a node to see what it reads and what reads it; select one to see its column lineage. See [Lineage](lineage.md).
 
 ## Promoting Queries to Models
 
