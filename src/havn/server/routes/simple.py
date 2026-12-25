@@ -245,6 +245,14 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
     }
 
 
+def _name_taken(project_dir, plan: dict) -> bool:
+    """Whether the plan writes a file that exists with other content, which its check would refuse."""
+    from havn.engine.wizard.library import same_content
+
+    files = [(project_dir / str(f["path"]), str(f.get("content") or "")) for f in plan.get("files") or []]
+    return any(p.is_file() and not same_content(p.read_text(encoding="utf-8"), content) for p, content in files)
+
+
 def _ready_questions(conn, locale: str) -> list[dict]:
     """Ready questions the data can answer and nobody has saved an answer to, the way a person asks them."""
     from havn.engine.wizard import answers, library, registry, warehouse
@@ -257,7 +265,7 @@ def _ready_questions(conn, locale: str) -> list[dict]:
     for pb in registry.all_playbooks(project_dir).values():
         if len(out) == READY_QUESTIONS:
             break
-        if f"playbook:{pb.id}" in answered or not library.is_eligible(pb, columns):
+        if f"playbook:{pb.id}" in answered or not library.is_eligible(pb, columns) or _name_taken(project_dir, pb.plan):
             continue
         examples = pb.examples.get(locale) or pb.examples.get("en") or []
         out.append({"id": pb.id,

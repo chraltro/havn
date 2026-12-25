@@ -102,7 +102,9 @@ describe("choice", () => {
 
   it("sends the free text on Enter, and nothing while it is empty", async () => {
     const { user, send } = open(recorded("choose_source"));
-    expect(button("Fortsett")).toBeDisabled();
+    await user.click(button("Fortsett"));
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox")).toHaveFocus();
     await user.type(screen.getByLabelText("Med egne ord"), " Fiken {Enter}");
     expect(send).toHaveBeenCalledExactlyOnceWith("continue", { selected: [] }, "Fiken");
   });

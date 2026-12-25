@@ -300,6 +300,7 @@ h1 + .sv-lead, h1 + .sv-rows { margin-top: var(--sv-4); }
 
 fieldset.sv-rows { border: 0; }
 .sv-options > li { padding: 0; }
+.sv-panel > .sv-options:first-child > :first-child { margin-top: -14px; }
 .sv-option {
   display: grid;
   grid-template-columns: 1fr;

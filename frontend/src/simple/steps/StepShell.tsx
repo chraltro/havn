@@ -78,7 +78,9 @@ export default function StepShell(props: ShellProps) {
     held.current = document.activeElement;
     if (ask) {
       if (text.trim()) send(ask.id, () => ({ text: now.current.text.trim() }));
-    } else if (primary && !notReady) {
+    } else if (notReady) {
+      form.current?.querySelector<HTMLElement>("input[type=text], textarea")?.focus();
+    } else if (primary) {
       send(primary.id, () => now.current.answer?.() ?? {});
     }
   };
@@ -131,7 +133,7 @@ export default function StepShell(props: ShellProps) {
                   {a.label}
                 </ButtonLink>
               ) : a === primary ? (
-                <Button key={a.id} kind="primary" type="submit" form={FORM_ID} disabled={off || notReady}>
+                <Button key={a.id} kind="primary" type="submit" form={FORM_ID} disabled={off || (notReady && !step.free_text.enabled)}>
                   {a.label}
                 </Button>
               ) : (

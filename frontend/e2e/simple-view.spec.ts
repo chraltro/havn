@@ -197,13 +197,13 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         await expect(checks.filter({ hasText: "Hver sum stemmer med radene bak" })).toContainText("Stemmer");
         await expect(checks.filter({ hasText: "Salgsinntekter i hovedboken" })).toContainText(/Begge gir [\d\s]+,\d\d/);
         await button(page, "Vis tallene").click();
-        await expect(page.getByRole("table")).toBeVisible();
+        await expect(page.locator(".sv-table")).toBeVisible();
         await fits();
         await shot("08-answer-open");
       });
 
       await test.step("9. the rows behind one number", async () => {
-        const number = page.getByRole("table").getByRole("button").first();
+        const number = page.locator(".sv-table").getByRole("button").first();
         const value = ((await number.textContent()) ?? "").trim();
         await number.click();
         const panel = page.getByRole("dialog");
