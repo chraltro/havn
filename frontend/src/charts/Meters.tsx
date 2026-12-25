@@ -36,7 +36,8 @@ export function gauge(input: Input, width: number, height: number): Drawing | st
   const name = input.columns[found.column];
   const color = input.paint([name])(name);
   const ends = [num.axis(low), num.axis(high)];
-  const outer = Math.max(12, Math.min(width / 2 - 4, height - text * 1.8));
+  // A whole screen for one number would leave the number lost inside it.
+  const outer = Math.max(12, Math.min(width / 2 - 4, height - text * 1.8, text * 20));
   const thick = Math.max(6, outer * 0.2);
   const [cx, cy] = [width / 2, (height + outer - text * 1.5) / 2];
   const share = within((found.value - low) / (high - low));
@@ -47,7 +48,7 @@ export function gauge(input: Input, width: number, height: number): Drawing | st
       <>
         <path className="hv-track" d={wedge(cx, cy, outer, outer - thick, -0.25, 0.25)} />
         {share > 0 && <path className="hv-slice" style={{ "--hv-c": color } as object} d={wedge(cx, cy, outer, outer - thick, -0.25, -0.25 + share / 2)} />}
-        <text x={cx} y={cy - 2} textAnchor="middle" className="hv-big" fontSize={Math.min(34, ((outer - thick) * 1.7) / Math.max(2.4, said.length * 0.6))}>
+        <text x={cx} y={cy - 2} textAnchor="middle" className="hv-big" fontSize={Math.min(Math.max(34, outer * 0.2), ((outer - thick) * 1.7) / Math.max(2.4, said.length * 0.6))}>
           {said}
         </text>
         <text x={cx - outer + thick / 2} y={cy + text * 1.3} textAnchor={wide(ends[0], text) > thick ? "start" : "middle"} dx={wide(ends[0], text) > thick ? -thick / 2 : 0}>

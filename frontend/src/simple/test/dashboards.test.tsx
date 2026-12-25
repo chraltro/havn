@@ -134,6 +134,18 @@ describe("changing a dashboard", () => {
     await waitFor(() => expect(last(calls)).toEqual([`POST ${AT}/tiles`, { answer: b.answer, form: b.form, size: b.size, title: "", at: 1 }]));
   });
 
+  it("draws a tile from the engineer view in the form it has there", async () => {
+    const drawn: TileData = {
+      ...board().tiles[1], id: "w8", source: "sql", answer: null, title: "Salg", form: "chart", forms: [], trust: null, chart_type: "donut",
+      config: { _visual: { columnDisplayNames: { n: "Antall" } } },
+      result: { columns: ["by", "n"], rows: [["Oslo", 3], ["Bergen", 1]], truncated: false },
+    };
+    await editing(board({ tiles: [drawn] }));
+    const tile = document.querySelector<HTMLElement>('[data-tile="w8"]')!;
+    expect(tile.querySelectorAll(".hv-slice")).toHaveLength(2);
+    expect(tile).toHaveTextContent("75 %");
+  });
+
   it("asks before it removes a tile that cannot be made again here", async () => {
     const sql: TileData = {
       ...board().tiles[1], id: "w9", source: "sql", answer: null, title: "Laget for hånd", form: "table", forms: [], trust: null,
