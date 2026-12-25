@@ -321,7 +321,7 @@ Watcher: Transform completed
 
 ### Via API
 
-`GET /api/scheduler` returns the scheduled streams with their time zone, overlap policy and next run. Scheduled jobs are in `GET /api/orchestration/jobs`.
+`GET /api/scheduler` returns the scheduled streams with their time zone, overlap policy and next run. Scheduled jobs are in `GET /api/jobs`.
 
 ```json
 {
