@@ -98,6 +98,15 @@ All notable changes to havn are documented in this file.
 
 ### Changed
 
+- **One set of charts everywhere.** Dashboards, published pages, Ask, the query
+  page and the simple view draw charts the same way: one value axis, readable
+  dates, the same eight colours in the same order, and exact numbers with the
+  pointer or the arrow keys. Saved dashboards open as before and take the new
+  look. A combo chart whose numbers differ much in size gets two panels instead
+  of two axes. See `docs/dashboards-sharing.md`.
+- The widget editor's preview is the widget itself, with all its settings, and
+  an opened widget keeps its chart type. "Log scale" and "Label rotation" are
+  gone: they never did anything.
 - The first page of the simple view says what havn does and offers to connect a
   data source, near the top, before there is any data. Of the work left half
   done it shows the newest piece and folds the rest.
