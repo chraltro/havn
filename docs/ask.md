@@ -7,7 +7,7 @@ Two features that keep AI work inside what havn can check.
   `metrics/*.yml`. havn validates that choice, compiles it with the semantic
   layer and runs it read-only. The model never writes the SQL.
 - **Verified agent changes**: when a coding agent edits model files, the edits
-  become a *change set*. havn verifies it before you can apply it: validation,
+  become a change set. havn verifies it before you can apply it: validation,
   the bind pass, unit tests, contracts and a data diff of a scratch build.
 
 ## Ask
@@ -20,7 +20,7 @@ havn ask "average order value" --save-suggestion
 havn ask --eval tests/ask/*.yml       # measure accuracy on your catalog
 ```
 
-In the web UI: **Data → Ask**. AI agents use the `ask` MCP tool.
+In the web UI: **Data > Ask**. AI agents use the `ask` MCP tool.
 
 ### What an answer contains
 
@@ -52,7 +52,7 @@ question is reported as unanswerable with those errors.
 
 With `ai.exploratory_sql: true`, an unanswerable question offers **Try
 exploratory SQL**. The model then writes a SELECT from the table and column
-list. The answer is labelled *unverified*, and the SQL still goes through the
+list. The answer is labelled **unverified**, and the SQL still goes through the
 governed read path: read-only validation, masking, the row cap and the
 per-role timeout.
 
