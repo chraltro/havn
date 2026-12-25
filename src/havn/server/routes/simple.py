@@ -175,6 +175,7 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
             "rows": rows,
             "last_sync_at": _stamp(ran),
             "status": "ok" if status == "success" else ("failed" if status else "never"),
+            "test_server": bool(entry.get("test_server")),
         })
 
     metrics = _metrics()

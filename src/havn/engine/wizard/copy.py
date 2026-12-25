@@ -65,13 +65,14 @@ COPY: dict[str, dict[str, str]] = {
     # --- new_source ----------------------------------------------------------
     "choose_source.title": {"nb": "Hvor ligger dataene?", "en": "Where is the data?"},
     "choose_source.placeholder": {
-        "nb": "Eller skriv hva du bruker, for eksempel Fiken",
-        "en": "Or type what you use, for example Fiken",
+        "nb": "Eller skriv hva du bruker, for eksempel Tripletex",
+        "en": "Or type what you use, for example Tripletex",
     },
     "choose_source.engineer_made": {
         "nb": "{source} er allerede koblet til fra ingeniørvisningen. Tilkoblingen må endres der.",
         "en": "{source} is already connected from the engineer view. Change the connection there.",
     },
+    "source.test_server": {"nb": "Testserver, ikke {source}.", "en": "Test server, not {source}."},
     "credentials.again": {
         "nb": "{source} er allerede koblet til. Fortsetter du, erstatter den nye tilkoblingen den gamle, "
               "og svarene du har bygger på dataene du kobler til nå.",

@@ -55,6 +55,12 @@ def _source_label(ctx: Ctx) -> str:
     return pick(src.label, ctx.locale) if src else ctx.data["source"]
 
 
+def _on_test_server(connector: str) -> bool:
+    """Whether this source's requests go to a stand-in set up by whoever runs havn."""
+    ask = getattr(_connector(connector), "on_test_server", None)
+    return bool(ask and ask())
+
+
 def _connected(ctx: Ctx, connector: str) -> str | None:
     """The connection this source already has.
 
@@ -307,9 +313,14 @@ def _credentials_step(ctx: Ctx) -> dict:
     guide = _guide(library.source(ctx.data["source"]), ctx.locale)
     if guide:
         props["guide"] = guide
+    label = _source_label(ctx)
+    body = [ctx.t("source.test_server", source=label)] if _on_test_server(ctx.data["source"]) else []
+    body.append(ctx.t("credentials.body"))
+    if again:
+        body.append(ctx.t("credentials.again", source=label))
     return make_step(
-        "credentials", "form", ctx.t("credentials.title", source=_source_label(ctx)),
-        body=ctx.t("credentials.body") + (" " + ctx.t("credentials.again", source=_source_label(ctx)) if again else ""),
+        "credentials", "form", ctx.t("credentials.title", source=label),
+        body=" ".join(body),
         props=props,
         actions=[
             action("test", ctx.t("credentials.test"), "primary"),
@@ -438,6 +449,7 @@ def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     rt = ctx.rt
     handle.task("setup", "running")
     config = _resolve(ctx.data.get("config") or {}, rt.project_dir)
+    test_server = _on_test_server(ctx.data["source"])
     result = setup_connector(
         rt.project_dir, ctx.data["source"], ctx.data["connection"], config,
         tables=list(ctx.data.get("tables") or []) or None, schedule=None,
@@ -470,9 +482,11 @@ def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     if not loaded:
         raise WizardProblem(ctx.t("problem.run_failed", message="no tables were loaded"))
     ctx.data["loaded"] = loaded
-    _record_connection(rt.project_dir, ctx.data["connection"], {
-        "connector": ctx.data["source"], "script": rel, "tables": [t["name"] for t in loaded],
-    })
+    entry = {"connector": ctx.data["source"], "script": rel, "tables": [t["name"] for t in loaded]}
+    if test_server:
+        entry["test_server"] = True
+    ctx.data["test_server"] = test_server
+    _record_connection(rt.project_dir, ctx.data["connection"], entry)
     handle.task("count", "done", num(sum(t["row_count"] for t in loaded), ctx.locale))
     return "column_review"
 
@@ -649,6 +663,8 @@ def _source_done_step(ctx: Ctx) -> dict:
     loaded = ctx.data.get("loaded") or []
     text = ctx.t("source_done.text", rows=num(sum(t["row_count"] for t in loaded), ctx.locale),
                  tables=len(loaded), source=_source_label(ctx))
+    if ctx.data.get("test_server"):
+        text = ctx.t("source.test_server", source=_source_label(ctx)) + " " + text
     return make_step(
         "source_done", "message", ctx.t("source_done.title"),
         props={"tone": "success", "text": text},

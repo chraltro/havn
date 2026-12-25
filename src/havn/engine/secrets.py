@@ -13,6 +13,11 @@ import re
 from pathlib import Path
 
 
+#: Read from the environment the server was started with. A project's .env is
+#: written through the API, so there they are kept as text and never take effect.
+OPERATOR_ONLY = frozenset({"HAVN_TRIPLETEX_URL"})
+
+
 def load_env(project_dir: Path) -> dict[str, str]:
     """Load secrets from .env file into os.environ. Returns loaded keys."""
     env_path = project_dir / ".env"
@@ -32,7 +37,8 @@ def load_env(project_dir: Path) -> dict[str, str]:
         # Strip surrounding quotes
         if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
             value = value[1:-1]
-        os.environ[key] = value
+        if key not in OPERATOR_ONLY:
+            os.environ[key] = value
         loaded[key] = value
 
     return loaded
@@ -91,7 +97,8 @@ def set_secret(project_dir: Path, key: str, value: str) -> None:
         os.chmod(env_path, 0o600)
     except OSError:
         pass
-    os.environ[key] = value
+    if key not in OPERATOR_ONLY:
+        os.environ[key] = value
 
 
 def delete_secret(project_dir: Path, key: str) -> bool:
@@ -113,7 +120,8 @@ def delete_secret(project_dir: Path, key: str) -> bool:
 
     if found:
         env_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        os.environ.pop(key, None)
+        if key not in OPERATOR_ONLY:
+            os.environ.pop(key, None)
 
     return found
 

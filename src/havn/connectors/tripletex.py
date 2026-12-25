@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import inspect
+import ipaddress
+import os
 import re
 from datetime import date
 from typing import Any
+from urllib.parse import urlsplit
 
 from havn.engine.connector import (
     BaseConnector,
@@ -22,6 +25,46 @@ _DESCRIPTIONS = {
     "tripletex_ledger_posting": "Postings in the general ledger",
 }
 _REF = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$")
+
+
+#: Set by whoever runs havn, to demonstrate against a stand-in for Tripletex.
+SERVER_VARIABLE = "HAVN_TRIPLETEX_URL"
+_ONE_LABEL = re.compile(r"^[a-z]([a-z0-9_-]*[a-z0-9])?$")
+
+
+def test_server(required: bool = False) -> str | None:
+    """The address in ``HAVN_TRIPLETEX_URL``, which every request goes to instead of Tripletex, or None.
+
+    The token is sent there, so plain http is accepted only for this machine
+    and for a host name without dots, which is a container on the same
+    network. ``required`` is for the script of a source that was connected
+    to such a server: without the address it must not turn to Tripletex.
+    """
+    url = os.environ.get(SERVER_VARIABLE, "").strip()
+    if not url:
+        if required:
+            raise ValueError(f"This source was connected to a test server, and {SERVER_VARIABLE} is not set")
+        return None
+    refused = ValueError(f"{SERVER_VARIABLE} must be an https address, or http for this machine or a host name without dots")
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        parts.port  # noqa: B018 - raises for one that is not a number
+    except ValueError:
+        raise refused from None
+    if parts.scheme not in ("http", "https") or not host or parts.username or parts.password or parts.query or parts.fragment:
+        raise refused
+    if parts.scheme == "http" and not _ONE_LABEL.match(host):
+        try:
+            near = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            near = False
+        if not near:
+            raise refused
+    return url.rstrip("/")
+
+
+test_server.__test__ = False  # not a test, whatever pytest makes of the name
 
 
 def _start_date(config: dict[str, Any]) -> date:
@@ -75,14 +118,24 @@ class TripletexConnector(BaseConnector):
         missing = [name for name, value in tokens.items() if not value.strip()]
         if missing:
             return {"success": False, "code": "token_missing", "error": f"{' and '.join(missing)} is required"}, None
+        try:
+            base = test_server() or BASE_URLS[config.get("environment") or "production"]
+        except ValueError as e:
+            return {"success": False, "error": str(e)}, None
         # Someone is waiting for this answer, so a long rate limit is reported instead of sat out.
-        client = Tripletex(BASE_URLS[config.get("environment") or "production"], **tokens, max_wait=5,
-                           company_id=config.get("company_id") or 0)
+        client = Tripletex(base, **tokens, max_wait=5, company_id=config.get("company_id") or 0)
         try:
             client.check()
         except TripletexError as e:
             return {"success": False, "code": e.reason, "error": str(e)}, client
         return {"success": True}, client
+
+    def on_test_server(self) -> bool:
+        """Whether requests go to a stand-in that whoever runs havn has set up, and not to Tripletex."""
+        try:
+            return test_server() is not None
+        except ValueError:
+            return True
 
     def test_connection(self, config: dict[str, Any]) -> dict:
         return self._checked(config)[0]
@@ -140,11 +193,14 @@ class TripletexConnector(BaseConnector):
         company = int(str(config.get("company_id") or "").strip() or 0)
         if company:
             login.append(f"    company_id={company},")
+        # Asked for at every load, so a scheduled one follows the variable too.
+        elsewhere = test_server() is not None
         lines = [
             "import os",
+            *(["", "from havn.connectors.tripletex import test_server"] if elsewhere else []),
             "",
             "client = Tripletex(",
-            f'    "{base}",',
+            "    test_server(required=True)," if elsewhere else f'    "{base}",',
             *login,
             ")",
             f"start = date({start.year}, {start.month}, {start.day})",

@@ -4,6 +4,13 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`HAVN_TRIPLETEX_URL`** points the Tripletex connector at a stand-in server,
+  for demonstrations without an account. Only the environment `havn serve` was
+  started with can set it, and the simple view says that the data is from a test
+  server.
+
 ## [0.5.0] - 2026-12-22
 
 ### Added

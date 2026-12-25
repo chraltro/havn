@@ -68,6 +68,21 @@ Tripletex test account, is set up from the engineer view or with
 The connector is built from Tripletex's API document and has not yet been run
 against a real account.
 
+### Demonstrate without an account
+
+Whoever runs havn can set `HAVN_TRIPLETEX_URL` in the environment of
+`havn serve` to the address of a server that stands in for Tripletex, for
+example `http://tripletex-mock:8080/v2`. Every request then goes there, token
+included, from the wizard and from every later load. Plain http is accepted for
+this machine and for a host name without dots, such as a container on the same
+network; anything else must be https. The token step, the last step and the
+sources page then say "Test server, not Tripletex".
+
+The variable has to be in the server's own environment: it is not read from a
+project's `.env`, and no form or API call sets it. A source connected this way
+stops loading, with an error, when the variable is gone. It does not turn to
+Tripletex.
+
 ## One connection per source
 
 Each source loads into its own fixed tables, so a project has one connection to

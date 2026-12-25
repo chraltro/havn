@@ -109,6 +109,8 @@ export interface Source {
   rows: number;
   last_sync_at: string | null;
   status: "ok" | "failed" | "never";
+  /** The rows came from a stand-in for the system the source is named after. */
+  test_server?: boolean;
 }
 
 export interface Home {

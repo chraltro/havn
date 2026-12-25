@@ -57,6 +57,7 @@ function SourceLine({ source }: { source: Source }) {
         rows: whole(locale, source.rows),
         when: when(locale, source.last_sync_at),
       })}
+      {source.test_server && ` ${t("sources.test_server", { source: source.label })}.`}
     </p>
   );
 }

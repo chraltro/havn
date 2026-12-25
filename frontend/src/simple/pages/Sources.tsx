@@ -90,6 +90,7 @@ export default function Sources({ source }: { source: string | null }) {
                   })}
                 </span>
               </span>
+              {s.test_server && <b>{t("sources.test_server", { source: s.label })}</b>}
               <span className="sv-small">
                 {t("sources.rows", { tables: s.tables.length, rows: whole(locale, s.rows) })}
               </span>

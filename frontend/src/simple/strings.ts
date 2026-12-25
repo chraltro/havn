@@ -108,6 +108,7 @@ export const STRINGS = {
   "sources.rows": { nb: "{tables} tabeller, {rows} rader", en: "{tables} tables, {rows} rows" },
   "sources.loaded": { nb: "Hentet {when}", en: "Loaded {when}" },
   "sources.failed": { nb: "Siste henting feilet {when}", en: "The last load failed {when}" },
+  "sources.test_server": { nb: "Testserver, ikke {source}", en: "Test server, not {source}" },
   "sources.never": { nb: "Ikke hentet ennå", en: "Not loaded yet" },
   "sources.columns": { nb: "Velg hva språkmodellen får se", en: "Choose what the language model may see" },
   "sources.columns_title": { nb: "Hva får språkmodellen se fra {source}?", en: "What may the language model see from {source}?" },
