@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import "./monacoSetup";
+import "./editor/monacoSetup";
 import MonacoEditor from "@monaco-editor/react";
 import { api } from "./api";
-import { drafts, hasUnsavedNotebooks } from "./notebookDrafts";
-import { ensureSqlLanguageSupport } from "./sqlLanguageSupport";
+import { drafts } from "./notebookDrafts";
+import { ensureSqlLanguageSupport } from "./editor/sqlLanguageSupport";
 
 const LINE_HEIGHT = 19;
 const MIN_CELL_LINES = 3;
@@ -142,9 +142,6 @@ const DEFAULT_INGEST = {
   connection: "",
   options: {},
 };
-
-// Unsaved notebooks, by name: see notebookDrafts.js.
-export { hasUnsavedNotebooks };
 
 function newCellId() {
   return "cell_" + Math.random().toString(36).slice(2, 8);
@@ -695,10 +692,8 @@ function MarkdownCell({ cell, onUpdate, onDelete }) {
 }
 
 export default function NotebookPanel({ openPath }) {
-  const [notebooks, setNotebooks] = useState([]);
   const [active, setActive] = useState(null);
   const [notebook, setNotebook] = useState(null);
-  const [newName, setNewName] = useState("");
   const [runningAll, setRunningAll] = useState(false);
   const [cellsWidth, setCellsWidth] = useState(() => parseInt(localStorage.getItem("havn_notebook_width") || "900", 10));
   const resizingRef = useRef(false);
@@ -728,8 +723,7 @@ export default function NotebookPanel({ openPath }) {
 
   async function loadList() {
     try {
-      const data = await api.listNotebooks();
-      setNotebooks(data);
+      await api.listNotebooks();
     } catch (e) { setNbError(e.message || "Failed to load notebooks"); }
   }
 
@@ -752,22 +746,6 @@ export default function NotebookPanel({ openPath }) {
       setSaveState(null);
     } catch (e) {
       setNbError(e.message || "Failed to open notebook");
-    }
-  }
-
-  async function createNotebook() {
-    const name = newName.trim().replace(/\s+/g, "_") || "untitled";
-    setNbError(null);
-    try {
-      const nb = withCellIds(await api.createNotebook(name, name));
-      setNewName("");
-      await loadList();
-      setActive(name);
-      setNotebook(nb);
-      setSavedNotebook(nb);
-      setSaveState(null);
-    } catch (e) {
-      setNbError(e.message || "Failed to create notebook");
     }
   }
 
@@ -999,19 +977,9 @@ export default function NotebookPanel({ openPath }) {
 
 const s = {
   container: { display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" },
-  listHeader: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", borderBottom: "1px solid var(--havn-border)" },
-  title: { fontSize: "13px", fontWeight: 600 },
-  newRow: { display: "flex", gap: "8px", flex: 1 },
-  input: { flex: 1, padding: "6px 10px", background: "var(--havn-bg-tertiary)", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-text)", fontSize: "13px" },
   btn: { padding: "4px 12px", background: "var(--havn-btn-bg)", border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-text)", cursor: "pointer", fontSize: "11px", fontWeight: 500 },
-  list: { flex: 1, overflow: "auto", padding: "8px" },
   empty: { color: "var(--havn-text-dim)", textAlign: "center", padding: "24px" },
-  nbItem: { padding: "10px 12px", borderRadius: "var(--havn-radius-lg)", cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px", border: "1px solid var(--havn-border)" },
-  nbName: { fontWeight: 500, fontSize: "13px" },
-  nbMeta: { color: "var(--havn-text-secondary)", fontSize: "12px" },
-  nbPath: { fontFamily: "var(--havn-font-mono)", fontSize: "11px", color: "var(--havn-text-dim)" },
   nbHeader: { display: "flex", alignItems: "center", gap: "12px", padding: "8px 12px", borderBottom: "1px solid var(--havn-border)" },
-  backBtn: { padding: "4px 12px", background: "var(--havn-btn-bg)", border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius-lg)", color: "var(--havn-text)", cursor: "pointer", fontSize: "11px", fontWeight: 500 },
   nbTitle: { fontWeight: 600, fontSize: "14px", flex: 1 },
   saveStatus: { fontSize: "11px", color: "var(--havn-text-secondary)", whiteSpace: "nowrap" },
   unsaved: { fontSize: "11px", color: "var(--havn-accent)", fontWeight: 600, whiteSpace: "nowrap" },
@@ -1036,7 +1004,6 @@ const cs = {
   toggleBtn: { padding: "2px 8px", background: "none", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius)", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: "10px", fontWeight: 600 },
   duration: { color: "var(--havn-text-secondary)", fontSize: "11px" },
   codeInput: { width: "100%", padding: "8px 12px", background: "transparent", border: "none", color: "var(--havn-text)", fontFamily: "var(--havn-font-mono)", fontSize: "13px", resize: "vertical", outline: "none", boxSizing: "border-box", lineHeight: 1.5 },
-  mdInput: { width: "100%", padding: "8px 12px", background: "transparent", border: "none", color: "var(--havn-text)", fontSize: "13px", resize: "vertical", outline: "none", boxSizing: "border-box", lineHeight: 1.5 },
   // The ONE scroll container for a cell's output, both ways: a table header
   // only sticks to its nearest scroller, so nothing in between may scroll (an
   // overflow-x wrapper silently scrolls vertically too, and never does).

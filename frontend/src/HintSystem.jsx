@@ -181,17 +181,6 @@ export function useHint(id) {
 }
 
 /**
- * Hook: sets a flag in the shared hint state.
- * Components call this to signal conditions.
- */
-export function useHintTrigger(key, value) {
-  const ctx = useContext(HintContext);
-  useEffect(() => {
-    if (ctx) ctx.setTrigger(key, value);
-  }, [ctx, key, value]);
-}
-
-/**
  * Hook: returns the setTrigger function for imperative use.
  */
 export function useHintTriggerFn() {

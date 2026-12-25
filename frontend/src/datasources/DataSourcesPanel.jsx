@@ -1,0 +1,395 @@
+import React, { useState, useEffect } from "react";
+import { api } from "../api";
+import { useHintTriggerFn } from "../HintSystem";
+import { clickable } from "../a11y";
+import LoadError, { loadErrorMessage } from "../LoadError";
+import { st } from "./styles";
+import { CDCSection } from "./CDCSection";
+import { useConnectorSetup } from "./useConnectorSetup";
+import { ConnectorSetupWizard } from "./ConnectorSetupWizard";
+import { FileImportForm, FilePreview } from "./FileImport";
+import { DatabaseImportForm } from "./DatabaseImportForm";
+import { NoConnectors, ConnectorList, ActiveConnectors } from "./ConnectorList";
+import { MethodGrid } from "./MethodGrid";
+
+/**
+ * Unified Data Sources panel — merges the old Import and Connectors panels
+ * into a single flow. Users pick a method (file, database, connector) and
+ * can optionally make it recurring at the end.
+ */
+export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged }) {
+  const [view, setView] = useState("home"); // "home", "file", "database", "connector-catalog", "connector-setup", "manage"
+  const [configured, setConfigured] = useState([]);
+  const [available, setAvailable] = useState([]);
+  const [loading, setLoading] = useState(true);
+  // available / configured / health -> message. A failed load must not look like a fresh install.
+  const [loadErrors, setLoadErrors] = useState({});
+  const setHintTrigger = useHintTriggerFn();
+
+  // File import state
+  const [filePath, setFilePath] = useState("");
+  const [targetSchema, setTargetSchema] = useState("landing");
+  const [targetTable, setTargetTable] = useState("");
+  const [preview, setPreview] = useState(null);
+  const [importing, setImporting] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadedFile, setUploadedFile] = useState(null);
+
+  // Database connection state
+  const [connType, setConnType] = useState("postgres");
+  const [connParams, setConnParams] = useState({ host: "localhost", port: "5432", database: "", user: "", password: "" });
+  const [connTables, setConnTables] = useState([]);
+  const [connTested, setConnTested] = useState(false);
+  const [sourceTable, setSourceTable] = useState("");
+
+  const [syncing, setSyncing] = useState(null);
+  const [health, setHealth] = useState({});
+  const [successBanner, setSuccessBanner] = useState(null);
+
+  const setup = useConnectorSetup({ addOutput, onDataChanged, setView, setHintTrigger, loadData });
+  const { selectedType, startSetup } = setup;
+
+  useEffect(() => { loadData(); }, []);
+
+  // Auto-dismiss success banner after 8 seconds
+  useEffect(() => {
+    if (!successBanner) return;
+    const timer = setTimeout(() => setSuccessBanner(null), 8000);
+    return () => clearTimeout(timer);
+  }, [successBanner]);
+
+  async function loadData() {
+    setLoading(true);
+    try {
+      const [availR, confR, healthR] = await Promise.allSettled([
+        api.listAvailableConnectors(),
+        api.listConfiguredConnectors(),
+        api.getConnectorHealth(),
+      ]);
+      const avail = availR.status === "fulfilled" ? availR.value : [];
+      const conf = confR.status === "fulfilled" ? confR.value : [];
+      const healthData = healthR.status === "fulfilled" ? healthR.value : [];
+      const errors = {};
+      for (const [key, r] of Object.entries({ available: availR, configured: confR, health: healthR })) {
+        if (r.status === "rejected") errors[key] = loadErrorMessage(r.reason);
+      }
+      setLoadErrors(errors);
+      setAvailable(avail);
+      setConfigured(conf);
+      // Index health by target
+      const hMap = {};
+      let hasStale = false;
+      const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+      for (const h of healthData) {
+        hMap[h.target] = h;
+        if (h.started_at && new Date(h.started_at).getTime() < sevenDaysAgo) {
+          hasStale = true;
+        }
+      }
+      setHealth(hMap);
+      if (hasStale) setHintTrigger("connectorStale", true);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // --- File import ---
+  async function handleUpload(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    setUploading(true);
+    try {
+      const result = await api.uploadFile(file);
+      setUploadedFile(result);
+      setFilePath(result.path);
+      setTargetTable(file.name.split(".")[0].replace(/[^a-zA-Z0-9_]/g, "_"));
+      addOutput("info", `Uploaded ${result.name} (${(result.size / 1024).toFixed(1)}KB)`);
+    } catch (e) {
+      addOutput("error", `Upload failed: ${e.message}`);
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function doPreview() {
+    try {
+      const data = await api.previewFile(filePath, targetSchema, targetTable);
+      setPreview(data);
+      addOutput("info", `Preview: ${data.total_preview} rows, ${data.columns.length} columns`);
+    } catch (e) {
+      addOutput("error", `Preview failed: ${e.message}`);
+    }
+  }
+
+  async function doFileImport() {
+    setImporting(true);
+    try {
+      const result = await api.importFile(filePath, targetSchema, targetTable || undefined);
+      if (result.status === "success") {
+        addOutput("info", `Imported ${result.rows} rows into ${result.table} (${result.duration_ms}ms)`);
+        setSuccessBanner({ rows: result.rows, table: result.table });
+        onDataChanged?.();
+        goHome();
+      } else {
+        addOutput("error", `Import failed: ${result.error}`);
+      }
+    } catch (e) {
+      addOutput("error", `Import error: ${e.message}`);
+    }
+    setImporting(false);
+  }
+
+  // --- Database import ---
+  async function testConnection() {
+    const params = { ...connParams, port: parseInt(connParams.port) || 5432 };
+    try {
+      const result = await api.testConnection(connType, params);
+      if (result.success) {
+        setConnTested(true);
+        setConnTables(result.tables || []);
+        addOutput("info", `Connected! Found ${result.tables.length} tables.`);
+      } else {
+        addOutput("error", `Connection failed: ${result.error}`);
+      }
+    } catch (e) {
+      addOutput("error", `Connection error: ${e.message}`);
+    }
+  }
+
+  async function doDbImport() {
+    setImporting(true);
+    try {
+      const params = { ...connParams, port: parseInt(connParams.port) || 5432 };
+      const result = await api.importFromConnection(connType, params, sourceTable, targetSchema, targetTable || undefined);
+      if (result.status === "success") {
+        addOutput("info", `Imported ${result.rows} rows into ${result.table} (${result.duration_ms}ms)`);
+        setSuccessBanner({ rows: result.rows, table: result.table });
+        onDataChanged?.();
+        goHome();
+      } else {
+        addOutput("error", `Import failed: ${result.error}`);
+      }
+    } catch (e) {
+      addOutput("error", `Import error: ${e.message}`);
+    }
+    setImporting(false);
+  }
+
+  async function doSync(name) {
+    setSyncing(name);
+    addOutput("info", `Syncing connection "${name}"...`);
+    try {
+      const result = await api.syncConnector(name);
+      if (result.status === "success") {
+        addOutput("info", `Synced "${name}" (${result.duration_ms}ms)`);
+        onDataChanged?.();
+      } else {
+        addOutput("error", `Sync failed for "${name}": ${result.error}`);
+      }
+    } catch (e) {
+      addOutput("error", `Sync error: ${e.message}`);
+    } finally {
+      setSyncing(null);
+    }
+  }
+
+  async function doRemove(name) {
+    if (showConfirm && !(await showConfirm("Remove Connector", `Remove connector "${name}"? This deletes the ingest script and config.`, "Remove", true))) return;
+    if (!showConfirm && !confirm(`Remove connector "${name}"? This deletes the ingest script and config.`)) return;
+    try {
+      await api.removeConnector(name);
+      addOutput("info", `Removed connector "${name}"`);
+      await loadData();
+    } catch (e) {
+      addOutput("error", `Remove failed: ${e.message}`);
+    }
+  }
+
+  async function doRegenerate(name) {
+    // Regenerating rewrites the script from the connector config, so any hand
+    // edits to it are lost.
+    const msg = `Regenerate ingest/${name}.py from the connector config? Any edits you made to that script will be overwritten.`;
+    if (showConfirm && !(await showConfirm("Regenerate Script", msg, "Regenerate", true))) return;
+    if (!showConfirm && !confirm(msg)) return;
+    try {
+      const result = await api.regenerateConnector(name);
+      if (result.status === "success") {
+        addOutput("info", `Regenerated script for "${name}" — ${result.script_path}`);
+      } else {
+        addOutput("error", `Regenerate failed: ${result.error}`);
+      }
+    } catch (e) {
+      addOutput("error", `Regenerate error: ${e.message}`);
+    }
+  }
+
+  function goHome() {
+    setView("home");
+    setPreview(null);
+    setUploadedFile(null);
+    setFilePath("");
+    setTargetTable("");
+    setConnTested(false);
+    setSourceTable("");
+  }
+
+  if (loading) {
+    return <div style={st.container}><div style={st.center}>Loading...</div></div>;
+  }
+
+  // --- Connector setup wizard ---
+  if (view === "connector-setup" && selectedType) {
+    return (
+      <div style={st.container}>
+        <div style={st.header}>
+          <span style={st.title}>Set up {selectedType.display_name}</span>
+          <button onClick={goHome} style={st.btnText}>Cancel</button>
+        </div>
+        <div style={st.content}>
+          <ConnectorSetupWizard {...setup} />
+        </div>
+      </div>
+    );
+  }
+
+  // --- Connector catalog ---
+  if (view === "connector-catalog") {
+    return (
+      <div style={st.container}>
+        <div style={st.header}>
+          <span style={st.title}>Choose a Connector</span>
+          <button onClick={goHome} style={st.btnText}>Back</button>
+        </div>
+        <div style={st.content}>
+          {loadErrors.available !== undefined && (
+            <LoadError what="connector types" error={loadErrors.available} onRetry={loadData} style={{ marginBottom: 12 }} />
+          )}
+          <div style={st.catalog}>
+            {available.map((c) => (
+              <div key={c.name} style={st.card} onClick={() => startSetup(c)} {...clickable(() => startSetup(c), `Set up ${c.display_name}`)}
+                onMouseEnter={(e) => e.currentTarget.style.borderColor = "var(--havn-accent)"}
+                onMouseLeave={(e) => e.currentTarget.style.borderColor = ""}>
+                <div style={st.cardName}>{c.display_name}</div>
+                <div style={st.cardDesc}>{c.description}</div>
+                <div style={st.cardMeta}>
+                  <span style={st.cardType}>{c.name}</span>
+                  {c.default_schedule && <span style={st.cardSchedule}>{c.default_schedule}</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // --- File import ---
+  if (view === "file") {
+    return (
+      <div style={st.container}>
+        <div style={st.header}>
+          <span style={st.title}>Import file</span>
+          <button onClick={goHome} style={st.btnText}>Back</button>
+        </div>
+        <div style={st.content}>
+          <FileImportForm
+            filePath={filePath} setFilePath={setFilePath} targetSchema={targetSchema}
+            setTargetSchema={setTargetSchema} targetTable={targetTable}
+            setTargetTable={setTargetTable} importing={importing} uploading={uploading}
+            uploadedFile={uploadedFile} handleUpload={handleUpload} doPreview={doPreview}
+            doFileImport={doFileImport}
+          />
+
+          {preview && (
+            <FilePreview preview={preview} />
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // --- Database import ---
+  if (view === "database") {
+    return (
+      <div style={st.container}>
+        <div style={st.header}>
+          <span style={st.title}>Import from Database</span>
+          <button onClick={goHome} style={st.btnText}>Back</button>
+        </div>
+        <div style={st.content}>
+          <DatabaseImportForm
+            targetSchema={targetSchema} setTargetSchema={setTargetSchema} targetTable={targetTable}
+            setTargetTable={setTargetTable} importing={importing} connType={connType}
+            setConnType={setConnType} connParams={connParams} setConnParams={setConnParams}
+            connTables={connTables} connTested={connTested} setConnTested={setConnTested}
+            sourceTable={sourceTable} setSourceTable={setSourceTable}
+            testConnection={testConnection} doDbImport={doDbImport}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  // --- Manage existing connectors ---
+  if (view === "manage") {
+    return (
+      <div style={st.container}>
+        <div style={st.header}>
+          <span style={st.title}>Manage Connectors</span>
+          <button onClick={goHome} style={st.btnText}>Back</button>
+        </div>
+        <div style={st.content}>
+          {loadErrors.configured !== undefined ? (
+            <LoadError what="connectors" error={loadErrors.configured} onRetry={loadData} />
+          ) : configured.length === 0 ? (
+            <NoConnectors goHome={goHome} />
+          ) : (
+            <ConnectorList
+              configured={configured} syncing={syncing} health={health} doSync={doSync}
+              doRemove={doRemove} doRegenerate={doRegenerate}
+            />
+          )}
+          <CDCSection addOutput={addOutput} />
+        </div>
+      </div>
+    );
+  }
+
+  // --- Home: choose method ---
+  return (
+    <div style={st.container}>
+      <div style={st.header}>
+        <span style={st.title}>Data Sources</span>
+        {configured.length > 0 && (
+          <button onClick={() => setView("manage")} style={st.btn}>
+            Manage ({configured.length})
+          </button>
+        )}
+      </div>
+      <div style={st.content}>
+        {/* Success banner after import */}
+        {successBanner && (
+          <div style={st.successBanner} onClick={() => setSuccessBanner(null)} {...clickable(() => setSuccessBanner(null), "Dismiss import success message")}>
+            Imported {successBanner.rows.toLocaleString()} rows into <strong>{successBanner.table}</strong>
+          </div>
+        )}
+        <div style={st.homeDesc}>
+          Bring data into your warehouse from files, databases, or recurring connectors.
+        </div>
+        <MethodGrid setView={setView} />
+        {loadErrors.configured !== undefined && (
+          <LoadError what="connectors" error={loadErrors.configured} onRetry={loadData} style={{ marginTop: 16 }} />
+        )}
+        {loadErrors.health !== undefined && loadErrors.configured === undefined && (
+          <LoadError what="connector health" error={loadErrors.health} onRetry={loadData} style={{ marginTop: 16 }} />
+        )}
+        {configured.length > 0 && (
+          <ActiveConnectors
+            setView={setView} configured={configured} syncing={syncing} health={health}
+            doSync={doSync}
+          />
+        )}
+      </div>
+    </div>
+  );
+}

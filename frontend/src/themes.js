@@ -322,24 +322,6 @@ export function getComposedTheme(colorId, fontId) {
   };
 }
 
-// Legacy compat — THEMES as composed objects using default font
-export const THEMES = Object.fromEntries(
-  Object.entries(COLOR_THEMES).map(([id, color]) => [
-    id,
-    { ...color, vars: { ...color.vars, ...FONT_THEMES[DEFAULT_FONT_THEME].vars } },
-  ])
-);
-
-export const DEFAULT_THEME = DEFAULT_COLOR_THEME;
-
-export function getThemeIds() {
-  return Object.keys(COLOR_THEMES);
-}
-
-export function getTheme(id) {
-  return THEMES[id] || THEMES[DEFAULT_THEME];
-}
-
 export function getColorThemeIds() {
   return Object.keys(COLOR_THEMES);
 }

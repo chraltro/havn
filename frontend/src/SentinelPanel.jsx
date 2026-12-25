@@ -401,7 +401,6 @@ export default function SentinelPanel() {
 const st = {
   container: { display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" },
   header: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", borderBottom: "1px solid var(--havn-border)", fontSize: 13 },
-  title: { fontWeight: 600 },
   tabs: { display: "flex", gap: 4 },
   tab: { background: "none", border: "none", cursor: "pointer", padding: "4px 10px", fontSize: 12, fontWeight: 500 },
   body: { flex: 1, overflow: "auto", padding: 12 },

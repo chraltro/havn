@@ -173,7 +173,7 @@ export default function UnitTestsPanel() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((res, i) => {
+              {rows.map((res) => {
                 const key = `${res.model}::${res.name}`;
                 const failing = res.status === "fail" || res.status === "error";
                 const isOpen = expanded === key;
