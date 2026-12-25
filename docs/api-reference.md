@@ -193,7 +193,7 @@ See [Orchestration Jobs](orchestration-jobs.md) and [Scheduler](scheduler.md).
 | GET | `/api/assertions/{model_name}` | read | The same for one model |
 | GET | `/api/profiles` | read | Row counts, empty and distinct values, for all models |
 | GET | `/api/profiles/{model_name}` | read | The same for one model |
-| GET | `/api/freshness` | read | Models that are too old. `?max_hours=24&include_sources=true&source_min_rows=0` |
+| GET | `/api/freshness` | read | Models that are too old. `?max_hours=24`, `include_sources`, `source_min_rows` |
 | GET | `/api/contracts` | read | The [contracts](contracts.md) of the project |
 | POST | `/api/contracts/run` | read | Run them and wait |
 | POST | `/api/contracts/run/start` | execute | Run them in the background |
@@ -477,12 +477,14 @@ See [Environments](environments.md).
 |---|---|---|---|
 | GET | `/api/environment` | read | The active environment and the others |
 | PUT | `/api/environment/{env_name}` | write | Change it |
-| GET | `/api/deploy/targets` | read | `{environments: [{name, active, production, database, exists}], default_ref}`. Without `environments:` in `project.yml` there is one, `default` |
+| GET | `/api/deploy/targets` | read | Where you can deploy to, and which ref by default |
 | GET | `/api/deploy/plan` | read | The models that `?env=prod&ref=main` would build, in order: `{env, ref, commit, models}`. Changes nothing |
 | POST | `/api/deploys` | execute | Deploy in the background. Body: `env`, `ref`, `pr_id?` |
 | GET | `/api/deploys` | read | Deploys so far. `?pr_id=&limit=` |
 | GET | `/api/deploys/{deploy_id}` | read | One deploy |
 | POST | `/api/deploys/{deploy_id}/restore` | execute | Undo a deploy that was cut short |
+
+`targets` answers `{environments: [{name, active, production, database, exists}], default_ref}`. Without `environments:` in `project.yml` there is one environment, `default`.
 
 A deploy is `{id, env, ref, commit, pr_id, deployed_by, status, started_at, finished_at, duration_ms, models, results, failed, version_id, restored, error, restorable}`. `status` is `running`, `success`, `up_to_date`, `rolled_back` or `error`. `failed` has `{status, error}` for each model that was not built. `restorable` is true when the server was restarted during the deploy and the data from before it is still there. `restore` puts that data back and answers with the status `rolled_back`, or with 409 when there is nothing to restore or another deploy is running. **Home** shows such deploys under "Needs attention".
 
