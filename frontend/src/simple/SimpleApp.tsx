@@ -11,6 +11,7 @@ import Answer from "./pages/Answer";
 import Dashboard from "./pages/Dashboard";
 import Dashboards from "./pages/Dashboards";
 import Home from "./pages/Home";
+import Present from "./pages/Present";
 import Sources from "./pages/Sources";
 import Wizard from "./pages/Wizard";
 import { useRoute } from "./route";
@@ -30,6 +31,8 @@ function Page() {
       return <Dashboards />;
     case "dashboard":
       return <Dashboard key={route.id} id={route.id} />;
+    case "present":
+      return <Present key={route.id} id={route.id} />;
     case "sources":
       return <Sources source={route.source} />;
     default:

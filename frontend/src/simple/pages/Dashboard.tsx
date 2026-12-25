@@ -15,7 +15,9 @@ import Heading from "../parts/Heading";
 import LoadState from "../parts/LoadState";
 import PeriodPicker from "../parts/PeriodPicker";
 import TileGrid, { type Edits } from "../parts/TileGrid";
+import { start } from "../start";
 import { useLoad } from "./useLoad";
+import { useStaleChecks } from "./useStaleChecks";
 
 export const REFRESH_POLL_MS = 3000;
 
@@ -93,6 +95,7 @@ export default function Dashboard({ id }: { id: string }) {
     if (edit && !list) dashboards.list(locale).then(setList, () => {});
   }, [edit, list, locale]);
 
+  useStaleChecks(data?.tiles, reload);
   const updating = !!data?.tiles.some((x) => x.trust?.refresh.running);
   useEffect(() => {
     if (!updating) return;
@@ -184,6 +187,23 @@ export default function Dashboard({ id }: { id: string }) {
     }
   };
 
+  const ask = async (at: number) => {
+    try {
+      // It is a question of its own from here on.
+      if (data.can.change) await dashboards.change(id, { drop_suggestion: at }, locale);
+      await start("new_question", locale, data.suggestions[at]);
+    } catch (e) {
+      setNote((e as Error).message);
+    }
+  };
+  const forget = (at: number) =>
+    save((d) => ({ ...d, suggestions: d.suggestions.filter((_, i) => i !== at) }), () => dashboards.change(id, { drop_suggestion: at }, locale));
+  const present = () => {
+    // A browser that will not fill the screen still shows the page without its controls.
+    document.documentElement.requestFullscreen?.().catch(() => {});
+    navigate(`/simple/d/${encodeURIComponent(id)}/present`);
+  };
+
   const undoing = removed && edit && (
     <>
       <span>{t("tile.removed", { title: removed.tile.title })}</span>
@@ -211,6 +231,26 @@ export default function Dashboard({ id }: { id: string }) {
           {edit && <AddTile list={list} on={data.tiles.flatMap((x) => x.answer ?? [])} add={add} />}
         </TileGrid>
       </div>
+      {data.can.ask && data.suggestions.length > 0 && (
+        <section className="sv-section">
+          <h2>{t("dash.ideas")}</h2>
+          <ul className="sv-rows sv-open">
+            {data.suggestions.map((s, i) => (
+              <li key={s}>
+                <span>{s}</span>
+                {data.can.change && (
+                  <Button small kind="quiet" onClick={() => forget(i)}>
+                    {t("action.discard")}
+                  </Button>
+                )}
+                <Button small aria-label={t("dash.idea_named", { question: s })} onClick={() => ask(i)}>
+                  {t("dash.idea_ask")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <p className="sv-sr" role="status">
         {said}
       </p>
@@ -242,6 +282,11 @@ export default function Dashboard({ id }: { id: string }) {
           {!edit && data.can.change && (
             <Button key="change" onClick={() => setEditing(true)}>
               {t("dash.change")}
+            </Button>
+          )}
+          {!edit && !empty && (
+            <Button key="present" kind="primary" onClick={present}>
+              {t("dash.present")}
             </Button>
           )}
         </ActionBar>

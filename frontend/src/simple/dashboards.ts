@@ -1,4 +1,5 @@
 import { request } from "../api";
+import { safeGetItem, safeSetItem } from "../safeStorage";
 import type { Check, Locale, Table } from "./types";
 
 /* Dashboards as the server gives them, and the calls that change them. */
@@ -131,18 +132,5 @@ export const PERIODS = ["last12", "this_year", "last_year", "all"] as const;
 const KEY = "havn_simple_period_";
 
 /** The period this reader last chose, which is theirs alone: the next one to open the dashboard chooses for themselves. */
-export function chosenPeriod(id: string): string | null {
-  try {
-    return localStorage.getItem(KEY + id);
-  } catch {
-    return null;
-  }
-}
-
-export function choosePeriod(id: string, period: string) {
-  try {
-    localStorage.setItem(KEY + id, period);
-  } catch {
-    /* Private browsing: the choice holds until the page is closed. */
-  }
-}
+export const chosenPeriod = (id: string): string | null => safeGetItem(KEY + id);
+export const choosePeriod = (id: string, period: string) => safeSetItem(KEY + id, period);

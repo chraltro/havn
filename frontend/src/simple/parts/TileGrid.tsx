@@ -194,7 +194,6 @@ interface Props {
   tiles: TileData[];
   /** Given while the dashboard is being changed. */
   edits?: Edits | null;
-  large?: boolean;
   plain?: boolean;
   /** Tiles lead to their answers. */
   links?: boolean;
@@ -202,7 +201,7 @@ interface Props {
   children?: ReactNode;
 }
 
-export default function TileGrid({ tiles, edits, large, plain, links, children }: Props) {
+export default function TileGrid({ tiles, edits, plain, links, children }: Props) {
   const { t } = useCopy();
   const { box, remember } = useTravel(tiles.map((x) => `${x.id}${x.size}`).join());
   const pressed = useRef<{ id: string; way: string } | null>(null);
@@ -225,7 +224,7 @@ export default function TileGrid({ tiles, edits, large, plain, links, children }
   const sizes = tiles.map((x) => (x.form === "text" ? "wide" : x.size));
   const [three, two] = [spans(sizes, 3), spans(sizes, 2)];
   return (
-    <ul className={`sv-grid-tiles${edits ? " sv-editing" : ""}${large ? " sv-large" : ""}`} ref={box}>
+    <ul className={`sv-grid-tiles${edits ? " sv-editing" : ""}`} ref={box}>
       {tiles.map((tile, i) => {
         const dragged = drag?.id === tile.id;
         const mark = drag?.over === tile.id ? (drag.after ? " sv-drop-after" : " sv-drop-before") : "";
@@ -267,7 +266,6 @@ export default function TileGrid({ tiles, edits, large, plain, links, children }
             ) : (
               <Tile
                 tile={tile}
-                large={large}
                 plain={plain}
                 href={links && tile.answer && tile.problem !== "deleted" ? `/simple/a/${encodeURIComponent(tile.answer)}` : null}
               />

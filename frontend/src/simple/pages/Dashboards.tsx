@@ -7,6 +7,7 @@ import Heading from "../parts/Heading";
 import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
 import { navigate } from "../route";
+import { start } from "../start";
 import { useLoad } from "./useLoad";
 
 const NAMED = 3;
@@ -31,6 +32,15 @@ export default function Dashboards() {
     try {
       const made = await dashboards.create(t("dash.first_name"), null, locale);
       navigate(`/simple/d/${encodeURIComponent(made.id)}`);
+    } catch (e) {
+      setNote((e as Error).message);
+      setBusy(false);
+    }
+  };
+  const make = async () => {
+    setBusy(true);
+    try {
+      await start("new_dashboard", locale);
     } catch (e) {
       setNote((e as Error).message);
       setBusy(false);
@@ -62,6 +72,11 @@ export default function Dashboards() {
         {data.can.change && data.answers.length > 0 && (
           <Button disabled={busy} onClick={create}>
             {t("dash.new")}
+          </Button>
+        )}
+        {data.can.build && (
+          <Button kind="primary" disabled={busy} onClick={make}>
+            {t("dash.make")}
           </Button>
         )}
       </ActionBar>

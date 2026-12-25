@@ -4,6 +4,7 @@ import { useCopy } from "../context";
 import { when, whole } from "../format";
 import ActionBar from "../parts/ActionBar";
 import Button from "../parts/Button";
+import FrontDashboard, { useFront } from "../parts/FrontDashboard";
 import Heading from "../parts/Heading";
 import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
@@ -16,7 +17,7 @@ import { seedSession } from "../useWizard";
 import { useLoad } from "./useLoad";
 
 // A session still on its first question holds no work worth coming back to.
-const FIRST_STATE: Record<string, string> = { new_source: "choose_source", new_question: "goal" };
+const FIRST_STATE: Record<string, string> = { new_source: "choose_source", new_question: "goal", new_dashboard: "pick" };
 
 function Plate({ answer, checking }: { answer: AnswerCard; checking: boolean }) {
   const { locale, t } = useCopy();
@@ -64,6 +65,7 @@ function SourceLine({ source }: { source: Source }) {
 export default function Home() {
   const { locale, t } = useCopy();
   const { data, setData, failure, reload } = useLoad<HomeData>(() => simple.home(locale), [locale]);
+  const { front, reload: reloadFront } = useFront();
   const [checking, setChecking] = useState<string[]>([]);
   const [starting, setStarting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -71,7 +73,12 @@ export default function Home() {
 
   // An answer built since its last check shows a number nothing vouches for yet.
   useEffect(() => {
-    const due = (data?.answers ?? []).filter((a) => a.status === "stale" && !checked.current.has(a.slug)).map((a) => a.slug);
+    if (!front) return;
+    // The dashboard sees to the answers that are on it.
+    const tiles = front.dashboard?.tiles ?? [];
+    const due = (data?.answers ?? [])
+      .filter((a) => a.status === "stale" && !checked.current.has(a.slug) && !tiles.some((x) => x.answer === a.slug))
+      .map((a) => a.slug);
     if (!due.length) return;
     due.forEach((slug) => checked.current.add(slug));
     setChecking((now) => [...now, ...due]);
@@ -84,11 +91,11 @@ export default function Home() {
         setData((now) => now && { ...now, answers: now.answers.map((a) => (a.slug === slug ? { ...a, checks: got.checks, status } : a)) });
       }
     })();
-  }, [data, locale, setData]);
+  }, [data, front, locale, setData]);
 
   if (!data) return <LoadState failure={failure} retry={reload} />;
 
-  const start = async (kind: "new_source" | "new_question") => {
+  const start = async (kind: "new_source" | "new_question" | "new_dashboard") => {
     if (starting) return;
     setStarting(true);
     setProblem(null);
@@ -121,7 +128,9 @@ export default function Home() {
           {open.map((s) => (
             <li key={s.id}>
               <span>
-                {t(s.kind === "new_source" ? "home.open_new_source" : "home.open_new_question")}
+                {t(
+                  s.kind === "new_source" ? "home.open_new_source" : s.kind === "new_dashboard" ? "home.open_new_dashboard" : "home.open_new_question",
+                )}
                 <span className="sv-small"> {when(locale, s.updated_at)}</span>
               </span>
               <Button kind="quiet" small onClick={() => discard(s.id)}>
@@ -140,7 +149,8 @@ export default function Home() {
           <p className="sv-cap">{t("home.no_answers_text")}</p>
         </div>
       )}
-      {data.answers.length > 0 && (
+      {front?.dashboard && <FrontDashboard dashboard={front.dashboard} answers={data.answers} checking={checking} reload={reloadFront} />}
+      {data.answers.length > 0 && front && !front.dashboard && (
         <ul className="sv-plates">
           {data.answers.map((a) => (
             <Plate key={a.slug} answer={a} checking={checking.includes(a.slug)} />
@@ -161,6 +171,11 @@ export default function Home() {
         {data.can_connect && (
           <Button kind={canAsk ? "secondary" : "primary"} disabled={starting} onClick={() => start("new_source")}>
             {t("action.connect")}
+          </Button>
+        )}
+        {canAsk && front?.build && !front.dashboard && (
+          <Button disabled={starting} onClick={() => start("new_dashboard")}>
+            {t("dash.make")}
           </Button>
         )}
         {canAsk && (

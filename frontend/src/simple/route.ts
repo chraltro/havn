@@ -7,6 +7,7 @@ export type Route =
   | { page: "sources"; source: string | null }
   | { page: "dashboards" }
   | { page: "dashboard"; id: string }
+  | { page: "present"; id: string }
   | { page: "missing" };
 
 function decode(part: string): string | null {
@@ -24,6 +25,10 @@ export function matchRoute(pathname: string, search = ""): Route {
     return { page: "sources", source: new URLSearchParams(search).get("columns") };
   }
   if (parts.length === 1 && parts[0] === "d") return { page: "dashboards" };
+  if (parts.length === 3 && parts[0] === "d" && parts[2] === "present") {
+    const id = decode(parts[1]);
+    return id ? { page: "present", id } : { page: "missing" };
+  }
   const value = parts.length === 2 ? decode(parts[1]) : null;
   if (value && parts[0] === "new") return { page: "wizard", id: value };
   if (value && parts[0] === "d") return { page: "dashboard", id: value };

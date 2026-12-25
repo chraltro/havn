@@ -10,6 +10,11 @@ All notable changes to havn are documented in this file.
   press, choose how it is shown, move tiles by dragging or with the keyboard,
   and set one period for the page. Every tile says whether its figure is checked
   and how old it is. See `docs/simple-view.md`.
+- **"Make a dashboard for me"** builds a ready set of answers in one go, or
+  suggests a dashboard from a sentence. An answer that fails its checks is left
+  out and named. The ready sets need no language model.
+- **Show on a big screen** fills the screen with a dashboard's tiles, light or
+  dark. The simple view's front page shows the first dashboard.
 - **Dashboard widgets can show a saved answer or a metric** instead of holding a
   copy of its SQL. The widget follows the answer when it changes, and keeps its
   checks. Published pages, embeds, scheduled reports, clone and export work with

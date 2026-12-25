@@ -14,7 +14,9 @@ import Mark from "./Mark";
 
 /** A table tile is a glance; the answer's own page has the rest. */
 const ROWS = 8;
+const ROWS_LARGE = 5;
 const BARS = 6;
+const BARS_LARGE = 4;
 
 function changeText(locale: Locale, t: ReturnType<typeof useCopy>["t"], c: TileChange, tile: TileData): string {
   const sign = { signDisplay: "exceptZero", maximumFractionDigits: 1 } as const;
@@ -44,9 +46,10 @@ function lastMonth(locale: Locale, end: string): string {
   return new Intl.DateTimeFormat(TAG[locale], { month: "long", timeZone: "UTC" }).format(d);
 }
 
-function SmallTable({ table, label }: { table: Table; label: string }) {
+function SmallTable({ table, label, large }: { table: Table; label: string; large?: number }) {
   const { locale, t } = useCopy();
   if (!table.rows.length) return <p className="sv-small">{t("table.empty")}</p>;
+  const most = large ? ROWS_LARGE : ROWS;
   return (
     <>
       <div className="sv-table-scroll" role="region" aria-label={label} tabIndex={0}>
@@ -62,7 +65,7 @@ function SmallTable({ table, label }: { table: Table; label: string }) {
             </tr>
           </thead>
           <tbody>
-            {table.rows.slice(0, ROWS).map((row, i) => (
+            {table.rows.slice(0, most).map((row, i) => (
               <tr key={i}>
                 {table.columns.map((c, j) => (
                   <td key={c.name} className={isNumeric(c.type) ? "sv-num" : undefined}>
@@ -74,9 +77,9 @@ function SmallTable({ table, label }: { table: Table; label: string }) {
           </tbody>
         </table>
       </div>
-      {table.row_count > ROWS && (
+      {table.row_count > most && (
         <p className="sv-small sv-tile-note">
-          {t("table.shown", { shown: ROWS, total: whole(locale, table.row_count) })}
+          {t("table.shown", { shown: most, total: whole(locale, table.row_count) })}
         </p>
       )}
     </>
@@ -118,7 +121,7 @@ export function TrustLine({ tile }: { tile: TileData }) {
 const PROBLEM = { failed: "tile.failed", hidden: "tile.hidden", deleted: "tile.deleted" } as const;
 
 /** What the tile shows: its figure, its chart, or why there is none. */
-export function TileBody({ tile, large = false }: { tile: TileData; large?: boolean }) {
+export function TileBody({ tile, large = 0, said }: { tile: TileData; large?: number; said?: string | null }) {
   const { locale, t } = useCopy();
   const { form, problem } = tile;
   const name = tile.title;
@@ -131,20 +134,20 @@ export function TileBody({ tile, large = false }: { tile: TileData; large?: bool
         <span>{t(PROBLEM[problem])}</span>
       </p>
     );
-  if (tile.source === "sql") return <SqlBody tile={tile} />;
+  if (tile.source === "sql") return <SqlBody tile={tile} large={large} />;
 
   const at = tile.in_period
     ? tile.from && tile.to && spanText(locale, tile.from, tile.to)
     : tile.mark && periodText(locale, tile.mark, tile.grain);
   const has = tile.value !== null && tile.value !== undefined;
-  const text = large ? 17 : 12.5;
-  const bars = (tile.bars ?? []).slice(0, BARS);
+  const text = large ? 20 * large : 12.5;
+  const bars = (tile.bars ?? []).slice(0, large ? BARS_LARGE : BARS);
   return (
     <>
       {has && (
         <p className="sv-tile-figure">
           {valueText(locale, tile.value!, tile.unit)}
-          {at && <small>{at}</small>}
+          {at && at !== said && <small>{at}</small>}
         </p>
       )}
       {has && tile.change && <p className="sv-tile-change">{changeText(locale, t, tile.change, tile)}</p>}
@@ -157,7 +160,7 @@ export function TileBody({ tile, large = false }: { tile: TileData; large?: bool
           marked={tile.mark && tile.in_period && tile.from && tile.to ? { start: tile.from.slice(0, 10), end: tile.to.slice(0, 10) } : null}
           name={name}
           locale={locale}
-          height={large ? 260 : 200}
+          height={large ? 120 * large : 200}
           fill
           text={text}
         />
@@ -176,12 +179,12 @@ export function TileBody({ tile, large = false }: { tile: TileData; large?: bool
           }
         />
       )}
-      {form === "table" && tile.table && <SmallTable table={tile.table} label={name} />}
+      {form === "table" && tile.table && <SmallTable table={tile.table} label={name} large={large} />}
     </>
   );
 }
 
-function SqlBody({ tile }: { tile: TileData }) {
+function SqlBody({ tile, large }: { tile: TileData; large: number }) {
   const { locale } = useCopy();
   const { result } = tile;
   if (!result) return null;
@@ -191,6 +194,7 @@ function SqlBody({ tile }: { tile: TileData }) {
   return (
     <SmallTable
       label={tile.title}
+      large={large}
       table={{
         columns: result.columns.map((name, i) => ({ name, type: result.column_types?.[i] })),
         rows: result.rows,
@@ -210,7 +214,10 @@ export function PeriodNote({ tile }: { tile: TileData }) {
 
 interface Props {
   tile: TileData;
-  large?: boolean;
+  /** On a big screen: how many pixels one of a 1080 line page is. */
+  large?: number;
+  /** The period the page has in its heading already. */
+  said?: string | null;
   /** Where a click leads; nowhere without it. */
   href?: string | null;
   /** The front page leaves out what only means something beside a period control. */
@@ -219,7 +226,7 @@ interface Props {
 }
 
 /** One tile as it is read. The title is the link; a click anywhere on the tile that is not on a control follows it too. */
-export default function Tile({ tile, large, href, plain, children }: Props) {
+export default function Tile({ tile, large, said, href, plain, children }: Props) {
   const open = (e: MouseEvent<HTMLElement>) => {
     if (!href || e.defaultPrevented || e.metaKey || e.ctrlKey) return;
     if ((e.target as HTMLElement).closest("a, button, input, select, .sv-table-scroll")) return;
@@ -231,7 +238,9 @@ export default function Tile({ tile, large, href, plain, children }: Props) {
     <article className={`sv-tile${href ? " sv-tile-open" : ""}`} onClick={open}>
       <h2>{href ? <Link href={href}>{tile.title}</Link> : tile.title}</h2>
       {children}
-      <TileBody tile={tile} large={large} />
+      <div className="sv-tile-body">
+        <TileBody tile={tile} large={large} said={said} />
+      </div>
       <div className="sv-tile-foot">
         {!plain && <PeriodNote tile={tile} />}
         <TrustLine tile={tile} />

@@ -146,11 +146,12 @@ export default function TimeChart({
             })
           )}
           {labelled.map((i, n) => {
-            // The newest label would run out over the edge when its column is narrow.
-            const wide = band >= text * 5.4;
+            const label = tickText(locale, points[i][0], grain, n ? points[labelled[n - 1]][0] : undefined);
+            // The newest label must not run out over the edge.
+            const at = Math.min(x(i), width - label.length * text * 0.29);
             return (
-              <text key={i} x={i === last && !wide ? width : x(i)} y={height - text * 0.4} textAnchor={i === last && !wide ? "end" : "middle"}>
-                {tickText(locale, points[i][0], grain, n ? points[labelled[n - 1]][0] : undefined)}
+              <text key={i} x={at} y={height - text * 0.4} textAnchor="middle">
+                {label}
               </text>
             );
           })}
