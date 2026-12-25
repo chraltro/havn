@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useCopy } from "../context";
-import { cell, isNumeric, whole } from "../format";
+import { cell, decimals, isNumeric, whole } from "../format";
 import { columnLabel, type StringId } from "../strings";
 import type { Table } from "../types";
 
@@ -24,6 +24,7 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
   const { columns, rows, row_count: total, truncated } = table;
   if (!rows.length) return <p>{t("table.empty")}</p>;
   const shown = rows.slice(0, limit);
+  const places = columns.map((c, j) => decimals(rows.map((r) => r[j]), c.type));
   // The number a narrow screen keeps in view while the rest scrolls.
   const kept = columns.findIndex((c) => c.name === openColumn);
   const numberClass = (type: string | undefined, i: number) =>
@@ -49,7 +50,7 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
               return (
                 <tr key={i}>
                   {columns.map((c, j) => {
-                    const text = cell(locale, row[j], c);
+                    const text = cell(locale, row[j], c, places[j]);
                     return (
                       <td key={c.name} className={numberClass(c.type, j)}>
                         {text === "" && (row[j] === null || row[j] === undefined) ? (

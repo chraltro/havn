@@ -284,6 +284,9 @@ COPY: dict[str, dict[str, str]] = {
     "task.repair": {"nb": "Retter feil", "en": "Fixing what failed"},
     "plan_review.needs_text": {"nb": "Skriv hva som skal være annerledes.", "en": "Write what should be different."},
     "result.needs_text": {"nb": "Skriv hva som er feil.", "en": "Write what is wrong."},
+    "instead.title": {"nb": "Dette finnes ikke i dataene", "en": "The data does not have this"},
+    "instead.question": {"nb": "Hva vil du se i stedet?", "en": "What do you want to see instead?"},
+    "instead.show_anyway": {"nb": "Null er riktig. Vis tallet likevel.", "en": "Zero is right. Show the number anyway."},
     "overlap.question": {
         "nb": "Svaret bruker beløp fra to steder: {a} og {b}. Er noe av det samme ført begge steder?",
         "en": "The answer uses amounts from two places: {a} and {b}. Is some of the same money in both?",
@@ -363,6 +366,30 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "Motsatt vei har {found} av {all} rader treff.",
         "en": "The other way, {found} of {all} rows have a match.",
     },
+    "check.empty_part": {"nb": "Alle delene finnes i dataene", "en": "Every part is in the data"},
+    "check.part_is_zero": {
+        "nb": "{name} er 0 i alle dataene, så tallet sier ikke noe.",
+        "en": "{name} is 0 in all the data, so the number says nothing.",
+    },
+    "check.always_same": {
+        "nb": "{name} er {value} på alle {rows} radene, så tallet sier ikke noe.",
+        "en": "{name} is {value} on all {rows} rows, so the number says nothing.",
+    },
+    "check.some_too_low": {
+        "nb": "{count} av {rows} rader er under {limit}: {which}. {why}",
+        "en": "{count} of {rows} rows are below {limit}: {which}. {why}",
+    },
+    "check.some_too_high": {
+        "nb": "{count} av {rows} rader er over {limit}: {which}. {why}",
+        "en": "{count} of {rows} rows are above {limit}: {which}. {why}",
+    },
+    "check.some_why": {
+        "nb": "Slikt kan komme av kreditnotaer, eller av at beløpene som sammenlignes gjelder ulike bilag eller perioder. "
+              "Årsaken er ikke undersøkt.",
+        "en": "Credit notes can do this, and so can amounts that belong to different documents or periods. "
+              "The cause has not been looked into.",
+    },
+    "check.and_more": {"nb": "{which} og {count} til", "en": "{which} and {count} more"},
     "check.not_checked": {"nb": "ikke kontrollert mot kilden", "en": "not checked against the source"},
     "schedule.title": {"nb": "Hvor ofte skal tallene oppdateres?", "en": "How often should the numbers be updated?"},
     "schedule.daily": {"nb": "Hver morgen kl. 06", "en": "Every morning at 06:00"},

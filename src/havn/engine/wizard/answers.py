@@ -64,7 +64,7 @@ def from_plan(plan: dict) -> dict:
         **{k: answer[k] for k in ANSWER_EXTRAS if answer.get(k)},
         "drill": plan.get("drill"),
         "controls": plan.get("controls"),
-        **({"links": plan["links"]} if plan.get("links") else {}),
+        **{k: plan[k] for k in ("links", "accepts_zero") if plan.get(k)},
     }
 
 
@@ -160,7 +160,7 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict
     """
     from havn.engine.ai.spec import OrderTerm, QuerySpec, compile_spec
     from havn.engine.wizard import compare
-    from havn.engine.wizard.reconcile import out_of_bounds
+    from havn.engine.wizard.reconcile import mostly_outside, out_of_bounds
 
     spec = QuerySpec.from_dict(answer["spec"])
     metric, grain, dims = spec.metrics[0], spec.grain, spec.dimensions
@@ -171,7 +171,7 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict
     out: dict[str, Any] = {"value": None, "metric": metric, "grain": grain, "period": None, "previous": None,
                            "previous_period": None, "count": None, "top": None, "periods": [], "impossible": False, "comparison": None}
     names = [c.lower() for c in table["columns"]]
-    if metric.lower() in names and any(out_of_bounds(r[names.index(metric.lower())], answer) for r in table["rows"]):
+    if metric.lower() in names and mostly_outside([r[names.index(metric.lower())] for r in table["rows"]], answer):
         # New data can make a number that was right impossible. It is then no answer to show.
         return {**out, "impossible": True}
     if not totals:
@@ -190,6 +190,8 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict
         out.update({k: found[k] for k in ("value", "period", "previous", "previous_period")})
         out["period"] = next((p for p, _ in out["periods"] if str(p)[:10] == str(found["period"])), found["period"])
 
+    if out_of_bounds(out["value"], answer):
+        return {**out, "value": None, "previous": None, "periods": [], "comparison": None, "impossible": True}
     if not dims or metric.lower() not in names or table["truncated"]:
         return out
     at = names.index(metric.lower())
@@ -363,4 +365,4 @@ def as_plan(answer: dict) -> dict:
 
     return {"answer": {k: answer.get(k) for k in ("spec", "chart", *ANSWER_EXTRAS)},
             "drill": answer.get("drill") or {}, "controls": answer.get("controls") or [],
-            "links": answer.get("links") or []}
+            "links": answer.get("links") or [], "accepts_zero": bool(answer.get("accepts_zero"))}

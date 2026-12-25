@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useCopy } from "../context";
-import { cell, measured, period } from "../format";
+import { cell, decimals, measured, period } from "../format";
 import { headlineSentence } from "../summary";
 import type { Chart, Check, Drill, DrillParams, Headline, Table } from "../types";
 import { Caveat } from "./Basis";
@@ -56,6 +56,7 @@ export default function ResultView({ title, headline, caveat, table, chart, chec
       params: Object.fromEntries(from.map((f) => [f.param, row[f.at] === null ? null : String(row[f.at])])),
       value: row[measureAt],
       type: table.columns[measureAt].type,
+      places: decimals(table.rows.map((r) => r[measureAt]), table.columns[measureAt].type),
       where: [...from]
         .sort((a, b) => a.at - b.at)
         .map((f) => cell(locale, row[f.at], table.columns[f.at]) || t("value.none"))

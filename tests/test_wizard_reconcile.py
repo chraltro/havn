@@ -125,15 +125,108 @@ def test_every_row_is_held_to_the_bounds(conn, limits, status, detail):
     assert detail in checks["within_bounds"]["detail"]
 
 
-def test_one_impossible_row_is_enough(conn):
+def test_one_impossible_row_is_named_and_not_refused(conn):
     plan = built_plan()
     plan["answer"]["range"] = {"min": 0}
     metrics = build(conn, plan)
     conn.execute("UPDATE gold.wz_revenue_by_customer SET revenue = -23.9 WHERE customer_name = 'Customer 7'")
     checks = reconcile(conn, plan, metrics, seed="ws_1", locale="nb")
     found = next(c for c in checks if c["id"] == "within_bounds")
-    assert found["status"] == "fail" and "ble −23,90, og kan ikke være under 0" in found["detail"]
-    assert "23" not in found["summary"] and "never clamp" in found["summary"]
+    assert found["status"] == "warn"
+    assert found["detail"].startswith("1 av 40 rader er under 0,00: Customer 7 −23,90. ") or \
+        found["detail"].startswith("1 av 40 rader er under 0: Customer 7 −23,90. ")
+    assert "Årsaken er ikke undersøkt" in found["detail"]
+    assert "Customer" not in found["summary"] and "23" not in found["summary"]
+
+
+def test_the_number_as_a_whole_or_most_rows_outside_is_refused(conn):
+    plan = built_plan()
+    plan["answer"].update(range={"min": 0}, unit="%")
+    metrics = build(conn, plan)
+    conn.execute("UPDATE gold.wz_revenue_by_customer SET revenue = -23.9 WHERE customer_name <> 'Customer 7'")
+    found = next(c for c in reconcile(conn, plan, metrics, seed="ws_1", locale="en") if c["id"] == "within_bounds")
+    assert found["status"] == "fail"
+    conn.execute("UPDATE gold.wz_revenue_by_customer SET revenue = CASE customer_name WHEN 'Customer 7' THEN -1e9 ELSE 1 END")
+    found = next(c for c in reconcile(conn, plan, metrics, seed="ws_1", locale="en") if c["id"] == "within_bounds")
+    assert found["status"] == "fail" and "never clamp" in found["summary"] and "9" not in found["summary"]
+
+
+def test_more_rows_than_three_are_counted(conn):
+    plan = built_plan()
+    plan["answer"].update(range={"max": 100}, unit="%")
+    plan["files"][2]["content"] = plan["files"][2]["content"].replace("SUM(revenue)", "AVG(revenue)")
+    metrics = build(conn, plan)
+    conn.execute("UPDATE gold.wz_revenue_by_customer SET revenue = CASE WHEN CAST(customer_id AS INTEGER) <= 5 "
+                 "THEN 100 + CAST(customer_id AS INTEGER) ELSE 50 END")
+    found = next(c for c in reconcile(conn, plan, metrics, seed="ws_1", locale="en") if c["id"] == "within_bounds")
+    assert found["status"] == "warn", found
+    assert found["detail"].startswith("5 of 40 rows are above 100%: Customer 5 105.00%, Customer 4 104.00%, "
+                                      "Customer 3 103.00% and 2 more. ")
+
+
+def gross_margin(cogs: str = "SUM(CASE WHEN account_number BETWEEN 4000 AND 4999 THEN amount ELSE 0 END)") -> dict:
+    """A gross margin as a model writes it for books that have no cost of goods."""
+    plan = margin_plan()
+    plan["files"] = [
+        {"path": "transform/gold/wz_gross.sql", "content": (
+            "@config materialized=table, schema=gold\n@description Revenue and cost of goods per month\n"
+            "@assert row_count > 0\n@assert unique(month_start)\n\n"
+            "SELECT CAST(date_trunc('month', posting_date) AS DATE) AS month_start,\n"
+            f"       SUM(CASE WHEN account_number < 4000 THEN -amount END) AS revenue, {cogs} AS cogs\n"
+            "FROM bronze.acc_ledger_posting GROUP BY 1\n")},
+        {"path": "metrics/wz_margin.yml", "content": (
+            "metrics:\n  - name: wz_margin\n    model: gold.wz_gross\n"
+            "    measure: 100.0 * (SUM(revenue) - SUM(cogs)) / NULLIF(SUM(revenue), 0)\n"
+            "    time_dimension: month_start\n")},
+    ]
+    plan["drill"] = {"sql": "SELECT 1 AS x", "params": [], "measure_column": "x", "aggregate": "none"}
+    plan["controls"] = [
+        {"id": "revenue", "label": "Omsetning i hovedboken", "strict": True, "of": "SUM(revenue)",
+         "sql": "SELECT SUM(-amount) AS value FROM bronze.acc_ledger_posting WHERE account_number < 4000"},
+        {"id": "cogs", "label": "Varekost i hovedboken", "strict": True, "of": "SUM(cogs)",
+         "sql": "SELECT SUM(amount) AS value FROM bronze.acc_ledger_posting WHERE account_number BETWEEN 4000 AND 4999"},
+    ]
+    return plan
+
+
+def hollow(conn, plan: dict, **extra) -> dict | None:
+    plan = {**localise(plan, "nb"), **extra}
+    checks = reconcile(conn, plan, build(conn, plan), seed="ws_1", locale="nb")
+    return next((c for c in checks if c["id"] == "empty_part"), None)
+
+
+def test_a_part_that_is_zero_over_all_the_data_is_no_answer(ledger):
+    found = hollow(ledger, gross_margin())
+    assert found["status"] == "fail"
+    assert found["detail"] == "Varekost i hovedboken er 0 i alle dataene, så tallet sier ikke noe."
+    assert "answer with cannot" in found["summary"]
+    # Without a control that names the part it is found all the same, and so is a null.
+    plan = gross_margin("SUM(CASE WHEN account_number BETWEEN 4000 AND 4999 THEN amount END)")
+    plan["controls"].pop()
+    assert hollow(ledger, plan)["detail"].startswith("cogs er 0 i alle dataene")
+    assert hollow(ledger, gross_margin(), accepts_zero=True)["status"] == "warn"
+
+
+def test_a_missing_part_hidden_in_a_column_is_found(ledger):
+    plan = gross_margin("SUM(CASE WHEN account_number < 5000 THEN -amount END)")
+    plan["files"][1]["content"] = plan["files"][1]["content"].replace(
+        "(SUM(revenue) - SUM(cogs))", "SUM(cogs)")
+    plan["controls"] = plan["controls"][:1]
+    assert hollow(ledger, plan)["detail"].startswith("Driftsmargin (%) er 100 på alle 12 radene")
+
+
+def test_a_part_that_is_zero_in_one_period_is_ordinary(ledger):
+    ledger.execute("INSERT INTO bronze.acc_ledger_posting VALUES ('x', '1', DATE '2026-04-03', 4300, 250)")
+    assert hollow(ledger, gross_margin()) is None
+    assert hollow(ledger, margin_plan()) is None
+
+
+def test_a_link_inside_one_source_is_not_shown(conn):
+    def inside(plan):
+        plan["links"].append({"left": "bronze.acc_invoice", "left_column": "customer_id", "right": "bronze.acc_customer",
+                              "right_column": "customer_id", "rows": "invoices", "finds": "a customer"})
+
+    assert [k for k in checked(conn, inside) if k.startswith("link")] == ["link_1"]
 
 
 def test_one_row_is_not_written_in_the_plural():

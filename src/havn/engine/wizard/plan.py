@@ -683,7 +683,7 @@ def plain(plan: dict) -> dict:
     """The plan as the model wrote it (for ``previous_plan``): one language, plain strings."""
     from havn.engine.wizard.copy import pick
 
-    out = dict(plan)
+    out = {k: v for k, v in plan.items() if k != "accepts_zero"}
     for key in ("title", "summary", "steps", "assumptions"):
         if isinstance(out.get(key), dict):
             out[key] = pick(out[key], "en")

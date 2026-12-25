@@ -3,9 +3,15 @@
 R1 ``answer_runs``: the answer query returns rows, and no metric is empty on
 every one of them: a model that looks for data the source does not hold
 still builds.
-``within_bounds``: every row of the first metric is inside ``answer.range``,
-when the plan states one. A number outside it is a nonsense answer that the
-other checks can miss, because a control repeats the same formula.
+``within_bounds``: the first metric is inside ``answer.range``, when the plan
+states one. A number outside it is a nonsense answer that the other checks
+can miss, because a control repeats the same formula. It fails when the
+number as a whole or most rows are outside; a few rows are a warning that
+names them.
+``empty_part``: no part of the formula is zero over all the data. Such a part
+is one the data does not hold, and the number then says nothing (a gross
+margin of 100 % in books without a cost of goods). Present only when it fails,
+or when the user has said that the zero is right.
 R2 ``drill_sums_match``: for the largest rows and a seeded sample of the
 rest, the drill query's rows add up to the number shown.
 R3 one check per control: the metric's grand total equals a number read
@@ -48,6 +54,9 @@ LOCALES = ("nb", "en")
 LINK_SHARE = Decimal("0.98")
 #: The check a repair may not answer: the data gives an impossible number.
 BOUNDS_CHECK = "within_bounds"
+#: The check that asks the user what to show instead, when a repair does not find the missing part.
+EMPTY_CHECK = "empty_part"
+NAMED_ROWS = 3
 
 
 def _dec(value: Any) -> Decimal | None:
@@ -163,6 +172,8 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | 
     spec = QuerySpec.from_dict(plan["answer"]["spec"])
     metric_name = spec.metrics[0]
 
+    controls = plan.get("controls") or []
+
     # R1
     try:
         cur = conn.execute(answer_sql(plan, metrics))
@@ -184,11 +195,13 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | 
             "answer_runs", _t("check.answer_runs"), "fail", _t("check.empty_column", name=names),
             f"{', '.join(empty)} is null on every row: the tables do not hold what it is calculated from. Leave it out "
             "of the answer, and say in assumptions what the data does not hold"))
+        if metric_name in empty:
+            checks += _empty_check(conn, metrics[metric_name], controls, [], named, plan)
         return checks
     checks.append(_check("answer_runs", _t("check.answer_runs"), "pass",
                          _t("check.rows", rows=len(rows))))
 
-    if (outside := _bounds_check(rows, at.get(metric_name.lower()), plan["answer"], named, metric_name)) is not None:
+    if (outside := _bounds_check(conn, columns, rows, plan["answer"], metrics[metric_name], spec, named)) is not None:
         checks.append(outside)
 
     if comparison := plan["answer"].get("comparison"):
@@ -208,7 +221,6 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | 
     # R3
     #: The value of each control that agrees with the answer, by its place in the plan.
     agreed: dict[int, Decimal | None] = {}
-    controls = plan.get("controls") or []
     for i, control in enumerate(controls):
         cid = f"control_{control.get('id')}"
         clabel = control.get("label") or str(control.get("id"))
@@ -236,12 +248,16 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | 
                                  f"{'the part ' + str(control['of']) if control.get('of') else 'the metric'}"
                                  f"'s grand total differs from control {control.get('id')}",
                                  left=_f(total), right=_f(value), difference=_f(diff)))
+    checks += _empty_check(conn, metrics[metric_name], controls, [r[at[metric_name.lower()]] for r in rows], named,
+                           plan)
     if any(c.get("of") for c in controls):
         checks += _parts_check(conn, metrics[metric_name], controls, agreed, named)
     if sources is not None:
         checks += _sources_check(metrics[metric_name], controls, agreed, sources)
     for i, link in enumerate(plan.get("links") or []):
-        checks.append(_link_check(conn, i, link, sources))
+        sides = [sources.source_of.get(str(link[s]).lower()) if sources else None for s in ("left", "right")]
+        if sides[0] is None or sides[0] != sides[1]:
+            checks.append(_link_check(conn, i, link, sources))
     for extra in spec.metrics[1:]:
         checks.append(_check(f"metric_{extra}", {lo: named[lo].get(extra.lower(), extra) for lo in LOCALES}, "warn",
                              _t("check.not_checked")))
@@ -273,6 +289,52 @@ def _total(conn, metric) -> Decimal | None:
     from havn.engine.semantic import compile_metric
 
     return _dec(conn.execute(compile_metric(metric)).fetchone()[0])
+
+
+def _is_zero(value: Decimal | None) -> bool:
+    return value is None or abs(value) <= TOLERANCE
+
+
+def _empty_check(conn, metric, controls: list[dict], shown: list, named: dict, plan: dict) -> list[dict]:
+    """A failed check when a part of the formula is zero or missing over all the data, else nothing.
+
+    A part that is zero in some periods is ordinary, so only the grand total
+    counts. A ratio that is 0 or the whole on every row says the same thing
+    when the missing part is hidden inside a column.
+    """
+    from havn.engine.wizard.parts import aggregates, columns_in, expression, is_ratio
+
+    tree = expression(metric.measure)
+    if tree is None:
+        return []
+    labels: dict[Any, dict] = {}
+    for c in controls:
+        part = expression(str(c["of"])) if c.get("of") else None
+        if part is not None and part != tree:
+            labels[part] = c.get("label") or str(c.get("id"))
+    found = aggregates(tree)
+    for part in found if len(found) > 1 else []:
+        if part not in labels:
+            words = {lo: ", ".join(named[lo].get(c, c.replace("_", " ")) for c in columns_in(part)) for lo in LOCALES}
+            labels[part] = {lo: w or metric.name for lo, w in words.items()}
+    detail = summary = None
+    for part, label in labels.items():
+        text = part.sql(dialect="duckdb")
+        if _is_zero(_total(conn, replace(metric, measure=text))):
+            detail = _t("check.part_is_zero", name=label)
+            summary = f"{text} is 0 or null over all the data"
+            break
+    else:
+        values = {v.quantize(Decimal("0.0001")) for v in (_dec(s) for s in shown) if v is not None}
+        if is_ratio(tree) and len(shown) >= 3 and len(values) == 1 and abs(next(iter(values))) in (0, 1, 100):
+            detail = _t("check.always_same", name={lo: named[lo].get(metric.name.lower(), metric.name) for lo in LOCALES},
+                        value=_f(next(iter(values)).quantize(Decimal(1))), rows=len(shown))
+            summary = "the metric has the same value, 0 or the whole, on every row"
+    if detail is None:
+        return []
+    return [_check(EMPTY_CHECK, _t("check.empty_part"), "warn" if plan.get("accepts_zero") else "fail", detail,
+                   f"{summary}: the number says nothing. When the data does not hold that part, answer with cannot; "
+                   "when a filter or a join of yours leaves it out, correct that")]
 
 
 def _parts_check(conn, metric, controls: list[dict], agreed: dict, named: dict) -> list[dict]:
@@ -403,24 +465,73 @@ def out_of_bounds(value: Any, answer: dict) -> bool:
     return v is not None and ((low is not None and v < low - TOLERANCE) or (high is not None and v > high + TOLERANCE))
 
 
-def _bounds_check(rows: list, at: int | None, answer: dict, named: dict, metric: str) -> dict | None:
-    from havn.engine.wizard.plan import bounds
+def mostly_outside(values: list, answer: dict) -> bool:
+    """Whether more than half of the rows hold a number that cannot be."""
+    held = [v for v in values if v is not None]
+    return 2 * sum(out_of_bounds(v, answer) for v in held) > len(held)
+
+
+def _whole(conn, metric, spec, answer: dict) -> Decimal | None:
+    """The number shown large: the grand total, or with periods that of the newest or the one asked about."""
+    from havn.engine.semantic import compile_metric
+    from havn.engine.wizard.compare import periods
+    from havn.engine.wizard.warehouse import _q
+
+    if not spec.grain:
+        return _total(conn, metric)
+    where = (f"WHERE CAST({_q(spec.grain)} AS DATE) = DATE '{periods(answer['comparison'], spec.grain)[0]}'"
+             if answer.get("comparison") else "")
+    row = conn.execute(f"SELECT * FROM ({compile_metric(metric, grain=spec.grain)}) AS q {where} "
+                       f"ORDER BY {_q(spec.grain)} DESC NULLS LAST LIMIT 1").fetchone()
+    return _dec(row[-1]) if row else None
+
+
+def _bounds_check(conn, columns: list[str], rows: list, answer: dict, metric, spec, named: dict) -> dict | None:
+    from havn.engine.wizard.plan import bounds, unit
 
     low, high = bounds(answer)
-    if (low is None and high is None) or at is None:
+    names = [c.lower() for c in columns]
+    if (low is None and high is None) or metric.name.lower() not in names:
         return None
+    at = names.index(metric.name.lower())
     label = _t("check.within_bounds")
-    outside = [_dec(r[at]) for r in rows if out_of_bounds(r[at], answer)]
-    if outside:
+    outside = [r for r in rows if out_of_bounds(r[at], answer)]
+    whole = _whole(conn, metric, spec, answer)
+    whole_outside = out_of_bounds(whole, answer)
+
+    def distance(v: Decimal) -> Decimal:
+        return low - v if low is not None and v < low else v - high
+
+    if whole_outside or mostly_outside([r[at] for r in rows], answer):
         # The value furthest out says it most clearly.
-        worst = max(outside, key=lambda v: (low - v) if low is not None and v < low else (v - high))
+        worst = whole if whole_outside else max((_dec(r[at]) for r in outside), key=distance)
         under = low is not None and worst < low
-        name = {lo: named[lo].get(metric.lower(), metric) for lo in LOCALES}
+        name = {lo: named[lo].get(metric.name.lower(), metric.name) for lo in LOCALES}
         return _check(BOUNDS_CHECK, label, "fail",
                       _t("check.too_low" if under else "check.too_high", name=name, value=_f(worst),
                          limit=_f(low if under else high)),
-                      "the first metric leaves answer.range on at least one row; correct the calculation if another "
-                      "failure explains it, and never clamp, filter or hide the value")
+                      "the first metric as a whole, or most of its rows, is outside answer.range; correct the calculation "
+                      "if another failure explains it, and never clamp, filter or hide the value")
+    if outside:
+        outside.sort(key=lambda r: distance(_dec(r[at])), reverse=True)
+        under = low is not None and _dec(outside[0][at]) < low
+        keys = [i for i, n in enumerate(names) if n in {str(k).lower() for k in (*spec.dimensions, spec.grain) if k}]
+
+        def measured(value: Decimal, locale: str) -> str:
+            u = unit(answer, locale) or ""
+            return _fmt(value, locale) + (u if u == "%" and locale == "en" else f" {u}" if u else "")
+
+        which = {}
+        for lo in LOCALES:
+            text = ", ".join(" ".join([*(str(r[i])[:80] for i in keys), measured(_dec(r[at]), lo)])
+                             for r in outside[:NAMED_ROWS])
+            more = len(outside) - NAMED_ROWS
+            which[lo] = _t("check.and_more", which=text, count=more)[lo] if more > 0 else text
+        limit = {lo: measured(low if under else high, lo) for lo in LOCALES}
+        return _check(BOUNDS_CHECK, label, "warn",
+                      _t("check.some_too_low" if under else "check.some_too_high", count=len(outside), rows=len(rows),
+                         limit=limit, which=which, why=_t("check.some_why")),
+                      f"{len(outside)} of {len(rows)} rows are outside answer.range")
     if low is not None and high is not None:
         detail = _t("check.between", min=_f(low), max=_f(high))
     else:

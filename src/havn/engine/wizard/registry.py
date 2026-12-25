@@ -334,7 +334,8 @@ def write_candidate(project_dir: Path, plan: dict, *, goal: str, locale: str, se
         "requires": derive_requires(plan, columns),
         "examples": {locale: [scrub_text(goal or "", [])[:MAX_REQUEST_TEXT]]},
         "review": review_items(plan),
-        "plan": plan,
+        # That a zero is right was said about this workspace's data.
+        "plan": {k: v for k, v in plan.items() if k != "accepts_zero"},
     }
     folder = candidates_dir(project_dir)
     folder.mkdir(parents=True, exist_ok=True)
