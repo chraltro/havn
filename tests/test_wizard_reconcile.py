@@ -14,7 +14,7 @@ from havn.engine.semantic import _parse_metric
 from havn.engine.wizard.plan import localise, sql_body
 from havn.engine.wizard.reconcile import SAMPLE_ROWS, TOP_ROWS, failures, reconcile
 from tests.test_wizard_new_question import built_plan
-from tests.wizard_plans import load_orders, margin_plan, webshop_plan
+from tests.wizard_plans import WHY_OCTOBER, load_orders, margin_plan, webshop_plan
 
 CUSTOMERS = 40
 
@@ -184,6 +184,21 @@ def test_a_ratio_that_is_off_fails(ledger):
     metrics = build(ledger, plan)
     ledger.execute("UPDATE gold.wz_margin_by_month SET wages = wages + 20 WHERE month(month_start) = 3")
     assert statuses(reconcile(ledger, plan, metrics, seed="ws_1"))["drill_sums_match"] == "fail"
+
+
+def test_the_parts_of_a_change_are_checked(ledger):
+    plan = localise(margin_plan(comparison=copy.deepcopy(WHY_OCTOBER)), "nb")
+    metrics = build(ledger, plan)
+    got = next(c for c in reconcile(ledger, plan, metrics, seed="ws_1", locale="en") if c["id"] == "comparison")
+    assert got["status"] == "pass" and "add up to" in got["detail"]
+
+    plan["answer"]["comparison"]["parts"].pop()
+    got = next(c for c in reconcile(ledger, plan, metrics, seed="ws_1", locale="en") if c["id"] == "comparison")
+    assert got["status"] == "fail" and "does not give the metric" in got["summary"]
+
+    plan["answer"]["comparison"]["period"] = "2031-01-01"
+    got = next(c for c in reconcile(ledger, plan, metrics, seed="ws_1", locale="en") if c["id"] == "comparison")
+    assert got["status"] == "fail" and "2031" not in got["summary"]
 
 
 def test_a_missing_ratio_is_not_zero(ledger):

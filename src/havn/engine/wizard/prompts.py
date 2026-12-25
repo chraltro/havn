@@ -121,7 +121,21 @@ number outside it is refused as an answer. Never use GREATEST, LEAST, ABS or a f
 Only the first metric is checked against the source, so use one metric unless the question asks for more.
 A question per day, week, month, quarter or year uses spec.grain with a DATE time_dimension, not a text column.
 title and the first metric's label name the number for what it is, not for what was asked: income minus every
-cost is an operating margin, whatever word the question used.
+cost is an operating margin, whatever word the question used. A title never repeats what a question takes for
+granted: "Operating margin per month", not "Why did the margin fall in October?".
+answer.comparison is required when the user asks why or how much a number changed, and left out otherwise. You
+cannot see whether it did change; the server works that out and tells the user:
+  {"period": "2026-10-01",         the period asked about, as a date in it; with no year given, the latest one with data
+   "compared_with": "2026-09-01",  the period it is compared with; the one before when the question names none
+   "assumed": "down",              "up" or "down" when the question takes a direction for granted, else null
+   "name": "the margin",           the number as it reads inside a sentence, in the language given by locale
+   "scale": 100,                   100 for a percentage, else 1
+   "parts": [{"column": "revenue", "label": "Revenue", "numerator": 1, "denominator": 1},
+             {"column": "wages", "label": "Wages", "numerator": -1, "denominator": 0}]}
+parts are one to six columns of the first metric's gold model that together are the whole number: scale * the sum
+of numerator * SUM(column), divided by the sum of denominator * SUM(column) when a part has one, must give the
+metric exactly. Split the costs into the few groups an owner would recognise, one column each. Use spec.grain and
+no dimensions.
 answer.caveat is one or two short sentences, at most <MAX_CAVEAT> characters, shown right under the number. Write
 it when the number is not what the user asked for or chose, or when a definition you had to pick changes what it
 means: what was asked, that the data does not hold it, and what this number is. Leave it out when the answer is
@@ -134,7 +148,7 @@ The plan is one JSON object:
             "filters": [], "start": null, "end": null, "order_by": ["<metric> desc"] or [], "limit": 5000},
             "chart": {"type": "bar" or "line" or "table", "x", "y", "series"},
             "unit": "%", "labels": {column: text}, "caveat": "one or two sentences",
-            "range": {"min", "max"}},
+            "range": {"min", "max"}, "comparison": {"period", "compared_with", "assumed", "name", "scale", "parts"}},
  "drill": {"sql", "params", "measure_column", "aggregate", "denominator_column" and "scale" (for ratio)},
  "controls": [{"id", "label", "sql", "strict", "of"}],
  "links": [{"left", "left_column", "left_amount", "right", "right_column", "right_amount", "normalise", "rows", "finds"}]}
@@ -234,6 +248,7 @@ PLAN_SCHEMA = {
                                      "properties": {"min": {"type": ["number", "null"]},
                                                     "max": {"type": ["number", "null"]}}},
                            "caveat": {"type": ["string", "null"], "maxLength": 1000},
+                           "comparison": {"type": ["object", "null"]},
                            "labels": {"type": "object", "additionalProperties": {"type": "string", "maxLength": 60}}},
         },
         "drill": {

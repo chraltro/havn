@@ -56,7 +56,9 @@ function OverTime({ headline, name, line }: { headline: Headline; name: string; 
   const thick = Math.max(2, Math.min(24, band - 2));
   const every = Math.max(1, Math.ceil(LABEL_PX / band));
   const lastIndex = points.length - 1;
-  const read = at ?? lastIndex;
+  // At rest the chart reads the period the figure above is about.
+  const own = points.findIndex((p) => p[0] === headline.period);
+  const read = at ?? (own < 0 ? lastIndex : own);
   const highest = values.indexOf(Math.max(...values));
 
   const move = (e: PointerEvent<SVGSVGElement>) => {
@@ -64,7 +66,7 @@ function OverTime({ headline, name, line }: { headline: Headline; name: string; 
     setAt(Math.max(0, Math.min(lastIndex, Math.floor(px / band))));
   };
 
-  // Labels count back from the newest, which is the one the figure above is about.
+  // Labels count back from the newest, which is the one most figures are about.
   const labelled = points.map((_, i) => i).filter((i) => (lastIndex - i) % every === 0);
 
   return (

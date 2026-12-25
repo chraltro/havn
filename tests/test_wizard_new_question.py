@@ -21,7 +21,7 @@ from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
     run_sample_company,
     settle,
 )
-from tests.wizard_plans import load_orders, margin_plan, webshop_plan
+from tests.wizard_plans import WHY_OCTOBER, load_orders, margin_plan, webshop_plan
 
 PURPOSE_BY_SYSTEM = {
     prompts.ROUTE_QUESTION: "route_question",
@@ -376,6 +376,42 @@ class TestBuilt:
         from havn.engine.wizard.registry import problems_elsewhere
 
         assert problems_elsewhere(cand) == []
+
+    def test_a_question_about_a_change_is_answered_for_its_own_period(self, project, provider):
+        plan = margin_plan(comparison=WHY_OCTOBER)
+        provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[plan])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = step_to(c, ask_typed(c, "why did the margin fall in October?"), "build", expect="result")
+            props = body["step"]["props"]
+            months = {r[0][:10]: r[1] for r in props["table"]["rows"]}
+            head = props["headline"]
+            found = head["comparison"]
+            assert head["period"][:10] == found["period"] == "2026-10-01" and max(months) == "2026-11-01"
+            assert head["value"] == found["value"] == pytest.approx(months["2026-10-01"])
+            assert head["previous"] == pytest.approx(months["2026-09-01"])
+            # The margin rose, and the question said it fell.
+            assert found["assumed"] == "down" and found["change"] > 0 and found["holds"] is False
+            assert sum(p["effect"] for p in found["parts"]) == pytest.approx(found["change"], abs=1e-9)
+            sizes = [abs(p["effect"]) for p in found["parts"]]
+            assert sizes == sorted(sizes, reverse=True)
+            checks = {ch["id"]: ch["status"] for ch in props["checks"]}
+            assert checks["comparison"] == "pass" and set(checks.values()) == {"pass"}
+
+            step_to(c, body, "confirm", expect="schedule")
+            at = "/api/simple/answers/driftsmargin-per-maaned"
+            assert c.get(at).json()["headline"]["comparison"] == found
+            assert c.get("/api/simple/home").json()["answers"][0]["headline"]["comparison"] == found
+            assert {ch["status"] for ch in c.post(at + "/check").json()["checks"]} == {"pass"}
+
+            # New data that takes the period away is said, and nothing is computed from what is left.
+            query("DELETE FROM gold.wz_margin_by_month WHERE month_start = DATE '2026-10-01'")
+            head = c.get(at).json()["headline"]
+            assert head["value"] is None and head["comparison"]["missing"] is True
+            assert {ch["id"]: ch["status"] for ch in c.post(at + "/check").json()["checks"]}["comparison"] == "fail"
+        assert plans.plain(plans.localise(plan, "nb")) == plan
+        cand = yaml.safe_load(next((project.parent / "registry/inbox/playbooks").glob("*.yml")).read_text())
+        assert {"2026-10-01", "2026-09-01"} <= set(cand["review"])
 
     def test_two_sources_with_the_same_money_are_asked_about(self, project, provider):
         fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[webshop_plan()])

@@ -70,6 +70,28 @@ export const STRINGS = {
   "home.no_figure": { nb: "Åpne svaret for å se radene.", en: "Open the answer to see the rows." },
   "home.built": { nb: "Sist bygget {when}.", en: "Last built {when}." },
 
+  "compare.title": { nb: "Hva som endret tallet", en: "What changed the number" },
+  "compare.up": { nb: "{name} steg fra {from} i {before} til {to} i {period}.", en: "{name} rose from {from} in {before} to {to} in {period}." },
+  "compare.down": { nb: "{name} falt fra {from} i {before} til {to} i {period}.", en: "{name} fell from {from} in {before} to {to} in {period}." },
+  "compare.same": { nb: "{name} var {to} både i {before} og i {period}.", en: "{name} was {to} in both {before} and {period}." },
+  "compare.not_up": { nb: "{name} steg ikke i {period}.", en: "{name} did not rise in {period}." },
+  "compare.not_down": { nb: "{name} falt ikke i {period}.", en: "{name} did not fall in {period}." },
+  "compare.it_up": { nb: "Tallet steg fra {from} i {before} til {to}.", en: "It rose from {from} in {before} to {to}." },
+  "compare.it_down": { nb: "Tallet falt fra {from} i {before} til {to}.", en: "It fell from {from} in {before} to {to}." },
+  "compare.it_same": { nb: "Tallet var {to} i {before} også.", en: "It was {to} in {before} too." },
+  "compare.missing": {
+    nb: "Dataene har ikke tall for både {before} og {period}, så endringen kan ikke regnes ut.",
+    en: "The data does not have numbers for both {before} and {period}, so the change cannot be worked out.",
+  },
+  "compare.part": { nb: "Del av tallet", en: "Part of the number" },
+  "compare.effect": { nb: "Virkning på tallet", en: "Effect on the number" },
+  "compare.effect_points": { nb: "Virkning, prosentpoeng", en: "Effect, percentage points" },
+  "compare.sum": { nb: "Endring i alt", en: "Whole change" },
+  "compare.how": {
+    nb: "Virkningen er regnet ut ved å bytte én del om gangen fra {before} til {period}.",
+    en: "The effect is worked out by moving one part at a time from {before} to {period}.",
+  },
+
   "figure.impossible": {
     nb: "Tallet vises ikke, fordi det ble umulig. Kontrollene sier hva som er galt.",
     en: "The number is not shown, because it came out as something impossible. The checks say what is wrong.",

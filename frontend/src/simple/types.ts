@@ -76,6 +76,25 @@ export interface Headline {
   impossible?: boolean;
   /** Newest first. */
   periods: [string, number | null][];
+  /** Set when the question was about a change: `value` and `period` are then the ones asked about. */
+  comparison?: Comparison | null;
+}
+
+export interface Comparison {
+  /** The number as it reads inside a sentence: "marginen". */
+  name: string;
+  period: string;
+  previous_period: string;
+  value: number | null;
+  previous: number | null;
+  change: number | null;
+  assumed: "up" | "down" | null;
+  /** Whether the direction the question took for granted is what happened. */
+  holds: boolean | null;
+  /** One of the periods has no number (any more). */
+  missing: boolean;
+  /** Largest effect first; the effects add up to `change`. */
+  parts: { label: string; from: number; to: number; effect: number | null }[];
 }
 
 export interface Chart {

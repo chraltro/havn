@@ -4,6 +4,7 @@ import { cell, measured, period } from "../format";
 import { headlineSentence } from "../summary";
 import type { Chart, Check, Drill, DrillParams, Headline, Table } from "../types";
 import { Caveat } from "./Basis";
+import Change from "./Change";
 import ChecksList from "./ChecksList";
 import DataTable from "./DataTable";
 import DrillPanel, { type DrillAt } from "./DrillPanel";
@@ -72,6 +73,7 @@ export default function ResultView({ title, headline, caveat, table, chart, chec
         </>
       )}
       <Caveat text={caveat} />
+      {headline?.comparison && <Change headline={headline} />}
       <section className="sv-section">
         <h2>{t("checks.title")}</h2>
         <ChecksList checks={checks} />

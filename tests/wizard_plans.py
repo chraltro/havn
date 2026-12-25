@@ -66,6 +66,15 @@ def margin_plan(**answer) -> dict:
     }
 
 
+#: "Why did the margin fall in October?": it did not.
+WHY_OCTOBER = {
+    "period": "2026-10-01", "compared_with": "2026-09-01", "assumed": "down", "name": "driftsmarginen", "scale": 100,
+    "parts": [{"column": "revenue", "label": "Salgsinntekt", "numerator": 1, "denominator": 1},
+              {"column": "wages", "label": "Lønn", "numerator": -1, "denominator": 0},
+              {"column": "other_costs", "label": "Andre kostnader", "numerator": -1}],
+}
+
+
 def webshop_plan() -> dict:
     """Which share of each customer's revenue came through the webshop: invoices in the books, orders in a file.
 

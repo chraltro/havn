@@ -82,6 +82,36 @@ describe("the lines under a figure", () => {
     expect(headlineSentence("nb", bare, preview.columns)).toBe("");
   });
 
+  it("says what happened in the period asked about, and that the question took something else for granted", () => {
+    const margin = {
+      ...headline, unit: "%", grain: "month", top: null, count: null,
+      comparison: {
+        name: "driftsmarginen", period: "2026-10-01", previous_period: "2026-09-01", value: 84.54, previous: 79.61,
+        change: 4.93, assumed: "down" as const, holds: false as boolean | null, missing: false, parts: [],
+      },
+    };
+    const says = (c: Partial<typeof margin.comparison>, locale: "nb" | "en" = "nb") =>
+      plain(headlineSentence(locale, { ...margin, comparison: { ...margin.comparison, ...c } as any }, []));
+    expect(says({})).toBe("Driftsmarginen falt ikke i oktober 2026. Tallet steg fra 79,61 % i september 2026 til 84,54 %.");
+    expect(says({ name: "the operating margin" }, "en")).toBe(
+      "The operating margin did not fall in October 2026. It rose from 79.61% in September 2026 to 84.54%.",
+    );
+    expect(says({ change: 0, value: 79.61 })).toBe(
+      "Driftsmarginen falt ikke i oktober 2026. Tallet var 79,61 % i september 2026 også.",
+    );
+    expect(says({ assumed: "up", holds: true })).toBe(
+      "Driftsmarginen steg fra 79,61 % i september 2026 til 84,54 % i oktober 2026.",
+    );
+    expect(says({ assumed: null, holds: null, change: -4.93, value: 79.61, previous: 84.54 })).toContain("Driftsmarginen falt fra 84,54 %");
+    expect(says({ missing: true, value: null })).toContain("har ikke tall for både september 2026 og oktober 2026");
+  });
+
+  it("names every part that was checked against a source", () => {
+    const parts = ["Omsetning i regnskapet", "Varekost i nettbutikken"].map((label, i) => ({ id: `control_${i}`, label, status: "pass" }));
+    const all = [...parts, { id: "parts", label: "Delene gir tallet", status: "pass" }] as any;
+    expect(checksLine("nb", all, "ok", false).text).toBe("Stemmer med: Omsetning i regnskapet, Varekost i nettbutikken.");
+  });
+
   it("names the check against the source, and puts bad news first", () => {
     expect(checksLine("nb", checks, "ok", false)).toEqual({
       tone: "pass",

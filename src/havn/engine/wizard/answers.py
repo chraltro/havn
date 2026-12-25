@@ -154,10 +154,12 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict
 
     The figure is the metric itself with the dimensions taken away (per period
     when the answer has one), so it is right for an average as well as a sum.
+    It is the newest period, or the one the answer's comparison is about.
     ``table`` is what :func:`read_rows` returned for :func:`answer_sql`; the
     number of rows behind the figure and the largest of them come from it.
     """
     from havn.engine.ai.spec import OrderTerm, QuerySpec, compile_spec
+    from havn.engine.wizard import compare
     from havn.engine.wizard.reconcile import out_of_bounds
 
     spec = QuerySpec.from_dict(answer["spec"])
@@ -167,7 +169,7 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict
     spec.limit = HEADLINE_PERIODS if grain else None
     totals = read_rows(conn, compile_spec(spec, metrics), user)["rows"]
     out: dict[str, Any] = {"value": None, "metric": metric, "grain": grain, "period": None, "previous": None,
-                           "previous_period": None, "count": None, "top": None, "periods": [], "impossible": False}
+                           "previous_period": None, "count": None, "top": None, "periods": [], "impossible": False, "comparison": None}
     names = [c.lower() for c in table["columns"]]
     if metric.lower() in names and any(out_of_bounds(r[names.index(metric.lower())], answer) for r in table["rows"]):
         # New data can make a number that was right impossible. It is then no answer to show.
@@ -180,6 +182,13 @@ def headline(conn, answer: dict, metrics: dict, user: dict, table: dict) -> dict
         out["periods"] = [[r[0], r[-1]] for r in totals]
         if len(totals) > 1:
             out["previous_period"], out["previous"] = totals[1][0], totals[1][-1]
+
+    if answer.get("comparison"):
+        # The question is about one period, which need not be the newest.
+        found = compare.result(answer, read_rows(conn, compare.sql(answer, metrics), user)["rows"])
+        out["comparison"] = found
+        out.update({k: found[k] for k in ("value", "period", "previous", "previous_period")})
+        out["period"] = next((p for p, _ in out["periods"] if str(p)[:10] == str(found["period"])), found["period"])
 
     if not dims or metric.lower() not in names or table["truncated"]:
         return out

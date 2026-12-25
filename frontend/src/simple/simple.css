@@ -298,6 +298,8 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-table th { font-weight: 500; vertical-align: bottom; padding-bottom: var(--sv-2); border-color: var(--havn-border-light); }
 .sv-table tr > :last-child { padding-right: var(--sv-2); }
 .sv-table .sv-num { text-align: right; }
+.sv-change tbody th { font-weight: 400; vertical-align: middle; padding-bottom: 0; border-color: var(--havn-border); }
+.sv-change tfoot th, .sv-change tfoot td { height: 40px; padding-bottom: 0; border: 0; font-weight: 600; vertical-align: middle; }
 .sv-num { font-variant-numeric: tabular-nums; }
 .sv-th-note { display: block; font-size: 13px; font-weight: 400; color: var(--sv-soft); }
 .sv-none { color: var(--sv-soft); }

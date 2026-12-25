@@ -16,6 +16,7 @@ caught even when the model's own rows agree with themselves.
 A control may check one part of the number instead (``of``, an aggregate over
 the metric's gold model). ``parts`` then puts the controls' own values into
 the metric's formula and compares the result with the number shown.
+``comparison`` does the same for the parts that explain a change between two periods.
 ``sources`` says whether every source the number is calculated from has a
 control that agrees, and names the ones that do not. Each of the plan's
 ``links`` gets a check of how many rows found a partner in the other source.
@@ -190,13 +191,19 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | 
     if (outside := _bounds_check(rows, at.get(metric_name.lower()), plan["answer"], named, metric_name)) is not None:
         checks.append(outside)
 
+    if comparison := plan["answer"].get("comparison"):
+        checks.append(_comparison_check(conn, plan["answer"], metrics))
+
     # R2
     drill = plan.get("drill") or {}
     label = _t("check.drill_sums_match")
     if drill.get("aggregate") in (None, "none"):
         checks.append(_check("drill_sums_match", label, "warn", _t("check.not_row_by_row")))
     else:
-        checks.append(_drill_check(conn, columns, rows, spec, metric_name, drill, seed, label))
+        from havn.engine.wizard.compare import periods
+
+        always = {str(d) for d in periods(comparison, spec.grain)} if comparison else set()
+        checks.append(_drill_check(conn, columns, rows, spec, metric_name, drill, seed, label, always))
 
     # R3
     #: The value of each control that agrees with the answer, by its place in the plan.
@@ -239,6 +246,27 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | 
         checks.append(_check(f"metric_{extra}", {lo: named[lo].get(extra.lower(), extra) for lo in LOCALES}, "warn",
                              _t("check.not_checked")))
     return checks
+
+
+def _comparison_check(conn, answer: dict, metrics: dict) -> dict:
+    """Whether both periods have a number, and the parts named for the change give it in each of them."""
+    from havn.engine.ai.gate import scrub_text
+    from havn.engine.wizard import compare
+
+    label = _t("check.comparison")
+    try:
+        rows = conn.execute(compare.sql(answer, metrics)).fetchall()
+    except Exception as e:  # noqa: BLE001
+        return _check("comparison", label, "fail", scrub_text(f"{type(e).__name__}: {e}", []))
+    found = compare.result(answer, rows)
+    if found["missing"]:
+        return _check("comparison", label, "fail", _t("check.comparison_missing"),
+                      "the answer has no number for answer.comparison.period or for the period it is compared with")
+    if not found["parts"]:
+        return _check("comparison", label, "fail", _t("check.comparison_differs"),
+                      "scale * numerators / denominators over answer.comparison.parts does not give the metric in both periods")
+    return _check("comparison", label, "pass",
+                  _t("check.comparison_pass", left=_f(found["previous"]), right=_f(found["value"]), change=_f(found["change"])))
 
 
 def _total(conn, metric) -> Decimal | None:
@@ -401,7 +429,7 @@ def _bounds_check(rows: list, at: int | None, answer: dict, named: dict, metric:
     return _check(BOUNDS_CHECK, label, "pass", detail)
 
 
-def _drill_check(conn, columns, rows, spec, metric_name, drill, seed, label) -> dict:
+def _drill_check(conn, columns, rows, spec, metric_name, drill, seed, label, always: set[str]) -> dict:
     from havn.engine.ai.gate import scrub_text
 
     lower = [c.lower() for c in columns]
@@ -423,6 +451,11 @@ def _drill_check(conn, columns, rows, spec, metric_name, drill, seed, label) -> 
     rng = random.Random(seed)
     for i in rng.sample(rest, min(SAMPLE_ROWS, len(rest))):
         chosen.append((i, rows[i]))
+    if always:
+        # Whatever the sample is, the largest rows of the periods the page compares are in it.
+        when = lower.index(spec.grain.lower())
+        have = {i for i, _ in chosen}
+        chosen += [(i, r) for i, r in by_size if i not in have and str(r[when])[:10] in always][:SAMPLE_ROWS]
 
     ratio = drill["aggregate"] == "ratio"
     needs = [str(drill["measure_column"]).lower()] + ([str(drill["denominator_column"]).lower()] if ratio else [])

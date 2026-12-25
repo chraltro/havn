@@ -13,7 +13,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 
 import yaml
 
@@ -30,7 +30,7 @@ _LINK_KEYS = {"left", "left_column", "left_amount", "right", "right_column", "ri
 MAX_FILE_CHARS = 20_000
 MAX_CAVEAT = 240
 #: What ``answer`` may hold beyond its query and chart; each is optional, and an answer file has the same keys.
-ANSWER_EXTRAS = ("unit", "labels", "caveat", "range")
+ANSWER_EXTRAS = ("unit", "labels", "caveat", "range", "comparison")
 #: Those of them that hold words in the session's language.
 _ANSWER_TEXTS = ("unit", "labels", "caveat")
 _LINK_TEXTS = ("rows", "finds")
@@ -238,6 +238,7 @@ def _selected_names(sql: str) -> list[str]:
 def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
     """Every way ``plan`` breaks the rules; empty when it may be built."""
     from havn.engine.changesets.store import ChangeSetError, check_path
+    from havn.engine.wizard.compare import problems as comparison_problems
     from havn.engine.wizard.library import same_content
 
     out: list[dict] = []
@@ -420,6 +421,10 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
     out += _caveat_problems(answer.get("caveat"))
     if _bad_range(answer.get("range")):
         out.append(failure("plan_answer", "answer.range must be {min, max}: numbers or null, with min below max."))
+    if answer.get("comparison") is not None:
+        first = plan_metrics.get(spec_metrics[0]) if spec_metrics else None
+        out += [failure("plan_comparison", p) for p in
+                comparison_problems(answer["comparison"], grain, _gold_columns(plan, first) if first else [])]
 
     # 10. The drill.
     drill = plan.get("drill") if isinstance(plan.get("drill"), dict) else {}
@@ -477,6 +482,12 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
     return out
 
 
+def _gold_columns(plan: dict, metric: Any) -> list[str]:
+    """The columns of the plan's gold model that ``metric`` reads; empty when they cannot be told."""
+    gold = next((f for f in plan.get("files") or [] if model_name(str(f.get("path") or "")) == metric.model.lower()), {})
+    return _selected_names(sql_body(str(gold.get("content") or "")))
+
+
 def _part_problems(control: dict, metric: Any, plan: dict, ctx: PlanContext) -> list[str]:
     """Why ``control`` cannot be compared with the part of the metric it names, or with the metric itself."""
     from havn.engine.wizard import parts
@@ -497,8 +508,7 @@ def _part_problems(control: dict, metric: Any, plan: dict, ctx: PlanContext) -> 
     tree = parts.expression(of)
     if tree is None or not parts.aggregates(tree) or parts.bare_columns(tree):
         return ["of must be an aggregate expression such as SUM(revenue)."]
-    gold = next((f for f in plan.get("files") or [] if model_name(str(f.get("path") or "")) == metric.model.lower()), {})
-    has = _selected_names(sql_body(str(gold.get("content") or "")))
+    has = _gold_columns(plan, metric)
     out = []
     if has and "*" not in has:
         out = [f"of uses {c}, which {metric.model} does not have." for c in parts.columns_in(tree) if c not in has]
@@ -657,8 +667,16 @@ def localise(plan: dict, locale: str) -> dict:
             answer["caveat"] = {locale: answer["caveat"].strip()}
         if isinstance(answer.get("labels"), dict):
             answer["labels"] = {locale: dict(answer["labels"])}
+        if isinstance(answer.get("comparison"), dict):
+            answer["comparison"] = _comparison_words(answer["comparison"], lambda v: {locale: v} if isinstance(v, str) else v)
         out["answer"] = answer
     return out
+
+
+def _comparison_words(comparison: dict, change: Callable[[Any], Any]) -> dict:
+    """``comparison`` with ``change`` applied to its texts: its name and its parts' labels."""
+    return {**comparison, "name": change(comparison.get("name")),
+            "parts": [{**p, "label": change(p.get("label"))} for p in comparison.get("parts") or []]}
 
 
 def plain(plan: dict) -> dict:
@@ -674,6 +692,8 @@ def plain(plan: dict) -> dict:
         out["links"] = [{k: pick(v, "en") if k in _LINK_TEXTS else v for k, v in ln.items()} for ln in out["links"]]
     if isinstance(out.get("answer"), dict):
         out["answer"] = {k: pick(v, "en") if k in _ANSWER_TEXTS else v for k, v in out["answer"].items()}
+        if isinstance(out["answer"].get("comparison"), dict):
+            out["answer"]["comparison"] = _comparison_words(out["answer"]["comparison"], lambda v: pick(v, "en"))
     return out
 
 

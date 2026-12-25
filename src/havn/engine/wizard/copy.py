@@ -248,6 +248,19 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "kontrollene gjelder ikke det tallet er regnet ut av",
         "en": "the controls are not about what the number is calculated from",
     },
+    "check.comparison": {"nb": "Delene forklarer endringen", "en": "The parts explain the change"},
+    "check.comparison_pass": {
+        "nb": "fra {left} til {right}, og virkningene summerer til {change}",
+        "en": "from {left} to {right}, and the effects add up to {change}",
+    },
+    "check.comparison_missing": {
+        "nb": "dataene har ikke tall for begge periodene",
+        "en": "the data has no number for both periods",
+    },
+    "check.comparison_differs": {
+        "nb": "delene gir ikke tallet som vises",
+        "en": "the parts do not give the number shown",
+    },
     "check.sources": {"nb": "Alle kildene er kontrollert", "en": "Every source is checked"},
     "check.sources_all": {"nb": "tallet stemmer med {name}", "en": "the number agrees with {name}"},
     "check.sources_missing": {"nb": "ikke kontrollert mot {name}", "en": "not checked against {name}"},

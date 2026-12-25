@@ -822,8 +822,17 @@ def table_payload(got: dict, labels: dict[str, str] | None = None) -> dict:
     }
 
 
-def headline_payload(head: dict, unit: str | None = None) -> dict:
-    out = {k: _json_value(v) for k, v in head.items() if k not in ("top", "periods")}
+def _comparison_payload(found: dict, locale: str) -> dict:
+    out = {k: _json_value(v) for k, v in found.items() if k != "parts"}
+    out["name"] = pick(found["name"], locale)
+    out["parts"] = [{**{k: _json_value(v) for k, v in p.items()}, "label": pick(p["label"], locale)}
+                    for p in found["parts"]]
+    return out
+
+
+def headline_payload(head: dict, unit: str | None, locale: str) -> dict:
+    out = {k: _json_value(v) for k, v in head.items() if k not in ("top", "periods", "comparison")}
+    out["comparison"] = _comparison_payload(head["comparison"], locale) if head.get("comparison") else None
     top = head.get("top")
     out["top"] = {k: _json_value(v) for k, v in top.items()} if top else None
     out["periods"] = [[_json_value(v) for v in p] for p in head.get("periods") or []]
@@ -842,7 +851,7 @@ def _answer_table(ctx: Ctx, plan: dict) -> tuple[dict, dict]:
         got = answers.read_rows(cur, answers.answer_sql(answer, metrics), ctx.user)
         head = answers.headline(cur, answer, metrics, ctx.user, got)
     return (table_payload(got, plans.column_labels(plan["answer"], ctx.locale)),
-            headline_payload(head, plans.unit(plan["answer"], ctx.locale)))
+            headline_payload(head, plans.unit(plan["answer"], ctx.locale), ctx.locale))
 
 
 def result_answer(session) -> dict:
