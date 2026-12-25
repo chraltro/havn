@@ -44,7 +44,7 @@ const NotebookPanel = lazyWithPreload(() => import("./NotebookPanel"));
 const ModelNotebookView = lazyWithPreload(() => import("./ModelNotebookView"));
 const NewModelDialog = lazyWithPreload(() => import("./NewModelDialog"));
 const SortableTable = lazyWithPreload(() => import("./SortableTable"));
-const QueryPanel = lazyWithPreload(() => import("./QueryPanel"));
+const QueryPanel = lazyWithPreload(() => import("./query/QueryPanel"));
 const TablesPanel = lazyWithPreload(() => import("./TablesPanel"));
 const HistoryPanel = lazyWithPreload(() => import("./HistoryPanel"));
 const DAGPanel = lazyWithPreload(() => import("./DAGPanel"));

@@ -9,7 +9,7 @@ const exportCsv = vi.fn();
 const listTables = vi.fn();
 const describeTable = vi.fn();
 
-vi.mock("./api", () => ({
+vi.mock("../api", () => ({
   api: {
     runQuery: (...a) => runQuery(...a),
     explainQuery: (...a) => explainQuery(...a),
@@ -22,8 +22,8 @@ vi.mock("./api", () => ({
 }));
 
 // Both measure the DOM; the panel's own behaviour is what is under test.
-vi.mock("./ChartPanel", () => ({ default: () => <div data-testid="chart" /> }));
-vi.mock("./ExplainPanel", () => ({ default: () => <div data-testid="plan">plan</div> }));
+vi.mock("../ChartPanel", () => ({ default: () => <div data-testid="chart" /> }));
+vi.mock("../ExplainPanel", () => ({ default: () => <div data-testid="plan">plan</div> }));
 
 // The panel keeps a module-level session (it outlives tab switches), so each
 // test imports a fresh copy of the module.
