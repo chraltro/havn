@@ -308,6 +308,36 @@ describe("result", () => {
     expect(rows[3]).toBe("Endring i alt" + "+4,93");
   });
 
+  it("lists which group moved the number, and names it at the figure", () => {
+    const step = recorded("result");
+    Object.assign(step.props.headline, {
+      unit: "%",
+      comparison: {
+        name: "marginen", period: "2026-10-01", previous_period: "2026-09-01", value: 32.76, previous: 41.67, change: -8.91,
+        assumed: "down", holds: true, missing: false, by: "Varegruppe", relative_to: "Salg før rabatt",
+        parts: [
+          { label: "Rabatt", from: 23646.42, to: 175358.18, effect: -6.79 },
+          { label: "Varekostnad", from: 450468, to: 783027, effect: -2.12 },
+          { label: "Salg før rabatt", from: 795951, to: 1339849, effect: 0 },
+        ],
+        groups: [
+          { label: "Elektroverktøy", from: 30.89, to: 3.93, effect: -8.65, part: "Rabatt" },
+          { label: null, from: null, to: 12, effect: 0.04, part: null },
+        ],
+        rest: { count: 3, effect: -0.3 },
+      },
+    });
+    open(step);
+    expect(screen.getByText(/Størst utslag ga Elektroverktøy, der tallet gikk fra 30,89.% til 3,93.%\. Det som trakk mest der, var: Rabatt\./))
+      .toBeInTheDocument();
+    const table = screen.getByRole("region", { name: "Endringen per varegruppe" });
+    const rows = within(table).getAllByRole("row").map((r) => r.textContent!.replace(/[\u00a0\u202f]/g, " "));
+    expect(rows[1]).toBe("Elektroverktøy" + "30,89 %" + "3,93 %" + "−8,65");
+    expect(rows[3]).toBe("3 til" + "−0,30");
+    expect(rows[4]).toBe("Endring i alt" + "−8,91");
+    expect(screen.getByText(/Delene er målt mot «Salg før rabatt»/)).toBeInTheDocument();
+  });
+
   it("says when the rows give another sum", async () => {
     serve(() => ({ body: { ...fixtures.drill, aggregate_value: 1 } }));
     const { user } = open(recorded("result"));

@@ -282,7 +282,8 @@ def _texts(plan: dict) -> list[str]:
     labels += [ln.get(k) for ln in plan.get("links") or [] for k in ("rows", "finds")]
     return strings([plan.get(k) for k in ("title", "summary", "steps", "assumptions")] + labels
                    + [(plan.get("answer") or {}).get(k) for k in ("labels", "caveat")]
-                   + [comparison.get("name")] + [p.get("label") for p in comparison.get("parts") or []])
+                   + [comparison.get("name")] + [p.get("label") for p in comparison.get("parts") or []]
+                   + [(comparison.get("by") or {}).get("label")])
 
 
 def with_models_it_reads(plan: dict, models: list, project_dir: Path) -> dict:

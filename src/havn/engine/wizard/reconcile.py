@@ -278,15 +278,18 @@ def _comparison_check(conn, answer: dict, metrics: dict) -> dict:
     label = _t("check.comparison")
     try:
         rows = conn.execute(compare.sql(answer, metrics)).fetchall()
+        by = answer["comparison"].get("by")
+        by_group = conn.execute(compare.sql(answer, metrics, by=True)).fetchall() if by else None
     except Exception as e:  # noqa: BLE001
         return _check("comparison", label, "fail", scrub_text(f"{type(e).__name__}: {e}", []))
-    found = compare.result(answer, rows)
+    found = compare.result(answer, rows, by_group)
     if found["missing"]:
         return _check("comparison", label, "fail", _t("check.comparison_missing"),
                       "the answer has no number for answer.comparison.period or for the period it is compared with")
-    if not found["parts"]:
+    if not found["parts"] or (by and not found["groups"]):
         return _check("comparison", label, "fail", _t("check.comparison_differs"),
-                      "scale * numerators / denominators over answer.comparison.parts does not give the metric in both periods")
+                      "scale * numerators / denominators over answer.comparison.parts does not give the metric in both periods, "
+                      "or the groups of answer.comparison.by do not add up to it")
     return _check("comparison", label, "pass",
                   _t("check.comparison_pass", left=_f(found["previous"]), right=_f(found["value"]), change=_f(found["change"])))
 

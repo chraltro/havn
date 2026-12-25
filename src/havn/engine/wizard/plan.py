@@ -424,7 +424,8 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
     if answer.get("comparison") is not None:
         first = plan_metrics.get(spec_metrics[0]) if spec_metrics else None
         out += [failure("plan_comparison", p) for p in
-                comparison_problems(answer["comparison"], grain, _gold_columns(plan, first) if first else [])]
+                comparison_problems(answer["comparison"], grain, _gold_columns(plan, first) if first else [],
+                                    first.dimensions if first else [])]
 
     # 10. The drill.
     drill = plan.get("drill") if isinstance(plan.get("drill"), dict) else {}
@@ -676,7 +677,8 @@ def localise(plan: dict, locale: str) -> dict:
 def _comparison_words(comparison: dict, change: Callable[[Any], Any]) -> dict:
     """``comparison`` with ``change`` applied to its texts: its name and its parts' labels."""
     return {**comparison, "name": change(comparison.get("name")),
-            "parts": [{**p, "label": change(p.get("label"))} for p in comparison.get("parts") or []]}
+            "parts": [{**p, "label": change(p.get("label"))} for p in comparison.get("parts") or []],
+            **({"by": {**by, "label": change(by.get("label"))}} if isinstance(by := comparison.get("by"), dict) else {})}
 
 
 def plain(plan: dict) -> dict:

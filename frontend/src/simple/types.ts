@@ -95,6 +95,14 @@ export interface Comparison {
   missing: boolean;
   /** Largest effect first; the effects add up to `change`. */
   parts: { label: string; from: number; to: number; effect: number | null }[];
+  /** The part the others were measured against, so that it moves nothing by itself. */
+  relative_to?: string | null;
+  /** What `groups` are: "Varegruppe". */
+  by?: string | null;
+  /** The number itself for each group, what the group moved the whole, and the part of it that moved the group most. */
+  groups?: { label: string | null; from: number | null; to: number | null; effect: number; part: string | null }[];
+  /** The groups that are not listed. */
+  rest?: { count: number; effect: number } | null;
 }
 
 export interface Chart {

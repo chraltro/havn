@@ -316,7 +316,17 @@ of, with what each of them moved it.
 The effects are worked out by moving one part at a time from the compared period
 to the one asked about, in the order the plan lists them, and add up to the whole
 change. When two parts changed together, the order decides how their joint effect
-is shared. A check recomputes the number from the parts in both periods. All of it
+is shared. For a gross margin the discount and the cost of goods are measured
+against sales before discount, so that selling more at the same prices moves
+nothing. A check recomputes the number from the parts in both periods.
+
+When the tables hold it, the answer also shows which product group, customer or
+channel moved the number, and the sentence at the figure names the largest one:
+"Power tools moved it the most, going from 30.96% to 3.40%. What moved it most
+there: Discount." The groups' effects add up to the same change; six are listed
+and the rest are one line. Such an answer covers what the table it is read from
+covers. The order lines of a webshop are not every sale in the books, and the
+page says so. All of it
 is computed by the server, from the same query as the answer, and again after
 every refresh. No row of an answer is sent to the model.
 

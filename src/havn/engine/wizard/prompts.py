@@ -43,7 +43,8 @@ The user message is JSON: {"text": the question, "clarifications": [{"question",
 "tables": [{"table", "source": where it was loaded from, "columns": [names]}]}.
 Answer with one JSON object {"decision", "playbook_id", "question", "options", "about"}:
 - "playbook" with a playbook_id from playbooks when one of them answers the question as asked, and everything chosen
-  in clarifications with it. A number per month does not answer a comparison with last year, or who is largest in total;
+  in clarifications with it. A number per month does not answer a comparison with last year, or who is largest in total.
+  Never a playbook for why a number rose or fell: it shows the numbers, not what moved them. Answer "build" then;
 - "build" when a new calculation is needed and the tables can answer it;
 - "clarify" with a short question and at most 4 short options when the question cannot be built without
   knowing something only the user knows (which measure, which period, which definition).
@@ -160,7 +161,15 @@ cannot see whether it did change; the server works that out and tells the user:
 parts are one to six columns of the first metric's gold model that together are the whole number: scale * the sum
 of numerator * SUM(column), divided by the sum of denominator * SUM(column) when a part has one, must give the
 metric exactly. Split the costs into the few groups an owner would recognise, one column each. Use spec.grain and
-no dimensions.
+no dimensions in spec. Two more fields say why a number moved; use them whenever the tables allow it:
+  "by": {"column": "product_group", "label": "Product group"}   a column of that gold model that the first metric lists
+      in its dimensions: the server shows what each product group, customer or channel moved the number. Keep one row
+      per period and value of it in the gold model.
+  "relative_to": "list_sales"   the column of the part the other parts grow with. Set it for a gross margin, where cost
+      of goods and discount follow sales; leave it out when the costs are fixed, such as wages and rent.
+A total from the books shows that a margin fell, and not why. When there are order lines with product group, price,
+discount and unit cost, calculate the margin from them, with sales before discount, discount and cost of goods as
+the parts and the product group as by. Say in answer.caveat which sales that covers, when it is not all of them.
 answer.caveat is one or two short sentences, at most <MAX_CAVEAT> characters, shown right under the number. Write
 it when the number is not what the user asked for or chose, or when a definition you had to pick changes what it
 means: what was asked, that the data does not hold it, and what this number is. Leave it out when the answer is
@@ -173,7 +182,7 @@ The plan is one JSON object:
             "filters": [], "start": null, "end": null, "order_by": ["<metric> desc"] or [], "limit": 5000},
             "chart": {"type": "bar" or "line" or "table", "x", "y", "series"},
             "unit": "%", "labels": {column: text}, "caveat": "one or two sentences",
-            "range": {"min", "max"}, "comparison": {"period", "compared_with", "assumed", "name", "scale", "parts"}},
+            "range": {"min", "max"}, "comparison": {"period", "compared_with", "assumed", "name", "scale", "parts", "by", "relative_to"}},
  "drill": {"sql", "params", "measure_column", "aggregate", "denominator_column" and "scale" (for ratio)},
  "controls": [{"id", "label", "sql", "strict", "of"}],
  "links": [{"left", "left_column", "left_amount", "right", "right_column", "right_amount", "normalise", "rows", "finds"}]}

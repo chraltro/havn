@@ -13,8 +13,22 @@ export function comparisonSentence(locale: Locale, h: Headline): string {
   if (c.missing || c.value === null || c.previous === null || c.change === null) return tr(locale, "compare.missing", words);
   const all = { ...words, from: measured(locale, c.previous, h.unit), to: measured(locale, c.value, h.unit) };
   const way = c.change > 0 ? "up" : c.change < 0 ? "down" : "same";
-  if (c.holds !== false) return tr(locale, `compare.${way}`, all);
-  return `${tr(locale, c.assumed === "up" ? "compare.not_up" : "compare.not_down", all)} ${tr(locale, `compare.it_${way}`, all)}`;
+  const most = largestMover(locale, h);
+  if (c.holds !== false) return tr(locale, `compare.${way}`, all) + most;
+  return `${tr(locale, c.assumed === "up" ? "compare.not_up" : "compare.not_down", all)} ${tr(locale, `compare.it_${way}`, all)}${most}`;
+}
+
+/** The group that moved the number the most, when it moved it the way the number went. */
+function largestMover(locale: Locale, h: Headline): string {
+  const c = h.comparison!;
+  const top = c.groups?.[0];
+  if (!top || top.label === null || top.from === null || top.to === null || !c.change || top.effect * c.change <= 0) return "";
+  const said = tr(locale, "compare.most", {
+    label: top.label,
+    from: measured(locale, top.from, h.unit),
+    to: measured(locale, top.to, h.unit),
+  });
+  return ` ${said}${top.part ? ` ${tr(locale, "compare.most_part", { part: top.part })}` : ""}`;
 }
 
 /** The sentence under a figure. Every part comes from the headline; a missing part is left out. */

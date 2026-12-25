@@ -25,7 +25,8 @@ All notable changes to havn are documented in this file.
   same money as the other, such as webshop orders that are also invoiced.
 - **Simple view: "why did it change" gets an answer.** The page shows the period
   the question is about, says when the number did not move the way the question
-  assumed, and lists what each part of it did to the change.
+  assumed, and lists what each part of it did to the change. When the data has
+  product groups or the like, it names the one that moved the number the most.
 - **Simple view: the wizard says what the data lacks.** When the data does not
   hold something the question needs, such as a cost of goods for a gross margin,
   the user is told and can pick something the data can show instead.

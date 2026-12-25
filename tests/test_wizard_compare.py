@@ -86,6 +86,72 @@ def test_what_cannot_be_worked_out_is_left_out():
     assert compare.result(ANSWER, wrong)["parts"] == []
 
 
+DISCOUNTS = {
+    "period": "2026-10-01", "assumed": "down", "name": "marginen", "scale": 100, "relative_to": "list_sales",
+    "by": {"column": "product_group", "label": "Varegruppe"},
+    "parts": [{"column": "list_sales", "label": "Salg før rabatt", "numerator": 1, "denominator": 1},
+              {"column": "discount", "label": "Rabatt", "numerator": -1, "denominator": -1},
+              {"column": "cost", "label": "Varekostnad", "numerator": -1, "denominator": 0}],
+}
+
+
+def by_group(groups: dict) -> tuple[dict, list, list]:
+    """An answer, its rows for everything, and its rows per group, from ``{name: (before, after)}``."""
+    days = (date(2026, 9, 1), date(2026, 10, 1))
+    each = [(day, name, None, *(Decimal(v) for v in sums)) for name, both in groups.items()
+            for day, sums in zip(days, both) if sums]
+    whole = []
+    for day in days:
+        sums = [sum(r[i] for r in each if r[0] == day) for i in (3, 4, 5)]
+        whole.append((day, compare.formula(DISCOUNTS, sums), *sums))
+    return {"spec": {"grain": "month"}, "comparison": DISCOUNTS}, whole, each
+
+
+def test_the_group_and_the_part_behind_a_change():
+    answer, whole, each = by_group({"Drills": ((1000, 30, 670), (2800, 840, 1880)), "Gloves": ((2000, 40, 1100), (2100, 42, 1155))})
+    got = compare.result(answer, whole, each)
+    assert got["holds"] is True and got["change"] < 0
+    assert [(g["label"], g["part"]) for g in got["groups"]][0] == ("Drills", "Rabatt")
+    assert sum(g["effect"] for g in got["groups"]) == sum(p["effect"] for p in got["parts"]) == got["change"]
+    # Selling more at the same prices moves nothing by itself.
+    parts = {p["label"]: p["effect"] for p in got["parts"]}
+    assert parts["Salg før rabatt"] == 0 and got["parts"][0]["label"] == "Rabatt"
+
+
+def test_more_of_the_same_is_no_effect():
+    answer, whole, each = by_group({"Drills": ((1000, 30, 670), (3000, 90, 2010))})
+    got = compare.result(answer, whole, each)
+    assert got["change"] == 0 and got["groups"][0]["effect"] == 0
+
+
+def test_a_group_in_one_period_only_and_the_groups_that_are_not_listed():
+    groups = {f"G{i}": ((100, 1, 50 + i), (100, 1, 60 - i)) for i in range(8)}
+    answer, whole, each = by_group({**groups, "New": (None, (500, 100, 390))})
+    got = compare.result(answer, whole, each)
+    assert got["groups"][0]["label"] == "New" and got["groups"][0]["from"] is None and got["groups"][0]["part"] is None
+    assert len(got["groups"]) == compare.MAX_GROUPS and got["rest"]["count"] == 3
+    assert sum(g["effect"] for g in got["groups"]) + got["rest"]["effect"] == got["change"]
+
+
+def test_groups_that_do_not_add_up_or_are_masked_are_left_out():
+    answer, whole, each = by_group({"Drills": ((1000, 30, 670), (2800, 840, 1880)), "Gloves": ((2000, 40, 1100), (2100, 42, 1155))})
+    assert compare.result(answer, whole, each[:-1])["groups"] == []
+    assert compare.result(answer, whole, [(r[0], "***", *r[2:]) for r in each])["groups"] == []
+
+
+@pytest.mark.parametrize("change,expect", [
+    (lambda c: c.update(by={"column": "colour", "label": "Colour"}), "not one of the first metric's dimensions"),
+    (lambda c: c.update(by={"column": "product_group"}), "by must be {column, label}"),
+    (lambda c: c.update(relative_to="profit"), "relative_to must be the column of a part"),
+])
+def test_what_the_group_and_the_base_must_be(change, expect):
+    comparison = copy.deepcopy(DISCOUNTS)
+    columns = ["list_sales", "discount", "cost", "product_group"]
+    assert compare.problems(comparison, "month", columns, ["product_group"]) == []
+    change(comparison)
+    assert expect in " ".join(compare.problems(comparison, "month", columns, ["product_group"]))
+
+
 @pytest.mark.parametrize("change,expect", [
     (lambda c: c.update(period="oktober"), "must be dates"),
     (lambda c: c.update(compared_with="2026-10-31"), "is the same period as period"),

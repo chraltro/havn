@@ -88,6 +88,21 @@ export const STRINGS = {
   "compare.effect": { nb: "Virkning på tallet", en: "Effect on the number" },
   "compare.effect_points": { nb: "Virkning, prosentpoeng", en: "Effect, percentage points" },
   "compare.sum": { nb: "Endring i alt", en: "Whole change" },
+  "compare.most": {
+    nb: "Størst utslag ga {label}, der tallet gikk fra {from} til {to}.",
+    en: "{label} moved it the most, going from {from} to {to}.",
+  },
+  "compare.most_part": { nb: "Det som trakk mest der, var: {part}.", en: "What moved it most there: {part}." },
+  "compare.by": { nb: "Endringen per {by}", en: "The change per {by}" },
+  "compare.rest": { nb: "{count} til", en: "{count} more" },
+  "compare.how_by": {
+    nb: "Virkningen sier hvor mye av hele endringen som kommer fra hver linje.",
+    en: "The effect says how much of the whole change comes from each line.",
+  },
+  "compare.how_relative": {
+    nb: "Delene er målt mot «{part}», så mer eller mindre salg til samme priser flytter ikke tallet.",
+    en: "The parts are measured against “{part}”, so selling more or less at the same prices does not move the number.",
+  },
   "compare.how": {
     nb: "Virkningen er regnet ut ved å bytte én del om gangen fra {before} til {period}.",
     en: "The effect is worked out by moving one part at a time from {before} to {period}.",
