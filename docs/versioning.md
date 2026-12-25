@@ -23,7 +23,7 @@ Open **Data > DAG** and click **Rewind**. A line with one dot per run appears: g
 
 Click a model to see its size, its row count over time and some sample rows. **Restore to this point** puts the data from that run back in the table and builds every model that reads it again. The current data is not saved first, but its last build is in the timeline as long as it has not expired. "Expired" means that the file is deleted and only the numbers are left.
 
-A model that is a view cannot be restored: it holds no data of its own.
+A model that is a view holds no data of its own. Restoring it puts the rows from that run in a table in its place, until the model is built again: the next `havn transform` makes it a view.
 
 A restore does not change the SQL file. The next build of the model replaces the restored data, so correct the model as well.
 
@@ -81,7 +81,7 @@ havn version cleanup --keep 10
 
 havn also makes one before it restores a version, before it merges a [pull request](pull-requests.md), and, for the models it will build, before a [deploy](environments.md).
 
-A restore replaces every table in the version. Tables that were created later stay. There is no way to restore only some of the tables; use Rewind for one model. Parquet has no type for very large whole numbers, so a column of type `HUGEINT`, which is what `SUM` of whole numbers gives, comes back as `DOUBLE`. Build the model again with `havn transform --force` to get the type back.
+A restore replaces every table in the version. Tables that were created later stay. There is no way to restore only some of the tables; use Rewind for one model. The columns come back with the types they had. In a version made with havn 0.5.0 or earlier, very large whole numbers (type `HUGEINT`, which is what `SUM` of whole numbers gives) are rounded to 15 or so digits, because Parquet has no type for them.
 
 `havn version diff` compares the number of rows and the columns, not the values. A table with changed values and the same number of rows is not listed.
 

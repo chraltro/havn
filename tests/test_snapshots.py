@@ -345,3 +345,127 @@ class TestRewindConfig:
         assert c.dedup is True
         assert c.max_storage is None
         assert c.exclude == []
+
+
+BIG = 123456789012345678901234567890  # a DOUBLE has 17 digits
+
+
+class TestTypesAndViews:
+    def _restore_after(self, project, conn, model, create, change):
+        """Record what ``create`` made, change it, restore it."""
+        conn.execute(create)
+        run_id = start_run(project)
+        rows = conn.execute(f"SELECT count(*) FROM {model}").fetchone()[0]
+        assert capture_snapshot(project, conn, model, run_id, rows)
+        conn.execute(change)
+        result = restore_snapshot(project, conn, run_id, model)
+        assert result["status"] == "success", result
+        return result
+
+    def test_whole_number_totals_keep_type_and_digits(self, project, warehouse_conn):
+        self._restore_after(
+            project, warehouse_conn, "silver.totals",
+            f"""CREATE TABLE silver.totals AS SELECT 'a' AS k, sum(x) AS total, [sum(x)] AS parts,
+                {{'t': sum(x), 'HUGEINT': 1}} AS s FROM (SELECT {BIG}::HUGEINT AS x)""",
+            "UPDATE silver.totals SET total = 0",
+        )
+        row = warehouse_conn.execute(
+            "SELECT typeof(total), total, typeof(parts), parts, typeof(s), s FROM silver.totals").fetchone()
+        assert row == ("HUGEINT", BIG, "HUGEINT[]", [BIG], "STRUCT(t HUGEINT, HUGEINT INTEGER)",
+                       {"t": BIG, "HUGEINT": 1})
+
+    def test_other_types_parquet_does_not_have(self, project, warehouse_conn):
+        top = 2**127 - 1  # 39 digits, more than a DECIMAL holds
+        create = f"""CREATE TABLE silver.odd AS SELECT {top}::HUGEINT AS h, 'HUGEINT'::ENUM('x', 'HUGEINT') AS e,
+            INTERVAL '3 days 1 microsecond' AS i, '101'::BIT AS b, 'x' AS "it's q", 1.50::DECIMAL(9,2) AS d,
+            NULL AS n, '{{}}'::JSON AS j"""
+        warehouse_conn.execute(create)
+        read = ("SELECT * REPLACE (i::VARCHAR AS i), typeof(h), typeof(e), typeof(i), typeof(b), typeof(d), typeof(j) "
+                "FROM silver.odd")
+        before = warehouse_conn.execute(read).fetchall()
+        warehouse_conn.execute("DROP TABLE silver.odd")
+        self._restore_after(project, warehouse_conn, "silver.odd", create, "DROP TABLE silver.odd")
+        assert warehouse_conn.execute(read).fetchall() == before
+        assert before[0][0] == top
+
+    def test_a_file_from_before_gets_the_type_of_the_table(self, project, warehouse_conn):
+        warehouse_conn.execute("CREATE TABLE silver.old AS SELECT 7::HUGEINT AS total")
+        run_id = start_run(project)
+        assert capture_snapshot(project, warehouse_conn, "silver.old", run_id, 1)
+        path = project / ".havn/snapshots/silver/old" / f"{run_id}.parquet"
+        warehouse_conn.execute(f"COPY silver.old TO '{path}' (FORMAT PARQUET)")
+        assert restore_snapshot(project, warehouse_conn, run_id, "silver.old")["status"] == "success"
+        assert warehouse_conn.execute("SELECT typeof(total), total FROM silver.old").fetchone() == ("HUGEINT", 7)
+        # And it is not used again for a build with the same data.
+        assert capture_snapshot(project, warehouse_conn, "silver.old", start_run(project), 1)
+
+    def test_restore_a_view(self, project, warehouse_conn):
+        result = self._restore_after(
+            project, warehouse_conn, "silver.v",
+            "CREATE VIEW silver.v AS SELECT id, name FROM bronze.customers",
+            "UPDATE bronze.customers SET name = 'changed'",
+        )
+        assert "until the model is built again" in result["message"]
+        assert sorted(warehouse_conn.execute("SELECT * FROM silver.v").fetchall()) == [(1, "Alice"), (2, "Bob")]
+        assert warehouse_conn.execute("SELECT name FROM bronze.customers LIMIT 1").fetchone() == ("changed",)
+
+    def test_a_view_stays_when_the_file_cannot_be_read(self, project, warehouse_conn):
+        warehouse_conn.execute("CREATE VIEW silver.v AS SELECT 1 AS a")
+        run_id = start_run(project)
+        assert capture_snapshot(project, warehouse_conn, "silver.v", run_id, 1)
+        (project / ".havn/snapshots/silver/v" / f"{run_id}.parquet").write_bytes(b"not parquet")
+        with pytest.raises(duckdb.Error):
+            restore_snapshot(project, warehouse_conn, run_id, "silver.v")
+        assert warehouse_conn.execute("SELECT a FROM silver.v").fetchone() == (1,)
+
+    @pytest.mark.parametrize("kind", ["TABLE", "VIEW"])
+    def test_a_change_in_any_column_is_recorded(self, project, warehouse_conn, kind):
+        """The first column and the number of rows are the same in both builds."""
+        warehouse_conn.execute("CREATE TABLE bronze.src AS SELECT 1 AS id, 10 AS amount")
+        runs = []
+        for amount in (10, 20):
+            warehouse_conn.execute(f"UPDATE bronze.src SET amount = {amount}")
+            warehouse_conn.execute(f"CREATE OR REPLACE {kind} silver.m AS SELECT * FROM bronze.src")
+            runs.append(start_run(project))
+            assert capture_snapshot(project, warehouse_conn, "silver.m", runs[-1], 1)
+        assert [get_snapshot_sample(project, r, "silver.m")["rows"] for r in runs] == [[["1", "10"]], [["1", "20"]]]
+
+    def test_a_restored_view_becomes_a_view_again(self, tmp_path):
+        """Through the API's cascade and a real build, with nothing else changed."""
+        from havn.config import load_project
+        from havn.engine.snapshots import restore_with_cascade
+        from havn.engine.transform import run_transform
+
+        (tmp_path / "project.yml").write_text("name: t\ndatabase:\n  path: warehouse.duckdb\n")
+        for rel, sql in {
+            "silver/v.sql": "@config materialized=view\nSELECT k, sum(n) AS total FROM landing.t GROUP BY k",
+            "gold/g.sql": "@config materialized=table\nSELECT total * 2 AS twice FROM silver.v",
+        }.items():
+            path = tmp_path / "transform" / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(sql + "\n")
+        conn = duckdb.connect(str(tmp_path / "warehouse.duckdb"))
+        try:
+            conn.execute("CREATE SCHEMA landing; CREATE TABLE landing.t AS SELECT 'a' AS k, 5 AS n")
+            run_id = start_run(tmp_path)
+            config = load_project(tmp_path)
+
+            def build(**kwargs):
+                return run_transform(conn, tmp_path / "transform", project_dir=tmp_path,
+                                     rewind_config=config.rewind, **kwargs)
+
+            build(run_id=run_id)
+            conn.execute("UPDATE landing.t SET n = 100")
+            result = restore_with_cascade(tmp_path, conn, run_id, "silver.v", tmp_path / "transform",
+                                          db_config=config.database)
+            assert result["status"] == "success", result
+            assert result["cascade_results"] == {"gold.g": "built"}
+            assert conn.execute("SELECT twice FROM gold.g").fetchone() == (10,)
+            assert conn.execute("SELECT typeof(total) FROM silver.v").fetchone() == ("HUGEINT",)
+
+            assert build()["silver.v"] == "built"
+            assert conn.execute("SELECT table_type FROM information_schema.tables WHERE table_name = 'v'"
+                                ).fetchone() == ("VIEW",)
+            assert conn.execute("SELECT total FROM silver.v").fetchone() == (100,)
+        finally:
+            conn.close()

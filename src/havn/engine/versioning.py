@@ -28,6 +28,7 @@ from pathlib import Path
 import duckdb
 
 from havn.engine.database import ensure_meta_table
+from havn.engine.parquet_copy import select_copy, write_copy
 from havn.engine.utils import validate_identifier
 
 logger = logging.getLogger("havn.versioning")
@@ -108,11 +109,7 @@ def create_version(
             row_count = conn.execute(
                 f'SELECT COUNT(*) FROM "{schema}"."{table}"'
             ).fetchone()[0]
-            safe_parquet_path = str(parquet_path).replace("'", "''")
-            conn.execute(
-                f"COPY (SELECT * FROM \"{schema}\".\"{table}\") "
-                f"TO '{safe_parquet_path}' (FORMAT PARQUET)"
-            )
+            write_copy(conn, schema, table, parquet_path)
             # Get schema info
             cols = conn.execute(
                 "SELECT column_name, data_type FROM information_schema.columns "
@@ -406,11 +403,10 @@ def restore_version(
 
         try:
             conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
-            safe_parquet_path = str(parquet_path).replace("'", "''")
-            conn.execute(
-                f'CREATE OR REPLACE TABLE "{schema}"."{table}" AS '
-                f"SELECT * FROM read_parquet('{safe_parquet_path}')"
-            )
+            # A version from before the types were kept in the file has them in its record.
+            recorded = [(c["name"], c["type"]) for c in info.get("columns") or []]
+            select = select_copy(conn, parquet_path, recorded)
+            conn.execute(f'CREATE OR REPLACE TABLE "{schema}"."{table}" AS {select}')
             row_count = conn.execute(
                 f'SELECT COUNT(*) FROM "{schema}"."{table}"'
             ).fetchone()[0]

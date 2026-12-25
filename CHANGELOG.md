@@ -154,6 +154,16 @@ All notable changes to havn are documented in this file.
   such as `silver.customers.national_id` now forbids that column. `havn validate`
   warns about an entry that matches nothing, `forbid_in_schemas: gold` works
   like `[gold]`, and `* EXCLUDE (national_id)` no longer counts as using it.
+- **Pipeline Rewind could restore the wrong rows.** Whether a build had the same
+  data as before was judged by the first column of a table, and by the number of
+  rows alone for a view, so a build that changed anything else was recorded with
+  the older data. All of the data is compared now. Runs recorded by an earlier
+  version may still have the wrong file.
+- **Whole-number totals came back as decimals.** A `HUGEINT` column, which is
+  what `SUM` of whole numbers gives, was restored as a rounded `DOUBLE` by
+  Rewind, `havn version restore` and the rollback of a failed deploy. It keeps
+  its type and every digit, and so do enums, intervals and the like.
+- A model that is a view can be restored in Rewind. It failed with an error.
 - A user with the attribute `simple_only` got 403 on public dashboard links that
   open for anyone who is not signed in. A dashboard link that needs an account
   still refuses them.
