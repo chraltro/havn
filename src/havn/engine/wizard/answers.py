@@ -277,6 +277,32 @@ def shown_checks(conn, project_dir: Path, checks: list[dict], answer: dict, user
     return checks
 
 
+def checked_against(project_dir: Path, answer: dict, checks: list[dict], sources: Any, locale: str) -> list[str]:
+    """What the controls that agree were read from, as a person says it: "regnskapet", or a spreadsheet's own name."""
+    from havn.engine.wizard import library
+    from havn.engine.wizard.copy import COPY, t
+    from havn.engine.wizard.flows.new_source import connections, source_label
+    from havn.engine.wizard.plan import table_refs
+
+    agreed = {str(c.get("id")) for c in checks if c.get("status") == "pass"}
+    known, out = connections(project_dir), []
+    for control in answer.get("controls") or []:
+        if f"control_{control.get('id')}" not in agreed:
+            continue
+        for table in sorted(table_refs(str(control.get("sql") or ""))[0]):
+            key = sources.source_of.get(table)
+            if key is None:
+                continue
+            entry = known.get(key)
+            src = library.source(entry.get("connector") or "") if entry else None
+            shape = f"against.{src.provides}" if src and src.provides else ""
+            name = t(shape, locale) if shape in COPY else (
+                source_label(key, entry, locale) if entry else sources.name(key, locale))
+            if name not in out:
+                out.append(name)
+    return out
+
+
 def read_rows(conn, sql: str, user: dict, *, params: dict | None = None, limit: int = RESULT_ROW_CAP) -> dict:
     """Run ``sql`` as ``user`` through the governed read path."""
     from havn.engine.read_path import run_read_query

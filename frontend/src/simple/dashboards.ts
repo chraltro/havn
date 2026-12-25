@@ -63,6 +63,8 @@ export interface Tile {
   metric?: string;
   label?: string;
   unit?: string | null;
+  /** How the number differs from what was asked. */
+  caveat?: string | null;
   /** The answer has a time in it. */
   timed: boolean;
   /** The dashboard's period decides what this tile shows. */

@@ -58,7 +58,7 @@ export const simple = {
   getAnswer: (slug: string, locale: Locale) =>
     request<Answer>(`${answerAt(slug)}?${lang(locale)}`, { accept: [403, 404] }),
   check: (slug: string, locale: Locale) =>
-    request<{ checked_at: string; checks: Check[] }>(`${answerAt(slug)}/check?${lang(locale)}`, { method: "POST" }),
+    request<{ checked_at: string; checks: Check[]; against?: string[] }>(`${answerAt(slug)}/check?${lang(locale)}`, { method: "POST" }),
   refresh: (slug: string) => request(`${answerAt(slug)}/refresh`, { method: "POST", accept: [409] }),
   remove: (slug: string) => request(answerAt(slug), { method: "DELETE" }),
   drill: (slug: string, params: DrillParams, locale: Locale) =>

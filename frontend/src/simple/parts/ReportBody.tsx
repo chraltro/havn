@@ -222,7 +222,7 @@ export default function ReportBody({ report, ready, write, children }: Props) {
   const { locale, t } = useCopy();
   const { refresh_failed: failed, prepared_at: prepared } = report;
   return (
-    <article className="sv-report">
+    <article className="sv-panel sv-report">
       <header>
         <p className="sv-company">{report.company}</p>
         <Heading name={report.title} tab={useReportName(report)} />

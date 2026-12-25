@@ -3,7 +3,7 @@ import { STRINGS, tr, type StringId } from "./strings";
 import type { Check, Headline, Locale } from "./types";
 
 /** What happened to the number the question was about, and first of all when it is not what the question took for granted. */
-export function comparisonSentence(locale: Locale, h: Headline): string {
+export function comparisonSentence(locale: Locale, h: Headline, short = false): string {
   const c = h.comparison!;
   const words = {
     name: sentence(c.name),
@@ -13,7 +13,7 @@ export function comparisonSentence(locale: Locale, h: Headline): string {
   if (c.missing || c.value === null || c.previous === null || c.change === null) return tr(locale, "compare.missing", words);
   const all = { ...words, from: measured(locale, c.previous, h.unit), to: measured(locale, c.value, h.unit) };
   const way = c.change > 0 ? "up" : c.change < 0 ? "down" : "same";
-  const most = largestMover(locale, h);
+  const most = short ? "" : largestMover(locale, h);
   if (c.holds !== false) return tr(locale, `compare.${way}`, all) + most;
   return `${tr(locale, c.assumed === "up" ? "compare.not_up" : "compare.not_down", all)} ${tr(locale, `compare.it_${way}`, all)}${most}`;
 }
@@ -31,9 +31,9 @@ function largestMover(locale: Locale, h: Headline): string {
   return ` ${said}${top.part ? ` ${tr(locale, "compare.most_part", { part: top.part })}` : ""}`;
 }
 
-/** The sentence under a figure. Every part comes from the headline; a missing part is left out. */
-export function headlineSentence(locale: Locale, h: Headline, columns: string[]): string {
-  const parts: string[] = h.comparison ? [comparisonSentence(locale, h)] : [];
+/** The sentence under a figure. Every part comes from the headline; a missing part is left out. `short` is for a tile. */
+export function headlineSentence(locale: Locale, h: Headline, columns: string[], short = false): string {
+  const parts: string[] = h.comparison ? [comparisonSentence(locale, h, short)] : [];
   const by = columns.filter((c) => c !== h.metric && c !== h.grain);
   if (h.count !== null && by.length) {
     const id = `count.${by[0]}`;
@@ -52,6 +52,18 @@ export function headlineSentence(locale: Locale, h: Headline, columns: string[])
     );
   }
   return parts.join(" ");
+}
+
+/** What the checks add up to: what the number was compared with, and how many of them agree. */
+export function checksSummary(locale: Locale, checks: Check[], against: string[]): string {
+  const passed = checks.filter((c) => c.status === "pass").length;
+  const all = passed === checks.length;
+  const count = all ? (passed === 1 ? "checks.one" : "checks.all") : "checks.some";
+  const said = tr(locale, count, { passed, count: checks.length });
+  if (!against.length) return said;
+  const last = against[against.length - 1];
+  const names = against.length === 1 ? last : tr(locale, "list.and", { first: against.slice(0, -1).join(", "), last });
+  return `${tr(locale, "checks.against", { names })} ${said}`;
 }
 
 export interface CheckLine {
@@ -81,4 +93,10 @@ export function checksLine(locale: Locale, checks: Check[], status: string, chec
   }
   const own = checks.filter((c) => c.status === "pass").pop();
   return own ? { tone: "pass", text: `${own.label}.` } : { tone: "wait", text: tr(locale, "checks.none") };
+}
+
+/** The small line on a tile: checked and how old in one, or what is wrong and then how old. */
+export function trustLine(locale: Locale, line: CheckLine, updated: string | null): string {
+  if (line.tone === "pass") return updated ? tr(locale, "trust.checked", { when: updated }) : tr(locale, "trust.checked_only");
+  return updated ? `${line.text} ${tr(locale, "tile.updated", { when: updated })}` : line.text;
 }

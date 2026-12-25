@@ -127,6 +127,9 @@ export interface AnswerCard {
   status: "ok" | "stale" | "failed";
   preview: { columns: string[]; rows: any[][] } | null;
   headline: Headline | null;
+  chart?: Chart | null;
+  /** The three largest rows, for an answer without a time in it. */
+  bars?: [string | null, number][];
   caveat?: string | null;
   checks: Check[];
 }
@@ -161,6 +164,8 @@ export interface Home {
   can_connect: boolean;
   can_ask: boolean;
   sources: Source[];
+  /** Ready questions that have no saved answer yet, as a person asks them. */
+  ready?: { id: string; text: string }[];
   answers: AnswerCard[];
   open_sessions: { id: string; kind: string; state: string; updated_at: string }[];
   /** Drafts a schedule made that nobody has prepared yet. */
@@ -176,13 +181,19 @@ export interface Answer {
     caveat?: string | null;
     steps: string[];
     assumptions: string[];
+    /** The tables it is read from. */
+    sources?: string[];
   };
   headline: Headline | null;
   table: Table;
   chart: Chart | null;
   drill_params: string[] | null;
   checks: Check[];
+  /** What the checks that agree were read from: "regnskapet". */
+  against?: string[];
   checked_at: string | null;
+  /** Updated since its checks were run. */
+  stale?: boolean;
   freshness: { last_built_at: string | null; last_sync_at: string | null };
   /** `failed`: the newest finished run did not go through. */
   refresh: { running: boolean; failed: boolean };

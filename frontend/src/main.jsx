@@ -6,14 +6,15 @@ import { HintProvider } from "./HintSystem";
 import { AuthProvider } from "./AuthContext";
 import ErrorBoundary from "./ErrorBoundary";
 import { isSimplePath, opensSimple } from "./simple/entry";
+import { applyLook } from "./simple/look";
 
 // Published dashboards (/p/<key>) are a separate, chrome-less page: load only
 // what they need, so a phone opening a shared link never downloads the editor.
 const publishedMatch = /^\/p\/[^/]+\/?$/.test(window.location.pathname);
 // So is a shared meeting report (/r/<key>), which has no login either.
 const sharedMatch = /^\/r\/[^/]+\/?$/.test(window.location.pathname);
-// So is the simple view (/simple): it shares the login and the theme with the
-// engineer view and nothing else.
+// So is the simple view (/simple): it shares the login with the engineer view
+// and nothing else.
 const simpleMatch = isSimplePath(window.location.pathname);
 const App = lazy(() => import("./App"));
 const SimpleApp = lazy(() => import("./simple/SimpleApp"));
@@ -30,10 +31,16 @@ function Shared() {
   return <SharedReport shareKey={key} />;
 }
 
+// The simple view and a shared report have their own light and dark, and leave
+// the theme chosen in the engineer view alone.
+const ownLook = simpleMatch || sharedMatch;
+if (ownLook) applyLook(sharedMatch ? "light" : undefined);
+const Theme = ownLook ? React.Fragment : ThemeProvider;
+
 function render() {
   ReactDOM.createRoot(document.getElementById("root")).render(
     <React.StrictMode>
-      <ThemeProvider>
+      <Theme>
         {/* Catches a chunk that cannot be fetched (a deploy replaced it) as
             well as a crash outside every panel's own boundary. */}
         <ErrorBoundary name="havn" fullScreen>
@@ -55,7 +62,7 @@ function render() {
             )}
           </Suspense>
         </ErrorBoundary>
-      </ThemeProvider>
+      </Theme>
     </React.StrictMode>,
   );
 }

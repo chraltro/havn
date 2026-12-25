@@ -29,6 +29,10 @@ logger = logging.getLogger("havn.server.simple")
 router = APIRouter()
 
 PREVIEW_ROWS = 5
+#: The largest rows a saved answer without a time in it shows as bars on the first page.
+TILE_BARS = 3
+#: How many ready questions stand under the field on the first page.
+READY_QUESTIONS = 4
 
 
 def _wizard_config():
@@ -80,6 +84,18 @@ def _read(conn, sql: str, user: dict, **kw) -> dict:
         raise HTTPException(403, str(e))
     got["masked"] = answers.masked_columns(conn, _get_project_dir(), sql, got["columns"], user)
     return got
+
+
+def _bars(got: dict, chart: dict, headline: dict | None) -> list[list]:
+    """The largest rows as [name, number], for an answer that is not a series over time."""
+    names = [str(c["name"] if isinstance(c, dict) else c) for c in got["columns"]]
+    if (headline or {}).get("grain") or chart.get("x") not in names or chart.get("y") not in names:
+        return []
+    x, y = names.index(chart["x"]), names.index(chart["y"])
+    rows = [[None if r[x] is None else str(r[x]), _json(r[y])] for r in got["rows"]]
+    # A masked number is text, and has no length to draw.
+    rows = [r for r in rows if isinstance(r[1], (int, float)) and not isinstance(r[1], bool)]
+    return sorted(rows, key=lambda r: -r[1])[:TILE_BARS] if len(rows) > 1 else []
 
 
 def _headline(conn, a: dict, metrics: dict, user: dict, got: dict, locale: str) -> dict | None:
@@ -198,6 +214,8 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
             item["preview"] = {"columns": got["columns"],
                                "rows": [[_json(v) for v in r] for r in got["rows"][:PREVIEW_ROWS]]}
             item["headline"] = _headline(conn, a, metrics, user, got, locale)
+            item["chart"] = a.get("chart")
+            item["bars"] = _bars(got, a.get("chart") or {}, item["headline"])
         except Exception:  # noqa: BLE001 - shown as a failed answer, logged for the engineer
             logger.warning("Answer %s does not run", a["slug"], exc_info=True)
             item["status"] = "failed"
@@ -217,6 +235,7 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
         "can_connect": _has(user, "write", "execute", "manage_secrets", "manage_users"),
         "can_ask": _has(user, "write", "execute"),
         "sources": sources,
+        "ready": _ready_questions(conn, locale) if _has(user, "write", "execute") else [],
         "answers": items,
         "open_sessions": [
             {"id": s.id, "kind": s.kind, "state": s.state, "updated_at": s.updated_at}
@@ -224,6 +243,26 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
         ],
         "review": drafts_to_review(conn, user),
     }
+
+
+def _ready_questions(conn, locale: str) -> list[dict]:
+    """Ready questions the data can answer and nobody has saved an answer to, the way a person asks them."""
+    from havn.engine.wizard import answers, library, registry, warehouse
+    from havn.engine.wizard.copy import pick
+
+    project_dir = _get_project_dir()
+    answered = {str(a.get("origin")) for a in answers.list_answers(project_dir)}
+    columns = warehouse.source_columns(conn)
+    out = []
+    for pb in registry.all_playbooks(project_dir).values():
+        if len(out) == READY_QUESTIONS:
+            break
+        if f"playbook:{pb.id}" in answered or not library.is_eligible(pb, columns):
+            continue
+        examples = pb.examples.get(locale) or pb.examples.get("en") or []
+        out.append({"id": pb.id,
+                    "text": next((e for e in examples if e.endswith("?")), None) or pick(pb.plan.get("title"), locale)})
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -258,6 +297,7 @@ def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
             "caveat": caveat(a, locale),
             "steps": list(pick(a.get("steps"), locale) or []),
             "assumptions": list(pick(a.get("assumptions"), locale) or []),
+            "sources": list(a.get("sources") or []),
             "origin": a.get("origin"),
             "created_at": a.get("created_at"),
         },
@@ -266,7 +306,10 @@ def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
         "chart": a.get("chart"),
         "drill_params": list((a.get("drill") or {}).get("params") or []) if (a.get("drill") or {}).get("sql") else None,
         "checks": answers.shown_checks(conn, _get_project_dir(), stored.get("checks") or [], a, user, locale),
+        "against": answers.checked_against(_get_project_dir(), a, stored.get("checks") or [], _sources(conn), locale),
         "checked_at": stored.get("checked_at"),
+        "stale": not stored.get("checked_at")
+        or answers.built_at(conn, list(a.get("models") or [])) != stored.get("built_at"),
         "freshness": {
             "last_built_at": _stamp(_last_built(conn, list(a.get("models") or []))),
             "last_sync_at": _stamp(max(loads)) if loads else None,
@@ -317,11 +360,12 @@ def check_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
     from havn.engine.wizard.reconcile import reconcile
 
     a = _answer_or_404(slug)
-    checks = reconcile(conn, answers.as_plan(a), _metrics(), seed=str(a.get("session_id") or slug),
-                       sources=_sources(conn))
+    sources, locale = _sources(conn), _locale(request)
+    checks = reconcile(conn, answers.as_plan(a), _metrics(), seed=str(a.get("session_id") or slug), sources=sources)
     built = answers.built_at(conn, list(a.get("models") or []))
     saved = answers.save_checks(_get_project_dir(), slug, checks, built=built)
-    return {**saved, "checks": answers.shown_checks(conn, _get_project_dir(), saved["checks"], a, user, _locale(request))}
+    return {**saved, "checks": answers.shown_checks(conn, _get_project_dir(), saved["checks"], a, user, locale),
+            "against": answers.checked_against(_get_project_dir(), a, saved["checks"], sources, locale)}
 
 
 def _drill_params(a: dict, request: Request) -> dict:

@@ -146,7 +146,7 @@ export default function Sources({ source }: { source: string | null }) {
                       small
                       disabled={starting}
                       aria-label={t("sources.replace_named", { source: s.label })}
-                      onClick={() => start("new_source", s.name)}
+                      onClick={() => start("new_source", { source: s.name })}
                     >
                       {t("sources.replace")}
                     </Button>
@@ -156,7 +156,7 @@ export default function Sources({ source }: { source: string | null }) {
                     kind="quiet"
                     disabled={starting}
                     aria-label={t("sources.remove_named", { source: s.label })}
-                    onClick={() => start("remove_source", s.name)}
+                    onClick={() => start("remove_source", { source: s.name })}
                   >
                     {t("sources.remove")}
                   </Button>

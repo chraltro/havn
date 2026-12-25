@@ -22,7 +22,8 @@ function OverTime({ headline, name, line }: { headline: Headline; name: string; 
       unit={headline.unit}
       marked={{ start: day.slice(0, 10), end: next ?? "9999-12-31" }}
       name={name}
-      caption={value === null ? undefined : t("chart.at", { period: sentence(period(locale, day, headline.grain)), value: measured(locale, value, headline.unit) })}
+      // The figure above has said it, when it is about the same period.
+      caption={value === null || own >= 0 ? undefined : t("chart.at", { period: sentence(period(locale, day, headline.grain)), value: measured(locale, value, headline.unit) })}
       locale={locale}
     />
   );

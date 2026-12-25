@@ -58,6 +58,17 @@ export function spans(sizes: Size[], columns: number): number[] {
   return out;
 }
 
+/**
+ * How many sixths of the page each tile takes. Two wide ones that follow each
+ * other share a row, so that neither is stretched across all of it.
+ */
+export function sixths(sizes: Size[]): number[] {
+  const out = spans(sizes, 3).map((n) => n * 2);
+  for (let i = 0; i + 1 < out.length; i++)
+    if (sizes[i] === "wide" && sizes[i + 1] === "wide" && out[i] === 6 && out[i + 1] === 6) out[i] = out[++i] = 3;
+  return out;
+}
+
 interface Drag {
   id: string;
   x: number;
@@ -221,8 +232,10 @@ export default function TileGrid({ tiles, edits, plain, links, children }: Props
   });
 
   // While a tile is being changed its width is the one chosen for it.
-  const sizes = tiles.map((x) => (x.form === "text" ? "wide" : x.size));
-  const [three, two] = [spans(sizes, 3), spans(sizes, 2)];
+  const sizes = tiles.map((x): Size => (x.form === "text" ? "wide" : x.size));
+  // The front page is two even columns, whatever the dashboard's own page makes of them.
+  const even = spans(sizes.map((): Size => "small"), 2);
+  const [six, two] = plain ? [even.map((n) => n * 3), even] : [sixths(sizes), spans(sizes, 2)];
   return (
     <ul className={`sv-grid-tiles${edits ? " sv-editing" : ""}`} ref={box}>
       {tiles.map((tile, i) => {
@@ -239,7 +252,7 @@ export default function TileGrid({ tiles, edits, plain, links, children }: Props
                   { transform: `translate(${drag.dx}px, ${drag.dy}px) scale(0.5)` }
                 : edits
                   ? undefined
-                  : ({ "--three": three[i], "--two": two[i] } as CSSProperties)
+                  : ({ "--six": six[i], "--two": two[i] } as CSSProperties)
             }
             onClickCapture={(e) => {
               const way = (e.target as HTMLElement).closest<HTMLElement>("[data-move]")?.dataset.move;
