@@ -19,7 +19,9 @@ const formats = new Map<string, Intl.NumberFormat>();
 export function number(locale: Locale, v: number, options: Intl.NumberFormatOptions = {}): string {
   const key = locale + JSON.stringify(options);
   let f = formats.get(key);
-  if (!f) formats.set(key, (f = new Intl.NumberFormat(TAG[locale], options)));
+  // British English writes 1.2k, 3m and US$; K, M and $ are what the rest of the page says.
+  const tag = locale === "en" && (options.notation || options.currency) ? "en-US" : TAG[locale];
+  if (!f) formats.set(key, (f = new Intl.NumberFormat(tag, options)));
   return f.format(v);
 }
 
@@ -51,8 +53,9 @@ export function calendarDate(v: string): Date | null {
   return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +(m[3] ?? 1))) : null;
 }
 
-const date = (locale: Locale, d: Date, options: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat(TAG[locale], { ...options, timeZone: "UTC" }).format(d);
+export const date = (locale: Locale, d: Date, options: Intl.DateTimeFormatOptions) =>
+  // "Sept" is the one short month with four letters.
+  new Intl.DateTimeFormat(TAG[locale], { ...options, timeZone: "UTC" }).format(d).replace(/\bSept\b/, "Sep");
 
 /** "november 2026", "4. kvartal 2026", "2026", "3. nov. 2026". */
 export function periodText(locale: Locale, v: string, grain: string | null | undefined): string {
@@ -62,6 +65,7 @@ export function periodText(locale: Locale, v: string, grain: string | null | und
   if (grain === "year") return String(year);
   if (grain === "quarter") return fill(WORDS[locale].quarter, { q: Math.floor(d.getUTCMonth() / 3) + 1, year });
   if (grain === "month") return date(locale, d, { month: "long", year: "numeric" });
+  if (grain === "hour") return `${date(locale, d, { day: "numeric", month: "short", year: "numeric" })} ${v.slice(11, 16)}`;
   const day = date(locale, d, { day: "numeric", month: "short", year: "numeric" });
   return grain === "week" ? fill(WORDS[locale].week, { date: day }) : day;
 }
@@ -70,6 +74,7 @@ export function periodText(locale: Locale, v: string, grain: string | null | und
 export function tickText(locale: Locale, v: string, grain: string | null | undefined, before?: string): string {
   const d = calendarDate(v);
   if (!d) return v;
+  if (grain === "hour" && v.slice(0, 10) === before?.slice(0, 10)) return v.slice(11, 16);
   const newYear = v.slice(0, 4) !== before?.slice(0, 4);
   if (grain === "year") return String(d.getUTCFullYear());
   if (grain === "quarter") {

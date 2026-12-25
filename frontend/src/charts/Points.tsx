@@ -1,0 +1,176 @@
+import { numberIn } from "./columns";
+import { cartesian, scaleFor, without } from "./Cartesian";
+import type { Drawing, Key } from "./Frame";
+import { cut, gridStyle, height as heightIn, nearest, roles, Values, wide, widest, type Box, type Input } from "./plot";
+import type { Scale } from "./scale";
+import { word } from "./words";
+
+/*
+ * Rows as points between two number axes.
+ */
+
+interface Dot {
+  x: number;
+  y: number;
+  size?: number;
+  name?: string;
+  color: string;
+  lines: { name: string; value: string }[];
+}
+
+interface Plane {
+  box: Box;
+  x: (v: number) => number;
+  y: (v: number) => number;
+  /** Axes, grid and titles. */
+  under: React.ReactNode;
+}
+
+/** Two number axes. Neither has to start at zero: the reader compares places, not lengths. */
+function plane(input: Input, width: number, height: number, dots: Dot[], xName: string, yName: string, pad: number): Plane {
+  const { config, text, num } = input;
+  const xs: Scale = scaleFor(dots.map((d) => d.x), without(config), width * 0.6, false);
+  const ys: Scale = scaleFor(dots.map((d) => d.y), config, height, false);
+  const xLabels = xs.ticks.map((v) => num.axis(v, xs.step));
+  const yLabels = ys.ticks.map((v) => num.axis(v, ys.step));
+  const left = config.hideYLabels ? 2 : Math.ceil(widest(yLabels, text)) + 12;
+  const top = Math.ceil(text * 2.2);
+  const right = Math.ceil(wide(xLabels[xLabels.length - 1], text) / 2) + 2;
+  const box: Box = { left, top, w: Math.max(1, width - left - right), h: Math.max(1, height - top - text * 3.4) };
+  const x = (v: number) => box.left + pad + (box.w - 2 * pad) * ((v - xs.min) / (xs.max - xs.min));
+  const y = heightIn({ ...box, top: box.top + pad, h: Math.max(1, box.h - 2 * pad) }, ys);
+  const every = Math.max(1, Math.ceil((widest(xLabels, text) + text) / (box.w / Math.max(1, xs.ticks.length - 1))));
+  return {
+    box,
+    x,
+    y,
+    under: (
+      <>
+        <Values box={box} scale={ys} labels={yLabels} y={y} config={config} text={text} />
+        {xs.ticks.map((v, i) => (
+          <g key={v}>
+            {config.showGridlines !== false && <line className="hv-grid" style={gridStyle(config)} x1={x(v)} x2={x(v)} y1={box.top} y2={box.top + box.h} />}
+            {i % every === 0 && !config.hideXLabels && (
+              <text x={x(v)} y={box.top + box.h + text * 1.35} textAnchor="middle">
+                {xLabels[i]}
+              </text>
+            )}
+          </g>
+        ))}
+        <text x={0} y={text} className="hv-title">
+          {cut(config.yAxisLabel || yName, width, text)}
+        </text>
+        <text x={box.left + box.w} y={height - text * 0.35} textAnchor="end" className="hv-title">
+          {config.xAxisLabel || xName}
+        </text>
+      </>
+    ),
+  };
+}
+
+const MOST = 5000;
+
+/** A point per row: one number along, one or more up. */
+export function scatter(input: Input, width: number, height: number): Drawing | string {
+  const { columns, cols, rows, num, locale } = input;
+  const { numeric, other } = roles(input);
+  // Names or dates along the axis: the points stand over them.
+  if (!cols[input.x]?.isNumeric && input.y.some((i) => cols[i]?.isNumeric)) return cartesian(input, "dots", width, height);
+  if (numeric.length < 2) return word(locale, "need", { what: word(locale, "need_two") });
+  const x = input.x;
+  const ys = input.y.filter((i) => i !== x && cols[i]?.isNumeric);
+  if (!ys.length) return word(locale, "need", { what: word(locale, "need_two") });
+  const paint = input.paint(ys.map((i) => columns[i]));
+  const all: Dot[] = ys.flatMap((yi) =>
+    rows.flatMap((r) => {
+      const [vx, vy] = [numberIn(r[x]), numberIn(r[yi])];
+      if (vx === null || vy === null) return [];
+      return {
+        x: vx,
+        y: vy,
+        name: other.length ? String(r[other[0]] ?? "") : columns[yi],
+        color: paint(columns[yi]),
+        lines: [
+          { name: columns[x], value: num.value(vx) },
+          { name: columns[yi], value: num.value(vy) },
+        ],
+      };
+    }),
+  );
+  if (!all.length) return word(locale, "no_data");
+  const dots = all.slice(0, MOST);
+  const radius = dots.length > 400 ? 3 : 4;
+  const p = plane(input, width, height, dots, columns[x], columns[ys[0]], radius + 2);
+  const keys: Key[] | undefined = ys.length > 1 ? ys.map((i) => ({ name: columns[i], color: paint(columns[i]) })) : undefined;
+  return finish(input, p, dots, () => radius, all.length, keys, [columns[x], ...ys.map((i) => columns[i])], rows.map((r) => [x, ...ys].map((i) => said(input, r[i]))));
+}
+
+/** A scatter where the area of a point is a third number, and a fourth column names it. */
+export function bubble(input: Input, width: number, height: number): Drawing | string {
+  const { columns, rows, num, locale } = input;
+  const { numeric, other } = roles(input);
+  if (numeric.length < 3) return numeric.length === 2 ? scatter({ ...input, x: numeric[0], y: [numeric[1]] }, width, height) : word(locale, "need", { what: word(locale, "need_three") });
+  const [xi, yi, si] = numeric;
+  const label = other[0] ?? numeric[3];
+  const color = input.paint([columns[yi]])(columns[yi]);
+  const all: Dot[] = rows.flatMap((r) => {
+    const [x, y, size] = [xi, yi, si].map((i) => numberIn(r[i]));
+    if (x === null || y === null) return [];
+    const name = label === undefined ? undefined : String(r[label] ?? "");
+    const shown = [xi, yi, si].map((i) => ({ name: columns[i], value: said(input, r[i]) }));
+    return { x, y, size: Math.abs(size ?? 0), name, color: (name && input.config.seriesColors?.[name]) || color, lines: shown };
+  });
+  if (!all.length) return word(locale, "no_data");
+  // The largest first, so a small one is not hidden behind it.
+  const dots = all.slice(0, MOST).sort((p, q) => q.size! - p.size!);
+  const most = dots[0].size || 1;
+  const largest = Math.max(8, Math.min(28, Math.min(width, height) / 11));
+  const radius = (d: Dot) => 3 + (largest - 3) * Math.sqrt(d.size! / most);
+  const p = plane(input, width, height, dots, columns[xi], columns[yi], largest + 2);
+  const head = [xi, yi, si, ...(label === undefined ? [] : [label])];
+  return finish(input, p, dots, radius, all.length, undefined, head.map((i) => columns[i]), rows.map((r) => head.map((i) => said(input, r[i]))), dots.length <= 15);
+}
+
+const said = (input: Input, v: unknown) => {
+  const n = numberIn(v);
+  return n === null ? (v === null || v === undefined || v === "" ? word(input.locale, "no_number") : String(v)) : input.num.value(n);
+};
+
+function finish(input: Input, p: Plane, dots: Dot[], radius: (d: Dot) => number, total: number, keys: Key[] | undefined, head: string[], table: string[][], named = false): Drawing {
+  const { text, locale, name } = input;
+  const spots = dots.map((d) => ({ x: p.x(d.x), y: p.y(d.y) }));
+  // From left to right for the arrow keys.
+  const order = dots.map((_, i) => i).sort((a, b) => spots[a].x - spots[b].x);
+  const place = new Map(order.map((i, k) => [i, k]));
+  return {
+    body: (at) => (
+      <>
+        {p.under}
+        {dots.map((d, i) => (
+          <circle key={i} className={at !== null && order[at] === i ? "hv-point hv-on" : "hv-point"} style={{ "--hv-c": d.color } as object} cx={spots[i].x} cy={spots[i].y} r={radius(d)} />
+        ))}
+        {named &&
+          dots.map((d, i) => {
+            if (!d.name) return null;
+            const r = radius(d);
+            const right = spots[i].x + r + 5;
+            const over = right + wide(d.name, text) > p.box.left + p.box.w;
+            return (
+              <text key={i} x={over ? spots[i].x - r - 5 : right} y={spots[i].y} dy="0.32em" textAnchor={over ? "end" : "start"} className="hv-name hv-halo">
+                {d.name}
+              </text>
+            );
+          })}
+      </>
+    ),
+    stops: order.map((i) => ({ x: spots[i].x, y: spots[i].y - radius(dots[i]), head: dots[i].name ?? "", lines: dots[i].lines })),
+    find: (px, py) => {
+      const i = nearest(spots, px, py);
+      return i === null ? null : place.get(i)!;
+    },
+    label: word(locale, "several", { name, series: head.join(", ") }),
+    table: { head, rows: table },
+    keys,
+    note: dots.length < total ? word(locale, "more_rows", { shown: dots.length, total }) : undefined,
+  };
+}
