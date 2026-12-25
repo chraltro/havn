@@ -366,7 +366,7 @@ label.sv-option .sv-option-text { grid-column: 2; }
   .sv-table th, .sv-table td { padding-right: var(--sv-3); }
   .sv-table th { white-space: normal; }
   /* The number is what the table is read for, so it stays on screen when the rest scrolls. */
-  .sv-table tr > .sv-num:last-child { position: sticky; right: 0; padding-left: var(--sv-2); background: var(--havn-bg); }
+  .sv-table .sv-kept { position: sticky; right: 0; padding-left: var(--sv-2); background: var(--havn-bg); }
   .sv-bar-in { padding-top: 12px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
   .sv-bar-left { flex-basis: 100%; }
   .sv-bar-actions { flex: 1; gap: var(--sv-2); margin-left: 0; }

@@ -8,7 +8,8 @@ export function headlineSentence(locale: Locale, h: Headline, columns: string[])
   const by = columns.filter((c) => c !== h.metric && c !== h.grain);
   if (h.count !== null && by.length) {
     const id = `count.${by[0]}`;
-    const known = by.length === 1 && id in STRINGS;
+    // A largest one is named only when the answer has a single dimension; what follows it is more metrics.
+    const known = (by.length === 1 || h.top !== null) && id in STRINGS;
     parts.push(tr(locale, known ? (id as StringId) : "count.other", { count: figure(locale, h.count) }));
   }
   if (h.top) parts.push(tr(locale, "figure.largest", { label: h.top.label, value: measured(locale, h.top.value, h.unit) }));

@@ -78,6 +78,8 @@ describe("the lines under a figure", () => {
       "17 kunder. Størst er Aasen Landskap AS med 293 334. Oktober 2026 viste 1 488 151.",
     );
     expect(plain(headlineSentence("nb", { ...headline, unit: "kr" }, preview.columns))).toContain("med 293 334 kr.");
+    // With a second number in the table the rows are still customers.
+    expect(plain(headlineSentence("nb", headline, [...preview.columns, "days_overdue"]))).toMatch(/^17 kunder\./);
     const bare = { ...headline, top: null, previous: null, count: null };
     expect(headlineSentence("nb", bare, preview.columns)).toBe("");
   });

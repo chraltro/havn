@@ -210,6 +210,8 @@ export const STRINGS = {
   "column.amount_inc_vat": { nb: "Beløp med mva", en: "Amount incl. VAT" },
   "count.customer_name": { nb: "{count} kunder.", en: "{count} customers." },
   "count.other": { nb: "{count} rader.", en: "{count} rows." },
+  "count.account": { nb: "{count} kontoer.", en: "{count} accounts." },
+  "count.product_group": { nb: "{count} varegrupper.", en: "{count} product groups." },
 } satisfies Record<string, Record<Locale, string>>;
 
 export type StringId = keyof typeof STRINGS;
