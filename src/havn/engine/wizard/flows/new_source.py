@@ -476,7 +476,10 @@ def _credentials_handle(ctx: Ctx, answer: Answer) -> Go:
     ctx.data["kept"] = {k: v for k, v in values.items() if k not in secret_names}
     result = _login(ctx, values)
     own = result.get("company") if result.get("success") else None
-    companies = [*([{**own, "id": "0"}] if own else []), *(result.get("clients") or [])]
+    # The company the login belongs to can be among the clients too; it is one company, with the user name "0".
+    home = (result.get("company") or {}).get("id")
+    clients = [c for c in result.get("clients") or [] if home is None or str(c["id"]) != str(home)]
+    companies = [*([{**own, "id": "0"}] if own else []), *clients]
     if not result.get("success") and not companies:
         return Go("credentials", error=_login_error(ctx, result, values))
     try:

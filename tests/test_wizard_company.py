@@ -120,6 +120,16 @@ def test_an_office_with_one_client_is_not_asked(project, provider, fake):  # noq
         assert "Å Kafe AS" in finish(c, login(c, credentials(c), OFFICE_TOKEN))["step"]["props"]["text"]
 
 
+def test_a_login_that_lists_its_own_company_is_not_asked(project, provider, fake):  # noqa: F811
+    own = {"id": 1, "name": "Prøveselskapet AS", "organizationNumber": "000000001"}
+    fake.clients = [own]
+    with client_for(project) as c:
+        finish(c, login(c, credentials(c), API_TOKEN, expect="column_review"))
+        fake.clients = [own, *CLIENTS]
+        (field,) = login(c, credentials(c), API_TOKEN, expect="choose_company")["step"]["props"]["fields"]
+        assert [o["id"] for o in field["options"]] == ["0", "70", "71"]
+
+
 def test_an_office_without_clients_gets_the_reason(project, provider, fake):  # noqa: F811
     with client_for(project) as c:
         body = login(c, credentials(c), OFFICE_TOKEN, expect="credentials")

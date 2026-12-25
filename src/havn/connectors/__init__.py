@@ -30,6 +30,7 @@ __all__ = [
     "GoogleSheetsConnector",
     "CSVConnector",
     "S3GCSConnector",
+    "SpreadsheetConnector",
     "StripeConnector",
     "HubSpotConnector",
     "ShopifyConnector",
