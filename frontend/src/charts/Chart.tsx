@@ -1,0 +1,112 @@
+import { useCallback, useMemo, useRef, type Ref } from "react";
+import { cartesian, combo, boxes, histogram, lyingBars, lyingHeight, waterfall } from "./Cartesian";
+import { analyzeColumns, plotted } from "./columns";
+import type { Locale } from "./format";
+import Frame, { type Drawing } from "./Frame";
+import { bullet, gauge, progress, radar, sparkline } from "./Meters";
+import type { Input } from "./plot";
+import { bubble, scatter } from "./Points";
+import { funnel, heatmap, pie, sankey, treemap } from "./Shares";
+import { assign, numbers, oneColor, slotColor } from "./style";
+import type { Cell, ChartConfig, ChartType, Row } from "./types";
+import { word } from "./words";
+
+type Draw = (input: Input, width: number, height: number) => Drawing | string;
+
+const DRAW: Record<ChartType, Draw> = {
+  bar: (i, w, h) => cartesian(i, "bar", w, h),
+  grouped: (i, w, h) => cartesian(i, "bar", w, h),
+  line: (i, w, h) => cartesian(i, "line", w, h),
+  area: (i, w, h) => cartesian(i, "area", w, h),
+  stacked: (i, w, h) => cartesian(i, "stacked", w, h),
+  stacked100: (i, w, h) => cartesian(i, "stacked100", w, h),
+  stacked_area: (i, w, h) => cartesian(i, "stacked_area", w, h),
+  hbar: lyingBars,
+  combo,
+  waterfall,
+  histogram,
+  boxplot: boxes,
+  scatter,
+  bubble,
+  pie: (i, w, h) => pie(i, w, h, false),
+  donut: (i, w, h) => pie(i, w, h, true),
+  treemap,
+  heatmap,
+  funnel,
+  sankey,
+  gauge,
+  progress,
+  bullet,
+  sparkline,
+  radar,
+};
+
+export interface ChartProps {
+  /** One of CHART_TYPES. Anything else is drawn as columns. */
+  type: string;
+  columns: string[];
+  rows: Row[];
+  /** Indexes of the column along the axis and those drawn over it. Worked out from the data when left out. */
+  x?: number;
+  y?: number[];
+  config?: ChartConfig | null;
+  /** What the numbers are, for a reader who cannot see the chart. */
+  name?: string;
+  locale?: Locale;
+  /** In pixels. With `fill` it is the least, and the chart takes the room its frame has. */
+  height?: number;
+  fill?: boolean;
+  /** Size of the text in pixels. */
+  text?: number;
+  print?: number;
+  /** Called with the name of the column along the axis and the cell of what was clicked, as it came. */
+  onPick?: (column: string, value: Cell) => void;
+  svg?: Ref<SVGSVGElement>;
+}
+
+const NOTHING: ChartConfig = {};
+
+/** Any chart a dashboard can hold, from the rows of its query. */
+export default function Chart({ type, columns, rows, x, y, config, name = "", locale = "en", height = 240, fill = false, text = 12.5, print, onPick, svg }: ChartProps) {
+  const slots = useRef(new Map<string, number>());
+  const look = config ?? NOTHING;
+  const kind = (type in DRAW ? type : "bar") as ChartType;
+  const input = useMemo<Input>(() => {
+    const cols = analyzeColumns(columns, rows);
+    const found = plotted(cols);
+    const over = y?.filter((i) => i < columns.length);
+    return {
+      columns,
+      rows,
+      cols,
+      x: x !== undefined && x < columns.length ? x : found.x,
+      // A cloud of points for one number is enough until more are asked for.
+      y: over?.length ? over : kind === "scatter" ? found.y.slice(0, 1) : found.y,
+      config: look,
+      locale,
+      num: numbers(locale, look),
+      name,
+      text,
+      paint: (names) => {
+        if (names.length === 1) return (n) => oneColor(look, n);
+        assign(slots.current, names);
+        return (n) => slotColor(look, slots.current.get(n) ?? names.length, n);
+      },
+    };
+  }, [columns, rows, x, y, kind, look, locale, name, text]);
+  const draw = useCallback((w: number, h: number) => (columns.length && rows.length ? DRAW[kind](input, w, h) : word(locale, "no_data")), [columns, rows, kind, input, locale]);
+  return (
+    <Frame
+      draw={draw}
+      name={name}
+      locale={locale}
+      height={height}
+      fill={fill}
+      need={kind === "hbar" ? lyingHeight(input) : 0}
+      text={text}
+      print={print}
+      onPick={onPick && ((raw) => onPick(columns[input.x], raw))}
+      svg={svg}
+    />
+  );
+}

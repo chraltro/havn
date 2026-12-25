@@ -10,6 +10,26 @@ query runs as, the per-role query timeout and post-query masking. Viewers
 never send SQL. They see the results of the dashboard's saved widget
 queries, filtered by the dashboard's declared filters.
 
+## Charts
+
+The dashboard editor, published and embedded pages, the query page, **Ask**
+and the simple view draw charts with one library, `frontend/src/charts`. A
+saved chart looks the same in all of them.
+
+* A new widget gets the form that suits its result: a line for dates, columns
+  for names, horizontal bars above 12 names, points for two numbers. Choose
+  another form and that choice stays.
+* The numbers of a chart share one axis. The exception is **Combo**: when its
+  columns and its line differ too much in size, each gets a panel of its own.
+* Point at a mark, or move with the arrow keys, to read the exact numbers.
+* Eight colours are given out in a fixed order, and a widget can set its own per
+  series. They change with the light and dark theme.
+* **Export chart** on the query page saves a PNG or an SVG in the colours of
+  the theme.
+
+Scheduled reports are rendered on the server and draw a simpler chart of their
+own; see [Scheduled reports](#scheduled-reports).
+
 ## Share links
 
 Open a dashboard and choose **Share**.

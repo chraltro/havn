@@ -59,6 +59,9 @@ export default function Hint({ onNavigate, page }) {
     // If it would go below viewport, place above
     if (top + cardH > vh - 60) {
       top = rect.top - cardH - gap;
+      // A target as tall as the page has no room above either: stay inside it,
+      // not on the tabs and toolbar over it.
+      if (top < 8) top = rect.bottom - cardH - gap;
     }
 
     // Clamp horizontal

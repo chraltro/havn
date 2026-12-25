@@ -102,10 +102,10 @@ def _headline(conn, a: dict, metrics: dict, user: dict, got: dict, locale: str) 
     """The answer's figure, or None when this user may not read it on its own."""
     from havn.engine.wizard import answers
     from havn.engine.wizard.flows.new_question import headline_payload
-    from havn.engine.wizard.plan import unit
+    from havn.engine.wizard.plan import column_labels, unit
 
     try:
-        return headline_payload(answers.headline(conn, a, metrics, user, got), unit(a, locale), locale)
+        return headline_payload(answers.headline(conn, a, metrics, user, got), unit(a, locale), locale, column_labels(a, locale))
     except Exception:  # noqa: BLE001 - the rows still show; the reason is logged for the engineer
         logger.warning("No headline for answer %s", a.get("slug"), exc_info=True)
         return None

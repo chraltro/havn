@@ -1,38 +1,8 @@
-import React, { useState, useRef, useEffect, useMemo } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { useDashboard } from "./DashboardContext";
 import { api } from "./api";
-import SortableTable from "./SortableTable";
-import ChartPanel from "./ChartPanel";
-import DashboardChart from "./DashboardCharts";
-import { formatNumber, autoContrast } from "./chartStyleDefaults";
-
-const DASHBOARD_CHART_TYPES = new Set([
-  "gauge", "treemap", "heatmap", "funnel", "waterfall", "histogram",
-  "radar", "bubble", "sparkline", "progress", "bullet", "sankey",
-  "stacked_area", "boxplot", "combo",
-]);
-
-// Responsive wrapper for DashboardCharts (uses ResizeObserver)
-function ResponsiveChart({ type, columns, rows, config }) {
-  const ref = useRef(null);
-  const [dims, setDims] = useState({ width: 300, height: 200 });
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const ro = new ResizeObserver(entries => {
-      const { width, height } = entries[0].contentRect;
-      if (width > 10 && height > 10) setDims({ width: Math.floor(width), height: Math.floor(height) });
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  return (
-    <div ref={ref} style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
-      <DashboardChart type={type} columns={columns} rows={rows}
-        width={dims.width} height={dims.height} config={config} />
-    </div>
-  );
-}
+import WidgetContent, { isStill } from "./WidgetContent";
+import { surface } from "./charts/style";
 
 function exportWidgetCSV(widget, data) {
   if (!data?.columns || !data?.rows) return;
@@ -61,76 +31,6 @@ function timeAgo(dateStr) {
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours}h ago`;
   return `${Math.floor(hours / 24)}d ago`;
-}
-
-// ---------------------------------------------------------------------------
-// Markdown renderer (minimal — headings, bold, italic, code, links, lists)
-// ---------------------------------------------------------------------------
-
-function renderMarkdown(text) {
-  if (!text) return null;
-  const lines = text.split("\n");
-  const elements = [];
-  let inList = false;
-  let listItems = [];
-
-  function flushList() {
-    if (listItems.length > 0) {
-      elements.push(<ul key={`list-${elements.length}`} style={{ margin: "4px 0", paddingLeft: 20 }}>{listItems}</ul>);
-      listItems = [];
-      inList = false;
-    }
-  }
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    // Heading
-    const hm = line.match(/^(#{1,3})\s+(.*)$/);
-    if (hm) {
-      flushList();
-      const level = hm[1].length;
-      const Tag = `h${level}`;
-      elements.push(<Tag key={i} style={{ margin: "8px 0 4px", fontSize: level === 1 ? "1.3em" : level === 2 ? "1.1em" : "1em" }}>{inlineFormat(hm[2])}</Tag>);
-      continue;
-    }
-    // List item
-    const li = line.match(/^[-*]\s+(.*)$/);
-    if (li) {
-      inList = true;
-      listItems.push(<li key={i}>{inlineFormat(li[1])}</li>);
-      continue;
-    }
-    flushList();
-    if (line.trim() === "") {
-      elements.push(<br key={i} />);
-    } else {
-      elements.push(<p key={i} style={{ margin: "4px 0" }}>{inlineFormat(line)}</p>);
-    }
-  }
-  flushList();
-  return elements;
-}
-
-function inlineFormat(text) {
-  // Bold, italic, code, links
-  const parts = [];
-  let remaining = text;
-  let key = 0;
-  const re = /(\*\*(.+?)\*\*)|(\*(.+?)\*)|(`(.+?)`)|(\[(.+?)\]\((.+?)\))/g;
-  let lastIndex = 0;
-  let match;
-  while ((match = re.exec(remaining)) !== null) {
-    if (match.index > lastIndex) {
-      parts.push(remaining.slice(lastIndex, match.index));
-    }
-    if (match[2]) parts.push(<strong key={key++}>{match[2]}</strong>);
-    else if (match[4]) parts.push(<em key={key++}>{match[4]}</em>);
-    else if (match[6]) parts.push(<code key={key++} style={{ background: "var(--havn-bg-secondary)", padding: "1px 4px", borderRadius: 3, fontSize: "0.9em" }}>{match[6]}</code>);
-    else if (match[8]) parts.push(<a key={key++} href={match[9]} target="_blank" rel="noopener noreferrer" style={{ color: "var(--havn-accent)" }}>{match[8]}</a>);
-    lastIndex = match.index + match[0].length;
-  }
-  if (lastIndex < remaining.length) parts.push(remaining.slice(lastIndex));
-  return parts.length > 0 ? parts : text;
 }
 
 // ---------------------------------------------------------------------------
@@ -191,11 +91,10 @@ export default function DashboardWidget({
   const hasError = data?.error;
   const hasData = data && data.columns && data.rows;
 
+  // Published views run only saved queries with declared filters, so chart
+  // clicks (drill-down, cross-filter) are an editor feature.
   const handleChartClick = (column, value) => {
     if (column && value !== undefined) {
-      // Published views run only saved queries with declared filters, so
-      // chart clicks (drill-down, cross-filter) are an editor feature.
-      if (readOnly) return;
       if (widget.config?.drill_down?.enabled) {
         // Enter drill-down mode
         setDrillState({ column, value, level: 0 });
@@ -219,8 +118,7 @@ export default function DashboardWidget({
     setDrillData(null);
   };
 
-  const widgetBg = widget.config?.bgColor;
-  const widgetTextColor = widgetBg ? autoContrast(widgetBg) : undefined;
+  const own = surface(widget.config?.bgColor);
 
   return (
     <div
@@ -228,8 +126,8 @@ export default function DashboardWidget({
         ...st.container,
         ...style,
         border: hasError ? "1px solid var(--havn-red)" : "1px solid var(--havn-border)",
-        background: widgetBg || "var(--havn-bg-secondary, var(--havn-bg))",
-        ...(widgetTextColor ? { color: widgetTextColor } : {}),
+        "--hv-page": "var(--havn-bg-secondary, var(--havn-bg))",
+        ...own,
       }}
     >
       {/* Title bar (hidden for dividers) */}
@@ -360,13 +258,9 @@ export default function DashboardWidget({
           </div>
         )}
 
-        {!isLoading && !hasError && !hasData && widget.widget_type === "text" && (
-          <div style={{ padding: 12, fontSize: 14, color: "var(--havn-text)", overflow: "auto", flex: 1 }}>
-            {renderMarkdown(widget.config?.content || widget.sql_query || "*No content*")}
-          </div>
-        )}
+        {!isLoading && !hasError && !hasData && isStill(widget) && <WidgetContent widget={widget} />}
 
-        {!isLoading && !hasError && !hasData && widget.widget_type !== "text" && !widget.sql_query && (
+        {!isLoading && !hasError && !hasData && !isStill(widget) && !widget.sql_query && (
           <div style={st.center}>
             {editMode ? (
               <>
@@ -385,14 +279,14 @@ export default function DashboardWidget({
             <span style={{ opacity: 0.4, fontSize: 13 }}>{widget.config?.emptyStateMessage || "No data available"}</span>
           </div>
         )}
-        {hasData && !hasError && data.rows.length > 0 && renderWidgetContent(widget, data, handleChartClick)}
+        {hasData && !hasError && data.rows.length > 0 && <WidgetContent widget={widget} data={data} onPick={readOnly ? undefined : handleChartClick} />}
       </div>
 
       {/* Footer — row count + freshness + slow query warning */}
       {hasData && data.row_count > 0 && (widget.position?.h || 4) >= 3 && (
         <div style={st.footer}>
           <span>{data.row_count} row{data.row_count !== 1 ? "s" : ""}</span>
-          {data._fetchedAt && <span> · {timeAgo(data._fetchedAt)}</span>}
+          {data._fetchedAt && <span>· {timeAgo(data._fetchedAt)}</span>}
           {data._queryDuration > 2000 && (
             <span style={{ marginLeft: "auto", color: "var(--havn-yellow)", fontWeight: 500 }} title={`Query took ${(data._queryDuration / 1000).toFixed(1)}s`}>
               {"\u26A0"} {(data._queryDuration / 1000).toFixed(1)}s
@@ -432,7 +326,7 @@ export default function DashboardWidget({
                 <span style={{ opacity: 0.4, fontSize: 14 }}>{widget.config?.emptyStateMessage || "No data available"}</span>
               </div>
             )}
-            {hasData && !hasError && data.rows.length > 0 && renderWidgetContent(widget, data, handleChartClick)}
+            {hasData && !hasError && data.rows.length > 0 && <WidgetContent widget={widget} data={data} onPick={readOnly ? undefined : handleChartClick} />}
             {isLoading && !hasData && (
               <div style={st.center}><span style={st.spinner}>↻</span> Loading...</div>
             )}
@@ -441,262 +335,8 @@ export default function DashboardWidget({
                 <div style={{ color: "var(--havn-red)", fontSize: 14 }}>{data.error}</div>
               </div>
             )}
-            {!isLoading && !hasError && !hasData && widget.widget_type === "text" && (
-              <div style={{ padding: 24, fontSize: 16, color: "var(--havn-text)", overflow: "auto", flex: 1 }}>
-                {renderMarkdown(widget.config?.content || widget.sql_query || "*No content*")}
-              </div>
-            )}
+            {!isLoading && !hasError && !hasData && isStill(widget) && <WidgetContent widget={widget} />}
           </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function PaginatedTable({ columns, rows, conditionalRules, showSummary }) {
-  const [page, setPage] = useState(0);
-  const pageSize = 50;
-  const totalPages = Math.ceil(rows.length / pageSize);
-  const pagedRows = rows.slice(page * pageSize, (page + 1) * pageSize);
-
-  // The widget body is height-bounded, so the table fills it and scrolls
-  // inside with its header pinned. No scroll wrapper of our own around it:
-  // a second scroller takes the sticky header away with the rows.
-  return (
-    <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
-      <SortableTable fill columns={columns} rows={pagedRows} conditionalRules={conditionalRules} showSummary={showSummary} />
-      {totalPages > 1 && (
-        <div style={st.pagination}>
-          <button style={st.pageBtn} disabled={page === 0} onClick={() => setPage(p => p - 1)} aria-label="Previous page">‹</button>
-          <span style={st.pageInfo}>{page + 1} / {totalPages}</span>
-          <button style={st.pageBtn} disabled={page >= totalPages - 1} onClick={() => setPage(p => p + 1)} aria-label="Next page">›</button>
-          <span style={st.pageCount}>{rows.length} rows</span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function applyNullHandling(rows, nullHandling) {
-  if (!nullHandling || nullHandling === "gap") return rows;
-  return rows.map(row => row.map(v => {
-    if (v === null || v === undefined) {
-      if (nullHandling === "zero") return 0;
-      if (nullHandling === "na") return "N/A";
-    }
-    return v;
-  }));
-}
-
-function applyDisplayNames(columns, displayNames) {
-  if (!displayNames || Object.keys(displayNames).length === 0) return columns;
-  return columns.map(c => displayNames[c] || c);
-}
-
-/**
- * Pivot data by a color column to create multi-series charts.
- * Given columns [date, region, count] with color="region":
- *   → pivoted columns: [date, "North America", "Europe", "Asia", ...]
- *   → each row: [date_value, count_for_NA, count_for_EU, count_for_AS, ...]
- */
-function findColIdx(columns, name) {
-  if (!name) return -1;
-  let idx = columns.indexOf(name);
-  if (idx !== -1) return idx;
-  // Match aliased columns like event_date_month for event_date
-  idx = columns.findIndex(c => c === name || c.startsWith(name + "_"));
-  return idx;
-}
-
-function pivotByColor(columns, rows, encoding) {
-  if (!encoding?.color) return null;
-  const colorIdx = findColIdx(columns, encoding.color);
-  if (colorIdx === -1) return null;
-
-  // Determine X and Y columns from encoding or auto-detect
-  const xIdx = encoding.x ? findColIdx(columns, encoding.x) : columns.findIndex((_, i) => i !== colorIdx);
-  const yIdx = encoding.y ? findColIdx(columns, encoding.y) : columns.findIndex((_, i) => i !== colorIdx && i !== xIdx);
-  if (xIdx === -1 || yIdx === -1) return null;
-
-  // Collect unique color values and build pivot map
-  const colorValues = [...new Set(rows.map(r => String(r[colorIdx] ?? "")))].sort();
-  const pivotMap = new Map(); // xValue -> { colorValue: yValue }
-
-  for (const row of rows) {
-    const xVal = row[xIdx];
-    const cVal = String(row[colorIdx] ?? "");
-    const yVal = row[yIdx];
-    const key = String(xVal);
-    if (!pivotMap.has(key)) pivotMap.set(key, { _x: xVal });
-    pivotMap.get(key)[cVal] = yVal;
-  }
-
-  const pivotedColumns = [columns[xIdx], ...colorValues];
-  const pivotedRows = [...pivotMap.values()].map(entry =>
-    [entry._x, ...colorValues.map(cv => entry[cv] ?? null)]
-  );
-
-  return { columns: pivotedColumns, rows: pivotedRows };
-}
-
-function renderWidgetContent(widget, data, onChartClick) {
-  const { widget_type, chart_type, config } = widget;
-  let { columns, rows } = data;
-
-  // Apply color encoding pivot if set
-  const encoding = config?.columnEncoding;
-  if (encoding?.color && widget_type === "chart") {
-    const pivoted = pivotByColor(columns, rows, encoding);
-    if (pivoted) {
-      columns = pivoted.columns;
-      rows = pivoted.rows;
-    }
-  }
-
-  const displayNames = config?._visual?.columnDisplayNames || {};
-  const nullHandling = config?.nullHandling || "gap";
-  const displayColumns = applyDisplayNames(columns, displayNames);
-  const processedRows = applyNullHandling(rows, nullHandling);
-
-  if (widget_type === "table") {
-    return <PaginatedTable columns={displayColumns} rows={processedRows} conditionalRules={config?.conditionalRules} showSummary={config?.showSummary} />;
-  }
-
-  if (widget_type === "kpi") {
-    return <KPIDisplay columns={columns} rows={rows} config={config} />;
-  }
-
-  if (widget_type === "chart") {
-    // Dashboard-specific chart types (gauge, treemap, etc.) use ResponsiveChart
-    if (DASHBOARD_CHART_TYPES.has(chart_type)) {
-      return <ResponsiveChart type={chart_type} columns={displayColumns} rows={processedRows} config={config} />;
-    }
-    // Standard chart types (bar, line, etc.) use ChartPanel
-    return (
-      <div style={{ flex: 1, minHeight: 0, overflow: "hidden", position: "relative" }}>
-        <ChartPanel
-          columns={displayColumns}
-          rows={processedRows}
-          forcedType={chart_type}
-          compact={true}
-          xAxisLabel={config?.xAxisLabel}
-          yAxisLabel={config?.yAxisLabel}
-          onDataClick={onChartClick}
-          config={config}
-        />
-      </div>
-    );
-  }
-
-  if (widget_type === "text") {
-    return (
-      <div style={{ padding: 12, fontSize: 14, overflow: "auto", flex: 1 }}>
-        {renderMarkdown(config?.content || "")}
-      </div>
-    );
-  }
-
-  if (widget_type === "image") {
-    const url = config?.image_url;
-    if (!url) return <div style={{ display: "flex", alignItems: "center", justifyContent: "center", flex: 1, opacity: 0.4, fontSize: 13 }}>No image configured</div>;
-    return <img src={url} alt={widget.title || "Image"} style={{ objectFit: config?.fit || "contain", width: "100%", height: "100%", display: "block" }} />;
-  }
-
-  if (widget_type === "divider") {
-    return <hr style={{ border: "none", borderTop: "1px solid var(--havn-border)", margin: "auto 0", width: "100%" }} />;
-  }
-
-  // Default: table, filling the (flex column, height-bounded) widget body
-  return <SortableTable fill columns={displayColumns} rows={processedRows} />;
-}
-
-function KPIDisplay({ columns, rows, config }) {
-  if (!rows || rows.length === 0 || !columns || columns.length === 0) {
-    return <div style={st.center}><span style={{ opacity: 0.4 }}>No data</span></div>;
-  }
-
-  const valueCol = config?.value_column || columns[0];
-  const compCol = config?.comparison_column || (columns.length > 1 ? columns[1] : null);
-  const valueIdx = columns.indexOf(valueCol);
-  const compIdx = compCol ? columns.indexOf(compCol) : -1;
-
-  const value = valueIdx >= 0 ? rows[0][valueIdx] : rows[0][0];
-  const comp = compIdx >= 0 ? rows[0][compIdx] : null;
-
-  const prefix = config?.prefix || "";
-  const suffix = config?.suffix || "";
-
-  function fmtBig(v) {
-    if (v === null || v === undefined) return "—";
-    const n = Number(v);
-    if (isNaN(n)) return String(v);
-    const abs = Math.abs(n);
-    if (abs >= 1e9) return (n / 1e9).toFixed(1) + "B";
-    if (abs >= 1e6) return (n / 1e6).toFixed(1) + "M";
-    if (abs >= 1e3) return (n / 1e3).toFixed(1) + "K";
-    if (Number.isInteger(n)) return n.toLocaleString();
-    return n.toFixed(2);
-  }
-
-  // Format value: use formatNumber when kpiValueFormat is configured, else fall back to fmtBig
-  const displayValue = config?.kpiValueFormat
-    ? formatNumber(value, config.kpiValueFormat, config.kpiDecimals ?? null, config.currency)
-    : fmtBig(value);
-
-  let delta = null;
-  let deltaColor = "var(--havn-text-secondary)";
-  if (comp !== null && comp !== undefined) {
-    const nVal = Number(value);
-    const nComp = Number(comp);
-    if (!isNaN(nVal) && !isNaN(nComp) && nComp !== 0) {
-      delta = ((nVal - nComp) / Math.abs(nComp)) * 100;
-      deltaColor = delta > 0 ? "var(--havn-green)" : delta < 0 ? "var(--havn-red)" : "var(--havn-text-secondary)";
-    }
-  }
-
-  // Conditional color rules: evaluate first matching rule
-  let valueColor = "var(--havn-text)";
-  if (config?.kpiConditionalRules?.length > 0) {
-    const nVal = Number(value);
-    if (!isNaN(nVal)) {
-      for (const rule of config.kpiConditionalRules) {
-        const rv = Number(rule.value);
-        if (isNaN(rv)) continue;
-        let match = false;
-        switch (rule.op) {
-          case ">": match = nVal > rv; break;
-          case "<": match = nVal < rv; break;
-          case ">=": match = nVal >= rv; break;
-          case "<=": match = nVal <= rv; break;
-          case "=": match = nVal === rv; break;
-          default: break;
-        }
-        if (match) {
-          valueColor = rule.color;
-          break;
-        }
-      }
-    }
-  }
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", flex: 1, gap: 4 }}>
-      <div style={{ fontSize: 36, fontWeight: 700, color: valueColor, lineHeight: 1.1 }}>
-        {prefix}{displayValue}{suffix}
-      </div>
-      {delta !== null && (
-        <div style={{ fontSize: 14, color: deltaColor, fontWeight: 500 }}>
-          {delta > 0 ? "▲" : delta < 0 ? "▼" : "—"} {Math.abs(delta).toFixed(1)}%
-        </div>
-      )}
-      {compCol && (
-        <div style={{ fontSize: 12, color: "var(--havn-text-secondary)" }}>
-          vs {compCol}: {fmtBig(comp)}
-        </div>
-      )}
-      {config?.kpiSubtitle && (
-        <div style={{ fontSize: 12, color: "var(--havn-text-secondary)", marginTop: 2 }}>
-          {config.kpiSubtitle}
         </div>
       )}
     </div>
@@ -719,27 +359,6 @@ const st = {
     boxShadow: "0 1px 3px rgba(0,0,0,0.06)",
     transition: "border-color 0.15s, box-shadow 0.15s",
   },
-  pagination: {
-    display: "flex",
-    alignItems: "center",
-    gap: 8,
-    padding: "4px 10px",
-    borderTop: "1px solid var(--havn-border)",
-    flexShrink: 0,
-    fontSize: 12,
-  },
-  pageBtn: {
-    background: "none",
-    border: "1px solid var(--havn-border)",
-    borderRadius: 4,
-    color: "var(--havn-text)",
-    cursor: "pointer",
-    padding: "2px 8px",
-    fontSize: 13,
-    lineHeight: 1,
-  },
-  pageInfo: { color: "var(--havn-text)", fontWeight: 500, fontSize: 12 },
-  pageCount: { color: "var(--havn-text-secondary)", fontSize: 11, marginLeft: "auto" },
   footer: {
     padding: "3px 10px",
     fontSize: 10,
@@ -748,7 +367,7 @@ const st = {
     borderTop: "1px solid var(--havn-border)",
     flexShrink: 0,
     display: "flex",
-    gap: 0,
+    gap: 4,
   },
   titleBar: {
     display: "flex",

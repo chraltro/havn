@@ -1,0 +1,64 @@
+/** Every chart a saved dashboard can hold, with the words the engineer view shows for it. */
+export const CHART_TYPES = [
+  { id: "bar", label: "Bar", group: "Basic", desc: "Columns that compare categories. Best below 15 categories." },
+  { id: "line", label: "Line", group: "Basic", desc: "Change over time, or along any ordered column." },
+  { id: "area", label: "Area", group: "Basic", desc: "A line with the area below it filled. Shows volume over time." },
+  { id: "scatter", label: "Scatter", group: "Basic", desc: "Two numbers per row as points. Shows how they relate." },
+  { id: "pie", label: "Pie", group: "Basic", desc: "Shares of a whole. Best below 7 categories." },
+  { id: "donut", label: "Donut", group: "Basic", desc: "Shares of a whole with the total in the middle. Best below 7 categories." },
+  { id: "grouped", label: "Grouped", group: "Basic", desc: "Columns side by side: several numbers per category." },
+  { id: "hbar", label: "H-Bar", group: "Basic", desc: "Horizontal bars. Names stay readable with 20 categories or more." },
+  { id: "stacked", label: "Stacked", group: "Basic", desc: "Columns that show what each total is made of." },
+  { id: "stacked_area", label: "Stacked Area", group: "Basic", desc: "What a total is made of, over time." },
+  { id: "stacked100", label: "100% Stacked", group: "Basic", desc: "Each column is 100 percent. Compares shares across categories." },
+  { id: "treemap", label: "Treemap", group: "Advanced", desc: "Rectangles sized by value. Takes more categories than a pie." },
+  { id: "heatmap", label: "Heatmap", group: "Advanced", desc: "Two categories as a grid, coloured by value." },
+  { id: "funnel", label: "Funnel", group: "Advanced", desc: "What is left after each step." },
+  { id: "waterfall", label: "Waterfall", group: "Advanced", desc: "Additions and deductions on the way to a total, which is the last row." },
+  { id: "sankey", label: "Sankey", group: "Advanced", desc: "Flow from source to target. Needs source, target and value." },
+  { id: "histogram", label: "Histogram", group: "Stats", desc: "How the values of one number are spread." },
+  { id: "bubble", label: "Bubble", group: "Stats", desc: "A scatter where a third number sets the size." },
+  { id: "radar", label: "Radar", group: "Stats", desc: "Three or more numbers of the same kind on axes from one centre." },
+  { id: "boxplot", label: "Box Plot", group: "Stats", desc: "Median, quartiles and outliers per category." },
+  { id: "combo", label: "Combo", group: "Advanced", desc: "Columns and a line. Numbers of different size get a panel each." },
+  { id: "gauge", label: "Gauge", group: "Cards", desc: "One number between a lowest and a highest." },
+  { id: "progress", label: "Progress", group: "Cards", desc: "One number as a share of its goal." },
+  { id: "sparkline", label: "Sparkline", group: "Cards", desc: "A small line without axes." },
+  { id: "bullet", label: "Bullet", group: "Cards", desc: "One number against its target." },
+] as const;
+
+export type ChartType = (typeof CHART_TYPES)[number]["id"];
+
+/** What a saved widget may say about how its chart looks. Every key is optional and may be null. */
+export interface ChartConfig {
+  palette?: string | null;
+  seriesColors?: Record<string, string> | null;
+  bgColor?: string | null;
+  showGridlines?: boolean | null;
+  gridlineStyle?: string | null;
+  gridlineColor?: string | null;
+  numberFormat?: string | null;
+  decimalPrecision?: number | null;
+  currency?: string | null;
+  dateFormat?: string | null;
+  showDataLabels?: boolean | null;
+  dataLabelFormat?: string | null;
+  dataLabelPosition?: string | null;
+  referenceLines?: { value?: number | string | null; label?: string; color?: string; style?: string }[] | null;
+  referenceBands?: { from?: number | string | null; to?: number | string | null; label?: string; color?: string }[] | null;
+  comboBarColumns?: string[] | null;
+  min?: number | string | null;
+  max?: number | string | null;
+  target?: number | string | null;
+  color?: string | null;
+  yMin?: number | string | null;
+  yMax?: number | string | null;
+  hideXLabels?: boolean | null;
+  hideYLabels?: boolean | null;
+  xAxisLabel?: string | null;
+  yAxisLabel?: string | null;
+  [key: string]: unknown;
+}
+
+export type Cell = unknown;
+export type Row = Cell[];

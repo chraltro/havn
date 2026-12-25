@@ -1,304 +1,180 @@
 /**
- * Comprehensive E2E smoke test for havn web UI.
+ * Every page of the engineer UI loads and shows the project's data.
  *
- * Prerequisites – run once before the test suite:
- *   cd test-project && havn jobs run full-refresh --force && havn serve
+ * Needs a server on the sample project, run once:
+ *   havn init demo && cd demo && havn jobs run full-refresh && havn serve
  *
  * Then from frontend/:
- *   npx playwright test
+ *   npx playwright test smoke
  */
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect } from "@playwright/test";
+import { ALL_PAGES, file, goTo, main, openApp, openFolder, sidebar } from "./shell";
 
-/* ------------------------------------------------------------------ */
-/* helpers                                                             */
-/* ------------------------------------------------------------------ */
-
-/**
- * Navigate to a tab by name. Works for both section tabs (in the header)
- * and sub-tabs (in the sub-tab bar). Clicks the section first if needed,
- * then the sub-tab.
- */
-const SECTION_MAP: Record<string, { section: string; subTab?: string }> = {
-  // Section-level (no sub-tab needed)
-  Overview: { section: "Overview" },
-  // Develop section
-  Editor: { section: "Develop", subTab: "Editor" },
-  Notebooks: { section: "Develop", subTab: "Notebooks" },
-  DAG: { section: "Develop", subTab: "DAG" },
-  // Explore section
-  Query: { section: "Explore", subTab: "Query" },
-  Tables: { section: "Explore", subTab: "Tables" },
-  "Data Sources": { section: "Explore", subTab: "Data Sources" },
-  // Observe section
-  Quality: { section: "Observe", subTab: "Quality" },
-  Sentinel: { section: "Observe", subTab: "Sentinel" },
-  Diff: { section: "Observe", subTab: "Diff" },
-  History: { section: "Observe", subTab: "History" },
-  // Configure section
-  Masking: { section: "Configure", subTab: "Masking" },
-  Wiki: { section: "Configure", subTab: "Wiki" },
-  Docs: { section: "Configure", subTab: "Docs" },
-  Settings: { section: "Configure", subTab: "Settings" },
-};
-
-async function goTab(page: Page, name: string) {
-  const mapping = SECTION_MAP[name];
-  if (!mapping) throw new Error(`Unknown tab: ${name}`);
-
-  // Click the section in the header nav
-  const sectionNav = page.locator(`[data-havn-guide="tabs"]`);
-  await sectionNav.getByText(mapping.section, { exact: true }).click();
-  await page.waitForTimeout(300);
-
-  // If there's a sub-tab, click it
-  if (mapping.subTab) {
-    // Sub-tabs are in a separate bar below the header, with data-havn-tab attribute
-    await page.locator(`[data-havn-tab]`).getByText(mapping.subTab, { exact: true }).click();
-    await page.waitForTimeout(300);
-  }
-}
-
-/** Dismiss the welcome guide if it appears. */
-async function dismissGuide(page: Page) {
-  const skipBtn = page.getByText("Skip", { exact: true });
-  if (await skipBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
-    await skipBtn.click();
-    await page.waitForTimeout(300);
-  }
-}
-
-/* ------------------------------------------------------------------ */
-/* tests                                                               */
-/* ------------------------------------------------------------------ */
+const MODELS = [
+  "bronze.earthquakes", "silver.earthquake_daily", "silver.earthquake_events", "gold.earthquake_summary",
+  "gold.magnitude_frequency", "gold.region_risk", "gold.top_earthquakes",
+];
 
 test.describe("havn UI smoke tests", () => {
-
   test.beforeEach(async ({ page }) => {
-    await page.goto("/");
-    await expect(page.locator(`[data-havn-guide="tabs"]`)).toBeVisible({ timeout: 15000 });
-    await dismissGuide(page);
+    await openApp(page);
   });
 
-  /* ---- Overview ---- */
-  test("Overview tab loads with data", async ({ page }) => {
-    await expect(page.getByText("Pipeline Health")).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText("Warehouse")).toBeVisible();
-    await expect(page.getByText("Quick Actions")).toBeVisible();
-    await expect(page.getByText("CONNECTORS")).toBeVisible();
+  test("Home shows the pipeline's health and the layers", async ({ page }) => {
+    await expect(main(page).getByRole("heading", { name: "Pipeline health" })).toBeVisible();
+    await expect(main(page).getByRole("button", { name: /^Models\s*7/ })).toBeVisible();
+    await expect(main(page).getByRole("button", { name: /^Last run/ })).toContainText("success");
+    await expect(main(page).getByRole("button", { name: /^top_earthquakes/ })).toBeVisible();
   });
 
-  /* ---- Editor ---- */
-  test("Editor tab shows file tree", async ({ page }) => {
-    await goTab(page, "Editor");
-    const sidebar = page.locator(`[data-havn-guide="sidebar"]`);
-    await expect(sidebar).toBeVisible();
-    await expect(sidebar.getByText("transform")).toBeVisible({ timeout: 5000 });
-    await expect(sidebar.getByText("ingest")).toBeVisible();
+  test("Home's figures lead to their pages", async ({ page }) => {
+    await main(page).getByRole("button", { name: "All runs" }).click();
+    await expect.poll(() => new URL(page.url()).pathname).toBe("/observe/runs");
+    await page.goBack();
+    await main(page).getByRole("button", { name: /^Checks passing/ }).click();
+    await expect.poll(() => new URL(page.url()).pathname).toBe("/observe");
   });
 
-  test("Editor can open a SQL file", async ({ page }) => {
-    await goTab(page, "Editor");
-    const sidebar = page.locator(`[data-havn-guide="sidebar"]`);
-    await sidebar.getByText("earthquakes.sql").first().click({ timeout: 10000 });
-    await page.waitForTimeout(1000);
-    await expect(page.locator(".monaco-editor")).toBeVisible({ timeout: 10000 });
-  });
-
-  /* ---- Query ---- */
-  test("Query tab has Run button and editor", async ({ page }) => {
-    await goTab(page, "Query");
-    await page.waitForTimeout(1000);
-    await expect(page.getByRole("button", { name: /Run/ }).first()).toBeVisible({ timeout: 10000 });
-  });
-
-  /* ---- Tables ---- */
-  test("Tables tab shows schemas and tables", async ({ page }) => {
-    await goTab(page, "Tables");
-    await expect(page.getByText("bronze").first()).toBeVisible({ timeout: 5000 });
-    await expect(page.getByText("gold").first()).toBeVisible();
-    await expect(page.getByText("silver").first()).toBeVisible();
-  });
-
-  test("Tables tab can display table details", async ({ page }) => {
-    await goTab(page, "Tables");
-    await page.getByText("top_earthquakes").first().click();
-    await page.waitForTimeout(1000);
-    await expect(page.getByText("event_id").first()).toBeVisible({ timeout: 5000 });
-  });
-
-  /* ---- Data Sources ---- */
-  test("Data Sources tab loads", async ({ page }) => {
-    await goTab(page, "Data Sources");
-    await page.waitForTimeout(500);
-    await expect(page.getByText("Upload file")).toBeVisible({ timeout: 5000 });
-  });
-
-  /* ---- Notebooks ---- */
-  test("Notebooks tab lists available notebooks", async ({ page }) => {
-    await goTab(page, "Notebooks");
-    await expect(page.getByText("Earthquake Ingestion")).toBeVisible({ timeout: 5000 });
-    await expect(page.getByText("Earthquake Explorer")).toBeVisible();
-  });
-
-  test("Notebooks can open and display cells", async ({ page }) => {
-    await goTab(page, "Notebooks");
-    await page.getByText("Earthquake Explorer").click();
-    await page.waitForTimeout(1000);
-    await expect(page.getByRole("button", { name: /Run all/ })).toBeVisible({ timeout: 5000 });
-    await expect(page.getByText("Back")).toBeVisible();
-  });
-
-  /* ---- DAG ---- */
-  test("DAG tab renders canvas with Basic/Full toggle", async ({ page }) => {
-    await goTab(page, "DAG");
-    await expect(page.getByText("Basic")).toBeVisible({ timeout: 5000 });
-    await expect(page.getByText("Full")).toBeVisible();
-    await expect(page.getByText("Rewind")).toBeVisible();
-    await expect(page.locator("canvas")).toBeVisible();
-
-    await page.getByText("Full").click();
-    await page.waitForTimeout(500);
-    await expect(page.locator("canvas")).toBeVisible();
-  });
-
-  test("DAG Rewind mode activates", async ({ page }) => {
-    await goTab(page, "DAG");
-    await page.getByText("Rewind").click();
-    await page.waitForTimeout(500);
-    await expect(page.getByText("Pipeline Rewind")).toBeVisible({ timeout: 5000 });
-    await expect(page.locator("canvas")).toBeVisible();
-  });
-
-  /* ---- Sentinel ---- */
-  test("Sentinel tab shows schema check UI", async ({ page }) => {
-    await goTab(page, "Sentinel");
-    await expect(page.getByText("Schema Sentinel")).toBeVisible({ timeout: 5000 });
-    await expect(page.getByRole("button", { name: "Run schema check" })).toBeVisible();
-  });
-
-  test("Sentinel check executes", async ({ page }) => {
-    await goTab(page, "Sentinel");
-    await page.getByRole("button", { name: "Run schema check" }).click();
-    await expect(page.getByText(/source\(s\) checked/)).toBeVisible({ timeout: 15000 });
-  });
-
-  /* ---- Diff ---- */
-  test("Diff tab loads with Run diff button", async ({ page }) => {
-    await goTab(page, "Diff");
-    await expect(page.getByText("Data Diff")).toBeVisible({ timeout: 5000 });
-    await expect(page.getByRole("button", { name: "Run diff" })).toBeVisible();
-  });
-
-  /* ---- Quality ---- */
-  test("Quality tab shows sub-tabs and summary cards", async ({ page }) => {
-    await goTab(page, "Quality");
-    await expect(page.getByText("Freshness")).toBeVisible({ timeout: 5000 });
-    await expect(page.getByText("Profiles")).toBeVisible();
-    await expect(page.getByText("Assertions")).toBeVisible();
-    await expect(page.getByText("Contracts", { exact: true })).toBeVisible();
-    await expect(page.getByText("Total Models")).toBeVisible();
-  });
-
-  test("Quality Freshness shows model data", async ({ page }) => {
-    await goTab(page, "Quality");
-    await expect(page.getByText("bronze.earthquakes")).toBeVisible({ timeout: 10000 });
-  });
-
-  test("Quality Profiles shows data", async ({ page }) => {
-    await goTab(page, "Quality");
-    await page.getByText("Profiles", { exact: true }).click();
-    await page.waitForTimeout(500);
-    await expect(page.getByText("bronze.earthquakes")).toBeVisible({ timeout: 10000 });
-  });
-
-  test("Quality Assertions shows results", async ({ page }) => {
-    await goTab(page, "Quality");
-    await page.getByText("Assertions", { exact: true }).click();
-    await page.waitForTimeout(500);
-    await expect(page.getByText("PASS").first()).toBeVisible({ timeout: 10000 });
-  });
-
-  test("Quality Contracts has Run button", async ({ page }) => {
-    await goTab(page, "Quality");
-    await page.getByText("Contracts", { exact: true }).click();
-    await page.waitForTimeout(500);
-    await expect(page.getByRole("button", { name: "Run contracts" })).toBeVisible({ timeout: 5000 });
-  });
-
-  /* ---- Masking ---- */
-  test("Masking tab loads with Add policy button", async ({ page }) => {
-    await goTab(page, "Masking");
-    await expect(page.getByText("Data Masking Policies")).toBeVisible({ timeout: 5000 });
-    await expect(page.getByRole("button", { name: /Add policy/ })).toBeVisible();
-  });
-
-  /* ---- Wiki ---- */
-  test("Wiki tab shows categories and pages", async ({ page }) => {
-    await goTab(page, "Wiki");
-    await expect(page.getByPlaceholder("Search pages...")).toBeVisible({ timeout: 5000 });
-    await expect(page.getByText("Getting Started").first()).toBeVisible();
-  });
-
-  /* ---- Docs ---- */
-  test("Docs tab shows schema documentation", async ({ page }) => {
-    await goTab(page, "Docs");
-    await expect(page.getByText(/\d+ tables/)).toBeVisible({ timeout: 10000 });
-  });
-
-  /* ---- History ---- */
-  test("History tab shows pipeline runs", async ({ page }) => {
-    await goTab(page, "History");
-    await expect(page.getByText("Run History")).toBeVisible({ timeout: 5000 });
-    await expect(page.getByText("success").first()).toBeVisible({ timeout: 5000 });
-  });
-
-  /* ---- Settings ---- */
-  test("Settings tab loads all sections", async ({ page }) => {
-    await goTab(page, "Settings");
-    await expect(page.getByRole("heading", { name: "Theme" })).toBeVisible({ timeout: 5000 });
-    await expect(page.getByRole("heading", { name: /Secrets/ })).toBeVisible();
-  });
-
-  /* ---- Action bar ---- */
-  test("Action bar has Run and New buttons", async ({ page }) => {
+  test("header has Run with a menu", async ({ page }) => {
     const actions = page.locator(`[data-havn-guide="actions"]`);
-    await expect(actions).toBeVisible();
-    await expect(actions.getByRole("button", { name: /Run/ }).first()).toBeVisible();
-    await expect(actions.getByRole("button", { name: /New/ })).toBeVisible();
+    await expect(actions.getByRole("button", { name: "Run pipeline" })).toBeEnabled();
+    await actions.getByRole("button", { name: "Open run menu" }).click();
+    await expect(page.getByRole("menu", { name: "Pipeline actions" })).toContainText("Skip unchanged");
   });
 
-  /* ---- Cross-tab navigation ---- */
-  test("Quick Actions navigate to correct tabs", async ({ page }) => {
-    await expect(page.getByText("Quick Actions")).toBeVisible({ timeout: 10000 });
-    await page.getByText("Run a query").click();
-    await page.waitForTimeout(500);
-    // Should now be on Query tab (within Explore section)
-    await expect(page.locator(`[data-havn-tab][data-havn-active="true"]`).getByText("Query")).toBeVisible({ timeout: 5000 });
-
-    // Go back to Overview
-    await goTab(page, "Overview");
-    await page.waitForTimeout(500);
-    await page.getByText("View DAG").click();
-    await page.waitForTimeout(500);
-    await expect(page.locator("canvas")).toBeVisible({ timeout: 5000 });
+  test("Editor shows the file tree and opens a SQL model", async ({ page }) => {
+    await goTo(page, "Editor");
+    for (const folder of ["ingest", "transform", "export"]) {
+      await expect(sidebar(page).getByRole("treeitem", { name: folder, exact: true })).toBeVisible();
+    }
+    await openFolder(page, "transform", "bronze");
+    await file(page, "earthquakes.sql").click();
+    await expect(page.locator(".monaco-editor .view-lines").first()).toContainText("SELECT", { timeout: 15_000 });
+    await expect(page.getByLabel("Model lineage")).toContainText("landing.earthquakes");
   });
 
-  /* ---- Error sweep ---- */
-  test("No uncaught JS errors across all tabs", async ({ page }) => {
+  test("a notebook opens in the editor with its cells", async ({ page }) => {
+    await goTo(page, "Editor");
+    await openFolder(page, "notebooks");
+    await file(page, "explore.dpnb").click();
+    await expect(main(page).getByRole("button", { name: /Run all/ })).toBeVisible();
+    await expect(main(page)).toContainText("SELECT");
+  });
+
+  test("Orchestration lists the sample's jobs", async ({ page }) => {
+    await goTo(page, "Orchestration");
+    await expect(main(page).getByText("full-refresh", { exact: true })).toBeVisible();
+    await expect(main(page).getByText("incremental", { exact: true })).toBeVisible();
+  });
+
+  test("Query has the editor and the tables beside it", async ({ page }) => {
+    await goTo(page, "Query");
+    await expect(page.getByLabel("SQL query editor")).toBeVisible();
+    await expect(main(page).getByRole("button", { name: "Run query" })).toBeVisible();
+    await expect(main(page).getByRole("button", { name: "Show columns of gold.region_risk" })).toBeVisible();
+  });
+
+  test("Tables shows a table's columns and rows", async ({ page }) => {
+    await goTo(page, "Tables");
+    await main(page).getByRole("button", { name: "top_earthquakes", exact: true }).click();
+    await expect(main(page).getByRole("columnheader", { name: /event_id/ }).first()).toBeVisible();
+    await expect(main(page).locator("tbody tr").first()).not.toBeEmpty();
+  });
+
+  test("DAG draws the models", async ({ page }) => {
+    await goTo(page, "DAG");
+    await expect(main(page).locator("canvas")).toBeVisible();
+    await page.getByLabel("Graph selector").fill("+gold.region_risk");
+    await main(page).getByRole("button", { name: "Preview" }).click();
+    // region_risk, earthquake_events and bronze.earthquakes
+    await expect(main(page).getByText(/^3\b.*(match|model)/)).toBeVisible();
+  });
+
+  test("DAG Rewind replaces the graph tools with the runs", async ({ page }) => {
+    await goTo(page, "DAG");
+    await main(page).getByRole("button", { name: "Rewind" }).click();
+    await expect(page.getByLabel("Graph selector")).toHaveCount(0);
+    await expect(
+      main(page).getByRole("button", { name: /^Run \d+ of \d+/ }).first()
+        .or(main(page).getByText("No pipeline runs recorded", { exact: false })),
+    ).toBeVisible();
+  });
+
+  test("Data Sources offers connectors and file upload", async ({ page }) => {
+    await goTo(page, "Data Sources");
+    await expect(main(page).getByText(/upload/i).first()).toBeVisible();
+    await expect(main(page).getByText(/PostgreSQL/i).first()).toBeVisible();
+  });
+
+  test("Quality shows freshness, profiles, assertions and contracts", async ({ page }) => {
+    await goTo(page, "Quality");
+    for (const model of MODELS) await expect(main(page).locator("tbody tr").filter({ hasText: model })).toHaveCount(1);
+    await main(page).getByRole("tab", { name: "Profiles", exact: true }).click();
+    await expect(main(page).getByText("bronze.earthquakes").first()).toBeVisible();
+    await main(page).getByRole("tab", { name: "Assertions", exact: true }).click();
+    await expect(main(page).getByText("PASS").first()).toBeVisible();
+    await main(page).getByRole("button", { name: /bronze\.earthquakes/ }).click();
+    await expect(main(page).getByText("row_count > 0").first()).toBeVisible();
+    await main(page).getByRole("tab", { name: "Contracts", exact: true }).click();
+    await expect(main(page).getByRole("button", { name: /Run contracts/ })).toBeVisible();
+  });
+
+  test("Sentinel checks the sources", async ({ page }) => {
+    await goTo(page, "Sentinel");
+    await main(page).getByRole("button", { name: "Run schema check" }).click();
+    await expect(main(page).getByText(/source\(s\) checked/)).toBeVisible({ timeout: 15_000 });
+  });
+
+  test("Diff compares the changed models", async ({ page }) => {
+    await goTo(page, "Diff");
+    await main(page).getByRole("button", { name: "Run diff comparison" }).click();
+    await expect(main(page).getByText(/\d+ unchanged models?/)).toBeVisible({ timeout: 20_000 });
+  });
+
+  test("Runs lists the full refresh and its steps", async ({ page }) => {
+    await goTo(page, "Runs");
+    await expect(main(page).getByText("success").first()).toBeVisible();
+    await main(page).getByRole("button", { name: "All entries" }).click();
+    await expect(main(page).locator("tbody tr").filter({ hasText: "gold.earthquake_summary" }).first()).toContainText("success");
+  });
+
+  test("Masking offers a first policy", async ({ page }) => {
+    await goTo(page, "Masking");
+    await expect(main(page).getByText("Masking Policies", { exact: true })).toBeVisible();
+    await main(page).getByRole("button", { name: /Add policy/ }).first().click();
+    await expect(main(page).getByText(/method/i).first()).toBeVisible();
+  });
+
+  test("Wiki opens a page from its list", async ({ page }) => {
+    await goTo(page, "Wiki");
+    await main(page).getByRole("button", { name: "SQL Transforms", exact: true }).click();
+    await expect(main(page).getByRole("heading", { name: "SQL Transforms" }).first()).toBeVisible();
+  });
+
+  test("Docs lists the tables with their columns", async ({ page }) => {
+    await goTo(page, "Docs");
+    await expect(main(page).getByText(/^\d+ tables$/)).toBeVisible();
+    await main(page).getByRole("button", { name: /^region_risk/ }).click();
+    await expect(main(page).getByText("gold.region_risk").first()).toBeVisible();
+    await expect(main(page).getByRole("heading", { name: /^Columns \(\d+\)/ })).toBeVisible();
+  });
+
+  test("Settings shows all its sections", async ({ page }) => {
+    await goTo(page, "Settings");
+    for (const name of ["Colors", "Fonts", "Scheduler", "Secrets (.env)", "Users", "Alerts"]) {
+      await expect(main(page).getByRole("heading", { name, exact: true })).toBeVisible();
+    }
+  });
+
+  test("no errors on any page", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
-
-    const allTabs = [
-      "Overview", "Editor", "Query", "Tables", "Data Sources",
-      "Notebooks", "DAG", "Sentinel", "Diff", "Quality",
-      "Masking", "Wiki", "Docs", "History", "Settings",
-    ];
-
-    for (const tab of allTabs) {
-      await goTab(page, tab);
-      await page.waitForTimeout(400);
+    page.on("console", (msg) => { if (msg.type() === "error") errors.push(msg.text()); });
+    for (const name of ALL_PAGES) {
+      await goTo(page, name);
+      await page.waitForLoadState("networkidle");
+      await expect(main(page)).not.toContainText(/something went wrong/i);
     }
-
     expect(errors).toEqual([]);
   });
 });

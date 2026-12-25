@@ -1,0 +1,145 @@
+import { calendarDate, date, periodText, tickText, type Locale } from "./format";
+import type { Cell, ChartConfig, ChartType, Row } from "./types";
+
+/** The number in a cell, or null. DuckDB sends decimals as text. */
+export function numberIn(v: Cell): number | null {
+  if (v === null || v === undefined || v === "" || typeof v === "boolean") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+const isDate = (v: Cell) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v);
+
+export interface Column {
+  name: string;
+  index: number;
+  isNumeric: boolean;
+  isTemporal: boolean;
+  isText: boolean;
+  uniqueValues: number;
+}
+
+/** What each column holds, from the first hundred rows. */
+export function analyzeColumns(columns: string[], rows: Row[]): Column[] {
+  const sample = rows.slice(0, 100);
+  return columns.map((name, index) => {
+    const known = sample.map((r) => r[index]).filter((v) => v !== null && v !== undefined && v !== "");
+    const most = known.length * 0.7;
+    const isNumeric = known.length > 0 && known.filter((v) => numberIn(typeof v === "string" ? v.trim() : v) !== null).length > most;
+    const isTemporal = known.length > 0 && known.filter(isDate).length > most;
+    return { name, index, isNumeric, isTemporal, isText: !isNumeric && !isTemporal, uniqueValues: new Set(known).size };
+  });
+}
+
+/** The chart that suits the columns, and which of them go where. */
+export function detectBestChart(columns: Column[], rows: number): { type: ChartType | "kpi"; x: number; y: number[] } {
+  const numeric = columns.filter((c) => c.isNumeric).map((c) => c.index);
+  const temporal = columns.find((c) => c.isTemporal);
+  const text = columns.find((c) => c.isText);
+  if (rows === 1 && numeric.length) return { type: "kpi", x: 0, y: [numeric[0]] };
+  if (numeric.length === 1 && !text && !temporal && rows > 5) return { type: "histogram", x: numeric[0], y: numeric };
+  return { ...plotted(columns), type: kindOf(columns, rows) };
+}
+
+function kindOf(columns: Column[], rows: number): ChartType {
+  const numeric = columns.filter((c) => c.isNumeric).length;
+  if (numeric && columns.some((c) => c.isTemporal)) return "line";
+  const text = columns.some((c) => c.isText);
+  if (numeric >= 2 && !text) return "scatter";
+  // More names than fit under columns read better beside bars.
+  return text && numeric && rows > 12 ? "hbar" : "bar";
+}
+
+/** The column along the axis and the columns drawn over it, whatever the chart. */
+export function plotted(columns: Column[]): { x: number; y: number[] } {
+  const numeric = columns.filter((c) => c.isNumeric).map((c) => c.index);
+  const along = columns.find((c) => c.isTemporal) ?? columns.find((c) => c.isText);
+  if (along && numeric.length) return { x: along.index, y: numeric.slice(0, 4) };
+  if (numeric.length >= 2) return { x: numeric[0], y: numeric.slice(1, 5) };
+  return { x: 0, y: [numeric[0] ?? Math.min(1, columns.length - 1)] };
+}
+
+/** One column per value of the `color` column. Null when the encoding does not fit the result. */
+export function pivotByColor(columns: string[], rows: Row[], encoding?: { x?: string; y?: string; color?: string } | null) {
+  if (!encoding?.color) return null;
+  // The query builder names a date column after how it is grouped: event_date_month.
+  const find = (name?: string) => {
+    if (!name) return -1;
+    const exact = columns.indexOf(name);
+    return exact >= 0 ? exact : columns.findIndex((c) => c.startsWith(`${name}_`));
+  };
+  const color = find(encoding.color);
+  if (color < 0) return null;
+  const x = encoding.x ? find(encoding.x) : columns.findIndex((_, i) => i !== color);
+  const y = encoding.y ? find(encoding.y) : columns.findIndex((_, i) => i !== color && i !== x);
+  if (x < 0 || y < 0) return null;
+  const names = [...new Set(rows.map((r) => String(r[color] ?? "")))].sort();
+  const found = new Map<string, { at: Cell; values: Map<string, Cell> }>();
+  for (const row of rows) {
+    const key = String(row[x]);
+    if (!found.has(key)) found.set(key, { at: row[x], values: new Map() });
+    found.get(key)!.values.set(String(row[color] ?? ""), row[y]);
+  }
+  return {
+    columns: [columns[x], ...names],
+    rows: [...found.values()].map(({ at, values }) => [at, ...names.map((n) => values.get(n) ?? null)] as Row),
+  };
+}
+
+/** What one step of a column of dates covers. */
+export function grainOf(values: Cell[]): string {
+  const days = values.filter(isDate) as string[];
+  if (days.some((d) => d.length > 10 && !/^00:00(:00)?/.test(d.slice(11)))) return "hour";
+  if (!days.every((d) => d.slice(8, 10) === "01")) return "day";
+  const months = [...new Set(days.map((d) => +d.slice(0, 4) * 12 + +d.slice(5, 7) - 1))].sort((a, b) => a - b);
+  const steps = months.slice(1).map((m, i) => m - months[i]);
+  if (steps.length && months.every((m) => m % 12 === 0)) return "year";
+  if (steps.length > 1 && months.every((m) => m % 3 === 0)) return "quarter";
+  return "month";
+}
+
+const SAVED_FORMATS: Record<string, (l: Locale, d: Date) => string> = {
+  "YYYY-MM-DD": (_, d) => d.toISOString().slice(0, 10),
+  "MMM DD": (l, d) => date(l, d, { day: "numeric", month: "short" }),
+  "MMM YYYY": (l, d) => date(l, d, { month: "short", year: "numeric" }),
+  "DD/MM/YYYY": (_, d) => d.toISOString().slice(0, 10).split("-").reverse().join("/"),
+  "MM/DD/YYYY": (_, d) => d.toISOString().slice(0, 10).replace(/(\d+)-(\d+)-(\d+)/, "$2/$3/$1"),
+  YYYY: (_, d) => String(d.getUTCFullYear()),
+  "Q YYYY": (_, d) => `Q${Math.floor(d.getUTCMonth() / 3) + 1} ${d.getUTCFullYear()}`,
+};
+
+export interface Along {
+  /** The cells as they came, for whoever asks what was clicked. */
+  raw: Cell[];
+  /** In full, for the tooltip and the table. */
+  full: string[];
+  /** On the axis; `before` is the label drawn to the left of it. */
+  tick: (i: number, before?: number) => string;
+  /** Dates and numbers have an order, so some of their labels can be left out. */
+  ordered: boolean;
+}
+
+/** The column along the axis as text. */
+export function along(locale: Locale, column: Column | undefined, rows: Row[], config: ChartConfig, empty: string): Along {
+  const raw = rows.map((r) => r[column?.index ?? 0]);
+  if (column?.isTemporal) {
+    const saved = SAVED_FORMATS[config.dateFormat ?? ""];
+    if (saved) {
+      const text = raw.map((v) => {
+        const d = calendarDate(String(v ?? ""));
+        return d ? saved(locale, d) : String(v ?? empty);
+      });
+      return { raw, full: text, tick: (i) => text[i], ordered: true };
+    }
+    const grain = grainOf(raw);
+    const days = raw.map((v) => String(v ?? empty));
+    return {
+      raw,
+      full: days.map((v) => periodText(locale, v, grain)),
+      tick: (i, before) => tickText(locale, days[i], grain, before === undefined ? undefined : days[before]),
+      ordered: true,
+    };
+  }
+  const text = raw.map((v) => (v === null || v === undefined || v === "" ? empty : String(v)));
+  return { raw, full: text, tick: (i) => text[i], ordered: !!column?.isNumeric };
+}

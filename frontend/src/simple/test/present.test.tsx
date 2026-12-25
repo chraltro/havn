@@ -71,8 +71,11 @@ describe("on a big screen", () => {
     show(<Present id={ID} />);
     await heading();
     expect(screen.getAllByRole("article")).toHaveLength(6);
-    fireEvent.keyDown(document.body, { key: "ArrowRight" });
-    expect(screen.getAllByRole("article")).toHaveLength(1);
+    // The keys work from the moment React has run its effects, which can be after the first tiles show.
+    await waitFor(() => {
+      fireEvent.keyDown(document.body, { key: "ArrowRight" });
+      expect(screen.getAllByRole("article")).toHaveLength(1);
+    });
     fireEvent.keyDown(document.body, { key: "ArrowRight" });
     expect(screen.getByRole("status")).toHaveTextContent("2 / 2");
     fireEvent.keyDown(document.body, { key: "ArrowLeft" });

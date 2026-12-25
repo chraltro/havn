@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import Bars from "../../charts/Bars";
+import Kpi from "../../charts/Kpi";
+import SavedChart from "../../charts/SavedChart";
 import TimeChart from "../../charts/TimeChart";
 import { number, periodText, spanText, TAG, valueText } from "../../charts/format";
 import { useCopy } from "../context";
@@ -193,9 +195,28 @@ function SqlBody({ tile, large }: { tile: TileData; large: number }) {
   const { locale } = useCopy();
   const { result } = tile;
   if (!result) return null;
-  const first = result.rows[0]?.[0];
-  if (tile.form === "figure" && typeof first === "number")
-    return <p className="sv-tile-figure">{valueText(locale, first)}</p>;
+  const { columns, rows } = result;
+  if (tile.form === "figure") {
+    // Alone, the number stands the way every other figure here does.
+    if (columns.length === 1 && !Object.keys(tile.config ?? {}).length && typeof rows[0]?.[0] === "number")
+      return <p className="sv-tile-figure">{valueText(locale, rows[0][0])}</p>;
+    return <Kpi columns={columns} rows={rows} config={tile.config} locale={locale} />;
+  }
+  if (tile.form === "chart" && rows.length)
+    return (
+      <SavedChart
+        type={tile.chart_type || "bar"}
+        columns={columns}
+        rows={rows}
+        config={tile.config}
+        name={tile.title}
+        locale={locale}
+        height={large ? 220 * large : 240}
+        fill
+        text={large ? 20 * large : 12.5}
+        print={680}
+      />
+    );
   return (
     <SmallTable
       label={tile.title}
