@@ -11,6 +11,7 @@
       exploratory_sql: false         # allow an unverified SQL fallback
       share_dimension_values: false  # send distinct dimension values to the model
       summarize_results: false       # send result rows to the model for a summary
+      ask_monthly_token_cap: 0       # tokens Ask may use per month; 0 = no limit
 
 Without ``provider:``, Ask uses the Anthropic API when ``ANTHROPIC_API_KEY``
 is set, and otherwise the first agent CLI the sidebar can use (Claude Code,
@@ -78,6 +79,8 @@ class AIConfig:
     exploratory_sql: bool = False
     share_dimension_values: bool = False
     summarize_results: bool = False
+    # Ask's own limit; the simple view's is ai.wizard.monthly_token_cap.
+    ask_monthly_token_cap: int = 0
 
     @property
     def api_key(self) -> str | None:
@@ -136,10 +139,13 @@ def parse_ai_config(raw: dict | None) -> AIConfig:
         timeout = float(raw.get("timeout", 60))
         max_tokens = int(raw.get("max_tokens", 4096))
         max_rows = int(raw.get("max_rows", 1000))
+        ask_cap = int(raw.get("ask_monthly_token_cap") or 0)
     except (TypeError, ValueError) as e:
         raise AIConfigError(f"ai: {e}")
     if timeout <= 0 or max_tokens <= 0 or max_rows <= 0:
         raise AIConfigError("ai: timeout, max_tokens and max_rows must be positive")
+    if ask_cap < 0:
+        raise AIConfigError("ai.ask_monthly_token_cap must not be negative (0 = no limit)")
     agent = ""
     if provider == "agent":
         agent = str(raw.get("agent") or available_agent_cli() or "claude").strip().lower()
@@ -164,6 +170,7 @@ def parse_ai_config(raw: dict | None) -> AIConfig:
         exploratory_sql=_as_bool(raw.get("exploratory_sql"), False),
         share_dimension_values=_as_bool(raw.get("share_dimension_values"), False),
         summarize_results=_as_bool(raw.get("summarize_results"), False),
+        ask_monthly_token_cap=ask_cap,
     )
 
 

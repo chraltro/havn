@@ -356,6 +356,13 @@ class AskContext:
     ai: AIConfig
     project_config: Any = None
     models: list = field(default_factory=list)
+    meter: Any = None  # an AskMeter, or None to call the model unmetered
+
+    def complete(self, purpose: str, *, system: str, messages: list[dict], schema: dict | None = None) -> dict:
+        """One model call. Raises ProviderError."""
+        if self.meter is None:
+            return self.provider.complete_json(system=system, messages=messages, schema=schema)
+        return self.meter.complete(purpose, self.provider, system=system, messages=messages, schema=schema)
 
     def read(self, sql: str, limit: int | None = None):
         """Run SQL through the governed read path as the asking user."""
@@ -403,6 +410,7 @@ def plan(
     metrics: dict[str, MetricDef],
     catalog: dict,
     history: list[AskTurn] | None = None,
+    purpose: str = "ask",
 ) -> Plan:
     """Ask the model for a decision and validate it against the catalog.
 
@@ -417,7 +425,7 @@ def plan(
     errors: list[str] = []
     attempts = 0
     for attempts in range(1, _SPEC_ATTEMPTS + 1):
-        decision = ctx.provider.complete_json(system=system, messages=messages, schema=DECISION_SCHEMA)
+        decision = ctx.complete(purpose, system=system, messages=messages, schema=DECISION_SCHEMA)
         if not isinstance(decision, dict):
             decision = {}
         kind = str(decision.get("kind") or "").lower()
@@ -687,7 +695,8 @@ def _summarize(out: dict, ctx: AskContext) -> None:
         "rows": (result.get("rows") or [])[:_SUMMARY_ROWS],
     }
     try:
-        answer = ctx.provider.complete_json(
+        answer = ctx.complete(
+            "ask_summary",
             system=SUMMARY_PROMPT,
             messages=[{"role": "user", "content": json.dumps(payload, default=str)}],
             schema={
@@ -712,7 +721,8 @@ def _exploratory(out: dict, question: str, ctx: AskContext, column_types: dict) 
         for name, cols in sorted(column_types.items())
     ) or "(no tables found)"
     try:
-        answer = ctx.provider.complete_json(
+        answer = ctx.complete(
+            "ask_exploratory",
             system=EXPLORATORY_PROMPT.replace("{tables}", tables),
             messages=[{"role": "user", "content": question}],
             schema=_EXPLORATORY_SCHEMA,

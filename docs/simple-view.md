@@ -30,6 +30,12 @@ havn serve --auth --schedule
 `--schedule` matters: without it, the refresh a user picks is saved as a job but
 never runs on its own. Schedules follow the workspace's timezone.
 
+The first person to open the page creates the admin account. If others can reach
+the address, start the server with a setup code
+([auth.md](auth.md#servers-others-can-reach)). When `default_view` is `simple`
+and `locale` is `nb`, the pages for signing in and creating that account are in
+Norwegian, and the new admin lands in the simple view.
+
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `simple_view.enabled` | `false` | Off: `/simple` says it is turned off, and its API answers 404 |
@@ -146,8 +152,12 @@ curl -X PUT http://localhost:3000/api/users/kari/attributes \
 
 The request replaces all of the user's attributes, so include the ones to keep.
 
+On the server, `havn users create kari --password-stdin --attribute simple_only=true`
+creates the account with the attribute in place.
+
 The server then answers that user on the simple view and its API, and refuses
-every other request with 403, the assistant's connection included. A public
+every other request with 403, the connections for the assistant and for shared
+editing sessions included. A public
 link to a dashboard opens for them as it does for anyone; a dashboard link that
 needs an account does not. They cannot
 remove the attribute themselves. The change applies to sessions already signed
@@ -155,8 +165,7 @@ in. Things to know:
 
 - The lock needs `havn serve --auth`. Without it there are no users to lock.
 - It covers the web server. Flight SQL, if you turn it on, is a separate port
-  that still accepts the user's token for reading. So is the socket for shared
-  editing sessions, for someone who knows a session's id.
+  that still accepts the user's token for reading.
 
 ## How an answer is checked
 
@@ -349,7 +358,9 @@ ai:
 
 `monthly_token_cap` counts the wizard's input and output tokens over the
 calendar month. At the cap, typed questions stop working until the next month;
-the ready questions, refreshes and existing answers carry on.
+the ready questions, refreshes and existing answers carry on. `havn ask` and the
+Ask page are not counted here; they have a limit of their own,
+`ai.ask_monthly_token_cap` (see [ask.md](ask.md)).
 
 ## What the language model sees
 

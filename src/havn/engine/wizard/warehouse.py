@@ -191,11 +191,12 @@ def month_start(now: datetime | None = None) -> datetime:
 def month_tokens(conn) -> int:
     """Input plus output tokens of wizard calls this calendar month (UTC)."""
     from havn.engine.ai.gate import ensure_ai_tables
+    from havn.engine.ai.metering import NOT_ASK_SQL
 
     ensure_ai_tables(conn)
     rows = conn.execute(
         "SELECT coalesce(sum(coalesce(input_tokens, 0) + coalesce(output_tokens, 0)), 0) "
-        "FROM _havn.ai_calls WHERE called_at >= ?",
+        f"FROM _havn.ai_calls WHERE called_at >= ? AND {NOT_ASK_SQL}",
         [month_start()],
     ).fetchall()
     return int(rows[0][0])
@@ -221,18 +222,26 @@ def record_call(conn, row: dict) -> str:
 
 
 def usage_sql(month: str | None = None, *, by_day: bool = False) -> str:
-    """Token use grouped by model (and day), for a ``YYYY-MM`` month or this one."""
+    """Token use for a ``YYYY-MM`` month or this one.
+
+    Of the wizard, grouped by model. With ``by_day``, of the wizard and of
+    Ask, grouped by day, model and which of the two it was.
+    """
+    from havn.engine.ai.metering import NOT_ASK_SQL, USED_BY_SQL
+
     if month:
         start = datetime.strptime(month, "%Y-%m")
     else:
         start = month_start()
     end = datetime(start.year + (start.month // 12), start.month % 12 + 1, 1)
     day = "CAST(called_at AS DATE) AS day, " if by_day else ""
-    group = "1, 2" if by_day else "1"
+    used_by = f", {USED_BY_SQL} AS used_by" if by_day else ""
+    only = "" if by_day else f" AND {NOT_ASK_SQL}"
+    group = "1, 2, used_by" if by_day else "1"
     return (
         f"SELECT {day}model, count(*) AS calls, coalesce(sum(input_tokens), 0) AS input_tokens, "
-        "coalesce(sum(output_tokens), 0) AS output_tokens, bool_or(estimated) AS estimated FROM _havn.ai_calls "
-        f"WHERE called_at >= TIMESTAMP '{start:%Y-%m-%d}' AND called_at < TIMESTAMP '{end:%Y-%m-%d}' "
+        "coalesce(sum(output_tokens), 0) AS output_tokens, bool_or(estimated) AS estimated" + used_by + " FROM _havn.ai_calls "
+        f"WHERE called_at >= TIMESTAMP '{start:%Y-%m-%d}' AND called_at < TIMESTAMP '{end:%Y-%m-%d}'{only} "
         f"GROUP BY {group} ORDER BY {group}"
     )
 
@@ -250,7 +259,7 @@ def usage_rows(rows: list, *, by_day: bool = False) -> list[dict]:
     for r in rows:
         if by_day:
             out.append({"day": str(r[0]), "model": r[1], "calls": r[2], "input_tokens": int(r[3]),
-                        "output_tokens": int(r[4]), "estimated": bool(r[5])})
+                        "output_tokens": int(r[4]), "estimated": bool(r[5]), "used_by": r[6]})
         else:
             out.append({"model": r[0], "calls": r[1], "input_tokens": int(r[2]),
                         "output_tokens": int(r[3]), "estimated": bool(r[4])})

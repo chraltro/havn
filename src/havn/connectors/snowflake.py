@@ -11,6 +11,7 @@ from havn.engine.connector import (
     register_connector,
     validate_identifier,
 )
+from havn.engine.connector_script import comment, env_name, from_env, fstring, literal, sql_name
 
 
 @register_connector
@@ -130,21 +131,14 @@ class SnowflakeConnector(BaseConnector):
             validate_identifier(cdc_column, "cdc_column")
 
         # Resolve secret env vars
-        user_env = config.get("user", "")
-        if isinstance(user_env, str) and user_env.startswith("${") and user_env.endswith("}"):
-            user_line = f'user = os.environ.get("{user_env[2:-1]}", "")'
-        else:
-            user_line = f'user = "{user_env}"'
+        user = config.get("user", "")
+        user_line = "user = " + (literal(user) if env_name(user) is None else from_env(user, ""))
 
-        password_env = config.get("password", "")
-        if isinstance(password_env, str) and password_env.startswith("${") and password_env.endswith("}"):
-            password_line = f'password = os.environ.get("{password_env[2:-1]}", "")'
-        else:
-            password_line = f'password = os.environ.get("SNOWFLAKE_PASSWORD", "")'
+        password_line = "password = " + from_env(config.get("password"), "SNOWFLAKE_PASSWORD")
 
         table_list = ", ".join(f'"{t}"' for t in tables)
 
-        role_line = f'    role="{role}",' if role else ""
+        role_line = f'    role={literal(role)},' if role else ""
 
         if cdc_column:
             sync_block = _incremental_sync_block(target_schema, database, src_schema, cdc_column)
@@ -154,7 +148,7 @@ class SnowflakeConnector(BaseConnector):
         return f'''\
 """Auto-generated Snowflake ingest script.
 
-Syncs tables from {database}.{src_schema} into {target_schema}.* via snowflake-connector-python.
+Syncs tables from {comment(database)}.{src_schema} into {target_schema}.* via snowflake-connector-python.
 Data is fetched as Arrow batches for efficient columnar transfer to DuckDB.
 """
 
@@ -172,9 +166,9 @@ except ImportError:
 {user_line}
 {password_line}
 
-account = "{account}"
-warehouse = "{warehouse}"
-database = "{database}"
+account = {literal(account)}
+warehouse = {literal(warehouse)}
+database = {literal(database)}
 src_schema = "{src_schema}"
 
 
@@ -236,11 +230,12 @@ def _full_refresh_sync_block(
     database: str,
     src_schema: str,
 ) -> str:
+    src = fstring(f"{sql_name(database)}.{src_schema}.", "table")
     return f'''\
 total_rows = 0
 errors = []
 for table in tables:
-    src = f"{database}.{src_schema}.{{table}}"
+    src = {src}
     dest = f"{target_schema}.{{table}}"
     try:
         arrow_table = _fetch_table_as_arrow(sf, src)
@@ -263,6 +258,7 @@ def _incremental_sync_block(
     src_schema: str,
     cdc_column: str,
 ) -> str:
+    src = fstring(f"{sql_name(database)}.{src_schema}.", "table")
     return f'''\
 # Incremental sync via high-watermark on "{cdc_column}"
 from havn.engine.cdc import ensure_cdc_table, get_watermark, update_watermark
@@ -273,7 +269,7 @@ CONNECTOR_NAME = "snowflake_sync"
 total_rows = 0
 errors = []
 for table in tables:
-    src = f"{database}.{src_schema}.{{table}}"
+    src = {src}
     dest = f"{target_schema}.{{table}}"
     full_name = f"{target_schema}.{{table}}"
     try:
