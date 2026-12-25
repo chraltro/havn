@@ -1,13 +1,15 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useCopy } from "../context";
 import { cell, decimals, measured, period } from "../format";
 import { headlineSentence } from "../summary";
 import type { Chart, Check, Drill, DrillParams, Headline, Table } from "../types";
 import { Caveat } from "./Basis";
 import Change from "./Change";
-import ChecksList from "./ChecksList";
+import ChecksSummary from "./ChecksSummary";
 import DataTable from "./DataTable";
+import Disclosure from "./Disclosure";
 import DrillPanel, { type DrillAt } from "./DrillPanel";
+import Method, { type MethodOf } from "./Method";
 import ResultChart from "./ResultChart";
 
 export function Figure({ headline }: { headline: Headline }) {
@@ -28,15 +30,17 @@ interface Props {
   table: Table;
   chart: Chart | null;
   checks: Check[];
+  against?: string[];
+  /** Why the checks say nothing about the number right now. */
+  checksState?: "running" | "stale" | null;
+  method: MethodOf;
   /** The drill query's parameters, or null for an answer without one. */
   drillParams: string[] | null;
   loadDrill: (params: DrillParams) => Promise<Drill>;
-  /** What stands between the checks and the rows, which can be long. */
-  children?: ReactNode;
 }
 
-/** An answer's number, checks, chart and rows: the same on the result step and the answer page. */
-export default function ResultView({ title, headline, caveat, table, chart, checks, drillParams, loadDrill, children }: Props) {
+/** An answer, the same on the result step and the answer page: the number and what it means first, the rest on request. */
+export default function ResultView({ title, headline, caveat, table, chart, checks, against, checksState, method, drillParams, loadDrill }: Props) {
   const { locale, t } = useCopy();
   const [at, setAt] = useState<DrillAt | null>(null);
   const measure = headline?.metric ?? chart?.y ?? null;
@@ -74,18 +78,19 @@ export default function ResultView({ title, headline, caveat, table, chart, chec
         </>
       )}
       <Caveat text={caveat} />
+      {!headline?.impossible && <ResultChart headline={headline} table={table} chart={chart} />}
       {headline?.comparison && <Change headline={headline} />}
-      <section className="sv-section">
-        <h2>{t("checks.title")}</h2>
-        <ChecksList checks={checks} />
-      </section>
-      {children}
-      <section className="sv-section sv-wide">
-        <h2>{t("answer.rows")}</h2>
-        {!headline?.impossible && <ResultChart headline={headline} table={table} chart={chart} />}
-        {table.rows.some(canOpen) && <p className="sv-small sv-hint">{t("answer.drill_hint")}</p>}
-        <DataTable table={table} label={title} openColumn={measure} canOpen={canOpen} onOpen={open} />
-      </section>
+      <div className="sv-folds">
+        <ChecksSummary checks={checks} against={against} state={checksState} />
+        {/* Without a figure above, the rows are the answer. */}
+        <Disclosure label={t("answer.rows")} openLabel={t("answer.rows_close")} open={!headline || headline.value === null}>
+          {table.rows.some(canOpen) && <p className="sv-small sv-hint">{t("answer.drill_hint")}</p>}
+          <DataTable table={table} label={title} openColumn={measure} canOpen={canOpen} onOpen={open} />
+        </Disclosure>
+        <Disclosure label={t("answer.how")}>
+          <Method of={method} />
+        </Disclosure>
+      </div>
       {at && <DrillPanel at={at} load={loadDrill} onClose={() => setAt(null)} />}
     </>
   );

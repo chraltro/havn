@@ -172,6 +172,7 @@ def get_dashboard(dashboard_id: str, request: Request, conn: DbConnReadOnly) -> 
     from havn.engine.dashboards.tiles import DashboardRun
     from havn.engine.governed_query import QueryIdentity
     from havn.engine.wizard import answers
+    from havn.engine.wizard.plan import caveat
 
     d = _dashboard(conn, dashboard_id, user)
     period = request.query_params.get("period") or None
@@ -185,6 +186,7 @@ def get_dashboard(dashboard_id: str, request: Request, conn: DbConnReadOnly) -> 
             continue
         tile["trust"]["updated_at"] = _stamp(run.trust(_tile(d, tile["id"]))["updated_at"])
         a = answers.load_answer(_get_project_dir(), tile["answer"]) if tile["answer"] else {}
+        tile["caveat"] = caveat(a, _locale(request)) if a else None
         tile["trust"]["refresh"] = {"running": _job_running(a), "failed": _job_failed(conn, a)}
     ideas = d["settings"].get("suggestions")
     return {"id": d["id"], "title": d["name"], "suggestions": [str(s) for s in ideas] if isinstance(ideas, list) else [],

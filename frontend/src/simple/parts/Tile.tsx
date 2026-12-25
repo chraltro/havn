@@ -7,8 +7,9 @@ import type { Tile as TileData, TileChange } from "../dashboards";
 import { cell, isNumeric, when, whole } from "../format";
 import { navigate } from "../route";
 import { columnLabel } from "../strings";
-import { checksLine } from "../summary";
+import { checksLine, trustLine } from "../summary";
 import type { Locale, Table } from "../types";
+import { Caveat } from "./Basis";
 import Link from "./Link";
 import Mark from "./Mark";
 
@@ -104,16 +105,18 @@ export function TrustLine({ tile }: { tile: TileData }) {
   return (
     <div className="sv-tile-trust">
       <p className="sv-line">
-        <Mark tone={line.tone} />
-        <span>{line.text}</span>
-      </p>
-      <p className={refresh.failed && !refresh.running ? "sv-line sv-tile-bad" : "sv-tile-age"}>
-        {refresh.failed && !refresh.running && <Mark tone="fail" />}
+        {line.tone !== "pass" && <Mark tone={line.tone} />}
         <span>
-          {refresh.running ? `${t("tile.refreshing")} ` : refresh.failed ? `${t("tile.refresh_failed")} ` : ""}
-          {t("tile.updated", { when: when(locale, updated_at) })}
+          {trustLine(locale, line, when(locale, updated_at))}
+          {refresh.running && ` ${t("tile.refreshing")}`}
         </span>
       </p>
+      {refresh.failed && !refresh.running && (
+        <p className="sv-line sv-tile-bad">
+          <Mark tone="fail" />
+          <span>{t("tile.refresh_failed")}</span>
+        </p>
+      )}
     </div>
   );
 }
@@ -121,7 +124,7 @@ export function TrustLine({ tile }: { tile: TileData }) {
 const PROBLEM = { failed: "tile.failed", hidden: "tile.hidden", deleted: "tile.deleted" } as const;
 
 /** What the tile shows: its figure, its chart, or why there is none. */
-export function TileBody({ tile, large = 0, said }: { tile: TileData; large?: number; said?: string | null }) {
+export function TileBody({ tile, large = 0, said, plain }: { tile: TileData; large?: number; said?: string | null; plain?: boolean }) {
   const { locale, t } = useCopy();
   const { form, problem } = tile;
   const name = tile.title;
@@ -140,6 +143,8 @@ export function TileBody({ tile, large = 0, said }: { tile: TileData; large?: nu
     ? tile.from && tile.to && spanText(locale, tile.from, tile.to)
     : tile.mark && periodText(locale, tile.mark, tile.grain);
   const has = tile.value !== null && tile.value !== undefined;
+  // A tile without a figure is its chart or its table, also at a glance.
+  const glance = plain && has;
   const text = large ? 20 * large : 12.5;
   const bars = (tile.bars ?? []).slice(0, large ? BARS_LARGE : BARS);
   return (
@@ -151,7 +156,8 @@ export function TileBody({ tile, large = 0, said }: { tile: TileData; large?: nu
         </p>
       )}
       {has && tile.change && <p className="sv-tile-change">{changeText(locale, t, tile.change, tile)}</p>}
-      {(form === "line" || form === "column") && !!tile.points?.length && (
+      <Caveat text={tile.caveat} />
+      {!glance && (form === "line" || form === "column") && !!tile.points?.length && (
         <TimeChart
           points={tile.points}
           form={form === "line" ? "line" : "columns"}
@@ -165,7 +171,7 @@ export function TileBody({ tile, large = 0, said }: { tile: TileData; large?: nu
           text={text}
         />
       )}
-      {form === "bars" && bars.length > 0 && (
+      {!glance && form === "bars" && bars.length > 0 && (
         <Bars
           rows={bars}
           // Eight times "dager" says no more than once in the figure above.
@@ -179,7 +185,7 @@ export function TileBody({ tile, large = 0, said }: { tile: TileData; large?: nu
           }
         />
       )}
-      {form === "table" && tile.table && <SmallTable table={tile.table} label={name} large={large} />}
+      {!glance && form === "table" && tile.table && <SmallTable table={tile.table} label={name} large={large} />}
     </>
   );
 }
@@ -220,7 +226,7 @@ interface Props {
   said?: string | null;
   /** Where a click leads; nowhere without it. */
   href?: string | null;
-  /** The front page leaves out what only means something beside a period control. */
+  /** The front page: the figure without its chart, and nothing that only means something beside a period control. */
   plain?: boolean;
   children?: ReactNode;
 }
@@ -239,7 +245,7 @@ export default function Tile({ tile, large, said, href, plain, children }: Props
       <h2>{href ? <Link href={href}>{tile.title}</Link> : tile.title}</h2>
       {children}
       <div className="sv-tile-body">
-        <TileBody tile={tile} large={large} said={said} />
+        <TileBody tile={tile} large={large} said={said} plain={plain} />
       </div>
       <div className="sv-tile-foot">
         {!plain && <PeriodNote tile={tile} />}

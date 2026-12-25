@@ -961,6 +961,7 @@ def _shown_checks(ctx: Ctx, plan: dict, checks: list[dict]) -> list[dict]:
 
 
 def _result_step(ctx: Ctx) -> dict:
+    from havn.engine.wizard import answers
     from havn.engine.wizard.answers import CHECK_FIELDS
 
     plan = ctx.data["plan"]
@@ -971,11 +972,15 @@ def _result_step(ctx: Ctx) -> dict:
         props={
             "answer": {"title": pick(plan.get("title"), ctx.locale), "summary": pick(plan.get("summary"), ctx.locale),
                        "caveat": plans.caveat(plan["answer"], ctx.locale),
+                       "steps": list(pick(plan.get("steps"), ctx.locale) or []),
+                       "sources": plans.source_tables_read(plan),
                        "assumptions": list(pick(plan.get("assumptions"), ctx.locale) or [])},
             "headline": head,
             "table": table,
             "chart": (plan.get("answer") or {}).get("chart"),
             "checks": checks,
+            "against": answers.checked_against(ctx.rt.project_dir, answers.from_plan(plan), checks,
+                                               _sources(ctx, _workspace(ctx)), ctx.locale),
             "drill": bool((plan.get("drill") or {}).get("sql")),
             "drill_params": list((plan.get("drill") or {}).get("params") or []),
         },

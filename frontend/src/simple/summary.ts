@@ -54,6 +54,18 @@ export function headlineSentence(locale: Locale, h: Headline, columns: string[])
   return parts.join(" ");
 }
 
+/** What the checks add up to: what the number was compared with, and how many of them agree. */
+export function checksSummary(locale: Locale, checks: Check[], against: string[]): string {
+  const passed = checks.filter((c) => c.status === "pass").length;
+  const all = passed === checks.length;
+  const count = all ? (passed === 1 ? "checks.one" : "checks.all") : "checks.some";
+  const said = tr(locale, count, { passed, count: checks.length });
+  if (!against.length) return said;
+  const last = against[against.length - 1];
+  const names = against.length === 1 ? last : tr(locale, "list.and", { first: against.slice(0, -1).join(", "), last });
+  return `${tr(locale, "checks.against", { names })} ${said}`;
+}
+
 export interface CheckLine {
   tone: "pass" | "warn" | "fail" | "wait";
   text: string;
@@ -81,4 +93,10 @@ export function checksLine(locale: Locale, checks: Check[], status: string, chec
   }
   const own = checks.filter((c) => c.status === "pass").pop();
   return own ? { tone: "pass", text: `${own.label}.` } : { tone: "wait", text: tr(locale, "checks.none") };
+}
+
+/** The small line on a tile: checked and how old in one, or what is wrong and then how old. */
+export function trustLine(locale: Locale, line: CheckLine, updated: string | null): string {
+  if (line.tone === "pass") return updated ? tr(locale, "trust.checked", { when: updated }) : tr(locale, "trust.checked_only");
+  return updated ? `${line.text} ${tr(locale, "tile.updated", { when: updated })}` : line.text;
 }

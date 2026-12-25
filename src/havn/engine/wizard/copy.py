@@ -381,6 +381,9 @@ COPY: dict[str, dict[str, str]] = {
     "result.confirm": {"nb": "Dette stemmer", "en": "This is right"},
     "result.wrong": {"nb": "Noe er feil", "en": "Something is wrong"},
     "result.placeholder": {"nb": "Hva er feil?", "en": "What is wrong?"},
+    # What an answer was checked against, inside "Kontrollert mot regnskapet".
+    "against.accounting.v1": {"nb": "regnskapet", "en": "the books"},
+    "against.webshop.v1": {"nb": "nettbutikken", "en": "the webshop"},
     "check.answer_runs": {"nb": "Svaret har rader", "en": "The answer has rows"},
     "check.rows": {"nb": "{rows|rad|rader}", "en": "{rows|row|rows}"},
     "check.drill_sums_match": {"nb": "Hver sum stemmer med radene bak", "en": "Every sum equals the rows behind it"},

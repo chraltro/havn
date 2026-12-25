@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { simple } from "../api";
 import { useCopy } from "../context";
-import { start as open } from "../start";
+import { start as open, type Known } from "../start";
 import type { Home } from "../types";
 
 // A session still on its first question, or waiting for a file, holds no work worth coming back to.
@@ -19,13 +19,13 @@ export function useStart(home: Home | null) {
   const { locale } = useCopy();
   const [starting, setStarting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const start = async (kind: "new_source" | "new_question" | "new_dashboard" | "remove_source", source?: string) => {
+  const start = async (kind: "new_source" | "new_question" | "new_dashboard" | "remove_source", known: Known = {}) => {
     if (starting) return;
     setStarting(true);
     setProblem(null);
     try {
       await Promise.all((home?.open_sessions ?? []).filter(isUnused).map((s) => simple.cancelUnused(s.id).catch(() => null)));
-      await open(kind, locale, { source });
+      await open(kind, locale, known);
     } catch (e) {
       setProblem((e as Error).message);
       setStarting(false);

@@ -29,6 +29,8 @@ logger = logging.getLogger("havn.server.simple")
 router = APIRouter()
 
 PREVIEW_ROWS = 5
+#: How many ready questions stand under the field on the first page.
+READY_QUESTIONS = 4
 
 
 def _wizard_config():
@@ -217,6 +219,7 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
         "can_connect": _has(user, "write", "execute", "manage_secrets", "manage_users"),
         "can_ask": _has(user, "write", "execute"),
         "sources": sources,
+        "ready": _ready_questions(conn, locale) if _has(user, "write", "execute") else [],
         "answers": items,
         "open_sessions": [
             {"id": s.id, "kind": s.kind, "state": s.state, "updated_at": s.updated_at}
@@ -224,6 +227,26 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
         ],
         "review": drafts_to_review(conn, user),
     }
+
+
+def _ready_questions(conn, locale: str) -> list[dict]:
+    """Ready questions the data can answer and nobody has saved an answer to, the way a person asks them."""
+    from havn.engine.wizard import answers, library, registry, warehouse
+    from havn.engine.wizard.copy import pick
+
+    project_dir = _get_project_dir()
+    answered = {str(a.get("origin")) for a in answers.list_answers(project_dir)}
+    columns = warehouse.source_columns(conn)
+    out = []
+    for pb in registry.all_playbooks(project_dir).values():
+        if len(out) == READY_QUESTIONS:
+            break
+        if f"playbook:{pb.id}" in answered or not library.is_eligible(pb, columns):
+            continue
+        examples = pb.examples.get(locale) or pb.examples.get("en") or []
+        out.append({"id": pb.id,
+                    "text": next((e for e in examples if e.endswith("?")), None) or pick(pb.plan.get("title"), locale)})
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -258,6 +281,7 @@ def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
             "caveat": caveat(a, locale),
             "steps": list(pick(a.get("steps"), locale) or []),
             "assumptions": list(pick(a.get("assumptions"), locale) or []),
+            "sources": list(a.get("sources") or []),
             "origin": a.get("origin"),
             "created_at": a.get("created_at"),
         },
@@ -266,7 +290,10 @@ def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
         "chart": a.get("chart"),
         "drill_params": list((a.get("drill") or {}).get("params") or []) if (a.get("drill") or {}).get("sql") else None,
         "checks": answers.shown_checks(conn, _get_project_dir(), stored.get("checks") or [], a, user, locale),
+        "against": answers.checked_against(_get_project_dir(), a, stored.get("checks") or [], _sources(conn), locale),
         "checked_at": stored.get("checked_at"),
+        "stale": not stored.get("checked_at")
+        or answers.built_at(conn, list(a.get("models") or [])) != stored.get("built_at"),
         "freshness": {
             "last_built_at": _stamp(_last_built(conn, list(a.get("models") or []))),
             "last_sync_at": _stamp(max(loads)) if loads else None,
@@ -317,11 +344,12 @@ def check_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
     from havn.engine.wizard.reconcile import reconcile
 
     a = _answer_or_404(slug)
-    checks = reconcile(conn, answers.as_plan(a), _metrics(), seed=str(a.get("session_id") or slug),
-                       sources=_sources(conn))
+    sources, locale = _sources(conn), _locale(request)
+    checks = reconcile(conn, answers.as_plan(a), _metrics(), seed=str(a.get("session_id") or slug), sources=sources)
     built = answers.built_at(conn, list(a.get("models") or []))
     saved = answers.save_checks(_get_project_dir(), slug, checks, built=built)
-    return {**saved, "checks": answers.shown_checks(conn, _get_project_dir(), saved["checks"], a, user, _locale(request))}
+    return {**saved, "checks": answers.shown_checks(conn, _get_project_dir(), saved["checks"], a, user, locale),
+            "against": answers.checked_against(_get_project_dir(), a, saved["checks"], sources, locale)}
 
 
 def _drill_params(a: dict, request: Request) -> dict:

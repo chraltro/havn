@@ -15,7 +15,7 @@ export function useTheme() {
   return useContext(ThemeContext);
 }
 
-function applyTheme(colorId, fontId) {
+export function applyTheme(colorId, fontId) {
   const composed = getComposedTheme(colorId, fontId);
   const root = document.documentElement;
   for (const [prop, value] of Object.entries(composed.vars)) {
