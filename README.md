@@ -19,7 +19,7 @@
 
 ---
 
-> **License notice:** havn is source-available under the [Business Source License 1.1](LICENSE). You can read, run, modify, and use it for any internal or commercial purpose -- including in production at your company or at client sites. The one restriction is that you may not offer havn to third parties as a competing hosted or managed service. Each release automatically converts to Apache 2.0 four years after its release date (the current release converts on **2030-04-05**). See the [License FAQ](#license) below for details.
+> **License notice:** havn is source-available under the [Business Source License 1.1](LICENSE). You can read, run, modify, and use it for any internal or commercial purpose, also in production at your company or at client sites. The one restriction is that you may not offer havn to third parties as a competing hosted or managed service. Each release automatically converts to Apache 2.0 four years after its release date (the current release converts on **2030-04-05**). See the [License FAQ](#license) below for details.
 
 **havn** (Danish and Norwegian for *harbour*) is a self-hosted data platform, a Nordic alternative to Databricks and Snowflake for teams whose data fits on one machine.
 
@@ -129,8 +129,8 @@ havn serve          # http://localhost:3000
 havn serve --auth   # with role-based access control
 ```
 
-### 14 Data Connectors
-Connect to Postgres, MySQL, BigQuery, Snowflake, Redshift, Databricks, Stripe, HubSpot, Shopify, Tripletex, Google Sheets, CSV, S3/GCS, REST APIs, and webhooks - from the CLI or the web UI.
+### Data Connectors
+Load data from Postgres, MySQL, BigQuery, Snowflake, Redshift, Databricks, Stripe, HubSpot, Shopify, Tripletex, Google Sheets, Excel and CSV files, S3/GCS, REST APIs and webhooks, from the CLI or the web UI. See [Connectors](docs/connectors.md).
 
 ```bash
 havn connect postgres --host localhost --database mydb --user admin
@@ -169,7 +169,7 @@ havn deploy prod
 Track changes with `havn diff`, create snapshots with `havn snapshot`, and generate GitHub Actions workflows with `havn ci generate` that post data diff comments on PRs.
 
 ```bash
-havn diff                          # what would change?
+havn diff                          # what would change in the data?
 havn diff --against main           # changes vs a branch
 havn snapshot create before-deploy # save state
 havn ci generate                   # create GitHub Actions workflow
@@ -286,7 +286,8 @@ my-project/
 │   └── gold/            Consumption-ready tables
 ├── export/              Python scripts that push data out
 ├── notebooks/           Interactive .dpnb notebooks
-├── project.yml          Pipelines, connections, schedules
+├── orchestration/       Jobs: what to run, and when
+├── project.yml          Connections, environments, settings
 ├── .env                 Secrets (never committed)
 └── warehouse.duckdb     Your entire database, one file
 ```
@@ -298,14 +299,16 @@ landing/  →  bronze/  →  silver/  →  gold/
  (raw)      (cleaned)   (modeled)   (ready)
 ```
 
-The warehouse is a single DuckDB file. Copy it, back it up, version it - it's just a file.
+The warehouse is a single DuckDB file. You can copy it like any other file when nothing has it open; `havn backup` also works while the server runs.
 
-## All Commands
+## Commands
+
+The ones used most. [CLI Reference](docs/cli-reference.md) has them all.
 
 | Command | Description |
 |---|---|
 | `havn init <name>` | Scaffold a new project |
-| `havn jobs run <name>` | Run a full pipeline (ingest → transform → export) |
+| `havn jobs run <name>` | Run a job from `orchestration/` |
 | `havn transform` | Build SQL models in dependency order |
 | `havn run <script>` | Run a single ingest/export script or notebook |
 | `havn query "<sql>"` | Run ad-hoc SQL queries |
@@ -321,6 +324,9 @@ The warehouse is a single DuckDB file. Copy it, back it up, version it - it's ju
 | `havn connect <type>` | Set up a data connector |
 | `havn watch` | Watch files and auto-rebuild on change |
 | `havn schedule` | Start the cron scheduler |
+| `havn deploy <env>` | Deploy models to an environment, and roll back on failure |
+| `havn test` | Run model unit tests |
+| `havn check` | Validate, and run assertions, contracts and unit tests |
 | `havn checkpoint` | Smart git commit with auto-generated messages |
 | `havn metrics` | List and query semantic-layer metrics (`metrics/*.yml`) |
 | `havn mcp` | Start the MCP stdio server for AI agents |
@@ -354,18 +360,18 @@ The warehouse is a single DuckDB file. Copy it, back it up, version it - it's ju
 | Type checking + column lineage | Offline, no login | Needs `dbt login` | Cloud only | Cloud only |
 | Unit tests without a warehouse | Yes | Experimental, needs upstreams | No | No |
 
-The type checking is a bind pass: `havn validate` hands each model to DuckDB's binder against a shadow catalog, so a missing table, an unknown column or a type mismatch is caught before anything runs. It does not execute the query, so value conversions are not caught - a `VARCHAR` column that happens to hold `'n/a'` still fails its `CAST` when the model builds.
+The type checking is a bind pass: `havn validate` hands each model to DuckDB's binder against a shadow catalog, so a missing table, an unknown column or a type mismatch is caught before anything runs. It does not execute the query, so value conversions are not caught: a `VARCHAR` column that happens to hold `'n/a'` still fails its `CAST` when the model builds.
 
 havn is made for data that fits on a single machine, which covers most teams. It is not trying to replace Snowflake at 10 TB.
 
-For the feature-by-feature version of that answer - what works today, what works with caveats, and what isn't built yet - see [What havn Supports](docs/limitations.md).
+For what works today, what works with limits and what is not built yet, see [What havn Supports](docs/limitations.md).
 
 ## Documentation
 
-- **[docs/](docs/index.md)** - User guides and the CLI and API references
-- **[CONTRIBUTING.md](CONTRIBUTING.md)** - How to contribute
-- Model docs are auto-generated from your warehouse schema and `@description` / `@col` directives, and are browsable in the web UI (`havn serve`)
-- `havn context` - Generate a project summary to paste into any AI assistant
+- **[docs/](docs/index.md)**: guides, and the CLI and API references. The same pages are in the web UI, under **Settings > Wiki**
+- **[CONTRIBUTING.md](CONTRIBUTING.md)**: how to contribute
+- Model docs are auto-generated from your warehouse schema and `@description` / `@col` directives. Read them in the web UI, under **Settings > Docs**
+- `havn context` prints a project summary to paste into any AI assistant
 
 ## Contributing
 
@@ -382,15 +388,15 @@ pytest tests/
 
 ## License
 
-havn is licensed under the [Business Source License 1.1](LICENSE). Each release automatically converts to the Apache License 2.0 four years after its release date -- the current release converts on **2030-04-05**.
+havn is licensed under the [Business Source License 1.1](LICENSE). Each release automatically converts to the Apache License 2.0 four years after its release date. The current release converts on **2030-04-05**.
 
 BSL 1.1 is a source-available license created by MariaDB and used by projects like HashiCorp Terraform/Vault, Sentry, and CockroachDB. It keeps the full source public while protecting against commercial resale as a competing hosted service.
 
 **FAQ**
 
-- **Can I use havn at my company for free?** Yes. Install it, run it, use it in production. There are no restrictions on internal use -- no user tiers, no seat counts, no "contact sales".
+- **Can I use havn at my company for free?** Yes. Install it, run it, use it in production. There are no restrictions on internal use: no user tiers, no seat counts, no "contact sales".
 - **Can I modify havn for my own needs?** Yes. Fork it, change it, run your modified version internally. The only thing you can't do is sell the modified version as a hosted service.
 - **Can my consultancy deploy havn at client sites?** Yes. Deploying and configuring havn for a client is a service, not hosting. The restriction is on offering havn itself as an ongoing hosted product.
 - **What exactly is forbidden?** Taking havn and offering it to third parties as a paid hosted or managed service that competes with the licensor's commercial offerings.
 - **When does it become fully open source?** Each release converts to Apache 2.0 four years after its release date. The current release converts on 2030-04-05.
-- **Can I contribute?** Yes -- see [CONTRIBUTING.md](CONTRIBUTING.md). Contributions will require a Contributor License Agreement so they can be included in both the BSL core and any future commercial distribution.
+- **Can I contribute?** Yes, see [CONTRIBUTING.md](CONTRIBUTING.md). Contributions will require a Contributor License Agreement so they can be included in both the BSL core and any future commercial distribution.
