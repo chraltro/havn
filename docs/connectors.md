@@ -9,6 +9,7 @@ Connectors automate data ingestion from external sources. havn includes pre-buil
 | PostgreSQL | `postgres` | PostgreSQL database tables |
 | MySQL | `mysql` | MySQL/MariaDB database tables |
 | CSV Files | `csv` | Local or remote CSV files |
+| Spreadsheet | `spreadsheet` | One sheet of an `.xlsx` or CSV file, with Norwegian numbers and dates |
 | Stripe | `stripe` | Stripe payments data |
 | Shopify | `shopify` | Shopify e-commerce data |
 | HubSpot | `hubspot` | HubSpot CRM data |
@@ -42,6 +43,9 @@ havn connect stripe --api-key sk_live_xxx
 
 # CSV file
 havn connect csv --path /data/customers.csv
+
+# Excel or CSV file with Norwegian numbers and dates (path relative to the project)
+havn connect spreadsheet --set file=data/budget.xlsx
 
 # Google Sheets
 havn connect google-sheets --set spreadsheet_id=1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgVE2upms

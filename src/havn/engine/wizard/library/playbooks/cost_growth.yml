@@ -1,0 +1,145 @@
+id: cost_growth
+version: 1
+order: 50
+provider: accounting.v1
+requires:
+  - table: bronze.acc_ledger_posting
+    columns: [posting_id, voucher_number, posting_date, account_number, amount, description]
+  - table: bronze.acc_ledger_account
+    columns: [account_number, account_name]
+examples:
+  nb:
+    - Hvilke kostnader øker mest?
+    - Hva bruker vi mer penger på enn i fjor?
+    - Kostnader per konto det siste halvåret
+  en:
+    - Which costs are growing the most?
+    - What do we spend more on than last year?
+    - Costs per account the last half year
+plan:
+  title: {nb: Kostnadene som øker mest, en: The costs that grow the most}
+  summary:
+    nb: Hvor mye hver kostnadskonto har økt de siste seks månedene, sammenlignet med de samme månedene året før.
+    en: How much each cost account has grown over the last six months, compared with the same months a year earlier.
+  steps:
+    nb:
+      - Finner de siste seks hele månedene i hovedboken og de samme seks månedene året før.
+      - Summerer hver kostnadskonto (konto 5000 til 7999) i de to periodene.
+      - Regner ut økningen i kroner og prosent.
+      - Sammenligner summen av økningene med hovedboken.
+    en:
+      - Finds the last six full months in the general ledger and the same six months a year earlier.
+      - Adds up each cost account (accounts 5000 to 7999) in the two periods.
+      - Works out the increase as an amount and in percent.
+      - Compares the sum of the increases with the general ledger.
+  assumptions:
+    nb:
+      - De samme månedene brukes begge år, så sommer og jul ikke forstyrrer.
+      - Varekostnad (konto 4000 til 4999) er holdt utenfor fordi den følger salget. Den er med i bruttofortjenesten.
+      - Prosent mangler for kontoer uten kostnader året før.
+    en:
+      - The same months are used in both years, so summer and Christmas do not disturb the comparison.
+      - The cost of goods (accounts 4000 to 4999) is left out because it follows sales. It is part of the gross profit.
+      - The percentage is missing for accounts with no costs the year before.
+  files:
+    - path: transform/silver/cost_postings_compared.sql
+      content: |
+        @config materialized=table, schema=silver
+        @description Cost postings of the last six full months and of the same months a year earlier
+        @col account: Account number and name
+        @col is_recent: True in the last six full months, false in the same months a year earlier
+        @col increase_effect: What the posting adds to the increase; the year before counts as negative
+        @col covers_year_before: Whether the ledger goes back to the start of the earlier period
+        @assert unique(posting_id)
+        @assert covers_year_before
+
+        WITH span AS (
+            SELECT
+                MIN(posting_date) AS first_posting,
+                CAST(date_trunc('month', MAX(posting_date) + 1) AS DATE) AS period_end
+            FROM bronze.acc_ledger_posting
+        )
+        SELECT
+            p.posting_id,
+            p.voucher_number,
+            p.posting_date,
+            p.account_number,
+            concat_ws(' ', p.account_number, a.account_name) AS account,
+            p.description,
+            p.amount,
+            p.posting_date >= s.period_end - INTERVAL 6 MONTH AS is_recent,
+            CASE WHEN p.posting_date >= s.period_end - INTERVAL 6 MONTH THEN p.amount ELSE -p.amount END AS increase_effect,
+            s.first_posting < s.period_end - INTERVAL 17 MONTH AS covers_year_before
+        FROM bronze.acc_ledger_posting AS p
+        CROSS JOIN span AS s
+        LEFT JOIN bronze.acc_ledger_account AS a ON a.account_number = p.account_number
+        WHERE p.account_number BETWEEN 5000 AND 7999
+            AND p.posting_date < s.period_end
+            AND (
+                p.posting_date >= s.period_end - INTERVAL 6 MONTH
+                OR (p.posting_date >= s.period_end - INTERVAL 18 MONTH AND p.posting_date < s.period_end - INTERVAL 12 MONTH)
+            )
+    - path: transform/gold/cost_growth_by_account.sql
+      content: |
+        @config materialized=table, schema=gold
+        @description Costs per account in the last six full months against the same months a year earlier
+        @col cost_recent: Costs in the last six full months
+        @col cost_year_before: Costs in the same months a year earlier
+        @col cost_increase: The difference between the two
+        @assert row_count > 0
+        @assert unique(account)
+
+        SELECT
+            account,
+            COALESCE(SUM(amount) FILTER (WHERE is_recent), 0) AS cost_recent,
+            COALESCE(SUM(amount) FILTER (WHERE NOT is_recent), 0) AS cost_year_before,
+            SUM(increase_effect) AS cost_increase
+        FROM silver.cost_postings_compared
+        GROUP BY account
+    - path: metrics/cost_growth.yml
+      content: |
+        metrics:
+          - name: cost_increase
+            description: Increase in costs over the last six full months against the same months a year earlier
+            model: gold.cost_growth_by_account
+            measure: SUM(cost_increase)
+            dimensions: [account]
+          - name: cost_increase_percent
+            description: The increase as a percentage of the costs a year earlier
+            model: gold.cost_growth_by_account
+            measure: ROUND(100 * SUM(cost_increase) / NULLIF(SUM(cost_year_before), 0), 1)
+            dimensions: [account]
+  answer:
+    slug: cost-growth
+    spec: {metrics: [cost_increase, cost_increase_percent], dimensions: [account], grain: null, filters: [], start: null, end: null, order_by: [cost_increase desc], limit: 5000}
+    chart: {type: bar, x: account, y: cost_increase, series: null}
+    labels:
+      nb: {account: Konto, cost_increase: Økning, cost_increase_percent: Økning i prosent, posting_date: Dato, voucher_number: Bilag, description: Tekst, amount: Beløp, increase_effect: Virkning på økningen}
+      en: {account: Account, cost_increase: Increase, cost_increase_percent: Increase in percent, posting_date: Date, voucher_number: Voucher, description: Text, amount: Amount, increase_effect: Effect on the increase}
+  drill:
+    sql: >-
+      SELECT posting_date, voucher_number, description, amount, increase_effect
+      FROM silver.cost_postings_compared
+      WHERE account = $account
+      ORDER BY posting_date DESC, voucher_number
+    params: [account]
+    measure_column: increase_effect
+    aggregate: sum
+  controls:
+    - id: ledger_costs
+      label:
+        nb: Kostnadskontoene i hovedboken for de samme to periodene (konto 5000 til 7999)
+        en: The cost accounts in the general ledger for the same two periods (accounts 5000 to 7999)
+      sql: >-
+        SELECT SUM(CASE
+          WHEN posting_date >= period_end - INTERVAL 6 MONTH THEN amount
+          WHEN posting_date >= period_end - INTERVAL 12 MONTH THEN 0
+          WHEN posting_date >= period_end - INTERVAL 18 MONTH THEN -amount
+          ELSE 0 END) AS value
+        FROM (
+          SELECT posting_date, account_number, amount,
+            CAST(date_trunc('month', MAX(posting_date) OVER () + 1) AS DATE) AS period_end
+          FROM bronze.acc_ledger_posting
+        ) AS postings
+        WHERE account_number BETWEEN 5000 AND 7999 AND posting_date < period_end
+      strict: true

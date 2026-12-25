@@ -20,6 +20,8 @@ from havn.connectors.snowflake import SnowflakeConnector
 from havn.connectors.bigquery import BigQueryConnector
 from havn.connectors.redshift import RedshiftConnector
 from havn.connectors.demo_accounting import DemoAccountingConnector
+from havn.connectors.demo_webshop import DemoWebshopConnector
+from havn.connectors.spreadsheet import SpreadsheetConnector
 from havn.connectors.tripletex import TripletexConnector
 
 __all__ = [
@@ -29,6 +31,7 @@ __all__ = [
     "GoogleSheetsConnector",
     "CSVConnector",
     "S3GCSConnector",
+    "SpreadsheetConnector",
     "StripeConnector",
     "HubSpotConnector",
     "ShopifyConnector",
@@ -38,5 +41,6 @@ __all__ = [
     "BigQueryConnector",
     "RedshiftConnector",
     "DemoAccountingConnector",
+    "DemoWebshopConnector",
     "TripletexConnector",
 ]

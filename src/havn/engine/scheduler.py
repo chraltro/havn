@@ -9,7 +9,8 @@ late or skipped) while a long run executes. What it schedules:
   stream runner, ``engine.stream_runner``, as ``havn stream`` does);
 - orchestration jobs (``orchestration/*.yml``) with cron or interval
   (``every 2h``) schedules;
-- scheduled dashboard reports (one check per tick, also in the pool).
+- scheduled dashboard reports (``_havn.reports``), with the project-wide
+  ``scheduler:`` settings.
 
 Pool size is ``scheduler.max_concurrent`` (default 1, re-read every tick).
 One worker means runs still execute one at a time, as before: concurrent
@@ -51,7 +52,7 @@ import logging
 import queue
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from rich.console import Console
@@ -164,15 +165,20 @@ def _cron_field_matches(pattern: str, current: int, low: int = 0, high: int = 59
 
 @dataclass(frozen=True)
 class ScheduleSpec:
-    """One scheduled stream or job with its effective scheduler settings."""
+    """One scheduled stream, job or report with its effective scheduler settings."""
 
-    kind: str                       # "stream" or "job"
+    kind: str                       # "stream", "job" or "report"
     name: str
     expressions: tuple[str, ...]    # cron, and for jobs also "every N unit"
     overlap: str                    # "skip" or "queue"
     catchup: bool
     timezone: str | None            # IANA name; None = server local time
     description: str = ""
+    # Reports only: the row's id, the newest fire the row itself records, and
+    # when its definition last changed (nothing before that was ever missed).
+    ref: str = ""
+    last_fired: datetime.datetime | None = None
+    changed_at: datetime.datetime | None = None
 
     @property
     def key(self) -> str:
@@ -291,6 +297,50 @@ def collect_schedules(project_dir: Path, config=None, jobs=None) -> tuple[list[S
     return specs, errors, warnings
 
 
+def report_schedules(conn, config) -> list[ScheduleSpec]:
+    """Every enabled report with a schedule, read from ``_havn.reports``.
+
+    Reports have no overlap, catchup or time zone of their own; the
+    project's ``scheduler:`` defaults apply. Empty when those are invalid,
+    which :func:`collect_schedules` reports.
+    """
+    from havn.engine.cron import is_valid_cron
+    from havn.engine.reports import list_reports
+    from havn.engine.schedule_time import as_instant
+
+    settings = _resolve_settings("reports", None, None, None, config.scheduler, [])
+    if settings is None:
+        return []
+
+    def instant(iso: str | None) -> datetime.datetime | None:
+        # The rows hold naive server local time.
+        return as_instant(datetime.datetime.fromisoformat(iso)) if iso else None
+
+    return [
+        ScheduleSpec(
+            "report", r["name"], (r["schedule"],), *settings,
+            description=r["subject"], ref=r["id"],
+            last_fired=instant(r["last_fired_minute"]), changed_at=instant(r["updated_at"]),
+        )
+        for r in list_reports(conn)
+        if r["enabled"] and r["schedule"] and is_valid_cron(r["schedule"])
+    ]
+
+
+def _run_report_task(conn, report_id: str, config, scheduled_for: datetime.datetime) -> tuple[str, str | None]:
+    """Send one scheduled report; ``("success" | "failed", error)``."""
+    from havn.engine.reports import get_report, mark_fired, run_report
+
+    report = get_report(conn, report_id)
+    if report is None or not report["enabled"]:
+        return "failed", "The report was deleted or paused before it could be sent"
+    mark_fired(conn, report_id, scheduled_for)
+    delivery = run_report(conn, report, config, trigger="schedule")
+    if delivery["status"] in ("sent", "skipped"):
+        return "success", None
+    return "failed", delivery["error"] or f"delivery {delivery['status']}"
+
+
 def check_schedules(project_dir: Path, config=None) -> tuple[list[str], list[str]]:
     """``(errors, warnings)`` for the scheduler settings of this project."""
     _, errors, warnings = collect_schedules(project_dir, config)
@@ -366,13 +416,11 @@ class _RunTask:
     leased: bool = False                # holds the scheduler's WarehouseLease
 
 
-@dataclass
-class _InternalTask:
-    """Scheduler housekeeping that runs in the pool (the report check)."""
+class _NoGate:
+    """Stands in for a run gate ticket where none is needed."""
 
-    name: str
-    fn: object = field(default=None)
-    leased: bool = False
+    def release(self) -> None:
+        pass
 
 
 _RETIRE = object()  # tells one worker to exit (the pool shrank)
@@ -532,13 +580,14 @@ class SchedulerThread(threading.Thread):
         self._queued: dict[str, _RunTask] = {}
         self._deferred: dict[str, _RunTask] = {}
         self._inflight: dict[str, _RunTask] = {}
-        self._internal_pending: set[str] = set()
 
         # Interval-job keys -> epoch seconds of their last fire.
         self._last_run: dict[str, float] = {}
         # Cron keys -> the instant up to which that schedule has been
         # evaluated. A fire in (clock, now] is due.
         self._cron_clock: dict[str, datetime.datetime] = {}
+        # When the scheduled reports were last read from the warehouse.
+        self._reports_read_at: datetime.datetime | None = None
         # When the scheduler's clock starts; set by run() (or the first
         # evaluation when the thread is driven directly, as tests do).
         self._started_at: datetime.datetime | None = None
@@ -606,6 +655,13 @@ class SchedulerThread(threading.Thread):
         except BaseException:
             self.release_lock()
             raise
+        from havn.engine.pipeline_alerts import alerts_configured
+
+        if not alerts_configured((self._config or self._load_config()).alerts):
+            console.print(
+                "[yellow]No alerts are set up: a scheduled run that fails is only in "
+                "`havn schedule --history` and /api/health. See alerts: in project.yml.[/yellow]"
+            )
 
     # -- one scheduler per warehouse ---------------------------------------
 
@@ -699,15 +755,10 @@ class SchedulerThread(threading.Thread):
             self._deferred.clear()
         pool = self._pool
         if pool is not None:
-            for t in pool.drain():
-                if isinstance(t, _RunTask):
-                    leftovers.append(t)
-                else:
-                    self._release(t)
+            leftovers += pool.drain()
         with self._changed:
             for t in leftovers:
                 self._queued.pop(t.spec.key, None)
-            self._internal_pending.clear()
             self._changed.notify_all()
         self._history.mark_status(
             [t.row_id for t in leftovers], STATUS_CANCELLED,
@@ -721,7 +772,7 @@ class SchedulerThread(threading.Thread):
         alive = pool.join(self.shutdown_grace)
         if alive:
             with self._lock:
-                names = ", ".join(sorted(self._inflight)) or "housekeeping"
+                names = ", ".join(sorted(self._inflight)) or "bookkeeping"
             logger.warning(
                 "Scheduler stopped with %d run(s) still in progress (%s); "
                 "they end when the process exits", len(alive), names,
@@ -731,7 +782,7 @@ class SchedulerThread(threading.Thread):
         """Block until nothing is queued or running. For tests and the CLI."""
         deadline = None if timeout is None else time.monotonic() + timeout
         with self._changed:
-            while self._queued or self._deferred or self._inflight or self._internal_pending:
+            while self._queued or self._deferred or self._inflight:
                 remaining = None if deadline is None else deadline - time.monotonic()
                 if remaining is not None and remaining <= 0:
                     return False
@@ -797,6 +848,7 @@ class SchedulerThread(threading.Thread):
         specs, errors, _ = collect_schedules(self.project_dir, config)
         self._log_problems(errors)
         self._restore_interval_clocks(specs)
+        specs += self._report_specs(config) or []
         info = self._history.startup(config.scheduler.history_days, now)
         self._last_purge = now
         if not info:
@@ -811,6 +863,8 @@ class SchedulerThread(threading.Thread):
                 anchors = [a for a in (last_seen, info["last_fires"].get((spec.kind, spec.name, expr))) if a]
                 if not anchors:
                     continue
+                if spec.changed_at is not None:
+                    anchors.append(spec.changed_at)
                 fires, total = fires_between(expr, max(anchors), origin, tz, limit=self.MISSED_ROWS_LIMIT)
                 if total > len(fires):
                     logger.warning(
@@ -856,6 +910,8 @@ class SchedulerThread(threading.Thread):
             inst for (kind, name, _expr), inst in last_fires.items()
             if kind == spec.kind and name == spec.name and inst is not None
         ]
+        if spec.last_fired is not None:
+            recorded.append(spec.last_fired)
         if not recorded:
             return
         start = max(origin, max(recorded))
@@ -872,7 +928,7 @@ class SchedulerThread(threading.Thread):
                 logger.error("Scheduler: %s (this schedule is not run)", p)
 
     def _tick(self, now: datetime.datetime | None = None) -> None:
-        """One poll: dispatch every stream, job and report check that is due.
+        """One poll: dispatch every stream, job and report that is due.
 
         ``now`` is injectable for tests (naive = local time). Runs happen in
         the worker pool, so this returns as soon as everything is handed over.
@@ -894,7 +950,7 @@ class SchedulerThread(threading.Thread):
                     self._evaluate(spec, now)
                 except Exception as e:
                     logger.error("Scheduler: could not evaluate %s %s: %s", spec.kind, spec.name, e)
-            self._submit_internal("reports", self._check_reports)
+            self._evaluate_reports(config, now)
             self._history.heartbeat(now)
             if self._last_purge is None or now - self._last_purge >= self.PURGE_EVERY:
                 self._history.purge(config.scheduler.history_days, now)
@@ -947,6 +1003,72 @@ class SchedulerThread(threading.Thread):
                 for inst, e in older
             ])
         self._dispatch(spec, expr, latest, now)
+
+    def _report_specs(self, config) -> list[ScheduleSpec] | None:
+        """The scheduled reports, or None when the warehouse cannot be read now."""
+        if not self._lease.try_acquire():
+            return None
+        try:
+            cur = self._lease.cursor()
+            try:
+                return report_schedules(cur, config)
+            finally:
+                cur.close()
+        except Exception as e:
+            logger.warning("Scheduler: could not read the scheduled reports: %s", e)
+            return None
+        finally:
+            self._lease.release()
+
+    def _evaluate_reports(self, config, now: datetime.datetime) -> None:
+        """Dispatch the reports that are due.
+
+        While the warehouse cannot be read the reports' clocks stand still,
+        so a fire in that time is dispatched, late, once it can. A report
+        that was paused, deleted or given another schedule loses its clock:
+        when it comes back it counts from then, not from before.
+        """
+        # Held over the whole pass, so that one connection serves the reading
+        # of the reports and the runs it dispatches.
+        leased = self._lease.try_acquire()
+        try:
+            specs = self._report_specs(config) if leased else None
+            if specs is None:
+                return
+            current = {f"{s.key}|{e}" for s in specs for e in s.cron_expressions}
+            for key in [k for k in self._cron_clock if k.startswith("report:") and k not in current]:
+                del self._cron_clock[key]
+            for spec in specs:
+                try:
+                    self._start_report_clock(spec, now)
+                    self._evaluate(spec, now)
+                except Exception as e:
+                    logger.error("Scheduler: could not evaluate report %s: %s", spec.name, e)
+            self._reports_read_at = now
+        finally:
+            if leased:
+                self._lease.release()
+
+    def _start_report_clock(self, spec: ScheduleSpec, now: datetime.datetime) -> None:
+        """Where a report without a clock starts counting.
+
+        From the last time the reports could be read, so a fire is not lost
+        while they could not be; but not from before the minute the report
+        was last changed in, nor from before its newest fire.
+        """
+        def minute(t: datetime.datetime) -> datetime.datetime:
+            return t.replace(second=0, microsecond=0) - datetime.timedelta(microseconds=1)
+
+        for expr in spec.cron_expressions:
+            key = f"{spec.key}|{expr}"
+            if key in self._cron_clock:
+                continue
+            start = minute(self._reports_read_at or self._started_at or now)
+            if spec.changed_at is not None:
+                start = max(start, minute(spec.changed_at))
+            if spec.last_fired is not None:
+                start = max(start, spec.last_fired)
+            self._cron_clock[key] = start
 
     def _interval_due(self, spec: ScheduleSpec, expr: str, now: datetime.datetime):
         from havn.engine.orchestration import parse_interval
@@ -1021,29 +1143,9 @@ class SchedulerThread(threading.Thread):
             self._changed.notify_all()
             return "queued"
 
-    def _submit_internal(self, name: str, fn) -> None:
-        with self._changed:
-            if self._stopping or name in self._internal_pending:
-                return
-            self._internal_pending.add(name)
-            task = _InternalTask(name, fn, leased=self._lease.try_acquire())
-            self._ensure_pool().submit(task)
-
     def _execute(self, task) -> None:
         """Worker body: run one task and record how it went."""
         from havn.engine.schedule_history import STATUS_CANCELLED, STATUS_FAILED, STATUS_SUCCESS
-
-        if isinstance(task, _InternalTask):
-            try:
-                task.fn()
-            except Exception as e:
-                logger.warning("Scheduler %s check failed: %s", task.name, e)
-            finally:
-                self._release(task)
-                with self._changed:
-                    self._internal_pending.discard(task.name)
-                    self._changed.notify_all()
-            return
 
         key = task.spec.key
         with self._changed:
@@ -1116,6 +1218,10 @@ class SchedulerThread(threading.Thread):
         """
         from havn.engine.run_gate import gate_for
 
+        if task.spec.kind == "report":
+            # A report reads; it neither waits for a build nor keeps anyone
+            # from starting one while its mail is being sent.
+            return _NoGate()
         gate = gate_for(self.project_dir)
         label = f"{task.spec.kind} '{task.spec.name}'"
         busy = gate.busy()
@@ -1129,17 +1235,33 @@ class SchedulerThread(threading.Thread):
             self._lease.release()
 
     def _default_runner(self, task: _RunTask) -> tuple[str, str | None]:
-        """Run a stream or job the way ``havn stream`` / ``havn jobs run`` would."""
+        """Run a stream or job as ``havn stream`` / ``havn jobs run`` would, or send a report."""
         spec = task.spec
         label = f"{spec.kind} '{spec.name}'"
         title = label[0].upper() + label[1:]
         logger.info("Scheduler triggering %s", label)
         console.print(f"[bold blue]Scheduler:[/bold blue] Running {label}")
         config = self._config or self._load_config()
-        if spec.kind == "stream":
-            result = _run_stream_task(str(self.project_dir), spec.name, config=config)
-        else:
-            result = _run_job_task(str(self.project_dir), spec.name, config=config)
+        began = time.monotonic()
+        # Streams and jobs send the project's alert when they end. What never
+        # got that far, and a report, which sends none, is alerted from here.
+        try:
+            if spec.kind == "report":
+                conn = self._connect()
+                try:
+                    status, error = _run_report_task(conn, spec.ref, config, task.scheduled_for)
+                finally:
+                    conn.close()
+                result = {"status": "success" if status == "success" else "error", "error": error}
+            elif spec.kind == "stream":
+                result = _run_stream_task(str(self.project_dir), spec.name, config=config)
+            else:
+                result = _run_job_task(str(self.project_dir), spec.name, config=config)
+        except Exception as e:
+            self._alert_failure(spec, config, str(e), time.monotonic() - began)
+            raise
+        if spec.kind != "stream" and result.get("status") == "error":
+            self._alert_failure(spec, config, result.get("error"), time.monotonic() - began)
         ok = result.get("status") == "success"
         error = result.get("error")
         if ok:
@@ -1152,17 +1274,24 @@ class SchedulerThread(threading.Thread):
         )
         return "failed", error
 
-    def _check_reports(self) -> None:
-        """Scheduled dashboard reports (_havn.reports) that are due."""
-        from havn.engine.reports import run_due_reports_for_project
+    def _alert_failure(self, spec: ScheduleSpec, config, error: str | None, seconds: float) -> None:
+        """Send ``alerts.on_failure`` for a scheduled run that could not send it itself."""
+        from havn.engine.pipeline_alerts import alerts_configured, send_pipeline_alert
 
-        config = self._config or self._load_config()
-        for delivery in run_due_reports_for_project(self.project_dir, config=config):
-            colour = "green" if delivery["status"] in ("sent", "skipped") else "red"
-            console.print(
-                f"[bold {colour}]Scheduler:[/bold {colour}] Report "
-                f"{delivery['report_id']} {delivery['status']}"
-            )
+        if not alerts_configured(config.alerts):
+            return
+        conn = None
+        try:
+            conn = self._connect()
+        except Exception as e:  # the alert itself matters more than its log row
+            logger.warning("Scheduler: could not log the alert for %s: %s", spec.name, e)
+        try:
+            target = spec.name if spec.kind == "stream" else f"{spec.kind}:{spec.name}"
+            send_pipeline_alert(config.alerts, target, ok=False, duration_s=round(seconds, 1),
+                                conn=conn, error=error)
+        finally:
+            if conn is not None:
+                conn.close()
 
 
 class FileWatcher(threading.Thread):

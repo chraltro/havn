@@ -1,5 +1,6 @@
 id: outstanding_per_customer
 version: 1
+order: 80
 provider: accounting.v1
 requires:
   - table: bronze.acc_invoice

@@ -36,7 +36,37 @@ ACCOUNTING_V1: dict[str, list[tuple[str, str]]] = {
     ],
 }
 
-PROVIDES = {"accounting.v1": ACCOUNTING_V1}
+#: The shared webshop shape. ``invoice_number`` is the key to ``bronze.acc_invoice``.
+WEBSHOP_V1: dict[str, list[tuple[str, str]]] = {
+    "bronze.shop_order": [
+        ("order_id", "VARCHAR"), ("order_number", "VARCHAR"), ("order_date", "DATE"),
+        ("invoice_number", "VARCHAR"), ("customer_name", "VARCHAR"), ("org_number", "VARCHAR"),
+        ("amount_ex_vat", "DECIMAL(18,2)"), ("shipping_cost", "DECIMAL(18,2)"),
+    ],
+    "bronze.shop_order_line": [
+        ("order_id", "VARCHAR"), ("line_number", "INTEGER"), ("product_id", "VARCHAR"),
+        ("product", "VARCHAR"), ("product_group", "VARCHAR"), ("quantity", "INTEGER"),
+        ("list_price", "DECIMAL(18,2)"), ("discount_amount", "DECIMAL(18,2)"),
+        ("line_amount", "DECIMAL(18,2)"), ("unit_cost", "DECIMAL(18,2)"), ("campaign", "VARCHAR"),
+    ],
+    "bronze.shop_product": [
+        ("product_id", "VARCHAR"), ("product", "VARCHAR"), ("product_group", "VARCHAR"),
+        ("list_price", "DECIMAL(18,2)"), ("unit_cost", "DECIMAL(18,2)"),
+    ],
+}
+
+PROVIDES = {"accounting.v1": ACCOUNTING_V1, "webshop.v1": WEBSHOP_V1}
+
+#: Columns a provider adds at the end of a view when its source has the data,
+#: and leaves out when it does not. A column that is always empty would make a
+#: ready question look answerable; one that is missing keeps it from being offered.
+OPTIONAL: dict[str, list[tuple[str, str]]] = {
+    # The day an invoice was settled in full.
+    "bronze.acc_invoice": [("paid_date", "DATE")],
+    # Marks the balances from before the first posting. Without it, a sum of
+    # postings is a change and not a balance.
+    "bronze.acc_ledger_posting": [("is_opening_balance", "BOOLEAN")],
+}
 
 
 class LibraryError(ValueError):
@@ -74,6 +104,8 @@ class Playbook:
     requires: list[dict]
     examples: dict
     plan: dict
+    #: Where the question stands among the ready ones, lowest first.
+    order: int = 1000
 
     def title(self) -> dict:
         return dict(self.plan.get("title") or {})
@@ -136,6 +168,7 @@ def parse_playbook(raw: dict, file_name: str, where: str) -> Playbook:
     return Playbook(
         id=str(raw["id"]), version=int(raw["version"]), provider=raw.get("provider"),
         requires=list(raw["requires"]), examples=dict(raw["examples"] or {}), plan=dict(raw["plan"]),
+        order=int(raw.get("order") or 1000),
     )
 
 
@@ -145,7 +178,7 @@ def _playbooks() -> dict[str, Playbook]:
     for name, raw in _read("playbooks"):
         pb = parse_playbook(raw, name, f"library/playbooks/{name}")
         out[pb.id] = pb
-    return out
+    return dict(sorted(out.items(), key=lambda item: (item[1].order, item[0])))
 
 
 def sources() -> dict[str, SourceDef]:
@@ -191,6 +224,14 @@ def same_content(a: str, b: str) -> bool:
     """Byte-equal after normalising line endings: how a playbook file may be reused."""
     norm = lambda s: s.replace("\r\n", "\n").replace("\r", "\n")  # noqa: E731
     return norm(a) == norm(b)
+
+
+def may_replace(entry: dict, on_disk: str) -> bool:
+    """Whether a pack file may take the place of ``on_disk``: an earlier version of havn wrote it, unedited."""
+    import hashlib
+
+    text = on_disk.replace("\r\n", "\n").replace("\r", "\n")
+    return hashlib.sha256(text.encode("utf-8")).hexdigest() in (entry.get("replaces") or [])
 
 
 def pack_visibility(src: SourceDef, landing: dict[str, dict[str, bool]]) -> dict[str, dict[str, bool]]:

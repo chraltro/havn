@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from contextlib import AbstractContextManager
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 
 class GateBusyError(RuntimeError):
@@ -54,6 +54,14 @@ class Runtime:
 
         Returns None when the gate is busy, else the shape of :meth:`run_script`
         with the failed model names.
+        """
+        raise NotImplementedError
+
+    def run_exclusive(self, label: str, body: Callable[[], dict]) -> dict | None:
+        """Run ``body()`` through the run gate, so no load or build runs meanwhile, and wait for it.
+
+        Returns None when the gate is busy, else what ``body`` returned, or the
+        error shape of :meth:`run_script` when it raised.
         """
         raise NotImplementedError
 

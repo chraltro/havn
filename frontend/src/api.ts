@@ -3,6 +3,8 @@
 export interface AuthStatus {
   auth_enabled: boolean;
   needs_setup?: boolean;
+  /** Creating the first account also takes the code the server was started with. */
+  setup_code_required?: boolean;
 }
 
 export interface UserInfo {
@@ -749,6 +751,8 @@ interface RequestOptions extends RequestInit {
   accept?: number[];
   /** Whether this request can be retried on transient failure. Default: true for GET, false for POST/PUT/DELETE. */
   retryable?: boolean;
+  /** For a request that takes longer than most, such as sending a file. */
+  timeoutMs?: number;
 }
 
 /** Endpoints that need a longer timeout (e.g. diff can scan many models). */
@@ -762,7 +766,7 @@ function getTimeoutForPath(path: string): number {
 }
 
 export async function request<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { retryable, accept, ...fetchOptions } = options;
+  const { retryable, accept, timeoutMs: ownTimeout, ...fetchOptions } = options;
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...(fetchOptions.headers as Record<string, string> || {}),
@@ -773,7 +777,7 @@ export async function request<T = unknown>(path: string, options: RequestOptions
 
   const canRetry = isRetryable(fetchOptions.method, retryable);
   let lastError: Error | null = null;
-  const timeoutMs = getTimeoutForPath(path);
+  const timeoutMs = ownTimeout ?? getTimeoutForPath(path);
 
   for (let attempt = 0; attempt <= (canRetry ? MAX_RETRIES : 0); attempt++) {
     // Wait before retry (skip first attempt)
@@ -886,10 +890,10 @@ export const api = {
   getAuthStatus: () => request<AuthStatus>("/auth/status"),
   login: (username: string, password: string) =>
     request<LoginResult>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
-  setup: (username: string, password: string, display_name?: string) =>
+  setup: (username: string, password: string, display_name?: string, setup_code?: string) =>
     request<LoginResult>("/auth/setup", {
       method: "POST",
-      body: JSON.stringify({ username, password, display_name }),
+      body: JSON.stringify({ username, password, display_name, setup_code }),
     }),
   getMe: () => request<UserInfo>("/auth/me"),
 

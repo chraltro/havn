@@ -15,8 +15,11 @@ havn serve
 Or with Docker:
 
 ```bash
-docker run -v "$(pwd)":/project -p 3000:3000 ghcr.io/chraltro/havn
+docker run -v "$(pwd)":/project -p 3000:3000 ghcr.io/chraltro/havn \
+  serve --host 0.0.0.0 --auth
 ```
+
+Open http://localhost:3000 and create the first account.
 
 ## Why havn?
 

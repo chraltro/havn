@@ -73,13 +73,80 @@ COPY: dict[str, dict[str, str]] = {
     # --- new_source ----------------------------------------------------------
     "choose_source.title": {"nb": "Hvor ligger dataene?", "en": "Where is the data?"},
     "choose_source.placeholder": {
-        "nb": "Eller skriv hva du bruker, for eksempel Fiken",
-        "en": "Or type what you use, for example Fiken",
+        "nb": "Eller skriv hva du bruker, for eksempel Tripletex",
+        "en": "Or type what you use, for example Tripletex",
     },
     "choose_source.engineer_made": {
         "nb": "{source} er allerede koblet til fra ingeniørvisningen. Tilkoblingen må endres der.",
         "en": "{source} is already connected from the engineer view. Change the connection there.",
     },
+    "source.test_server": {"nb": "Testserver, ikke {source}.", "en": "Test server, not {source}."},
+    "company.with_number": {"nb": "{name} (org.nr. {number})", "en": "{name} (org. no. {number})"},
+    "company.unnamed": {"nb": "et selskap uten navn", "en": "a company without a name"},
+    "choose_company.title": {"nb": "Hvilket selskap skal hentes?", "en": "Which company should be loaded?"},
+    "choose_company.body": {
+        "nb": "Innloggingen hos {source} åpner regnskapet til flere selskaper. En kilde henter ett av dem.",
+        "en": "The login at {source} opens the books of several companies. A source loads one of them.",
+    },
+    "choose_company.field": {"nb": "Selskap", "en": "Company"},
+    "other_company.title": {"nb": "Dette er et annet selskap", "en": "This is another company"},
+    "other_company.text": {
+        "nb": "{source} henter nå regnskapet til {old}. Innloggingen du ga, er for {new}. "
+              "Bytter du, blir alle tall og svar for {new}.",
+        "en": "{source} loads the books of {old} now. The login you gave is for {new}. "
+              "If you switch, every number and answer will be for {new}.",
+    },
+    "other_company.back": {"nb": "Bruk en annen innlogging", "en": "Use another login"},
+    "other_company.replace": {"nb": "Bytt selskap", "en": "Switch company"},
+    "other_company.keep": {"nb": "Behold det som er", "en": "Keep what is there"},
+    "slot_taken.title": {"nb": "Arbeidsområdet har allerede et regnskap", "en": "This workspace already has accounting data"},
+    "slot_taken.sample": {
+        "nb": "Tallene kommer nå fra {existing}. Arbeidsområdet kan bare ha ett regnskap om gangen, "
+              "så {existing} må fjernes før du kobler til {source}.",
+        "en": "The numbers come from {existing} now. A workspace can only have one set of accounts at a time, "
+              "so {existing} has to be removed before you connect {source}.",
+    },
+    "slot_taken.other": {
+        "nb": "Tallene kommer nå fra {existing}. Arbeidsområdet kan bare ha ett regnskap om gangen. "
+              "Koble fra {existing} på siden Datakilder før du kobler til {source}.",
+        "en": "The numbers come from {existing} now. A workspace can only have one set of accounts at a time. "
+              "Disconnect {existing} on the Data sources page before you connect {source}.",
+    },
+    "slot_taken.file": {
+        "nb": "{source} trenger filen {existing}, og den er laget eller endret i ingeniørvisningen. "
+              "Den må flyttes derfra før du kan koble til.",
+        "en": "{source} needs the file {existing}, and it was made or changed in the engineer view. "
+              "It has to be moved there before you can connect.",
+    },
+    "slot_taken.clear": {"nb": "Fjern {existing} og fortsett", "en": "Remove {existing} and continue"},
+    "slot_taken.sources": {"nb": "Gå til Datakilder", "en": "Go to Data sources"},
+    "clearing.title": {"nb": "Fjerner {existing}", "en": "Removing {existing}"},
+    # --- remove_source ---------------------------------------------------------
+    "remove.title": {"nb": "Koble fra {source}?", "en": "Disconnect {source}?"},
+    "remove.text": {
+        "nb": "havn sletter dataene som er hentet, innloggingen og oppdateringene. Ingenting endres hos {source}.",
+        "en": "havn deletes the data it loaded, the login and the updates. Nothing changes at {source}.",
+    },
+    "remove.answers": {"nb": "Disse svarene forsvinner", "en": "These answers go away"},
+    "remove.left": {
+        "nb": "Dette er laget i ingeniørvisningen og slutter å virke",
+        "en": "This was made in the engineer view and stops working",
+    },
+    "remove.edited": {
+        "nb": "Hentingen fra {source} er endret i ingeniørvisningen. Kilden må kobles fra der.",
+        "en": "The way {source} is loaded was changed in the engineer view. Disconnect the source there.",
+    },
+    "remove.confirm": {"nb": "Koble fra", "en": "Disconnect"},
+    "remove.keep": {"nb": "Behold kilden", "en": "Keep the source"},
+    "remove.running": {"nb": "Kobler fra en datakilde", "en": "Disconnecting a data source"},
+    "removing.title": {"nb": "Kobler fra {source}", "en": "Disconnecting {source}"},
+    "task.remove_answers": {"nb": "Fjerner svar og oppdateringer", "en": "Removing answers and updates"},
+    "task.remove_files": {"nb": "Fjerner innloggingen og beregningene", "en": "Removing the login and the calculations"},
+    "task.remove_data": {"nb": "Sletter dataene", "en": "Deleting the data"},
+    "removed.title": {"nb": "Kilden er koblet fra", "en": "The source is disconnected"},
+    "removed.text": {"nb": "Dataene fra {source} er slettet her.", "en": "The data from {source} is deleted here."},
+    "removed.sources": {"nb": "Til datakildene", "en": "Go to the data sources"},
+    "removed.connect": {"nb": "Koble til en datakilde", "en": "Connect a data source"},
     "credentials.again": {
         "nb": "{source} er allerede koblet til. Fortsetter du, erstatter den nye tilkoblingen den gamle, "
               "og svarene du har bygger på dataene du kobler til nå.",
@@ -111,11 +178,85 @@ COPY: dict[str, dict[str, str]] = {
     "identify.title": {"nb": "Finner kilden", "en": "Finding the source"},
     "task.identify": {"nb": "Ser hva du bruker", "en": "Looking up what you use"},
     "choose_source.demo_description": {
-        "nb": "Et oppdiktet firma med kunder, fakturaer og hovedbok. Krever ingen innlogging.",
-        "en": "An invented company with customers, invoices and a ledger. No login needed.",
+        "nb": "Et oppdiktet handelsfirma med kunder, fakturaer og hovedbok. Krever ingen innlogging.",
+        "en": "An invented trading company with customers, invoices and a ledger. No login needed.",
     },
     "task.save_visibility": {"nb": "Lagrer hva språkmodellen får se", "en": "Saving what the language model may see"},
     "choose_tables.title": {"nb": "Hvilke tabeller skal hentes?", "en": "Which tables should be loaded?"},
+    "upload.title": {"nb": "Last opp et regneark", "en": "Upload a spreadsheet"},
+    "upload.title_again": {"nb": "Ny fil for {source}", "en": "A new file for {source}"},
+    "upload.body_again": {
+        "nb": "Radene fra den nye filen erstatter dem som ligger der nå. Svarene som bruker dem, regnes ut på nytt.",
+        "en": "The rows of the new file replace the ones there now. The answers that use them are recalculated.",
+    },
+    "upload.file": {"nb": "Fil", "en": "File"},
+    "upload.file_help": {
+        "nb": "Excel (.xlsx) eller CSV, opptil {megabytes} MB. Filen lagres på denne serveren.",
+        "en": "Excel (.xlsx) or CSV, up to {megabytes} MB. The file is stored on this server.",
+    },
+    "upload.name": {"nb": "Navn", "en": "Name"},
+    "upload.name_help": {
+        "nb": "Dette kaller vi tabellen, for eksempel Salgsbudsjett 2026.",
+        "en": "This is what the table is called, for example Sales budget 2026.",
+    },
+    "upload.name_taken": {
+        "nb": "Du har allerede et regneark med det navnet. Velg et annet, eller last opp en ny fil til det fra Datakilder.",
+        "en": "You already have a spreadsheet with that name. Choose another, or upload a new file for it from Data sources.",
+    },
+    "upload.missing": {"nb": "Velg en fil først.", "en": "Choose a file first."},
+    "sheet.too_big": {"nb": "Filen er for stor. Grensen er {megabytes} MB.", "en": "The file is too big. The limit is {megabytes} MB."},
+    "sheet.too_many_rows": {"nb": "Filen har mer enn 200 000 rader.", "en": "The file has more than 200,000 rows."},
+    "sheet.too_many_columns": {"nb": "Filen har mer enn 200 kolonner.", "en": "The file has more than 200 columns."},
+    "sheet.old_excel": {
+        "nb": "Filen er i det gamle Excel-formatet (.xls) eller har passord. Lagre den som .xlsx uten passord, og prøv igjen.",
+        "en": "The file is in the old Excel format (.xls) or has a password. Save it as .xlsx without a password and try again.",
+    },
+    "sheet.not_a_table": {
+        "nb": "Vi kan ikke lese filen som et regneark. Lagre den som .xlsx eller CSV fra Excel, og prøv igjen.",
+        "en": "The file cannot be read as a spreadsheet. Save it as .xlsx or CSV from Excel and try again.",
+    },
+    "sheet.empty": {"nb": "Det står ingenting i arket.", "en": "There is nothing in the sheet."},
+    "sheet.no_rows": {"nb": "Vi finner overskrifter, men ingen rader under dem.", "en": "There are headers, but no rows under them."},
+    "sheet.no_such_sheet": {"nb": "Arket finnes ikke i filen.", "en": "The sheet is not in the file."},
+    "sheet.gone": {"nb": "Filen er ikke her lenger. Last den opp på nytt.", "en": "The file is no longer here. Upload it again."},
+    "reading.title": {"nb": "Leser filen", "en": "Reading the file"},
+    "task.read_file": {"nb": "Finner overskrifter og kolonner", "en": "Finding headers and columns"},
+    "preview.title": {"nb": "Stemmer dette?", "en": "Is this right?"},
+    "preview.body": {
+        "nb": "Vi fant {rows|rad|rader}. Se over de første, og hva hver kolonne inneholder.",
+        "en": "The file has {rows|row|rows}. Look over the first ones, and what each column holds.",
+    },
+    "preview.no_header": {"nb": "Kolonne {number}", "en": "Column {number}"},
+    "preview.kind_text": {"nb": "Tekst", "en": "Text"},
+    "preview.kind_number": {"nb": "Tall", "en": "Number"},
+    "preview.kind_date": {"nb": "Dato", "en": "Date"},
+    "preview.kind_skip": {"nb": "Ta ikke med", "en": "Leave out"},
+    "preview.header_row": {"nb": "Rad {row}: {text}", "en": "Row {row}: {text}"},
+    "preview.header_none": {"nb": "Filen har ingen overskrifter", "en": "The file has no headers"},
+    "preview.total_left_out": {
+        "nb": "Den siste raden er en sum og blir ikke med, så tallene ikke telles to ganger.",
+        "en": "The last row is a total and is left out, so nothing is counted twice.",
+    },
+    "preview.missing": {
+        "nb": "Disse kolonnene var i forrige fil, men er ikke i denne: {columns}.",
+        "en": "These columns were in the last file and are not in this one: {columns}.",
+    },
+    "preview.missing_used": {
+        "nb": "Filen mangler disse kolonnene: {columns}. Noe er bygget på regnearket, så de må være med.",
+        "en": "The file lacks these columns: {columns}. Something is built on the spreadsheet, so they have to be there.",
+    },
+    "preview.none_left": {"nb": "Minst én kolonne må være med.", "en": "At least one column has to be kept."},
+    "preview.other_file": {"nb": "Velg en annen fil", "en": "Choose another file"},
+    "preview.reread": {"nb": "Les filen på nytt", "en": "Read the file again"},
+    "preview.load": {"nb": "Hent inn", "en": "Load it"},
+    "match.customer_name": {
+        "nb": "{found} av {total} kundenavn i {sheet} finnes i regnskapet.",
+        "en": "{found} of {total} customer names in {sheet} are in the accounts.",
+    },
+    "match.org_number": {
+        "nb": "{found} av {total} organisasjonsnumre i {sheet} finnes i regnskapet.",
+        "en": "{found} of {total} organisation numbers in {sheet} are in the accounts.",
+    },
     "loading.title": {"nb": "Henter data", "en": "Loading data"},
     "task.setup": {"nb": "Setter opp tilkoblingen", "en": "Setting up the connection"},
     "task.load": {"nb": "Henter radene", "en": "Loading the rows"},
@@ -147,6 +288,18 @@ COPY: dict[str, dict[str, str]] = {
     "reason.name_person": {"nb": "navnet tyder på personopplysninger", "en": "the name suggests personal data"},
     "reason.name_contact": {"nb": "navnet tyder på personopplysninger", "en": "the name suggests personal data"},
     "reason.free_text": {"nb": "fritekst som kan inneholde navn", "en": "free text that may contain names"},
+    "reason.nested": {
+        "nb": "feltet er sammensatt og kan inneholde flere opplysninger",
+        "en": "the field is made up of several values and may contain anything",
+    },
+    "reason.nested_person": {
+        "nb": "feltet er sammensatt, og navnet på en av delene tyder på personopplysninger",
+        "en": "the field is made up of several values, and the name of one suggests personal data",
+    },
+    "reason.nested_contact": {
+        "nb": "feltet er sammensatt, og navnet på en av delene tyder på personopplysninger",
+        "en": "the field is made up of several values, and the name of one suggests personal data",
+    },
     "preparing.title": {"nb": "Gjør dataene klare", "en": "Preparing the data"},
     "task.pack": {"nb": "Legger dataene i felles form", "en": "Putting the data in the shared shape"},
     "task.pack_build": {"nb": "Bygger tabellene", "en": "Building the tables"},
@@ -160,12 +313,22 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "{rows|rad|rader} fra {tables|tabell|tabeller} er hentet fra {source}.",
         "en": "Loaded {rows|row|rows} from {tables|table|tables} in {source}.",
     },
+    "source_done.sheet": {"nb": "{source} er hentet inn med {rows|rad|rader}.", "en": "{source} was loaded with {rows|row|rows}."},
+    "source_done.company": {"nb": "Koblet til {company}.", "en": "Connected to {company}."},
     "source_done.ask": {"nb": "Still det første spørsmålet", "en": "Ask the first question"},
     "source_done.another": {"nb": "Koble til en kilde til", "en": "Connect another source"},
     "unsupported.title": {"nb": "Den kilden kan vi ikke ennå", "en": "That source is not supported yet"},
     "unsupported.text": {
         "nb": "Vi har notert at du bruker den. Du kan prøve eksempelfirmaet i mellomtiden.",
         "en": "We have noted that you use it. You can try the sample company in the meantime.",
+    },
+    "preparing.second_provider": {
+        "nb": "Arbeidsområdet har allerede en kilde av samme slag ({existing}). Det kan bare være én om gangen.",
+        "en": "This workspace already has a source of the same kind ({existing}). There can only be one at a time.",
+    },
+    "preparing.file_changed": {
+        "nb": "Filen {path} er endret av noen andre, så havn skriver ikke over den.",
+        "en": "The file {path} was changed by someone else, so havn does not write over it.",
     },
     # --- new_question --------------------------------------------------------
     "goal.title": {"nb": "Hva vil du vite?", "en": "What do you want to know?"},
@@ -196,6 +359,9 @@ COPY: dict[str, dict[str, str]] = {
     "task.repair": {"nb": "Retter feil", "en": "Fixing what failed"},
     "plan_review.needs_text": {"nb": "Skriv hva som skal være annerledes.", "en": "Write what should be different."},
     "result.needs_text": {"nb": "Skriv hva som er feil.", "en": "Write what is wrong."},
+    "instead.title": {"nb": "Dette finnes ikke i dataene", "en": "The data does not have this"},
+    "instead.question": {"nb": "Hva vil du se i stedet?", "en": "What do you want to see instead?"},
+    "instead.show_anyway": {"nb": "Null er riktig. Vis tallet likevel.", "en": "Zero is right. Show the number anyway."},
     "overlap.question": {
         "nb": "Svaret bruker beløp fra to steder: {a} og {b}. Er noe av det samme ført begge steder?",
         "en": "The answer uses amounts from two places: {a} and {b}. Is some of the same money in both?",
@@ -275,6 +441,30 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "Motsatt vei har {found} av {all} rader treff.",
         "en": "The other way, {found} of {all} rows have a match.",
     },
+    "check.empty_part": {"nb": "Alle delene finnes i dataene", "en": "Every part is in the data"},
+    "check.part_is_zero": {
+        "nb": "{name} er 0 i alle dataene, så tallet sier ikke noe.",
+        "en": "{name} is 0 in all the data, so the number says nothing.",
+    },
+    "check.always_same": {
+        "nb": "{name} er {value} på alle {rows} radene, så tallet sier ikke noe.",
+        "en": "{name} is {value} on all {rows} rows, so the number says nothing.",
+    },
+    "check.some_too_low": {
+        "nb": "{count} av {rows} rader er under {limit}: {which}. {why}",
+        "en": "{count} of {rows} rows are below {limit}: {which}. {why}",
+    },
+    "check.some_too_high": {
+        "nb": "{count} av {rows} rader er over {limit}: {which}. {why}",
+        "en": "{count} of {rows} rows are above {limit}: {which}. {why}",
+    },
+    "check.some_why": {
+        "nb": "Slikt kan komme av kreditnotaer, eller av at beløpene som sammenlignes gjelder ulike bilag eller perioder. "
+              "Årsaken er ikke undersøkt.",
+        "en": "Credit notes can do this, and so can amounts that belong to different documents or periods. "
+              "The cause has not been looked into.",
+    },
+    "check.and_more": {"nb": "{which} og {count} til", "en": "{which} and {count} more"},
     "check.not_checked": {"nb": "ikke kontrollert mot kilden", "en": "not checked against the source"},
     "schedule.title": {"nb": "Hvor ofte skal tallene oppdateres?", "en": "How often should the numbers be updated?"},
     "schedule.daily": {"nb": "Hver morgen kl. 06", "en": "Every morning at 06:00"},

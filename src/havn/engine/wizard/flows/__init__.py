@@ -126,6 +126,9 @@ class Flow:
     #: Copy key shown when a permission is missing.
     forbidden_key: str = "needs_editor"
     identifiers: Callable[[Ctx], list[str]] = field(default=lambda ctx: [])
+    #: For a session about one existing source: puts it in ``ctx.data`` and
+    #: returns the state to start in. Raises KeyError for a source that is not there.
+    begin: Callable[[Ctx, str], str] | None = None
     #: Removes what a session built and nobody confirmed. Runs in the background when it is cancelled.
     abandon: Callable[[Ctx], None] | None = None
 
@@ -158,7 +161,7 @@ def _load_builtin_flows() -> None:
     _builtin_loaded = True
     import importlib
 
-    for name in ("new_source", "new_question"):
+    for name in ("new_source", "new_question", "remove_source"):
         try:
             importlib.import_module(f"havn.engine.wizard.flows.{name}")
         except ModuleNotFoundError as e:
@@ -392,7 +395,8 @@ def mark_interrupted(rt: Runtime) -> None:
     sessions.interrupted_once(rt.project_dir, mark, abandoned)
 
 
-def create(rt: Runtime, kind: str, user: dict, locale: str) -> Session:
+def create(rt: Runtime, kind: str, user: dict, locale: str, *, source: str | None = None) -> Session:
+    """Start a session. ``source`` names the connection it is about, for a flow that has ``begin``."""
     flow = flow_for(kind)
     _check_permissions(flow, user, locale)
     mark_interrupted(rt)
@@ -400,7 +404,7 @@ def create(rt: Runtime, kind: str, user: dict, locale: str) -> Session:
     s = Session(id=sessions.new_id(), kind=kind, user=str(user.get("username") or "local"), locale=locale)
     with sessions.lock_for(s.id):
         ctx = Ctx(rt, s, user)
-        enter(ctx, flow.start)
+        enter(ctx, flow.begin(ctx, source) if source is not None and flow.begin else flow.start)
         s.revision = 1
         sessions.save(rt.project_dir, s)
     _after_enter(rt, s, user)
@@ -479,7 +483,8 @@ def cancel(rt: Runtime, session_id: str, user: dict, *, unused: bool = False) ->
         enter(ctx, "cancelled")
         s.revision += 1
         sessions.save(rt.project_dir, s)
-    if not running and flow_for(s.kind).abandon is not None and s.data.get("build"):
+    if not running and flow_for(s.kind).abandon is not None and any(
+            s.data.get(k) for k in ("build", "unfinished", "upload", "placed")):
         ctx = Ctx(rt, sessions.load(rt.project_dir, session_id), user)
         jobs.start(session_id, lambda: _abandon(ctx), after=True)
     return s

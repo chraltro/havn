@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -18,6 +19,8 @@ from typing import Iterator
 import yaml
 
 from havn.textio import read_project_text
+
+logger = logging.getLogger("havn.ai")
 
 #: The identity a local (no-server) CLI or MCP read runs as. Whoever runs the
 #: CLI can open the warehouse file directly, so masking would not protect
@@ -78,10 +81,15 @@ def call_server(project_dir: Path, method: str, path: str, body: dict | None = N
 
 @contextlib.contextmanager
 def local_context(project_dir: Path, *, env: str | None = None, provider=None) -> Iterator:
-    """An AskContext on a read-only connection opened by this process."""
+    """An AskContext on a read-only connection opened by this process.
+
+    Token use is written to the warehouse after the read-only connection is
+    closed, since this process cannot hold both.
+    """
     from havn.config import load_project
     from havn.engine.ai.ask import AskContext
     from havn.engine.ai.config import parse_ai_config
+    from havn.engine.ai.metering import AskMeter, ask_month_tokens
     from havn.engine.ai.providers import provider_from_config
     from havn.engine.backends import create_backend
     from havn.engine.database import open_warehouse
@@ -100,6 +108,12 @@ def local_context(project_dir: Path, *, env: str | None = None, provider=None) -
     backend = create_backend(config.database, project_dir=project_dir)
     if backend.exists():
         conn = open_warehouse(config, project_dir, read_only=True)
+    calls: list[dict] = []
+
+    def used() -> int:
+        before = ask_month_tokens(conn) if conn is not None else 0
+        return before + sum(c["input_tokens"] + c["output_tokens"] for c in calls)
+
     try:
         yield AskContext(
             project_dir=project_dir,
@@ -109,10 +123,31 @@ def local_context(project_dir: Path, *, env: str | None = None, provider=None) -
             ai=ai,
             project_config=config,
             models=models,
+            meter=AskMeter(
+                user=LOCAL_USER["username"], cap=ai.ask_monthly_token_cap, used=used, record=calls.append,
+            ),
         )
     finally:
         if conn is not None:
             conn.close()
+            _record_calls(config, project_dir, calls)
+
+
+def _record_calls(config, project_dir: Path, calls: list[dict]) -> None:
+    from havn.engine.database import open_warehouse
+    from havn.engine.wizard.warehouse import record_call
+
+    if not calls:
+        return
+    try:
+        conn = open_warehouse(config, project_dir)
+        try:
+            for row in calls:
+                record_call(conn, row)
+        finally:
+            conn.close()
+    except Exception as e:
+        logger.warning("Could not record the tokens this question used: %s", e)
 
 
 def accept_suggested_metric(project_dir: Path, definition: dict, path: str | None = None) -> str:

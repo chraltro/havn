@@ -11,6 +11,7 @@ from havn.engine.connector import (
     register_connector,
     validate_identifier,
 )
+from havn.engine.connector_script import comment, from_env, fstring, sql_text
 
 
 @register_connector
@@ -46,7 +47,7 @@ class PostgresConnector(BaseConnector):
         try:
             conn.execute("INSTALL postgres; LOAD postgres;")
             conn_str = self._conn_string(config)
-            conn.execute(f"ATTACH '{conn_str}' AS ext_db (TYPE POSTGRES, READ_ONLY)")
+            conn.execute(f"ATTACH '{sql_text(conn_str)}' AS ext_db (TYPE POSTGRES, READ_ONLY)")
             conn.execute(
                 "SELECT COUNT(*) FROM information_schema.tables "
                 "WHERE table_catalog = 'ext_db'"
@@ -65,7 +66,7 @@ class PostgresConnector(BaseConnector):
         try:
             conn.execute("INSTALL postgres; LOAD postgres;")
             conn_str = self._conn_string(config)
-            conn.execute(f"ATTACH '{conn_str}' AS ext_db (TYPE POSTGRES, READ_ONLY)")
+            conn.execute(f"ATTACH '{sql_text(conn_str)}' AS ext_db (TYPE POSTGRES, READ_ONLY)")
             rows = conn.execute(
                 "SELECT table_schema, table_name FROM information_schema.tables "
                 "WHERE table_catalog = 'ext_db' AND table_schema = ?",
@@ -102,12 +103,8 @@ class PostgresConnector(BaseConnector):
             validate_identifier(cdc_column, "cdc_column")
 
         # Password comes from .env via the connector framework
-        password_env = config.get("password", "")
-        if isinstance(password_env, str) and password_env.startswith("${") and password_env.endswith("}"):
-            env_var = password_env[2:-1]
-            password_line = f'password = os.environ.get("{env_var}", "")'
-        else:
-            password_line = 'password = os.environ.get("POSTGRES_PASSWORD", "")'
+        password_line = "password = " + from_env(config.get("password"), "POSTGRES_PASSWORD")
+        conn_str = fstring(f"host={host} port={port} dbname={database} user={user} password=", "password")
 
         table_list = ", ".join(f'"{t}"' for t in tables)
 
@@ -124,7 +121,7 @@ class PostgresConnector(BaseConnector):
         return f'''\
 """Auto-generated PostgreSQL ingest script.
 
-Syncs tables from {database} into {target_schema}.* via DuckDB's postgres extension.
+Syncs tables from {comment(database)} into {target_schema}.* via DuckDB's postgres extension.
 Includes retry logic and per-table error handling.
 """
 
@@ -132,16 +129,17 @@ import os
 import time
 
 {password_line}
-conn_str = f"host={host} port={port} dbname={database} user={user} password={{password}}"
+conn_str = {conn_str}
 
 db.execute("INSTALL postgres; LOAD postgres;")
 
 
 def _attach_with_retry(conn_str, max_retries=3):
     """Attach PostgreSQL with retry and exponential backoff."""
+    sql_conn_str = conn_str.replace("'", "''")
     for attempt in range(max_retries + 1):
         try:
-            db.execute(f"ATTACH '{{conn_str}}' AS pg_src (TYPE POSTGRES, READ_ONLY)")
+            db.execute(f"ATTACH '{{sql_conn_str}}' AS pg_src (TYPE POSTGRES, READ_ONLY)")
             return
         except Exception as e:
             if attempt == max_retries:

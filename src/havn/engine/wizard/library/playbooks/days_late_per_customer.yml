@@ -1,0 +1,116 @@
+id: days_late_per_customer
+version: 1
+order: 90
+provider: accounting.v1
+requires:
+  - table: bronze.acc_invoice
+    columns: [invoice_id, invoice_number, customer_id, invoice_date, due_date, paid_date, is_credit_note, amount_inc_vat]
+  - table: bronze.acc_customer
+    columns: [customer_id, customer_name]
+examples:
+  nb:
+    - Hvem betaler for sent?
+    - Hvor mange dager etter forfall betaler kundene?
+    - Betalingstid per kunde
+  en:
+    - Who pays late?
+    - How many days after the due date do customers pay?
+    - Payment time per customer
+plan:
+  title: {nb: Dager for sent betalt per kunde, en: Days paid late per customer}
+  summary:
+    nb: Hvor mange dager etter forfall hver kunde betaler i snitt, regnet over fakturaer som er gjort opp.
+    en: How many days after the due date each customer pays on average, over invoices that are settled.
+  steps:
+    nb:
+      - Henter fakturaer som er betalt i sin helhet, med datoen de ble betalt.
+      - Teller dager fra forfall til betaling for hver faktura.
+      - Regner ut gjennomsnittet per kunde.
+      - Sammenligner snittet for alle fakturaer med kilden.
+    en:
+      - Reads the invoices that are paid in full, with the date they were paid.
+      - Counts the days from the due date to the payment for each invoice.
+      - Works out the average per customer.
+      - Compares the average over all invoices with the source.
+  assumptions:
+    nb:
+      - En faktura betalt før forfall teller som minusdager.
+      - Fakturaer som ikke er betalt, og kreditnotaer, er ikke med. Se forfalt per kunde for dem som fortsatt skylder.
+      - Alle fakturaer teller likt, uansett beløp.
+    en:
+      - An invoice paid before its due date counts as minus days.
+      - Unpaid invoices and credit notes are left out. See overdue per customer for those who still owe.
+      - Every invoice counts the same, whatever the amount.
+  files:
+    - path: transform/silver/paid_invoices.sql
+      content: |
+        @config materialized=table, schema=silver
+        @description Invoices that are paid in full, with the days from the due date to the payment
+        @col days_late: Days from the due date to the payment; negative when paid early
+        @assert unique(invoice_id)
+
+        SELECT
+            i.invoice_id,
+            i.invoice_number,
+            i.invoice_date,
+            i.due_date,
+            i.paid_date,
+            i.customer_id,
+            c.customer_name,
+            i.amount_inc_vat,
+            date_diff('day', i.due_date, i.paid_date) AS days_late
+        FROM bronze.acc_invoice AS i
+        LEFT JOIN bronze.acc_customer AS c ON c.customer_id = i.customer_id
+        WHERE i.paid_date IS NOT NULL
+            AND i.due_date IS NOT NULL
+            AND NOT i.is_credit_note
+    - path: transform/gold/days_late_by_customer.sql
+      content: |
+        @config materialized=table, schema=gold
+        @description Days from the due date to the payment per customer, over settled invoices
+        @col days_late_total: Days late added up over the invoices
+        @col paid_invoices: Number of settled invoices
+        @assert row_count > 0
+        @assert unique(customer_id)
+
+        SELECT
+            customer_id,
+            customer_name,
+            SUM(days_late) AS days_late_total,
+            COUNT(*) AS paid_invoices
+        FROM silver.paid_invoices
+        GROUP BY customer_id, customer_name
+    - path: metrics/days_late.yml
+      content: |
+        metrics:
+          - name: average_days_late
+            description: Average days from the due date to the payment, per settled invoice
+            model: gold.days_late_by_customer
+            measure: SUM(days_late_total) / SUM(paid_invoices)
+            dimensions: [customer_name]
+  answer:
+    slug: days-late-per-customer
+    spec: {metrics: [average_days_late], dimensions: [customer_name], grain: null, filters: [], start: null, end: null, order_by: [average_days_late desc], limit: 5000}
+    chart: {type: bar, x: customer_name, y: average_days_late, series: null}
+    unit: {nb: dager, en: days}
+    labels:
+      nb: {customer_name: Kunde, average_days_late: Dager for sent i snitt, invoice_number: Fakturanummer, invoice_date: Fakturadato, due_date: Forfall, paid_date: Betalt, amount_inc_vat: Beløp med mva, days_late: Dager for sent}
+      en: {customer_name: Customer, average_days_late: Average days late, invoice_number: Invoice number, invoice_date: Invoice date, due_date: Due date, paid_date: Paid, amount_inc_vat: Amount incl. VAT, days_late: Days late}
+  drill:
+    sql: >-
+      SELECT invoice_number, invoice_date, due_date, paid_date, amount_inc_vat, days_late
+      FROM silver.paid_invoices
+      WHERE customer_name IS NOT DISTINCT FROM $customer_name
+      ORDER BY paid_date DESC, invoice_number
+    params: [customer_name]
+    measure_column: days_late
+    aggregate: avg
+  controls:
+    - id: invoices_days_late
+      label:
+        nb: Snittet over alle betalte fakturaer
+        en: The average over all paid invoices
+      sql: >-
+        SELECT AVG(date_diff('day', due_date, paid_date)) AS value FROM bronze.acc_invoice
+        WHERE paid_date IS NOT NULL AND due_date IS NOT NULL AND NOT is_credit_note
+      strict: true
