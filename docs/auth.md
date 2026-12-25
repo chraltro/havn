@@ -1,242 +1,108 @@
-# Authentication and Authorization
+# Authentication
 
-havn includes built-in authentication with role-based access control (RBAC). When enabled, users must log in to access the web UI and API. Roles control what actions each user can perform.
-
-## Enabling Authentication
-
-Start the server with the `--auth` flag:
+With sign-in on, people need a user name and a password to open the web UI, and a token to use the API. Their role decides what they can do. Without it, everybody who can reach the server is an administrator, which is fine on your own computer and nowhere else.
 
 ```bash
 havn serve --auth
 ```
 
-Without `--auth`, all endpoints are accessible without authentication (suitable for local development).
+havn itself speaks plain HTTP. When people reach it over a network, put a web server such as nginx or Caddy in front of it for HTTPS.
 
-## Initial Setup
+## The First User
 
-On first launch with `--auth`, no users exist. The web UI presents a setup screen to create the first admin user. Alternatively, use the API:
+The first time you open the web UI with `--auth`, it asks you to create an administrator. You can also do it on the server with `havn users create NAME PASSWORD --role admin`, or with the API:
 
 ```bash
 curl -X POST http://localhost:3000/api/auth/setup \
   -H "Content-Type: application/json" \
-  -d '{"username": "admin", "password": "your-password", "role": "admin"}'
+  -d '{"username": "admin", "password": "a-long-passphrase"}'
 ```
 
-This creates the first admin user and returns a token:
+This works only as long as there are no users. The answer holds a token, as after a sign-in.
 
-```json
-{
-  "token": "abc123...",
-  "username": "admin",
-  "role": "admin"
-}
+## Roles
+
+| Role | Can do | Permissions |
+|------|--------|-------------|
+| `viewer` | Look at tables, models, dashboards, runs and files, and run queries that only read | `read` |
+| `editor` | The same, and also edit files, build models, run scripts and jobs, import data and deploy | `read`, `write`, `execute` |
+| `admin` | Everything, including users, secrets, masking policies and row policies | `read`, `write`, `execute`, `manage_users`, `manage_secrets` |
+
+An editor can run Python on the server, so give that role only to people you trust with the machine. [Governance](governance.md) describes what is limited for editors who see masked or filtered data, and what is not.
+
+Two more things decide what somebody sees: [masking](masking.md) hides the values of a column, and [row policies](governance.md#row-policies) hide rows. A user with the attribute `simple_only` can only open the [simple view](simple-view.md).
+
+## Users
+
+Administrators manage users under **Settings > Settings**, in the section **Users**. There you can add and delete users, change their role, and set their attributes, which row policies can read. To change a display name or a password, use the API.
+
+```bash
+havn users create analyst 'a-long-passphrase' --role viewer
+havn users list
+havn users delete analyst
 ```
 
-The setup endpoint only works when no users exist. After the first user is created, additional users must be created by an admin.
+These commands open the warehouse, so stop `havn serve` first.
 
-## Roles and Permissions
+| Endpoint | Purpose |
+|----------|---------|
+| `GET /api/users` | All users, with role, attributes and last sign-in |
+| `POST /api/users` | Add one: `username`, `password`, `role`, `display_name` |
+| `PUT /api/users/{username}` | Change `role`, `password` or `display_name`. Send only what changes. |
+| `PUT /api/users/{username}/attributes` | Set attributes: `{"attributes": {"region": "north"}}` |
+| `DELETE /api/users/{username}` | Delete the user and end the user's sessions |
 
-havn defines three roles with cumulative permissions:
+A user name has letters, numbers, `_`, `.` and `-`. A password has at least 8 characters. Accounts from the time when 4 were enough can still sign in; give them a longer password.
 
-| Role | Permissions | Description |
-|------|------------|-------------|
-| `viewer` | `read` | Browse tables, view DAG, run queries (read-only) |
-| `editor` | `read`, `write`, `execute` | All viewer permissions plus run pipelines, edit files, manage data |
-| `admin` | `read`, `write`, `execute`, `manage_users`, `manage_secrets` | Full access including user management and secrets |
+A new password signs the user out everywhere. When administrators change their own password, the session they did it from stays signed in.
 
-### Permission Details
+## Tokens
 
-- **read** -- View tables, run SELECT queries, browse files, view DAG, view history
-- **write** -- Edit files, save models, create versions, manage masking policies
-- **execute** -- Run pipelines, execute scripts, trigger transforms, import data
-- **manage_users** -- Create, update, delete users
-- **manage_secrets** -- View, set, delete secrets in `.env`
-
-## Authentication Flow
-
-### Login
+Signing in returns a token. Send it with every request:
 
 ```bash
 curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username": "admin", "password": "your-password"}'
+  -d '{"username": "analyst", "password": "a-long-passphrase"}'
+
+curl http://localhost:3000/api/tables -H "Authorization: Bearer $HAVN_TOKEN"
 ```
 
-Returns:
+A token works for 30 days. There are no separate tokens for programs: make a user for the program and sign in as that user. The commands that go through a running server read the token from the environment variable `HAVN_TOKEN`.
 
-```json
-{
-  "token": "abc123...",
-  "username": "admin"
-}
-```
+`GET /api/auth/me` tells who a token belongs to. `GET /api/auth/status` tells whether sign-in is on and whether the first user is missing. It needs no token.
 
-### Using Tokens
+## Protection Against Guessing
 
-Include the token in the `Authorization` header for all subsequent requests:
+- **From one address**: 5 attempts to sign in per 60 seconds.
+- **For one user name**: 10 failed attempts per 15 minutes, counted over all addresses and without regard to upper and lower case. This also holds behind a proxy, where all requests seem to come from the same address.
 
-```bash
-curl http://localhost:3000/api/tables \
-  -H "Authorization: Bearer abc123..."
-```
+After that the answer is `429 Too many login attempts. Try again later.` It is the same whether the user exists or not. Somebody who knows a user name can therefore keep that user out for up to 15 minutes. The audit log shows each failed attempt with its address.
 
-### Token Lifetime
+Creating the first user is limited to 5 attempts per 60 seconds from one address.
 
-Tokens expire after 30 days by default. After expiration, the user must log in again to get a new token.
+Passwords are stored as PBKDF2-SHA256 hashes with 600,000 iterations and a random salt for each user. Accounts from older versions, with 100,000 iterations, get a new hash the next time they sign in. Tokens are stored as hashes as well.
 
-### Check Auth Status
+## Audit Log
 
-```bash
-curl http://localhost:3000/api/auth/status
-```
+havn records who did what in `_havn.audit_log`:
 
-Returns whether auth is enabled and whether initial setup is needed:
+- sign-ins, failed sign-ins and requests that were refused because of the role
+- queries, with the first 500 characters of the SQL
+- builds started through the API, and restored data
+- changes to users, secrets, masking policies, row policies and what the language model may see
+- connectors that are added or run
+- shared dashboards, reports, questions to Ask, and change sets
 
-```json
-{
-  "auth_enabled": true,
-  "needs_setup": false
-}
-```
+`GET /api/audit` returns it, newest first. `limit`, `user`, `action` and `resource` narrow it down. Anyone who can sign in can read it. File edits are not recorded; use git for those. Nothing is ever deleted from the log.
 
-### Get Current User
+## Secrets
 
-```bash
-curl http://localhost:3000/api/auth/me \
-  -H "Authorization: Bearer abc123..."
-```
-
-Returns:
-
-```json
-{
-  "username": "admin",
-  "role": "admin",
-  "display_name": "Admin User"
-}
-```
-
-## User Management
-
-All user management operations require the `admin` role.
-
-### List Users
-
-```bash
-curl http://localhost:3000/api/users \
-  -H "Authorization: Bearer <admin-token>"
-```
-
-Returns:
-
-```json
-[
-  {
-    "username": "admin",
-    "role": "admin",
-    "display_name": "Admin User",
-    "created_at": "2025-01-15 06:00:00",
-    "last_login": "2025-01-15 12:30:00"
-  }
-]
-```
-
-### Create User
-
-```bash
-curl -X POST http://localhost:3000/api/users \
-  -H "Authorization: Bearer <admin-token>" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "username": "analyst",
-    "password": "secure-password",
-    "role": "viewer",
-    "display_name": "Data Analyst"
-  }'
-```
-
-Username constraints: alphanumeric, underscores, dots, and hyphens. Password minimum: 8 characters when a password is set (creating a user, changing a password, first-run setup, `havn users create`). Sign-in accepts any length, so accounts created under the older 4-character rule still work; give them a longer password when convenient.
-
-### Update User
-
-```bash
-curl -X PUT http://localhost:3000/api/users/analyst \
-  -H "Authorization: Bearer <admin-token>" \
-  -H "Content-Type: application/json" \
-  -d '{"role": "editor", "display_name": "Senior Analyst"}'
-```
-
-You can update `role`, `password`, and `display_name` independently.
-
-Changing a password signs the user out everywhere: every token issued before the change is revoked. When admins change their own password, the session that sent the request stays signed in and their other sessions end.
-
-### Delete User
-
-```bash
-curl -X DELETE http://localhost:3000/api/users/analyst \
-  -H "Authorization: Bearer <admin-token>"
-```
-
-Deleting a user also revokes all their active tokens.
-
-## Password Security
-
-Passwords are stored using PBKDF2 with SHA-256 and 600,000 iterations (current OWASP guidance):
-
-- A 32-byte random salt is generated per user
-- The password is hashed with `PBKDF2(SHA256, password, salt, 600000)`
-- The hash, the salt and the iteration count are stored -- passwords are never stored in plaintext
-- Accounts created before havn stored the count were hashed with 100,000 iterations. Their next successful sign-in re-hashes the password at 600,000; nothing else changes for the user. A hash at a higher count than the default is left as it is.
-
-## Rate Limiting
-
-The login endpoint is rate-limited to prevent brute-force attacks, with two limits:
-
-- **Per client address:** 5 attempts per 60 seconds.
-- **Per username:** 10 failed attempts per 15 minutes, counted across all addresses. The username is compared case-insensitively. A successful sign-in does not count. This limit holds when attempts are spread over many addresses, or when havn runs behind a reverse proxy and every client appears to come from the same address.
-
-Either limit returns `429 Too many login attempts. Try again later.` The per-username limit applies the same way whether the username exists or not, so it does not reveal which accounts exist. Someone who knows a username can still use up its limit and keep that user from signing in for up to 15 minutes; the audit log records each failed attempt with its address.
-
-First-run setup (`POST /api/auth/setup`) is limited to 5 attempts per 60 seconds per address, and creates the first admin only once even if two requests arrive together.
-
-## Secrets Management
-
-Admin users can manage secrets (`.env` variables) through the API:
-
-### List Secrets
-
-```bash
-curl http://localhost:3000/api/secrets \
-  -H "Authorization: Bearer <admin-token>"
-```
-
-Returns keys with masked values (never exposes actual secret values in the API response).
-
-### Set a Secret
-
-```bash
-curl -X POST http://localhost:3000/api/secrets \
-  -H "Authorization: Bearer <admin-token>" \
-  -H "Content-Type: application/json" \
-  -d '{"key": "DB_PASSWORD", "value": "new-password"}'
-```
-
-### Delete a Secret
-
-```bash
-curl -X DELETE http://localhost:3000/api/secrets/DB_PASSWORD \
-  -H "Authorization: Bearer <admin-token>"
-```
-
-## Data Storage
-
-Auth data is stored in the DuckDB database under `_havn`:
-
-- `_havn.users` -- User accounts (username, password hash, salt, role)
-- `_havn.tokens` -- Active authentication tokens with expiration
+Passwords and keys for connections belong in `.env`, never in `project.yml`. Administrators manage them under **Settings > Settings**, in the section **Secrets (.env)**, with `havn secrets`, or through `GET /api/secrets`, `POST /api/secrets` and `DELETE /api/secrets/{key}`. Values are shown masked. See [Configuration](configuration.md#secrets-env).
 
 ## Related Pages
 
-- [Masking](masking) -- Data masking with role-based exemptions
-- [Configuration](configuration) -- Project configuration
-- [API Reference](api-reference) -- Full API endpoint reference
+- [Masking](masking.md): hide the values of a column
+- [Governance](governance.md): row policies and personal data
+- [Simple View](simple-view.md): people who only ask questions
+- [API Reference](api-reference.md): all endpoints with the permission they need
