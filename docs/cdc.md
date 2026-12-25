@@ -1,196 +1,91 @@
 # Change Data Capture (CDC)
 
-CDC enables incremental data extraction from external sources. Instead of re-fetching all data on every sync, havn tracks what has changed and only fetches new or modified records. This reduces load on source systems and speeds up pipelines.
+A sync that fetches a whole table every time gets slower as the table grows. With change data capture, havn remembers how far it came and fetches only what is new.
 
-## CDC Modes
+## Loading by a Watermark Column
 
-havn supports three CDC modes:
-
-### high_watermark
-
-Tracks the maximum value of a column (typically `updated_at` or `id`) and only fetches rows where the column exceeds the stored watermark.
-
-```yaml
-connectors:
-  prod_users:
-    type: postgres
-    connection: prod_postgres
-    target_schema: landing
-    tables:
-      - name: users
-        cdc_mode: high_watermark
-        cdc_column: updated_at
-```
-
-How it works:
-
-1. On first sync, all rows are fetched (no watermark stored yet)
-2. After sync, the maximum value of `updated_at` is stored as the watermark
-3. On subsequent syncs, only rows where `updated_at > <stored_watermark>` are fetched
-4. New rows are appended to the target table (not replaced)
-
-Best for: Database tables with a monotonically increasing timestamp or ID column.
-
-### file_tracking
-
-Tracks last-modified timestamps for file sources and only re-ingests when files have changed.
-
-```yaml
-connectors:
-  data_files:
-    type: csv
-    connection: local_files
-    target_schema: landing
-    tables:
-      - name: transactions
-        cdc_mode: file_tracking
-```
-
-How it works:
-
-1. On first sync, the file is read and its modification time (`mtime`) is stored
-2. On subsequent syncs, the current file `mtime` is compared against the stored value
-3. If the file has been modified, it is re-read (full replacement of the target table)
-4. If unchanged, the sync is **skipped**
-
-Supported file types: CSV, Parquet, JSON, NDJSON.
-
-### full_refresh
-
-Always fetches all data. No CDC tracking.
-
-```yaml
-connectors:
-  reference_data:
-    type: postgres
-    connection: prod_postgres
-    target_schema: landing
-    tables:
-      - name: country_codes
-        cdc_mode: full_refresh
-```
-
-Use this for small reference tables that change infrequently and are cheap to fully reload.
-
-## Configuration
-
-### In project.yml
-
-```yaml
-connectors:
-  prod_users:
-    type: postgres
-    connection: prod_postgres
-    target_schema: landing
-    schedule: "*/30 * * * *"
-    tables:
-      - name: users
-        cdc_mode: high_watermark
-        cdc_column: updated_at
-      - name: roles
-        cdc_mode: full_refresh
-      - name: permissions
-        cdc_mode: high_watermark
-        cdc_column: id
-        source_query: "SELECT id, name, level FROM permissions"
-```
-
-Table options:
-
-| Option | Type | Default | Description |
-|--------|------|---------|-------------|
-| `name` | string | required | Source table name |
-| `cdc_mode` | string | `full_refresh` | CDC mode: `high_watermark`, `file_tracking`, `full_refresh` |
-| `cdc_column` | string | `null` | Column to track (required for `high_watermark`) |
-| `source_query` | string | `null` | Custom SELECT query (default: `SELECT * FROM table`) |
-
-## CDC State
-
-CDC state is stored in `_havn.cdc_state`:
-
-| Column | Type | Description |
-|--------|------|-------------|
-| `connector_name` | VARCHAR | Connector identifier |
-| `table_name` | VARCHAR | Table being tracked |
-| `cdc_mode` | VARCHAR | Active CDC mode |
-| `watermark_value` | VARCHAR | Current high-watermark value |
-| `file_mtime` | DOUBLE | File modification timestamp |
-| `last_sync_at` | TIMESTAMP | Last successful sync time |
-| `rows_synced` | BIGINT | Rows synced in last run |
-
-## Managing CDC State
-
-### View CDC Status
+The database connectors (PostgreSQL, MySQL, Snowflake, BigQuery, Redshift and Databricks) take a `cdc_column`. Pick a column that only goes up, such as `updated_at` or an id:
 
 ```bash
-havn cdc status
+havn connect postgres --name crm --host db.example.com --database crm --user ro --password secret \
+  --tables customers,orders --set cdc_column=updated_at
 ```
 
-Shows all tracked tables with their watermarks and last sync times.
+The column must exist in every table you choose. If your tables need different columns, set up one connector for each group, or edit the generated script in `ingest/`.
 
-Filter by connector:
+What the script does:
+
+1. The first run loads the whole table and stores the highest value of the column, the watermark.
+2. Later runs fetch the rows where the column is higher than the watermark, and add them to the table.
+
+New rows are added and nothing is replaced. A row that changed in the source therefore appears twice in `landing`, once for each version. Keep the latest one in the bronze model:
+
+```sql
+@config materialized=table, schema=bronze
+
+SELECT *
+FROM landing.customers
+QUALIFY row_number() OVER (PARTITION BY customer_id ORDER BY updated_at DESC) = 1
+```
+
+Rows deleted in the source are not noticed. Load the table in full now and then if that matters, by resetting the watermark.
+
+Without a `cdc_column` the script replaces the whole table on every run. That is the simplest choice for small tables.
+
+## REST APIs
+
+The REST API connector can ask for new data only, in two ways:
+
+- The generated ingest script sends the time of the last run in the query parameter you name in `since_param`.
+- `havn poll` sends the highest value of a field in the answer (`watermark_field`). See [Streaming Ingestion](streaming.md#polling-a-rest-api).
+
+## In Your Own Script
+
+An ingest script can use the same bookkeeping. For a file that is loaded again only when it has changed:
+
+```python
+# ingest/transactions.py
+from pathlib import Path
+from havn.engine.cdc import CDCTableConfig, sync_table_file
+
+result = sync_table_file(
+    db, "files", CDCTableConfig(name="transactions"), "landing", Path("data/transactions.csv")
+)
+print(result.status, result.rows_synced)   # "skipped" when the file is unchanged
+```
+
+It reads CSV, Parquet and JSON files. For a watermark of your own, use `get_watermark` and `update_watermark` from the same module.
+
+## Seeing and Resetting the State
 
 ```bash
-havn cdc status --connector prod_users
+havn cdc status                                        # every table and its watermark
+havn cdc status --connector postgres_sync
+havn cdc reset --connector postgres_sync --table landing.customers
+havn cdc reset --connector postgres_sync               # every table of the connector
 ```
 
-### Reset Watermarks
+The generated scripts use the name of the type, such as `postgres_sync` or `snowflake_sync`, and the full name of the table. `havn cdc status` shows both. After a reset the next run loads the whole table again and replaces it.
 
-Reset all watermarks for a connector (forces full re-sync):
+In the web UI, **Data Sources** (under **Data**) has the same list, with a button to reset.
 
-```bash
-havn cdc reset --connector prod_users
-```
+| Endpoint | Permission | Purpose |
+|----------|------------|---------|
+| `GET /api/cdc` | read | The state of every table |
+| `GET /api/cdc/{connector_name}` | read | The state of one connector |
+| `POST /api/cdc/{connector_name}/reset` | write | Forget every watermark of a connector |
 
-Reset a specific table:
+The state is stored in `_havn.cdc_state`: `connector_name`, `table_name`, `cdc_mode`, `watermark_value`, `file_mtime`, `last_sync_at` and `rows_synced`.
 
-```bash
-havn cdc reset --connector prod_users --table users
-```
+## Good to Know
 
-### API Access
-
-```bash
-# View all CDC state
-curl http://localhost:3000/api/cdc
-
-# View state for a specific connector
-curl http://localhost:3000/api/cdc/prod_users
-
-# Reset watermarks
-curl -X POST http://localhost:3000/api/cdc/prod_users/reset
-```
-
-## Sync Results
-
-Each sync returns a `CDCSyncResult` with:
-
-| Field | Description |
-|-------|-------------|
-| `table` | Table name |
-| `status` | `success`, `skipped`, or `error` |
-| `rows_synced` | Number of rows synced |
-| `duration_ms` | Sync duration in milliseconds |
-| `cdc_mode` | CDC mode used |
-| `watermark_before` | Watermark value before sync |
-| `watermark_after` | Watermark value after sync |
-| `error` | Error message (if failed) |
-
-## Best Practices
-
-1. **Use `high_watermark` for large, append-heavy tables** -- Only new rows are fetched, reducing query time and network transfer.
-
-2. **Ensure the watermark column is indexed** -- The source database should have an index on the CDC column for efficient filtering.
-
-3. **Use `full_refresh` for small reference tables** -- The overhead of CDC tracking is not worth it for tables with fewer than a few thousand rows.
-
-4. **Reset watermarks after schema changes** -- If the source table schema changes, reset the watermark to re-sync all data.
-
-5. **Monitor CDC state** -- Use `havn cdc status` regularly to verify syncs are completing and watermarks are advancing.
+- The source should have an index on the watermark column, or every sync reads the whole table there.
+- A row that is saved with an older value than the watermark is never fetched. This happens when a long transaction in the source commits late.
+- Reset the watermark when the source table gets a new column. Adding rows to a table with other columns fails.
 
 ## Related Pages
 
-- [Connectors](connectors.md) -- Setting up data connectors
-- [Pipelines](pipelines.md) -- Running CDC as part of pipelines
-- [Configuration](configuration.md) -- Connector configuration in project.yml
-- [Scheduler](scheduler.md) -- Automating CDC syncs on a schedule
+- [Connectors](connectors.md): set up the source
+- [Streaming Ingestion](streaming.md): events instead of a schedule
+- [Live Models](live-models.md): apply inserts, updates and deletes to a table
+- [Sentinel](sentinel.md): notice when the source changes its columns

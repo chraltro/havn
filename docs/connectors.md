@@ -1,165 +1,100 @@
 # Connectors
 
-Connectors automate data ingestion from external sources. havn includes pre-built connectors for databases, SaaS APIs, file storage, and webhooks. Each connector tests the connection, discovers available resources, generates an ingest script, and updates `project.yml`.
+A connector loads data from a database, a service or a file into the `landing` schema. havn tests the connection, finds the tables, writes an ingest script for you and adds the connection to `project.yml`.
 
 ## Available Connectors
 
-| Connector | Type | Description |
-|-----------|------|-------------|
-| PostgreSQL | `postgres` | PostgreSQL database tables |
-| MySQL | `mysql` | MySQL/MariaDB database tables |
-| CSV Files | `csv` | Local or remote CSV files |
-| Stripe | `stripe` | Stripe payments data |
-| Shopify | `shopify` | Shopify e-commerce data |
-| HubSpot | `hubspot` | HubSpot CRM data |
-| Tripletex | `tripletex` | Customers, invoices and the general ledger from Tripletex (Norwegian accounting) |
-| Google Sheets | `google_sheets` | Google Spreadsheets |
-| REST API | `rest_api` | Generic REST API endpoints |
-| S3/GCS | `s3_gcs` | Amazon S3 or Google Cloud Storage files |
-| Webhook | `webhook` | Receive webhook data via HTTP POST |
-| Snowflake | `snowflake` | Snowflake data warehouse (Arrow transfer) |
-| BigQuery | `bigquery` | Google BigQuery (Arrow transfer) |
-| Redshift | `redshift` | Amazon Redshift (via DuckDB postgres extension) |
+| Connector | Type | What it loads |
+|-----------|------|---------------|
+| PostgreSQL | `postgres` | Tables from a PostgreSQL database |
+| MySQL | `mysql` | Tables from a MySQL or MariaDB database |
+| Snowflake | `snowflake` | Tables from Snowflake |
+| Google BigQuery | `bigquery` | Tables from BigQuery |
+| Amazon Redshift | `redshift` | Tables from Redshift |
+| Databricks | `databricks` | Tables from a Databricks SQL warehouse or Unity Catalog |
+| CSV / File Upload | `csv` | One CSV, Parquet or JSON file, from disk or a URL |
+| S3 / GCS | `s3_gcs` | CSV, Parquet or JSON files in an S3 or Google Cloud Storage bucket |
+| Google Sheets | `google_sheets` | One sheet of a public or shared spreadsheet |
+| REST API | `rest_api` | JSON, CSV or Parquet from an HTTP address, page by page if needed |
+| Webhook | `webhook` | Data that another service sends to havn |
+| Stripe | `stripe` | Charges, customers, invoices, subscriptions and more |
+| Shopify | `shopify` | Orders, products, customers |
+| HubSpot | `hubspot` | Contacts, companies, deals |
+| Tripletex | `tripletex` | Customers, invoices and the general ledger (Norwegian accounting) |
+| Sample company | `demo_accounting` | Invented accounting data for a Norwegian company, to try havn with |
 
-List all available connectors:
-
-```bash
-havn connectors available
-```
+`havn connectors available` prints the list. `havn connect <type>` without parameters prints the parameters of that type.
 
 ## Setting Up a Connector
 
-### Interactive Setup
+### In the Web UI
 
-Use `havn connect` to set up a connector interactively:
+Open **Data Sources** under **Data**. It offers three ways in:
+
+- **Upload file**: load one CSV, Parquet or JSON file once. You see the first rows before you import.
+- **Database Import**: copy one table once from PostgreSQL, MySQL or SQLite.
+- **Recurring Connector**: choose a connector, fill in its parameters, test the connection, pick the tables, and set a schedule.
+
+**Manage Connectors** lists the connectors you have, with buttons to sync, test, regenerate the script and remove.
+
+### On the Command Line
 
 ```bash
-# PostgreSQL
 havn connect postgres --host localhost --database mydb --user admin --password secret
-
-# Stripe
 havn connect stripe --api-key sk_live_xxx
-
-# CSV file
 havn connect csv --path /data/customers.csv
-
-# Google Sheets
 havn connect google-sheets --set spreadsheet_id=1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgVE2upms
-
-# With JSON config
-havn connect postgres --config '{"host":"db.prod","database":"app","user":"ro","password":"s3cret"}'
-
-# From a config file
+havn connect s3-gcs --path s3://my-bucket/data/ --set aws_access_key_id=... --set aws_secret_access_key=...
+havn connect rest-api --url https://api.example.com/v1/data --set auth_header="Bearer ..."
 havn connect postgres --config ./postgres.json
 ```
 
-The setup process:
+`--config` takes a JSON object, as a file or as text. `--set key=value` sets any parameter of the connector and can be repeated. These options are shortcuts for the common ones: `--host`, `--port`, `--database`, `--user`, `--password`, `--url`, `--api-key`, `--token` (the parameter `access_token`) and `--path`.
 
-1. **Tests the connection** -- Verifies credentials and connectivity
-2. **Discovers resources** -- Lists available tables, endpoints, or sheets
-3. **Generates an ingest script** -- Creates `ingest/connector_<name>.py`
-4. **Updates project.yml** -- Adds the connection and creates a sync stream
-5. **Stores secrets in .env** -- Passwords and API keys go to `.env`, not `project.yml`
+| Option | Meaning |
+|--------|---------|
+| `--name`, `-n` | Name of the connection. Made from the type and the database if you leave it out |
+| `--tables`, `-t` | Tables to load, separated by commas. All of them if you leave it out |
+| `--schema`, `-s` | Target schema (default: `landing`) |
+| `--schedule` | Cron schedule for the sync |
+| `--test` | Only test the connection |
+| `--discover` | Only list what the source has |
 
-### Configuration Options
+### What It Creates
 
-```bash
-havn connect <type> [OPTIONS]
-
-Options:
-  --name, -n          Connection name (default: auto-generated)
-  --tables, -t        Comma-separated tables to sync
-  --schema, -s        Target schema (default: landing)
-  --schedule          Cron schedule for automatic sync
-  --test              Only test the connection
-  --discover          Only list available resources
-  --config, -c        JSON string or file path with params
-  --set key=value     Set individual parameters (repeatable)
-```
-
-Convenience shortcuts for common parameters:
-
-```bash
-  --host              Hostname
-  --port              Port number
-  --database          Database name
-  --user              Username
-  --password          Password
-  --url               URL
-  --api-key           API key
-  --token             Access token
-  --path              File or bucket path
-```
+1. `ingest/connector_<name>.py`, an ordinary ingest script. You may edit it. **Regenerate** overwrites it.
+2. An entry under `connections:` in `project.yml`.
+3. A stream `sync-<name>` in `project.yml`, which runs the script and then builds every model. Most connectors have a default schedule, such as `0 6 * * *` for the databases; the scheduler has to be running for it to matter. See [Scheduler](scheduler.md).
+4. Secrets in `.env`. A password, key or token is saved there under a name such as `PROD_POSTGRES_PASSWORD`, and `project.yml` and the script refer to that name.
 
 ## Managing Connectors
 
-### List Configured Connectors
-
 ```bash
-havn connectors list
+havn connectors list                       # the connectors in project.yml
+havn connectors test prod_postgres         # does the connection still work?
+havn connectors sync prod_postgres         # run the ingest script now
+havn connectors regenerate prod_postgres   # write the ingest script again
+havn connectors remove prod_postgres       # delete the script, the connection and the stream
 ```
 
-Shows all connectors in `project.yml` with their type, script path, and status.
+`regenerate` reads the parameters from `project.yml`, asks the source for its tables again and loads all of them into `landing`. If you chose certain tables or another schema at setup, correct the script afterwards.
 
-### Test a Connection
+## Loading Only New Rows
 
-```bash
-havn connectors test prod_postgres
-```
-
-Verifies that the connection still works with the stored credentials.
-
-### Sync Data
+The database connectors take a `cdc_column`, such as `updated_at`. The script then fetches only the rows with a higher value than last time. See [Change Data Capture](cdc.md).
 
 ```bash
-havn connectors sync prod_postgres
+havn connect postgres --name crm --host db.example.com --database crm --user ro --password secret \
+  --tables customers,orders --set cdc_column=updated_at
 ```
-
-Runs the generated ingest script for a connector.
-
-### Regenerate Script
-
-```bash
-havn connectors regenerate prod_postgres
-```
-
-Re-discovers resources and regenerates the ingest script. Useful when the connector code is updated or configuration changes.
-
-### Remove a Connector
-
-```bash
-havn connectors remove prod_postgres
-```
-
-Deletes the ingest script and removes the connection from `project.yml`.
-
-## Connector Architecture
-
-Each connector implements the `BaseConnector` contract:
-
-- `test_connection(config)` -- Verify the connection works
-- `discover(config)` -- List available tables/resources
-- `generate_script(config, tables, target_schema)` -- Emit a Python ingest script
-
-The generated ingest script is a standard havn Python script that uses the `db` DuckDB connection. You can customize it after generation.
-
-### Secret Handling
-
-Connector parameters marked as `secret` (passwords, API keys, tokens) are:
-
-1. Stored in `.env` as environment variables (e.g., `PROD_POSTGRES_PASSWORD=...`)
-2. Referenced in `project.yml` as `${ENV_VAR_NAME}` placeholders
-3. Never written to `project.yml` in plaintext
 
 ## Webhook Connector
-
-The webhook connector receives data via HTTP POST and stores it in a landing table:
 
 ```bash
 havn connect webhook --name orders_webhook --set table_name=orders
 ```
 
-Once configured, send data to the webhook endpoint. The last part of the URL names the inbox table, so it must match `table_name`. The server refuses a request without the shared secret:
+Other services can now send JSON to the server. The last part of the address names the table, so it must be the same as `table_name`. A request without the shared secret is refused:
 
 ```bash
 export HAVN_WEBHOOK_SECRET=change-me      # set where `havn serve` runs
@@ -170,62 +105,64 @@ curl -X POST http://localhost:3000/api/webhook/orders \
   -d '{"order_id": 123, "amount": 99.99}'
 ```
 
-Use `HAVN_WEBHOOK_SECRET_ORDERS` to set a secret for one webhook only. For local development, `HAVN_WEBHOOK_OPEN=true` turns the check off. Payloads are capped at 5 MB.
+The data arrives in `landing.orders_inbox` with the columns `id`, `received_at` and `payload` (JSON). The connector's ingest script moves it on to `landing.orders`.
 
-Data is stored in `landing.<name>_inbox` (here `landing.orders_inbox`) with columns: `id`, `received_at`, `payload` (JSON).
+`HAVN_WEBHOOK_SECRET_ORDERS` sets a secret for this webhook only. `HAVN_WEBHOOK_OPEN=true` turns the check off, for development on your own machine. One request can hold up to 5 MB.
+
+For many small events there is a second endpoint that collects them in batches; see [Streaming Ingestion](streaming.md#webhooks).
 
 ## Warehouse Connectors
 
-Install optional dependencies for warehouse connectors:
+Some need an extra Python package:
+
+| Connector | Install |
+|-----------|---------|
+| Snowflake | `pip install "havn[snowflake]"` |
+| BigQuery | `pip install "havn[bigquery]"` |
+| Databricks | `pip install databricks-sql-connector` |
+| Redshift | Nothing. It uses DuckDB's Postgres extension |
 
 ```bash
-pip install havn[snowflake]     # Snowflake
-pip install havn[bigquery]      # BigQuery
-pip install havn[redshift]      # Redshift (uses DuckDB postgres extension, no extra deps)
-pip install havn[warehouses]    # All warehouse connectors
-```
+havn connect snowflake --user myuser --password secret --database PROD \
+  --set account=xy12345.eu-west-1 --set warehouse=COMPUTE_WH --tables customers,orders
 
-### Snowflake
+havn connect bigquery --set project=my-gcp-project --set dataset=analytics \
+  --set credentials_json=<base64 of the service account key> --tables events,users
 
-```bash
-havn connect snowflake --set account=xy12345.us-east-1 --set warehouse=COMPUTE_WH \
-  --user myuser --password secret --database PROD --tables customers,orders
-```
-
-Supports full and CDC incremental sync. Data is transferred via Arrow (`fetch_arrow_all()`) for high throughput.
-
-### BigQuery
-
-```bash
-havn connect bigquery --set project_id=my-gcp-project --set dataset=analytics \
-  --set service_account_b64=<base64-encoded-json> --tables events,users
-```
-
-Uses Arrow transfer via `to_arrow()`. Service account credentials are base64-encoded and stored in `.env`.
-
-### Redshift
-
-```bash
 havn connect redshift --host my-cluster.abc123.us-east-1.redshift.amazonaws.com \
   --database analytics --user admin --password secret --tables orders,products
+
+havn connect databricks --host adb-123.4.azuredatabricks.net --token dapi... \
+  --set http_path=/sql/1.0/warehouses/abc123 --set catalog=main --tables orders
 ```
 
-Uses DuckDB's built-in postgres extension for direct connectivity with no additional Python dependencies.
+## API
 
-## Connector Health
+| Endpoint | Permission | Purpose |
+|----------|------------|---------|
+| `GET /api/connectors/available` | read | Connector types and their parameters |
+| `GET /api/connectors` | read | Connectors in this project |
+| `GET /api/connectors/health` | read | Last run of every ingest script |
+| `POST /api/connectors/test` | execute | Test a connection: `connector_type`, `config` |
+| `POST /api/connectors/discover` | execute | List what the source has: `connector_type`, `config` |
+| `POST /api/connectors/setup` | execute | Set one up: also `connection_name`, `tables`, `target_schema`, `schedule` |
+| `POST /api/connectors/sync/{connection_name}` | execute | Run it now |
+| `POST /api/connectors/regenerate/{connection_name}` | execute | Write the script again |
+| `DELETE /api/connectors/{connection_name}` | write | Remove it |
 
-Check the last sync status for each connector:
+For a one-time import, `POST /api/upload` takes a file as form data and saves it in `data/` in the project. `POST /api/import/preview-file` and `POST /api/import/file` then take its `file_path`, and the import also a `target_schema` and a `target_table`. `POST /api/import/from-connection` copies one table from a database: `connection_type`, `params`, `source_table`, `target_schema`, `target_table`.
 
-```bash
-# Via API
-curl http://localhost:3000/api/connectors/health
-```
+## Writing Your Own
 
-Returns the most recent run status, timestamp, and duration for each ingest script.
+For one source, write an [ingest script](pipelines.md). To add a connector type to havn itself, subclass `BaseConnector` in `src/havn/engine/connector.py`:
+
+- `test_connection(config)` checks that the connection works
+- `discover(config)` lists the tables
+- `generate_script(config, tables, target_schema)` returns the ingest script
 
 ## Related Pages
 
-- [CDC](cdc.md) -- Incremental sync with change data capture
-- [Configuration](configuration.md) -- Connection configuration in project.yml
-- [Pipelines](pipelines.md) -- Running connectors as pipeline steps
-- [API Reference](api-reference.md) -- Connector API endpoints
+- [Change Data Capture](cdc.md): fetch only what changed
+- [Streaming Ingestion](streaming.md): events as they happen
+- [Pipelines](pipelines.md): ingest scripts and what runs when
+- [Configuration](configuration.md): connections in project.yml
