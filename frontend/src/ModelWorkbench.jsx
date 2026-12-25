@@ -376,7 +376,7 @@ export default function ModelWorkbench({
       </div>
 
       {/* Action bar */}
-      <div style={s.actions}>
+      <div style={s.actions} data-havn-hint="editor-toolbar">
         <span style={s.status} title={status.text}>
           <Dot tone={status.tone} />
           <span style={s.ellipsis}>{status.text}</span>

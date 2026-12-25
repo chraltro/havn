@@ -79,7 +79,7 @@ export const HINTS = [
   },
   {
     id: "dag-intro",
-    text: "This shows how your models depend on each other. Click any node to jump to its source file.",
+    text: "This shows how your models depend on each other. Click a node to see its columns and lineage, double-click it to open its file.",
     action: null,
     target: "[data-havn-hint='dag-canvas']",
     priority: 10,
@@ -95,7 +95,7 @@ export const HINTS = [
   },
   {
     id: "keyboard-shortcuts",
-    text: "Tip: use Alt+1 through Alt+5 to switch between tabs quickly.",
+    text: "Tip: use Alt+1 through Alt+6 to switch between sections quickly.",
     action: null,
     target: "[data-havn-hint='tab-bar']",
     priority: 12,

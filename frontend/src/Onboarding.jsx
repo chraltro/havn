@@ -22,7 +22,7 @@ const ONBOARDING_STEPS = [
   {
     id: "welcome",
     title: "Welcome to havn",
-    description: "Your entire data warehouse lives in one file on your machine. No cloud, no accounts, no data leaving your network.\nThis quick tour gets you oriented in under a minute.",
+    description: "You run havn yourself: there is no havn cloud to sign up for. Your data leaves only when you choose to send it somewhere.\nThis quick tour gets you oriented in under a minute.",
     illustration: "welcome",
     navigate: "Overview",
     highlight: null,

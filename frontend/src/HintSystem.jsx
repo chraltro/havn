@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from "react";
+import React, { createContext, useContext, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { HINTS } from "./hints";
 
 const STORAGE_KEY = "havn_dismissed_hints";
@@ -206,11 +206,10 @@ export function useHintSettings() {
  */
 export function useActiveHint() {
   const ctx = useContext(HintContext);
-  if (!ctx || !ctx.activeHintId) return null;
-  const hint = HINTS.find((h) => h.id === ctx.activeHintId);
-  if (!hint) return null;
-  return {
-    ...hint,
-    dismiss: () => ctx.dismiss(hint.id),
-  };
+  const id = ctx?.activeHintId;
+  const dismiss = ctx?.dismiss;
+  return useMemo(() => {
+    const hint = id && HINTS.find((h) => h.id === id);
+    return hint ? { ...hint, dismiss: () => dismiss(hint.id) } : null;
+  }, [id, dismiss]);
 }

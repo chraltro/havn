@@ -7,7 +7,7 @@ export function ToolEntry({ tool }) {
   const [expanded, setExpanded] = useState(false);
   const hasDetail = tool.detail || tool.toolInput;
   return (
-    <div style={{ display: "inline-flex", flexDirection: "column", gap: "2px" }}>
+    <div style={{ display: "inline-flex", flexDirection: "column", gap: "2px", maxWidth: "100%", minWidth: 0 }}>
       <span
         style={{ ...st.toolChip, cursor: hasDetail ? "pointer" : "default" }}
         {...(hasDetail ? { ...linkProps(() => setExpanded(!expanded), `${tool.name} details`), "aria-expanded": expanded } : {})}

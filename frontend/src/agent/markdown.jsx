@@ -23,7 +23,7 @@ export function renderMarkdown(text, actions) {
             tableLines.push(lines[li]);
             li++;
           }
-          parts.push(renderTable(tableLines, parts.length));
+          parts.push(renderTable(tableLines, parts.length, actions));
           continue;
         }
         if (li > 0 && parts.length > 0 && !React.isValidElement(parts[parts.length - 1])) {
@@ -53,7 +53,7 @@ export function renderMarkdown(text, actions) {
 }
 
 /** Render a markdown table from lines like | col1 | col2 | */
-function renderTable(lines, keyBase) {
+function renderTable(lines, keyBase, actions) {
   if (lines.length === 0) return null;
   const parseRow = (line) =>
     line.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split("|").map((c) => c.trim());
@@ -66,7 +66,7 @@ function renderTable(lines, keyBase) {
       <thead>
         <tr>
           {headerCells.map((cell, i) => (
-            <th key={i} style={st.th}>{cell}</th>
+            <th key={i} style={st.th}>{renderInline(cell, `${keyBase}-h${i}`, actions)}</th>
           ))}
         </tr>
       </thead>
@@ -74,7 +74,7 @@ function renderTable(lines, keyBase) {
         {bodyRows.map((row, ri) => (
           <tr key={ri}>
             {row.map((cell, ci) => (
-              <td key={ci} style={st.td}>{cell}</td>
+              <td key={ci} style={st.td}>{renderInline(cell, `${keyBase}-${ri}-${ci}`, actions)}</td>
             ))}
           </tr>
         ))}
@@ -127,7 +127,7 @@ function renderInline(text, keyBase, actions) {
         </a>
       );
     } else if (token.type === "bold") {
-      parts.push(<strong key={`${keyBase}-b-${ki++}`} style={{ fontWeight: 600 }}>{token.text}</strong>);
+      parts.push(<strong key={`${keyBase}-b-${ki++}`} style={{ fontWeight: 600 }}>{renderInline(token.text, `${keyBase}-b-${ki}`, actions)}</strong>);
     } else if (token.type === "code") {
       const link = _tryLink(token.text, keyBase, ki, actions);
       if (link) { parts.push(link); ki++; }
