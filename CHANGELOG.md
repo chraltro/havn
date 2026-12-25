@@ -42,6 +42,12 @@ All notable changes to havn are documented in this file.
   is in `havn schedule --history`. `havn schedule` also starts when reports are
   the only thing scheduled.
 
+- **Values typed in a connector form could become code** in the script havn
+  writes for it, for every connector that takes an address, a database name or
+  the like. They are now always data. A quote in a password or a path no longer
+  breaks the script either, nor does a space in a Google sheet's name, and a
+  Shopify token is sent only to a `myshopify.com` address. Run
+  `havn connectors regenerate NAME` to write an existing script again.
 - **A scheduled run could fail without an alert** when it never got started, for
   example because its models form a cycle or the warehouse was locked, and a
   scheduled report always did. Both now send `alerts.on_failure`. The scheduler
