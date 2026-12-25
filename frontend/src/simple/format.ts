@@ -51,10 +51,14 @@ export function signed(locale: Locale, v: number): string {
   return (v > 0 ? "+" : "") + amount(locale, v);
 }
 
-/** A figure with what it counts. English sets the percent sign against the number, Norwegian apart. */
-export function measured(locale: Locale, v: number, unit?: string | null): string {
-  if (!unit) return figure(locale, v);
-  return figure(locale, v) + (unit === "%" && locale === "en" ? "" : "\u00a0") + unit;
+/**
+ * A figure with what it counts. English sets the percent sign against the number, Norwegian apart.
+ * Give `beside` for a number that is read together with others.
+ */
+export function measured(locale: Locale, v: number, unit?: string | null, beside: number[] = [v]): string {
+  const text = figures(locale, beside)(v);
+  if (!unit) return text;
+  return text + (unit === "%" && locale === "en" ? "" : "\u00a0") + unit;
 }
 
 // Dates without an offset are calendar dates: read and written in UTC, so no
