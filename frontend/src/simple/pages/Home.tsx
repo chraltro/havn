@@ -14,6 +14,7 @@ import PageFoot from "../parts/PageFoot";
 import SourcesLine from "../parts/SourcesLine";
 import { navigate } from "../route";
 import type { Home as HomeData } from "../types";
+import { homeKey } from "../seen";
 import { useLoad } from "./useLoad";
 import { isUnused, useStart } from "./useStart";
 
@@ -29,7 +30,7 @@ const OPEN = {
 
 export default function Home() {
   const { locale, t } = useCopy();
-  const { data, setData, failure, reload } = useLoad<HomeData>(() => simple.home(locale), [locale]);
+  const { data, setData, failure, reload } = useLoad<HomeData>(() => simple.home(locale), [locale], () => homeKey(locale));
   const { front, reload: reloadFront } = useFront();
   const [allOpen, setAllOpen] = useState(false);
   const [checking, setChecking] = useState<string[]>([]);

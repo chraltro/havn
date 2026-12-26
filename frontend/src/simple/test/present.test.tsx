@@ -8,6 +8,7 @@ import Present, { screens } from "../pages/Present";
 import type { Dashboard as DashboardData, DashboardList, Tile } from "../dashboards";
 import { serve, show, type Handler } from "./helpers";
 import recorded from "./dashboard.json";
+import { seen } from "../seen";
 
 const ID = recorded.dashboard.id;
 const board = (over: Partial<DashboardData> = {}) => ({ ...(structuredClone(recorded.dashboard) as unknown as DashboardData), ...over });
@@ -43,6 +44,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  seen.forget();
   vi.unstubAllGlobals();
   localStorage.clear();
   window.history.replaceState(null, "", "/");
@@ -169,7 +171,7 @@ describe("the front page", () => {
     show(<Home />);
     await userEvent.setup().click(await screen.findByRole("button", { name: "I fjor" }));
     await waitFor(() => expect(calls.some((c) => c.at.includes(`/dashboards/${ID}?period=last_year`))).toBe(true));
-    expect(localStorage.length).toBe(1);
+    expect(localStorage.getItem(`havn_simple_period_${ID}`)).toBe("last_year");
   });
 
   it("offers to make another, and asks also when only an engineer's tables are there", async () => {

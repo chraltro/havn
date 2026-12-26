@@ -189,7 +189,8 @@ export default function LoginPage({ onLogin, needsSetup }) {
 }
 
 const loud = {
-  backdrop: { display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", background: "var(--havn-bg)", fontFamily: "var(--havn-font)" },
+  // The screen the browser's bars leave free, which on a phone is less than 100vh, and room to grow when the form is taller.
+  backdrop: { display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100dvh", boxSizing: "border-box", background: "var(--havn-bg)", fontFamily: "var(--havn-font)" },
   card: { width: "360px", padding: "36px", background: "var(--havn-bg-secondary)", border: "1px solid var(--havn-border)", borderRadius: "var(--havn-radius-lg)", display: "flex", flexDirection: "column", gap: "16px", boxShadow: "0 4px 24px rgba(0,0,0,0.15)" },
   logo: { display: "flex", flexDirection: "column", alignItems: "center", fontSize: "36px", fontWeight: 800, fontFamily: "var(--havn-font)", color: "var(--havn-accent)", textAlign: "center", letterSpacing: "-2px" },
   subtitle: { fontSize: "13px", color: "var(--havn-text-secondary)", textAlign: "center", marginBottom: "4px" },
@@ -203,8 +204,9 @@ const loud = {
 /** The simple view's panel, fields and button. */
 const quiet = {
   backdrop: loud.backdrop,
-  card: { width: "400px", maxWidth: "100vw", padding: "32px", background: "var(--havn-bg-tertiary)", border: "1px solid var(--havn-border)", borderRadius: "var(--havn-radius-lg)", display: "flex", flexDirection: "column", gap: "20px" },
-  logo: { display: "flex", flexDirection: "column", alignItems: "center", fontSize: "26px", fontWeight: 500, color: "var(--havn-text)", letterSpacing: "-0.015em" },
+  // Tighter on a short screen, so that creating the account needs no scrolling.
+  card: { width: "400px", maxWidth: "100vw", padding: "clamp(20px, 4dvh, 32px) clamp(20px, 7vw, 32px)", background: "var(--havn-bg-tertiary)", border: "1px solid var(--havn-border)", borderRadius: "var(--havn-radius-lg)", display: "flex", flexDirection: "column", gap: "clamp(12px, 2.4dvh, 20px)" },
+  logo: { display: "flex", flexDirection: "column", alignItems: "center", fontSize: "26px", fontWeight: 500, lineHeight: 1.2, color: "var(--havn-text)", letterSpacing: "-0.015em" },
   subtitle: { fontSize: "16px", color: "color-mix(in srgb, var(--havn-text) 30%, var(--havn-text-secondary))", textAlign: "center" },
   error: { ...loud.error, borderRadius: "var(--havn-radius)", color: "color-mix(in srgb, var(--havn-text) 25%, var(--havn-red))", fontSize: "15px" },
   fieldGroup: { display: "flex", flexDirection: "column", gap: "6px" },

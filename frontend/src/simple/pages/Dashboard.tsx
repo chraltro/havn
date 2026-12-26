@@ -4,7 +4,9 @@ import { useCopy } from "../context";
 import {
   chosenPeriod,
   choosePeriod,
+  dashboardKey,
   dashboards,
+  readAhead,
   type Dashboard as DashboardData,
   type DashboardList,
   type Tile as TileData,
@@ -80,7 +82,11 @@ export default function Dashboard({ id }: { id: string }) {
   const period = useRef(chosenPeriod(id));
   const [chosen, setChosen] = useState(period.current);
   const [waiting, setWaiting] = useState(false);
-  const { data, setData, failure, reload } = useLoad<DashboardData>(() => dashboards.get(id, period.current, locale), [id, locale]);
+  const { data, setData, failure, reload } = useLoad<DashboardData>(
+    () => dashboards.get(id, period.current, locale),
+    [id, locale],
+    () => dashboardKey(id, period.current, locale),
+  );
   const [list, setList] = useState<DashboardList | null>(null);
   const [editing, setEditing] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -99,6 +105,13 @@ export default function Dashboard({ id }: { id: string }) {
 
   useStaleChecks(data?.tiles, reload);
   const updating = !!data?.refresh.running;
+  const ahead = useRef(data);
+  ahead.current = data;
+  const shownPeriod = data?.period.id;
+  useEffect(() => {
+    if (!ahead.current || !shownPeriod || updating || empty) return;
+    return readAhead(ahead.current, locale);
+  }, [shownPeriod, updating, empty, locale]);
   useProgress(updating, () => dashboards.progress(id), reload, (refresh) => setData((d) => d && { ...d, refresh }));
   // Said to whoever saw it start.
   const [fresh, setFresh] = useState(false);

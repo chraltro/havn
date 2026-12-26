@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { spanText } from "../../charts/format";
 import { COLOR_THEMES } from "../../themes";
 import { useCopy } from "../context";
-import { chosenPeriod, dashboards, type Dashboard as DashboardData, type Tile as TileData } from "../dashboards";
+import { chosenPeriod, dashboardKey, dashboards, type Dashboard as DashboardData, type Tile as TileData } from "../dashboards";
 import Button from "../parts/Button";
 import Heading from "../parts/Heading";
 import LoadState from "../parts/LoadState";
@@ -74,7 +74,11 @@ const isDark = () => getComputedStyle(document.documentElement).colorScheme.incl
 export default function Present({ id }: { id: string }) {
   const { locale, t } = useCopy();
   const periodName = usePeriodName();
-  const { data, failure, reload } = useLoad<DashboardData>(() => dashboards.get(id, chosenPeriod(id), locale), [id, locale]);
+  const { data, failure, reload } = useLoad<DashboardData>(
+    () => dashboards.get(id, chosenPeriod(id), locale),
+    [id, locale],
+    () => dashboardKey(id, chosenPeriod(id), locale),
+  );
   const [at, setAt] = useState(0);
   // Null follows the theme the reader has.
   const [dark, setDark] = useState<boolean | null>(null);

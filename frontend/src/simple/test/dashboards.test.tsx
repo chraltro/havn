@@ -10,6 +10,7 @@ import type { Dashboard as DashboardData, DashboardList, Tile as TileData } from
 import { serve, show, type Handler } from "./helpers";
 // Recorded from a running server: the sample company, Norwegian.
 import recorded from "./dashboard.json";
+import { seen } from "../seen";
 
 const plain = (s: string | null) => (s ?? "").replace(/[\u00a0\u202f]/g, " ");
 const board = (over: Partial<DashboardData> = {}) => ({ ...(structuredClone(recorded.dashboard) as unknown as DashboardData), ...over });
@@ -23,6 +24,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  seen.forget();
   vi.unstubAllGlobals();
   localStorage.clear();
   window.history.replaceState(null, "", "/");

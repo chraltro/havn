@@ -199,7 +199,8 @@ h1 + .sv-lead, h1 + .sv-rows { margin-top: var(--sv-4); }
 
 /* ── First page ── */
 
-.sv-first { display: flex; flex-direction: column; align-items: center; min-height: calc(100vh - 56px); padding: 16vh var(--sv-side) var(--sv-6); text-align: center; }
+/* The part of the screen the browser's own bars leave free: on a phone 100vh is more than that. */
+.sv-first { display: flex; flex-direction: column; align-items: center; min-height: calc(100vh - 56px); min-height: calc(100dvh - 56px); padding: 16vh var(--sv-side) var(--sv-6); padding-top: 16dvh; text-align: center; }
 .sv-first .sv-lead { margin: var(--sv-4) auto var(--sv-8); }
 .sv-first .sv-error { margin-top: var(--sv-4); justify-content: center; }
 .sv-first .sv-foot { margin-top: auto; padding-top: var(--sv-8); }
@@ -475,11 +476,21 @@ label.sv-option .sv-option-text { grid-column: 2; }
   /* Edge to edge: the page's margin is the panel's own. */
   .sv .sv-panel, .sv .sv-tile { margin-inline: calc(-1 * var(--sv-side)); padding: var(--sv-6) var(--sv-side); border-inline: 0; border-radius: 0; }
   .sv-cards, .sv-grid-tiles { gap: var(--sv-3); }
-  .sv-ask-row { flex-wrap: wrap; }
-  .sv-ask-row input { flex-basis: 100%; }
-  .sv-ask-row .sv-btn { flex: 1; min-height: 48px; }
+  .sv-ask-row { gap: var(--sv-2); }
+  .sv-ask-row input { height: 48px; padding: 0 14px; font-size: 16px; }
+  .sv-ask-row .sv-btn { flex: none; min-height: 48px; padding: 0 18px; }
   .sv-ask-ready { flex-direction: column; }
   .sv-open li > :first-child { flex-basis: 100%; }
+  /* The first numbers are on the first screen: less air above them, and the periods in one row that moves sideways. */
+  .sv-home { padding-top: var(--sv-3); }
+  .sv-home .sv-ask { margin: 0 auto var(--sv-6); }
+  .sv-home .sv-ask-row { margin-top: var(--sv-2); }
+  .sv-home .sv-ask-ready { flex-direction: row; flex-wrap: nowrap; gap: var(--sv-4); margin-top: var(--sv-3); margin-inline: calc(-1 * var(--sv-side)); padding-inline: var(--sv-side); overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+  .sv-home .sv-open { margin-bottom: var(--sv-4); }
+  .sv-periods:not(:has(.sv-own-dates)) { flex-wrap: nowrap; margin-inline: calc(-1 * var(--sv-side)); padding-inline: var(--sv-side); overflow-x: auto; scrollbar-width: none; }
+  .sv-periods:not(:has(.sv-own-dates)) > * { flex: none; }
+  .sv-ask-ready::-webkit-scrollbar, .sv-periods::-webkit-scrollbar { display: none; }
+  .sv-front .sv-dash-head { display: block; margin-bottom: var(--sv-3); }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,6 +1,7 @@
 import { request } from "../api";
 import type { ChartConfig } from "../charts/types";
 import { safeGetItem, safeSetItem } from "../safeStorage";
+import { seen } from "./seen";
 import type { Check, FigureOf, Locale, Picture, Table, Unfinished } from "./types";
 
 /* Dashboards as the server gives them, and the calls that change them. */
@@ -174,3 +175,39 @@ const KEY = "havn_simple_period_";
 /** The period this reader last chose, which is theirs alone: the next one to open the dashboard chooses for themselves. */
 export const chosenPeriod = (id: string): string | null => safeGetItem(KEY + id);
 export const choosePeriod = (id: string, period: string) => safeSetItem(KEY + id, period);
+
+/** What a dashboard read in one period is kept under, on every page that shows it. */
+export const dashboardKey = (id: string, period: string | null, locale: Locale) => `dashboard\n${id}\n${period ?? ""}\n${locale}`;
+export const listKey = (locale: Locale) => `dashboards\n${locale}`;
+
+const FRONT = "havn_simple_front";
+
+/** The dashboard the front page showed last, so that it can be asked for before the list has said which it is. */
+export const lastFront = (): string | null => safeGetItem(FRONT) || null;
+export const rememberFront = (id: string | null) => safeSetItem(FRONT, id ?? "");
+
+/**
+ * Reads the other usual periods behind the one on the screen, one at a time, so
+ * that choosing one shows its numbers at once. Returns what stops it.
+ */
+export function readAhead(shown: Dashboard, locale: Locale): () => void {
+  const { id } = shown;
+  // Read without a period, it is also what choosing the period it came back with shows.
+  const own = dashboardKey(id, shown.period.id, locale);
+  if (!seen.has(own)) seen.put(own, shown);
+  let stopped = false;
+  const next = async () => {
+    for (const period of PERIODS) {
+      if (stopped || document.hidden) return;
+      const key = dashboardKey(id, period, locale);
+      if (seen.has(key)) continue;
+      const got = await dashboards.get(id, period, locale).catch(() => null);
+      if (got && !seen.has(key)) seen.put(key, got);
+    }
+  };
+  const timer = setTimeout(next, 400);
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+}

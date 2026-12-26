@@ -184,7 +184,37 @@ def simple_config() -> dict:
 def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
     _require_enabled()
     user = _require_permission(request, "read")
-    from havn.engine.wizard import answers, sessions, warehouse
+    from havn.engine.dashboards import remembered
+    from havn.engine.dashboards.windows import workspace_today
+    from havn.engine.governance.catalog import pinned
+    from havn.engine.governed_query import QueryIdentity
+    from havn.engine.wizard import sessions
+    from havn.server.routes.simple_reports import drafts_to_review
+
+    project_dir = _get_project_dir()
+    locale = _locale(request)
+    with pinned():
+        key = remembered.key_for(conn, project_dir, QueryIdentity.from_user(user, source="simple view"), "home", locale,
+                                 workspace_today(_get_config())) if remembered.enabled() else None
+        kept = remembered.remembered(key, lambda: _home(conn, user, locale))
+        return {
+            "workspace": {"name": getattr(_get_config(), "name", None) or project_dir.name},
+            "can_connect": _has(user, "write", "execute", "manage_secrets", "manage_users"),
+            "can_ask": _has(user, "write", "execute"),
+            "can_load": _has(user, "execute"),
+            **kept,
+            "ready": _ready_questions(conn, locale) if _has(user, "write", "execute") else [],
+            "open_sessions": [
+                {"id": s.id, "kind": s.kind, "state": s.state, "updated_at": s.updated_at}
+                for s in sessions.list_open(project_dir, str(user.get("username"))) if s.kind not in ("explain_answer", "draft_report")
+            ],
+            "review": drafts_to_review(conn, user),
+        }
+
+
+def _home(conn, user: dict, locale: str) -> dict:
+    """The sources and the answers with their numbers: what stays the same until the data or the rules change."""
+    from havn.engine.wizard import answers, warehouse
     from havn.engine.wizard.copy import pick
     from havn.engine.wizard.flows import load_source, spreadsheet
     from havn.engine.wizard.flows.new_source import (
@@ -193,10 +223,8 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
         source_label,
     )
     from havn.engine.wizard.plan import caveat
-    from havn.server.routes.simple_reports import drafts_to_review
 
     project_dir = _get_project_dir()
-    locale = _locale(request)
     sources = []
     for name, entry in sorted(connections(project_dir).items()):
         rows = 0
@@ -249,20 +277,10 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
         items.append(item)
 
     return {
-        "workspace": {"name": getattr(_get_config(), "name", None) or project_dir.name},
-        "can_connect": _has(user, "write", "execute", "manage_secrets", "manage_users"),
-        "can_ask": _has(user, "write", "execute"),
         # Tables a script or an engineer made can be asked about without any source connected here.
         "has_data": bool(warehouse.columns_in(conn, ("landing", "bronze", "silver", "gold"))),
-        "can_load": _has(user, "execute"),
         "sources": sources,
-        "ready": _ready_questions(conn, locale) if _has(user, "write", "execute") else [],
         "answers": items,
-        "open_sessions": [
-            {"id": s.id, "kind": s.kind, "state": s.state, "updated_at": s.updated_at}
-            for s in sessions.list_open(project_dir, str(user.get("username"))) if s.kind not in ("explain_answer", "draft_report")
-        ],
-        "review": drafts_to_review(conn, user),
     }
 
 
@@ -303,14 +321,30 @@ def _ready_questions(conn, locale: str) -> list[dict]:
 def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
     _require_enabled()
     user = _require_permission(request, "read")
+    from havn.engine.dashboards import remembered
+    from havn.engine.dashboards.windows import workspace_today
+    from havn.engine.governance.catalog import pinned
+    from havn.engine.governed_query import QueryIdentity
+
+    a = _answer_or_404(slug)
+    locale = _locale(request)
+    with pinned():
+        key = remembered.key_for(conn, _get_project_dir(), QueryIdentity.from_user(user, source="simple view"), "answer", slug,
+                                 locale, workspace_today(_get_config())) if remembered.enabled() else None
+        body = remembered.remembered(key, lambda: _answer_page(conn, a, user, locale))
+    body["refresh"]["running"] = _job_running(a)
+    return body
+
+
+def _answer_page(conn, a: dict, user: dict, locale: str) -> dict:
+    """The answer's page as it stays until the data, the rules or the answer change."""
     from havn.engine.wizard import answers
     from havn.engine.wizard.copy import pick
     from havn.engine.wizard.flows.new_question import explanation
     from havn.engine.wizard.flows.new_source import connections
     from havn.engine.wizard.plan import caveat
 
-    a = _answer_or_404(slug)
-    locale = _locale(request)
+    slug = a["slug"]
     metrics = _metrics()
     got = _read(conn, answers.answer_sql(a, metrics), user)
     stored = answers.load_checks(_get_project_dir(), slug)
@@ -347,7 +381,7 @@ def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
             "last_built_at": _stamp(_last_built(conn, list(a.get("models") or []))),
             "last_sync_at": _stamp(max(loads)) if loads else None,
         },
-        "refresh": {"running": _job_running(a), "failed": _job_failed(conn, a)},
+        "refresh": {"running": False, "failed": _job_failed(conn, a)},
         "can": {"refresh": _has(user, "execute") and bool(_jobs(a)), "delete": _has(user, "write"), "rename": _has(user, "write"),
                 "ask": _has(user, "write", "execute"),
                 "explain": text is None and head is not None and _has(user, "write", "execute") and _can_explain(conn, a, user)},

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
-import { api, type UserInfo } from "./api";
+import { api, type AuthStatus, type UserInfo } from "./api";
 
 interface AuthState {
   authChecked: boolean;
@@ -16,6 +16,22 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | null>(null);
 
+type Asked = { status: Promise<AuthStatus>; me: Promise<UserInfo> | null };
+let asked: Asked | null = null;
+
+function ask(): Asked {
+  const me = api.getToken() ? api.getMe() : null;
+  // Read below, after the status has said whether anyone needs to sign in.
+  me?.catch(() => {});
+  return { status: api.getAuthStatus(), me };
+}
+
+/** Ask who is signed in before the page's code has loaded. The provider takes the answers over. */
+export function askEarly() {
+  asked ??= ask();
+  asked.status.catch(() => {});
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authChecked, setAuthChecked] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
@@ -25,8 +41,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [currentUser, setCurrentUser] = useState<UserInfo | null>(null);
 
   const checkAuth = useCallback(async () => {
+    const { status: asking, me: who } = asked ?? ask();
+    asked = null;
     try {
-      const status = await api.getAuthStatus();
+      const status = await asking;
       setAuthEnabled(!!status.auth_enabled);
       if (!status.auth_enabled) {
         setAuthChecked(true);
@@ -41,9 +59,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       // Try existing token
-      if (api.getToken()) {
+      if (who) {
         try {
-          const me = await api.getMe();
+          const me = await who;
           setCurrentUser(me);
           setAuthChecked(true);
           return;

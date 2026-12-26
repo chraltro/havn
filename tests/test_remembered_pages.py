@@ -1,0 +1,257 @@
+"""A page is kept until what it was read from changes, and never past a change to who may see what."""
+
+from __future__ import annotations
+
+import duckdb
+import pytest
+
+from havn.engine.dashboards import remembered
+from havn.engine.governance import catalog
+from havn.engine.governed_query import QueryIdentity
+from havn.engine.wizard import answers
+from havn.server.routes import simple, simple_dashboards
+from tests.test_dashboard_tiles import (  # noqa: F401 - fixtures
+    answer_file,
+    c,
+    made,
+    ok,
+    policies,
+    revenue,
+    seen,
+    shop,
+)
+from tests.test_simple_api import h
+
+
+@pytest.fixture(autouse=True)
+def nothing_kept():
+    remembered.clear()
+    yield
+    remembered.clear()
+
+
+def counted(monkeypatch, module, name: str) -> list:
+    calls: list = []
+    real = getattr(module, name)
+
+    def wrapped(*args, **kwargs):
+        calls.append(args)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(module, name, wrapped)
+    return calls
+
+
+def test_a_dashboard_is_worked_out_once_per_period(c, monkeypatch):
+    d = made(c, "revenue", "per-customer")
+    built = counted(monkeypatch, simple_dashboards, "_shown")
+    first = seen(c, d)
+    assert seen(c, d) == first and len(built) == 1
+    year = seen(c, d, "2025")
+    assert year != first and len(built) == 2
+    assert seen(c, d) == first and seen(c, d, "2025") == year and len(built) == 2
+    # The period nobody asked for is the default one, and they share what is kept.
+    assert seen(c, d, "last12") == first and len(built) == 2
+    assert ok(c.get(f"/api/simple/dashboards/{d}?locale=nb"))["tiles"][0]["title"] == "Revenue nb" and len(built) == 3
+
+
+def test_new_rows_show_on_the_next_reading(c, policies, monkeypatch):
+    d = made(c, "revenue")
+    built = counted(monkeypatch, simple_dashboards, "_shown")
+    before = seen(c, d)["tiles"][0]["value"]
+    cur = policies().cursor()
+    try:
+        cur.execute("INSERT INTO gold.sales VALUES (DATE '2026-11-01', 'Al', 1000, 500)")
+        assert seen(c, d)["tiles"][0]["value"] == before + 1000 and len(built) == 2
+    finally:
+        cur.execute("DELETE FROM gold.sales WHERE revenue = 1000")
+        cur.close()
+    assert seen(c, d)["tiles"][0]["value"] == before
+
+
+def test_a_rule_made_after_a_reading_holds_on_the_next(c, shop, policies):
+    from havn.engine.masking import create_policy, delete_policy
+    from havn.engine.row_policies import create_row_policy
+
+    d = made(c, "revenue", "per-customer")
+    vi = h(shop, "vi")
+    everything, some = revenue(11, 22), revenue(11, 22, [1, 2])
+    names = lambda who=None: {b[0] for b in seen(c, d, **({"headers": who} if who else {}))["tiles"][1]["bars"]}  # noqa: E731
+    assert names(vi) == {"Al", "Bo", "Cy"} and names() == {"Al", "Bo", "Cy"}
+
+    cur = policies().cursor()
+    mask = create_policy(cur, schema_name="gold", table_name="sales", column_name="customer", method="redact",
+                         exempted_roles=["admin"])
+    assert names(vi) == {"***"} and names() == {"Al", "Bo", "Cy"}
+    create_row_policy(cur, schema_name="gold", table_name="sales", filter_sql="customer <> 'Cy'", exempted_roles=["admin"])
+    assert seen(c, d, headers=vi)["tiles"][0]["value"] == some
+    assert seen(c, d)["tiles"][0]["value"] == everything
+    delete_policy(cur, mask["id"])
+    cur.close()
+    assert names(vi) == {"Al", "Bo"}
+
+
+def test_two_people_never_get_each_others_page(c, shop, policies):
+    from havn.engine.row_policies import create_row_policy
+
+    cur = policies().cursor()
+    create_row_policy(cur, schema_name="gold", table_name="sales", filter_sql="customer = havn_attr('customer')",
+                      exempted_roles=["admin"])
+    cur.close()
+    d = made(c, "revenue")
+    for who, customer in (("ed", "Al"), ("vi", "Bo")):
+        assert c.put(f"/api/users/{who}/attributes", json={"attributes": {"customer": customer}}).status_code == 200
+    try:
+        value = lambda who: seen(c, d, headers=h(shop, who))["tiles"][0]["value"]  # noqa: E731
+        assert value("admin") == revenue(11, 22)
+        assert value("ed") == revenue(11, 22, [1]) and value("vi") == revenue(11, 22, [2])
+        assert value("ed") == revenue(11, 22, [1]) and value("admin") == revenue(11, 22)
+        # What someone may see is read again each time, and not from what was kept for them.
+        assert c.put("/api/users/ed/attributes", json={"attributes": {"customer": "Cy"}}).status_code == 200
+        assert value("ed") == revenue(11, 22, [3])
+    finally:
+        for who in ("ed", "vi"):
+            c.put(f"/api/users/{who}/attributes", json={"attributes": {}})
+
+
+def test_a_change_to_the_dashboard_or_the_answer_shows(c, shop):
+    d = made(c, "revenue")
+    tile = seen(c, d)["tiles"][0]
+    ok(c.patch(f"/api/simple/dashboards/{d}/tiles/{tile['id']}", json={"title": "Money in"}))
+    assert seen(c, d)["tiles"][0]["title"] == "Money in"
+    ok(c.patch(f"/api/simple/dashboards/{d}/tiles/{tile['id']}", json={"title": ""}))
+    path = answers._path(shop["project"], "revenue")
+    before = path.read_text()
+    try:
+        answers.rename_answer(shop["project"], "revenue", "Sales", "en")
+        assert seen(c, d)["tiles"][0]["title"] == "Sales"
+    finally:
+        path.write_text(before)
+        answers._parsed.clear()
+
+
+def test_a_job_that_runs_now_is_said_without_working_the_page_out_again(c, shop, monkeypatch):
+    answers._write(answers._path(shop["project"], "loaded"),
+                   {**answer_file("loaded", "Loaded", {"metrics": ["revenue"], "grain": "month"}), "job": "simple-shop"})
+    try:
+        d = made(c, "loaded")
+        built = counted(monkeypatch, simple_dashboards, "_shown")
+        still = seen(c, d)
+        assert not still["refresh"]["running"] and still["refresh"]["jobs"] == 1
+        monkeypatch.setattr(simple_dashboards, "_running_jobs", lambda: ["simple-shop"])
+        going = seen(c, d)
+        assert going["refresh"]["running"] and going["tiles"][0]["trust"]["refresh"]["running"] and len(built) == 1
+    finally:
+        answers.delete_answer(shop["project"], "loaded")
+
+
+def test_the_front_page_and_an_answer_are_kept_the_same_way(c, shop, policies, monkeypatch):
+    from havn.engine.masking import create_policy
+
+    home, page = counted(monkeypatch, simple, "_home"), counted(monkeypatch, simple, "_answer_page")
+    vi = h(shop, "vi")
+    first = ok(c.get("/api/simple/home", headers=vi))
+    assert ok(c.get("/api/simple/home", headers=vi)) == first and len(home) == 1
+    shown = ok(c.get("/api/simple/answers/per-customer", headers=vi))
+    assert ok(c.get("/api/simple/answers/per-customer", headers=vi)) == shown and len(page) == 1
+    card = lambda got: str(next(a for a in got["answers"] if a["slug"] == "per-customer"))  # noqa: E731
+    assert "Al" in str(shown["table"]) and "'Al'" in card(first)
+
+    cur = policies().cursor()
+    create_policy(cur, schema_name="gold", table_name="sales", column_name="customer", method="redact",
+                  exempted_roles=["admin"])
+    cur.close()
+    masked = ok(c.get("/api/simple/answers/per-customer", headers=vi))
+    assert "'Al'" not in str(masked["table"]) and len(page) == 2
+    assert "'Al'" not in card(ok(c.get("/api/simple/home", headers=vi))) and len(home) == 2
+    assert "Al" in str(ok(c.get("/api/simple/answers/per-customer"))["table"])
+
+
+def test_it_can_be_turned_off(c, monkeypatch):
+    monkeypatch.setenv("HAVN_PAGE_CACHE", "0")
+    d = made(c, "revenue")
+    built = counted(monkeypatch, simple_dashboards, "_shown")
+    assert seen(c, d) == seen(c, d) and len(built) == 2
+
+
+def test_nothing_is_kept_for_a_warehouse_that_is_not_a_file(tmp_path):
+    who = QueryIdentity(username="kari", role="admin", attributes={})
+    assert remembered.key_for(duckdb.connect(), tmp_path, who, "x") is None
+    calls = []
+    assert remembered.remembered(None, lambda: calls.append(1) or {"a": 1}) == {"a": 1}
+    assert remembered.remembered(None, lambda: calls.append(1) or {"a": 1}) == {"a": 1} and len(calls) == 2
+
+
+def test_the_key_follows_the_file_the_rules_the_project_and_the_person(tmp_path):
+    from havn.engine.masking import create_policy, ensure_masking_table
+
+    conn = duckdb.connect(str(tmp_path / "w.duckdb"))
+    conn.execute("CREATE TABLE t AS SELECT 1 AS a")
+    ensure_masking_table(conn)
+    kari = QueryIdentity(username="kari", role="viewer", attributes={})
+    key = lambda who=kari, *parts: remembered.key_for(conn, tmp_path, who, *parts)  # noqa: E731
+    first = key()
+    assert first and key() == first and key(kari, "other") != first
+    assert key(QueryIdentity(username="ola", role="viewer", attributes={})) != first
+    assert key(QueryIdentity(username="kari", role="viewer", attributes={"team": "a"})) != first
+    assert key(QueryIdentity(username="kari", role="viewer", attributes={}, simple_view=True)) != first
+
+    conn.execute("INSERT INTO t VALUES (2)")
+    second = key()
+    assert second != first
+    create_policy(conn, schema_name="main", table_name="t", column_name="a", method="redact")
+    third = key()
+    assert third not in (first, second)
+    (tmp_path / "metrics").mkdir()
+    (tmp_path / "metrics" / "m.yml").write_text("metrics: []\n")
+    fourth = key()
+    assert fourth != third
+    conn.execute("CHECKPOINT")
+    assert key() != fourth
+    conn.close()
+
+
+def test_what_is_kept_is_a_copy_and_old_or_many_pages_go(monkeypatch):
+    page = {"tiles": [{"value": 1}]}
+    remembered.put("k", page)
+    page["tiles"][0]["value"] = 2
+    got = remembered.get("k")
+    assert got == {"tiles": [{"value": 1}]}
+    got["tiles"].clear()
+    assert remembered.get("k") == {"tiles": [{"value": 1}]}
+
+    now = [1000.0]
+    monkeypatch.setattr(remembered.time, "monotonic", lambda: now[0])
+    remembered.put("old", {"a": 1})
+    now[0] += remembered.MAX_AGE_S + 1
+    assert remembered.get("old") is None
+
+    monkeypatch.setattr(remembered, "MAX_ENTRIES", 3)
+    for i in range(5):
+        remembered.put(f"n{i}", {"i": i})
+    assert remembered.get("n0") is None and remembered.get("n1") is None and remembered.get("n4") == {"i": 4}
+
+
+def test_inside_a_pin_the_rules_are_fingerprinted_once(tmp_path, monkeypatch):
+    from havn.engine.masking import create_policy, ensure_masking_table
+
+    conn = duckdb.connect(str(tmp_path / "w.duckdb"))
+    conn.execute("CREATE TABLE t AS SELECT 1 AS a")
+    ensure_masking_table(conn)
+    catalog.clear_cache()
+    prints = counted(monkeypatch, catalog, "fingerprint")
+    for _ in range(3):
+        catalog.get_snapshot(conn, tmp_path)
+    assert len(prints) == 3
+    with catalog.pinned():
+        for _ in range(4):
+            before = catalog.get_snapshot(conn, tmp_path)
+        with catalog.pinned():
+            catalog.get_snapshot(conn, tmp_path)
+        assert len(prints) == 4
+    assert not before.masks
+
+    # Outside a pin every reading sees a rule made the moment before.
+    create_policy(conn, schema_name="main", table_name="t", column_name="a", method="redact")
+    assert catalog.get_snapshot(conn, tmp_path).masks and len(prints) == 5
+    conn.close()

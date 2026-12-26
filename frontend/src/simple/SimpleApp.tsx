@@ -20,6 +20,7 @@ import Settings from "./pages/Settings";
 import Sources from "./pages/Sources";
 import Wizard from "./pages/Wizard";
 import { useRoute } from "./route";
+import { seen } from "./seen";
 import "./simple.css";
 
 function Page() {
@@ -147,6 +148,9 @@ export default function SimpleApp() {
     simpleConfig().then(setConfig, () => setFailed(true));
   }, []);
   useEffect(load, [load]);
+  // What one person read is not shown to the next one to sign in here.
+  const signedOut = auth.authRequired;
+  useEffect(() => seen.forget(), [signedOut]);
   useEffect(() => {
     const root = document.documentElement;
     const before = root.lang;

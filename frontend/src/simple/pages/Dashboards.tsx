@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useCopy } from "../context";
-import { dashboards, type DashboardCard, type DashboardList } from "../dashboards";
+import { dashboards, listKey, type DashboardCard, type DashboardList } from "../dashboards";
 import ActionBar from "../parts/ActionBar";
 import Button from "../parts/Button";
 import Heading from "../parts/Heading";
@@ -22,7 +22,7 @@ function Contents({ card }: { card: DashboardCard }) {
 
 export default function Dashboards() {
   const { locale, t } = useCopy();
-  const { data, failure, reload } = useLoad<DashboardList>(() => dashboards.list(locale), [locale]);
+  const { data, failure, reload } = useLoad<DashboardList>(() => dashboards.list(locale), [locale], () => listKey(locale));
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   if (!data) return <LoadState failure={failure} retry={reload} />;

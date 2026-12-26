@@ -1,6 +1,17 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useCopy } from "../context";
-import { chosenPeriod, choosePeriod, dashboards, type Dashboard } from "../dashboards";
+import {
+  chosenPeriod,
+  choosePeriod,
+  dashboardKey,
+  dashboards,
+  lastFront,
+  listKey,
+  readAhead,
+  rememberFront,
+  type Dashboard,
+  type DashboardList,
+} from "../dashboards";
 import { covered, measured, when } from "../format";
 import { useLoad } from "../pages/useLoad";
 import { useStaleChecks } from "../pages/useStaleChecks";
@@ -17,13 +28,28 @@ type Front = { dashboard: Dashboard | null; build: boolean };
 /** The dashboard for the front page: null while it is looked up, `dashboard: null` when there is none. */
 export function useFront(): { front: Front | null; reload: () => Promise<void> } {
   const { locale } = useCopy();
-  const { data, failure, reload } = useLoad<Front>(async () => {
-    const list = await dashboards.list(locale);
-    const id = list.front;
-    return { dashboard: id ? await dashboards.get(id, chosenPeriod(id), locale) : null, build: list.can.build };
-  }, [locale]);
+  const list = useLoad<DashboardList>(() => dashboards.list(locale), [locale], () => listKey(locale));
+  // Until the list has said which one it is, the one shown last time is asked for.
+  const id = list.data ? list.data.front : list.failure ? null : lastFront();
+  const listed = list.data?.front;
+  useEffect(() => {
+    if (listed !== undefined) rememberFront(listed);
+  }, [listed]);
+  const shown = useLoad<Dashboard | null>(
+    async () => (id ? dashboards.get(id, chosenPeriod(id), locale) : null),
+    [id, locale],
+    () => (id ? dashboardKey(id, chosenPeriod(id), locale) : null),
+  );
+  const reloadList = list.reload;
+  const reloadShown = shown.reload;
+  const reload = useCallback(async () => {
+    await Promise.all([reloadList(), reloadShown()]);
+  }, [reloadList, reloadShown]);
   // The front page has its answers either way.
-  return { front: data ?? (failure ? { dashboard: null, build: false } : null), reload };
+  if (list.failure) return { front: { dashboard: null, build: false }, reload };
+  if (!list.data) return { front: null, reload };
+  const settled = !id || (shown.data?.id === id) || !!shown.failure;
+  return { front: settled ? { dashboard: id && shown.data?.id === id ? shown.data : null, build: !!list.data.can?.build } : null, reload };
 }
 
 function CheckLine({ answer, checking }: { answer: AnswerCard; checking: boolean }) {
@@ -63,6 +89,13 @@ export default function FrontDashboard({ dashboard, answers, checking, reload }:
   const { locale, t } = useCopy();
   useStaleChecks(dashboard.tiles, reload);
   useProgress(dashboard.refresh.running, () => dashboards.progress(dashboard.id), reload);
+  const { id, period, refresh } = dashboard;
+  useEffect(() => {
+    if (refresh.running) return;
+    return readAhead(dashboard, locale);
+    // The period on the screen is what there is to read ahead from.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, period.id, refresh.running, locale]);
   const href = `/simple/d/${encodeURIComponent(dashboard.id)}`;
   const [chosen, setChosen] = useState<string | null>(null);
   // The same choice as on the dashboard's own page.

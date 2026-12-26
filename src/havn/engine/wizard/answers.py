@@ -8,6 +8,7 @@ they do to ``/api/query``.
 
 from __future__ import annotations
 
+import copy
 import logging
 import os
 import re
@@ -56,6 +57,7 @@ def _write(path: Path, data: dict) -> None:
     tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:6]}.tmp")
     tmp.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
     os.replace(tmp, path)
+    _parsed.pop(str(path), None)
 
 
 def from_plan(plan: dict) -> dict:
@@ -113,11 +115,26 @@ def write_answer(project_dir: Path, plan: dict, *, origin: str, user: str, sessi
     return slug
 
 
+_parsed: dict[str, tuple[tuple[int, int], dict]] = {}
+
+
+def _read(path: Path) -> dict:
+    """The file as a mapping. A page reads the same answer many times, and parsing it is the slow part."""
+    st = path.stat()
+    state = (st.st_size, st.st_mtime_ns)
+    hit = _parsed.get(str(path))
+    if hit is None or hit[0] != state:
+        if len(_parsed) > 2000:
+            _parsed.clear()
+        hit = _parsed[str(path)] = (state, yaml.safe_load(path.read_text(encoding="utf-8")) or {})
+    return copy.deepcopy(hit[1])
+
+
 def load_answer(project_dir: Path, slug: str) -> dict:
     path = _path(project_dir, slug)
     if not path.is_file():
         raise KeyError(slug)
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    data = _read(path)
     data["slug"] = slug
     return data
 
@@ -150,8 +167,8 @@ def list_answers(project_dir: Path) -> list[dict]:
     out = []
     for path in sorted(d.glob("*.yml")):
         try:
-            data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        except yaml.YAMLError:
+            data = _read(path)
+        except (yaml.YAMLError, OSError):
             continue
         data["slug"] = path.stem
         out.append(data)

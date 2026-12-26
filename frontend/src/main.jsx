@@ -3,10 +3,11 @@ import ReactDOM from "react-dom/client";
 import "./fonts.css";
 import ThemeProvider from "./ThemeProvider";
 import { HintProvider } from "./HintSystem";
-import { AuthProvider } from "./AuthContext";
+import { AuthProvider, askEarly } from "./AuthContext";
 import ErrorBoundary from "./ErrorBoundary";
 import { isSimplePath, opensSimple } from "./simple/entry";
 import { applyLook } from "./simple/look";
+import { readFirstPage } from "./simple/early";
 
 // Published dashboards (/p/<key>) are a separate, chrome-less page: load only
 // what they need, so a phone opening a shared link never downloads the editor.
@@ -16,6 +17,9 @@ const sharedMatch = /^\/r\/[^/]+\/?$/.test(window.location.pathname);
 // So is the simple view (/simple): it shares the login with the engineer view
 // and nothing else.
 const simpleMatch = isSimplePath(window.location.pathname);
+// Asked for now, while the view's own code is still being fetched.
+if (!publishedMatch && !sharedMatch) askEarly();
+if (simpleMatch) readFirstPage(window.location.pathname);
 const App = lazy(() => import("./App"));
 const SimpleApp = lazy(() => import("./simple/SimpleApp"));
 const SharedReport = lazy(() => import("./simple/SharedReport"));

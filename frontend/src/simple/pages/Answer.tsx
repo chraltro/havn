@@ -12,12 +12,13 @@ import LoadState from "../parts/LoadState";
 import ResultView from "../parts/ResultView";
 import { navigate } from "../route";
 import type { Answer as AnswerData, DrillParams } from "../types";
+import { answerKey } from "../seen";
 import { useLoad } from "./useLoad";
 import { useProgress } from "./useProgress";
 
 export default function Answer({ slug }: { slug: string }) {
   const { locale, t } = useCopy();
-  const { data, setData, failure, reload } = useLoad<AnswerData>(() => simple.getAnswer(slug, locale), [slug, locale]);
+  const { data, setData, failure, reload } = useLoad<AnswerData>(() => simple.getAnswer(slug, locale), [slug, locale], () => answerKey(slug, locale));
   const [busy, setBusy] = useState<"check" | "refresh" | "delete" | null>(null);
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState<ReactNode>(null);

@@ -11,7 +11,7 @@ export const LANGUAGES: { id: Locale; label: string }[] = [
 
 const listeners = new Set<() => void>();
 
-const chosen = (): Locale | null => LANGUAGES.find((l) => l.id === safeGetItem(LANGUAGE_KEY))?.id ?? null;
+export const chosenLanguage = (): Locale | null => LANGUAGES.find((l) => l.id === safeGetItem(LANGUAGE_KEY))?.id ?? null;
 
 export function chooseLanguage(next: Locale) {
   safeSetItem(LANGUAGE_KEY, next);
@@ -22,6 +22,6 @@ export function useLanguage(project: Locale | undefined): Locale | undefined {
   const own = useSyncExternalStore((f) => {
     listeners.add(f);
     return () => listeners.delete(f);
-  }, chosen);
+  }, chosenLanguage);
   return own ?? project;
 }

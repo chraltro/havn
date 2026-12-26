@@ -28,6 +28,9 @@ import json
 import logging
 import threading
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -652,6 +655,42 @@ def _project_models(project_dir: Path | None) -> dict[str, Any]:
         return {}
 
 
+_pinned: ContextVar[dict[tuple[str, str], str] | None] = ContextVar("havn_governance_pinned", default=None)
+
+
+@contextmanager
+def pinned() -> Iterator[None]:
+    """Read the rules once for everything inside.
+
+    A page that runs twenty queries would otherwise fingerprint the catalog
+    twenty times. Only for work that reads: a change made inside is not seen
+    until the block ends.
+    """
+    if _pinned.get() is not None:
+        yield
+        return
+    token = _pinned.set({})
+    try:
+        yield
+    finally:
+        _pinned.reset(token)
+
+
+def current_fingerprint(conn: duckdb.DuckDBPyConnection, project_dir: Path | None) -> str:
+    """The fingerprint, read once inside :func:`pinned`."""
+    return _current_fingerprint(conn, project_dir, _fingerprint_part(conn, "SELECT current_database()"))
+
+
+def _current_fingerprint(conn: duckdb.DuckDBPyConnection, project_dir: Path | None, database: str) -> str:
+    held = _pinned.get()
+    if held is None:
+        return fingerprint(conn, project_dir)
+    key = (str(project_dir) if project_dir else "", database)
+    if key not in held:
+        held[key] = fingerprint(conn, project_dir)
+    return held[key]
+
+
 def get_snapshot(
     conn: duckdb.DuckDBPyConnection,
     project_dir: Path | None = None,
@@ -663,8 +702,9 @@ def get_snapshot(
     ``simple_view`` leaves out the masks made in the simple view, and with
     them everything inherited from one (:class:`~.viewer.Viewer`).
     """
-    fp = fingerprint(conn, project_dir)
-    cache_key = (str(project_dir) if project_dir else "", _fingerprint_part(conn, "SELECT current_database()"), simple_view)
+    database = _fingerprint_part(conn, "SELECT current_database()")
+    fp = _current_fingerprint(conn, project_dir, database)
+    cache_key = (str(project_dir) if project_dir else "", database, simple_view)
     with _cache_lock:
         hit = _cache.get(cache_key)
         if hit is not None and hit[0] == fp:

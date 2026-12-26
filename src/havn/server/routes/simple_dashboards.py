@@ -25,7 +25,6 @@ from havn.server.routes.simple import (
     _answer_or_404,
     _has,
     _job_failed,
-    _job_running,
     _jobs,
     _locale,
     _metrics,
@@ -168,30 +167,60 @@ def create_dashboard(body: NewDashboard, request: Request, conn: DbConn) -> dict
 def get_dashboard(dashboard_id: str, request: Request, conn: DbConnReadOnly) -> dict:
     """The dashboard with its numbers in ``?period=``, read as the calling user."""
     user = _user(request, "read")
-    from havn.engine.dashboards.windows import valid_period
+    from havn.engine.dashboards import remembered
     from havn.engine.dashboards.tiles import DashboardRun
+    from havn.engine.dashboards.windows import valid_period
+    from havn.engine.governance.catalog import pinned
     from havn.engine.governed_query import QueryIdentity
-    from havn.engine.wizard import answers
-    from havn.engine.wizard.plan import caveat
 
     d = _dashboard(conn, dashboard_id, user)
     period = request.query_params.get("period") or None
     if period and not valid_period(period):
         raise HTTPException(400, "Unknown period")
+    locale = _locale(request)
     run = DashboardRun(conn, d, QueryIdentity.from_user(user, source="simple view"), _get_config(), period=period,
-                       locale=_locale(request))
+                       locale=locale)
+    with pinned():
+        key = remembered.key_for(conn, _get_project_dir(), run.identity, "dashboard", d, run.period_id, locale,
+                                 run.today) if remembered.enabled() else None
+        body = remembered.remembered(key, lambda: _shown(conn, run, user))
+    return _as_it_is_now(conn, body, user)
+
+
+def _shown(conn, run, user: dict) -> dict:
+    """Everything the page shows that stays the same until the data, the rules or the dashboard change."""
+    from havn.engine.wizard import answers
+    from havn.engine.wizard.plan import caveat
+
+    d, locale = run.dashboard, run.locale
     shown = run.view()
+    jobs: dict[str, list[str]] = {}
     for tile in shown["tiles"]:
         if not tile["trust"]:
             continue
         tile["trust"]["updated_at"] = _stamp(run.trust(_tile(d, tile["id"]))["updated_at"])
         a = answers.load_answer(_get_project_dir(), tile["answer"]) if tile["answer"] else {}
-        tile["caveat"] = caveat(a, _locale(request)) if a else None
-        tile["trust"]["refresh"] = {"running": _job_running(a), "failed": _job_failed(conn, a)}
+        tile["caveat"] = caveat(a, locale) if a else None
+        tile["trust"]["refresh"] = {"running": False, "failed": _job_failed(conn, a)}
+        jobs[tile["id"]] = _jobs(a)
     ideas = d["settings"].get("suggestions")
-    return {"id": d["id"], "title": d["name"], "front": _front(conn, user, _titles(_locale(request))) == d["id"],
-            "suggestions": [str(s) for s in ideas] if isinstance(ideas, list) else [],
-            **shown, "refresh": _refresh(conn, _jobs_behind(d), _locale(request)),
+    behind = _jobs_behind(d)
+    return {"id": d["id"], "title": d["name"], "front": _front(conn, user, _titles(locale)) == d["id"],
+            "suggestions": [str(s) for s in ideas] if isinstance(ideas, list) else [], **shown,
+            "_jobs": {"tiles": jobs, "behind": behind, "failed": _failed_sources(conn, behind, locale)}}
+
+
+def _as_it_is_now(conn, body: dict, user: dict) -> dict:
+    """``body`` with what no stored copy can say: which jobs run this second, and what this user may do."""
+    jobs = body.pop("_jobs")
+    going = _running_jobs()
+    for tile in body["tiles"]:
+        if tile["trust"]:
+            tile["trust"]["refresh"]["running"] = not set(jobs["tiles"].get(tile["id"]) or []).isdisjoint(going)
+    running = [name for name in going if name in jobs["behind"]]
+    return {**body,
+            "refresh": {"jobs": len(jobs["behind"]), "running": bool(running), "done": _ended(conn, running),
+                        "total": len(running), "failed": [] if running else jobs["failed"]},
             "can": {"change": _has(user, "write"), "ask": _has(user, "write", "execute"),
                     "refresh": _has(user, "execute")}}
 
