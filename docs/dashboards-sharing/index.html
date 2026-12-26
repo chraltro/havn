@@ -1643,6 +1643,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-address-of-a-dashboard" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The address of a dashboard
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#in-the-simple-view" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        In the simple view
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#share-links" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2474,6 +2496,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-address-of-a-dashboard" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The address of a dashboard
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#in-the-simple-view" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        In the simple view
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#share-links" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2642,6 +2686,24 @@ saved chart looks the same in all of them.</p>
 </ul>
 <p>Scheduled reports are rendered on the server and draw a simpler chart of their
 own; see <a href="#scheduled-reports">Scheduled reports</a>.</p>
+<h2 id="the-address-of-a-dashboard">The address of a dashboard<a class="headerlink" href="#the-address-of-a-dashboard" title="Permanent link">&para;</a></h2>
+<p>An open dashboard has an address of its own, <code>/data/dashboards/&lt;id&gt;</code>. It can be
+bookmarked and sent to a colleague, a reload keeps the dashboard open, and the
+browser's back and forward move between the list and the dashboards you opened.
+Closing the dashboard returns to <code>/data/dashboards</code>.</p>
+<p>While a widget is open in the editor the address ends in <code>?widget=&lt;widget id&gt;</code>,
+and opening such an address opens the editor on that widget.
+<code>/data/dashboards/&lt;id&gt;?edit=1</code> opens the dashboard in edit mode.</p>
+<h2 id="in-the-simple-view">In the simple view<a class="headerlink" href="#in-the-simple-view" title="Permanent link">&para;</a></h2>
+<p>Where the project has the <a href="../simple-view/">simple view</a> on, <strong>Show in simple
+view</strong> in the toolbar of a dashboard, and in the menu of its card in the list,
+opens the same dashboard at <code>/simple/d/&lt;id&gt;</code>. The simple view links back with
+"Edit in the engineer view". Both views read one dashboard, so a change in one
+shows in the other. <a href="../simple-view/#in-the-engineer-view">Simple View</a> lists
+what carries over and what does not.</p>
+<p>People whose account is locked to the simple view (<code>simple_only</code>) see a
+dashboard built here only when it holds a saved answer, or when <strong>Show to
+people who only have the simple view</strong> is on in the dashboard's settings.</p>
 <h2 id="share-links">Share links<a class="headerlink" href="#share-links" title="Permanent link">&para;</a></h2>
 <p>Open a dashboard and choose <strong>Share</strong>.</p>
 <table>
