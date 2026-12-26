@@ -167,6 +167,19 @@ describe("the front page", () => {
     expect(others.getByRole("listitem")).toHaveTextContent(/Omsetning per måned.*230.*kontrollert/i);
   });
 
+  it("says once that the figures are checked, and on a tile only what is not as it should be", async () => {
+    serve(answers());
+    show(<Home />);
+    await screen.findByRole("link", { name: recorded.dashboard.title });
+    const tiles = screen.getAllByRole("article");
+    const once = screen.getByText(/tallene her er kontrollert, oppdatert/);
+    expect(once.closest("article")).toBeNull();
+    expect(tiles.filter((x) => /Kontrollert, oppdatert/.test(x.textContent ?? ""))).toHaveLength(0);
+    // What a tile still says about itself is under its figure, not over it.
+    for (const note of screen.queryAllByText(/perioden/).filter((x) => x.closest("article")))
+      expect(note.closest(".sv-tile-foot")).not.toBeNull();
+  });
+
   it("leads to the dashboard in the engineer view for those who may open it and change the dashboard", async () => {
     const can = { change: true, ask: true, refresh: true };
     serve(answers(board({ can })));

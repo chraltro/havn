@@ -101,6 +101,13 @@ All notable changes to havn are documented in this file.
 
 ### Changed
 
+- **A calmer front page in the simple view.** On a phone the period is one
+  choice on the same line as the dashboard's name, where there were four
+  buttons, a list, two date fields and a button. A tile no longer repeats
+  "Checked, updated ..." under every figure: the page says it once, and a tile
+  says only what is not as it should be. What a tile says about the period
+  stands under its figure. "Edit in the engineer view" is under the tiles, and
+  the ready questions are quiet buttons without a line under them.
 - **The table list in the widget builder starts with your own tables**, finished
   ones first. havn's own bookkeeping tables are behind a button at the end, and a
   search still finds them.

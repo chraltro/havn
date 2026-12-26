@@ -94,10 +94,22 @@ function SmallTable({ table, label, large }: { table: Table; label: string; larg
   );
 }
 
-/** Whether the figure is checked, and how old it is. It is on every tile, whatever it says. */
-export function TrustLine({ tile }: { tile: TileData }) {
+/** Whether a tile's figure passed every check, with nothing left to say about it. */
+export function settled(locale: Locale, tile: TileData): boolean {
+  if (!tile.trust || tile.form === "text") return false;
+  const { checks, stale, refresh } = tile.trust;
+  const line = checksLine(locale, checks, stale ? "stale" : "ok", false);
+  return line.tone === "pass" && !line.partly && !refresh.running && !refresh.failed;
+}
+
+/**
+ * Whether the figure is checked, and how old it is. It is on every tile, whatever it says. With `quiet`, a page
+ * that says it once for all its tiles leaves it out where everything passed.
+ */
+export function TrustLine({ tile, quiet }: { tile: TileData; quiet?: boolean }) {
   const { locale, t } = useCopy();
   if (tile.form === "text") return null;
+  if (quiet && settled(locale, tile)) return null;
   if (!tile.trust) {
     if (tile.source === "answer") return null;
     return (
@@ -318,12 +330,13 @@ export default function Tile({ tile, large, said, href, plain, children }: Props
     <article className={`sv-tile${href ? " sv-tile-open" : ""}`} onClick={openTile(href)}>
       <h2>{href ? <Link href={href}>{tile.title}</Link> : tile.title}</h2>
       {children}
-      <PeriodNote tile={tile} />
+      {!plain && <PeriodNote tile={tile} />}
       <div className="sv-tile-body">
         <TileBody tile={tile} large={large} said={said} plain={plain} href={href} />
       </div>
       <div className="sv-tile-foot">
-        <TrustLine tile={tile} />
+        {plain && <PeriodNote tile={tile} />}
+        <TrustLine tile={tile} quiet={plain} />
       </div>
     </article>
   );

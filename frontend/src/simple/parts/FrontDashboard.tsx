@@ -18,10 +18,11 @@ import { useLoad } from "../pages/useLoad";
 import { useStaleChecks } from "../pages/useStaleChecks";
 import { useProgress } from "../pages/useProgress";
 import { checksLine, figureOf, trustLine } from "../summary";
-import type { AnswerCard, Headline } from "../types";
+import type { AnswerCard, Headline, Locale } from "../types";
 import Link from "./Link";
 import Mark from "./Mark";
 import PeriodPicker from "./PeriodPicker";
+import { settled } from "./Tile";
 import TileGrid from "./TileGrid";
 
 type Front = { dashboard: Dashboard | null; build: boolean };
@@ -50,8 +51,16 @@ export function useFront(): { front: Front | null; reload: () => Promise<void> }
   return { front: settled ? { dashboard: id && shown.data?.id === id ? shown.data : null, build: !!list.data.can?.build } : null, reload };
 }
 
+/** Whether an answer passed every check, with nothing left to say about it. */
+const passed = (locale: Locale, answer: AnswerCard, checking: boolean) => {
+  const line = checksLine(locale, answer.checks, answer.status, checking);
+  return line.tone === "pass" && !line.partly;
+};
+
+/** What there is to say about an answer's checks. Nothing where all passed: the page says that once for all of them. */
 function CheckLine({ answer, checking }: { answer: AnswerCard; checking: boolean }) {
   const { locale } = useCopy();
+  if (passed(locale, answer, checking)) return null;
   const line = checksLine(locale, answer.checks, answer.status, checking);
   return (
     <p className="sv-line sv-small">
@@ -105,6 +114,16 @@ export default function FrontDashboard({ dashboard, answers, checking, reload }:
     setChosen(null);
   };
   const others = answers.filter((a) => !dashboard.tiles.some((x) => x.answer === a.slug));
+  // Said once for the figures where every check passed; one with more to say says it itself.
+  const fine = [
+    ...dashboard.tiles.filter((x) => settled(locale, x)).map((x) => x.trust!.updated_at),
+    ...others.filter((a) => a.preview && passed(locale, a, checking.includes(a.slug))).map((a) => a.updated_at),
+  ];
+  const figures = dashboard.tiles.filter((x) => x.form !== "text").length + others.filter((a) => a.preview).length;
+  const oldest = fine.filter(Boolean).sort()[0];
+  const checked =
+    fine.length > 0 && (oldest ? t(fine.length === figures ? "front.all_checked" : "front.rest_checked", { when: when(locale, oldest) }) : t("trust.checked_only"));
+  const edit = engineer && dashboard.can.change;
   return (
     <div className="sv-front">
       <div className="sv-dash-head">
@@ -112,17 +131,19 @@ export default function FrontDashboard({ dashboard, answers, checking, reload }:
           <h2 className="sv-front-title">
             <Link href={href}>{dashboard.title}</Link>
           </h2>
-          {engineer && dashboard.can.change && (
-            <Link className="sv-textlink sv-small" href={dashboardPath(dashboard.id, { edit: true })}>
-              {t("dash.engineer")}
-            </Link>
-          )}
         </div>
         <PeriodPicker period={dashboard.period} chosen={chosen ?? dashboard.period.id} onPick={pick} />
       </div>
       <div aria-busy={!!chosen} data-waiting={chosen ? "" : undefined}>
         <TileGrid tiles={dashboard.tiles} links plain />
       </div>
+      {edit && (
+        <p className="sv-front-foot sv-small">
+          <Link className="sv-textlink" href={dashboardPath(dashboard.id, { edit: true })}>
+            {t("dash.engineer")}
+          </Link>
+        </p>
+      )}
       {others.length > 0 && (
         <section className="sv-section">
           <h2>{t("home.others")}</h2>
@@ -137,6 +158,7 @@ export default function FrontDashboard({ dashboard, answers, checking, reload }:
           </ul>
         </section>
       )}
+      {checked && <p className="sv-front-checked sv-small">{checked}</p>}
     </div>
   );
 }

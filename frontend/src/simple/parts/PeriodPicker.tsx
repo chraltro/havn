@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { periodText, spanText, type Locale } from "../../charts/format";
 import { useCopy } from "../context";
 import { PERIODS, type Period } from "../dashboards";
+import { useNarrow } from "../motion";
 import Button from "./Button";
 
 const DAY = 86_400_000;
@@ -35,7 +36,7 @@ interface Props {
 }
 
 /** Two dates of the reader's own. They start as what is shown now. */
-function OwnDates({ period, chosen, onPick }: Props) {
+function OwnDates({ period, chosen, onPick, short }: Props & { short?: boolean }) {
   const { t } = useCopy();
   const id = useId();
   const own = DATES.exec(chosen);
@@ -59,7 +60,7 @@ function OwnDates({ period, chosen, onPick }: Props) {
         <input type="date" required value={to} aria-invalid={wrong || undefined} aria-describedby={wrong ? id : undefined} onChange={(e) => setTo(e.target.value)} />
       </label>
       <Button small type="submit" disabled={!from || !to || wrong}>
-        {t("period.show")}
+        {t(short ? "period.show_short" : "period.show")}
       </Button>
       {wrong && (
         <p id={id} className="sv-small" role="alert">
@@ -70,10 +71,14 @@ function OwnDates({ period, chosen, onPick }: Props) {
   );
 }
 
-/** One period for every tile: the usual ones at hand, and any year, quarter, month or dates behind one choice. */
+/**
+ * One period for every tile: the usual ones at hand, and any year, quarter, month or dates behind one choice.
+ * On a phone it is one choice that names the period shown, so that it takes one line.
+ */
 export default function PeriodPicker({ period, chosen, onPick }: Props) {
   const { t } = useCopy();
   const name = usePeriodName();
+  const narrow = useNarrow();
   const usual = (PERIODS as readonly string[]).includes(chosen);
   const own = DATES.test(chosen);
   const [open, setOpen] = useState(own);
@@ -88,6 +93,35 @@ export default function PeriodPicker({ period, chosen, onPick }: Props) {
     setOpen(id === OWN);
     if (id !== OWN) onPick(id);
   };
+  const rest = (
+    <>
+      {gone && <option value={chosen}>{name(chosen)}</option>}
+      <option value={OWN}>{t("period.own")}</option>
+      {groups.map((g) => (
+        <optgroup key={g.label} label={g.label}>
+          {g.ids.map((id) => (
+            <option key={id} value={id}>
+              {name(id)}
+            </option>
+          ))}
+        </optgroup>
+      ))}
+    </>
+  );
+  if (narrow)
+    return (
+      <div className="sv-periods sv-periods-one">
+        <select className="sv-btn sv-btn-row" aria-label={t("period.label")} data-on="" value={open ? OWN : chosen} onChange={(e) => pick(e.target.value)}>
+          {PERIODS.map((id) => (
+            <option key={id} value={id}>
+              {t(`period.${id}`)}
+            </option>
+          ))}
+          {rest}
+        </select>
+        {open && <OwnDates key={period.id} period={period} chosen={chosen} onPick={onPick} short />}
+      </div>
+    );
   return (
     <div className="sv-periods" role="group" aria-label={t("period.label")}>
       {PERIODS.map((id) => (
@@ -105,17 +139,7 @@ export default function PeriodPicker({ period, chosen, onPick }: Props) {
         <option value="" disabled hidden>
           {t("period.other")}
         </option>
-        {gone && <option value={chosen}>{name(chosen)}</option>}
-        <option value={OWN}>{t("period.own")}</option>
-        {groups.map((g) => (
-          <optgroup key={g.label} label={g.label}>
-            {g.ids.map((id) => (
-              <option key={id} value={id}>
-                {name(id)}
-              </option>
-            ))}
-          </optgroup>
-        ))}
+        {rest}
       </select>
       {open && <OwnDates key={period.id} period={period} chosen={chosen} onPick={onPick} />}
     </div>

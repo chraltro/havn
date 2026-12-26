@@ -7,7 +7,7 @@ import Change from "../parts/Change";
 import ResultChart from "../parts/ResultChart";
 import ResultView from "../parts/ResultView";
 import Tile from "../parts/Tile";
-import type { Period, Tile as TileData } from "../dashboards";
+import { PERIODS, type Period, type Tile as TileData } from "../dashboards";
 import { headlineSentence } from "../summary";
 import type { Headline, Picture as PictureData, Table } from "../types";
 import { show } from "./helpers";
@@ -289,5 +289,28 @@ describe("the period", () => {
 
   it("keeps showing one that has left the data", () => {
     expect(open("2019").more).toHaveDisplayValue("2019");
+  });
+
+  it("is one choice that names the period on a phone, with the dates under it when they are one's own", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), addEventListener: () => {}, removeEventListener: () => {} }));
+    try {
+      const pick = vi.fn();
+      const shown = show(<PeriodPicker period={period} chosen="last12" onPick={pick} />);
+      const user = userEvent.setup();
+      const one = screen.getByLabelText<HTMLSelectElement>("Periode");
+      expect(one).toHaveDisplayValue("Siste 12 måneder");
+      expect(screen.queryAllByRole("button")).toHaveLength(0);
+      expect([...one.options].slice(0, 5).map((o) => o.textContent)).toEqual(["Siste 12 måneder", "I år", "I fjor", "Alt", "Egne datoer"]);
+      await user.selectOptions(one, "I år");
+      await user.selectOptions(one, "2026-Q3");
+      expect(pick.mock.calls).toEqual([[PERIODS[1]], ["2026-Q3"]]);
+      await user.selectOptions(one, "Egne datoer");
+      expect(one).toHaveDisplayValue("Egne datoer");
+      await user.click(screen.getByRole("button", { name: "Vis" }));
+      expect(pick).toHaveBeenLastCalledWith("2025-12-01_2026-11-30");
+      shown.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

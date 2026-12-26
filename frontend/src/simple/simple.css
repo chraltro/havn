@@ -491,8 +491,14 @@ label.sv-option .sv-option-text { grid-column: 2; }
   .sv-home .sv-ask-ready { flex-direction: row; flex-wrap: nowrap; gap: var(--sv-4); margin-block: calc(var(--sv-3) - 6px) -6px; padding-block: 6px; margin-inline: calc(-1 * var(--sv-side)); padding-inline: var(--sv-side); overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; white-space: nowrap; }
   .sv-home .sv-open { margin-bottom: var(--sv-4); }
   .sv-ask-ready::-webkit-scrollbar { display: none; }
-  .sv-front .sv-dash-head { display: block; margin-bottom: var(--sv-3); }
-}
+  /* The dashboard's name and its period share one line. Two dates of the reader's own take the line under it. */
+  .sv-front .sv-dash-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sv-2) var(--sv-3); margin-bottom: var(--sv-3); }
+  .sv-front .sv-periods-one { display: contents; }
+  .sv-front .sv-periods-one .sv-own-dates { grid-column: 1 / -1; margin-top: 0; }
+  .sv-periods-one .sv-own-dates { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .sv-periods-one .sv-own-dates input { width: 100%; min-width: 0; }
+  .sv-periods-one .sv-own-dates p { grid-column: 1 / -1; }
+  .sv-periods-one select.sv-btn { max-width: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -626,6 +632,17 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-front .sv-dash-head { align-items: baseline; justify-content: flex-start; gap: var(--sv-1) var(--sv-4); margin-bottom: var(--sv-4); }
 .sv .sv-front-title { font-size: 20px; }
 .sv-front-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--sv-4); }
+.sv-front-foot { display: flex; justify-content: flex-end; margin-top: var(--sv-3); }
+.sv-front-checked { margin-top: var(--sv-6); }
+.sv-front .sv-tile-foot { padding-top: var(--sv-2); }
+.sv-periods-one select.sv-btn[data-on] { border-color: var(--havn-btn-border); }
+.sv-tile-foot:empty { display: none; }
+.sv-tile-foot .sv-tile-apart { margin: 0; }
+.sv-tile-foot .sv-tile-apart + .sv-tile-trust { margin-top: var(--sv-1); }
+/* The ready questions are something to tap, said quietly: no line under each of them. */
+.sv-home .sv-ask-ready .sv-textlink { padding: 5px 12px; border: 1px solid var(--havn-btn-border); border-radius: 999px; font-size: 14px; text-decoration: none; }
+.sv-home .sv-ask-ready .sv-textlink:hover:not(:disabled) { border-color: var(--sv-soft); color: var(--havn-text); }
+.sv-home .sv-ask-ready { gap: var(--sv-2); }
 .sv-front-title a, .sv-others a { color: inherit; text-decoration: none; }
 .sv-front-title a:hover, .sv-others a:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .sv-others > li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--sv-4); }

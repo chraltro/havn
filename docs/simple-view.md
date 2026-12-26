@@ -300,7 +300,10 @@ The front page asks "What do you want to know?" first. A typed question starts
 at once, and up to four ready questions that have no saved answer yet stand
 under the field. A text that asks for a dashboard goes on to the page that makes
 one, without being typed again. Below are the first dashboard or the saved answers, each with
-its figure, a small chart, its caveat and whether it is checked. One line says
+its figure, a small chart and its caveat. Under the dashboard one line says that
+the figures are checked and when the oldest was updated; a figure that is not
+checked, or that failed a check, says so itself. On a phone the period is one
+choice beside the dashboard's name. One line says
 how many sources there are and when the oldest was loaded. A source that did not
 load, or that is a test server, is named in a line of its own.
 
