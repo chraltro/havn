@@ -182,7 +182,7 @@ def test_nothing_is_kept_for_a_warehouse_that_is_not_a_file(tmp_path):
     assert remembered.remembered(None, lambda: calls.append(1) or {"a": 1}) == {"a": 1} and len(calls) == 2
 
 
-def test_the_key_follows_the_file_the_rules_the_project_and_the_person(tmp_path):
+def test_the_key_follows_the_rows_the_rules_the_project_and_the_person(tmp_path):
     from havn.engine.masking import create_policy, ensure_masking_table
 
     conn = duckdb.connect(str(tmp_path / "w.duckdb"))
@@ -206,8 +206,10 @@ def test_the_key_follows_the_file_the_rules_the_project_and_the_person(tmp_path)
     (tmp_path / "metrics" / "m.yml").write_text("metrics: []\n")
     fourth = key()
     assert fourth != third
+    # The file is written anew and holds what it held.
+    before = remembered._warehouse_state(conn)
     conn.execute("CHECKPOINT")
-    assert key() != fourth
+    assert remembered._warehouse_state(conn) != before and key() == fourth
     conn.close()
 
 
@@ -254,4 +256,66 @@ def test_inside_a_pin_the_rules_are_fingerprinted_once(tmp_path, monkeypatch):
     # Outside a pin every reading sees a rule made the moment before.
     create_policy(conn, schema_name="main", table_name="t", column_name="a", method="redact")
     assert catalog.get_snapshot(conn, tmp_path).masks and len(prints) == 5
+    conn.close()
+
+
+def test_what_havn_writes_on_its_own_leaves_the_pages_kept(c, policies, monkeypatch):
+    import datetime
+
+    from havn.engine.schedule_history import ensure_schedule_tables
+
+    d = made(c, "revenue")
+    cur = policies().cursor()
+    ensure_schedule_tables(cur)
+    built = counted(monkeypatch, simple_dashboards, "_shown")
+    before = seen(c, d)["tiles"][0]["value"]
+
+    def state():
+        return remembered._warehouse_state(cur)
+
+    start = state()
+    assert c.post("/api/auth/login", json={"username": "vi", "password": "vipass1234"}).json()["token"]
+    assert state() != start and seen(c, d)["tiles"][0]["value"] == before and len(built) == 1
+
+    start = state()
+    cur.execute("DELETE FROM _havn.scheduler_state WHERE name = 'scheduler'")
+    cur.execute("INSERT INTO _havn.scheduler_state (name, last_seen, scheduler_id) VALUES ('scheduler', ?, 's')",
+                [datetime.datetime(2026, 11, 1, 8, 1)])
+    assert state() != start and seen(c, d)["tiles"][0]["value"] == before and len(built) == 1
+
+    start = state()
+    cur.execute("FORCE CHECKPOINT")
+    assert state() != start and seen(c, d)["tiles"][0]["value"] == before and len(built) == 1
+
+    # Rows are still seen at once, also a second one that is the same as the first.
+    try:
+        for n in (1, 2):
+            cur.execute("INSERT INTO gold.sales VALUES (DATE '2026-11-01', 'Al', 1000, 500)")
+            assert seen(c, d)["tiles"][0]["value"] == before + n * 1000 and len(built) == 1 + n
+    finally:
+        cur.execute("DELETE FROM gold.sales WHERE revenue = 1000")
+        cur.close()
+    assert seen(c, d)["tiles"][0]["value"] == before and len(built) == 3
+
+
+def test_a_warehouse_too_large_to_hash_is_kept_by_the_state_of_its_file(tmp_path, monkeypatch):
+    conn = duckdb.connect(str(tmp_path / "w.duckdb"))
+    conn.execute("CREATE SCHEMA _havn; CREATE TABLE _havn.audit_log (a INTEGER); CREATE TABLE t (a INTEGER, b VARCHAR)")
+    conn.execute("INSERT INTO t VALUES (1, 'x'), (2, NULL)")
+    hashed = remembered._pages_state(conn)
+    conn.execute("INSERT INTO _havn.audit_log VALUES (1)")
+    conn.execute("CHECKPOINT")
+    assert remembered._pages_state(conn) == hashed
+    conn.execute("UPDATE t SET b = 'y' WHERE a = 2")
+    changed = remembered._pages_state(conn)
+    assert changed != hashed
+    conn.execute("UPDATE t SET b = NULL WHERE a = 2")
+    assert remembered._pages_state(conn) == hashed
+
+    monkeypatch.setattr(remembered, "MAX_ROWS", 1)
+    remembered.clear()
+    by_file = remembered._pages_state(conn)
+    assert by_file == remembered._warehouse_state(conn)
+    conn.execute("INSERT INTO _havn.audit_log VALUES (2)")
+    assert remembered._pages_state(conn) != by_file
     conn.close()

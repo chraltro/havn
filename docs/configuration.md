@@ -259,6 +259,7 @@ havn also reads a few variables from the environment itself:
 | `HAVN_TOKEN` | Token that commands use when they go through a server with sign-in |
 | `HAVN_AUTH`, `HAVN_SCHEDULE` | `1` does the same as `havn serve --auth` and `--schedule` |
 | `HAVN_SETUP_CODE`, `HAVN_SETUP` | Protect the creation of the first account; see [Servers others can reach](auth.md#servers-others-can-reach) |
+| `HAVN_PAGE_CACHE` | `0` turns off the pages the simple view keeps; see [How fast the numbers come](simple-view.md#how-fast-the-numbers-come) |
 | `HAVN_LOG_FORMAT` | `json` for one JSON object per log line; see [Observability](observability.md#logs) |
 | `HAVN_BRANCH` | Name of the git branch, where git cannot tell; see [Branches](branches.md) |
 | `HAVN_METRICS_TOKEN` | Turns `/metrics` on with this token; see [Telemetry](telemetry.md) |

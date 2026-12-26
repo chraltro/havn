@@ -490,6 +490,27 @@ question is suggested for other workspaces.
 from them, each job once. The page shows how many are done. A source that fails
 is named, and the others are loaded all the same.
 
+### How fast the numbers come
+
+The server keeps a page it has built: the front page, an answer, and a
+dashboard for each period. It is used again for as long as the rows in the
+warehouse, the rules for who sees what, the project's definitions and the
+reader are the same. The rules are read on every request and are never taken
+from what is kept, so a mask or a row policy applies on the next reading. Two
+people never share a page. A kept page is at most ten minutes old, which is
+the longest a number read from a file outside the warehouse can lag.
+
+When the warehouse file has changed, the tables are read through once to see
+whether any row has. Above five million rows that is skipped, and the pages
+are built again after every write to the warehouse.
+
+The browser shows a page it has read before at once and asks for it again
+behind it. On a dashboard it reads the other usual periods ahead, so that
+"This year", "Last year" and "All" are there when they are chosen. A month
+chosen under "Another period" is asked for when it is chosen.
+
+`HAVN_PAGE_CACHE=0` in the server's environment turns the kept pages off.
+
 ### On a big screen
 
 "Show on a big screen" fills the screen with the tiles and nothing else, six at

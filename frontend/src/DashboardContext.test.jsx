@@ -6,6 +6,7 @@ const getDashboard = vi.fn();
 const updateDashboard = vi.fn();
 const deleteWidget = vi.fn();
 const updateWidget = vi.fn();
+const queryDashboardBatch = vi.fn();
 
 vi.mock("./api", () => ({
   api: {
@@ -13,6 +14,7 @@ vi.mock("./api", () => ({
     updateDashboard: (...a) => updateDashboard(...a),
     deleteWidget: (...a) => deleteWidget(...a),
     updateWidget: (...a) => updateWidget(...a),
+    queryDashboardBatch: (...a) => queryDashboardBatch(...a),
   },
 }));
 
@@ -40,6 +42,33 @@ beforeEach(() => {
   getDashboard.mockResolvedValue(structuredClone(DASH));
   updateDashboard.mockResolvedValue({ id: "d1" });
   deleteWidget.mockResolvedValue({ status: "deleted" });
+  queryDashboardBatch.mockResolvedValue({ results: {} });
+});
+
+describe("asking for the widgets' data", () => {
+  const CHART = { id: "w2", widget_type: "chart", title: "Sales", sql_query: "SELECT 1", config: {}, position: { x: 1, y: 3, w: 6, h: 4 } };
+  const later = () => act(() => new Promise((done) => setTimeout(done, 400)));
+
+  it("leaves a dashboard that has just opened to its widgets, and asks for all of them when a filter changes", async () => {
+    getDashboard.mockResolvedValue({ ...structuredClone(DASH), widgets: [CHART] });
+    await open();
+    await later();
+    expect(queryDashboardBatch).not.toHaveBeenCalled();
+
+    await act(async () => ctx.setFilter("region", "nord"));
+    await later();
+    expect(queryDashboardBatch).toHaveBeenCalledTimes(1);
+    expect(queryDashboardBatch.mock.calls[0][1]).toEqual({ region: "nord" });
+  });
+
+  it("asks for all of them when the dashboard on the screen is read again", async () => {
+    getDashboard.mockResolvedValue({ ...structuredClone(DASH), widgets: [CHART] });
+    await open();
+    await later();
+    await act(() => ctx.loadDashboard("d1"));
+    await later();
+    expect(queryDashboardBatch).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("undo", () => {

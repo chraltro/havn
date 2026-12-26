@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../AuthContext";
 import LoginPage from "../LoginPage";
@@ -73,12 +73,14 @@ function useEnterKey() {
  * said so: a link that appears a moment late is better than one that answers 403.
  */
 function useMayEngineer(): boolean {
-  const { authEnabled } = useAuth();
+  const { authEnabled, currentUser } = useAuth();
   const [open, setOpen] = useState(!authEnabled);
+  // Whoever was signed in already when the page opened has been asked about once.
+  const known = currentUser?.attributes ? currentUser : null;
   useEffect(() => {
     if (!authEnabled) return;
     let stopped = false;
-    api.getMe().then(
+    (known ? Promise.resolve(known) : api.getMe()).then(
       (me) => {
         if (stopped) return;
         const locked = /^(true|1)$/i.test(String(me.attributes?.simple_only));
@@ -91,7 +93,7 @@ function useMayEngineer(): boolean {
     return () => {
       stopped = true;
     };
-  }, [authEnabled]);
+  }, [authEnabled, known]);
   return open;
 }
 
@@ -149,8 +151,13 @@ export default function SimpleApp() {
   }, []);
   useEffect(load, [load]);
   // What one person read is not shown to the next one to sign in here.
+  // Nothing is forgotten when the page opens: what was asked for early is this person's own.
   const signedOut = auth.authRequired;
-  useEffect(() => seen.forget(), [signedOut]);
+  const was = useRef(signedOut);
+  useEffect(() => {
+    if (was.current !== signedOut) seen.forget();
+    was.current = signedOut;
+  }, [signedOut]);
   useEffect(() => {
     const root = document.documentElement;
     const before = root.lang;

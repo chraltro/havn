@@ -19,6 +19,23 @@ All notable changes to havn are documented in this file.
 - **The chart type and title of a saved answer can be changed in the widget
   editor** without choosing a table or writing SQL.
 
+### Changed
+
+- **Changing the period on a dashboard in the simple view no longer waits for
+  the server.** The browser reads the usual periods ahead and shows a page it
+  has read before at once. The server keeps each built page until a row, a
+  rule for who sees what, a definition or the reader changes; see
+  [How fast the numbers come](docs/simple-view.md#how-fast-the-numbers-come).
+  `HAVN_PAGE_CACHE=0` turns it off.
+- **The simple view opens sooner.** The sign-in form no longer waits 300 ms
+  behind an empty page, the first page's numbers are asked for while its code
+  loads, and who is signed in is asked once.
+- **The sign-in page and the first page fit a phone screen without scrolling**,
+  also with the browser's bars showing. On the front page the question box and
+  the first number of the dashboard are on the first screen.
+- **An engineer dashboard runs each widget's query once when it opens.** It ran
+  them twice.
+
 ## [0.6.0] - 2026-12-25
 
 ### Added

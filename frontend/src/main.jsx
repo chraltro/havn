@@ -20,20 +20,23 @@ const simpleMatch = isSimplePath(window.location.pathname);
 // Asked for now, while the view's own code is still being fetched.
 if (!publishedMatch && !sharedMatch) askEarly();
 if (simpleMatch) readFirstPage(window.location.pathname);
-const App = lazy(() => import("./App"));
-const SimpleApp = lazy(() => import("./simple/SimpleApp"));
-const SharedReport = lazy(() => import("./simple/SharedReport"));
-const PublishedDashboard = lazy(() => import("./PublishedDashboard"));
+const fetchView = publishedMatch
+  ? () => import("./PublishedDashboard")
+  : sharedMatch
+    ? () => import("./simple/SharedReport")
+    : simpleMatch
+      ? () => import("./simple/SimpleApp")
+      : () => import("./App");
 
-function Published() {
-  const key = decodeURIComponent(window.location.pathname.replace(/^\/p\//, "").replace(/\/$/, ""));
-  return <PublishedDashboard shareKey={key} />;
-}
+/**
+ * The view's code, fetched before anything is rendered. Through Suspense
+ * alone React shows its empty fallback first and then holds it for 300 ms,
+ * however soon the code arrives. A fetch that fails is left to lazy(), so
+ * the error boundary gets it and its Retry fetches again.
+ */
+const loadView = () => fetchView().then((m) => m.default, () => lazy(fetchView));
 
-function Shared() {
-  const key = decodeURIComponent(window.location.pathname.replace(/^\/r\//, "").replace(/\/$/, ""));
-  return <SharedReport shareKey={key} />;
-}
+const shareKey = (prefix) => decodeURIComponent(window.location.pathname.replace(prefix, "").replace(/\/$/, ""));
 
 // The simple view and a shared report have their own light and dark, and leave
 // the theme chosen in the engineer view alone.
@@ -41,7 +44,7 @@ const ownLook = simpleMatch || sharedMatch;
 if (ownLook) applyLook(sharedMatch ? "light" : undefined);
 const Theme = ownLook ? React.Fragment : ThemeProvider;
 
-function render() {
+function render(View) {
   ReactDOM.createRoot(document.getElementById("root")).render(
     <React.StrictMode>
       <Theme>
@@ -50,17 +53,17 @@ function render() {
         <ErrorBoundary name="havn" fullScreen>
           <Suspense fallback={null}>
             {publishedMatch ? (
-              <Published />
+              <View shareKey={shareKey(/^\/p\//)} />
             ) : sharedMatch ? (
-              <Shared />
+              <View shareKey={shareKey(/^\/r\//)} />
             ) : simpleMatch ? (
               <AuthProvider>
-                <SimpleApp />
+                <View />
               </AuthProvider>
             ) : (
               <HintProvider>
                 <AuthProvider>
-                  <App />
+                  <View />
                 </AuthProvider>
               </HintProvider>
             )}
@@ -72,9 +75,9 @@ function render() {
 }
 
 // Decided before anything renders, so neither view flashes on the way to the other.
-if (publishedMatch || sharedMatch || simpleMatch) render();
+if (publishedMatch || sharedMatch || simpleMatch) loadView().then(render);
 else
   opensSimple(window.location.pathname).then((simple) => {
     if (simple) window.location.replace("/simple");
-    else render();
+    else loadView().then(render);
   });

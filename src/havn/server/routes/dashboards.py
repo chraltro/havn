@@ -586,12 +586,16 @@ def query_widget(
     widget = next((w for w in (dashboard or {}).get("widgets") or [] if w["id"] == widget_id), None)
     if widget is None:
         raise HTTPException(404, "Widget not found")
-    run = _open_run(conn, dashboard, QueryIdentity.from_user(user, source="dashboard"),
-                    filters=req.filters, parameters=req.parameters, period=req.period)
-    try:
-        return _widget_result(run, widget, req.timeout)
-    except (FilterValueError, GovernedQueryError) as e:
-        raise _refusal(e)
+    from havn.engine.governance.catalog import pinned
+
+    # One reading of the rules for all the queries of this widget.
+    with pinned():
+        run = _open_run(conn, dashboard, QueryIdentity.from_user(user, source="dashboard"),
+                        filters=req.filters, parameters=req.parameters, period=req.period)
+        try:
+            return _widget_result(run, widget, req.timeout)
+        except (FilterValueError, GovernedQueryError) as e:
+            raise _refusal(e)
 
 
 @router.post("/api/dashboards/{dashboard_id}/query-batch")
@@ -610,19 +614,22 @@ def query_batch(
     dashboard = load_dashboard(conn, dashboard_id)
     if dashboard is None:
         return {"results": {}}
-    run = _open_run(conn, dashboard, QueryIdentity.from_user(user, source="dashboard"),
-                    filters=req.filters, parameters=req.parameters, period=req.period)
+    from havn.engine.governance.catalog import pinned
+
     results: dict = {}
-    for w in dashboard["widgets"]:
-        if not runs_query(w):
-            continue
-        try:
-            results[w["id"]] = _widget_result(run, w)
-        except (FilterValueError, GovernedQueryError) as e:
-            message = str(_refusal(e).detail) or "Query failed"
-            results[w["id"]] = {"columns": [], "rows": [], "row_count": 0, "error": message}
-        except Exception as e:
-            results[w["id"]] = {"columns": [], "rows": [], "row_count": 0, "error": str(e)}
+    with pinned():
+        run = _open_run(conn, dashboard, QueryIdentity.from_user(user, source="dashboard"),
+                        filters=req.filters, parameters=req.parameters, period=req.period)
+        for w in dashboard["widgets"]:
+            if not runs_query(w):
+                continue
+            try:
+                results[w["id"]] = _widget_result(run, w)
+            except (FilterValueError, GovernedQueryError) as e:
+                message = str(_refusal(e).detail) or "Query failed"
+                results[w["id"]] = {"columns": [], "rows": [], "row_count": 0, "error": message}
+            except Exception as e:
+                results[w["id"]] = {"columns": [], "rows": [], "row_count": 0, "error": str(e)}
     return {"results": results}
 
 

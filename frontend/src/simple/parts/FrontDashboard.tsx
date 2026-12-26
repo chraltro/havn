@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useCopy } from "../context";
 import {
   chosenPeriod,
@@ -40,11 +40,8 @@ export function useFront(): { front: Front | null; reload: () => Promise<void> }
     [id, locale],
     () => (id ? dashboardKey(id, chosenPeriod(id), locale) : null),
   );
-  const reloadList = list.reload;
-  const reloadShown = shown.reload;
-  const reload = useCallback(async () => {
-    await Promise.all([reloadList(), reloadShown()]);
-  }, [reloadList, reloadShown]);
+  // Another period or a finished job changes the dashboard, never which one is in front.
+  const reload = shown.reload;
   // The front page has its answers either way.
   if (list.failure) return { front: { dashboard: null, build: false }, reload };
   if (!list.data) return { front: null, reload };

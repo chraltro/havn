@@ -88,6 +88,11 @@ export function DashboardProvider({ children }) {
     setRedoStack([]);
   }, []);
 
+  // The dashboard on the screen, and the parameters a newly opened one starts with.
+  const shownRef = useRef(null);
+  shownRef.current = dashboard;
+  const openedWithRef = useRef(null);
+
   // Load a dashboard by ID
   const loadDashboard = useCallback(async (id) => {
     try {
@@ -104,6 +109,8 @@ export function DashboardProvider({ children }) {
       for (const p of params) {
         defaults[p.name] = p.default ?? "";
       }
+      // The same dashboard read again keeps its widgets mounted, and they are filled by the batch.
+      openedWithRef.current = shownRef.current?.id === full.id ? null : defaults;
       setParameters(defaults);
       // Initialize saved views
       setSavedViews(full.settings?.saved_views || []);
@@ -296,6 +303,14 @@ export function DashboardProvider({ children }) {
   // Auto-refresh on filter/parameter/crossFilter changes (debounced)
   const filterDebounceRef = useRef(null);
   useEffect(() => {
+    // Another dashboard has just opened: each of its widgets asks for its
+    // own data as it mounts, and asking for all of them here as well ran
+    // every query twice.
+    if (openedWithRef.current === parameters) {
+      openedWithRef.current = null;
+      return;
+    }
+    openedWithRef.current = null;
     if (!dashboard || !dashboard.widgets?.some(hasQuery)) return;
     if (filterDebounceRef.current) clearTimeout(filterDebounceRef.current);
     filterDebounceRef.current = setTimeout(() => refreshAllRef.current(), 300);

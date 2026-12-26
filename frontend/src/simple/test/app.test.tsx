@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Handler } from "./helpers";
 import { fixtures, payload, serve } from "./helpers";
@@ -649,7 +649,8 @@ describe("the shell", () => {
         true,
       );
       await screen.findByRole("link", { name: /Omsetning per kunde per måned/ });
-      await waitFor(() => expect(calls.filter((c) => c.at === "GET /auth/me")).toHaveLength(2));
+      // Asked once, when the page opened: the shell reads what the sign-in check was told.
+      expect(calls.filter((c) => c.at === "GET /auth/me")).toHaveLength(1);
     };
     await as({ region: "nord" });
     expect(await screen.findByRole("link", { name: "Ingeniørvisning" })).toBeInTheDocument();
@@ -659,6 +660,24 @@ describe("the shell", () => {
     await as({ simple_only: true });
     await waitFor(() => expect(localStorage.getItem("havn_view")).toBe("simple"));
     expect(screen.queryByRole("link", { name: "Ingeniørvisning" })).toBeNull();
+  });
+
+  it("keeps what the page asked for while it opened, and forgets it when the sign-in ends", async () => {
+    localStorage.setItem("havn_token", "t");
+    await visit(
+      "/simple",
+      (at, init) => (at === "GET /auth/me" ? { body: { username: "kari", role: "admin", attributes: {} } } : home()(at, init)),
+      CONFIG,
+      true,
+    );
+    await screen.findByRole("link", { name: /Omsetning per kunde per måned/ });
+    const { seen, homeKey } = await import("../seen");
+    expect(seen.has(homeKey("nb"))).toBe(true);
+    act(() => {
+      window.dispatchEvent(new Event("havn_auth_required"));
+    });
+    expect(await screen.findByRole("form", { name: "Sign in" })).toBeInTheDocument();
+    expect(seen.has(homeKey("nb"))).toBe(false);
   });
 
   it("says how to turn it on when it is off", async () => {

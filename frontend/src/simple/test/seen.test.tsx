@@ -4,8 +4,10 @@ import userEvent from "@testing-library/user-event";
 import Dashboard from "../pages/Dashboard";
 import Dashboards from "../pages/Dashboards";
 import type { Dashboard as DashboardData } from "../dashboards";
-import { dashboardKey, readAhead } from "../dashboards";
+import { dashboardKey, readAhead, rememberFront } from "../dashboards";
+import { readFirstPage } from "../early";
 import { seen } from "../seen";
+import { api } from "../../api";
 import { serve, show } from "./helpers";
 import recorded from "./dashboard.json";
 
@@ -108,4 +110,50 @@ describe("what the pages have read", () => {
     await new Promise((done) => setTimeout(done, 500));
     expect(calls).toHaveLength(0);
   });
+
+  describe("before the page's code has loaded", () => {
+    const CONFIG = { enabled: true, default_view: "simple", locale: "nb" };
+    const answered = () =>
+      serve(async (at) => {
+        if (at === "GET /simple/config") return { body: CONFIG };
+        if (at.startsWith(`GET ${AT}`)) return { body: inPeriod("last12", 1111) };
+        return { body: { dashboards: [], front: ID, answers: [], can: { change: false, build: false } } };
+      });
+    const settled = () => new Promise((done) => setTimeout(done, 20));
+    afterEach(() => api.setToken(null));
+
+    it("asks for what the front page shows, and the page takes those answers over", async () => {
+      api.setToken("t");
+      rememberFront(ID);
+      const calls = answered();
+      readFirstPage("/simple");
+      await settled();
+      const asked = calls.map((c) => c.at);
+      expect(asked).toEqual(expect.arrayContaining(["GET /simple/home?locale=nb", "GET /simple/dashboards?locale=nb"]));
+      expect(asked.filter((at) => at.startsWith(`GET ${AT}`))).toHaveLength(1);
+
+      show(<Dashboards />);
+      await screen.findByRole("heading", { level: 1 });
+      await settled();
+      // The list was asked for once: the page did not ask again.
+      expect(calls.filter((c) => c.at === "GET /simple/dashboards?locale=nb")).toHaveLength(1);
+    });
+
+    it("asks for the dashboard or nothing, by the address", async () => {
+      api.setToken("t");
+      const calls = answered();
+      readFirstPage(`/simple/d/${ID}`);
+      readFirstPage("/simple/settings");
+      await settled();
+      expect(calls.map((c) => c.at).filter((at) => at !== "GET /simple/config")).toEqual([`GET ${AT}?locale=nb`]);
+    });
+
+    it("asks for nothing when nobody is signed in", async () => {
+      const calls = answered();
+      readFirstPage("/simple");
+      await settled();
+      expect(calls).toHaveLength(0);
+    });
+  });
 });
+
