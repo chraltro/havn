@@ -13,7 +13,7 @@
         <link rel="canonical" href="https://chraltro.github.io/havn/docs/flight-sql/">
       
       
-        <link rel="prev" href="../sql-api/">
+        <link rel="prev" href="../bi-tools/">
       
       
         <link rel="next" href="../mcp/">
@@ -2197,6 +2197,34 @@
                 
   
   
+  
+  
+    <li class="md-nav__item">
+      <a href="../bi-tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Power BI, Tableau and Excel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
     
   
   
@@ -2462,7 +2490,7 @@ havn<span class="w"> </span>flight<span class="w"> </span>--host<span class="w">
 <span class="kn">import</span><span class="w"> </span><span class="nn">polars</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pl</span>
 <span class="n">df</span> <span class="o">=</span> <span class="n">pl</span><span class="o">.</span><span class="n">from_arrow</span><span class="p">(</span><span class="n">table</span><span class="p">)</span>
 </code></pre></div>
-<p>This is plain Arrow Flight. The Flight SQL drivers for JDBC, ODBC and ADBC wrap the query in a message that havn does not read, so they do not work.</p>
+<p>This is plain Arrow Flight. The Flight SQL drivers for JDBC, ODBC and ADBC wrap the query in a message that havn does not read, so they do not work. For Power BI, Tableau and other tools that want a database to connect to, use the <a href="../bi-tools/">PostgreSQL endpoint</a>.</p>
 <h2 id="access">Access<a class="headerlink" href="#access" title="Permanent link">&para;</a></h2>
 <ul>
 <li><code>--token</code> or <code>HAVN_FLIGHT_TOKEN</code> sets one token for everybody. The client sends <code>Authorization: Bearer &lt;token&gt;</code>, or <code>Basic</code> with the token as the password.</li>

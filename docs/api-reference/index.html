@@ -2232,6 +2232,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#outside-tools" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Outside Tools
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#models" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2712,6 +2723,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../bi-tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Power BI, Tableau and Excel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../flight-sql/" class="md-nav__link">
         
   
@@ -2819,6 +2858,17 @@
         
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#outside-tools" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Outside Tools
+      
+    </span>
+  </a>
   
 </li>
       
@@ -3405,6 +3455,68 @@
 <td><code>/v1/export/duckdb</code></td>
 <td>execute</td>
 <td>A copy of the warehouse as a DuckDB file</td>
+</tr>
+</tbody>
+</table>
+<h2 id="outside-tools">Outside Tools<a class="headerlink" href="#outside-tools" title="Permanent link">&para;</a></h2>
+<p>The data itself goes over the <a href="../bi-tools/">PostgreSQL endpoint and the OData feed</a>. These tell a signed-in person where they are.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Permission</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GET</td>
+<td><code>/api/bi/connection</code></td>
+<td>read</td>
+<td><code>{username, postgres: {enabled, host, port, database, encrypted, tls, local_only}, odata: {url}}</code>. With the endpoint off, <code>postgres</code> is <code>{enabled: false}</code></td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/bi/tables</code></td>
+<td>read</td>
+<td><code>{tables: [{schema, name, description}]}</code>: the tables and views an outside tool can open, each model with its description. <code>_havn</code> is left out</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/bi/powerbi.pbids</code></td>
+<td>read</td>
+<td>A Power BI data source file for the endpoint. <code>?mode=DirectQuery</code> or <code>Import</code>. 409 when the endpoint is off</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/bi/tableau.tds</code></td>
+<td>read</td>
+<td>A Tableau data source file for one table. <code>?schema=gold&amp;table=orders</code>. 404 for a table that does not exist, 409 when the endpoint is off</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/odata/</code></td>
+<td>read</td>
+<td>The <a href="../bi-tools/#the-odata-feed">OData feed</a>: the tables and views the person may read</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/odata/$metadata</code></td>
+<td>read</td>
+<td>Their columns and types, as CSDL</td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/odata/{name}</code></td>
+<td>read</td>
+<td>The rows of one, <code>name</code> being <code>schema_table</code>. <code>$select</code>, <code>$filter</code>, <code>$orderby</code>, <code>$top</code>, <code>$skip</code>, <code>$count=true</code></td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/odata/{name}/$count</code></td>
+<td>read</td>
+<td>The number of rows, as plain text</td>
 </tr>
 </tbody>
 </table>

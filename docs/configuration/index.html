@@ -2423,6 +2423,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../bi-tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Power BI, Tableau and Excel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../flight-sql/" class="md-nav__link">
         
   
@@ -3033,8 +3061,17 @@ job means the server's local time even when the project default is a zone.</p>
 <h2 id="server">Server<a class="headerlink" href="#server" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="nt">server</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">trusted_proxies</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">172.18.0.0/16</span><span class="p p-Indicator">]</span><span class="w">   </span><span class="c1"># whose X-Forwarded-For is believed</span>
+<span class="w">  </span><span class="nt">postgres</span><span class="p">:</span><span class="w">                          </span><span class="c1"># the endpoint for Power BI, Tableau and other PostgreSQL clients</span>
+<span class="w">    </span><span class="nt">port</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">5432</span><span class="w">                       </span><span class="c1"># off when not given</span>
+<span class="w">    </span><span class="nt">host</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.0.0.0</span><span class="w">                    </span><span class="c1"># default: the web server's host</span>
+<span class="w">    </span><span class="nt">cert</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">certs/fullchain.pem</span><span class="w">        </span><span class="c1"># relative to the project folder</span>
+<span class="w">    </span><span class="nt">key</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">certs/privkey.pem</span>
+<span class="w">    </span><span class="nt">tls</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">required</span><span class="w">                    </span><span class="c1"># required, proxy or off</span>
+<span class="w">    </span><span class="nt">public_host</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">data.example.com</span><span class="w">    </span><span class="c1"># the address people connect to, when it differs</span>
+<span class="w">    </span><span class="nt">public_port</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">5432</span>
 </code></pre></div>
 <p>See <a href="../auth/#behind-a-reverse-proxy">Behind a reverse proxy</a>. <code>havn serve --trusted-proxy</code> replaces the list.</p>
+<p><code>postgres</code> is described in <a href="../bi-tools/">Power BI, Tableau and Excel</a>. The <code>--pg-*</code> options of <code>havn serve</code> and the <code>HAVN_PG_*</code> environment variables come before these values.</p>
 <h2 id="packages">Packages<a class="headerlink" href="#packages" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><span class="nt">packages</span><span class="p">:</span>
 <span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">crm</span>

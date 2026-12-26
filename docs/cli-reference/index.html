@@ -3520,6 +3520,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../bi-tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Power BI, Tableau and Excel
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../flight-sql/" class="md-nav__link">
         
   
@@ -6403,7 +6431,9 @@ havn<span class="w"> </span>users<span class="w"> </span>delete<span class="w"> 
 <h2 id="server">Server<a class="headerlink" href="#server" title="Permanent link">&para;</a></h2>
 <h3 id="havn-serve">havn serve<a class="headerlink" href="#havn-serve" title="Permanent link">&para;</a></h3>
 <p>Start the web UI server.</p>
-<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>serve<span class="w"> </span><span class="o">[</span>--port<span class="w"> </span>PORT<span class="o">]</span><span class="w"> </span><span class="o">[</span>--host<span class="w"> </span>HOST<span class="o">]</span><span class="w"> </span><span class="o">[</span>--auth<span class="o">]</span><span class="w"> </span><span class="o">[</span>--watch<span class="o">]</span><span class="w"> </span><span class="o">[</span>--schedule<span class="o">]</span><span class="w"> </span><span class="o">[</span>--trusted-proxy<span class="w"> </span>ADDRESS<span class="o">]</span>...<span class="w"> </span><span class="o">[</span>--env<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>serve<span class="w"> </span><span class="o">[</span>--port<span class="w"> </span>PORT<span class="o">]</span><span class="w"> </span><span class="o">[</span>--host<span class="w"> </span>HOST<span class="o">]</span><span class="w"> </span><span class="o">[</span>--auth<span class="o">]</span><span class="w"> </span><span class="o">[</span>--watch<span class="o">]</span><span class="w"> </span><span class="o">[</span>--schedule<span class="o">]</span><span class="w"> </span><span class="o">[</span>--trusted-proxy<span class="w"> </span>ADDRESS<span class="o">]</span>...
+<span class="w">           </span><span class="o">[</span>--pg-port<span class="w"> </span>PORT<span class="o">]</span><span class="w"> </span><span class="o">[</span>--pg-host<span class="w"> </span>HOST<span class="o">]</span><span class="w"> </span><span class="o">[</span>--pg-cert<span class="w"> </span>FILE<span class="o">]</span><span class="w"> </span><span class="o">[</span>--pg-key<span class="w"> </span>FILE<span class="o">]</span><span class="w"> </span><span class="o">[</span>--pg-tls<span class="w"> </span>MODE<span class="o">]</span>
+<span class="w">           </span><span class="o">[</span>--env<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
 </code></pre></div>
 <table>
 <thead>
@@ -6445,6 +6475,26 @@ havn<span class="w"> </span>users<span class="w"> </span>delete<span class="w"> 
 <td>Address or network of a reverse proxy whose <code>X-Forwarded-For</code> is believed; repeatable. See <a href="../auth/#behind-a-reverse-proxy">Behind a reverse proxy</a></td>
 </tr>
 <tr>
+<td><code>--pg-port</code></td>
+<td>off</td>
+<td>Port of the <a href="../bi-tools/">PostgreSQL endpoint</a> for Power BI, Tableau and other PostgreSQL clients. Also <code>HAVN_PG_PORT</code></td>
+</tr>
+<tr>
+<td><code>--pg-host</code></td>
+<td>the <code>--host</code></td>
+<td>Address the endpoint listens on. Also <code>HAVN_PG_HOST</code></td>
+</tr>
+<tr>
+<td><code>--pg-cert</code>, <code>--pg-key</code></td>
+<td>none</td>
+<td>Certificate and private key (PEM) for encrypted connections. Also <code>HAVN_PG_CERT</code>, <code>HAVN_PG_KEY</code></td>
+</tr>
+<tr>
+<td><code>--pg-tls</code></td>
+<td><code>required</code></td>
+<td><code>required</code>, <code>proxy</code> or <code>off</code>: who may connect without encryption. See <a href="../bi-tools/#encryption">Encryption</a>. Also <code>HAVN_PG_TLS</code></td>
+</tr>
+<tr>
 <td><code>--env, -e</code></td>
 <td>none</td>
 <td>Environment to use</td>
@@ -6453,6 +6503,8 @@ havn<span class="w"> </span>users<span class="w"> </span>delete<span class="w"> 
 </table>
 <p>A server that listens on another address than this machine's own without
 <code>--auth</code> prints a warning: everyone who can reach it is an admin.</p>
+<p>The <code>--pg-*</code> options can also be set under <code>server.postgres</code> in
+<a href="../configuration/#server"><code>project.yml</code></a>.</p>
 <h2 id="environments-and-packages">Environments and Packages<a class="headerlink" href="#environments-and-packages" title="Permanent link">&para;</a></h2>
 <h3 id="havn-env">havn env<a class="headerlink" href="#havn-env" title="Permanent link">&para;</a></h3>
 <p>Choose the environment that commands use when they have no <code>--env</code>.</p>
