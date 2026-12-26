@@ -2463,6 +2463,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#havn-api" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        havn api
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -3873,6 +3884,17 @@
     <span class="md-ellipsis">
       
         havn history
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#havn-api" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        havn api
       
     </span>
   </a>
@@ -5393,6 +5415,16 @@ havn<span class="w"> </span><span class="nb">jobs</span><span class="w"> </span>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span><span class="nb">history</span><span class="w"> </span><span class="o">[</span>--limit<span class="w"> </span>N<span class="o">]</span><span class="w"> </span><span class="o">[</span>--all<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
 </code></pre></div>
 <p>Rows for models that change detection found unchanged (<code>skipped</code>) are hidden; <code>--all</code> shows them.</p>
+<h3 id="havn-api">havn api<a class="headerlink" href="#havn-api" title="Permanent link">&para;</a></h3>
+<p>Print what the running server answers on an address, as JSON. Only reading
+addresses: the command sends a GET.</p>
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>api<span class="w"> </span>ADDRESS<span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
+havn<span class="w"> </span>api<span class="w"> </span>/api/lineage/gold.orders
+</code></pre></div>
+<p>The addresses are in the <a href="../api-reference/">API reference</a>.</p>
+<p><code>havn query</code>, <code>havn tables</code>, <code>havn history</code> and <code>havn api</code> go to the server when
+one is running for the project. If it has sign-in, set <code>HAVN_TOKEN</code> to a token
+(see <a href="../auth/#tokens">Tokens</a>); you then see what that user may see.</p>
 <h2 id="semantic-layer">Semantic Layer<a class="headerlink" href="#semantic-layer" title="Permanent link">&para;</a></h2>
 <p>Metrics are defined as YAML in the project's <code>metrics/</code> directory. See <a href="../semantic-layer/">Semantic Layer</a> for the definition format.</p>
 <h3 id="havn-metrics">havn metrics<a class="headerlink" href="#havn-metrics" title="Permanent link">&para;</a></h3>

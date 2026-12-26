@@ -2707,7 +2707,7 @@ havn<span class="w"> </span>users<span class="w"> </span>delete<span class="w"> 
 
 curl<span class="w"> </span>http://localhost:3000/api/tables<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$HAVN_TOKEN</span><span class="s2">"</span>
 </code></pre></div>
-<p>A token works for 30 days. There are no separate tokens for programs: make a user for the program and sign in as that user. The commands that go through a running server read the token from the environment variable <code>HAVN_TOKEN</code>.</p>
+<p>A token works for 30 days. There are no separate tokens for programs: make a user for the program and sign in as that user. The commands that go through a running server, such as <code>havn query</code>, <code>havn tables</code>, <code>havn history</code>, <code>havn shell</code>, <code>havn metrics query</code>, <code>havn ask</code>, <code>havn live</code> and <code>havn mcp</code>, read the token from the environment variable <code>HAVN_TOKEN</code>.</p>
 <p><code>GET /api/auth/me</code> tells who a token belongs to. <code>GET /api/auth/status</code> tells whether sign-in is on and whether the first user is missing. It needs no token.</p>
 <h2 id="protection-against-guessing">Protection Against Guessing<a class="headerlink" href="#protection-against-guessing" title="Permanent link">&para;</a></h2>
 <ul>

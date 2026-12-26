@@ -1729,6 +1729,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="In the agent sidebar">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-the-agent-can-see" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the agent can see
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -2699,6 +2716,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="In the agent sidebar">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-the-agent-can-see" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the agent can see
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -2898,7 +2932,9 @@ in, so no key is needed:</p>
 <p>The CLI runs headless, with no tools, in an empty temporary directory, so it
 sees only the prompt: the same catalog metadata the API providers get. Its
 vendor still receives that prompt. Without any <code>ai:</code> section, Ask uses the
-Anthropic API when <code>ANTHROPIC_API_KEY</code> is set and this provider otherwise.</p>
+Anthropic API when <code>ANTHROPIC_API_KEY</code> is set and this provider otherwise.
+Claude Code is started without <code>ANTHROPIC_API_KEY</code>, so it uses its own sign-in;
+to pay with a key, name <code>provider: anthropic</code>.</p>
 <h3 id="a-local-model-nothing-leaves-the-machine">A local model: nothing leaves the machine<a class="headerlink" href="#a-local-model-nothing-leaves-the-machine" title="Permanent link">&para;</a></h3>
 <p>Any server speaking the OpenAI <code>/chat/completions</code> API works: Ollama, LM
 Studio, vLLM, llama.cpp.</p>
@@ -2973,8 +3009,54 @@ default:</p>
   and <strong>Discard</strong>. A follow-up message revises the same change set, so the
   agent can fix a failing check.</li>
 <li><strong>Auto</strong>: the agent writes project files directly (as before).</li>
-<li><strong>Ask</strong>: the agent can only read.</li>
+<li><strong>Ask</strong>: the agent reads and changes nothing.</li>
 </ul>
+<h4 id="what-the-agent-can-see">What the agent can see<a class="headerlink" href="#what-the-agent-can-see" title="Permanent link">&para;</a></h4>
+<p>In every mode it can read every table, model, metric, lineage and run, as the
+person who is signed in. It uses <code>havn query</code>, <code>havn tables</code>, <code>havn metrics</code>,
+<code>havn history</code> and <code>havn api</code>, which go to the server. It also knows which tab,
+file or table you have open when you send a message.</p>
+<ul>
+<li><strong>Masked columns come back masked</strong>, also when an administrator is asking. An
+  exempted role covers people, never the agent. The columns turned off in the
+  <a href="../simple-view/#a-hidden-column-is-masked-in-the-engineer-view">simple view</a>
+  are among them. The user's row policies apply as well.</li>
+<li><strong>It signs in by itself</strong>, with a credential havn makes for each message. The
+  credential can read and nothing else: no users, tokens, secrets, audit log or
+  share links, and it cannot start a build or change a policy. It is kept in the
+  server's memory and in the agent's environment, never in a file, and stops
+  working when the answer is finished, or when your own session ends.</li>
+<li><strong>On Linux its shell cannot open the data files</strong>: the warehouse and other
+  database files, backups, snapshots, <code>output/</code>, <code>.env</code> and havn's own <code>.havn/</code>
+  folder. In Review and Ask it also cannot write to the project, or anywhere
+  outside its own temporary folder and settings. This uses Landlock, a part of
+  Linux from version 5.13, and needs no setup. The secrets in <code>.env</code> are not in
+  the agent's environment either, except the keys its own command line uses
+  (<code>ANTHROPIC_</code>, <code>CLAUDE_</code>, <code>OPENAI_</code>, <code>CODEX_</code>, <code>GEMINI_</code> and <code>GOOGLE_</code>).</li>
+</ul>
+<p>What havn cannot close:</p>
+<ul>
+<li><strong>macOS, Windows and older Linux</strong> have no such limit. There the agent runs
+  with the server's own access to files, and is told not to use it. The sidebar
+  says so when it connects.</li>
+<li><strong>What the agent writes and havn runs later.</strong> In Auto it can write a macro,
+  an ingest script or a git hook, and that code runs as the server, outside the
+  limits. Review shows you each change first.</li>
+<li><strong>Other programs on the machine</strong> that start work for whoever asks, such as
+  Docker, when the server's user may use them.</li>
+<li><strong>Data you keep in the project as plain files</strong>, such as a CSV file in <code>seeds/</code>.</li>
+<li><strong>A server without sign-in</strong> answers everyone on the machine as an
+  administrator, the agent's shell included. The agent's own commands are masked
+  there too, but nothing forces it to use them.</li>
+</ul>
+<p>For these reasons the sidebar is still refused to people whom a masking or row
+policy applies to, apart from an administrator covered only by a mask made in
+the simple view.</p>
+<p>In Auto, a new file placed directly in the project folder, outside the usual
+folders such as <code>transform/</code> and <code>metrics/</code>, is refused on Linux.</p>
+<p>Codex and Gemini get the same credential and limits. In Ask they can read data
+only on Linux with these limits; elsewhere their own read-only modes have no way
+to reach the server.</p>
 <h3 id="from-an-mcp-agent">From an MCP agent<a class="headerlink" href="#from-an-mcp-agent" title="Permanent link">&para;</a></h3>
 <p><code>submit_change_set</code> takes <code>files: [{path, content}]</code> (<code>content: null</code> deletes)
 and returns the report. Pass <code>change_set_id</code> with the full new file set to
