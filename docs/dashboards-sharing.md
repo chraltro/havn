@@ -50,6 +50,11 @@ opens the same dashboard at `/simple/d/<id>`. The simple view links back with
 shows in the other. [Simple View](simple-view.md#in-the-engineer-view) lists
 what carries over and what does not.
 
+A widget that shows a saved answer or a metric is read over the dashboard's
+period, or over a date filter when one is set. A chart along time shows that on
+its axis. A split with no time in it, such as revenue per city, says in its
+title bar which dates it is added up over.
+
 People whose account is locked to the simple view (`simple_only`) see a
 dashboard built here only when it holds a saved answer, or when **Show to
 people who only have the simple view** is on in the dashboard's settings.

@@ -326,9 +326,10 @@ The chart shows what was asked:
 - a number of rows in the question ("the 20 largest customers") is the number
   of rows shown, also on a tile and in a meeting report. "The three largest and
   the three smallest" shows both ends. Otherwise ten are shown, and the line
-  under them says how many there are. A list that would lose only one or two
-  names is shown whole, and so is one with an order of its own, such as
-  weekdays, months or age bands;
+  under them says how many there are, and a tile shows eight. A list is cut
+  only when that leaves out at least half as many names as it shows: eleven
+  cities on a tile are all shown, and so are fifteen in an answer. A list with
+  an order of its own, such as weekdays, months or age bands, is shown whole;
 - "sorted by city" stands in that order, with the city written after the name;
 - a number that is only there for the sorting, as in "1 Monday", is not shown.
 
@@ -393,8 +394,12 @@ it is made.
 - **One period for the whole page**: the last 12 months, this year, last year,
   all, any year, quarter or month there is data for, or two dates of your own.
   An answer per month takes whole months, and the tile says which. Per quarter,
-  the last 12 months are four quarters with the running one as the last. A tile whose answer has no month in it, or is counted per
-  year, says above its figure what it shows instead. A dashboard you have
+  the last 12 months are four quarters with the running one as the last. A
+  split with no step of time in it, such as revenue per city, is added up over
+  the period too, as long as its number has dates. What stands at the end of a
+  month, such as what customers owe, and a number without dates are shown as
+  they stand now, and the tile says so. A tile counted per year says above its
+  figure what it shows instead. A dashboard you have
   described opens with the period you wrote, or with this year when its numbers
   are about this year. The period is each reader's own
   choice and changes nothing for others.

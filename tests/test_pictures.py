@@ -183,9 +183,12 @@ def test_both_ends_where_both_were_asked_for(shop):
     assert (p["names"], p["shown"], p["ends"], p["order"]) == (9, 5, [2, 3], "desc")
 
 
-def test_a_list_loses_no_name_or_two():
+def test_a_list_is_cut_only_where_that_saves_room():
     shape = {"spec": {"dimensions": ["d"]}}
-    assert forms.ends(shape, 12, "desc", 10) == (12, 0) and forms.ends(shape, 13, "desc", 10) == (10, 0)
+    assert forms.ends(shape, 15, "desc", 10) == (15, 0) and forms.ends(shape, 16, "desc", 10) == (10, 0)
+    # Eight of eleven leaves out too few to be worth asking which three they are.
+    assert forms.ends(shape, 11, "desc", 8) == (11, 0) and forms.ends(shape, 13, "desc", 8) == (8, 0)
+    assert forms.ends(shape, 5, "desc", 3) == (5, 0) and forms.ends(shape, 6, "desc", 3) == (3, 0)
     # Weeks and age bands have an order of their own, and half of them is no answer.
     assert forms.ends(shape, 24, "own", 10) == (24, 0) and forms.ends(shape, 200, "own", 10) == (10, 0)
     assert forms.ends(shape, 38, "desc", 10, rows=5) == (5, 0)

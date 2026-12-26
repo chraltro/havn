@@ -143,6 +143,12 @@ export function TileBody({ tile, large = 0, said, plain, href }: { tile: TileDat
   const { locale, t } = useCopy();
   const { form, problem } = tile;
   const name = tile.title;
+  const most = large ? BARS_LARGE : plain ? BARS_PLAIN : null;
+  // Another number of rows was just chosen: what is here of them shows at once.
+  const asked = tile.rows && !tile.bar_ends ? (tile.bars ?? []).slice(0, tile.rows) : (tile.bars ?? []);
+  const { items: bars, ends } = few(asked, most, tile.bar_order, tile.bar_ends);
+  // Asked before anything returns: a tile that goes empty with the period is still the same tile.
+  const left = useLeftOut({ names: tile.bar_count ?? null, shown: bars.length, order: tile.bar_order ?? "desc", ends });
   if (form === "text") return <p className="sv-tile-text">{tile.text}</p>;
   if (problem === "empty") return <p className="sv-cap">{t(tile.in_period ? "tile.empty" : "tile.empty_always")}</p>;
   if (problem)
@@ -159,11 +165,6 @@ export function TileBody({ tile, large = 0, said, plain, href }: { tile: TileDat
   const has = figure !== null;
   const beside = has ? besideFigure(locale, tile.of, valueText(locale, tile.value!, tile.unit), tile.share) : "";
   const text = large ? 20 * large : 12.5;
-  const most = large ? BARS_LARGE : plain ? BARS_PLAIN : null;
-  // Another number of rows was just chosen: what is here of them shows at once.
-  const asked = tile.rows && !tile.bar_ends ? (tile.bars ?? []).slice(0, tile.rows) : (tile.bars ?? []);
-  const { items: bars, ends } = few(asked, most, tile.bar_order, tile.bar_ends);
-  const left = useLeftOut({ names: tile.bar_count ?? null, shown: bars.length, order: tile.bar_order ?? "desc", ends });
   const marked = tile.mark && tile.in_period && tile.from && tile.to ? { start: tile.from.slice(0, 10), end: tile.to.slice(0, 10) } : null;
   // Another form was just chosen, and its numbers are on their way.
   const picture = tile.picture && (tile.picture.form === form || PICTURED[tile.picture.form]?.includes(form)) ? tile.picture : null;

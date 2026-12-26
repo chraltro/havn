@@ -481,15 +481,14 @@ label.sv-option .sv-option-text { grid-column: 2; }
   .sv-ask-row .sv-btn { flex: none; min-height: 48px; padding: 0 18px; }
   .sv-ask-ready { flex-direction: column; }
   .sv-open li > :first-child { flex-basis: 100%; }
-  /* The first numbers are on the first screen: less air above them, and the periods in one row that moves sideways. */
+  /* The first numbers are on the first screen: less air above them. Nothing here scrolls inside the page but the
+     ready questions, and they move sideways only: a row that moves both ways is dragged up and down by a thumb. */
   .sv-home { padding-top: var(--sv-3); }
   .sv-home .sv-ask { margin: 0 auto var(--sv-6); }
   .sv-home .sv-ask-row { margin-top: var(--sv-2); }
-  .sv-home .sv-ask-ready { flex-direction: row; flex-wrap: nowrap; gap: var(--sv-4); margin-top: var(--sv-3); margin-inline: calc(-1 * var(--sv-side)); padding-inline: var(--sv-side); overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+  .sv-home .sv-ask-ready { flex-direction: row; flex-wrap: nowrap; gap: var(--sv-4); margin-block: calc(var(--sv-3) - 6px) -6px; padding-block: 6px; margin-inline: calc(-1 * var(--sv-side)); padding-inline: var(--sv-side); overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; white-space: nowrap; }
   .sv-home .sv-open { margin-bottom: var(--sv-4); }
-  .sv-periods:not(:has(.sv-own-dates)) { flex-wrap: nowrap; margin-inline: calc(-1 * var(--sv-side)); padding-inline: var(--sv-side); overflow-x: auto; scrollbar-width: none; }
-  .sv-periods:not(:has(.sv-own-dates)) > * { flex: none; }
-  .sv-ask-ready::-webkit-scrollbar, .sv-periods::-webkit-scrollbar { display: none; }
+  .sv-ask-ready::-webkit-scrollbar { display: none; }
   .sv-front .sv-dash-head { display: block; margin-bottom: var(--sv-3); }
 }
 

@@ -4,6 +4,30 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The period on a dashboard reaches a split with no step of time in it.** A
+  tile such as "Revenue per city" showed everything there is, whatever period
+  was chosen, and said it was not affected by it. It is now added up over the
+  period, with the change from the period before, when its number has dates.
+  What stands at the end of a month, such as what customers owe, is still shown
+  as it stands now. In the engineer view such a widget follows the dashboard's
+  period and a date filter the same way, and its title bar says which dates it
+  is added up over.
+- **A tile that goes empty with the period no longer takes the page down.** In
+  the simple view, choosing dates with no numbers in them on a dashboard with a
+  list or a chart ended in "havn crashed".
+- **Nothing scrolls inside the page of a dashboard on a phone.** The row of
+  periods moved sideways there, which hid the last of them and let a thumb drag
+  the row up and down. It now takes a second line. The ready questions on the
+  first page still move sideways, and only sideways.
+
+### Changed
+
+- **A short list is shown whole.** A tile showed "the 8 largest of 11". A list
+  is now cut only when that leaves out at least half as many names as it shows,
+  so a tile shows up to twelve and an answer up to fifteen before it is cut.
+
 ## [0.7.0] - 2026-12-26
 
 ### Added

@@ -3,7 +3,7 @@ import { useDashboard } from "./DashboardContext";
 import { api } from "./api";
 import WidgetContent, { isStill } from "./WidgetContent";
 import { surface } from "./charts/style";
-import { describedBy, hasQuery } from "./widgetSource";
+import { datesOf, describedBy, hasQuery } from "./widgetSource";
 
 function exportWidgetCSV(widget, data) {
   if (!data?.columns || !data?.rows) return;
@@ -49,6 +49,7 @@ export default function DashboardWidget({
 }) {
   const { editMode, widgetData, refreshWidget, setCrossFilter, updateWidget, dashboard, showToast, readOnly } = useDashboard();
   const widget = describedBy(saved, widgetData[saved.id]?.tile, !!widgetData[saved.id]?.error);
+  const dates = datesOf(widgetData[saved.id]?.tile);
   const [showMenu, setShowMenu] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleValue, setTitleValue] = useState(widget.title || "");
@@ -168,6 +169,11 @@ export default function DashboardWidget({
               title={widget.title || data?.tile?.title || widget.widget_type}
             >
               {widget.title || data?.tile?.title || widget.widget_type}
+            </span>
+          )}
+          {dates && !editingTitle && (
+            <span style={st.dates} title="The dates this figure is added up over: the dashboard's period, or a date filter above">
+              {dates}
             </span>
           )}
           {widget.config?.locked && <span title="Locked" style={{ fontSize: 12, opacity: 0.5, marginLeft: 4 }}>&#x1F512;</span>}
@@ -402,6 +408,12 @@ const st = {
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
     cursor: "default",
+  },
+  dates: {
+    fontSize: 11,
+    color: "var(--havn-text-secondary)",
+    whiteSpace: "nowrap",
+    flexShrink: 0,
   },
   titleInput: {
     fontSize: 13,

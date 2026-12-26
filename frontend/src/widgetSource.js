@@ -30,6 +30,21 @@ function storedAs(widget, form) {
   return ["chart", CHARTS[form].includes(widget.chart_type) ? widget.chart_type : CHARTS[form][0]];
 }
 
+/**
+ * The dates a figure with no time axis is added up over, such as revenue per
+ * city: "1 Dec 2025 to 30 Nov 2026". The chart itself does not show them.
+ */
+export function datesOf(tile) {
+  if (!tile?.in_period || tile.grain || !tile.from || !tile.to) return null;
+  const day = (iso, back = 0) => {
+    const at = new Date(`${String(iso).slice(0, 10)}T00:00:00Z`);
+    at.setUTCDate(at.getUTCDate() - back);
+    return at.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  };
+  // `to` is the first day after the stretch.
+  return `${day(tile.from)} to ${day(tile.to, 1)}`;
+}
+
 /** The widget with what the server says about its answer: title, form, column names and unit. */
 export function describedBy(widget, tile, failed = false) {
   if (!isLinked(widget)) return widget;

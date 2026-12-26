@@ -193,6 +193,17 @@ describe("a tile", () => {
     expect(screen.queryByText(/av 5/)).not.toBeInTheDocument();
   });
 
+  it("goes empty with the period and comes back", () => {
+    const bars: [string, number][] = [["Oslo", 30], ["Molde", 20]];
+    const list = tile({ form: "bars", points: undefined, bars, bar_count: 2, value: 50, in_period: true });
+    const { rerender } = show(<Tile tile={list} />);
+    expect(screen.getByText("Molde")).toBeInTheDocument();
+    rerender(<Tile tile={{ ...list, bars: [], bar_count: 0, value: null, problem: "empty" }} />);
+    expect(screen.getByText("Ingen tall i denne perioden.")).toBeInTheDocument();
+    rerender(<Tile tile={list} />);
+    expect(screen.getByText("Molde")).toBeInTheDocument();
+  });
+
   it("shows both ends where both were asked for", () => {
     const bars = [["Stor", 9], ["Nest", 8], ["Tredje", 7], ["C", 3], ["B", 2], ["Liten", 1]] as [string, number][];
     const asked = tile({ form: "bars", points: undefined, bars, bar_count: 38, bar_order: "desc", bar_ends: [3, 3], rows: 6 });

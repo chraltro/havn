@@ -39,7 +39,7 @@ _SAME = {"stacked": "stacked", "stacked_area": "stacked", "grouped": "grouped", 
 #: Rows of a table or bars on a tile, at most.
 MAX_ROWS = 500
 
-#: Leaving out this many names or fewer saves no room worth the question of which they are.
+#: Leaving out this many names or fewer saves no room worth the question of which they are, however few are shown.
 SPARE = 2
 #: Names in an order of their own, such as weekdays, months or hours, that are always all shown.
 OWN_ORDER = 31
@@ -217,15 +217,20 @@ def asked_rows(shape: dict) -> int | None:
     return min((top or last) + last, MAX_ROWS) if last else top
 
 
+def spare(most: int) -> int:
+    """How many names more than ``most`` are still shown whole: a cut hides at least half as many as it leaves."""
+    return max(SPARE, most // 2)
+
+
 def ends(shape: dict, total: int, order: str, most: int, rows: int | None = None) -> tuple[int, int]:
     """``(from the start, from the end)``: how many of ``total`` names in ``order`` are shown.
 
     ``rows`` is a number someone chose here, and goes before the question's. Where nobody named one it is ``most``,
-    but a list in an order of its own is whole, and so is one that would lose only a name or two.
+    but a list in an order of its own is whole, and so is one that would lose only a few names: :func:`spare`.
     """
     asked, last = rows or asked_rows(shape), _asked_last(shape)
     if asked is None:
-        whole = total <= most + SPARE or (order == "own" and total <= OWN_ORDER)
+        whole = total <= most + spare(most) or (order == "own" and total <= OWN_ORDER)
         return (total if whole else most), 0
     if asked >= total:
         return total, 0
@@ -243,9 +248,9 @@ def cut(items: list, shown: tuple[int, int]) -> list:
 
 
 def few(items: list, most: int, order: str | None = None, both: Any = None) -> list:
-    """``items`` where there is room for ``most``: whole where that is a name or two more, or a year of months, and
+    """``items`` where there is room for ``most``: whole where that is a few names more, or a year of months, and
     with both ends where both were asked for."""
-    if len(items) <= most + SPARE or (order == "own" and len(items) <= 12):
+    if len(items) <= most + spare(most) or (order == "own" and len(items) <= 12):
         return list(items)
     return cut(items, (most - most // 2, most // 2) if both else (most, 0))
 

@@ -57,6 +57,8 @@ ANSWERS = [
                 units={"margin": "%"}),
     answer_file("split", "Revenue split", {"metrics": ["revenue"], "dimensions": ["customer"], "grain": "month"},
                 chart={"type": "stacked", "x": "month", "y": "revenue", "series": "customer"}),
+    answer_file("by-customer", "Revenue by customer", {"metrics": ["revenue"], "dimensions": ["customer"]}),
+    answer_file("standing", "Standing by customer", {"metrics": ["revenue"], "dimensions": ["customer"]}, balance=True),
 ]
 CHECKS = [{"id": "answer_runs", "label": "It runs", "status": "pass"},
           {"id": "control_ledger", "label": "The ledger", "status": "pass"}]
@@ -327,6 +329,37 @@ def test_figures_are_the_metric_over_the_period(c):
     # No month in it: the period does not reach it.
     assert (owed["timed"], owed["in_period"], owed["value"], owed["bars"]) == (
         False, False, 6.0, [["Al", 10.0], ["Bo", -4.0]])
+
+
+def test_a_split_with_no_step_of_time_is_added_up_over_the_period(c):
+    d = made(c, "by-customer", "standing")
+    got = seen(c, d)
+    # The months come from the numbers behind it, so the page ends where they do.
+    assert (got["period"]["first"], got["period"]["last"]) == ("2025-01-01", "2026-11-01")
+    by, standing = got["tiles"]
+    assert (by["timed"], by["in_period"], by["from"], by["to"]) == (False, True, "2025-12-01", "2026-12-01")
+    assert by["value"] == revenue(11, 22) == sum(b[1] for b in by["bars"])
+    assert by["bars"][0] == ["Cy", revenue(11, 22, [3])]
+    # What stands at the end of a month is as it stands now, whatever the period.
+    assert (standing["in_period"], standing["value"]) == (False, revenue(0, 22))
+
+    march = seen(c, d, "2026-03")["tiles"][0]
+    assert march["value"] == revenue(14, 14) and march["bars"] == [[n, revenue(14, 14, [k])] for n, k in (("Cy", 3), ("Bo", 2), ("Al", 1))]
+    assert seen(c, d, "all")["tiles"][0]["value"] == revenue(0, 22)
+    # A row holds a whole month, so two dates are moved out to the months they are in.
+    own = seen(c, d, "2026-03-10_2026-04-20")["tiles"][0]
+    assert (own["value"], own["from"], own["to"]) == (revenue(14, 15), "2026-03-01", "2026-05-01")
+    empty = seen(c, d, "2026-12-24_2026-12-31")["tiles"][0]
+    assert (empty["problem"], empty["in_period"], empty["value"]) == ("empty", True, None)
+
+    year = seen(c, d, "this_year")["tiles"][0]
+    assert year["value"] == revenue(12, 22) and year["change"]["kind"] == "this_year"
+    assert year["change"]["previous"] == revenue(0, 10) and year["change"]["then"] == ["2025-01-01", "2025-12-01"]
+    # There is nothing before 2025 to hold it against.
+    assert seen(c, d, "last_year")["tiles"][0]["change"] is None
+    table = ok(c.patch(f"/api/simple/dashboards/{d}/tiles/{by['id']}", json={"form": "table"}))
+    rows = seen(c, d, "2026-03")["tiles"][0]["table"]["rows"]
+    assert sorted(r[-1] for r in rows) == sorted(revenue(14, 14, [k]) for k in (1, 2, 3)) and table
 
 
 def test_each_period_has_its_own_comparison(c):

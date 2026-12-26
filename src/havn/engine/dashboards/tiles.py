@@ -209,6 +209,16 @@ class Reader:
         sql = self.sql(r, metrics=[self.metric], dimensions=[], grain=grain, order_by=[OrderTerm(grain, "desc")])
         return [(_day(row[0]), _number(row[-1])) for row in reversed(self.rows(sql)["rows"]) if row[0] is not None]
 
+    @property
+    def dated(self) -> bool:
+        """Whether a stretch of dates can be read from an answer that names no step of time.
+
+        Every number in it has dates, and it is added up over them. What stands at the end of a month, such as
+        what customers owe, is not: it is as it stands now.
+        """
+        named = [self.metrics.get(str(m)) for m in self.spec.get("metrics") or []]
+        return bool(named) and all(m is not None and m.time_dimension for m in named) and not self.answer.get("balance")
+
     def covers(self, r: Range) -> bool:
         """Whether the data has all of ``r``, as far as is known."""
         return self.cover is None or r.start is None or r.end is None or self.cover.whole(r.start, r.end)
@@ -434,6 +444,30 @@ def _own_dates(reader: Reader, period: Window, grain: str) -> dict:
     return _readable(reader, out, r)
 
 
+def _added_up(reader: Reader, period: Window) -> dict:
+    """What an answer with no step of time in it says in ``period``: its numbers added up over those dates.
+
+    As in :func:`_own_dates`, a row per month cannot be cut, so dates someone chose are moved out to whole
+    months. The figure is held against the stretch before only where nothing had to be moved.
+    """
+    unit = reader.rows_per()
+    step = "month" if unit == "day" else unit
+    r = period.range if unit == "day" else widened(period.range, unit)
+    everything = reader.series(step)
+    held = _inside(everything, r)
+    first, last = (held[0][0], _next(held[-1][0], step)) if held else (r.start, r.end)
+    if period.kind == "custom":
+        first, last = r.start or first, r.end or last
+    out: dict[str, Any] = {"in_period": True, "range": r, "value": reader.total(r) if held else None, "from": first, "to": last}
+    now, then = period.now, period.then
+    if held and now and then and then.start and now.start < now.end and everything[0][0] <= then.start:
+        cut = unit != "day" and (widened(now, unit) != now or widened(then, unit) != then)
+        if not cut and reader.covers(now) and reader.covers(then):
+            value = out["value"] if now == r else reader.total(now)
+            out["change"] = _change(period.kind, value, reader.total(then), now, then)
+    return out
+
+
 def _span(out: dict) -> Range | None:
     """The dates the points of a tile cover, which are more than the figure's when a year stands beside a month."""
     points = out["points"]
@@ -468,6 +502,11 @@ def _figures(reader: Reader, form: str, history: list | None, period: Window, pr
             out["to"] = until
         r = out.pop("range", None)
         if r is not None and out["value"] is None and not out["points"]:
+            return {**out, "problem": "empty"}
+    elif reader.dated:
+        out = _added_up(reader, period)
+        r = out.pop("range")
+        if out["value"] is None:
             return {**out, "problem": "empty"}
     else:
         out = {"in_period": False, "value": reader.total()}
@@ -716,6 +755,11 @@ class DashboardRun:
         """When the answer has numbers. A row per year or quarter says only that it began, so the rows
         behind it are asked for the last day there is something in."""
         history, answer = self.history(widget)[0] or [], self.source(widget) or {}
+        if answer and not (answer.get("spec") or {}).get("grain"):
+            # Numbers with dates but no step of time are in the period too, and say how far the data goes.
+            reader = self._reader(answer)
+            months, _ = _guarded(self._name(widget), lambda: reader.series("month") if reader.dated else [])
+            return [d for d, _ in months or []]
         if not history or (answer.get("spec") or {}).get("grain") not in ("quarter", "year"):
             return [d for d, _ in history]
         days, _ = _guarded(self._name(widget), lambda: self._reader(answer).series("day"))

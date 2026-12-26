@@ -57,6 +57,22 @@ describe("DashboardWidget", () => {
     expect(screen.getByTitle("Revenue per month")).toBeInTheDocument();
   });
 
+  it("says which dates a figure with no time axis is added up over", () => {
+    const answer = { id: "a2", widget_type: "chart", chart_type: "hbar", title: "", sql_query: null, source: "answer", source_ref: "per-city", config: {}, position: { h: 4 } };
+    const tile = { title: "Revenue per city", in_period: true, grain: null, from: "2025-12-01", to: "2026-12-01" };
+    ctx.widgetData = { a2: { columns: ["city", "revenue"], rows: [["Molde", 5]], row_count: 1, tile } };
+    const first = renderWidget(answer);
+    expect(screen.getByText("1 Dec 2025 to 30 Nov 2026")).toBeInTheDocument();
+    first.unmount();
+    // A chart along time shows its dates itself, and what stands as it is now has none.
+    ctx.widgetData = { a2: { ...ctx.widgetData.a2, tile: { ...tile, grain: "month" } } };
+    renderWidget(answer).unmount();
+    expect(screen.queryByText(/ to 30 Nov/)).toBeNull();
+    ctx.widgetData = { a2: { ...ctx.widgetData.a2, tile: { ...tile, in_period: false, from: null, to: null } } };
+    renderWidget(answer);
+    expect(screen.queryByText(/ to 30 Nov/)).toBeNull();
+  });
+
   it("names the pager buttons and lets the table own the only scroller", () => {
     const rows = Array.from({ length: 120 }, (_, i) => [i]);
     ctx.widgetData = { t1: { columns: ["n"], rows, row_count: rows.length } };
