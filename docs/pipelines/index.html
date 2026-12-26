@@ -1089,6 +1089,45 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#export-scripts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Export Scripts
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Export Scripts">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#preview" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Preview
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-process-of-its-own" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A process of its own
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#running-individual-steps" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2868,6 +2907,45 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#export-scripts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Export Scripts
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Export Scripts">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#preview" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Preview
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#a-process-of-its-own" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A process of its own
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#running-individual-steps" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3144,6 +3222,79 @@ havn<span class="w"> </span><span class="nb">jobs</span><span class="w"> </span>
   job, a script also never runs past what is left of <code>timeout_minutes</code>.</li>
 <li>A notebook used as a pipeline step stops at the first cell that fails.</li>
 </ul>
+<h2 id="export-scripts">Export Scripts<a class="headerlink" href="#export-scripts" title="Permanent link">&para;</a></h2>
+<p>A script in <code>export/</code> takes data out of the warehouse: into a file, or to
+another system. It gets three names besides <code>db</code>:</p>
+<ul>
+<li><code>out</code> is the folder <code>output/&lt;script name&gt;/</code> in the project. Write the files
+  there. The folder is made when the script uses the name.</li>
+<li><code>preview</code> is <code>True</code> when the script runs as a preview and <code>False</code> in a real
+  run. Send to another system only when it is <code>False</code>, and print what would
+  have been sent when it is <code>True</code>.</li>
+<li><code>havn.files</code> writes the usual files with the standard library alone:</li>
+</ul>
+<div class="highlight"><pre><span></span><code><span class="c1"># export/revenue.py</span>
+<span class="sd">"""Revenue per customer</span>
+
+<span class="sd">One Excel file and one PDF for the board.</span>
+<span class="sd">"""</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">havn.files</span><span class="w"> </span><span class="kn">import</span> <span class="n">write_csv</span><span class="p">,</span> <span class="n">write_pdf</span><span class="p">,</span> <span class="n">write_xlsx</span>
+
+<span class="n">rows</span> <span class="o">=</span> <span class="n">db</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="s2">"SELECT customer, revenue FROM gold.revenue ORDER BY 2 DESC"</span><span class="p">)</span><span class="o">.</span><span class="n">fetchall</span><span class="p">()</span>
+<span class="n">write_xlsx</span><span class="p">(</span><span class="n">out</span> <span class="o">/</span> <span class="s2">"revenue.xlsx"</span><span class="p">,</span> <span class="p">[</span><span class="s2">"Customer"</span><span class="p">,</span> <span class="s2">"Revenue"</span><span class="p">],</span> <span class="n">rows</span><span class="p">)</span>
+<span class="n">write_pdf</span><span class="p">(</span><span class="n">out</span> <span class="o">/</span> <span class="s2">"revenue.pdf"</span><span class="p">,</span> <span class="s2">"Revenue per customer"</span><span class="p">,</span> <span class="p">[</span><span class="s2">"Customer"</span><span class="p">,</span> <span class="s2">"Revenue"</span><span class="p">],</span> <span class="n">rows</span><span class="p">)</span>
+<span class="n">write_csv</span><span class="p">(</span><span class="n">out</span> <span class="o">/</span> <span class="s2">"revenue.csv"</span><span class="p">,</span> <span class="p">[</span><span class="s2">"Customer"</span><span class="p">,</span> <span class="s2">"Revenue"</span><span class="p">],</span> <span class="n">rows</span><span class="p">)</span>   <span class="c1"># semicolons, decimal comma</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span><span class="si">}</span><span class="s2"> customers"</span><span class="p">)</span>
+</code></pre></div>
+<p><code>write_xlsx</code> also takes <code>{sheet name: (columns, rows)}</code> for several sheets.
+<code>write_csv</code> writes what Excel opens in Norway; <code>delimiter=","</code> with
+<code>decimal="."</code> is the file other programs expect. <code>write_pdf</code> writes an A4 page
+with the title over one table, numbers to the right, the column names on every
+page and page numbers. It turns the page on its side when the table is wide.
+It writes the letters of Western European languages, and one table per file.
+For anything else (a chart, a letter, another layout) import a library you
+have installed, or write HTML or SVG.</p>
+<p>The first lines of the docstring are the export's name and description in the
+simple view.</p>
+<h3 id="preview">Preview<a class="headerlink" href="#preview" title="Permanent link">&para;</a></h3>
+<p><strong>Preview</strong> in the editor (or <code>Ctrl+Shift+Enter</code> in an export script) shows what the
+script would produce, without producing it. It also runs the text in the
+editor that is not saved yet. A table file (<code>.xlsx</code>, <code>.csv</code>, <code>.tsv</code>,
+<code>.parquet</code>) is shown with its first 20 rows and its number of rows. A PDF, a
+picture (<code>.png</code>, <code>.jpg</code>, <code>.gif</code>, <code>.webp</code>, <code>.svg</code>) and a web page (<code>.html</code>) are
+shown as they look. Text files are shown as text. What the script printed is
+in the output panel.</p>
+<p>A preview runs in a process of its own, as the user who asked:</p>
+<ul>
+<li>Every file it writes inside the project lands in a scratch folder that is
+  deleted afterwards. It cannot remove or rename a file in the project.</li>
+<li>What it does to the warehouse is rolled back. <code>ATTACH</code> is refused, and
+  <code>COPY ... TO</code> writes into the scratch folder.</li>
+<li>It has no network. A script that sends something sees <code>preview</code> and prints
+  what it would send.</li>
+<li>It runs without the server's own secrets. The secrets in the project's
+  <code>.env</code> are there, and masked in what it prints.</li>
+<li>It is stopped after 120 seconds.</li>
+</ul>
+<p>Two things a preview cannot do. A library that writes files without Python's
+<code>open</code> (pyarrow and polars do) writes where the script says, so use <code>out</code>,
+which points into the scratch folder during a preview. A script that has to
+read from the network before it can write anything stops in the preview.</p>
+<p>A PDF, picture or web page from a preview is kept for a day under
+<code>.havn/export-previews/</code>, for the user who made the preview and nobody else.
+A PDF is shown as pictures of its first three pages when <code>pdftoppm</code>
+(poppler-utils) is installed, which the Docker image has. Without it the
+browser's own PDF viewer is used, and most phones have none. A web page is
+shown in a frame where no script runs.</p>
+<p><code>POST /api/exports/preview</code> with <code>{"script_path": "export/revenue.py"}</code> (and
+<code>"source"</code> for text that is not saved) returns the same: <code>ok</code>, <code>error</code>,
+<code>output</code>, <code>notes</code> and <code>files</code>.</p>
+<h3 id="a-process-of-its-own">A process of its own<a class="headerlink" href="#a-process-of-its-own" title="Permanent link">&para;</a></h3>
+<p><code># @havn: isolate=true</code> in the first lines makes every run of the script
+happen in a separate process that does not have the server's own secrets, such
+as the token of the language model. An export made in the simple view has the
+line. Without it a script runs inside the server, as before, unless masking or
+a row policy applies to the user.</p>
 <h2 id="running-individual-steps">Running Individual Steps<a class="headerlink" href="#running-individual-steps" title="Permanent link">&para;</a></h2>
 <p>You can run steps independently without a stream:</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>run<span class="w"> </span>ingest/customers.py<span class="w">       </span><span class="c1"># Run a single script</span>

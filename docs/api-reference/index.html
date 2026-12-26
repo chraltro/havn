@@ -3683,6 +3683,18 @@
 </tr>
 <tr>
 <td>POST</td>
+<td><code>/api/exports/preview</code></td>
+<td>execute</td>
+<td>What an <a href="../pipelines/#export-scripts">export script</a> would produce, without producing it. Body: <code>script_path</code>, <code>source?</code></td>
+</tr>
+<tr>
+<td>GET</td>
+<td><code>/api/exports/previews/{token}/{file}</code></td>
+<td>execute</td>
+<td>A PDF, picture or web page from a preview, for the user who made it</td>
+</tr>
+<tr>
+<td>POST</td>
 <td><code>/api/pipeline/start</code></td>
 <td>execute</td>
 <td>Run ingest, transform and export in the background. Body: <code>steps?</code>, <code>force?</code></td>

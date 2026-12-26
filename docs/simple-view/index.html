@@ -1773,6 +1773,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Change an answer">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#put-a-number-together-yourself" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Put a number together yourself
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2007,6 +2024,17 @@
     <span class="md-ellipsis">
       
         Meeting reports
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#exports" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Exports
       
     </span>
   </a>
@@ -2987,6 +3015,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Change an answer">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#put-a-number-together-yourself" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Put a number together yourself
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -3221,6 +3266,17 @@
     <span class="md-ellipsis">
       
         Meeting reports
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#exports" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Exports
       
     </span>
   </a>
@@ -3661,14 +3717,20 @@ own, with the same formula when it asks for the same number.</p>
 at once, and up to four ready questions that have no saved answer yet stand
 under the field. A text that asks for a dashboard goes on to the page that makes
 one, without being typed again. Below are the first dashboard or the saved answers, each with
-its figure, a small chart, its caveat and whether it is checked. One line says
+its figure, a small chart and its caveat. Under the dashboard one line says that
+the figures are checked and when the oldest was updated; a figure that is not
+checked, or that failed a check, says so itself. On a phone the period is one
+choice beside the dashboard's name. One line says
 how many sources there are and when the oldest was loaded. A source that did not
 load, or that is a test server, is named in a line of its own.</p>
 <p>An answer shows its figure, one or two sentences, the caveat if there is one,
 and the chart. One line then says what the checks were made against and how many
 agree. A check that failed or was not done is listed above that line, open. The
 passed checks, the table, and how the number is calculated (steps, assumptions,
-tables read) open on request.</p>
+tables read) open on request. Under the table, "Download the numbers" saves it
+as a CSV file that Excel opens: with semicolons and decimal commas in Norwegian,
+commas and points in English, and without a column you may not see. A number in
+the table opens the rows behind it, and the browser's Back closes them again.</p>
 <p>The chart shows what was asked:</p>
 <ul>
 <li>several numbers, such as income and costs per month, stand beside each other.
@@ -3685,9 +3747,10 @@ tables read) open on request.</p>
 <li>a number of rows in the question ("the 20 largest customers") is the number
   of rows shown, also on a tile and in a meeting report. "The three largest and
   the three smallest" shows both ends. Otherwise ten are shown, and the line
-  under them says how many there are. A list that would lose only one or two
-  names is shown whole, and so is one with an order of its own, such as
-  weekdays, months or age bands;</li>
+  under them says how many there are, and a tile shows eight. A list is cut
+  only when that leaves out at least half as many names as it shows: eleven
+  cities on a tile are all shown, and so are fifteen in an answer. A list with
+  an order of its own, such as weekdays, months or age bands, is shown whole;</li>
 <li>"sorted by city" stands in that order, with the city written after the name;</li>
 <li>a number that is only there for the sorting, as in "1 Monday", is not shown.</li>
 </ul>
@@ -3716,7 +3779,20 @@ the number of changes other than <code>monthly_token_cap</code>.</p>
 <p>A saved answer has a field of its own at the bottom of its page, "Ask more or
 change it". At the end you choose between replacing the answer, which
 dashboards and reports then follow, and keeping both. The name can be changed on
-the page itself, without a language model.</p>
+the page itself, without a language model. So can the chart: "Show as" above it
+offers the forms the numbers can take, such as bars, a pie or a table. A tile
+that shows the answer in a form of its own keeps that form.</p>
+<h3 id="put-a-number-together-yourself">Put a number together yourself<a class="headerlink" href="#put-a-number-together-yourself" title="Permanent link">&para;</a></h3>
+<p>"Put a number together yourself" at the bottom of the front page, and in the
+list of answers to add on a dashboard, makes an answer without a language model.
+Choose a number the project already calculates, what to split it by, and whether
+it is per month, quarter or year. Tick the names to keep if only some of them
+are wanted. The page shows the figure, the chart and the table as you choose,
+and saves it under the name you give it. Started from a dashboard, it is put on
+that dashboard.</p>
+<p>What is saved is an ordinary answer on a metric of the project: it can be
+changed in words afterwards, put in a meeting report, and opened in the engineer
+view like any other. A number nobody has asked about yet is made by asking.</p>
 <p>The answer you have stays as it is until the new one has passed its checks and
 you have confirmed it. If the change does not work out, nothing has happened to
 it. A replaced answer's models stay in the project, as a deleted one's do.</p>
@@ -3735,14 +3811,24 @@ done on the dashboard itself, after "Change": show a tile as a figure, a line,
 columns, bars, a pie or a table, or split by name over time, among the forms its
 answer can be drawn in. Choose whether it is per day, week, month, quarter or
 year and how many rows it shows, make it narrow or wide, give it another name,
-remove it, and move it by dragging or with the arrow buttons. Every change is saved as
-it is made.</p>
+remove it, and move it by dragging or with the arrow buttons. Bars, a pie and a
+table can be put in order: largest first, smallest first or by name.
+"Appearance" opens a list of what the chart shows, with a colour to choose for
+each, a box for writing the numbers in the chart, and smaller or larger text. Every change is saved as
+it is made. A form the numbers cannot take is drawn as the nearest one, and the
+tile says why: a pie of numbers below zero stands as bars. A dashboard that
+starts empty stays open for the next answer until "Done".</p>
 <ul>
 <li><strong>One period for the whole page</strong>: the last 12 months, this year, last year,
   all, any year, quarter or month there is data for, or two dates of your own.
   An answer per month takes whole months, and the tile says which. Per quarter,
-  the last 12 months are four quarters with the running one as the last. A tile whose answer has no month in it, or is counted per
-  year, says above its figure what it shows instead. A dashboard you have
+  the last 12 months are four quarters with the running one as the last. When
+  that leaves out the first months of the period, the tile names them. A
+  split with no step of time in it, such as revenue per city, is added up over
+  the period too, as long as its number has dates. What stands at the end of a
+  month, such as what customers owe, and a number without dates are shown as
+  they stand now, and the tile says so. A tile counted per year says above its
+  figure what it shows instead. A dashboard you have
   described opens with the period you wrote, or with this year when its numbers
   are about this year. The period is each reader's own
   choice and changes nothing for others.</li>
@@ -3808,6 +3894,7 @@ in a change to one: "make the costs red", "write the numbers on the bars",
 <li>lines across the chart, each with a text and a colour</li>
 <li>a text for each axis, and where the axis of the numbers begins and ends</li>
 <li>how many rows a tile with names shows</li>
+<li>smaller or larger text in the chart</li>
 <li>"the usual colours again", and the same for each of the others</li>
 </ul>
 <p>A colour named in plain words is one of havn's own, which can be seen on light
@@ -3853,6 +3940,13 @@ page, and the answers that are not on it are listed below.</p>
 <p>It is the same dashboard as in the engineer view, and opens in both. A widget
 with SQL of its own shows here as "not checked", and its SQL is changed in the
 engineer view. Deleting an answer leaves a tile that says so.</p>
+<p>A chart built in the widget editor follows the period chosen here when it has a
+period column, which the editor sets by itself for a table with one date in it,
+counting a date and its month as one
+(see <a href="../dashboards-sharing/#the-period-of-a-dashboard">Dashboards</a>). Its columns
+are shown with the names typed in the editor. Without a typed name, a column
+such as <code>amount_ex_vat_sum</code> reads "Amount ex vat", and a count reads "Number
+of".</p>
 <p>Someone who may open the engineer view and may change the dashboard has "Edit in
 the engineer view" at the bottom of the page, and beside the dashboard's title
 on the front page. It opens the same dashboard in the editor, ready to be
@@ -3873,8 +3967,8 @@ the dashboard and in the menu of its card in the list leads back here.</p>
 </ul>
 <p>What stays in the engineer view: the filter bar, cross-filtering, images and
 dividers, the canvas colour, and pages as tabs. A widget with SQL of its own
-that uses a parameter is shown with the parameter's default, and does not
-follow the period chosen here.</p>
+that uses a parameter is shown with the parameter's default. Without a period
+column it does not follow the period chosen here, and the tile says so.</p>
 <h2 id="who-can-do-what">Who can do what<a class="headerlink" href="#who-can-do-what" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -3921,6 +4015,22 @@ follow the period chosen here.</p>
 <td><code>write</code>, <code>execute</code></td>
 </tr>
 <tr>
+<td>See the exports and when they last ran</td>
+<td><code>read</code></td>
+</tr>
+<tr>
+<td>Preview or run an export</td>
+<td><code>execute</code></td>
+</tr>
+<tr>
+<td>Look at or download the files of the last run</td>
+<td><code>execute</code>, and no mask or row policy applies to you</td>
+</tr>
+<tr>
+<td>Make, change, schedule or remove an export</td>
+<td><code>write</code>, <code>execute</code></td>
+</tr>
+<tr>
 <td>Connect or disconnect a source</td>
 <td><code>write</code>, <code>execute</code>, <code>manage_secrets</code>, <code>manage_users</code></td>
 </tr>
@@ -3936,8 +4046,8 @@ row, so someone a policy limits on a table behind the answer sees which checks
 there are and how they went, without the figures.</p>
 <h3 id="settings-and-inviting-people">Settings, and inviting people<a class="headerlink" href="#settings-and-inviting-people" title="Permanent link">&para;</a></h3>
 <p>"Innstillinger" / "Settings" at the foot of the page has the language, which
-follows the browser and not the workspace, and a form to change your own
-password. For an admin it also has:</p>
+follows the browser and not the workspace, a form to change your own
+password, and "Sign out" where people sign in. For an admin it also has:</p>
 <ul>
 <li>the people who can log in, and a form to invite one: see answers, also ask
   questions, or also connect sources, and whether the engineer view is closed to
@@ -4198,6 +4308,37 @@ until you ask for them. This is a job in
 <p>Reports, comments and link hashes are in the warehouse (<code>_havn.meeting_reports</code>,
 <code>_havn.meeting_report_links</code>, <code>_havn.meeting_schedules</code>), not in project files,
 because they hold the company's figures. They are in <code>havn backup</code>.</p>
+<h2 id="exports">Exports<a class="headerlink" href="#exports" title="Permanent link">&para;</a></h2>
+<p>An export takes data out: an Excel file, a PDF, a CSV file, a picture, a web
+page, or a delivery to another system. Open <strong>Exports</strong> from the front page.</p>
+<p><strong>Describe it.</strong> Write what you want out and in which form, for example
+"every customer with this year's revenue as an Excel file, sorted by revenue"
+or "a PDF for the board with revenue per customer". The language model writes
+the export from the names of your tables and columns.</p>
+<p><strong>Look at what it makes.</strong> Before anything is saved you see the result: each
+file with its name, its number of rows and its first 20 rows, a PDF, picture
+or web page as it looks, and what would have been sent elsewhere. Nothing is
+saved or sent at this point. "Change" takes what you want different, in words,
+and shows the result again. An export that stops in the preview goes back to
+the language model with the error, twice at most.</p>
+<p><strong>Save it.</strong> "Save and run now" stores the export and runs it once. If it
+needs a key for another system, you are asked for it in a form; it goes
+straight to the project's secrets. Then choose how often it runs: every
+morning, every Monday, the first of each month, or only when you ask. A
+schedule needs <code>havn serve --schedule</code>.</p>
+<p>Each export has a page with when it last ran, the files of the last run to
+look at or download, how often it runs, <strong>Preview</strong>, <strong>Run now</strong>, <strong>Change the
+export</strong> and <strong>Remove the export</strong>.</p>
+<p>What you never see here is code. The export is a Python script in <code>export/</code>,
+written as in <a href="../pipelines/#export-scripts">Export Scripts</a>, and the schedule
+is a job in <code>orchestration/</code> named <code>export-...</code>. <strong>Open in the engineer view</strong>
+opens the script in the editor, where it is changed by hand and previewed with
+the same button. A script someone wrote there shows up here like any other.</p>
+<p>This is the one place where the language model writes Python that havn runs.
+It never runs inside the server: every preview and every run of such a script
+happens in a separate process without the server's own secrets, and it is
+previewed, with no network and nothing saved, before it can be stored. The
+script is written to <code>export/</code> with an entry in the audit log.</p>
 <h2 id="the-language-model">The language model<a class="headerlink" href="#the-language-model" title="Permanent link">&para;</a></h2>
 <p>The ready questions need no language model, and get a text about their numbers
 when there is one. Neither does connecting the sample
@@ -4380,6 +4521,12 @@ width of its tiles. SQL and text from the engineer view are left out. A describe
 report sends what a described dashboard does, with today's date and the periods it
 can be about. Each new number is then
 planned as a question is, and sends what a question sends.</p>
+<p>A described export sends the text, today's date, the names of the tables with
+where they were loaded from and the names of their columns, the names of the
+stored keys, and which libraries are installed. A change to an export also
+sends its script. When the script stops in the preview, the error and what it
+printed are sent back with the values of hidden columns and of <code>.env</code> taken
+out. No rows of a file it made are sent.</p>
 <p><strong>For a column marked visible:</strong> its type, share of empty values, number of
 distinct values, up to <code>sample_rows</code> example values with text cut to 80
 characters, and the lowest and highest value if it is a number or a date. With
