@@ -6,6 +6,7 @@ import Dashboards from "../pages/Dashboards";
 import Home from "../pages/Home";
 import Present, { screens } from "../pages/Present";
 import type { Dashboard as DashboardData, DashboardList, Tile } from "../dashboards";
+import { EngineerContext } from "../context";
 import { serve, show, type Handler } from "./helpers";
 import recorded from "./dashboard.json";
 import { seen } from "../seen";
@@ -164,6 +165,39 @@ describe("the front page", () => {
     const others = within(screen.getByRole("heading", { name: "Andre svar" }).closest("section")!);
     expect(others.getAllByRole("listitem")).toHaveLength(1);
     expect(others.getByRole("listitem")).toHaveTextContent(/Omsetning per måned.*230.*kontrollert/i);
+  });
+
+  it("leads to the dashboard in the engineer view for those who may open it and change the dashboard", async () => {
+    const can = { change: true, ask: true, refresh: true };
+    serve(answers(board({ can })));
+    const { unmount } = show(
+      <EngineerContext.Provider value={true}>
+        <Home />
+      </EngineerContext.Provider>,
+    );
+    expect(await screen.findByRole("link", { name: "Rediger i ingeniørvisningen" })).toHaveAttribute(
+      "href",
+      `/data/dashboards/${ID}?edit=1`,
+    );
+    unmount();
+
+    // Locked to the simple view, or without the right to change the dashboard: no link.
+    seen.forget();
+    serve(answers(board({ can })));
+    const locked = show(<Home />);
+    await screen.findByRole("link", { name: recorded.dashboard.title });
+    expect(screen.queryByRole("link", { name: "Rediger i ingeniørvisningen" })).toBeNull();
+    locked.unmount();
+
+    seen.forget();
+    serve(answers(board({ can: { ...can, change: false } })));
+    show(
+      <EngineerContext.Provider value={true}>
+        <Home />
+      </EngineerContext.Provider>,
+    );
+    await screen.findByRole("link", { name: recorded.dashboard.title });
+    expect(screen.queryByRole("link", { name: "Rediger i ingeniørvisningen" })).toBeNull();
   });
 
   it("has the period of the dashboard's own page", async () => {

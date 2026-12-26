@@ -7,8 +7,9 @@ All notable changes to havn are documented in this file.
 ### Added
 
 - **A dashboard opens in both views from either one.** The simple view has "Edit
-  in the engineer view" on a dashboard, and on every tile while it is being
-  changed, for those who may open that view and change the dashboard. The
+  in the engineer view" on a dashboard, beside its title on the front page, and
+  on every tile while it is being changed, for those who may open that view and
+  change the dashboard. The
   engineer view has "Show in simple view" on an open dashboard and in the list.
 - **An open dashboard has its own address in the engineer view**,
   `/data/dashboards/<id>`. A reload keeps it open, back and forward work, and

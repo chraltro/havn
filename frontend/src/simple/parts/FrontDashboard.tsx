@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { useCopy } from "../context";
+import { dashboardPath } from "../../navigation";
+import { useCopy, useEngineerLink } from "../context";
 import {
   chosenPeriod,
   choosePeriod,
@@ -84,6 +85,7 @@ interface Props {
 
 export default function FrontDashboard({ dashboard, answers, checking, reload }: Props) {
   const { locale, t } = useCopy();
+  const engineer = useEngineerLink();
   useStaleChecks(dashboard.tiles, reload);
   useProgress(dashboard.refresh.running, () => dashboards.progress(dashboard.id), reload);
   const { id, period, refresh } = dashboard;
@@ -106,9 +108,16 @@ export default function FrontDashboard({ dashboard, answers, checking, reload }:
   return (
     <div className="sv-front">
       <div className="sv-dash-head">
-        <h2 className="sv-front-title">
-          <Link href={href}>{dashboard.title}</Link>
-        </h2>
+        <div className="sv-front-top">
+          <h2 className="sv-front-title">
+            <Link href={href}>{dashboard.title}</Link>
+          </h2>
+          {engineer && dashboard.can.change && (
+            <Link className="sv-textlink sv-small" href={dashboardPath(dashboard.id, { edit: true })}>
+              {t("dash.engineer")}
+            </Link>
+          )}
+        </div>
         <PeriodPicker period={dashboard.period} chosen={chosen ?? dashboard.period.id} onPick={pick} />
       </div>
       <div aria-busy={!!chosen} data-waiting={chosen ? "" : undefined}>

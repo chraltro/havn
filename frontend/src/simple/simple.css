@@ -603,6 +603,7 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-front { padding: 0; }
 .sv-front .sv-dash-head { align-items: baseline; justify-content: flex-start; gap: var(--sv-1) var(--sv-4); margin-bottom: var(--sv-4); }
 .sv .sv-front-title { font-size: 20px; }
+.sv-front-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--sv-4); }
 .sv-front-title a, .sv-others a { color: inherit; text-decoration: none; }
 .sv-front-title a:hover, .sv-others a:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .sv-others > li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--sv-4); }

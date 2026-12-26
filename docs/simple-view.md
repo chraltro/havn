@@ -532,8 +532,9 @@ with SQL of its own shows here as "not checked", and its SQL is changed in the
 engineer view. Deleting an answer leaves a tile that says so.
 
 Someone who may open the engineer view and may change the dashboard has "Edit in
-the engineer view" at the bottom of the page. It opens the same dashboard in the
-editor, ready to be changed. Under "Change", every tile has the same link, which
+the engineer view" at the bottom of the page, and beside the dashboard's title
+on the front page. It opens the same dashboard in the editor, ready to be
+changed. Under "Change", every tile has the same link, which
 opens the editor on that chart. In the engineer view, "Show in simple view" on
 the dashboard and in the menu of its card in the list leads back here.
 
