@@ -1,6 +1,6 @@
 import { numberIn } from "./columns";
 import { decimals, valueText, type Locale } from "./format";
-import { ownColor } from "./style";
+import { ownColor, scaledText, textScale } from "./style";
 import type { ChartConfig } from "./types";
 import { word } from "./words";
 import "./charts.css";
@@ -22,10 +22,12 @@ export interface BarsProps {
   lines?: ChartConfig["referenceLines"];
   /** The line under the bars: how many there are in all. */
   note?: string;
+  /** Names and numbers smaller or larger than they usually are. */
+  textSize?: ChartConfig["textSize"];
 }
 
 /** One number per name, as horizontal bars from a common zero. It is a list, so it reads as one without the bars. */
-export default function Bars({ rows, aside, caption, unit, name, locale, color, colors, lines, note }: BarsProps) {
+export default function Bars({ rows, aside, caption, unit, name, locale, color, colors, lines, note, textSize }: BarsProps) {
   const against = (lines ?? []).flatMap((l) => (numberIn(l.value) === null ? [] : [{ ...l, value: numberIn(l.value)! }]));
   const numbers = rows.map((r) => r[1] ?? 0);
   const digits = decimals(numbers);
@@ -35,7 +37,7 @@ export default function Bars({ rows, aside, caption, unit, name, locale, color, 
   const zero = (-min / span) * 100;
   if (!rows.length) return <p className="hv-chart hv-empty">{word(locale, "no_data")}</p>;
   return (
-    <figure className={aside ? "hv-chart hv-bars hv-bars-two" : "hv-chart hv-bars"} aria-label={name}>
+    <figure className={aside ? "hv-chart hv-bars hv-bars-two" : "hv-chart hv-bars"} style={scaledText(textScale(textSize))} aria-label={name}>
       {caption && <p className="hv-bars-of">{caption}</p>}
       <ol>
         {rows.map(([label, v], i) => {

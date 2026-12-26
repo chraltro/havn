@@ -1,6 +1,7 @@
 import { useMemo, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from "react";
 import Tooltip, { type Line } from "./Tooltip";
 import type { Cell } from "./types";
+import { scaledText } from "./style";
 import { useSize } from "./useSize";
 import { word } from "./words";
 import type { Locale } from "./format";
@@ -56,6 +57,8 @@ export interface FrameProps {
   /** The height the marks need. More than there is room for scrolls. */
   need?: number;
   text: number;
+  /** How many times its usual size the text beside the drawing is: `text` has it already. */
+  scale?: number;
   print?: number;
   onPick?: (raw: Cell) => void;
   /** The finished drawing, for whoever saves it as a picture. */
@@ -65,7 +68,7 @@ export interface FrameProps {
 const MAX_ROWS = 500;
 
 /** What every chart has in common: its size, pointer and keyboard, tooltip, legend and the table behind it. */
-export default function Frame({ draw, name, locale, caption, legend, height: least, fill, need = 0, text, print, onPick, svg }: FrameProps) {
+export default function Frame({ draw, name, locale, caption, legend, height: least, fill, need = 0, text, scale = 1, print, onPick, svg }: FrameProps) {
   const [ref, width, room] = useSize<HTMLDivElement>(print);
   const [at, setAt] = useState<number | null>(null);
   const height = Math.max(fill ? Math.max(least, room) : least, need);
@@ -98,7 +101,7 @@ export default function Frame({ draw, name, locale, caption, legend, height: lea
   };
 
   return (
-    <figure className={`${shape}${drawing.beside ? " hv-beside" : ""}`} aria-label={name || undefined}>
+    <figure className={`${shape}${drawing.beside ? " hv-beside" : ""}`} style={scaledText(scale)} aria-label={name || undefined}>
       {caption && <figcaption>{caption}</figcaption>}
       <div className="hv-in">
         {legend !== false && keys && keys.length > 0 && (

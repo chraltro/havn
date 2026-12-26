@@ -2,14 +2,15 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from "react"
 import { api } from "./api";
 import { useDashboard } from "./DashboardContext";
 import { describedBy, isLinked } from "./widgetSource";
-import { amountColumn, categoryColumn, tablesBySchema } from "./widgetPresets";
-import { analyzeColumns, detectBestChart, pivotByColor } from "./charts/columns";
+import { amountColumn, categoryColumn, periodColumn, tablesBySchema } from "./widgetPresets";
+import { analyzeColumns, detectBestChart, pivotByColor, readable } from "./charts/columns";
 import { DARK, LIGHT, ownColor, plainColor, surface } from "./charts/style";
 import { CHART_TYPES } from "./charts/types";
 import WidgetContent from "./WidgetContent";
 import FocusTrap from "./FocusTrap";
 import LoadError from "./LoadError";
 import { clickable } from "./a11y";
+import { useTr } from "./widgetEditorCopy";
 
 /**
  * Widget Editor — visual query builder + chart configurator.
@@ -43,7 +44,7 @@ function typeColor(type) {
   return "var(--havn-green)";
 }
 
-const AGG_OPTIONS = [
+export const AGG_OPTIONS = [
   { value: "", label: "Raw value" },
   { value: "SUM", label: "Sum" },
   { value: "AVG", label: "Average" },
@@ -53,7 +54,7 @@ const AGG_OPTIONS = [
   { value: "COUNT_DISTINCT", label: "Count distinct" },
 ];
 
-const FILTER_OPS = [
+export const FILTER_OPS = [
   { value: "=", label: "equals" },
   { value: "!=", label: "not equals" },
   { value: ">", label: "greater than" },
@@ -65,7 +66,7 @@ const FILTER_OPS = [
   { value: "IS NOT NULL", label: "is not null" },
 ];
 
-const DATE_GROUPING_OPTIONS = [
+export const DATE_GROUPING_OPTIONS = [
   { value: "", label: "Raw" },
   { value: "day", label: "Day" },
   { value: "week", label: "Week" },
@@ -78,6 +79,37 @@ const DATE_GROUPING_OPTIONS = [
 // SQL Generator — builds SQL from visual config
 // ---------------------------------------------------------------------------
 
+// When date grouping is active, numeric columns that have no explicit aggregation are added up.
+// This prevents the common mistake of grouping by date but getting one row per original value.
+function effectiveAggregations(columns, aggregations, dateGrouping) {
+  const out = { ...aggregations };
+  if (columns.some(c => dateGrouping?.[c.name])) {
+    for (const col of columns) {
+      if (!out[col.name] && !dateGrouping?.[col.name] && isNumeric(col.type)) out[col.name] = "SUM";
+    }
+  }
+  return out;
+}
+
+/** The name each chosen column has in the rows buildSQL's query gives: `[source column, result column]`. */
+export function resultNames({ columns, aggregations, dateGrouping, calculatedFields }) {
+  const agg = effectiveAggregations(columns, aggregations, dateGrouping);
+  return [
+    ...columns.map(col => {
+      const dg = dateGrouping?.[col.name];
+      if (dg && isTemporal(col.type)) return [col.name, `${col.name}_${dg}`];
+      if (agg[col.name] === "COUNT_DISTINCT") return [col.name, `${col.name}_count_distinct`];
+      return [col.name, agg[col.name] ? `${col.name}_${agg[col.name].toLowerCase()}` : col.name];
+    }),
+    ...(calculatedFields || []).filter(cf => cf.name && cf.expression).map(cf => [cf.name, cf.name]),
+  ];
+}
+
+/** The names typed for the chosen columns, under the names the rows have them by. */
+export function namesInResult(config, typed) {
+  return Object.fromEntries(resultNames(config).filter(([from]) => typed?.[from]).map(([from, to]) => [to, typed[from]]));
+}
+
 export function buildSQL(config) {
   const { table, columns, aggregations, dateGrouping, filters, orderBy, limit, calculatedFields } = config;
   if (!table || columns.length === 0) return "";
@@ -85,17 +117,7 @@ export function buildSQL(config) {
   const fqn = `${table.schema}.${table.name}`;
   const hasAgg = columns.some(c => aggregations[c.name]);
   const hasDateGroup = columns.some(c => dateGrouping?.[c.name]);
-
-  // When date grouping is active, auto-aggregate numeric columns that have no explicit aggregation
-  // This prevents the common mistake of grouping by date but getting one row per original value
-  const effectiveAgg = { ...aggregations };
-  if (hasDateGroup) {
-    for (const col of columns) {
-      if (!effectiveAgg[col.name] && !dateGrouping?.[col.name] && isNumeric(col.type)) {
-        effectiveAgg[col.name] = "SUM";
-      }
-    }
-  }
+  const effectiveAgg = effectiveAggregations(columns, aggregations, dateGrouping);
 
   // SELECT clause
   const selectParts = columns.map(col => {
@@ -188,6 +210,7 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
   const { updateWidget, addWidget, refreshWidget, widgetData } = useDashboard();
   const isNew = !widget?.id;
   const linked = isLinked(widget);
+  const tr = useTr();
 
   // Restore visual state from config if available
   const savedVisual = widget?.config?._visual || null;
@@ -233,8 +256,9 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
   const [calculatedFields, setCalculatedFields] = useState(
     savedVisual?.calculatedFields || []
   );
+  // As typed, by the column of the table. A widget saved before names were kept apart has them there too.
   const [columnDisplayNames, setColumnDisplayNames] = useState(
-    savedVisual?.columnDisplayNames || {}
+    savedVisual?.typedNames || savedVisual?.columnDisplayNames || {}
   );
   const [tableSearch, setTableSearch] = useState("");
   const [systemTables, setSystemTables] = useState(false);
@@ -270,9 +294,9 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
   // confirm dialog (a caller that has none) ask with the browser's.
   async function requestClose() {
     if (hasUnsavedChanges()) {
-      const message = "Discard your changes to this widget?";
+      const message = tr("Discard your changes to this widget?");
       const discard = showConfirm
-        ? await showConfirm("Discard changes", message, "Discard", true)
+        ? await showConfirm(tr("Discard changes"), message, tr("Discard"), true)
         : window.confirm(message);
       if (!discard) return;
     }
@@ -294,9 +318,13 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
     setTableError(null);
     if (!selectedTable) return;
     let cancelled = false;
-    const fail = (e) => { if (!cancelled) setTableError(e.message || "Request failed"); };
+    const fail = (e) => { if (!cancelled) setTableError(e.message || tr("Request failed")); };
     api.describeTable(selectedTable.schema, selectedTable.name).then(desc => {
-      if (!cancelled) setTableColumns(desc.columns || []);
+      if (cancelled) return;
+      setTableColumns(desc.columns || []);
+      // A new widget follows the dashboard's period where the table has one date that says when.
+      const dated = periodColumn(desc.columns || [], (c) => /^(DATE|TIMESTAMP)/i.test(c.type));
+      setWidgetConfig(prev => prev.periodColumn === undefined && isNew && dated ? { ...prev, periodColumn: dated.name } : prev);
     }).catch(fail);
     // Load sample
     api.sampleTable(selectedTable.schema, selectedTable.name, 5).then(data => {
@@ -356,7 +384,7 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
         if (isNew && !chartPickedRef.current && best.type !== "kpi") setChartType(best.type);
       }
     } catch (e) {
-      setPreviewError(e.message || "Query failed");
+      setPreviewError(e.message || tr("Query failed"));
       setPreviewData(null);
     } finally {
       setPreviewing(false);
@@ -378,18 +406,20 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
     });
   }
 
-  // Auto-generate title
-  function autoTitle() {
-    if (title) return;
-    if (!selectedTable) return;
-    const hasAgg = selectedColumns.some(c => aggregations[c.name]);
+  // What the widget is called until someone types a title: "Amount ex vat by customer name".
+  function suggestedTitle() {
+    if (!selectedTable) return "Widget";
+    const typed = (c) => (columnDisplayNames[c.name] || "").trim();
     const aggCols = selectedColumns.filter(c => aggregations[c.name]);
     const groupCols = selectedColumns.filter(c => !aggregations[c.name]);
-    if (aggCols.length && groupCols.length) {
-      setTitle(`${aggCols[0].name} by ${groupCols[0].name}`);
-    } else {
-      setTitle(`${selectedTable.name}`);
-    }
+    if (!aggCols.length || !groupCols.length) return readable(selectedTable.name);
+    const group = typed(groupCols[0]) || readable(groupCols[0].name).replace(/^./, (ch) => ch.toLowerCase());
+    return tr("{value} by {group}", { value: typed(aggCols[0]) || readable(aggCols[0].name), group });
+  }
+
+  function autoTitle() {
+    if (title || !selectedTable) return;
+    setTitle(suggestedTitle());
   }
 
   async function handleSave() {
@@ -412,14 +442,16 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
           orderBy,
           rowLimit,
           calculatedFields,
-          columnDisplayNames,
+          // Charts read names by the columns of the rows: a sum of `amount` is `amount_sum` there.
+          columnDisplayNames: namesInResult({ columns: selectedColumns, aggregations, dateGrouping, calculatedFields }, columnDisplayNames),
+          typedNames: columnDisplayNames,
         }
       } : {}),
     };
     const data = {
       widget_type: widgetType,
       chart_type: widgetType === "chart" ? chartType : null,
-      title: title || (keepsLink ? "" : selectedTable ? selectedTable.name : "Widget"),
+      title: title || (keepsLink ? "" : suggestedTitle()),
       ...(keepsLink ? {} : { sql_query: finalSQL, ...(linked ? { source: "sql" } : {}) }),
       config: configWithVisual,
       cache_ttl: cacheTtl,
@@ -436,7 +468,7 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
     if (!w) {
       // The dashboard has already said why (a toast). Stay open: closing
       // here threw the whole widget configuration away.
-      setSaveError(isNew ? "The widget was not added. Your settings are still here; try again." : "Changes not saved. Your settings are still here; try again.");
+      setSaveError(isNew ? tr("The widget was not added. Your settings are still here; try again.") : tr("Changes not saved. Your settings are still here; try again."));
       return;
     }
     refreshWidget(isNew ? w.id : widget.id);
@@ -564,13 +596,13 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
         {/* Header */}
         <div style={st.header}>
           <div style={st.headerLeft}>
-            <h3 id="havn-widget-editor-title" style={st.heading}>{isNew ? "Add Widget" : "Edit Widget"}</h3>
+            <h3 id="havn-widget-editor-title" style={st.heading}>{isNew ? tr("Add Widget") : tr("Edit Widget")}</h3>
             <div style={st.modeToggle}>
               <button
                 style={{ ...st.modeBtn, ...(mode === "visual" ? st.modeBtnActive : {}) }}
                 onClick={() => setMode("visual")}
               >
-                Visual
+                {tr("Visual")}
               </button>
               <button
                 style={{ ...st.modeBtn, ...(mode === "sql" ? st.modeBtnActive : {}) }}
@@ -583,7 +615,7 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
               </button>
             </div>
           </div>
-          <button style={st.closeBtn} onClick={requestClose} aria-label="Close">×</button>
+          <button style={st.closeBtn} onClick={requestClose} aria-label={tr("Close")}>×</button>
         </div>
 
         <div className="havn-widget-body" style={st.body}>
@@ -591,8 +623,7 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
           <div className="havn-widget-config" style={st.configPane}>
             {linked && (
               <p role="note" style={st.linkedNote}>
-                This widget shows the saved {widget.source} {widget.source_ref}. Choose a table or write SQL to show
-                something else in its place.
+                {tr("This widget shows the saved {source} {name}. Choose a table or write SQL to show something else in its place.", { source: tr(widget.source), name: widget.source_ref })}
               </p>
             )}
             {mode === "visual" ? (
@@ -604,7 +635,7 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
                 setTableSearch={setTableSearch}
                 selectedTable={selectedTable}
                 setSelectedTable={setSelectedTable}
-                onTableChange={(t) => { setSelectedTable(t); setSelectedColumns([]); setAggregations({}); setVFilters([]); setOrderBy([]); }}
+                onTableChange={(t) => { setSelectedTable(t); setSelectedColumns([]); setAggregations({}); setVFilters([]); setOrderBy([]); setWidgetConfig(({ periodColumn, ...rest }) => rest); }}
                 tableColumns={tableColumns}
                 tableError={tableError}
                 onRetryTable={() => setTableReload((n) => n + 1)}
@@ -669,9 +700,9 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
             {/* Save bar */}
             <div style={st.saveBar}>
               {saveError && <span role="alert" style={st.saveError}>{saveError}</span>}
-              <button style={st.cancelBtn} onClick={requestClose}>Cancel</button>
+              <button style={st.cancelBtn} onClick={requestClose}>{tr("Cancel")}</button>
               <button style={{ ...st.saveBtn, ...(saving ? { opacity: 0.6, cursor: "default" } : {}) }} onClick={handleSave} disabled={saving}>
-                {saving ? (isNew ? "Adding..." : "Saving...") : (isNew ? "Add to dashboard" : "Save changes")}
+                {saving ? (isNew ? tr("Adding...") : tr("Saving...")) : (isNew ? tr("Add to dashboard") : tr("Save changes"))}
               </button>
             </div>
           </div>
@@ -679,10 +710,10 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
           {/* Right: Live Preview */}
           <div className="havn-widget-preview" style={st.previewPane}>
             <div style={st.previewHeader}>
-              <span style={st.previewLabel}>Preview</span>
+              <span style={st.previewLabel}>{tr("Preview")}</span>
               {mode === "visual" && selectedTable && selectedColumns.length > 0 && (
                 <button style={st.previewSqlBtn} onClick={() => { setSqlQuery(getFinalSQL()); setMode("sql"); }}>
-                  View SQL
+                  {tr("View SQL")}
                 </button>
               )}
             </div>
@@ -692,7 +723,9 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
               previewData={linkedData || previewData}
               widgetType={widgetType}
               chartType={chartType}
-              widgetConfig={linkedData ? describedBy({ ...widget, config: widgetConfig }, linkedData.tile).config : widgetConfig}
+              widgetConfig={linkedData ? describedBy({ ...widget, config: widgetConfig }, linkedData.tile).config
+                : mode === "visual" && selectedTable ? { ...widgetConfig, _visual: { table: selectedTable, columnDisplayNames: namesInResult({ columns: selectedColumns, aggregations, dateGrouping, calculatedFields }, columnDisplayNames) } }
+                : { ...widgetConfig, _visual: null }}
               title={title}
               mode={mode}
               hasTable={!!selectedTable || !!linkedData}
@@ -723,6 +756,7 @@ function VisualBuilder({
   columnDisplayNames, setColumnDisplayNames,
   linked,
 }) {
+  const tr = useTr();
   // Access dashboard context for default time column
   const dashCtx = useDashboard();
   const dashSettings = dashCtx?.dashboard?.settings || {};
@@ -748,22 +782,22 @@ function VisualBuilder({
       {/* Text widgets skip the entire data section */}
       {widgetType === "text" && (
         <div style={st.formSection}>
-          <div style={st.formLabel}>Content</div>
+          <div style={st.formLabel}>{tr("Content")}</div>
           <textarea
             style={{ ...st.searchInput, minHeight: 120, resize: "vertical", fontFamily: "var(--havn-font-mono)" }}
             value={widgetConfig?.content || ""}
             onChange={(e) => setWidgetConfig({ ...widgetConfig, content: e.target.value })}
-            placeholder={"# Title\n\nWrite **markdown** here...\n\n- Bullet points\n- *Italic*, **bold**, `code`"}
+            placeholder={tr("# Title\n\nWrite **markdown** here...\n\n- Bullet points\n- *Italic*, **bold**, `code`")}
           />
         </div>
       )}
 
       {/* ---- Table picker (hidden for text widgets) ---- */}
       {widgetType !== "text" && <div style={st.formSection}>
-        <div style={st.formLabel}>Table</div>
+        <div style={st.formLabel}>{tr("Table")}</div>
         <input
           style={st.searchInput}
-          placeholder="Search tables..."
+          placeholder={tr("Search tables...")}
           value={tableSearch}
           onChange={(e) => setTableSearch(e.target.value)}
         />
@@ -787,11 +821,11 @@ function VisualBuilder({
             </div>
           ))}
           {Object.keys(groupedTables).length === 0 && (
-            <div style={st.emptyMsg}>No tables found</div>
+            <div style={st.emptyMsg}>{tr("No tables found")}</div>
           )}
           {hiddenTables > 0 && (
             <button style={st.systemTables} onClick={showSystemTables}>
-              Show havn's own {hiddenTables} tables
+              {tr("Show havn's own {count} tables", { count: hiddenTables })}
             </button>
           )}
         </div>
@@ -800,32 +834,32 @@ function VisualBuilder({
       {/* ---- Columns (merged selection + configuration) ---- */}
       {widgetType !== "text" && selectedTable && (
         <div style={st.formSection}>
-          <div style={st.formLabel}>Columns</div>
+          <div style={st.formLabel}>{tr("Columns")}</div>
           {tableError && <LoadError what={`${selectedTable.schema}.${selectedTable.name}`} error={tableError} onRetry={onRetryTable} style={{ marginBottom: 8 }} />}
 
           {/* Quick presets */}
           {tableColumns.length > 0 && (
             <div style={st.presets}>
-              <span style={st.presetsLabel}>Quick start:</span>
+              <span style={st.presetsLabel}>{tr("Quick start:")}</span>
               {tableColumns.some(c => !isNumeric(c.type) && !isTemporal(c.type)) && tableColumns.some(c => isNumeric(c.type)) && (
-                <button style={st.presetBtn} onClick={() => applyPreset("sum_by")}>Sum by category</button>
+                <button style={st.presetBtn} onClick={() => applyPreset("sum_by")}>{tr("Sum by category")}</button>
               )}
               {tableColumns.some(c => isTemporal(c.type)) && tableColumns.some(c => isNumeric(c.type)) && (
-                <button style={st.presetBtn} onClick={() => applyPreset("trend")}>Trend over time</button>
+                <button style={st.presetBtn} onClick={() => applyPreset("trend")}>{tr("Trend over time")}</button>
               )}
               {tableColumns.some(c => isNumeric(c.type)) && (
-                <button style={st.presetBtn} onClick={() => applyPreset("top_10")}>Top 10</button>
+                <button style={st.presetBtn} onClick={() => applyPreset("top_10")}>{tr("Top 10")}</button>
               )}
-              <button style={st.presetBtn} onClick={() => applyPreset("count_all")}>Count by group</button>
+              <button style={st.presetBtn} onClick={() => applyPreset("count_all")}>{tr("Count by group")}</button>
             </div>
           )}
 
           {/* Bulk actions */}
           <div style={st.bulkActions}>
-            <button style={st.bulkBtn} onClick={selectAllColumns}>All</button>
-            <button style={st.bulkBtn} onClick={selectNoColumns}>None</button>
+            <button style={st.bulkBtn} onClick={selectAllColumns}>{tr("All")}</button>
+            <button style={st.bulkBtn} onClick={selectNoColumns}>{tr("None")}</button>
             {tableColumns.some(c => isNumeric(c.type)) && (
-              <button style={st.bulkBtn} onClick={quickSelectNumeric}>+ Numeric</button>
+              <button style={st.bulkBtn} onClick={quickSelectNumeric}>{tr("+ Numeric")}</button>
             )}
           </div>
 
@@ -854,7 +888,7 @@ function VisualBuilder({
                       onClick={(e) => e.stopPropagation()}
                     >
                       {DATE_GROUPING_OPTIONS.map(opt => (
-                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        <option key={opt.value} value={opt.value}>{tr(opt.label)}</option>
                       ))}
                     </select>
                   )}
@@ -866,7 +900,7 @@ function VisualBuilder({
                       onClick={(e) => e.stopPropagation()}
                     >
                       {AGG_OPTIONS.map(opt => (
-                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        <option key={opt.value} value={opt.value}>{tr(opt.label)}</option>
                       ))}
                     </select>
                   )}
@@ -880,7 +914,7 @@ function VisualBuilder({
                       {AGG_OPTIONS
                         .filter(opt => opt.value === "" || opt.value === "COUNT" || opt.value === "COUNT_DISTINCT" || opt.value === "MIN" || opt.value === "MAX")
                         .map(opt => (
-                          <option key={opt.value} value={opt.value}>{opt.label}</option>
+                          <option key={opt.value} value={opt.value}>{tr(opt.label)}</option>
                         ))}
                     </select>
                   )}
@@ -894,9 +928,9 @@ function VisualBuilder({
                         else delete next[col.name];
                         return next;
                       })}
-                      placeholder="Display name..."
+                      placeholder={tr("Display name...")}
                       onClick={(e) => e.stopPropagation()}
-                      title="Rename column as it appears in charts"
+                      title={tr("Rename column as it appears in charts")}
                     />
                   )}
                   {checked && (
@@ -910,12 +944,12 @@ function VisualBuilder({
                         setWidgetConfig({ ...widgetConfig, dataTypeOverrides: overrides });
                       }}
                       onClick={(e) => e.stopPropagation()}
-                      title="Override data type for chart rendering"
+                      title={tr("Override data type for chart rendering")}
                     >
-                      <option value="auto">Auto</option>
-                      <option value="numeric">Numeric</option>
-                      <option value="category">Category</option>
-                      <option value="temporal">Temporal</option>
+                      <option value="auto">{tr("Auto")}</option>
+                      <option value="numeric">{tr("Numeric")}</option>
+                      <option value="category">{tr("Category")}</option>
+                      <option value="temporal">{tr("Temporal")}</option>
                     </select>
                   )}
                   {!checked && <span style={st.colType}>{col.type}</span>}
@@ -927,22 +961,22 @@ function VisualBuilder({
           {/* Group-by summary */}
           {(selectedColumns.some(c => aggregations[c.name]) || selectedColumns.some(c => dateGrouping[c.name])) && (
             <div style={st.aggNote}>
-              Group by: {selectedColumns.filter(c => !aggregations[c.name]).map(c => {
+              {tr("Group by: {columns}", { columns: selectedColumns.filter(c => !aggregations[c.name]).map(c => {
                 const dg = dateGrouping[c.name];
-                if (dg) return `${c.name} (${dg})`;
+                if (dg) return `${c.name} (${tr(dg)})`;
                 return c.name;
-              }).join(", ") || "(none)"}
+              }).join(", ") || tr("(none)") })}
             </div>
           )}
 
           {/* Column encoding (X, Y, Color, Size) */}
           {selectedColumns.length > 0 && (
             <div style={{ marginTop: 10 }}>
-              <div style={{ ...st.formLabel, fontSize: 11, marginBottom: 4 }}>Column Encoding</div>
+              <div style={{ ...st.formLabel, fontSize: 11, marginBottom: 4 }}>{tr("Column Encoding")}</div>
               <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                 {["x", "y", "color", "size"].map(role => (
                   <div key={role} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <span style={{ fontSize: 11, fontWeight: 600, color: "var(--havn-text-secondary)", width: 40, textTransform: "capitalize" }}>{role === "x" ? "X-axis" : role === "y" ? "Y-axis" : role.charAt(0).toUpperCase() + role.slice(1)}</span>
+                    <span style={{ fontSize: 11, fontWeight: 600, color: "var(--havn-text-secondary)", width: 40, textTransform: "capitalize" }}>{role === "x" ? tr("X-axis") : role === "y" ? tr("Y-axis") : tr(role.charAt(0).toUpperCase() + role.slice(1))}</span>
                     <select
                       style={{ ...st.inlineSelect, flex: 1, fontSize: 11 }}
                       value={(widgetConfig.columnEncoding || {})[role] || ""}
@@ -953,7 +987,7 @@ function VisualBuilder({
                         setWidgetConfig({ ...widgetConfig, columnEncoding: enc });
                       }}
                     >
-                      <option value="">Auto</option>
+                      <option value="">{tr("Auto")}</option>
                       {selectedColumns.map(c => (
                         <option key={c.name} value={c.name}>{c.name}</option>
                       ))}
@@ -970,20 +1004,20 @@ function VisualBuilder({
       {widgetType !== "text" && selectedTable && (
         <div style={st.formSection}>
           <div style={{ ...st.formLabel, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            Calculated Fields
+            {tr("Calculated Fields")}
             <button style={st.addSmallBtn} onClick={() => setCalculatedFields(prev => [...prev, { name: "", expression: "" }])}>
-              + Add
+              {tr("+ Add")}
             </button>
           </div>
           {calculatedFields.length === 0 && (
-            <div style={st.dimHint}>No calculated fields</div>
+            <div style={st.dimHint}>{tr("No calculated fields")}</div>
           )}
           {calculatedFields.map((cf, ci) => (
             <div key={ci} style={{ ...st.filterRow, flexWrap: "wrap" }}>
               <input
                 style={{ ...st.filterValueInput, flex: "0 0 120px" }}
                 value={cf.name}
-                placeholder="Field name"
+                placeholder={tr("Field name")}
                 onChange={(e) => setCalculatedFields(prev => prev.map((x, i) => i === ci ? { ...x, name: e.target.value } : x))}
               />
               <input
@@ -992,7 +1026,7 @@ function VisualBuilder({
                 placeholder="price * quantity"
                 onChange={(e) => setCalculatedFields(prev => prev.map((x, i) => i === ci ? { ...x, expression: e.target.value } : x))}
               />
-              <button style={st.removeBtn} aria-label="Remove calculated field" title="Remove calculated field" onClick={() => setCalculatedFields(prev => prev.filter((_, i) => i !== ci))}>×</button>
+              <button style={st.removeBtn} aria-label={tr("Remove calculated field")} title={tr("Remove calculated field")} onClick={() => setCalculatedFields(prev => prev.filter((_, i) => i !== ci))}>×</button>
             </div>
           ))}
         </div>
@@ -1002,13 +1036,13 @@ function VisualBuilder({
       {widgetType !== "text" && selectedTable && (
         <div style={st.formSection}>
           <div style={{ ...st.formLabel, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            Filters
+            {tr("Filters")}
             <button style={st.addSmallBtn} onClick={() => setVFilters(prev => [...prev, { column: "", op: "=", value: "" }])}>
-              + Add
+              {tr("+ Add")}
             </button>
           </div>
           {vFilters.length === 0 && (
-            <div style={st.dimHint}>No filters applied</div>
+            <div style={st.dimHint}>{tr("No filters applied")}</div>
           )}
           {vFilters.map((f, fi) => (
             <div key={fi} style={st.filterRow}>
@@ -1017,7 +1051,7 @@ function VisualBuilder({
                 value={f.column}
                 onChange={(e) => setVFilters(prev => prev.map((x, i) => i === fi ? { ...x, column: e.target.value } : x))}
               >
-                <option value="">Column...</option>
+                <option value="">{tr("Column...")}</option>
                 {tableColumns.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
               </select>
               <select
@@ -1025,17 +1059,17 @@ function VisualBuilder({
                 value={f.op}
                 onChange={(e) => setVFilters(prev => prev.map((x, i) => i === fi ? { ...x, op: e.target.value } : x))}
               >
-                {FILTER_OPS.map(op => <option key={op.value} value={op.value}>{op.label}</option>)}
+                {FILTER_OPS.map(op => <option key={op.value} value={op.value}>{tr(op.label)}</option>)}
               </select>
               {f.op !== "IS NULL" && f.op !== "IS NOT NULL" && (
                 <input
                   style={st.filterValueInput}
                   value={f.value || ""}
-                  placeholder="value"
+                  placeholder={tr("value")}
                   onChange={(e) => setVFilters(prev => prev.map((x, i) => i === fi ? { ...x, value: e.target.value } : x))}
                 />
               )}
-              <button style={st.removeBtn} aria-label="Remove filter" title="Remove filter" onClick={() => setVFilters(prev => prev.filter((_, i) => i !== fi))}>×</button>
+              <button style={st.removeBtn} aria-label={tr("Remove filter")} title={tr("Remove filter")} onClick={() => setVFilters(prev => prev.filter((_, i) => i !== fi))}>×</button>
             </div>
           ))}
         </div>
@@ -1045,9 +1079,9 @@ function VisualBuilder({
       {widgetType !== "text" && selectedTable && (
         <div style={st.formSection}>
           <div style={{ ...st.formLabel, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            Sort
+            {tr("Sort")}
             <button style={st.addSmallBtn} onClick={() => setOrderBy(prev => [...prev, { column: "", dir: "ASC" }])}>
-              + Add
+              {tr("+ Add")}
             </button>
           </div>
           {orderBy.map((o, oi) => (
@@ -1057,7 +1091,7 @@ function VisualBuilder({
                 value={o.column}
                 onChange={(e) => setOrderBy(prev => prev.map((x, i) => i === oi ? { ...x, column: e.target.value } : x))}
               >
-                <option value="">Column...</option>
+                <option value="">{tr("Column...")}</option>
                 {selectedColumns.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
               </select>
               <select
@@ -1065,14 +1099,14 @@ function VisualBuilder({
                 value={o.dir}
                 onChange={(e) => setOrderBy(prev => prev.map((x, i) => i === oi ? { ...x, dir: e.target.value } : x))}
               >
-                <option value="ASC">Ascending</option>
-                <option value="DESC">Descending</option>
+                <option value="ASC">{tr("Ascending")}</option>
+                <option value="DESC">{tr("Descending")}</option>
               </select>
-              <button style={st.removeBtn} aria-label="Remove sort" title="Remove sort" onClick={() => setOrderBy(prev => prev.filter((_, i) => i !== oi))}>×</button>
+              <button style={st.removeBtn} aria-label={tr("Remove sort")} title={tr("Remove sort")} onClick={() => setOrderBy(prev => prev.filter((_, i) => i !== oi))}>×</button>
             </div>
           ))}
 
-          <div style={{ ...st.formLabel, marginTop: 10 }}>Limit</div>
+          <div style={{ ...st.formLabel, marginTop: 10 }}>{tr("Limit")}</div>
           <div style={st.limitRow}>
             {[10, 25, 50, 100, 500, 1000].map(n => (
               <button
@@ -1087,9 +1121,19 @@ function VisualBuilder({
               style={{ ...st.limitBtn, ...(rowLimit === 0 ? st.limitBtnActive : {}) }}
               onClick={() => setRowLimit(0)}
             >
-              All
+              {tr("All")}
             </button>
           </div>
+        </div>
+      )}
+
+      {selectedTable && tableColumns.some(c => /^(DATE|TIMESTAMP)/i.test(c.type)) && (
+        <div style={st.formSection}>
+          <PeriodColumn
+            widgetConfig={widgetConfig}
+            setWidgetConfig={setWidgetConfig}
+            columns={tableColumns.filter(c => /^(DATE|TIMESTAMP)/i.test(c.type)).map(c => c.name)}
+          />
         </div>
       )}
 
@@ -1118,6 +1162,43 @@ function VisualBuilder({
   );
 }
 
+/**
+ * Which date column the dashboard's period is read against. `columns` are the
+ * dates of the chosen table; with SQL of one's own the name is typed, and has
+ * to be a column of the outermost FROM.
+ */
+function PeriodColumn({ widgetConfig, setWidgetConfig, columns }) {
+  const tr = useTr();
+  const value = widgetConfig.periodColumn || "";
+  const set = (name) => setWidgetConfig({ ...widgetConfig, periodColumn: name.trim() || null });
+  const label = tr("Date column the dashboard's period is read against");
+  return (
+    <div>
+      <div style={st.formLabel}>{tr("Dashboard period")}</div>
+      {columns ? (
+        <select style={{ ...st.select, margin: 0, width: "100%" }} value={value} onChange={(e) => set(e.target.value)} aria-label={label}>
+          <option value="">{tr("Does not follow the period")}</option>
+          {[...new Set([...columns, ...(value ? [value] : [])])].map(c => <option key={c} value={c}>{tr("Follows the period, by {col}", { col: c })}</option>)}
+        </select>
+      ) : (
+        <input
+          style={{ ...st.select, margin: 0, width: "100%", boxSizing: "border-box" }}
+          value={value}
+          onChange={(e) => set(e.target.value)}
+          placeholder={tr("A date column of the query's FROM, such as invoice_date")}
+          aria-label={label}
+          spellCheck={false}
+        />
+      )}
+      <div style={st.dimHint}>
+        {value
+          ? tr("Reads the rows dated in the period chosen for the dashboard, here and in the simple view.")
+          : tr("Shows the same rows whatever period the dashboard is read in.")}
+      </div>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // SQL Builder (advanced mode)
 // ---------------------------------------------------------------------------
@@ -1129,10 +1210,11 @@ function SQLBuilder({
   widgetConfig, setWidgetConfig, cacheTtl, setCacheTtl,
   previewData,
 }) {
+  const tr = useTr();
   return (
     <div style={st.builderScroll}>
       <div style={st.section}>
-        <div style={st.sectionTitle2}>SQL Query</div>
+        <div style={st.sectionTitle2}>{tr("SQL Query")}</div>
         <textarea
           style={st.textarea}
           value={sqlQuery}
@@ -1147,8 +1229,12 @@ function SQLBuilder({
           }}
         />
         <button style={st.runPreviewBtn} onClick={runPreview} disabled={previewing}>
-          {previewing ? "Running..." : "Run preview"} <span style={{ fontSize: 10, opacity: 0.5 }}>Ctrl+Enter</span>
+          {previewing ? tr("Running...") : tr("Run preview")} <span style={{ fontSize: 10, opacity: 0.5 }}>Ctrl+Enter</span>
         </button>
+      </div>
+
+      <div style={st.formSection}>
+        <PeriodColumn widgetConfig={widgetConfig} setWidgetConfig={setWidgetConfig} />
       </div>
 
       <ChartAndTypeConfig
@@ -1175,21 +1261,25 @@ function SQLBuilder({
 // ---------------------------------------------------------------------------
 
 function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
+  const tr = useTr();
   const [openSections, setOpenSections] = useState({});
   const toggle = (key) => setOpenSections(prev => ({ ...prev, [key]: !prev[key] }));
   const upd = (patch) => setWidgetConfig({ ...widgetConfig, ...patch });
 
-  const sectionHeader = (key, label) => (
-    <div
-      onClick={() => toggle(key)}
-      {...clickable(() => toggle(key), label)}
-      aria-expanded={!!openSections[key]}
-      style={{ ...st.sectionTitle2, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "space-between", paddingRight: 16, userSelect: "none" }}
-    >
-      <span>{label}</span>
-      <span style={{ fontSize: 10, opacity: 0.6 }}>{openSections[key] ? "\u25B2" : "\u25BC"}</span>
-    </div>
-  );
+  const sectionHeader = (key, english) => {
+    const label = tr(english);
+    return (
+      <div
+        onClick={() => toggle(key)}
+        {...clickable(() => toggle(key), label)}
+        aria-expanded={!!openSections[key]}
+        style={{ ...st.sectionTitle2, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "space-between", paddingRight: 16, userSelect: "none" }}
+      >
+        <span>{label}</span>
+        <span style={{ fontSize: 10, opacity: 0.6 }}>{openSections[key] ? "\u25B2" : "\u25BC"}</span>
+      </div>
+    );
+  };
 
   const refLines = widgetConfig.referenceLines || [];
 
@@ -1199,7 +1289,7 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
       {sectionHeader("background", "Background")}
       {openSections.background && (
         <div style={{ padding: "4px 16px 10px", display: "flex", alignItems: "center", gap: 8 }}>
-          <label style={{ fontSize: 12, color: "var(--havn-text)" }}>Background</label>
+          <label style={{ fontSize: 12, color: "var(--havn-text)" }}>{tr("Background")}</label>
           <input
             type="color"
             value={widgetConfig.bgColor || "#1e1e2e"}
@@ -1211,7 +1301,7 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
               style={{ ...st.addSmallBtn, marginTop: 0 }}
               onClick={() => upd({ bgColor: null })}
             >
-              Reset
+              {tr("Reset")}
             </button>
           )}
         </div>
@@ -1226,12 +1316,12 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
             value={Array.isArray(widgetConfig.palette) ? "own" : widgetConfig.palette || "default"}
             onChange={(e) => upd({ palette: e.target.value })}
           >
-            {Array.isArray(widgetConfig.palette) && <option value="own">Own colors</option>}
-            <option value="default">Default</option>
-            <option value="colorblind">Colorblind</option>
-            <option value="categorical">Categorical</option>
-            <option value="sequential">Sequential</option>
-            <option value="diverging">Diverging</option>
+            {Array.isArray(widgetConfig.palette) && <option value="own">{tr("Own colors")}</option>}
+            <option value="default">{tr("Default")}</option>
+            <option value="colorblind">{tr("Colorblind")}</option>
+            <option value="categorical">{tr("Categorical")}</option>
+            <option value="sequential">{tr("Sequential")}</option>
+            <option value="diverging">{tr("Diverging")}</option>
           </select>
         </div>
       )}
@@ -1267,7 +1357,7 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
                     style={{ ...st.addSmallBtn, marginTop: 2 }}
                     onClick={() => upd({ seriesColors: null })}
                   >
-                    Reset to palette
+                    {tr("Reset to palette")}
                   </button>
                 )}
               </div>
@@ -1282,43 +1372,43 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
         <div style={{ padding: "4px 16px 10px", display: "flex", flexDirection: "column", gap: 6 }}>
           <div style={{ display: "flex", gap: 8 }}>
             <div style={{ flex: 1 }}>
-              <label style={{ ...st.fieldLabel, marginLeft: 0 }}>Y-axis min</label>
+              <label style={{ ...st.fieldLabel, marginLeft: 0 }}>{tr("Y-axis min")}</label>
               <input
                 type="number"
                 style={{ ...st.input, margin: 0, width: "100%", maxWidth: "none" }}
                 value={widgetConfig.yMin ?? ""}
                 onChange={(e) => upd({ yMin: e.target.value === "" ? undefined : Number(e.target.value) })}
-                placeholder="Auto"
+                placeholder={tr("Auto")}
               />
             </div>
             <div style={{ flex: 1 }}>
-              <label style={{ ...st.fieldLabel, marginLeft: 0 }}>Y-axis max</label>
+              <label style={{ ...st.fieldLabel, marginLeft: 0 }}>{tr("Y-axis max")}</label>
               <input
                 type="number"
                 style={{ ...st.input, margin: 0, width: "100%", maxWidth: "none" }}
                 value={widgetConfig.yMax ?? ""}
                 onChange={(e) => upd({ yMax: e.target.value === "" ? undefined : Number(e.target.value) })}
-                placeholder="Auto"
+                placeholder={tr("Auto")}
               />
             </div>
           </div>
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
             <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--havn-text)" }}>
               <input type="checkbox" checked={!!widgetConfig.hideXLabels} onChange={(e) => upd({ hideXLabels: e.target.checked })} style={{ accentColor: "var(--havn-accent)" }} />
-              Hide X labels
+              {tr("Hide X labels")}
             </label>
             <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--havn-text)" }}>
               <input type="checkbox" checked={!!widgetConfig.hideYLabels} onChange={(e) => upd({ hideYLabels: e.target.checked })} style={{ accentColor: "var(--havn-accent)" }} />
-              Hide Y labels
+              {tr("Hide Y labels")}
             </label>
           </div>
           <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--havn-text)" }}>
             <input type="checkbox" checked={widgetConfig.showGridlines !== false} onChange={(e) => upd({ showGridlines: e.target.checked })} style={{ accentColor: "var(--havn-accent)" }} />
-            Show gridlines
+            {tr("Show gridlines")}
           </label>
           {widgetConfig.showGridlines !== false && (
             <div>
-              <label style={{ ...st.fieldLabel, marginLeft: 0, marginBottom: 3 }}>Gridline style</label>
+              <label style={{ ...st.fieldLabel, marginLeft: 0, marginBottom: 3 }}>{tr("Gridline style")}</label>
               <div style={{ display: "flex", gap: 4 }}>
                 {["solid", "dashed", "dotted"].map(v => (
                   <label key={v} style={{ display: "flex", alignItems: "center", gap: 3, fontSize: 12, color: "var(--havn-text)", cursor: "pointer" }}>
@@ -1329,7 +1419,7 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
                       onChange={() => upd({ gridlineStyle: v })}
                       style={{ accentColor: "var(--havn-accent)" }}
                     />
-                    {v.charAt(0).toUpperCase() + v.slice(1)}
+                    {tr(v.charAt(0).toUpperCase() + v.slice(1))}
                   </label>
                 ))}
               </div>
@@ -1338,25 +1428,42 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
         </div>
       )}
 
+      {/* Text size */}
+      {sectionHeader("textSize", "Text size")}
+      {openSections.textSize && (
+        <div style={{ padding: "4px 16px 10px" }}>
+          <select
+            aria-label={tr("Text size")}
+            style={{ ...st.select, margin: 0, width: "100%" }}
+            value={["small", "large"].includes(widgetConfig.textSize) ? widgetConfig.textSize : "normal"}
+            onChange={(e) => upd({ textSize: e.target.value === "normal" ? undefined : e.target.value })}
+          >
+            <option value="small">{tr("Small")}</option>
+            <option value="normal">{tr("Normal")}</option>
+            <option value="large">{tr("Large")}</option>
+          </select>
+        </div>
+      )}
+
       {/* Number format */}
       {sectionHeader("numberFormat", "Number Format")}
       {openSections.numberFormat && (
         <div style={{ padding: "4px 16px 10px", display: "flex", gap: 8 }}>
           <select
-            aria-label="Number format"
+            aria-label={tr("Number format")}
             style={{ ...st.select, margin: 0, flex: 2 }}
             value={widgetConfig.numberFormat || "auto"}
             onChange={(e) => upd({ numberFormat: e.target.value === "auto" ? undefined : e.target.value })}
           >
-            <option value="auto">Auto</option>
-            <option value="plain">Plain</option>
-            <option value="compact">Compact (K/M/B)</option>
-            <option value="percent">Percentage</option>
-            <option value="currency">Currency</option>
+            <option value="auto">{tr("Auto")}</option>
+            <option value="plain">{tr("Plain")}</option>
+            <option value="compact">{tr("Compact (K/M/B)")}</option>
+            <option value="percent">{tr("Percentage")}</option>
+            <option value="currency">{tr("Currency")}</option>
           </select>
           {widgetConfig.numberFormat === "currency" && (
             <input
-              aria-label="Currency code"
+              aria-label={tr("Currency code")}
               style={{ ...st.input, margin: 0, width: 64, maxWidth: "none", flex: 1 }}
               value={widgetConfig.currency || ""}
               maxLength={3}
@@ -1366,12 +1473,12 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
           )}
           <input
             type="number"
-            aria-label="Decimals"
+            aria-label={tr("Decimals")}
             min={0}
             max={6}
             style={{ ...st.input, margin: 0, width: 64, maxWidth: "none", flex: 1 }}
             value={widgetConfig.decimalPrecision ?? ""}
-            placeholder="Decimals"
+            placeholder={tr("Decimals")}
             onChange={(e) => upd({ decimalPrecision: e.target.value === "" ? undefined : Number(e.target.value) })}
           />
         </div>
@@ -1386,7 +1493,7 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
             value={widgetConfig.dateFormat || "auto"}
             onChange={(e) => upd({ dateFormat: e.target.value })}
           >
-            <option value="auto">Auto</option>
+            <option value="auto">{tr("Auto")}</option>
             <option value="YYYY-MM-DD">YYYY-MM-DD</option>
             <option value="MMM DD">MMM DD (Jan 15)</option>
             <option value="MMM YYYY">MMM YYYY (Jan 2024)</option>
@@ -1404,27 +1511,27 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
         <div style={{ padding: "4px 16px 10px", display: "flex", flexDirection: "column", gap: 6 }}>
           <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--havn-text)" }}>
             <input type="checkbox" checked={!!widgetConfig.showDataLabels} onChange={(e) => upd({ showDataLabels: e.target.checked })} style={{ accentColor: "var(--havn-accent)" }} />
-            Show data labels
+            {tr("Show data labels")}
           </label>
           {widgetConfig.showDataLabels && (
             <>
               <div>
-                <label style={{ ...st.fieldLabel, marginLeft: 0, marginBottom: 3 }}>Position</label>
+                <label style={{ ...st.fieldLabel, marginLeft: 0, marginBottom: 3 }}>{tr("Position")}</label>
                 <div style={{ display: "flex", gap: 4 }}>
                   {["above", "center", "below"].map(v => (
                     <label key={v} style={{ display: "flex", alignItems: "center", gap: 3, fontSize: 12, color: "var(--havn-text)", cursor: "pointer" }}>
                       <input type="radio" name="dataLabelPos" checked={(widgetConfig.dataLabelPosition || "above") === v} onChange={() => upd({ dataLabelPosition: v })} style={{ accentColor: "var(--havn-accent)" }} />
-                      {v.charAt(0).toUpperCase() + v.slice(1)}
+                      {tr(v.charAt(0).toUpperCase() + v.slice(1))}
                     </label>
                   ))}
                 </div>
               </div>
               <div>
-                <label style={{ ...st.fieldLabel, marginLeft: 0, marginBottom: 3 }}>Format</label>
+                <label style={{ ...st.fieldLabel, marginLeft: 0, marginBottom: 3 }}>{tr("Format")}</label>
                 <select style={{ ...st.select, margin: 0, width: "100%" }} value={widgetConfig.dataLabelFormat || "value"} onChange={(e) => upd({ dataLabelFormat: e.target.value })}>
-                  <option value="value">Value</option>
-                  <option value="percent">Percentage</option>
-                  <option value="both">Value + %</option>
+                  <option value="value">{tr("Value")}</option>
+                  <option value="percent">{tr("Percentage")}</option>
+                  <option value="both">{tr("Value + %")}</option>
                 </select>
               </div>
             </>
@@ -1442,7 +1549,7 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
                 type="number"
                 style={{ ...st.input, margin: 0, width: 64, maxWidth: "none", flex: "none" }}
                 value={rl.value ?? ""}
-                placeholder="Value"
+                placeholder={tr("Value")}
                 onChange={(e) => {
                   const updated = [...refLines];
                   updated[idx] = { ...rl, value: e.target.value === "" ? undefined : Number(e.target.value) };
@@ -1452,7 +1559,7 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
               <input
                 style={{ ...st.input, margin: 0, width: 80, maxWidth: "none", flex: 1 }}
                 value={rl.label || ""}
-                placeholder="Label"
+                placeholder={tr("Label")}
                 onChange={(e) => {
                   const updated = [...refLines];
                   updated[idx] = { ...rl, label: e.target.value };
@@ -1478,13 +1585,13 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
                   upd({ referenceLines: updated });
                 }}
               >
-                <option value="solid">Solid</option>
-                <option value="dashed">Dashed</option>
+                <option value="solid">{tr("Solid")}</option>
+                <option value="dashed">{tr("Dashed")}</option>
               </select>
               <button
                 style={st.removeBtn}
                 onClick={() => upd({ referenceLines: refLines.filter((_, j) => j !== idx) })}
-                title="Remove"
+                title={tr("Remove")}
               >&times;</button>
             </div>
           ))}
@@ -1492,7 +1599,7 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
             style={st.addSmallBtn}
             onClick={() => upd({ referenceLines: [...refLines, { value: 0, label: "", color: "#ef4444", style: "dashed" }] })}
           >
-            + Add reference line
+            {tr("+ Add reference line")}
           </button>
         </div>
       )}
@@ -1507,7 +1614,7 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
                 type="number"
                 style={{ ...st.input, margin: 0, width: 56, maxWidth: "none", flex: "none" }}
                 value={band.from ?? ""}
-                placeholder="From"
+                placeholder={tr("From")}
                 onChange={(e) => {
                   const updated = [...(widgetConfig.referenceBands || [])];
                   updated[idx] = { ...band, from: e.target.value === "" ? undefined : Number(e.target.value) };
@@ -1519,7 +1626,7 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
                 type="number"
                 style={{ ...st.input, margin: 0, width: 56, maxWidth: "none", flex: "none" }}
                 value={band.to ?? ""}
-                placeholder="To"
+                placeholder={tr("To")}
                 onChange={(e) => {
                   const updated = [...(widgetConfig.referenceBands || [])];
                   updated[idx] = { ...band, to: e.target.value === "" ? undefined : Number(e.target.value) };
@@ -1529,7 +1636,7 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
               <input
                 style={{ ...st.input, margin: 0, width: 60, maxWidth: "none", flex: 1 }}
                 value={band.label || ""}
-                placeholder="Label"
+                placeholder={tr("Label")}
                 onChange={(e) => {
                   const updated = [...(widgetConfig.referenceBands || [])];
                   updated[idx] = { ...band, label: e.target.value };
@@ -1549,7 +1656,7 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
               <button
                 style={st.removeBtn}
                 onClick={() => upd({ referenceBands: (widgetConfig.referenceBands || []).filter((_, j) => j !== idx) })}
-                title="Remove"
+                title={tr("Remove")}
               >&times;</button>
             </div>
           ))}
@@ -1557,7 +1664,7 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
             style={st.addSmallBtn}
             onClick={() => upd({ referenceBands: [...(widgetConfig.referenceBands || []), { from: 0, to: 100, label: "", color: "#6366f1" }] })}
           >
-            + Add reference band
+            {tr("+ Add reference band")}
           </button>
         </div>
       )}
@@ -1575,17 +1682,18 @@ function ChartAndTypeConfig({
   widgetConfig, setWidgetConfig, cacheTtl, setCacheTtl,
   previewData,
 }) {
+  const tr = useTr();
   return (
     <>
       {/* Title */}
       <div style={st.section}>
-        <div style={st.sectionTitle2}>Title</div>
-        <input style={st.input} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Widget title" />
+        <div style={st.sectionTitle2}>{tr("Title")}</div>
+        <input style={st.input} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tr("Widget title")} />
       </div>
 
       {/* Widget type */}
       <div style={st.section}>
-        <div style={st.sectionTitle2}>Display as</div>
+        <div style={st.sectionTitle2}>{tr("Display as")}</div>
         <div style={st.typeRow}>
           {[
             { id: "chart", label: "Chart", icon: "📊" },
@@ -1600,7 +1708,7 @@ function ChartAndTypeConfig({
               onMouseDown={(e) => e.preventDefault()}
             >
               <span style={{ fontSize: 16 }}>{t.icon}</span>
-              <span>{t.label}</span>
+              <span>{tr(t.label)}</span>
             </button>
           ))}
         </div>
@@ -1609,17 +1717,17 @@ function ChartAndTypeConfig({
       {/* Chart type (only for chart widget) */}
       {widgetType === "chart" && (
         <div style={st.section}>
-          <div style={st.sectionTitle2}>Chart type</div>
+          <div style={st.sectionTitle2}>{tr("Chart type")}</div>
           {suggestions.length > 0 && (
             <div style={st.suggestions}>
-              <span style={{ fontSize: 11, color: "var(--havn-text-secondary)" }}>Recommended: </span>
+              <span style={{ fontSize: 11, color: "var(--havn-text-secondary)" }}>{tr("Recommended: ")}</span>
               {suggestions.map(s => {
                 const info = CHART_TYPES.find(t => t.id === s);
                 return (
                   <button key={s} style={{ ...st.suggChip, ...(chartType === s ? st.suggChipActive : {}) }}
                     onClick={() => (s === "kpi" ? setWidgetType(s) : setChartType(s))}
-                    title={info?.desc || s}>
-                    {info?.label || "KPI card"}
+                    title={info?.desc ? tr(info.desc) : s}>
+                    {info ? tr(info.label) : tr("KPI card")}
                   </button>
                 );
               })}
@@ -1627,7 +1735,7 @@ function ChartAndTypeConfig({
           )}
           {Object.entries(typeGroups).map(([group, types]) => (
             <div key={group} style={{ marginBottom: 6 }}>
-              <div style={st.groupLabel}>{group}</div>
+              <div style={st.groupLabel}>{tr(group)}</div>
               <div style={st.chartTypeGrid}>
                 {types.map(t => (
                   <button
@@ -1635,9 +1743,9 @@ function ChartAndTypeConfig({
                     style={{ ...st.chartTypeBtn, ...(chartType === t.id ? st.chartTypeBtnActive : {}) }}
                     onClick={() => setChartType(t.id)}
                     onMouseDown={(e) => e.preventDefault()}
-                    title={t.desc || t.label}
+                    title={tr(t.desc || t.label)}
                   >
-                    {t.label}
+                    {tr(t.label)}
                   </button>
                 ))}
               </div>
@@ -1649,24 +1757,24 @@ function ChartAndTypeConfig({
       {/* Axis labels (for chart types) */}
       {widgetType === "chart" && (
         <div style={st.section}>
-          <div style={st.sectionTitle2}>Axis labels</div>
+          <div style={st.sectionTitle2}>{tr("Axis labels")}</div>
           <div style={{ display: "flex", gap: 8, padding: "0 16px" }}>
             <div style={{ flex: 1 }}>
-              <label style={st.fieldLabel}>X-axis</label>
+              <label style={st.fieldLabel}>{tr("X-axis")}</label>
               <input
                 style={{ ...st.input, margin: 0, width: "100%" }}
                 value={widgetConfig?.xAxisLabel || ""}
                 onChange={(e) => setWidgetConfig({ ...widgetConfig, xAxisLabel: e.target.value })}
-                placeholder="Auto (column name)"
+                placeholder={tr("Auto (column name)")}
               />
             </div>
             <div style={{ flex: 1 }}>
-              <label style={st.fieldLabel}>Y-axis</label>
+              <label style={st.fieldLabel}>{tr("Y-axis")}</label>
               <input
                 style={{ ...st.input, margin: 0, width: "100%" }}
                 value={widgetConfig?.yAxisLabel || ""}
                 onChange={(e) => setWidgetConfig({ ...widgetConfig, yAxisLabel: e.target.value })}
-                placeholder="Auto (column name)"
+                placeholder={tr("Auto (column name)")}
               />
             </div>
           </div>
@@ -1676,15 +1784,15 @@ function ChartAndTypeConfig({
       {/* Null value handling */}
       {(widgetType === "chart" || widgetType === "table") && (
         <div style={st.section}>
-          <div style={st.sectionTitle2}>Null values</div>
+          <div style={st.sectionTitle2}>{tr("Null values")}</div>
           <select
             style={st.select}
             value={widgetConfig?.nullHandling || "gap"}
             onChange={(e) => setWidgetConfig({ ...widgetConfig, nullHandling: e.target.value })}
           >
-            <option value="gap">Show gap</option>
-            <option value="zero">Show as zero</option>
-            <option value="na">Show as N/A</option>
+            <option value="gap">{tr("Show gap")}</option>
+            <option value="zero">{tr("Show as zero")}</option>
+            <option value="na">{tr("Show as N/A")}</option>
           </select>
         </div>
       )}
@@ -1698,7 +1806,7 @@ function ChartAndTypeConfig({
               checked={!!widgetConfig?.showSummary}
               onChange={(e) => setWidgetConfig({ ...widgetConfig, showSummary: e.target.checked })}
             />
-            <span style={{ fontSize: 12, color: "var(--havn-text)" }}>Show summary row (totals)</span>
+            <span style={{ fontSize: 12, color: "var(--havn-text)" }}>{tr("Show summary row (totals)")}</span>
           </label>
         </div>
       )}
@@ -1706,15 +1814,15 @@ function ChartAndTypeConfig({
       {/* Conditional formatting (tables only) */}
       {widgetType === "table" && (
         <div style={st.section}>
-          <div style={st.sectionTitle2}>Conditional formatting</div>
+          <div style={st.sectionTitle2}>{tr("Conditional formatting")}</div>
           <div style={{ padding: "0 16px 8px", display: "flex", flexDirection: "column", gap: 6 }}>
-            <span style={{ fontSize: 11, color: "var(--havn-text-secondary)" }}>Color numeric cells by value rules</span>
+            <span style={{ fontSize: 11, color: "var(--havn-text-secondary)" }}>{tr("Color numeric cells by value rules")}</span>
             {(widgetConfig?.conditionalRules || []).map((rule, idx) => (
               <div key={idx} style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
                 <input
                   style={{ ...st.input, margin: 0, width: 80, maxWidth: "none", flex: "none" }}
                   value={rule.column || ""}
-                  placeholder="Column"
+                  placeholder={tr("Column")}
                   onChange={(e) => {
                     const rules = [...(widgetConfig.conditionalRules || [])];
                     rules[idx] = { ...rule, column: e.target.value };
@@ -1740,7 +1848,7 @@ function ChartAndTypeConfig({
                   type="number"
                   style={{ ...st.input, margin: 0, width: 56, maxWidth: "none", flex: "none" }}
                   value={rule.value ?? ""}
-                  placeholder="Value"
+                  placeholder={tr("Value")}
                   onChange={(e) => {
                     const rules = [...(widgetConfig.conditionalRules || [])];
                     rules[idx] = { ...rule, value: e.target.value === "" ? undefined : Number(e.target.value) };
@@ -1763,7 +1871,7 @@ function ChartAndTypeConfig({
                     const rules = (widgetConfig.conditionalRules || []).filter((_, i) => i !== idx);
                     setWidgetConfig({ ...widgetConfig, conditionalRules: rules });
                   }}
-                  title="Remove"
+                  title={tr("Remove")}
                 >&times;</button>
               </div>
             ))}
@@ -1774,7 +1882,7 @@ function ChartAndTypeConfig({
                 conditionalRules: [...(widgetConfig?.conditionalRules || []), { column: "", op: ">", value: 0, bgColor: "#22c55e" }],
               })}
             >
-              + Add rule
+              {tr("+ Add rule")}
             </button>
           </div>
         </div>
@@ -1783,12 +1891,12 @@ function ChartAndTypeConfig({
       {/* Empty state message */}
       {(widgetType === "chart" || widgetType === "table" || widgetType === "kpi") && (
         <div style={st.section}>
-          <div style={st.sectionTitle2}>Empty state message</div>
+          <div style={st.sectionTitle2}>{tr("Empty state message")}</div>
           <input
             style={st.input}
             value={widgetConfig?.emptyStateMessage || ""}
             onChange={(e) => setWidgetConfig({ ...widgetConfig, emptyStateMessage: e.target.value })}
-            placeholder="No data available"
+            placeholder={tr("No data available")}
           />
         </div>
       )}
@@ -1796,7 +1904,7 @@ function ChartAndTypeConfig({
       {/* Query timeout */}
       {(widgetType === "chart" || widgetType === "table" || widgetType === "kpi") && (
         <div style={st.section}>
-          <div style={st.sectionTitle2}>Query timeout (seconds)</div>
+          <div style={st.sectionTitle2}>{tr("Query timeout (seconds)")}</div>
           <input
             type="number"
             style={st.input}
@@ -1821,7 +1929,7 @@ function ChartAndTypeConfig({
               checked={!!widgetConfig?.drill_down?.enabled}
               onChange={(e) => setWidgetConfig({ ...widgetConfig, drill_down: { ...widgetConfig?.drill_down, enabled: e.target.checked } })}
             />
-            <span style={{ fontSize: 12, color: "var(--havn-text)" }}>Enable drill-down on click</span>
+            <span style={{ fontSize: 12, color: "var(--havn-text)" }}>{tr("Enable drill-down on click")}</span>
           </label>
         </div>
       )}
@@ -1834,49 +1942,49 @@ function ChartAndTypeConfig({
       {/* KPI config */}
       {widgetType === "kpi" && previewData?.columns && (
         <div style={st.section}>
-          <div style={st.sectionTitle2}>KPI Settings</div>
-          <label style={st.fieldLabel}>Value column</label>
+          <div style={st.sectionTitle2}>{tr("KPI Settings")}</div>
+          <label style={st.fieldLabel}>{tr("Value column")}</label>
           <select style={st.select} value={widgetConfig?.value_column || ""} onChange={(e) => setWidgetConfig({ ...widgetConfig, value_column: e.target.value })}>
-            <option value="">Auto (first)</option>
+            <option value="">{tr("Auto (first)")}</option>
             {previewData.columns.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
-          <label style={{ ...st.fieldLabel, marginTop: 8 }}>Compare to</label>
+          <label style={{ ...st.fieldLabel, marginTop: 8 }}>{tr("Compare to")}</label>
           <select style={st.select} value={widgetConfig?.comparison_column || ""} onChange={(e) => setWidgetConfig({ ...widgetConfig, comparison_column: e.target.value })}>
-            <option value="">None</option>
+            <option value="">{tr("None")}</option>
             {previewData.columns.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
           <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
             <div style={{ flex: 1 }}>
-              <label style={st.fieldLabel}>Prefix</label>
+              <label style={st.fieldLabel}>{tr("Prefix")}</label>
               <input style={st.input} value={widgetConfig?.prefix || ""} onChange={(e) => setWidgetConfig({ ...widgetConfig, prefix: e.target.value })} placeholder="$" />
             </div>
             <div style={{ flex: 1 }}>
-              <label style={st.fieldLabel}>Suffix</label>
+              <label style={st.fieldLabel}>{tr("Suffix")}</label>
               <input style={st.input} value={widgetConfig?.suffix || ""} onChange={(e) => setWidgetConfig({ ...widgetConfig, suffix: e.target.value })} placeholder="%" />
             </div>
           </div>
           <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
             <div style={{ flex: 1 }}>
-              <label style={st.fieldLabel}>Format</label>
+              <label style={st.fieldLabel}>{tr("Format")}</label>
               <select style={st.select} value={widgetConfig?.kpiValueFormat || ""} onChange={(e) => setWidgetConfig({ ...widgetConfig, kpiValueFormat: e.target.value || undefined })}>
-                <option value="">Auto</option>
-                <option value="plain">Plain</option>
-                <option value="compact">Compact (K/M/B)</option>
-                <option value="percent">Percentage</option>
-                <option value="currency">Currency</option>
+                <option value="">{tr("Auto")}</option>
+                <option value="plain">{tr("Plain")}</option>
+                <option value="compact">{tr("Compact (K/M/B)")}</option>
+                <option value="percent">{tr("Percentage")}</option>
+                <option value="currency">{tr("Currency")}</option>
               </select>
             </div>
             <div style={{ flex: 1 }}>
-              <label style={st.fieldLabel}>Decimals</label>
-              <input type="number" min={0} max={4} style={st.input} value={widgetConfig?.kpiDecimals ?? ""} onChange={(e) => setWidgetConfig({ ...widgetConfig, kpiDecimals: e.target.value === "" ? undefined : Number(e.target.value) })} placeholder="Auto" />
+              <label style={st.fieldLabel}>{tr("Decimals")}</label>
+              <input type="number" min={0} max={4} style={st.input} value={widgetConfig?.kpiDecimals ?? ""} onChange={(e) => setWidgetConfig({ ...widgetConfig, kpiDecimals: e.target.value === "" ? undefined : Number(e.target.value) })} placeholder={tr("Auto")} />
             </div>
           </div>
           <div style={{ marginTop: 10 }}>
-            <label style={st.fieldLabel}>Subtitle</label>
-            <input style={st.input} value={widgetConfig?.kpiSubtitle || ""} onChange={(e) => setWidgetConfig({ ...widgetConfig, kpiSubtitle: e.target.value })} placeholder="e.g. vs last quarter" />
+            <label style={st.fieldLabel}>{tr("Subtitle")}</label>
+            <input style={st.input} value={widgetConfig?.kpiSubtitle || ""} onChange={(e) => setWidgetConfig({ ...widgetConfig, kpiSubtitle: e.target.value })} placeholder={tr("e.g. vs last quarter")} />
           </div>
           <div style={{ marginTop: 10 }}>
-            <label style={st.fieldLabel}>Conditional colors</label>
+            <label style={st.fieldLabel}>{tr("Conditional colors")}</label>
             {(widgetConfig?.kpiConditionalRules || []).map((rule, idx) => (
               <div key={idx} style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 4 }}>
                 <select
@@ -1898,7 +2006,7 @@ function ChartAndTypeConfig({
                   type="number"
                   style={{ ...st.input, margin: 0, width: 64, maxWidth: "none", flex: "none" }}
                   value={rule.value ?? ""}
-                  placeholder="Value"
+                  placeholder={tr("Value")}
                   onChange={(e) => {
                     const rules = [...(widgetConfig.kpiConditionalRules || [])];
                     rules[idx] = { ...rule, value: e.target.value === "" ? undefined : Number(e.target.value) };
@@ -1921,7 +2029,7 @@ function ChartAndTypeConfig({
                     const rules = (widgetConfig.kpiConditionalRules || []).filter((_, i) => i !== idx);
                     setWidgetConfig({ ...widgetConfig, kpiConditionalRules: rules });
                   }}
-                  title="Remove"
+                  title={tr("Remove")}
                 >&times;</button>
               </div>
             ))}
@@ -1929,7 +2037,7 @@ function ChartAndTypeConfig({
               style={{ ...st.addSmallBtn, marginTop: 6 }}
               onClick={() => setWidgetConfig({ ...widgetConfig, kpiConditionalRules: [...(widgetConfig?.kpiConditionalRules || []), { op: ">", value: 0, color: "#22c55e" }] })}
             >
-              + Add rule
+              {tr("+ Add rule")}
             </button>
           </div>
         </div>
@@ -1938,12 +2046,12 @@ function ChartAndTypeConfig({
       {/* Text content */}
       {widgetType === "text" && (
         <div style={st.section}>
-          <div style={st.sectionTitle2}>Content</div>
+          <div style={st.sectionTitle2}>{tr("Content")}</div>
           <textarea
             style={st.textarea}
             value={widgetConfig?.content || ""}
             onChange={(e) => setWidgetConfig({ ...widgetConfig, content: e.target.value })}
-            placeholder="# Title\n\nWrite **markdown** here..."
+            placeholder={tr("# Title\\n\\nWrite **markdown** here...")}
             rows={6}
           />
         </div>
@@ -1958,15 +2066,16 @@ function ChartAndTypeConfig({
 // ---------------------------------------------------------------------------
 
 function PreviewArea({ previewing, previewError, previewData, widgetType, chartType, widgetConfig, title, mode, hasTable, hasColumns }) {
+  const tr = useTr();
   const widget = useMemo(() => ({ widget_type: widgetType, chart_type: chartType, config: widgetConfig, title }), [widgetType, chartType, widgetConfig, title]);
-  if (previewing) return <div style={st.previewCenter}>Running query...</div>;
+  if (previewing) return <div style={st.previewCenter}>{tr("Running query...")}</div>;
   if (previewError) return <div style={{ ...st.previewCenter, color: "var(--havn-red)" }}>{previewError}</div>;
 
   if (!previewData) {
-    if (mode === "visual" && !hasTable) return <div style={st.previewCenter}><div style={st.previewEmpty}><span style={{ fontSize: 32 }}>👈</span><div>Pick a table to get started</div></div></div>;
-    if (mode === "visual" && !hasColumns) return <div style={st.previewCenter}><div style={st.previewEmpty}><span style={{ fontSize: 32 }}>✓</span><div>Now select some columns</div></div></div>;
-    if (mode === "sql") return <div style={st.previewCenter}><div style={st.previewEmpty}><span style={{ fontSize: 32 }}>⌨</span><div>Write a query and press Ctrl+Enter</div></div></div>;
-    return <div style={st.previewCenter}>Loading...</div>;
+    if (mode === "visual" && !hasTable) return <div style={st.previewCenter}><div style={st.previewEmpty}><span style={{ fontSize: 32 }}>👈</span><div>{tr("Pick a table to get started")}</div></div></div>;
+    if (mode === "visual" && !hasColumns) return <div style={st.previewCenter}><div style={st.previewEmpty}><span style={{ fontSize: 32 }}>✓</span><div>{tr("Now select some columns")}</div></div></div>;
+    if (mode === "sql") return <div style={st.previewCenter}><div style={st.previewEmpty}><span style={{ fontSize: 32 }}>⌨</span><div>{tr("Write a query and press Ctrl+Enter")}</div></div></div>;
+    return <div style={st.previewCenter}>{tr("Loading...")}</div>;
   }
 
   const { columns, rows } = previewData;
@@ -1974,8 +2083,8 @@ function PreviewArea({ previewing, previewError, previewData, widgetType, chartT
     <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", borderRadius: 6, ...surface(widgetConfig?.bgColor) }}>
       <WidgetContent widget={widget} data={previewData} />
       <div style={st.previewMeta}>
-        {previewData.row_count ?? rows?.length ?? 0} rows, {columns?.length ?? 0} columns
-        {previewData.truncated && <span style={{ color: "var(--havn-yellow)", marginLeft: 8 }}>(truncated)</span>}
+        {tr("{rows} rows, {columns} columns", { rows: previewData.row_count ?? rows?.length ?? 0, columns: columns?.length ?? 0 })}
+        {previewData.truncated && <span style={{ color: "var(--havn-yellow)", marginLeft: 8 }}>{tr("(truncated)")}</span>}
       </div>
     </div>
   );

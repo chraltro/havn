@@ -24,11 +24,17 @@ saved chart looks the same in all of them.
 * Point at a mark, or move with the arrow keys, to read the exact numbers.
 * Eight colours are given out in a fixed order, and a widget can set its own per
   series. They change with the light and dark theme.
+* **Text size** in the style panel of the widget editor makes the text of a
+  chart small or large: the axes, the numbers at the marks, the legend and the
+  names beside lying bars. Figures and tables keep their size.
 * **Export chart** on the query page saves a PNG or an SVG in the colours of
   the theme.
 
 Scheduled reports are rendered on the server and draw a simpler chart of their
 own; see [Scheduled reports](#scheduled-reports).
+
+The widget editor is in English. For someone who has chosen Norwegian in the
+simple view it is in Norwegian.
 
 ## The address of a dashboard
 
@@ -54,6 +60,21 @@ A widget that shows a saved answer or a metric is read over the dashboard's
 period, or over a date filter when one is set. A chart along time shows that on
 its axis. A split with no time in it, such as revenue per city, says in its
 title bar which dates it is added up over.
+
+### The period of a dashboard
+
+A dashboard with a widget that follows a period has a **Period** menu in its
+toolbar: the last 12 months, this year, last year or all time. The simple view
+reads the same widgets over the period chosen there, which can also be a single
+year, quarter or month.
+
+A widget with SQL of its own follows it when it has a period column. The widget
+editor has **Dashboard period** for that: in the visual builder a menu of the
+table's date columns, in SQL mode a field for the name of a date column in the
+result. A new widget on a table with exactly one date column gets it filled in;
+a column that only says when a row was loaded is not counted. The rows are then
+narrowed to the period on that column before the chart is drawn. "Does not
+follow the period" leaves the widget as it is whatever period is chosen.
 
 People whose account is locked to the simple view (`simple_only`) see a
 dashboard built here only when it holds a saved answer, or when **Show to

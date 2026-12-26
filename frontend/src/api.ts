@@ -1626,15 +1626,16 @@ export const api = {
     request(`/dashboards/${dashboardId}/widgets/${widgetId}`, { method: "DELETE" }),
 
   // Dashboard widget queries
-  queryWidget: (dashboardId: string, widgetId: string, filters: Record<string, unknown> = {}, parameters: Record<string, unknown> = {}): Promise<WidgetQueryResult> =>
+  // `period` is the dashboard's period for widgets that follow one: last12, this_year, last_year, all or YYYY-MM.
+  queryWidget: (dashboardId: string, widgetId: string, filters: Record<string, unknown> = {}, parameters: Record<string, unknown> = {}, period?: string | null): Promise<WidgetQueryResult> =>
     request(`/dashboards/${dashboardId}/widgets/${widgetId}/query`, {
       method: "POST",
-      body: JSON.stringify({ filters, parameters }),
+      body: JSON.stringify({ filters, parameters, ...(period ? { period } : {}) }),
     }),
-  queryDashboardBatch: (dashboardId: string, filters: Record<string, unknown> = {}, parameters: Record<string, unknown> = {}) =>
+  queryDashboardBatch: (dashboardId: string, filters: Record<string, unknown> = {}, parameters: Record<string, unknown> = {}, period?: string | null) =>
     request(`/dashboards/${dashboardId}/query-batch`, {
       method: "POST",
-      body: JSON.stringify({ filters, parameters }),
+      body: JSON.stringify({ filters, parameters, ...(period ? { period } : {}) }),
     }),
   clearDashboardCache: (dashboardId: string) =>
     request(`/dashboards/${dashboardId}/cache`, { method: "DELETE" }),

@@ -338,6 +338,7 @@ def get_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
 
 def _answer_page(conn, a: dict, user: dict, locale: str) -> dict:
     """The answer's page as it stays until the data, the rules or the answer change."""
+    from havn.engine.dashboards import forms
     from havn.engine.wizard import answers
     from havn.engine.wizard.copy import pick
     from havn.engine.wizard.flows.new_question import explanation
@@ -371,6 +372,8 @@ def _answer_page(conn, a: dict, user: dict, locale: str) -> dict:
         "explanation": text,
         "table": table,
         "chart": a.get("chart"),
+        "form": forms.default_form(a, metrics),
+        "forms": forms.own_forms(a, metrics),
         "drill_params": list((a.get("drill") or {}).get("params") or []) if (a.get("drill") or {}).get("sql") else None,
         "checks": answers.shown_checks(conn, _get_project_dir(), stored.get("checks") or [], a, user, locale),
         "against": answers.checked_against(_get_project_dir(), a, stored.get("checks") or [], _sources(conn), locale),
@@ -613,22 +616,31 @@ def _run_jobs(names: list[str], user: dict, *, all_of_them: bool = False) -> dic
 
 
 class RenameRequest(BaseModel):
-    title: str = Field(max_length=MAX_TITLE)
+    title: str | None = Field(default=None, max_length=MAX_TITLE)
+    #: What its own chart is: one of the forms its numbers can take.
+    form: str | None = Field(default=None, max_length=20)
 
 
 @router.patch("/api/simple/answers/{slug}")
 def rename_answer(slug: str, body: RenameRequest, request: Request) -> dict:
-    """Give the answer another name. Its number and where it is shown stay as they are."""
+    """Give the answer another name, or its chart another form. Its number stays as it is, and so do the tiles
+    that show it in a form of their own."""
     _require_enabled()
     _require_permission(request, "write")
+    from havn.engine.dashboards import forms
     from havn.engine.wizard import answers
 
-    _answer_or_404(slug)
-    title = " ".join(body.title.split())
-    if not title:
+    a = _answer_or_404(slug)
+    title = " ".join((body.title or "").split())
+    if body.title is not None and not title:
         raise HTTPException(400, "The answer needs a name")
-    answers.rename_answer(_get_project_dir(), slug, title, _locale(request))
-    return {"slug": slug, "title": title}
+    if body.form is not None:
+        if body.form not in forms.own_forms(a, _metrics()):
+            raise HTTPException(400, "This answer cannot be shown that way")
+        answers.update_answer(_get_project_dir(), slug, chart=forms.chart_as(a, body.form))
+    if title:
+        answers.rename_answer(_get_project_dir(), slug, title, _locale(request))
+    return {"slug": slug, **({"title": title} if title else {}), **({"form": body.form} if body.form else {})}
 
 
 @router.delete("/api/simple/answers/{slug}")
@@ -642,6 +654,73 @@ def delete_answer(slug: str, request: Request) -> dict:
     answers.delete_answer(_get_project_dir(), slug)
     answers.delete_checks(_get_project_dir(), slug)
     return {"deleted": slug}
+
+
+# ---------------------------------------------------------------------------
+# A figure by hand
+# ---------------------------------------------------------------------------
+
+
+class ByHand(BaseModel):
+    metric: str = Field(max_length=200)
+    #: One of the number's dimensions, or nothing for the number as one.
+    split: str | None = Field(default=None, max_length=200)
+    #: The length of time it is shown per, or nothing for all of it added up.
+    step: str | None = Field(default=None, max_length=10)
+    #: The names of the split to keep; empty keeps them all.
+    only: list[str | None] = Field(default_factory=list, max_length=200)
+    title: str = Field(default="", max_length=MAX_TITLE)
+
+
+def _by_hand(conn, body: ByHand, user: dict, locale: str) -> dict:
+    from havn.engine.wizard import by_hand
+
+    try:
+        return by_hand.draft(conn, _get_project_dir(), _metrics(), user, metric=body.metric, split=body.split or None,
+                             step=body.step or None, only=body.only, title=" ".join(body.title.split()), locale=locale)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.get("/api/simple/numbers")
+def list_numbers(request: Request, conn: DbConnReadOnly) -> dict:
+    """The numbers a figure can be put together from by hand, with what each can be split by and shown per."""
+    _require_enabled()
+    user = _require_permission(request, "write")
+    from havn.engine.wizard import by_hand
+
+    return {"numbers": by_hand.numbers(conn, _get_project_dir(), _metrics(), user, _locale(request))}
+
+
+@router.post("/api/simple/numbers/preview")
+def preview_number(body: ByHand, request: Request, conn: DbConnReadOnly) -> dict:
+    """What the choices give, read as the one who chose: nothing is saved."""
+    _require_enabled()
+    user = _require_permission(request, "write")
+    from havn.engine.governance.catalog import pinned
+    from havn.engine.wizard import answers, by_hand
+
+    locale = _locale(request)
+    a = {"slug": "", **_by_hand(conn, body, user, locale)}
+    metrics = _metrics()
+    with pinned():
+        got = _read(conn, answers.answer_sql(a, metrics), user)
+        whole = {**a, "spec": {k: v for k, v in a["spec"].items() if k != "filters"}}
+        return {"headline": _headline(conn, a, metrics, user, got, locale), "table": _table(got, a, locale),
+                "names": by_hand.names(conn, whole, metrics, user)}
+
+
+@router.post("/api/simple/numbers")
+def save_number(body: ByHand, request: Request, conn: DbConnReadOnly) -> dict:
+    """Keep the figure as an answer like any other: it can go on a dashboard, in a report and be changed by an engineer."""
+    _require_enabled()
+    user = _require_permission(request, "write")
+    from havn.engine.wizard import by_hand
+
+    a = _by_hand(conn, body, user, _locale(request))
+    if not a["title"]:
+        raise HTTPException(400, "The figure needs a name")
+    return {"slug": by_hand.save(_get_project_dir(), a, user["username"])}
 
 
 # ---------------------------------------------------------------------------

@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import Bars from "../../charts/Bars";
 import Kpi from "../../charts/Kpi";
-import SavedChart from "../../charts/SavedChart";
+import SavedChart, { type SavedConfig } from "../../charts/SavedChart";
+import { builtLabel, readable } from "../../charts/columns";
 import TimeChart from "../../charts/TimeChart";
 import { number, periodText, spanText, TAG, valueText } from "../../charts/format";
 import { useCopy } from "../context";
@@ -227,11 +228,13 @@ export function TileBody({ tile, large = 0, said, plain, href }: { tile: TileDat
           color={Array.isArray(own?.palette) ? own.palette[0] : undefined}
           colors={tile.look?.seriesColors}
           lines={tile.look?.referenceLines}
+          textSize={tile.look?.textSize}
           locale={locale}
           note={left}
         />
       )}
       {!(plain && has) && form === "table" && tile.table && <SmallTable table={tile.table} label={name} large={large} />}
+      {tile.left_out && <p className="sv-tile-note">{tile.left_out}</p>}
       {tile.covers && <p className="sv-tile-note">{tile.covers}</p>}
       {tile.unfinished && !tile.covers && !["figure", "bars", "pie"].includes(form) && <p className="sv-tile-note">{unfinishedText(locale, tile.unfinished, tile.grain)}</p>}
     </>
@@ -243,11 +246,17 @@ function SqlBody({ tile, large }: { tile: TileData; large: number }) {
   const { result } = tile;
   if (!result) return null;
   const { columns, rows } = result;
+  // Nobody here reads `amount_ex_vat_sum`: a column without a name of its own gets readable words.
+  const saved = (tile.config as SavedConfig | null)?._visual;
+  const names = Object.fromEntries(
+    columns.map((c) => [c, saved?.columnDisplayNames?.[c] || (saved?.table ? builtLabel(c, locale) : readable(c))]),
+  );
+  const config = { ...tile.config, _visual: { columnDisplayNames: names } };
   if (tile.form === "figure") {
     // Alone, the number stands the way every other figure here does.
-    if (columns.length === 1 && !Object.keys(tile.config ?? {}).length && typeof rows[0]?.[0] === "number")
+    if (columns.length === 1 && !Object.keys(tile.config ?? {}).some((k) => k !== "_visual") && typeof rows[0]?.[0] === "number")
       return <p className="sv-tile-figure">{valueText(locale, rows[0][0])}</p>;
-    return <Kpi columns={columns} rows={rows} config={tile.config} locale={locale} />;
+    return <Kpi columns={columns} rows={rows} config={config} locale={locale} />;
   }
   if (tile.form === "chart" && rows.length)
     return (
@@ -255,7 +264,7 @@ function SqlBody({ tile, large }: { tile: TileData; large: number }) {
         type={tile.chart_type || "bar"}
         columns={columns}
         rows={rows}
-        config={tile.config}
+        config={config}
         name={tile.title}
         locale={locale}
         height={large ? 220 * large : 240}
@@ -269,7 +278,7 @@ function SqlBody({ tile, large }: { tile: TileData; large: number }) {
       label={tile.title}
       large={large}
       table={{
-        columns: result.columns.map((name, i) => ({ name, type: result.column_types?.[i] })),
+        columns: result.columns.map((name, i) => ({ name, type: result.column_types?.[i], label: names[name] })),
         rows: result.rows,
         row_count: result.rows.length,
         truncated: result.truncated,

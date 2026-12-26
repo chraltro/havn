@@ -362,6 +362,159 @@ def test_a_split_with_no_step_of_time_is_added_up_over_the_period(c):
     assert sorted(r[-1] for r in rows) == sorted(revenue(14, 14, [k]) for k in (1, 2, 3)) and table
 
 
+def test_the_order_of_the_names_is_chosen_by_hand(c):
+    d = made(c, "by-customer", "revenue")
+    by, timed = seen(c, d)["tiles"]
+    assert (by["order"], by["orders"]) == (None, ["desc", "asc", "name"]) and timed["orders"] == []
+
+    def change(tile, **body):
+        return c.patch(f"/api/simple/dashboards/{d}/tiles/{tile['id']}", json=body)
+
+    def names():
+        return [b[0] for b in seen(c, d)["tiles"][0]["bars"]]
+
+    assert names() == ["Cy", "Bo", "Al"]
+    ok(change(by, order="asc"))
+    assert names() == ["Al", "Bo", "Cy"] and seen(c, d)["tiles"][0]["order"] == "asc"
+    ok(change(by, order="name"))
+    assert names() == ["Al", "Bo", "Cy"]
+    # A pie and a table stand in the order too, and the engineer view reads the same rows.
+    ok(change(by, form="table", order="asc"))
+    assert [r[0] for r in seen(c, d)["tiles"][0]["table"]["rows"]] == ["Al", "Bo", "Cy"]
+    w = next(w for w in ok(c.get(f"/api/dashboards/{d}"))["widgets"] if w["id"] == by["id"])
+    assert w["config"]["order"] == "asc"
+    assert [r[0] for r in ok(c.post(f"/api/dashboards/{d}/widgets/{by['id']}/query", json={}))["rows"]] == ["Al", "Bo", "Cy"]
+    ok(change(by, order=""))
+    assert seen(c, d)["tiles"][0]["order"] is None
+    # Along time the dates decide, and an order that is none is refused.
+    assert change(timed, order="asc").status_code == 400 and change(by, order="random").status_code == 400
+
+
+def test_colours_are_given_by_hand(c):
+    d = made(c, "by-customer", "revenue", "both")
+    by, one, both = seen(c, d)["tiles"]
+
+    def look(tile, **words):
+        return c.patch(f"/api/simple/dashboards/{d}/tiles/{tile['id']}", json={"look": words})
+
+    def now(i):
+        return seen(c, d)["tiles"][i]["look"]
+
+    # One number over time has one colour, whatever it is called.
+    ok(look(one, colors=[{"of": "revenue", "color": "red"}]))
+    assert now(1) == {"seriesColors": {"revenue": "var(--hv-8)"}}
+    # A name in the data has a colour of its own, and the others keep theirs.
+    ok(look(by, colors=[{"of": "Bo", "color": "red"}]))
+    ok(look(by, colors=[{"of": "Al", "color": "#336699"}]))
+    assert now(0)["seriesColors"] == {"Bo": "var(--hv-8)", "Al": "#336699"}
+    # Everything said again from the start: what is not said any more is gone.
+    ok(look(by, auto=["colors", "palette"], colors=[{"of": "Cy", "color": "green"}]))
+    assert now(0)["seriesColors"] == {"Cy": "var(--hv-6)"}
+    ok(look(by, auto=["colors", "palette"]))
+    assert now(0) is None
+    # Each number of several, and the numbers at the marks.
+    ok(look(both, colors=[{"of": "cost", "color": "orange"}], values=True))
+    assert now(2) == {"seriesColors": {"cost": "var(--hv-2)"}, "showDataLabels": True}
+    ok(look(both, auto=["values"], text="large"))
+    assert now(2) == {"seriesColors": {"cost": "var(--hv-2)"}, "textSize": "large"}
+    ok(look(both, auto=["text"]))
+    assert now(2) == {"seriesColors": {"cost": "var(--hv-2)"}}
+    # The engineer view has the same settings on the widget, and what it sets shows here.
+    w = next(w for w in ok(c.get(f"/api/dashboards/{d}"))["widgets"] if w["id"] == both["id"])
+    assert w["config"]["seriesColors"] == {"cost": "var(--hv-2)"}
+    ok(c.put(f"/api/dashboards/{d}/widgets/{both['id']}", json={"config": {**w["config"], "seriesColors": {"cost": "#112233"}}}))
+    assert now(2)["seriesColors"] == {"cost": "#112233"}
+    assert look(by, colors=[{"of": "Bo", "color": "sparkly"}]).status_code == 400
+
+
+def test_a_figure_is_put_together_by_hand(c, shop):
+    numbers = {n["metric"]: n for n in ok(c.get("/api/simple/numbers?locale=en"))["numbers"]}
+    # The words are the ones an answer already has for the number; what nobody has named reads as words.
+    assert numbers["revenue"] == {"metric": "revenue", "label": "Turnover", "description": None, "used_in": "Per year",
+                                  "splits": [{"name": "customer", "label": None}], "steps": ["month", "quarter", "year"]}
+    # Nothing shorter than it has been asked for, and no time where the number has no date.
+    assert numbers["yearly"]["steps"] == ["year"] and numbers["owed"]["steps"] == [] and numbers["yearly"]["splits"] == []
+    assert numbers["budget"]["steps"] == ["quarter", "year"] and numbers["cost"]["label"] is None
+
+    def preview(**body):
+        return c.post("/api/simple/numbers/preview?locale=en", json=body)
+
+    got = ok(preview(metric="revenue", split="customer"))
+    assert sorted(got["names"]) == ["Al", "Bo", "Cy"]
+    assert sorted(r[0] for r in got["table"]["rows"]) == ["Al", "Bo", "Cy"]
+    assert got["table"]["columns"][1]["label"] == "Turnover"
+    kept = ok(preview(metric="revenue", split="customer", only=["Al", "Cy"]))
+    # The names to choose between are all of them, also when some are left out.
+    assert sorted(r[0] for r in kept["table"]["rows"]) == ["Al", "Cy"] and sorted(kept["names"]) == ["Al", "Bo", "Cy"]
+    per = ok(preview(metric="revenue", step="quarter"))
+    assert per["headline"]["grain"] == "quarter" and per["names"] == []
+    for wrong in ({"metric": "gone"}, {"metric": "owed", "step": "month"}, {"metric": "yearly", "step": "month"},
+                  {"metric": "revenue", "split": "city"}, {"metric": "revenue", "only": ["Al"]}):
+        assert preview(**wrong).status_code == 400, wrong
+    # A reader may not make one, and nothing is kept without a name.
+    assert c.get("/api/simple/numbers", headers=h(shop, "vi")).status_code == 403
+    assert c.post("/api/simple/numbers", json={"metric": "revenue"}).status_code == 400
+
+    slug = ok(c.post("/api/simple/numbers?locale=en", json={
+        "metric": "revenue", "split": "customer", "only": ["Al", "Cy"], "title": "  Al and Cy  "}))["slug"]
+    try:
+        assert slug == "al-and-cy"
+        saved = answers.load_answer(shop["project"], slug)
+        assert (saved["origin"], saved["created_by"], saved["models"], saved["title"]) == ("by_hand", "admin", ["gold.sales"], {"en": "Al and Cy"})
+        assert saved["spec"]["filters"] == [{"dimension": "customer", "op": "in", "value": ["Al", "Cy"]}]
+        # It is an answer like any other: a page of its own, and a tile that follows the dashboard's period.
+        page = ok(c.get(f"/api/simple/answers/{slug}?locale=en"))
+        assert page["answer"]["title"] == "Al and Cy" and len(page["table"]["rows"]) == 2
+        d = made(c, slug)
+        tile = seen(c, d, "2026-03")["tiles"][0]
+        assert tile["bars"] == [["Cy", revenue(14, 14, [3])], ["Al", revenue(14, 14, [1])]] and tile["value"] == revenue(14, 14, [1, 3])
+        assert "bars" in tile["forms"]
+    finally:
+        answers.delete_answer(shop["project"], slug)
+
+
+def test_an_answer_is_given_another_form_on_its_own_page(c, shop):
+    from havn.engine.dashboards import forms
+    from havn.server.routes.simple import _metrics
+
+    with_metrics = _metrics()
+    own = {a["slug"]: forms.own_forms(a, with_metrics) for a in ANSWERS if a["slug"] != "broken"}
+    assert own["revenue"] == ["column", "line", "table"] and own["both"] == ["column", "line", "combo", "table"]
+    # One line for all the names together is a form of a tile: a line in the answer's own chart is one per name.
+    assert own["per-customer"] == ["column", "stacked", "grouped", "stacked100", "lines", "bars", "pie", "table"]
+    assert own["owed"] == own["by-customer"] == ["bars", "pie", "table"]
+
+    before = answers.load_answer(shop["project"], "by-customer").get("chart")
+    page = ok(c.get("/api/simple/answers/by-customer?locale=en"))
+    assert (page["form"], page["forms"]) == ("bars", ["bars", "pie", "table"])
+    d = made(c, "by-customer")
+    try:
+        assert ok(c.patch("/api/simple/answers/by-customer", json={"form": "pie"})) == {"slug": "by-customer", "form": "pie"}
+        page = ok(c.get("/api/simple/answers/by-customer?locale=en"))
+        assert page["form"] == "pie" and page["headline"]["picture"]["form"] == "pie" and page["answer"]["title"] == "Revenue by customer"
+        # The tile was put on the dashboard as bars, and stays so.
+        assert seen(c, d)["tiles"][0]["form"] == "bars"
+        assert c.patch("/api/simple/answers/by-customer", json={"form": "lines"}).status_code == 400
+        assert c.patch("/api/simple/answers/by-customer", json={"form": "pie"}, headers=h(shop, "vi")).status_code == 403
+    finally:
+        answers.update_answer(shop["project"], "by-customer", chart=before)
+
+
+def test_a_tile_per_quarter_says_which_months_of_the_period_it_is_without(c):
+    d = made(c, "revenue")
+    tile = seen(c, d)["tiles"][0]
+    assert (tile["from"], tile["to"]) == ("2025-12-01", "2026-12-01") and "left_out" not in tile
+    ok(c.patch(f"/api/simple/dashboards/{d}/tiles/{tile['id']}", json={"step": "quarter"}))
+    # The last twelve months begin in December: the quarter it is in has no column, and the figure is without it.
+    per = seen(c, d)["tiles"][0]
+    assert (per["from"], per["value"]) == ("2026-01-01", revenue(12, 22))
+    assert per["left_out"] == "December 2025 is not included, as the period only has part of quarter 4 of 2025."
+    nb = ok(c.get(f"/api/simple/dashboards/{d}?locale=nb"))["tiles"][0]
+    assert nb["left_out"] == "Desember 2025 er ikke med, fordi perioden bare har en del av 4. kvartal 2025."
+    # A year is whole quarters, so nothing is left out of it.
+    assert "left_out" not in seen(c, d, "this_year")["tiles"][0]
+
+
 def test_each_period_has_its_own_comparison(c):
     d = made(c, "revenue")
 
@@ -609,7 +762,9 @@ def test_the_simple_view_shows_what_engineers_made(c):
     widget(c, d, widget_type="table", title="Bad", sql_query="SELECT nope FROM gold.nope", **at())
     widget(c, d, widget_type="kpi", source="metric", source_ref="margin", **at())
     chart, text, bad, metric = seen(c, d)["tiles"]
-    assert chart["source"] == "sql" and chart["forms"] == [] and chart["trust"] is None and chart["config"] == {}
+    assert chart["source"] == "sql" and chart["forms"] == [] and chart["trust"] is None
+    # The builder's state stays in the engineer view: only that it named the columns comes along.
+    assert chart["config"] == {"_visual": {"columnDisplayNames": {}, "table": True}}
     assert chart["result"]["rows"][0][0] == "Al" and "SELECT" not in str(chart)
     assert text["text"] == "## Hello" and bad["problem"] == "failed"
     assert metric["form"] == "figure" and metric["value"] and metric["trust"]["checks"] == []
@@ -618,6 +773,31 @@ def test_the_simple_view_shows_what_engineers_made(c):
     ok(c.patch(f"/api/simple/dashboards/{d}", json={"order": [bad["id"], text["id"], chart["id"], metric["id"]]}))
     order = sorted(ok(c.get(f"/api/dashboards/{d}"))["widgets"], key=lambda w: (w["position"]["y"], w["position"]["x"]))
     assert [w["widget_type"] for w in order] == ["table", "text", "divider", "chart", "kpi"]
+
+
+def test_a_chart_an_engineer_made_follows_the_period_on_its_date_column(c):
+    d = ok(c.post("/api/dashboards", json={"name": "Dated"}))["id"]
+    per = "SELECT customer, sum(revenue)::DOUBLE AS r FROM gold.sales GROUP BY 1 ORDER BY 1"
+    widget(c, d, widget_type="chart", chart_type="bar", title="Follows", sql_query=per, config={"periodColumn": "month"})
+    widget(c, d, widget_type="chart", chart_type="bar", title="Does not", sql_query=per)
+    widget(c, d, widget_type="chart", chart_type="bar", title="No such column", sql_query=per,
+           config={"periodColumn": "nope"})
+    page = seen(c, d)
+    follows, not_, wrong = page["tiles"]
+    # Nothing but SQL on the page: its own dates say how far the data goes. The last twelve months end in November 2026.
+    assert (page["period"]["first"], page["period"]["last"]) == ("2025-01-01", "2026-11-01")
+    assert follows["in_period"] and (follows["from"], follows["to"]) == ("2025-12-01", "2026-12-01")
+    assert follows["result"]["rows"] == [["Al", revenue(11, 22, (1,))], ["Bo", revenue(11, 22, (2,))], ["Cy", revenue(11, 22, (3,))]]
+    assert "periodColumn" not in follows["config"]
+    assert not not_["in_period"] and not_["result"]["rows"][0] == ["Al", revenue(0, 22, (1,))]
+    assert not wrong["in_period"] and wrong["problem"] is None and wrong["result"]["rows"] == not_["result"]["rows"]
+    one = seen(c, d, "2025-03")["tiles"][0]
+    assert one["result"]["rows"][0] == ["Al", 102.0] and (one["from"], one["to"]) == ("2025-03-01", "2025-04-01")
+    assert seen(c, d, "all")["tiles"][0]["result"]["rows"] == not_["result"]["rows"]
+    # The engineer view reads the same numbers, and is told the dates.
+    w = ok(c.get(f"/api/dashboards/{d}"))["widgets"][0]
+    got = ok(c.post(f"/api/dashboards/{d}/widgets/{w['id']}/query", json={}))
+    assert got["rows"] == follows["result"]["rows"] and got["tile"]["from"] == "2025-12-01"
 
 
 def test_the_editor_is_told_which_columns_share_an_axis(c):

@@ -163,6 +163,11 @@ export default function Home() {
               {t("dash.make")}
             </button>
           )}
+          {canAsk && data.answers.length > 0 && (
+            <Link className="sv-textlink" href="/simple/figure">
+              {t("figure.make")}
+            </Link>
+          )}
           {data.answers.length > 0 && (
             <Link className="sv-textlink" href="/simple/reports">
               {t("reports.title")}

@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 /* Motion values for the simple view; the CSS reads its own from simple.css. */
 export const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 export const LEAVE_MS = 120;
@@ -13,4 +15,18 @@ export function reducedMotion(): boolean {
 /** `element.animate` where the browser has it; tests and old browsers just see the end state. */
 export function animate(el: HTMLElement, frames: Keyframe[], duration: number) {
   return el.animate?.(frames, { duration, easing: EASE });
+}
+
+/** Whether the window is as narrow as a phone held upright; follows the window as it changes. */
+export function useNarrow(): boolean {
+  const query = "(max-width: 560px)";
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && !!window.matchMedia?.(query).matches);
+  useEffect(() => {
+    const media = window.matchMedia?.(query);
+    if (!media) return;
+    const follow = () => setNarrow(media.matches);
+    media.addEventListener("change", follow);
+    return () => media.removeEventListener("change", follow);
+  }, []);
+  return narrow;
 }

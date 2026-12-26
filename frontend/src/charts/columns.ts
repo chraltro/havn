@@ -143,3 +143,39 @@ export function along(locale: Locale, column: Column | undefined, rows: Row[], c
   const text = raw.map((v) => (v === null || v === undefined || v === "" ? empty : String(v)));
   return { raw, full: text, tick: (i) => text[i], ordered: !!column?.isNumeric };
 }
+
+/** Readable words for a column name: `amount_ex_vat` is "Amount ex vat". */
+export function readable(name: string): string {
+  const words = String(name ?? "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_\s]+/g, " ").trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : "";
+}
+
+const HOW: Record<string, Record<string, (of: string) => string>> = {
+  en: {
+    avg: (of) => `Average ${of}`,
+    count: (of) => `Number of ${of}`,
+    count_distinct: (of) => `Number of different ${of}`,
+    min: (of) => `Lowest ${of}`,
+    max: (of) => `Highest ${of}`,
+  },
+  nb: {
+    avg: (of) => `Snitt av ${of}`,
+    count: (of) => `Antall ${of}`,
+    count_distinct: (of) => `Antall ulike ${of}`,
+    min: (of) => `Laveste ${of}`,
+    max: (of) => `Høyeste ${of}`,
+  },
+};
+const BUILT = /^(.+?)_(count_distinct|sum|avg|count|min|max|day|week|month|quarter|year)$/;
+
+/**
+ * What a column of the widget builder is called where nobody has named it.
+ * The builder names a sum of `amount` `amount_sum`: that reads "Amount", and
+ * an average "Average amount".
+ */
+export function builtLabel(name: string, locale: Locale = "en"): string {
+  const [, of, how] = BUILT.exec(name) ?? [];
+  if (!of) return readable(name);
+  const said = HOW[locale === "nb" ? "nb" : "en"][how];
+  return said ? said(readable(of).toLowerCase()) : readable(of);
+}

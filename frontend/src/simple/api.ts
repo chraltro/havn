@@ -1,6 +1,7 @@
 import { request, StatusError } from "../api";
 import type {
   Answer,
+  ByHand,
   Check,
   Decisions,
   Drill,
@@ -8,6 +9,8 @@ import type {
   Home,
   Locale,
   May,
+  NumberChoice,
+  NumberPreview,
   Payload,
   Report,
   ReportChoices,
@@ -57,6 +60,12 @@ export const simple = {
     request<Drill>(`${at(id)}/drill?${drillQuery(params, locale)}`, { accept: [403, 409] }),
 
   home: (locale: Locale) => request<Home>(`/simple/home?${lang(locale)}`),
+  /** The numbers a figure can be put together from by hand. */
+  numbers: (locale: Locale) => request<{ numbers: NumberChoice[] }>(`/simple/numbers?${lang(locale)}`),
+  previewNumber: (choice: ByHand, locale: Locale) =>
+    request<NumberPreview>(`/simple/numbers/preview?${lang(locale)}`, { ...body(choice), accept: [400, 403] }),
+  saveNumber: (choice: ByHand & { title: string }, locale: Locale) =>
+    request<{ slug: string }>(`/simple/numbers?${lang(locale)}`, { ...body(choice), accept: [400, 403] }),
   getAnswer: (slug: string, locale: Locale) =>
     request<Answer>(`${answerAt(slug)}?${lang(locale)}`, { accept: [403, 404] }),
   check: (slug: string, locale: Locale) =>
@@ -66,6 +75,9 @@ export const simple = {
   remove: (slug: string) => request(answerAt(slug), { method: "DELETE" }),
   rename: (slug: string, title: string, locale: Locale) =>
     request<{ title: string }>(`${answerAt(slug)}?${lang(locale)}`, { ...body({ title }), method: "PATCH" }),
+  /** Give the answer's own chart another form. */
+  reform: (slug: string, form: string, locale: Locale) =>
+    request<{ form: string }>(`${answerAt(slug)}?${lang(locale)}`, { ...body({ form }), method: "PATCH" }),
   drill: (slug: string, params: DrillParams, locale: Locale) =>
     request<Drill>(`${answerAt(slug)}/drill?${drillQuery(params, locale)}`, { accept: [403] }),
 

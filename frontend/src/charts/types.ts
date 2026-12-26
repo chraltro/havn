@@ -60,6 +60,8 @@ export interface ChartConfig {
   hideYLabels?: boolean | null;
   xAxisLabel?: string | null;
   yAxisLabel?: string | null;
+  /** The text of the chart smaller or larger than it usually is. */
+  textSize?: "small" | "large" | null;
   [key: string]: unknown;
 }
 

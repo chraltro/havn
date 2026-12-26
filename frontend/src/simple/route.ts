@@ -6,6 +6,8 @@ export type Route =
   | { page: "answer"; slug: string }
   | { page: "sources"; source: string | null }
   | { page: "settings" }
+  /** A figure put together by hand; `to` is the dashboard it goes on when it is saved. */
+  | { page: "figure"; to: string | null }
   | { page: "dashboards" }
   | { page: "dashboard"; id: string }
   | { page: "present"; id: string }
@@ -30,6 +32,7 @@ export function matchRoute(pathname: string, search = ""): Route {
     return { page: "sources", source: new URLSearchParams(search).get("columns") };
   }
   if (parts.length === 1 && parts[0] === "settings") return { page: "settings" };
+  if (parts.length === 1 && parts[0] === "figure") return { page: "figure", to: new URLSearchParams(search).get("to") };
   if (parts.length === 1 && parts[0] === "d") return { page: "dashboards" };
   if (parts.length === 3 && parts[0] === "d" && parts[2] === "present") {
     const id = decode(parts[1]);

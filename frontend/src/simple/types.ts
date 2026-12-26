@@ -211,6 +211,35 @@ export interface Drill extends Table {
   chain: { name: string; kind: string; label: string; row_count: number | null; last_built_at: string | null }[];
 }
 
+/** A number that can be chosen for a figure made by hand: what it can be split by and shown per. */
+export interface NumberChoice {
+  metric: string;
+  /** The word an answer has for it; none where the page's own word for the column is to be used. */
+  label: string | null;
+  description: string | null;
+  /** The answer it was last used in. */
+  used_in: string | null;
+  splits: { name: string; label: string | null }[];
+  steps: string[];
+  /** What it stands as in a list where two numbers have one word: the word and the answer it was used in. */
+  listed?: string;
+}
+
+/** What someone chose: a number, and perhaps a split, a length of time and the names to keep. */
+export interface ByHand {
+  metric: string;
+  split?: string | null;
+  step?: string | null;
+  only?: (string | null)[];
+}
+
+export interface NumberPreview {
+  headline: Headline | null;
+  table: Table;
+  /** Every name of the split, also those that are left out. */
+  names: (string | null)[];
+}
+
 export interface AnswerCard {
   slug: string;
   title: string;
@@ -318,6 +347,9 @@ export interface Answer {
   /** `failed`: the newest finished run did not go through. */
   refresh: { running: boolean; failed: boolean };
   /** `explain`: there is no text about the numbers as they are now, and one can be written. */
+  /** What its own chart is shown as, and what it can be. */
+  form?: string;
+  forms?: string[];
   can: { refresh: boolean; delete: boolean; rename?: boolean; ask?: boolean; explain?: boolean };
 }
 

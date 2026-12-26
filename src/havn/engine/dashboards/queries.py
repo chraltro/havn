@@ -375,6 +375,63 @@ def run_widget_query(
 
 
 # ---------------------------------------------------------------------------
+# The dashboard's period on a widget with SQL of its own
+# ---------------------------------------------------------------------------
+
+
+def period_column(widget: dict) -> str | None:
+    """The column a widget's own SQL names for the dashboard's period (``config.periodColumn``), or None."""
+    column = (widget.get("config") or {}).get("periodColumn")
+    return column if isinstance(column, str) and _IDENT_RE.match(column) else None
+
+
+def months_with_rows(
+    conn: duckdb.DuckDBPyConnection,
+    sql: str,
+    column: str,
+    identity: QueryIdentity,
+    parameters: dict | None = None,
+) -> list[_dt.date]:
+    """The first day of each month ``column`` has a date in, among the rows the widget's query reads.
+
+    The query keeps its tables, joins and conditions, and gives up what it
+    selects, groups and sorts by. Nothing for a query that is not one plain
+    SELECT: its date column is not known to be in reach.
+    """
+    import sqlglot
+    from sqlglot import exp
+
+    base, params = build_widget_sql(sql, None, parameters)
+    try:
+        parsed = sqlglot.parse_one(base, read="duckdb")
+    except Exception:
+        logger.debug("Could not parse widget SQL for its months", exc_info=True)
+        return []
+    if not isinstance(parsed, exp.Select):
+        return []
+    for part in ("group", "having", "order", "limit", "offset", "qualify", "distinct"):
+        parsed.set(part, None)
+    parsed.set("expressions", [])
+    quoted = _quote_column(column)
+    months = (parsed.select(f"DATE_TRUNC('month', {quoted}) AS month", dialect="duckdb")
+              .where(f"{quoted} IS NOT NULL", dialect="duckdb").distinct().sql(dialect="duckdb"))
+    got = run_governed_query(conn, months, identity, params=params or None, timeout_s=DEFAULT_WIDGET_TIMEOUT_S,
+                             row_cap=WIDGET_ROW_CAP, task_label=f"widget:{identity.source}")
+    out = []
+    for (value,) in got["rows"]:
+        if isinstance(value, _dt.datetime):
+            value = value.date()
+        elif isinstance(value, str):
+            try:
+                value = _dt.date.fromisoformat(value[:10])
+            except ValueError:
+                continue
+        if isinstance(value, _dt.date):
+            out.append(value)
+    return sorted(out)
+
+
+# ---------------------------------------------------------------------------
 # Freshness and KPI helpers
 # ---------------------------------------------------------------------------
 

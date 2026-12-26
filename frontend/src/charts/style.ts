@@ -195,6 +195,12 @@ export function inkOn(color: string): string {
 /** The same on a colour mixed with the page, `share` of the way. */
 export const inkMixed = (share: number): string => (share > 0.55 ? INK : "var(--havn-text)");
 
+/** How many times its usual size the text of a chart is. Anything but small and large is the usual size. */
+export const textScale = (size: unknown): number => (size === "small" ? 0.85 : size === "large" ? 1.25 : 1);
+
+/** What a chart sets on its frame, so that the text beside the drawing is scaled as the text in it. */
+export const scaledText = (scale: number): CSSProperties | undefined => (scale === 1 ? undefined : ({ "--hv-scale": scale } as CSSProperties));
+
 /** What a page sets on a box with a background of its own, so that text, grid and colours in it can be read. */
 export function surface(background: string | null | undefined): CSSProperties | undefined {
   if (!background) return undefined;

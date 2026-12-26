@@ -11,6 +11,7 @@ import Notice from "./parts/Notice";
 import Answer from "./pages/Answer";
 import Dashboard from "./pages/Dashboard";
 import Dashboards from "./pages/Dashboards";
+import Figure from "./pages/Figure";
 import Home from "./pages/Home";
 import Present from "./pages/Present";
 import Report from "./pages/Report";
@@ -33,6 +34,8 @@ function Page() {
       return <Wizard id={route.id} />;
     case "answer":
       return <Answer key={route.slug} slug={route.slug} />;
+    case "figure":
+      return <Figure key={route.to} to={route.to} />;
     case "dashboards":
       return <Dashboards />;
     case "dashboard":

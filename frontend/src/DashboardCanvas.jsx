@@ -7,6 +7,7 @@ import DashboardFilterBar from "./DashboardFilterBar";
 import ShareDialog from "./ShareDialog";
 import FocusTrap from "./FocusTrap";
 import { SimpleDashboardLink, useSimpleViewEnabled } from "./shell/SimpleViewLink";
+import { isLinked } from "./widgetSource";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -20,6 +21,9 @@ const MIN_H = 2;
 
 // The dashboard setting that lets accounts locked to the simple view open it: engine/wizard/access.py.
 const SHOWN_IN_SIMPLE = "show_in_simple";
+
+// The periods a dashboard can be read in from here; the simple view has months, quarters and dates of its own too.
+const PERIODS = [["last12", "Last 12 months"], ["this_year", "This year"], ["last_year", "Last year"], ["all", "All time"]];
 
 const AUTO_REFRESH_OPTIONS = [
   { label: "Off", value: 0 },
@@ -57,6 +61,8 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
     setEditMode,
     saveDashboard,
     refreshAll,
+    period,
+    setPeriod,
     addWidget,
     removeWidget,
     updateWidget,
@@ -554,6 +560,22 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
                 ↷
               </button>
             </>
+          )}
+
+          {/* The period, for widgets that follow one: saved answers, metrics, and SQL that names its date column. */}
+          {(dashboard.widgets || []).some((w) => isLinked(w) || w.config?.periodColumn) && (
+            <select
+              style={{ ...st.toolBtn, paddingRight: 6 }}
+              value={period}
+              onChange={(e) => setPeriod(e.target.value)}
+              aria-label="Period"
+              title="The dates read by widgets that follow the dashboard's period"
+            >
+              {!PERIODS.some(([id]) => id === (dashboard.settings?.period || "last12")) && <option value="">{dashboard.settings.period}</option>}
+              {PERIODS.map(([id, label]) => (
+                <option key={id} value={id === (dashboard.settings?.period || "last12") ? "" : id}>{label}</option>
+              ))}
+            </select>
           )}
 
           {/* Auto-refresh */}

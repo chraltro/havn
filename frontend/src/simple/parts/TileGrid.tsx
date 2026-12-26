@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { useCopy } from "../context";
-import type { Form, Grain, Size, Tile as TileData } from "../dashboards";
+import type { Form, Grain, Order, Size, Tile as TileData } from "../dashboards";
+import { UNSIZED, coloured } from "../tileLook";
 import { animate, reducedMotion, TRAVEL_MS } from "../motion";
 import Button, { ButtonLink } from "./Button";
 import Tile, { PeriodNote, TileBody, TrustLine } from "./Tile";
+import TileLook from "./TileLook";
 
 export interface Edits {
   move: (id: string, to: number) => void;
@@ -12,6 +14,9 @@ export interface Edits {
   size: (id: string, size: Size) => void;
   rows: (id: string, rows: number) => void;
   rename: (id: string, title: string) => void;
+  order: (id: string, order: Order | "") => void;
+  /** What to say of its chart, in the words of engine/dashboards/look.py. */
+  look: (id: string, look: Record<string, unknown>) => void;
   remove: (tile: TileData) => void;
 }
 
@@ -137,7 +142,8 @@ function EditedName({ tile, rename }: { tile: TileData; rename: Edits["rename"] 
       className="sv-tile-name"
       aria-label={t("tile.name")}
       value={name}
-      maxLength={80}
+      // As long as the server takes a name.
+      maxLength={200}
       onChange={(e) => setName(e.target.value)}
       onBlur={save}
       onKeyDown={(e) => {
@@ -149,8 +155,9 @@ function EditedName({ tile, rename }: { tile: TileData; rename: Edits["rename"] 
 }
 
 function EditedTile({ tile, at, total, edits, handle, editor }: { tile: TileData; at: number; total: number; edits: Edits; handle: ReactNode; editor?: string | null }) {
-  const { t } = useCopy();
+  const { locale, t } = useCopy();
   const [sure, setSure] = useState(false);
+  const [look, setLook] = useState(false);
   const title = tile.title || t("form.figure");
   return (
     <article className="sv-tile">
@@ -204,6 +211,24 @@ function EditedTile({ tile, at, total, edits, handle, editor }: { tile: TileData
             </select>
           </label>
         )}
+        {!!tile.orders?.length && (
+          <label>
+            <span className="sv-sr">{t("tile.order")}</span>
+            <select className="sv-btn sv-btn-row" value={tile.order ?? ""} onChange={(e) => edits.order(tile.id, e.target.value as Order | "")}>
+              <option value="">{t("tile.order_own")}</option>
+              {tile.orders.map((o) => (
+                <option key={o} value={o}>
+                  {t(`tile.order_${o}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {(coloured(tile, locale).length > 0 || (!!tile.form && !UNSIZED.includes(tile.form) && tile.source !== "sql")) && (
+          <Button small aria-expanded={look} onClick={() => setLook(!look)}>
+            {t("tile.look")}
+          </Button>
+        )}
         <label className="sv-tile-size">
           <span className="sv-sr">{t("tile.size")}</span>
           <select className="sv-btn sv-btn-row" value={tile.size} onChange={(e) => edits.size(tile.id, e.target.value as Size)}>
@@ -234,6 +259,7 @@ function EditedTile({ tile, at, total, edits, handle, editor }: { tile: TileData
         )}
         </div>
       </div>
+      {look && <TileLook tile={tile} change={edits.look} />}
       <PeriodNote tile={tile} />
       <TileBody tile={tile} />
       <div className="sv-tile-foot">

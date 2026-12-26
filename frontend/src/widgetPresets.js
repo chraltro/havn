@@ -15,6 +15,25 @@ export function amountColumn(columns, isNumber) {
   return numbers.find((c) => !IDENTIFIER.test(c.name)) || numbers[0] || null;
 }
 
+const BOOKKEEPING = /(^_|load|sync|ingest|insert|updat|creat|modif|changed|deleted)/i;
+
+/**
+ * The date column a new widget reads the dashboard's period against: the one
+ * date of the table that says when something happened. None when there are
+ * several, or only a time a row was loaded or changed: a guess there would
+ * move numbers without anyone having asked.
+ */
+export function periodColumn(columns, isDate) {
+  const all = columns.filter((c) => isDate(c) && !BOOKKEEPING.test(c.name));
+  // `invoice_month` beside `invoice_date` is the same date cut to its month.
+  const cut = (c) => {
+    const m = /^(.*)_(week|month|quarter|year)$/i.exec(c.name);
+    return !!m && all.some((d) => d !== c && new RegExp(`^${m[1]}(_(date|day|at|on))?$`, "i").test(d.name));
+  };
+  const dates = all.filter((c) => !cut(c));
+  return dates.length === 1 ? dates[0] : null;
+}
+
 /**
  * Tables by schema, in the order someone making a chart looks for them: what
  * the pipeline finished first, its raw material after, and havn's own

@@ -73,6 +73,10 @@ class TileChange(BaseModel):
     rows: int | None = Field(default=None, ge=0)
     #: An empty title gives the tile its answer's own back.
     title: str | None = Field(default=None, max_length=200)
+    #: The order of its names: desc, asc or name; an empty one gives the answer's own back.
+    order: str | None = Field(default=None, max_length=10)
+    #: How the chart looks, in the words of engine/dashboards/look.py: colours, numbers at the marks, the key.
+    look: dict | None = None
 
 
 def _user(request: Request, permission: str) -> dict:
@@ -358,9 +362,17 @@ def add_tile(dashboard_id: str, body: NewTile, request: Request, conn: DbConn) -
     return {**_changed(conn, dashboard_id, user, _locale(request)), "added": added}
 
 
+def run_form(widget: dict, answer: dict) -> str | None:
+    """The form a tile on ``answer`` is shown as now."""
+    from havn.engine.dashboards import forms
+
+    timed = bool((answer.get("spec") or {}).get("grain"))
+    return forms.fit_form(answer, forms.form_of(widget, timed=timed), _metrics())
+
+
 @router.patch("/api/simple/dashboards/{dashboard_id}/tiles/{tile_id}")
 def change_tile(dashboard_id: str, tile_id: str, body: TileChange, request: Request, conn: DbConn) -> dict:
-    """Form, length of time, number of rows, size and name. The form of a widget with SQL of its own is changed where the SQL is."""
+    """Form, length of time, number of rows, order, look, size and name. A widget with SQL of its own is changed where the SQL is."""
     user = _user(request, "write")
     from havn.engine.dashboards import forms, store
 
@@ -381,6 +393,22 @@ def change_tile(dashboard_id: str, tile_id: str, body: TileChange, request: Requ
         config = store.with_step(config, answer, body.step)
     if body.rows is not None:
         config = store.with_rows(config, body.rows)
+    if body.order is not None:
+        answer = _answer_or_404(w["source_ref"]) if store.source_of(w) == "answer" else {}
+        form = body.form or run_form(w, answer)
+        if body.order and body.order not in forms.orders_for(answer, form):
+            raise HTTPException(400, "This tile cannot be put in that order")
+        config = forms.with_order(config, body.order)
+    if body.look is not None:
+        if store.source_of(w) != "answer":
+            raise HTTPException(400, "The look of this tile is changed where it was made")
+        from havn.engine.dashboards import look
+
+        answer = _answer_or_404(w["source_ref"])
+        settings, unread = look.read(body.look, answer)
+        if unread:
+            raise HTTPException(400, f"Not a colour: {', '.join(unread)}")
+        config = look.merged(config, look.spread(settings, body.form or run_form(w, answer), answer))
     if config != (w.get("config") or {}):
         changes["config"] = config
     if body.title is not None:

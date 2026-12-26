@@ -1,13 +1,15 @@
 import { useMemo } from "react";
 import Chart, { type ChartProps } from "./Chart";
-import { pivotByColor } from "./columns";
+import { builtLabel, pivotByColor } from "./columns";
+import type { Locale } from "./format";
 import type { ChartConfig, Row } from "./types";
 
 /** What a saved widget says about its columns, on top of how its chart looks. */
 export interface SavedConfig extends ChartConfig {
   columnEncoding?: { x?: string; y?: string; color?: string } | null;
   nullHandling?: string | null;
-  _visual?: { columnDisplayNames?: Record<string, string> | null } | null;
+  /** `table` is there for a widget made in the builder: its columns have the builder's names. */
+  _visual?: { columnDisplayNames?: Record<string, string> | null; table?: unknown } | null;
 }
 
 /** Nulls as the widget asks for them. Left alone, a chart has a gap there. */
@@ -16,7 +18,9 @@ export function withoutNulls(rows: Row[], handling?: string | null): Row[] {
   return instead === undefined ? rows : rows.map((row) => row.map((v) => v ?? instead));
 }
 
-export const displayNames = (columns: string[], config?: SavedConfig | null): string[] => columns.map((c) => config?._visual?.columnDisplayNames?.[c] || c);
+/** What each column is called on the page: the name someone gave it, else readable words for a builder's column. */
+export const displayNames = (columns: string[], config?: SavedConfig | null, locale: Locale = "en"): string[] =>
+  columns.map((c) => config?._visual?.columnDisplayNames?.[c] || (config?._visual?.table ? builtLabel(c, locale) : c));
 
 type Props = Omit<ChartProps, "x" | "y" | "config"> & {
   config?: SavedConfig | null;
@@ -29,7 +33,7 @@ export default function SavedChart({ columns, rows, config, every, onPick, ...re
   const shown = useMemo(() => {
     const pivoted = pivotByColor(columns, rows, config?.columnEncoding);
     const data = pivoted ?? { columns, rows };
-    const names = displayNames(data.columns, config);
+    const names = displayNames(data.columns, config, rest.locale);
     const named = new Map(data.columns.map((c, i) => [c, names[i]]));
     const own = config?.seriesColors;
     return {
@@ -45,7 +49,7 @@ export default function SavedChart({ columns, rows, config, every, onPick, ...re
         comboBarColumns: config?.comboBarColumns?.map((c) => named.get(c) ?? c),
       },
     };
-  }, [columns, rows, config, every]);
+  }, [columns, rows, config, every, rest.locale]);
   return (
     <Chart
       {...rest}

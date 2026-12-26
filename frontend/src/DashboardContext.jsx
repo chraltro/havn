@@ -35,6 +35,8 @@ export function DashboardProvider({ children }) {
   const [crossFilter, setCrossFilter] = useState(null);
   const [widgetData, setWidgetData] = useState({});
   const [parameters, setParameters] = useState({});
+  // The dates widgets that follow a period are read in; empty is the dashboard's own.
+  const [period, setPeriod] = useState("");
   const [autoRefresh, setAutoRefresh] = useState(0);
   const refreshTimerRef = useRef(null);
 
@@ -110,6 +112,7 @@ export function DashboardProvider({ children }) {
         defaults[p.name] = p.default ?? "";
       }
       // The same dashboard read again keeps its widgets mounted, and they are filled by the batch.
+      if (shownRef.current?.id !== full.id) setPeriod("");
       openedWithRef.current = shownRef.current?.id === full.id ? null : defaults;
       setParameters(defaults);
       // Initialize saved views
@@ -170,7 +173,7 @@ export function DashboardProvider({ children }) {
     }));
     const startTime = Date.now();
     try {
-      const result = await api.queryWidget(dashboard.id, widgetId, _buildFilters(), parameters);
+      const result = await api.queryWidget(dashboard.id, widgetId, _buildFilters(), parameters, period);
       const duration = Date.now() - startTime;
       setWidgetData(prev => ({
         ...prev,
@@ -183,7 +186,7 @@ export function DashboardProvider({ children }) {
         [widgetId]: { columns: [], rows: [], row_count: 0, loading: false, error: e.message, _queryDuration: duration },
       }));
     }
-  }, [dashboard, _buildFilters, parameters]);
+  }, [dashboard, _buildFilters, parameters, period]);
 
   // Batch query all widgets. Responses can arrive out of order when filters
   // change mid-flight, so each call takes a sequence number and only the
@@ -203,7 +206,7 @@ export function DashboardProvider({ children }) {
 
     const batchStart = Date.now();
     try {
-      const batch = await api.queryDashboardBatch(dashboard.id, _buildFilters(), parameters);
+      const batch = await api.queryDashboardBatch(dashboard.id, _buildFilters(), parameters, period);
       if (seq !== batchSeqRef.current) return; // a newer refresh owns the state
       const batchDuration = Date.now() - batchStart;
       const results = batch.results || {};
@@ -229,7 +232,7 @@ export function DashboardProvider({ children }) {
         return next;
       });
     }
-  }, [dashboard, _buildFilters, parameters, widgetData]);
+  }, [dashboard, _buildFilters, parameters, period, widgetData]);
 
   // Sync filter state to URL search params
   const syncFiltersToUrl = useCallback((filters) => {
@@ -315,7 +318,7 @@ export function DashboardProvider({ children }) {
     if (filterDebounceRef.current) clearTimeout(filterDebounceRef.current);
     filterDebounceRef.current = setTimeout(() => refreshAllRef.current(), 300);
     return () => { if (filterDebounceRef.current) clearTimeout(filterDebounceRef.current); };
-  }, [globalFilters, crossFilter, parameters]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [globalFilters, crossFilter, parameters, period]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-refresh timer
   useEffect(() => {
@@ -558,6 +561,8 @@ export function DashboardProvider({ children }) {
     crossFilter,
     widgetData,
     parameters,
+    period,
+    setPeriod,
     autoRefresh,
     setAutoRefresh,
     loadDashboard,

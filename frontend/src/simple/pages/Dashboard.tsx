@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { StatusError } from "../api";
 import { dashboardPath } from "../../navigation";
 import { useCopy, useEngineerLink } from "../context";
+import { useNarrow } from "../motion";
 import {
   chosenPeriod,
   choosePeriod,
@@ -54,7 +55,7 @@ function EditedTitle({ title, rename }: { title: string; rename: (title: string)
 }
 
 /** The answers that are not on the dashboard yet, one press each. */
-function AddTile({ list, on, add }: { list: DashboardList | null; on: string[]; add: (slug: string) => void }) {
+function AddTile({ list, on, add, id }: { list: DashboardList | null; on: string[]; add: (slug: string) => void; id: string }) {
   const { t } = useCopy();
   if (!list) return null;
   const left = list.answers.filter((a) => !on.includes(a.slug));
@@ -75,6 +76,13 @@ function AddTile({ list, on, add }: { list: DashboardList | null; on: string[]; 
       ) : (
         <p className="sv-small">{t(list.answers.length ? "dash.add_all_used" : "dash.need_answer")}</p>
       )}
+      {list.answers.length > 0 && (
+        <p className="sv-tile-add-own">
+          <Link className="sv-textlink" href={`/simple/figure?to=${encodeURIComponent(id)}`}>
+            {t("figure.make")}
+          </Link>
+        </p>
+      )}
     </section>
   );
 }
@@ -82,6 +90,7 @@ function AddTile({ list, on, add }: { list: DashboardList | null; on: string[]; 
 export default function Dashboard({ id }: { id: string }) {
   const { locale, t } = useCopy();
   const engineer = useEngineerLink();
+  const narrow = useNarrow();
   const period = useRef(chosenPeriod(id));
   const [chosen, setChosen] = useState(period.current);
   const [waiting, setWaiting] = useState(false);
@@ -187,6 +196,8 @@ export default function Dashboard({ id }: { id: string }) {
     step: (tile, step) => save(null, () => dashboards.changeTile(id, tile, { step }, locale), true),
     size: (tile, size) => save(tileNow(tile, { size }), () => dashboards.changeTile(id, tile, { size }, locale)),
     rows: (tile, rows) => save(null, () => dashboards.changeTile(id, tile, { rows }, locale), true),
+    order: (tile, order) => save(null, () => dashboards.changeTile(id, tile, { order }, locale), true),
+    look: (tile, look) => save(null, () => dashboards.changeTile(id, tile, { look }, locale), true),
     // Without a name of its own the tile takes its answer's back, which the server knows.
     rename: (tile, title) =>
       save(title ? tileNow(tile, { title, named: true }) : null, () => dashboards.changeTile(id, tile, { title }, locale), !title),
@@ -267,6 +278,27 @@ export default function Dashboard({ id }: { id: string }) {
       {t("dash.engineer")}
     </Link>
   );
+  // What is done to the dashboard as a whole. On a phone it stands under the tiles: the bar is for being done.
+  const whole = data && (
+    <>
+      <button type="button" className="sv-textlink" onClick={() => setAsking(true)}>
+        {t("dash.delete")}
+      </button>
+      {!!data.tiles.length &&
+        (data.front ? (
+          <span>{t("dash.is_front")}</span>
+        ) : (
+          <button
+            type="button"
+            className="sv-textlink"
+            onClick={() => save((d) => ({ ...d, front: true }), () => dashboards.change(id, { front: true }, locale))}
+          >
+            {t("dash.front")}
+          </button>
+        ))}
+      {inEngineer}
+    </>
+  );
   const tileEditor = (tile: TileData) => dashboardPath(id, { widget: tile.id });
   const status = updating
     ? t(load.total > 1 ? "dash.refreshing_of" : "dash.refreshing", { done: load.done, total: load.total })
@@ -290,9 +322,10 @@ export default function Dashboard({ id }: { id: string }) {
       <div className="sv-wide" aria-busy={waiting} data-waiting={waiting ? "" : undefined}>
         {edit && changeBox}
         <TileGrid tiles={data.tiles} edits={edit ? edits : null} links editor={inEngineer ? tileEditor : null}>
-          {edit && <AddTile list={list} on={data.tiles.flatMap((x) => x.answer ?? [])} add={add} />}
+          {edit && <AddTile list={list} on={data.tiles.flatMap((x) => x.answer ?? [])} add={add} id={id} />}
         </TileGrid>
         {!edit && changeBox}
+        {edit && narrow && <p className="sv-whole">{whole}</p>}
       </div>
       {data.can.ask && data.suggestions.length > 0 && (
         <section className="sv-section">
@@ -331,24 +364,7 @@ export default function Dashboard({ id }: { id: string }) {
           note={note ?? (undoing || undefined)}
           left={
             edit ? (
-              <>
-                <button type="button" className="sv-textlink" onClick={() => setAsking(true)}>
-                  {t("dash.delete")}
-                </button>
-                {!empty &&
-                  (data.front ? (
-                    <span>{t("dash.is_front")}</span>
-                  ) : (
-                    <button
-                      type="button"
-                      className="sv-textlink"
-                      onClick={() => save((d) => ({ ...d, front: true }), () => dashboards.change(id, { front: true }, locale))}
-                    >
-                      {t("dash.front")}
-                    </button>
-                  ))}
-                {inEngineer}
-              </>
+              !narrow && whole
             ) : (
               <>
                 {data.can.refresh && load.jobs > 0 && !updating && (

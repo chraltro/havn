@@ -58,6 +58,9 @@ export interface Trust {
   refresh: { running: boolean; failed: boolean };
 }
 
+/** How the names on a tile stand: by the number, or by the name. */
+export type Order = "desc" | "asc" | "name";
+
 export interface Tile {
   id: string;
   source: "sql" | "answer" | "metric";
@@ -71,6 +74,11 @@ export interface Tile {
   /** How long each point is, and what it can be; none for an answer without a time. */
   step?: Grain | null;
   steps?: Grain[];
+  /** Which months of the period the figure is without, and why. */
+  left_out?: string;
+  /** The order someone chose for its names, and the ones there are to choose between. */
+  order?: Order | null;
+  orders?: Order[];
   title: string;
   text?: string;
   chart_type?: string | null;
@@ -162,7 +170,7 @@ export const dashboards = {
   refresh: (id: string) => request(`${at(id)}/refresh`, { method: "POST", accept: [409] }),
   add: (id: string, tile: { answer: string; form?: string; step?: Grain | null; size?: Size; title?: string; at?: number }, locale: Locale) =>
     request<DashboardCard & { added: string }>(`${at(id)}/tiles?locale=${locale}`, send("POST", tile)),
-  changeTile: (id: string, tile: string, data: { form?: Form; step?: Grain; size?: Size; rows?: number; title?: string }, locale: Locale) =>
+  changeTile: (id: string, tile: string, data: { form?: Form; step?: Grain; size?: Size; rows?: number; title?: string; order?: Order | ""; look?: Record<string, unknown> }, locale: Locale) =>
     request<DashboardCard>(`${tileAt(id, tile)}?locale=${locale}`, send("PATCH", data)),
   removeTile: (id: string, tile: string, locale: Locale) =>
     request<DashboardCard>(`${tileAt(id, tile)}?locale=${locale}`, send("DELETE")),

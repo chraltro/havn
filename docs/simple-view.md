@@ -366,7 +366,23 @@ the number of changes other than `monthly_token_cap`.
 A saved answer has a field of its own at the bottom of its page, "Ask more or
 change it". At the end you choose between replacing the answer, which
 dashboards and reports then follow, and keeping both. The name can be changed on
-the page itself, without a language model.
+the page itself, without a language model. So can the chart: "Show as" above it
+offers the forms the numbers can take, such as bars, a pie or a table. A tile
+that shows the answer in a form of its own keeps that form.
+
+### Put a number together yourself
+
+"Put a number together yourself" at the bottom of the front page, and in the
+list of answers to add on a dashboard, makes an answer without a language model.
+Choose a number the project already calculates, what to split it by, and whether
+it is per month, quarter or year. Tick the names to keep if only some of them
+are wanted. The page shows the figure, the chart and the table as you choose,
+and saves it under the name you give it. Started from a dashboard, it is put on
+that dashboard.
+
+What is saved is an ordinary answer on a metric of the project: it can be
+changed in words afterwards, put in a meeting report, and opened in the engineer
+view like any other. A number nobody has asked about yet is made by asking.
 
 The answer you have stays as it is until the new one has passed its checks and
 you have confirmed it. If the change does not work out, nothing has happened to
@@ -391,7 +407,10 @@ done on the dashboard itself, after "Change": show a tile as a figure, a line,
 columns, bars, a pie or a table, or split by name over time, among the forms its
 answer can be drawn in. Choose whether it is per day, week, month, quarter or
 year and how many rows it shows, make it narrow or wide, give it another name,
-remove it, and move it by dragging or with the arrow buttons. Every change is saved as
+remove it, and move it by dragging or with the arrow buttons. Bars, a pie and a
+table can be put in order: largest first, smallest first or by name.
+"Appearance" opens a list of what the chart shows, with a colour to choose for
+each, a box for writing the numbers in the chart, and smaller or larger text. Every change is saved as
 it is made. A form the numbers cannot take is drawn as the nearest one, and the
 tile says why: a pie of numbers below zero stands as bars. A dashboard that
 starts empty stays open for the next answer until "Done".
@@ -399,7 +418,8 @@ starts empty stays open for the next answer until "Done".
 - **One period for the whole page**: the last 12 months, this year, last year,
   all, any year, quarter or month there is data for, or two dates of your own.
   An answer per month takes whole months, and the tile says which. Per quarter,
-  the last 12 months are four quarters with the running one as the last. A
+  the last 12 months are four quarters with the running one as the last. When
+  that leaves out the first months of the period, the tile names them. A
   split with no step of time in it, such as revenue per city, is added up over
   the period too, as long as its number has dates. What stands at the end of a
   month, such as what customers owe, and a number without dates are shown as
@@ -481,6 +501,7 @@ in a change to one: "make the costs red", "write the numbers on the bars",
 - lines across the chart, each with a text and a colour
 - a text for each axis, and where the axis of the numbers begins and ends
 - how many rows a tile with names shows
+- smaller or larger text in the chart
 - "the usual colours again", and the same for each of the others
 
 A colour named in plain words is one of havn's own, which can be seen on light
@@ -541,6 +562,14 @@ It is the same dashboard as in the engineer view, and opens in both. A widget
 with SQL of its own shows here as "not checked", and its SQL is changed in the
 engineer view. Deleting an answer leaves a tile that says so.
 
+A chart built in the widget editor follows the period chosen here when it has a
+period column, which the editor sets by itself for a table with one date in it,
+counting a date and its month as one
+(see [Dashboards](dashboards-sharing.md#the-period-of-a-dashboard)). Its columns
+are shown with the names typed in the editor. Without a typed name, a column
+such as `amount_ex_vat_sum` reads "Amount ex vat", and a count reads "Number
+of".
+
 Someone who may open the engineer view and may change the dashboard has "Edit in
 the engineer view" at the bottom of the page, and beside the dashboard's title
 on the front page. It opens the same dashboard in the editor, ready to be
@@ -562,8 +591,8 @@ What is changed there shows here the next time the page is loaded:
 
 What stays in the engineer view: the filter bar, cross-filtering, images and
 dividers, the canvas colour, and pages as tabs. A widget with SQL of its own
-that uses a parameter is shown with the parameter's default, and does not
-follow the period chosen here.
+that uses a parameter is shown with the parameter's default. Without a period
+column it does not follow the period chosen here, and the tile says so.
 
 ## Who can do what
 

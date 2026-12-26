@@ -107,6 +107,7 @@ export default function Picture({ picture: p, name, look, marked, caption, heigh
           color={config?.seriesColors?.[series[0].name] ?? (Array.isArray(config?.palette) ? config.palette[0] : undefined)}
           colors={config?.seriesColors}
           lines={config?.referenceLines}
+          textSize={config?.textSize}
           name={name}
           locale={locale}
           note={note}

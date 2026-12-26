@@ -60,6 +60,11 @@ def _write(path: Path, data: dict) -> None:
     _parsed.pop(str(path), None)
 
 
+def write_file(project_dir: Path, slug: str, data: dict) -> None:
+    """Write ``data`` as the answer file ``slug``, whole."""
+    _write(_path(project_dir, slug), data)
+
+
 def from_plan(plan: dict) -> dict:
     """What an answer file keeps of its plan's calculation: the inverse of :func:`as_plan`."""
     from havn.engine.wizard.plan import ANSWER_EXTRAS

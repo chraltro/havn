@@ -44,10 +44,11 @@
 .hv-in { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .hv-fill .hv-in { flex: 1; min-height: 0; }
 .hv-in .hv-plot { min-width: 0; }
-.hv-keys { display: flex; flex-wrap: wrap; gap: 3px 14px; max-height: 4.7em; margin: 0; padding: 0; overflow: auto; list-style: none; font-size: 12.5px; line-height: 1.4; }
+/* --hv-scale is what a chart with small or large text sets: the text beside the drawing follows the text in it. */
+.hv-keys { display: flex; flex-wrap: wrap; gap: 3px 14px; max-height: calc(4.7em * var(--hv-scale, 1)); margin: 0; padding: 0; overflow: auto; list-style: none; font-size: 12.5px; line-height: 1.4; }
 /* A pie's legend holds its numbers, so all of it is always there. */
 .hv-beside .hv-keys { max-height: none; }
-.hv-keys li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.hv-keys li { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: calc(1em * var(--hv-scale, 1)); }
 .hv-key { flex: none; width: 10px; height: 10px; border-radius: 2px; }
 .hv-key-line { height: 3px; border-radius: 2px; }
 .hv-key-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -126,7 +127,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 3px 12px;
   padding: 5px 0;
-  font-size: var(--hv-bar-text, 14px);
+  font-size: calc(var(--hv-bar-text, 14px) * var(--hv-scale, 1));
   line-height: 1.35;
 }
 .hv-bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

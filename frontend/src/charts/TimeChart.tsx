@@ -4,7 +4,7 @@ import type { Along } from "./columns";
 import { periodText, tickText, valueText, axisText, type Locale } from "./format";
 import Frame from "./Frame";
 import type { Input } from "./plot";
-import { oneColor } from "./style";
+import { oneColor, textScale } from "./style";
 import type { ChartConfig } from "./types";
 import { word } from "./words";
 
@@ -29,7 +29,7 @@ export interface TimeChartProps {
   /** In pixels. With `fill` it is the least, and the chart takes the room its frame has. */
   height?: number;
   fill?: boolean;
-  /** Size of the text on the axes in pixels. */
+  /** Size of the text on the axes in pixels, before `config.textSize` makes it smaller or larger. */
   text?: number;
   /** Width in pixels on paper. An A4 page's text is about 680 wide. */
   print?: number;
@@ -62,8 +62,10 @@ export function everyPeriod(points: Point[], grain?: string | null): Point[] {
 }
 
 /** One series over time, for a page that knows its periods and its unit. */
-export default function TimeChart({ points: given, form, grain, unit, marked, name, config, caption, locale, height = 220, fill = false, text = 12.5, print = 680 }: TimeChartProps) {
+export default function TimeChart({ points: given, form, grain, unit, marked, name, config, caption, locale, height = 220, fill = false, text: usual = 12.5, print = 680 }: TimeChartProps) {
   const { start, end } = marked ?? {};
+  const scale = textScale(config?.textSize);
+  const text = usual * scale;
   const points = useMemo(() => everyPeriod(given, grain), [given, grain]);
   const input = useMemo<Input>(
     () => ({
@@ -100,5 +102,5 @@ export default function TimeChart({ points: given, form, grain, unit, marked, na
     },
     [input, points, form, grain, start, end, locale],
   );
-  return <Frame draw={draw} name={name} locale={locale} caption={caption} height={height} fill={fill} text={text} print={print} />;
+  return <Frame draw={draw} name={name} locale={locale} caption={caption} height={height} fill={fill} text={text} scale={scale} print={print} />;
 }

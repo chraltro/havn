@@ -10,6 +10,30 @@ All notable changes to havn are documented in this file.
   the table of an answer in the simple view saves it as a CSV file that Excel
   opens, without a column the reader may not see.
 - **The simple view has a way to sign out**, under Settings.
+- **A chart built in the engineer view follows the dashboard's period.** The
+  widget editor has "Dashboard period": the date column the widget's rows are
+  narrowed on. A new widget on a table with one date column gets it by itself.
+  The dashboard toolbar has a Period menu, and the simple view's period reaches
+  the same widgets.
+- **A number can be put together by hand in the simple view.** "Put a number
+  together yourself" picks a number the project calculates, a split, a step of
+  time and the names to keep, shows the result as you choose, and saves it as an
+  ordinary answer. No language model is called.
+- **Order and colours by hand on a tile.** Under "Change" on a dashboard in the
+  simple view, bars, a pie and a table can be sorted largest first, smallest
+  first or by name, and "Appearance" sets a colour per number or name, writes
+  the numbers in the chart and makes its text smaller or larger.
+- **Text size is a chart setting.** The widget editor's style panel has "Text
+  size": small, normal or large. It holds in the engineer view, the simple view
+  and on the big screen, and can be asked for in words ("larger text").
+- **The widget editor in Norwegian.** Someone who has chosen Norwegian in the
+  simple view gets the widget editor in Norwegian. Everyone else sees it as
+  before.
+- **A new widget gets a title that can be read.** Without a typed title it was
+  the table's name as written in the database. It is now "Amount ex vat by
+  customer name".
+- **"Show as" on an answer.** The chart on an answer's own page can be changed
+  to another form its numbers can take, without a language model.
 
 ### Fixed
 
@@ -20,6 +44,19 @@ All notable changes to havn are documented in this file.
   shortcuts took the first text column, which is often an id, and drew a bar per
   row. They now take a column that names things before one that tells rows
   apart, add the amount up, and sort by it.
+- **Columns of a chart from the widget builder have readable names in the simple
+  view.** `amount_ex_vat_sum` read as it is written. It now reads "Amount ex
+  vat", or the name typed for the column in the builder, which is kept when the
+  column is summed.
+- **A tile per quarter says which months it leaves out.** With the last 12
+  months chosen, a tile per quarter starts at the first whole quarter and said
+  nothing about the month before it.
+- **A tile can have a long name.** The field for a tile's name in the simple
+  view stopped at 80 characters; it takes 200, as the server does.
+- **Less in the way when changing a dashboard on a phone.** Deleting the
+  dashboard, putting it on the front page and the link to the engineer view
+  stand under the tiles on a narrow screen, and the bar at the bottom holds
+  "Done".
 - **A pie that cannot be drawn says so.** Choosing a pie for numbers below zero
   on a tile showed bars with no word about why.
 - **A new dashboard stays open while it is filled.** In the simple view, adding
@@ -29,8 +66,8 @@ All notable changes to havn are documented in this file.
 
 - **The period on a dashboard reaches a split with no step of time in it.** A
   tile such as "Revenue per city" showed everything there is, whatever period
-  was chosen, and said it was not affected by it. It is now added up over the
-  period, with the change from the period before, when its number has dates.
+  was chosen, and said the period did not reach it. Such a tile is now added up
+  over the period, with the change from the period before, when its number has dates.
   What stands at the end of a month, such as what customers owe, is still shown
   as it stands now. In the engineer view such a widget follows the dashboard's
   period and a date filter the same way, and its title bar says which dates it

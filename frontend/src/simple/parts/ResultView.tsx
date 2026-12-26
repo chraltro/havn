@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useCopy } from "../context";
+import type { StringId } from "../strings";
 import { fileName, saveFile, tableFile } from "../download";
 import { cell, covered, dateText, decimals, measured, period, whole } from "../format";
 import { figureOf, headlineSentence, unfinishedText } from "../summary";
@@ -46,13 +47,15 @@ interface Props {
   method: MethodOf;
   /** Stands last, under how it is calculated. */
   last?: ReactNode;
+  /** The form of the chart, where the reader may choose it. */
+  shownAs?: { form: string; forms: string[]; busy?: boolean; change: (form: string) => void };
   /** The drill query's parameters, or null for an answer without one. */
   drillParams: string[] | null;
   loadDrill: (params: DrillParams) => Promise<Drill>;
 }
 
 /** An answer, the same on the result step and the answer page: the number and what it means first, the rest on request. */
-export default function ResultView({ title, headline, explained, caveat, table, chart, checks, against, checksState, dated, method, last, drillParams, loadDrill }: Props) {
+export default function ResultView({ title, headline, explained, caveat, table, chart, checks, against, checksState, dated, method, last, shownAs, drillParams, loadDrill }: Props) {
   const { locale, t } = useCopy();
   const [at, setAt] = useState<DrillAt | null>(null);
   const measure = headline?.metric ?? [chart?.y ?? []].flat()[0] ?? null;
@@ -109,6 +112,21 @@ export default function ResultView({ title, headline, explained, caveat, table, 
         </>
       )}
       <Caveat text={caveat} />
+      {shownAs && shownAs.forms.length > 1 && !headline?.impossible && (
+        <label className="sv-shown-as">
+          <span className="sv-small">{t("tile.form")}</span>
+          <select className="sv-btn sv-btn-row" value={shownAs.form} disabled={shownAs.busy} onChange={(e) => shownAs.change(e.target.value)}>
+            {shownAs.forms.map((f) => (
+              <option key={f} value={f}>
+                {t(`form.${f}` as StringId)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {shownAs?.form === "pie" && headline?.picture && headline.picture.form !== "pie" && !headline.impossible && (
+        <p className="sv-small sv-hint">{t("tile.no_pie")}</p>
+      )}
       {asTable ? <div className="sv-chart">{rows}</div> : !headline?.impossible && <ResultChart headline={headline} table={table} chart={chart} />}
       {headline?.covers && <p className="sv-small">{headline.covers}</p>}
       {headline?.unfinished && !headline.covers && <p className="sv-small sv-hint">{unfinishedText(locale, headline.unfinished, headline.grain)}</p>}

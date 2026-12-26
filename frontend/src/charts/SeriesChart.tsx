@@ -4,7 +4,7 @@ import type { Along } from "./columns";
 import { axisText, periodText, tickText, valueText, type Locale } from "./format";
 import Frame from "./Frame";
 import type { Input } from "./plot";
-import { colorsOf, ownColor, type Numbers } from "./style";
+import { colorsOf, ownColor, textScale, type Numbers } from "./style";
 import type { ChartConfig } from "./types";
 import { word } from "./words";
 
@@ -47,10 +47,12 @@ const units = (locale: Locale, unit?: string | null): Numbers => ({ value: (v) =
 const NOTHING: ChartConfig = {};
 
 /** Several series over time or per name, for a page that knows their units. A panel for each kind of number. */
-export default function SeriesChart({ rows, series, grain, shares, marked, name, config, caption, locale, height = 240, fill = false, text = 12.5, print = 680 }: SeriesChartProps) {
+export default function SeriesChart({ rows, series, grain, shares, marked, name, config, caption, locale, height = 240, fill = false, text: usual = 12.5, print = 680 }: SeriesChartProps) {
   const slots = useRef(new Map<string, number>());
   const { start, end } = marked ?? {};
   const look = config ?? NOTHING;
+  const scale = textScale(look.textSize);
+  const text = usual * scale;
   const drawn = useMemo<Series[]>(() => {
     const own = series.filter((s) => !s.rest).map((s) => s.name);
     const colors = colorsOf(look, slots.current, own);
@@ -125,5 +127,5 @@ export default function SeriesChart({ rows, series, grain, shares, marked, name,
     },
     [input, drawn, series, rows, grain, shares, start, end, locale, look],
   );
-  return <Frame draw={draw} name={name} locale={locale} caption={caption} legend={look.showLegend} height={height} fill={fill} text={text} print={print} />;
+  return <Frame draw={draw} name={name} locale={locale} caption={caption} legend={look.showLegend} height={height} fill={fill} text={text} scale={scale} print={print} />;
 }

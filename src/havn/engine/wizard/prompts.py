@@ -100,7 +100,7 @@ of blue"), "values": true to write the numbers at the marks, false to take them 
 away, "legend": false to take the key to the colors away, "lines": [{"value", "label", "color"}] a line across the chart at a
 number the user gives, such as a goal, "x_title" and "y_title": text at the axes, "min" and "max": where the axis of numbers
 starts and ends, "one_chart": true when the text asks for numbers of different kinds, such as an amount and a count, "in the
-same chart": the second then gets an axis of its own on the right; without it they are drawn in a chart each, "auto": [names of these fields] that are to go back to how charts usually are}.
+same chart": the second then gets an axis of its own on the right; without it they are drawn in a chart each, "text": "small" or "large" when the text asks for smaller or larger text in the chart, "auto": [names of these fields] that are to go back to how charts usually are}.
 A color is one of "teal", "orange", "blue", "yellow", "pink", "green", "purple", "red", "grey", "black", or a hex value such
 as "#8b5a2b" for any other, and always when the user gives one. Any wish for a color can be met this way."""
 

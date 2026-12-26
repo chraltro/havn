@@ -38,6 +38,9 @@ from havn.engine.dashboards.forms import (
     forms_for,
     metrics_of,
     names_of,
+    order_of,
+    ordered,
+    orders_for,
     rows_of,
     size_of,
     steps_for,
@@ -62,7 +65,9 @@ from havn.engine.dashboards.queries import (
     _infer_type,
     declared_filter_types,
     declared_parameters,
+    months_with_rows,
     normalize_filter_value,
+    period_column,
     run_widget_query,
     runs_query,
     dashboard_freshness,
@@ -371,6 +376,9 @@ def _in_range(reader: Reader, history: list[tuple[_dt.date, Any]], period: Windo
     out: dict[str, Any] = {
         "in_period": True, "range": r, "value": reader.total(r) if inside else None, "grain": grain, "mark": None,
         "from": inside[0][0] if inside else r.start, "to": _next(inside[-1][0], grain) if inside else r.end}
+    if inside and r.start and period.range.start and r.start > period.range.start:
+        # The start of the period is in a quarter it only has a part of, which no column is drawn for.
+        out["starts_late"] = Range(period.range.start, r.start)
     if period.now and period.then and inside:
         now, then, kind = period.now, period.then, period.kind
         if r.start != period.range.start:
@@ -501,6 +509,8 @@ def _figures(reader: Reader, form: str, history: list | None, period: Window, pr
             # The figure is of the months there are, not of the ones to come.
             out["to"] = until
         r = out.pop("range", None)
+        if late := out.pop("starts_late", None):
+            out["left_out"] = _left_out(late, str(out["grain"]), locale)
         if r is not None and out["value"] is None and not out["points"]:
             return {**out, "problem": "empty"}
     elif reader.dated:
@@ -543,6 +553,17 @@ def _figures(reader: Reader, form: str, history: list | None, period: Window, pr
         out["of"] = pictures.figure_of(reader.answer, reader.metrics, None if several else out["bar_count"], None if form == "table" else listed, rows)
     out["covers"] = _covers(reader, form, out, locale)
     return out
+
+
+def _left_out(late: Range, grain: str, locale: str) -> str:
+    """Which months of the period the figure is without, and why: "Desember 2025 er ikke med, fordi ..."."""
+    from havn.engine.wizard.copy import t
+    from havn.engine.wizard.coverage import named
+
+    first, last = named(late.start, "month", locale), named(add_months(late.end, -1), "month", locale)
+    months = first if first == last else t("covers.span", locale, first=first, last=last)
+    said = t("covers.before", locale, months=months, period=named(late.start, grain, locale))
+    return said[:1].upper() + said[1:]
 
 
 def _covers(reader: Reader, form: str, out: dict, locale: str) -> str | None:
@@ -666,6 +687,7 @@ class DashboardRun:
         self._trust: dict[str, dict] = {}
         self._period: Window | None = None
         self._days: list[_dt.date] | None = None
+        self._months: dict[str, list[_dt.date]] = {}
         self._covers: dict[tuple[str, str], coverage.Coverage | None] = {}
 
     # -- what the widgets refer to ---------------------------------------
@@ -749,7 +771,37 @@ class DashboardRun:
     def days(self) -> list[_dt.date]:
         if self._days is None:
             self._days = [d for w in self.referring() for d in self._days_of(w)]
+            self._days += [d for w in self.dashboard["widgets"] for d in self._months_of(w)]
         return self._days
+
+    def _defaults(self) -> dict:
+        return {name: p.get("default") for name, p in declared_parameters(self.dashboard.get("settings")).items()}
+
+    def _months_of(self, widget: dict) -> list[_dt.date]:
+        """The months a widget with SQL of its own has rows in, by the date column it names for the period."""
+        column = period_column(widget)
+        if not column or store.source_of(widget) != "sql" or not runs_query(widget):
+            return []
+        if widget["id"] not in self._months:
+            got, _ = _guarded(self._name(widget), lambda: months_with_rows(
+                self.conn, widget.get("sql_query") or "", column, self.identity, {**self._defaults(), **self.parameters}))
+            self._months[widget["id"]] = got or []
+        return self._months[widget["id"]]
+
+    def dated(self, widget: dict) -> tuple[dict, dict, Range | None]:
+        """``(filters, their types, the dates)`` that put the period on a widget with SQL of its own.
+
+        Nothing where the widget names no date column, or the viewer has a filter of their own on it.
+        """
+        column = period_column(widget)
+        if not column or column in self.filters:
+            return {}, {}, None
+        r = self.period.range
+        value = {"from": r.start.isoformat() if r.start else None,
+                 "to": (r.end - _dt.timedelta(days=1)).isoformat() if r.end else None}
+        if not any(value.values()):
+            return {}, {}, r
+        return {column: value}, {column: "date_range"}, r
 
     def _days_of(self, widget: dict) -> list[_dt.date]:
         """When the answer has numbers. A row per year or quarter says only that it began, so the rows
@@ -801,6 +853,10 @@ class DashboardRun:
                     "change": None}
         spec = answer.get("spec") or {}
         form = fit_form(answer, form_of(widget, timed=bool(spec.get("grain"))), self.metrics)
+        # An order chosen on the tile is the answer read in that order: its own file is left as it is.
+        orders = orders_for(answer, form)
+        order = order_of(widget) if orders else None
+        answer = ordered(answer, order)
         shown_rows = rows_of(widget, answer)
         step = fit_step(answer, (widget.get("config") or {}).get("step"))
         _, dates, missed = self._filters_for(answer)
@@ -819,7 +875,7 @@ class DashboardRun:
         title = title_per(pick(answer.get("title"), self.locale) or "", spec.get("grain"), step, self.locale)
         title = title_rows(title, asked_rows(answer), shown_rows)
         return {"title": widget.get("title") or title, "form": form, "forms": forms_for(answer, self.metrics), "rows": shown_rows,
-                "step": step, "steps": steps_for(answer), "metric": metric,
+                "step": step, "steps": steps_for(answer), "order": order, "orders": orders, "metric": metric,
                 "label": column_labels(answer, self.locale).get(metric.lower()), "unit": unit(answer, self.locale),
                 "timed": bool(spec.get("grain")), "in_period": False, "value": None, "change": None,
                 "unfiltered": missed, "problem": problem, "look": look.of_config(widget.get("config")) or None, **got}
@@ -830,9 +886,13 @@ class DashboardRun:
         """``{columns, column_types, rows, row_count, truncated}`` of one widget, and for an answer or a metric
         ``tile``: what the figure is, its period and its checks. Raises GovernedQueryError or FilterValueError."""
         if store.source_of(widget) == "sql":
-            return run_widget_query(self.conn, widget.get("sql_query") or "", self.identity, filters=self.filters,
-                                    parameters=self.parameters, filter_types=self.filter_types, timeout_s=timeout_s,
-                                    row_cap=row_cap)
+            dates, types, r = self.dated(widget)
+            got = run_widget_query(self.conn, widget.get("sql_query") or "", self.identity,
+                                   filters={**dates, **self.filters}, parameters=self.parameters,
+                                   filter_types={**self.filter_types, **types}, timeout_s=timeout_s, row_cap=row_cap)
+            # The dates stand beside the title, as for a figure of an answer with no time axis.
+            return got if r is None else _plain({**got, "tile": {
+                "in_period": True, "period": self.period.id, "grain": None, "from": r.start, "to": r.end}})
         got = self.figures(widget)
         if got["problem"] == "deleted":
             raise GovernedQueryError(404, f"The {store.source_of(widget)} this widget shows was deleted")
@@ -890,12 +950,14 @@ class DashboardRun:
     def fingerprint(self, widget: dict) -> str:
         """What decides a widget's result besides the viewer and the filters: the text a cache keys on."""
         if store.source_of(widget) == "sql":
-            return widget.get("sql_query") or ""
+            sql = widget.get("sql_query") or ""
+            column = period_column(widget)
+            return f"{sql}\n-- {column} in {self.period_id} on {self.today}" if column else sql
         answer = self.source(widget)
         used = {m: self.metrics[m].to_dict() for m in ((answer or {}).get("spec") or {}).get("metrics") or []
                 if m in self.metrics}
         text = json.dumps([answer, used, form_of(widget, timed=True), form_of(widget, timed=False),
-                           (widget.get("config") or {}).get("step"), rows_of(widget, answer or {}), bool((widget.get("config") or {}).get("oneChart")), self.period_id,
+                           (widget.get("config") or {}).get("step"), order_of(widget), rows_of(widget, answer or {}), bool((widget.get("config") or {}).get("oneChart")), self.period_id,
                            self.today, self.locale, widget.get("title")], sort_keys=True, default=str)
         return hashlib.sha256(text.encode()).hexdigest()
 
@@ -935,19 +997,29 @@ class DashboardRun:
 
     def _sql_tile(self, widget: dict, base: dict) -> dict:
         """A widget made in the engineer view: shown as it is there, with its declared parameters."""
-        defaults = {name: p.get("default") for name, p in declared_parameters(self.dashboard.get("settings")).items()}
+        parameters = {**self._defaults(), **self.parameters}
+        dates, types, r = self.dated(widget)
         got, problem = _guarded(self._name(widget), lambda: run_widget_query(
-            self.conn, widget["sql_query"], self.identity, parameters={**defaults, **self.parameters},
+            self.conn, widget["sql_query"], self.identity, filters=dates, filter_types=types, parameters=parameters,
             row_cap=SQL_TILE_ROWS))
+        if problem == "failed" and dates:
+            # A date column the query does not have: the widget still shows what it shows without the period.
+            r = None
+            got, problem = _guarded(self._name(widget), lambda: run_widget_query(
+                self.conn, widget["sql_query"], self.identity, parameters=parameters, row_cap=SQL_TILE_ROWS))
         kind = widget.get("widget_type")
         saved = widget.get("config") or {}
-        config = strip_sql({k: v for k, v in saved.items() if k != "_visual"})
-        if names := (saved.get("_visual") or {}).get("columnDisplayNames"):
-            config["_visual"] = {"columnDisplayNames": names}
+        config = strip_sql({k: v for k, v in saved.items() if k not in ("_visual", "periodColumn")})
+        visual = saved.get("_visual") if isinstance(saved.get("_visual"), dict) else {}
+        if visual.get("columnDisplayNames") or visual.get("table"):
+            # ``table`` says the builder named the columns, never which table it was.
+            config["_visual"] = {"columnDisplayNames": visual.get("columnDisplayNames") or {},
+                                 **({"table": True} if visual.get("table") else {})}
         return _plain({**base, "form": {"kpi": "figure", "table": "table"}.get(str(kind), "chart"), "forms": [],
                        "title": widget.get("title") or "", "chart_type": widget.get("chart_type"), "config": config,
                        "result": {k: got[k] for k in ("columns", "column_types", "rows", "truncated")} if got else None,
-                       "timed": False, "in_period": False, "problem": problem or (None if got and got["rows"] else "empty"),
+                       "timed": False, "in_period": r is not None, "from": r.start if r else None,
+                       "to": r.end if r else None, "problem": problem or (None if got and got["rows"] else "empty"),
                        "trust": None})
 
 

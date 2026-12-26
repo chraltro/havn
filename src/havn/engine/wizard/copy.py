@@ -951,6 +951,9 @@ COPY: dict[str, dict[str, str]] = {
     "covers.held": {
         "nb": "Til og med {last} er tallene ikke sammenlignet med en tidligere periode, fordi dataene ikke dekker hele den.",
         "en": "Up to and including {last} nothing is compared with an earlier period, because the data does not cover all of it."},
+    "covers.span": {"nb": "{first} til {last}", "en": "{first} to {last}"},
+    "covers.before": {"nb": "{months} er ikke med, fordi perioden bare har en del av {period}.",
+                      "en": "{months} is not included, as the period only has part of {period}."},
     "covers.week": {"nb": "uken fra {day}", "en": "the week from {day}"},
     "covers.and": {"nb": "og", "en": "and"},
     "period.dates": {"nb": "{first} til {last}", "en": "{first} to {last}"},
@@ -1009,6 +1012,10 @@ COPY: dict[str, dict[str, str]] = {
     "look.one_chart_off": {"nb": "Et eget diagram for hver type tall", "en": "A chart of its own for each kind of number"},
     "look.auto_one_chart": {"nb": "Et eget diagram for hver type tall", "en": "A chart of its own for each kind of number"},
     "look.word_one_chart": {"nb": "alle tallene i samme diagram", "en": "all the numbers in one chart"},
+    "look.text_small": {"nb": "Liten tekst i diagrammet", "en": "Small text in the chart"},
+    "look.text_large": {"nb": "Stor tekst i diagrammet", "en": "Large text in the chart"},
+    "look.auto_text": {"nb": "Vanlig størrelse på teksten", "en": "Text of the usual size"},
+    "look.word_text": {"nb": "størrelsen på teksten", "en": "the size of the text"},
     "look.unseen_light": {
         "nb": "{color} synes ikke på lys side, så der brukes {instead}",
         "en": "{color} cannot be seen on a light page, so {instead} is used there",

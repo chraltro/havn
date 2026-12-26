@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { amountColumn, categoryColumn, tablesBySchema } from "./widgetPresets";
-import { buildSQL } from "./WidgetEditor";
+import { amountColumn, categoryColumn, periodColumn, tablesBySchema } from "./widgetPresets";
+import { buildSQL, namesInResult, resultNames } from "./WidgetEditor";
+import { builtLabel, readable } from "./charts/columns";
+import { displayNames } from "./charts/SavedChart";
 
 const col = (name, type = "VARCHAR") => ({ name, type });
 const isText = (c) => c.type === "VARCHAR";
@@ -58,5 +60,69 @@ describe("the SQL of a visual widget", () => {
     const sql = buildSQL({ table, columns, aggregations: {}, filters: [], orderBy: [{ column: "amount_ex_vat", dir: "DESC" }], limit: null });
     expect(sql).toContain("ORDER BY amount_ex_vat DESC");
     expect(sql).not.toContain("GROUP BY");
+  });
+});
+
+describe("the date a new widget follows the period by", () => {
+  const isDate = (c) => /^(DATE|TIMESTAMP)/.test(c.type);
+
+  it("is the one date that says when something happened", () => {
+    const invoices = [col("invoice_date", "DATE"), col("_loaded_at", "TIMESTAMP"), col("updated_at", "TIMESTAMP"), col("amount", "DECIMAL")];
+    expect(periodColumn(invoices, isDate).name).toBe("invoice_date");
+  });
+
+  it("is not guessed among several, or taken from when a row was loaded", () => {
+    expect(periodColumn([col("invoice_date", "DATE"), col("due_date", "DATE")], isDate)).toBeNull();
+    expect(periodColumn([col("created_at", "TIMESTAMP"), col("synced", "TIMESTAMP")], isDate)).toBeNull();
+    expect(periodColumn([col("amount", "DECIMAL")], isDate)).toBeNull();
+    // The month of a date is that date once more, and no second one to choose between.
+    expect(periodColumn([col("invoice_date", "DATE"), col("invoice_month", "DATE")], isDate).name).toBe("invoice_date");
+    expect(periodColumn([col("order_month", "DATE")], isDate).name).toBe("order_month");
+    expect(periodColumn([col("invoice_date", "DATE"), col("due_month", "DATE")], isDate)).toBeNull();
+  });
+});
+
+describe("what the columns of a built widget are called", () => {
+  const built = {
+    columns: [col("invoice_date", "DATE"), col("customer_name"), col("amount_ex_vat", "DECIMAL(18,2)"), col("invoice_id")],
+    aggregations: { amount_ex_vat: "SUM", invoice_id: "COUNT_DISTINCT" },
+    dateGrouping: { invoice_date: "month" },
+    calculatedFields: [{ name: "margin", expression: "SUM(a) - SUM(b)" }, { name: "", expression: "1" }],
+  };
+
+  it("are known by the names the rows have them under", () => {
+    expect(resultNames(built)).toEqual([
+      ["invoice_date", "invoice_date_month"],
+      ["customer_name", "customer_name"],
+      ["amount_ex_vat", "amount_ex_vat_sum"],
+      ["invoice_id", "invoice_id_count_distinct"],
+      ["margin", "margin"],
+    ]);
+    // A number beside a date that is grouped is added up, though nobody said so.
+    expect(resultNames({ ...built, aggregations: {} })[2]).toEqual(["amount_ex_vat", "amount_ex_vat_sum"]);
+  });
+
+  it("a name typed for a column reaches the column that is added up", () => {
+    expect(namesInResult(built, { amount_ex_vat: "Sales", customer_name: "Customer", gone: "x" })).toEqual({
+      amount_ex_vat_sum: "Sales",
+      customer_name: "Customer",
+    });
+  });
+
+  it("read as words where nobody has named them", () => {
+    expect(readable("amount_ex_vat")).toBe("Amount ex vat");
+    expect(readable("customerName")).toBe("Customer Name");
+    expect(builtLabel("amount_ex_vat_sum")).toBe("Amount ex vat");
+    expect(builtLabel("amount_avg")).toBe("Average amount");
+    expect(builtLabel("invoice_id_count_distinct", "nb")).toBe("Antall ulike invoice id");
+    expect(builtLabel("invoice_date_month", "nb")).toBe("Invoice date");
+    expect(builtLabel("customer_name")).toBe("Customer name");
+  });
+
+  it("only a widget of the builder has its names read that way", () => {
+    const columns = ["customer_name", "amount_ex_vat_sum"];
+    expect(displayNames(columns, { _visual: { table: {}, columnDisplayNames: { amount_ex_vat_sum: "Sales" } } })).toEqual(["Customer name", "Sales"]);
+    expect(displayNames(columns, { _visual: { table: {} } }, "nb")).toEqual(["Customer name", "Amount ex vat"]);
+    expect(displayNames(columns, {})).toEqual(columns);
   });
 });

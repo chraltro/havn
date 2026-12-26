@@ -19,7 +19,7 @@ import { useProgress } from "./useProgress";
 export default function Answer({ slug }: { slug: string }) {
   const { locale, t } = useCopy();
   const { data, setData, failure, reload } = useLoad<AnswerData>(() => simple.getAnswer(slug, locale), [slug, locale], () => answerKey(slug, locale));
-  const [busy, setBusy] = useState<"check" | "refresh" | "delete" | null>(null);
+  const [busy, setBusy] = useState<"check" | "refresh" | "delete" | "form" | null>(null);
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState<ReactNode>(null);
   const deleteLink = useRef<HTMLButtonElement>(null);
@@ -113,6 +113,19 @@ export default function Answer({ slug }: { slug: string }) {
     }
   };
 
+  const reform = async (form: string) => {
+    setBusy("form");
+    setNote(null);
+    try {
+      await simple.reform(slug, form, locale);
+      await reload();
+    } catch (e) {
+      setNote((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const { answer, can } = data;
   const off = busy !== null || running;
   return (
@@ -157,6 +170,7 @@ export default function Answer({ slug }: { slug: string }) {
               </button>
             )
           }
+          shownAs={can.rename && data.form && data.forms ? { form: data.form, forms: data.forms, busy: off, change: reform } : undefined}
           drillParams={data.drill_params}
           loadDrill={loadDrill}
         />

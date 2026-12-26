@@ -1,4 +1,4 @@
-"""How a chart looks where someone has said it: colours, numbers at the marks, grid, lines at a value, the axes.
+"""How a chart looks where someone has said it: colours, numbers at the marks, grid, lines at a value, the axes, the size of its text.
 
 A model says it in a small set of words (:data:`SCHEMA`), and an answer file
 keeps those words under ``chart.look``. A widget keeps the settings of the
@@ -44,7 +44,9 @@ MAX_COLOURS, MAX_LINES, MAX_TEXT = 20, 5, 80
 #: Words of a look, each with the setting it stands for.
 SETTINGS = {"colors": "seriesColors", "palette": "palette", "values": "showDataLabels", "grid": "showGridlines",
             "legend": "showLegend", "lines": "referenceLines", "x_title": "xAxisLabel", "y_title": "yAxisLabel",
-            "min": "yMin", "max": "yMax", "one_chart": "oneChart"}
+            "min": "yMin", "max": "yMax", "one_chart": "oneChart", "text": "textSize"}
+#: The sizes the text of a chart can have besides its usual one.
+TEXT_SIZES = ("small", "large")
 #: Among the colours by name: those given before are taken back.
 ALL = "*"
 _WORDS = {v: k for k, v in SETTINGS.items()}
@@ -71,6 +73,7 @@ SCHEMA = {
                            "color": {"type": ["string", "null"], "maxLength": 20}}}},
         "x_title": {**_TEXT, "maxLength": 200}, "y_title": {**_TEXT, "maxLength": 200},
         "min": _NUMBER, "max": _NUMBER, "one_chart": _CHOICE,
+        "text": {"type": ["string", "null"], "enum": [*TEXT_SIZES, None]},
         "auto": {"type": ["array", "null"], "items": {"type": "string", "enum": list(SETTINGS)}},
     },
 }
@@ -239,6 +242,8 @@ def read(raw: Any, shape: dict) -> tuple[dict, list[str]]:
     if palette := [p for p in map(colour_of, (raw.get("palette") or [])[:MAX_COLOURS]) if p]:
         out["palette"] = palette
     out.update({SETTINGS[k]: raw[k] for k in ("values", "grid", "legend", "one_chart") if isinstance(raw.get(k), bool)})
+    if raw.get("text") in TEXT_SIZES:
+        out["textSize"] = raw["text"]
     lines = [{"value": line["value"], "label": _line(line.get("label")), "style": "dashed",
               **({"color": found} if (found := colour_of(line.get("color"))) else {})}
              for line in (raw.get("lines") or [])[:MAX_LINES] if _number(line.get("value")) is not None]
@@ -334,6 +339,8 @@ def told(config: dict | None, metrics: list[str] | None = None) -> dict | None:
         elif word == "lines":
             value = [{"value": line.get("value"), "label": line.get("label"),
                       "color": _given(line["color"]) if line.get("color") else None} for line in value]
+        elif word == "text" and value not in TEXT_SIZES:
+            value = None
         if value is not None:
             out[word] = value
     return out or None
@@ -423,6 +430,8 @@ def said(settings: dict, shape: dict, locale: str) -> list[str]:
             out.append(t("look.palette", locale, colors=", ".join(_colour_word(c, locale) for c in value)))
         elif word in ("values", "grid", "legend", "one_chart"):
             out.append(t(f"look.{word}_{'on' if value else 'off'}", locale))
+        elif word == "text":
+            out.append(t(f"look.text_{value}", locale))
         elif word == "lines":
             out += [t("look.line_named" if line["label"] else "look.line", locale, value=_amount(line["value"], locale),
                       label=line["label"]) + (f" ({_colour_word(line['color'], locale)})" if line.get("color") else "")

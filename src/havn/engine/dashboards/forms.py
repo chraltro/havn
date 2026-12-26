@@ -172,6 +172,27 @@ def default_form(shape: dict, metrics: dict | None = None) -> str:
     return "figure"
 
 
+def chart_as(shape: dict, form: str) -> dict:
+    """The answer's own chart as ``form``: what :func:`default_form` reads back as that form."""
+    spec = shape.get("spec") or {}
+    dims, grain = spec.get("dimensions") or [], spec.get("grain")
+    kept = {k: v for k, v in _chart(shape).items() if k not in ("type", "x", "series")}
+    if form in ("table", "combo", "pie"):
+        return {**kept, "type": form, **({"x": dims[0]} if form == "pie" and dims else {})}
+    if dims and form == "bars":
+        return {**kept, "type": "bar", "x": dims[0]}
+    if dims:
+        return {**kept, "type": "line" if form == "lines" else form, "x": grain or dims[0], "series": dims[0] if grain else dims[-1]}
+    return {**kept, "type": form if form in ("line", "stacked") else "bar"}
+
+
+def own_forms(shape: dict, metrics: dict | None = None) -> list[str]:
+    """The forms an answer's own chart can be given. Its figure stands above whichever it is, and one line for
+    all the names together is a form a tile can have, not the answer."""
+    return [f for f in forms_for(shape, metrics)
+            if f != "figure" and default_form({**shape, "chart": chart_as(shape, f)}, metrics) == f]
+
+
 def default_size(form: str) -> str:
     return "small" if form in ("figure", "bars", "pie", "table") else "wide"
 
@@ -253,6 +274,42 @@ def few(items: list, most: int, order: str | None = None, both: Any = None) -> l
     if len(items) <= most + spare(most) or (order == "own" and len(items) <= 12):
         return list(items)
     return cut(items, (most - most // 2, most // 2) if both else (most, 0))
+
+
+#: The orders someone can give the names on a tile: by the number, largest or smallest first, or by the name.
+ORDERS = ("desc", "asc", "name")
+#: Forms whose names stand one after the other, so that their order can be chosen.
+ORDERED = ("bars", "pie", "table")
+
+
+def orders_for(shape: dict, form: str | None) -> list[str]:
+    """The orders a tile shown as ``form`` can have its names in; none where there are no names, or time decides."""
+    spec = shape.get("spec") or {}
+    if form not in ORDERED or not spec.get("dimensions") or (form == "table" and spec.get("grain")):
+        return []
+    return list(ORDERS)
+
+
+def order_of(widget: dict) -> str | None:
+    """The order someone chose for a widget's names; None leaves it to the answer."""
+    chosen = (widget.get("config") or {}).get("order")
+    return chosen if chosen in ORDERS else None
+
+
+def with_order(config: dict, order: Any) -> dict:
+    """``config`` with the order of a tile's names; anything that is none of :data:`ORDERS` gives the answer's own back."""
+    kept = {k: v for k, v in config.items() if k != "order"}
+    return {**kept, "order": order} if order in ORDERS else kept
+
+
+def ordered(shape: dict, order: str | None) -> dict:
+    """The answer ``shape`` with its names in ``order``: by its first number, or by the name they are split by."""
+    spec = shape.get("spec") or {}
+    dims, metrics = spec.get("dimensions") or [], spec.get("metrics") or []
+    if order not in ORDERS or not dims or not metrics:
+        return shape
+    term = {"field": str(dims[0]), "direction": "asc"} if order == "name" else {"field": str(metrics[0]), "direction": order}
+    return {**shape, "spec": {**spec, "order_by": [term]}}
 
 
 def rows_of(widget: dict, shape: dict) -> int | None:
