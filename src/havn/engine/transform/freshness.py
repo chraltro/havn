@@ -30,7 +30,9 @@ def check_freshness(
     try:
         rows = conn.execute(
             """
-            SELECT model_path, last_run_at, run_duration_ms, row_count,
+            SELECT model_path, last_run_at, run_duration_ms,
+                   -- A view holds no rows of its own, so the 0 recorded for it is not a count.
+                   CASE WHEN materialized_as = 'view' THEN NULL ELSE row_count END AS row_count,
                    EXTRACT(EPOCH FROM (current_timestamp - last_run_at)) / 3600 AS hours_since
             FROM _havn.model_state
             ORDER BY last_run_at ASC

@@ -6,6 +6,7 @@
       enabled: true
       default_view: simple      # simple | engineer
       locale: nb                # nb | en
+      showcase: false           # true = for showing havn to others: no sample sources, no "test server" marks
     ai:
       provider: agent
       wizard:
@@ -43,6 +44,7 @@ class WizardConfig:
     enabled: bool = False
     default_view: str = "engineer"
     locale: str = "nb"
+    showcase: bool = False
     router_model: str = "claude-haiku-5-5"
     builder_model: str = "claude-opus-5-5"
     router_timeout: float = 60.0
@@ -98,6 +100,7 @@ def parse_wizard_config(raw: dict | None) -> WizardConfig:
         enabled=_bool(sv.get("enabled"), False),
         default_view=view,
         locale=locale,
+        showcase=_bool(sv.get("showcase"), False),
         router_model=str(wz.get("router_model") or base.router_model),
         builder_model=str(wz.get("builder_model") or base.builder_model),
         router_timeout=_num(wz, "router_timeout", base.router_timeout, float) or base.router_timeout,

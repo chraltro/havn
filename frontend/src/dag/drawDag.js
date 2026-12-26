@@ -1,5 +1,19 @@
 import { STATUS_META as LIVE_STATUS, fmtLag } from "../LivePanel";
 import { NODE_W, NODE_H } from "./layout";
+
+// A name too long for its box keeps both ends and loses the middle: models that
+// share a prefix differ at the end, and squeezed letters cannot be read at all.
+export function fitLabel(ctx, text, maxWidth) {
+  if (!text || ctx.measureText(text).width <= maxWidth) return text;
+  let keep = text.length - 1;
+  while (keep > 2) {
+    const head = Math.ceil(keep / 2);
+    const cut = `${text.slice(0, head)}\u2026${text.slice(text.length - (keep - head))}`;
+    if (ctx.measureText(cut).width <= maxWidth) return cut;
+    keep -= 1;
+  }
+  return `${text.slice(0, 1)}\u2026`;
+}
 import { SCHEMA_COLORS } from "./colors";
 import { formatRowDelta } from "./rowDelta";
 
@@ -213,7 +227,7 @@ export function drawDag({
     ctx.font = `600 11px ${fontFamily}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(n.label, pos.x + NODE_W / 2, pos.y + 16, NODE_W - 20);
+    ctx.fillText(fitLabel(ctx, n.label, NODE_W - 20), pos.x + NODE_W / 2, pos.y + 16);
 
     // Rewind mode: show row count + delta
     if (rewindMode && snap) {

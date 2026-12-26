@@ -5,6 +5,7 @@ import { useHintTriggerFn } from "./HintSystem";
 import LoadError from "./LoadError";
 import usePhone from "./usePhone";
 import BiConnectDialog from "./BiConnectDialog";
+import { isSystemSchema, schemaCompare } from "./schemaOrder";
 
 // Split a qualified name into [schema, table] on the LAST dot, so
 // catalog-qualified names (e.g. DuckLake "__ducklake.foo.orders") keep the
@@ -17,6 +18,8 @@ function splitTableName(qualified) {
 
 export default function TablesPanel({ selectedTable, onQueryTable, tables, onSelectTable, onShowAll }) {
   const phone = usePhone();
+  // havn's own bookkeeping and the SQL catalog sit under the project's tables, folded.
+  const [showSystem, setShowSystem] = useState(false);
   const [columns, setColumns] = useState([]);
   const [preview, setPreview] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -218,7 +221,12 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
         bySchema[t.schema].push(t);
       }
     }
-    const schemaNames = Object.keys(bySchema).sort();
+    const schemaNames = Object.keys(bySchema).sort(schemaCompare);
+    const ownSchemas = schemaNames.filter((s) => !isSystemSchema(s));
+    const systemSchemas = schemaNames.filter(isSystemSchema);
+    const ownTables = ownSchemas.reduce((n, s) => n + bySchema[s].length, 0);
+    const systemTables = tables.length - ownTables;
+    const shownSchemas = showSystem || ownSchemas.length === 0 ? [...ownSchemas, ...systemSchemas] : ownSchemas;
 
     if (schemaNames.length === 0) {
       return (
@@ -243,12 +251,12 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
           <div>
             <div style={{ fontSize: 15, fontWeight: 700, color: "var(--havn-text)", marginBottom: 4, letterSpacing: "-0.01em" }}>Warehouse</div>
             <div style={{ fontSize: 12, color: "var(--havn-text-secondary)" }}>
-              {tables.length} table{tables.length !== 1 ? "s" : ""} across {schemaNames.length} schema{schemaNames.length !== 1 ? "s" : ""}
+              {ownTables} table{ownTables !== 1 ? "s" : ""} across {ownSchemas.length} schema{ownSchemas.length !== 1 ? "s" : ""}
             </div>
           </div>
           <button type="button" onClick={() => setConnecting(true)} style={st.actionBtn}>Connect a BI tool</button>
         </div>
-        {schemaNames.map(schema => (
+        {shownSchemas.map(schema => (
           <div key={schema} style={{ marginBottom: 20 }}>
             <div style={{ fontSize: 11, fontWeight: 600, color: "var(--havn-text-dim)", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: 6 }}>{schema}</div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
@@ -277,6 +285,11 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
             </div>
           </div>
         ))}
+        {systemTables > 0 && ownSchemas.length > 0 && (
+          <button type="button" aria-expanded={showSystem} onClick={() => setShowSystem((v) => !v)} style={st.systemToggle}>
+            {showSystem ? "Hide system tables" : `Show system tables (${systemTables})`}
+          </button>
+        )}
         {connecting && <BiConnectDialog tables={tables} onClose={() => setConnecting(false)} />}
       </div>
     );
@@ -504,6 +517,10 @@ const st = {
     padding: "5px 12px", background: "var(--havn-btn-bg)",
     border: "1px solid var(--havn-btn-border)", borderRadius: "var(--havn-radius)",
     color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: "11px", fontWeight: 500,
+  },
+  systemToggle: {
+    padding: "4px 0", background: "none", border: "none", cursor: "pointer",
+    color: "var(--havn-text-dim)", fontSize: "12px", textDecoration: "underline", textUnderlineOffset: "3px",
   },
   actionBtnPrimary: {
     padding: "5px 14px", background: "transparent",

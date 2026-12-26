@@ -208,7 +208,8 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
   async function doRegenerate(name) {
     // Regenerating rewrites the script from the connector config, so any hand
     // edits to it are lost.
-    const msg = `Regenerate ingest/${name}.py from the connector config? Any edits you made to that script will be overwritten.`;
+    const path = configured.find((c) => c.name === name)?.script_path || `ingest/connector_${name}.py`;
+    const msg = `Regenerate ${path} from the connector config? Any edits you made to that script will be overwritten.`;
     if (showConfirm && !(await showConfirm("Regenerate Script", msg, "Regenerate", true))) return;
     if (!showConfirm && !confirm(msg)) return;
     try {

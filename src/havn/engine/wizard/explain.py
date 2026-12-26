@@ -33,9 +33,9 @@ from havn.engine.wizard.figures import Figure
 logger = logging.getLogger("havn.wizard.explain")
 
 #: What a kept text has been through. One from before is not shown.
-VERSION = 2
+VERSION = 3
 PURPOSE = "explain_answer"
-MAX_SENTENCES = 4
+MAX_SENTENCES = 2
 #: Rows and periods sent one by one. What is left out is added up.
 TOP = 8
 #: How many are sent from the other end of the list.
@@ -78,8 +78,9 @@ You write the short text that stands under a number in a business tool. The read
 wrote the question. They are not an accountant and do not want a chart described to them.
 The user message is JSON: "question", "language" (nb is Norwegian bokmål, en is English), "about" (what the number
 is, what it covers and what it leaves out; its id is "about") and "figures", which the server worked out.
-Answer with {"sentences": [{"text", "figures": [ids]}]}, two to four sentences that belong together. Three are usually
-enough. Keep each under 25 words, with at most three figures in it: it is read on a phone.
+Answer with {"sentences": [{"text", "figures": [ids]}]}: one sentence, or two that belong together. It is read at a
+glance on a phone, next to a chart that already shows every period, and a longer text is not read at all. Keep each
+sentence under 20 words, with at most two figures in it.
 
 What to write:
 - The first sentence answers the question that was asked, in plain words, with the figure that shows it. "Is it going
@@ -88,8 +89,9 @@ What to write:
 - When "about" says that the number covers only a part of the company, such as the webshop, the first sentence names that
   part: "I nettbutikken falt marginen ...". "scope", when it is there, is the words to use.
 - When there is "the_question_is_wrong_about", the first sentence says so, with the figures that show it.
-- Then what stands out and what it means for the question: a change from last year, one customer who is most of it,
-  a period that is unlike the others. Weigh it. Leave out what does not matter for the question.
+- A second sentence only for the one thing that stands out most for the question: a change from last year, one customer
+  who is most of it, a period that is unlike the others. Weigh it and pick one. Everything else is left out, however
+  true it is: the reader sees it in the chart and in the rows.
 - How far something is from a budget or from the year before is given with the percentage, or with both amounts, so that
   the reader sees whether it is much.
 - Words in brackets after the question are changes the reader asked for later. The last one counts: "per month (per

@@ -82,7 +82,10 @@ people who only have the simple view** is on in the dashboard's settings.
 
 ## Share links
 
-Open a dashboard and choose **Share**.
+Open a dashboard, open the **⋯** menu at the right of its top bar and choose
+**Share**. The same menu holds **Refresh now**, how often the dashboard
+refreshes by itself, **Fullscreen** and, while editing, **Filters** and
+**Settings**.
 
 | | Signed-in viewers | Public link |
 |---|---|---|

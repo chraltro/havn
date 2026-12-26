@@ -22,7 +22,7 @@ vi.mock("../api", () => ({
 
 const { default: DataSourcesPanel } = await import("./DataSourcesPanel");
 
-const CONNECTOR = { name: "pg", type: "postgres", has_script: true, params: {} };
+const CONNECTOR = { name: "pg", type: "postgres", has_script: true, script_path: "ingest/connector_pg.py", params: {} };
 
 beforeEach(() => {
   for (const fn of [listConfiguredConnectors, uploadFile, regenerateConnector, resetCDCWatermark, getCDCStatus]) fn.mockReset();
@@ -39,13 +39,13 @@ describe("DataSourcesPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
 
     await waitFor(() => expect(showConfirm).toHaveBeenCalledTimes(1));
-    expect(showConfirm.mock.calls[0][1]).toContain("ingest/pg.py");
+    expect(showConfirm.mock.calls[0][1]).toContain("ingest/connector_pg.py");
     expect(showConfirm.mock.calls[0][3]).toBe(true);
     expect(regenerateConnector).not.toHaveBeenCalled();
   });
 
   it("regenerates once confirmed", async () => {
-    regenerateConnector.mockResolvedValue({ status: "success", script_path: "ingest/pg.py" });
+    regenerateConnector.mockResolvedValue({ status: "success", script_path: "ingest/connector_pg.py" });
     const addOutput = vi.fn();
     render(<DataSourcesPanel addOutput={addOutput} showConfirm={vi.fn().mockResolvedValue(true)} />);
     fireEvent.click(await screen.findByRole("button", { name: "Manage (1)" }));

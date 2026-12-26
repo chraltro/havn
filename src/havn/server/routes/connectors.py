@@ -357,15 +357,17 @@ def connector_health_endpoint(
             """
             SELECT target, status, started_at, duration_ms, error
             FROM _havn.run_log
-            WHERE run_type = 'script' AND target LIKE 'ingest/%'
+            WHERE run_type = 'ingest'
             ORDER BY started_at DESC
             """
         ).fetchall()
     except Exception:
         return []
 
+    # The log names a script by its file name; the list of connectors names it by its path in the project.
     seen: dict[str, dict] = {}
-    for target, status, started_at, duration_ms, error in rows:
+    for name, status, started_at, duration_ms, error in rows:
+        target = f"ingest/{name}"
         if target not in seen:
             seen[target] = {
                 "target": target,

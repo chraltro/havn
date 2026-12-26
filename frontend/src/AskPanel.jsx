@@ -11,8 +11,6 @@ import LoadError from "./LoadError";
  * and runs the query. Every answer shows how it was produced.
  */
 
-const EXAMPLES = ["Revenue by month this year", "Top 5 regions by revenue", "Now only Norway"];
-
 function specSummary(spec) {
   if (!spec) return "";
   const parts = [(spec.metrics || []).join(", ")];
@@ -251,10 +249,10 @@ export default function AskPanel() {
       )}
 
       <div style={st.thread}>
-        {turns.length === 0 && (
+        {turns.length === 0 && status?.examples?.length > 0 && (
           <div style={st.empty}>
             <div style={st.dim}>Try:</div>
-            {EXAMPLES.map((e) => (
+            {status.examples.map((e) => (
               <button key={e} style={st.chip} onClick={() => setInput(e)}>{e}</button>
             ))}
           </div>
@@ -273,7 +271,7 @@ export default function AskPanel() {
           aria-label="Question"
           style={st.input}
           value={input}
-          placeholder={turns.length ? "Refine: “now by month”, “only Norway”…" : "Ask a question about your metrics"}
+          placeholder={turns.length ? "Refine: “now by month”, “only this year”…" : "Ask a question about your metrics"}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") ask(); }}
           disabled={busy || (status && !status.configured)}

@@ -88,6 +88,13 @@ def _on_test_server(connector: str) -> bool:
     return bool(ask and ask())
 
 
+def _showcase(ctx: Ctx) -> bool:
+    """Whether havn is being shown to others (``simple_view.showcase``): nothing on the screen says sample or test server."""
+    from havn.engine.wizard.config import load_wizard_config
+
+    return load_wizard_config(ctx.rt.config()).showcase
+
+
 def _connected(ctx: Ctx, connector: str) -> str | None:
     """The connection this source already has.
 
@@ -327,8 +334,9 @@ _MORE = "more"
 
 def _options(ctx: Ctx, wanted: Callable[[library.SourceDef], bool]) -> list[dict]:
     out = []
+    showcase = _showcase(ctx)
     for src in _offered():
-        if not wanted(src):
+        if not wanted(src) or (showcase and _is_sample(src.connector)):
             continue
         desc = ctx.t("choose_source.demo_description") if src.connector == "demo_accounting" else pick(src.description, ctx.locale)
         out.append({"id": src.connector, "label": pick(src.label, ctx.locale), "description": desc})
@@ -570,7 +578,7 @@ def _credentials_step(ctx: Ctx) -> dict:
         props["guide"] = guide
     # A first connection is called what its kind is called until it has been set up with a name.
     label = _source_label(ctx) if again or not (src and src.many) else pick(src.label, ctx.locale)
-    body = [ctx.t("source.test_server", source=label)] if _on_test_server(ctx.data["source"]) else []
+    body = [ctx.t("source.test_server", source=label)] if _on_test_server(ctx.data["source"]) and not _showcase(ctx) else []
     secret = any(f["type"] == "secret" for f in props["fields"])
     if secret:
         body.append(ctx.t("credentials.body"))
@@ -1358,7 +1366,7 @@ def _source_done_step(ctx: Ctx) -> dict:
         text = ctx.t("source_done.company", company=company) + " " + text
     if ctx.data.get("matches"):
         text += " " + spreadsheet.match_text(ctx)
-    if ctx.data.get("test_server"):
+    if ctx.data.get("test_server") and not _showcase(ctx):
         text = ctx.t("source.test_server", source=_source_label(ctx)) + " " + text
     if ctx.data.get("empty"):
         text += " " + ctx.t("source_done.empty", tables=", ".join(ctx.data["empty"]))

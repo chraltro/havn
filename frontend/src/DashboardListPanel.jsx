@@ -357,7 +357,7 @@ function DashboardCard({ dashboard, isFavorite, simpleView, onToggleFavorite, on
       onMouseEnter={(e) => { e.currentTarget.style.borderColor = "var(--havn-accent)"; e.currentTarget.style.boxShadow = "0 2px 8px rgba(0,0,0,0.1)"; }}
       onMouseLeave={(e) => { e.currentTarget.style.borderColor = "var(--havn-border)"; e.currentTarget.style.boxShadow = "none"; }}>
       <div style={st.cardHeader}>
-        <div style={{ display: "flex", alignItems: "center", gap: 6, overflow: "hidden", flex: 1 }}>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 6, overflow: "hidden", flex: 1 }}>
           <button
             style={st.starBtn}
             onClick={(e) => { e.stopPropagation(); onToggleFavorite(); }}
@@ -481,7 +481,7 @@ const st = {
   },
   grid: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
+    gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 320px), 1fr))",
     gap: 16,
   },
   card: {
@@ -495,17 +495,22 @@ const st = {
   },
   cardHeader: {
     display: "flex",
-    alignItems: "center",
+    alignItems: "flex-start",
+    gap: 8,
     justifyContent: "space-between",
     marginBottom: 6,
   },
+  // A name gets two lines before it is cut: one line hid the end of most names.
   cardName: {
     fontSize: 15,
     fontWeight: 600,
+    lineHeight: 1.3,
     color: "var(--havn-text)",
     overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
+    display: "-webkit-box",
+    WebkitLineClamp: 2,
+    WebkitBoxOrient: "vertical",
+    overflowWrap: "anywhere",
   },
   cardMenuBtn: {
     background: "none",

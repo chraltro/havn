@@ -41,6 +41,7 @@ Norwegian, and the new admin lands in the simple view.
 | `simple_view.enabled` | `false` | Off: `/simple` says it is turned off, and its API answers 404 |
 | `simple_view.default_view` | `engineer` | Where `/` goes until the user picks a view |
 | `simple_view.locale` | `nb` | Language of the steps |
+| `simple_view.showcase` | `false` | On, for showing havn to others: the sample company and the sample webshop are not offered as sources, and a source read from a stand-in server (`HAVN_TRIPLETEX_URL`) is not marked "Test server" |
 
 To try it without data of your own, pick the sample company as the source. It
 is the books of an invented Norwegian trading company over the last 24 full
@@ -1068,7 +1069,7 @@ when the plan is changed or repaired. Every extra round is one more `build_plan`
 
 ### The text about an answer
 
-When a number has been calculated and checked, the model writes two to four
+When a number has been calculated and checked, the model writes one or two
 sentences that answer the question it was made for. They stand under the number,
 marked with who wrote them and when.
 

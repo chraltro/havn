@@ -134,6 +134,20 @@ def test_setup_connector(client, project):
     assert "test_csv" in names
 
 
+def test_health_is_filed_under_the_path_the_list_gives(client, project):
+    """A connector that has run must not read as never synced: both answers name its script the same way."""
+    (project / "test.csv").write_text("x,y\n1,2\n")
+    assert client.get("/api/connectors/health").json() == []
+    client.post("/api/connectors/setup", json={
+        "connector_type": "csv", "connection_name": "test_csv",
+        "config": {"path": str(project / "test.csv")}, "target_schema": "landing",
+    })
+    assert client.post("/api/connectors/sync/test_csv").status_code == 200
+    listed = {c["name"]: c["script_path"] for c in client.get("/api/connectors").json()}
+    health = {h["target"]: h["status"] for h in client.get("/api/connectors/health").json()}
+    assert health == {listed["test_csv"]: "success"}
+
+
 def test_remove_connector(client, project):
     """DELETE /api/connectors/{name} should remove a connector."""
     csv_file = project / "rm.csv"

@@ -78,6 +78,16 @@ class TestFreshness:
         assert results[0]["model"] == "gold.test"
         assert results[0]["is_stale"] is False
 
+    def test_freshness_gives_a_view_no_row_count(self, db):
+        db.execute(
+            "INSERT INTO _havn.model_state "
+            "(model_path, content_hash, upstream_hash, materialized_as, last_run_at, row_count) "
+            "VALUES ('bronze.seen', 'abc', '', 'view', current_timestamp, 0), "
+            "('gold.kept', 'abc', '', 'table', current_timestamp, 0)"
+        )
+        counts = {r["model"]: r["row_count"] for r in check_freshness(db, max_age_hours=24.0)}
+        assert counts == {"bronze.seen": None, "gold.kept": 0}
+
     def test_freshness_stale(self, db):
         db.execute(
             "INSERT INTO _havn.model_state "

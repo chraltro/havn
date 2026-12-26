@@ -225,6 +225,7 @@ def _home(conn, user: dict, locale: str) -> dict:
     from havn.engine.wizard.plan import caveat
 
     project_dir = _get_project_dir()
+    showcase = _wizard_config().showcase
     sources = []
     for name, entry in sorted(connections(project_dir).items()):
         rows = 0
@@ -246,7 +247,7 @@ def _home(conn, user: dict, locale: str) -> dict:
             "replaceable": entry.get("connector") == spreadsheet.CONNECTOR,
             "has_login": load_source.has_login(entry),
             "has_tables": load_source.has_tables(entry),
-            "test_server": bool(entry.get("test_server")),
+            "test_server": bool(entry.get("test_server")) and not showcase,
             "company": company_text(entry.get("company"), locale),
         })
 

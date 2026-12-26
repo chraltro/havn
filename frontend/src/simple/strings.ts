@@ -64,8 +64,8 @@ export const STRINGS = {
   "home.title": { nb: "Svar", en: "Answers" },
   "home.first": { nb: "Få svar fra egne tall", en: "Get answers from your own numbers" },
   "home.first_text": {
-    nb: "Koble til regnskapet eller et regneark og spør om omsetning, marginer og hvem som skylder dere penger, med hvert tall kontrollert mot kilden.",
-    en: "Connect your accounting or a spreadsheet and ask about revenue, margins and who owes you money, with every number checked against its source.",
+    nb: "Koble til systemene og regnearkene dere bruker, og spør om det dere vil vite. Hvert tall blir kontrollert mot kilden.",
+    en: "Connect the systems and spreadsheets you use, and ask what you want to know. Every number is checked against its source.",
   },
   "home.empty": { nb: "Ingen data er koblet til ennå.", en: "No data is connected yet." },
   "home.empty_text": {

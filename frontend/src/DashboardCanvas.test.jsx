@@ -79,9 +79,34 @@ afterEach(() => {
 });
 
 describe("DashboardCanvas", () => {
+  it("keeps what is used now and then in one menu, and closes it on Escape", () => {
+    renderCanvas();
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    const names = screen.getAllByRole("menuitem").map((item) => item.textContent);
+    expect(names).toEqual(["Refresh now", "Filters", "Settings", "Share", "Fullscreen"]);
+    expect(screen.getByRole("menuitemradio", { name: "Off" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "5m" }));
+    expect(ctx.setAutoRefresh).toHaveBeenCalledWith(300);
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(ctx.setEditMode).not.toHaveBeenCalled();
+  });
+
+  it("says who edited the dashboard last where it says that it is saved", () => {
+    ctx.dashboard.updated_by = "kari";
+    renderCanvas();
+    expect(screen.getByText("Saved")).toHaveAttribute("title", "Not yet saved, edited by kari");
+    expect(screen.queryByText(/Edited by/)).toBeNull();
+  });
+
   it("closes the settings dialog on Escape without leaving edit mode", async () => {
     renderCanvas();
-    fireEvent.click(screen.getByTitle("Dashboard settings"));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
     const dialog = screen.getByRole("dialog", { name: "Dashboard Settings" });
 
     // Focus elsewhere: the canvas shortcut must still stand down while a modal is open.
@@ -154,7 +179,8 @@ describe("DashboardCanvas", () => {
   });
 
   const openSettings = async () => {
-    fireEvent.click(screen.getByTitle("Dashboard settings"));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
     await act(async () => {}); // the settings panel's column lookup
   };
 

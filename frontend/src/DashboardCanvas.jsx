@@ -88,7 +88,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
   const [showFilterManager, setShowFilterManager] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [settingsDesc, setSettingsDesc] = useState("");
-  const [showRefreshMenu, setShowRefreshMenu] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showShareDialog, setShowShareDialog] = useState(false);
   const [temporalColumns, setTemporalColumns] = useState([]);
   const [activePageId, setActivePageId] = useState(null);
@@ -96,7 +96,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
   const [showNewPage, setShowNewPage] = useState(false);
   const [newPageName, setNewPageName] = useState("");
   const gridRef = useRef(null);
-  const refreshMenuRef = useRef(null);
+  const moreMenuRef = useRef(null);
   const simpleView = useSimpleViewEnabled(!embedMode);
 
   // Load temporal columns when settings panel opens
@@ -162,15 +162,20 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
     return () => document.removeEventListener("fullscreenchange", handler);
   }, []);
 
-  // Close refresh menu on outside click
+  // The menu closes on a press outside it and on Escape.
   useEffect(() => {
-    if (!showRefreshMenu) return;
-    const handler = (e) => {
-      if (refreshMenuRef.current && !refreshMenuRef.current.contains(e.target)) setShowRefreshMenu(false);
+    if (!showMoreMenu) return;
+    const outside = (e) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target)) setShowMoreMenu(false);
     };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [showRefreshMenu]);
+    const escape = (e) => e.key === "Escape" && setShowMoreMenu(false);
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("mousedown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [showMoreMenu]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -183,6 +188,8 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
       // keyboard wherever focus is: Escape there closes the dialog, and must
       // not also leave edit mode behind it.
       if (document.querySelector('[aria-modal="true"]')) return;
+      // The same goes for the open menu, which closes itself on Escape.
+      if (showMoreMenu) return;
       if ((e.ctrlKey || e.metaKey) && e.key === "z" && !e.shiftKey) {
         e.preventDefault();
         undo();
@@ -213,7 +220,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
-  }, [editMode, isFullscreen, undo, redo]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [editMode, isFullscreen, showMoreMenu, undo, redo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Warn on unsaved changes before page unload
   useEffect(() => {
@@ -510,34 +517,35 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
             <h2
               style={st.dashName}
               onClick={editMode ? startEditName : undefined}
-              title={editMode ? "Click to rename" : undefined}
+              title={editMode ? `${dashboard.name} (click to rename)` : dashboard.name}
             >
               {dashboard.name}
             </h2>
           )}
-        </div>
-        <div className="havn-dash-tools" style={st.toolbarRight}>
-          {/* Save indicator */}
+          {/* Saved or not, with when and by whom on hover. */}
           <span
             style={st.saveIndicator}
-            title={lastSavedAt ? `Last saved ${_relativeTime(lastSavedAt)}` : "Not yet saved"}
+            title={[lastSavedAt ? `Last saved ${_relativeTime(lastSavedAt)}` : "Not yet saved", dashboard?.updated_by && `edited by ${dashboard.updated_by}`].filter(Boolean).join(", ")}
           >
-            <span style={{
-              display: "inline-block",
-              width: 8,
-              height: 8,
-              borderRadius: "50%",
-              background: isDirty ? "var(--havn-yellow, #e5c07b)" : "var(--havn-green, #98c379)",
-              marginRight: 5,
-            }} />
+            <span style={{ ...st.saveDot, background: isDirty ? "var(--havn-yellow, #e5c07b)" : "var(--havn-green, #98c379)" }} />
             {isDirty ? "Unsaved" : "Saved"}
           </span>
-
-          {/* Edited by */}
-          {dashboard?.updated_by && (
-            <span style={{ fontSize: 12, color: "var(--havn-text-secondary)", marginRight: 4 }}>
-              Edited by {dashboard.updated_by}
-            </span>
+        </div>
+        <div className="havn-dash-tools" style={st.toolbarRight}>
+          {/* The period, for widgets that follow one: saved answers, metrics, and SQL that names its date column. */}
+          {(dashboard.widgets || []).some((w) => isLinked(w) || w.config?.periodColumn) && (
+            <select
+              style={{ ...st.toolBtn, paddingRight: 6 }}
+              value={period}
+              onChange={(e) => setPeriod(e.target.value)}
+              aria-label="Period"
+              title="The dates read by widgets that follow the dashboard's period"
+            >
+              {!PERIODS.some(([id]) => id === (dashboard.settings?.period || "last12")) && <option value="">{dashboard.settings.period}</option>}
+              {PERIODS.map(([id, label]) => (
+                <option key={id} value={id === (dashboard.settings?.period || "last12") ? "" : id}>{label}</option>
+              ))}
+            </select>
           )}
 
           {/* Undo/Redo */}
@@ -562,53 +570,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
             </>
           )}
 
-          {/* The period, for widgets that follow one: saved answers, metrics, and SQL that names its date column. */}
-          {(dashboard.widgets || []).some((w) => isLinked(w) || w.config?.periodColumn) && (
-            <select
-              style={{ ...st.toolBtn, paddingRight: 6 }}
-              value={period}
-              onChange={(e) => setPeriod(e.target.value)}
-              aria-label="Period"
-              title="The dates read by widgets that follow the dashboard's period"
-            >
-              {!PERIODS.some(([id]) => id === (dashboard.settings?.period || "last12")) && <option value="">{dashboard.settings.period}</option>}
-              {PERIODS.map(([id, label]) => (
-                <option key={id} value={id === (dashboard.settings?.period || "last12") ? "" : id}>{label}</option>
-              ))}
-            </select>
-          )}
-
-          {/* Auto-refresh */}
-          <div style={{ position: "relative" }}>
-            <button
-              style={st.toolBtn}
-              onClick={() => setShowRefreshMenu(!showRefreshMenu)}
-              title="Auto-refresh"
-            >
-              ↻ {autoRefresh > 0 ? `${autoRefresh}s` : "Off"}
-            </button>
-            {showRefreshMenu && (
-              <div ref={refreshMenuRef} style={st.dropdown}>
-                {AUTO_REFRESH_OPTIONS.map(opt => (
-                  <button
-                    key={opt.value}
-                    style={{
-                      ...st.dropdownItem,
-                      fontWeight: autoRefresh === opt.value ? 600 : 400,
-                      color: autoRefresh === opt.value ? "var(--havn-accent)" : "var(--havn-text)",
-                    }}
-                    onClick={() => { setAutoRefresh(opt.value); setShowRefreshMenu(false); }}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <button style={st.toolBtn} onClick={refreshAll} title="Refresh all widgets">
-            ↻
-          </button>
+          {editMode && <AddWidgetMenu onAdd={(preset) => handleAddWidget(preset)} />}
 
           <button
             style={{
@@ -625,29 +587,52 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
             {editMode ? "Save" : "Edit"}
           </button>
 
-          {editMode && (
-            <>
-              <AddWidgetMenu onAdd={(preset) => handleAddWidget(preset)} />
-              <button style={st.toolBtn} onClick={() => setShowFilterManager(true)} title="Manage dashboard filters">
-                Filters
-              </button>
-              <button style={st.toolBtn} onClick={() => { setSettingsDesc(dashboard?.description || ""); setShowSettings(true); }} title="Dashboard settings">
-                ⚙
-              </button>
-            </>
-          )}
 
           {simpleView && !dashboard.is_template && (
             <SimpleDashboardLink id={dashboard.id} className="havn-tool-link" style={{ ...st.toolBtn, textDecoration: "none", display: "inline-flex", alignItems: "center", whiteSpace: "nowrap" }} />
           )}
 
-          <button style={st.toolBtn} onClick={() => setShowShareDialog(true)} title="Publish, share links, embed and scheduled reports">
-            Share
-          </button>
-
-          <button style={st.toolBtn} onClick={toggleFullscreen} title="Fullscreen (F)">
-            {isFullscreen ? "⊡" : "⛶"}
-          </button>
+          {/* What is used now and then: one menu, so the row stays short. */}
+          <div ref={moreMenuRef} style={{ position: "relative" }}>
+            <button
+              style={st.toolBtn}
+              onClick={() => setShowMoreMenu(!showMoreMenu)}
+              aria-label="More"
+              aria-haspopup="menu"
+              aria-expanded={showMoreMenu}
+              title="More"
+            >
+              ⋯
+            </button>
+            {showMoreMenu && (
+              <div className="havn-menu" role="menu" style={st.dropdown}>
+                <MenuItem onClick={() => { setShowMoreMenu(false); refreshAll(); }} title="Refresh all widgets">Refresh now</MenuItem>
+                <div style={st.dropdownLabel} id="havn-dash-auto">Auto-refresh</div>
+                <div role="group" aria-labelledby="havn-dash-auto" style={st.dropdownChoices}>
+                  {AUTO_REFRESH_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      role="menuitemradio"
+                      aria-checked={autoRefresh === opt.value}
+                      style={{ ...st.dropdownChoice, ...(autoRefresh === opt.value ? st.dropdownChoiceOn : {}) }}
+                      onClick={() => { setAutoRefresh(opt.value); setShowMoreMenu(false); }}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <div style={st.dropdownRule} />
+                {editMode && (
+                  <>
+                    <MenuItem onClick={() => { setShowMoreMenu(false); setShowFilterManager(true); }} title="Manage dashboard filters">Filters</MenuItem>
+                    <MenuItem onClick={() => { setShowMoreMenu(false); setSettingsDesc(dashboard?.description || ""); setShowSettings(true); }} title="Dashboard settings">Settings</MenuItem>
+                  </>
+                )}
+                <MenuItem onClick={() => { setShowMoreMenu(false); setShowShareDialog(true); }} title="Publish, share links, embed and scheduled reports">Share</MenuItem>
+                <MenuItem onClick={() => { setShowMoreMenu(false); toggleFullscreen(); }} title="Fullscreen (F)">{isFullscreen ? "Leave fullscreen" : "Fullscreen"}</MenuItem>
+              </div>
+            )}
+          </div>
         </div>
       </div>}
 
@@ -923,6 +908,21 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
 }
 
 // Page context menu (right-click on page tab)
+function MenuItem({ onClick, title, children }) {
+  return (
+    <button
+      role="menuitem"
+      style={st.dropdownItem}
+      title={title}
+      onClick={onClick}
+      onMouseEnter={(e) => (e.currentTarget.style.background = "var(--havn-bg-secondary, rgba(128,128,128,0.1))")}
+      onMouseLeave={(e) => (e.currentTarget.style.background = "none")}
+    >
+      {children}
+    </button>
+  );
+}
+
 function PageContextMenu({ x, y, onRename, onDelete, onClose }) {
   const ref = useRef(null);
   useEffect(() => {
@@ -1023,6 +1023,8 @@ const st = {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: "8px 12px",
     padding: "8px 16px",
     borderBottom: "1px solid var(--havn-border)",
     flexShrink: 0,
@@ -1032,11 +1034,14 @@ const st = {
     display: "flex",
     alignItems: "center",
     gap: 10,
+    flex: "1 1 240px",
+    minWidth: 0,
   },
   toolbarRight: {
     display: "flex",
     alignItems: "center",
     gap: 6,
+    flexShrink: 0,
   },
   backBtn: {
     background: "none",
@@ -1052,6 +1057,10 @@ const st = {
     fontWeight: 600,
     color: "var(--havn-text)",
     cursor: "default",
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
   },
   nameInput: {
     fontSize: 16,
@@ -1071,6 +1080,7 @@ const st = {
     padding: "5px 10px",
     borderRadius: 5,
     fontSize: 13,
+    whiteSpace: "nowrap",
   },
   toolBtnDisabled: {
     opacity: 0.35,
@@ -1081,18 +1091,27 @@ const st = {
     color: "var(--havn-text-secondary)",
     display: "flex",
     alignItems: "center",
-    marginRight: 4,
+    flexShrink: 0,
+    whiteSpace: "nowrap",
     userSelect: "none",
   },
+  saveDot: {
+    display: "inline-block",
+    width: 8,
+    height: 8,
+    borderRadius: "50%",
+    marginRight: 5,
+  },
   addBtn: {
-    background: "var(--havn-accent)",
-    border: "none",
-    color: "var(--havn-on-accent)",
+    background: "none",
+    border: "1px solid var(--havn-accent)",
+    color: "var(--havn-accent)",
     cursor: "pointer",
     padding: "5px 12px",
     borderRadius: 5,
     fontSize: 13,
     fontWeight: 500,
+    whiteSpace: "nowrap",
   },
   dropdown: {
     position: "absolute",
@@ -1103,9 +1122,39 @@ const st = {
     borderRadius: 6,
     padding: 4,
     zIndex: 100,
-    minWidth: 80,
+    minWidth: 232,
     boxShadow: "0 4px 12px rgba(0,0,0,0.2)",
     marginTop: 4,
+  },
+  dropdownLabel: {
+    padding: "6px 10px 4px",
+    fontSize: 12,
+    color: "var(--havn-text-secondary)",
+  },
+  dropdownChoices: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: 4,
+    padding: "0 10px 6px",
+  },
+  dropdownChoice: {
+    background: "none",
+    border: "1px solid var(--havn-border)",
+    borderRadius: 4,
+    color: "var(--havn-text)",
+    cursor: "pointer",
+    padding: "3px 8px",
+    fontSize: 12,
+  },
+  dropdownChoiceOn: {
+    borderColor: "var(--havn-accent)",
+    color: "var(--havn-accent)",
+    fontWeight: 600,
+  },
+  dropdownRule: {
+    height: 1,
+    margin: "4px 0",
+    background: "var(--havn-border)",
   },
   dropdownItem: {
     display: "block",
@@ -1113,10 +1162,12 @@ const st = {
     background: "none",
     border: "none",
     cursor: "pointer",
-    padding: "5px 10px",
+    padding: "6px 10px",
     fontSize: 13,
     textAlign: "left",
     borderRadius: 4,
+    color: "var(--havn-text)",
+    whiteSpace: "nowrap",
   },
   grid: {
     display: "grid",

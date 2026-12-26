@@ -10,6 +10,41 @@ All notable changes to havn are documented in this file.
   Nine links in one row are now three short lists: "Make new", "Share and
   export" and "Setup". A group with nothing in it for the person signed in is
   left out.
+- **The top bar of the dashboard editor is one line.** The name is cut with an
+  ellipsis when it is long, and what is used now and then sits behind one
+  **⋯** button: refresh now, how often the dashboard refreshes by itself,
+  filters, settings, share and fullscreen. Who edited the dashboard last is in
+  the tooltip of "Saved".
+- **The text under an answer is one or two sentences.** The language model
+  wrote up to four, which nobody read next to a chart that shows the same
+  periods. Texts written before this are replaced the next time one is asked
+  for.
+- **The Tables page shows the project's tables first**, in the order landing,
+  bronze, silver, gold. havn's own tables and the SQL catalog are folded under
+  "Show system tables".
+- **Suggested questions on the Ask page are made of the project's own
+  metrics**, so each of them can be answered.
+- **The front page of an empty workspace no longer says accounting.** havn
+  reads any system or spreadsheet, and the text says so.
+- A dashboard's name on the Dashboards page gets two lines before it is cut,
+  and a model name too long for its box in the DAG keeps both ends and loses
+  the middle. It used to be squeezed until it could not be read.
+- On a phone, a long dashboard name on the simple front page keeps its line
+  and the period goes under it.
+
+### Added
+
+- **`simple_view.showcase`, for showing havn to others.** With it on, the
+  sample company and the sample webshop are not offered as sources, and a
+  source read from a stand-in server is not marked "Test server". The fact is
+  still recorded on the source. Off by default.
+
+### Fixed
+
+- **A connector that had run still read "not yet synced" on the Data Sources
+  page.** The page looked its last run up under a name the run log never used.
+- **Views showed 0 rows on the Quality page.** A view holds no rows of its
+  own, so the column is now empty for it.
 
 ## [0.8.0] - 2026-12-26
 

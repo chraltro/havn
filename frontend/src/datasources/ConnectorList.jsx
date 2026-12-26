@@ -23,8 +23,7 @@ export function ConnectorList({ configured, syncing, health, doSync, doRemove, d
   return (
     <div style={st.connectorList}>
       {configured.map((c) => {
-        const scriptKey = `ingest/${c.name}.py`;
-        const h = health[scriptKey];
+        const h = health[c.script_path];
         return (
         <div key={c.name} className="havn-connector" style={st.connectorItem}>
           <div style={st.connectorMain}>
@@ -65,8 +64,7 @@ export function ActiveConnectors({ setView, configured, syncing, health, doSync 
     <div style={st.configuredSection} data-havn-hint="connector-list">
       <div style={st.configuredHeader} data-havn-hint="connector-health">Active Connectors</div>
       {configured.map((c) => {
-        const scriptKey = `ingest/${c.name}.py`;
-        const h = health[scriptKey];
+        const h = health[c.script_path];
         return (
           <div key={c.name} style={st.configuredRow}>
             <span style={{ ...st.statusDot, background: h ? (h.status === "success" ? "var(--havn-green)" : "var(--havn-red)") : (c.has_script ? "var(--havn-yellow)" : "var(--havn-text-dim)") }} />

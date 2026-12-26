@@ -230,7 +230,7 @@ export default function ReportsPanel({ showConfirm }) {
       {reports && reports.length === 0 && !error && (
         <div style={st.empty}>
           <div style={st.emptyTitle}>No reports yet</div>
-          <div style={st.muted}>Open a dashboard and choose Share › Schedule a report, or start here.</div>
+          <div style={st.muted}>Open a dashboard and choose ⋯ › Share › Schedule a report, or start here.</div>
         </div>
       )}
 

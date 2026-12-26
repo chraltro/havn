@@ -101,6 +101,23 @@ def _context(request: Request, conn, user: dict):
     )
 
 
+def _examples(metrics: list) -> list[str]:
+    """Questions to start from, made of this project's own metrics."""
+    def words(name: str) -> str:
+        return name.replace("_", " ").strip()
+
+    out: list[str] = []
+    timed = next((m for m in metrics if m.time_dimension), None)
+    split = next((m for m in metrics if m.dimensions), None)
+    if timed:
+        out.append(f"{words(timed.name).capitalize()} by month this year")
+    if split:
+        out.append(f"{words(split.name).capitalize()} by {words(split.dimensions[0])}")
+    if timed:
+        out.append("Now per quarter")
+    return out
+
+
 @router.get("/api/ask/status")
 def ask_status(request: Request) -> dict:
     """Whether Ask is configured, and with which provider (never the key)."""
@@ -110,7 +127,7 @@ def ask_status(request: Request) -> dict:
     from havn.engine.semantic import load_metrics
 
     metrics, errors = load_metrics(_get_project_dir())
-    out: dict = {"metrics": len(metrics), "metric_errors": errors}
+    out: dict = {"metrics": len(metrics), "metric_errors": errors, "examples": _examples(list(metrics.values()))}
     try:
         ai = parse_ai_config((getattr(_get_config(), "_raw", None) or {}).get("ai"))
     except AIConfigError as e:

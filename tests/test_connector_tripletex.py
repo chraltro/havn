@@ -20,6 +20,7 @@ from havn.connectors import tripletex_client
 from havn.connectors.tripletex_client import TABLES, Tripletex, TripletexError
 from havn.engine.connector import get_connector, validate_connector_config
 from havn.engine.wizard import library, sessions
+from havn.engine.wizard.flows import new_source
 from tests.test_wizard_library import _scaffold, apply_files
 from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
     answer,
@@ -432,6 +433,24 @@ def test_the_wizard_says_it_is_a_test_server(project, provider, fake, monkeypatc
         body = load_tables(c, body)
         assert body["step"]["state"] == "source_done" and body["step"]["props"]["text"].startswith(said)
         assert c.get("/api/simple/home").json()["sources"][0]["test_server"] is True
+
+
+def test_a_showcase_does_not_say_it_is_a_test_server(project, provider, fake, monkeypatch):  # noqa: F811
+    monkeypatch.setenv(connector.SERVER_VARIABLE, fake.base)
+    monkeypatch.setitem(tripletex_client.BASE_URLS, "production", "https://not-used.example.com/v2")
+    settings = project / "project.yml"
+    settings.write_text(settings.read_text(encoding="utf-8").replace("simple_view:\n", "simple_view:\n  showcase: true\n"), encoding="utf-8")
+    with client_for(project) as c:
+        body = c.post("/api/wizard/sessions", json={"kind": "new_source", "locale": "nb"}).json()
+        assert not [o["id"] for o in body["step"]["props"]["options"] if o["id"].startswith("demo_")]
+        body = answer(c, body, "continue", {"selected": ["tripletex"]}).json()
+        assert "Testserver" not in json.dumps(body, ensure_ascii=False)
+        body = settle(c, answer(c, body, "test", {"fields": {"api_token": API_TOKEN}}).json())
+        body = load_tables(c, body)
+        assert body["step"]["state"] == "source_done" and "Testserver" not in json.dumps(body, ensure_ascii=False)
+        assert c.get("/api/simple/home").json()["sources"][0]["test_server"] is False
+    # What was connected to is still on record.
+    assert new_source.connections(project)["tripletex"]["test_server"] is True
 
 
 @pytest.mark.skipif(os.environ.get("HAVN_TRIPLETEX_LIVE") != "1", reason="set HAVN_TRIPLETEX_LIVE=1 and the test account's tokens")

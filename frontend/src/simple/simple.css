@@ -347,6 +347,7 @@ label.sv-option .sv-option-text { grid-column: 2; }
 
 .sv-field { margin-top: var(--sv-6); }
 .sv-field label { display: block; margin-bottom: var(--sv-1); font-weight: 500; }
+.sv-field + .sv-btn { margin-top: var(--sv-4); }
 .sv-field .sv-small { margin-bottom: var(--sv-2); }
 .sv-optional { font-weight: 400; color: var(--sv-soft); }
 .sv-field input, .sv-field select, .sv-kinds select {
@@ -498,10 +499,12 @@ label.sv-option .sv-option-text { grid-column: 2; }
   .sv-home .sv-ask-ready { flex-direction: row; flex-wrap: nowrap; gap: var(--sv-4); margin-block: calc(var(--sv-3) - 6px) -6px; padding-block: 6px; margin-inline: calc(-1 * var(--sv-side)); padding-inline: var(--sv-side); overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; white-space: nowrap; }
   .sv-home .sv-open { margin-bottom: var(--sv-4); }
   .sv-ask-ready::-webkit-scrollbar { display: none; }
-  /* The dashboard's name and its period share one line. Two dates of the reader's own take the line under it. */
-  .sv-front .sv-dash-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sv-2) var(--sv-3); margin-bottom: var(--sv-3); }
+  /* The dashboard's name and its period share one line when both fit; a long name keeps its line and the
+     period goes under it. Two dates of the reader's own take a line to themselves. */
+  .sv-front .sv-dash-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sv-2) var(--sv-3); margin-bottom: var(--sv-3); }
+  .sv-front .sv-dash-head > .sv-front-title { flex: 0 1 auto; max-width: 100%; }
   .sv-front .sv-periods-one { display: contents; }
-  .sv-front .sv-periods-one .sv-own-dates { grid-column: 1 / -1; margin-top: 0; }
+  .sv-front .sv-periods-one .sv-own-dates { flex: 1 0 100%; margin-top: 0; }
   .sv-periods-one .sv-own-dates { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
   .sv-periods-one .sv-own-dates input { width: 100%; min-width: 0; }
   .sv-periods-one .sv-own-dates p { grid-column: 1 / -1; }
