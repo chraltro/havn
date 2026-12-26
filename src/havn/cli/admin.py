@@ -23,6 +23,11 @@ def serve(
     scheduler_on: Annotated[bool, typer.Option("--schedule", "-s", envvar="HAVN_SCHEDULE", help="Enable cron scheduler")] = False,
     auth: Annotated[bool, typer.Option("--auth", envvar="HAVN_AUTH", help="Enable authentication")] = False,
     trusted_proxy: Annotated[Optional[list[str]], typer.Option("--trusted-proxy", help="Address or network of a reverse proxy whose X-Forwarded-For is believed (repeatable; 'none' believes nobody)")] = None,
+    pg_port: Annotated[Optional[int], typer.Option("--pg-port", envvar="HAVN_PG_PORT", help="Port of the PostgreSQL endpoint for Power BI, Tableau and other SQL clients (off when not given)")] = None,
+    pg_host: Annotated[Optional[str], typer.Option("--pg-host", envvar="HAVN_PG_HOST", help="Host the PostgreSQL endpoint binds to (default: --host)")] = None,
+    pg_cert: Annotated[Optional[Path], typer.Option("--pg-cert", envvar="HAVN_PG_CERT", help="TLS certificate (PEM, with its chain) for the PostgreSQL endpoint")] = None,
+    pg_key: Annotated[Optional[Path], typer.Option("--pg-key", envvar="HAVN_PG_KEY", help="Private key of --pg-cert")] = None,
+    pg_tls: Annotated[Optional[str], typer.Option("--pg-tls", envvar="HAVN_PG_TLS", help="required (default): other machines must encrypt; proxy: a trusted proxy in front ends TLS; off: no encryption")] = None,
     env: Annotated[Optional[str], typer.Option("--env", "-e", help="Environment to use")] = None,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
@@ -49,8 +54,9 @@ def serve(
 
     from havn.server.trusted_proxy import forwarding_options
 
+    proxies = trusted_proxy or _configured_proxies(project_dir)
     try:
-        forwarding = forwarding_options(trusted_proxy or _configured_proxies(project_dir))
+        forwarding = forwarding_options(proxies)
     except ValueError as e:
         console.print(f"[red]{escape(str(e))}[/red]")
         raise typer.Exit(1)
@@ -137,6 +143,29 @@ def serve(
             f"Pass --port {original_port} to fail fast instead.[/yellow]"
         )
 
+    pg_settings = _postgres_settings(project_dir, host, pg_port, pg_host, pg_cert, pg_key, pg_tls, proxies)
+    if pg_settings is not None:
+        from havn.server import pgwire
+
+        try:
+            pg_server = pgwire.start_for_serve(pg_settings)
+        except pgwire.SettingsError as e:
+            console.print(f"[red]PostgreSQL endpoint: {escape(str(e))}[/red]")
+            raise typer.Exit(1)
+        console.print(f"[bold]PostgreSQL endpoint at {pg_settings.host}:{pg_server.port}[/bold]")
+        remote = not _is_loopback(pg_settings.host)
+        if pg_settings.tls == "off" and remote:
+            console.print(
+                "[bold red]WARNING: the PostgreSQL endpoint is not encrypted.[/bold red] Passwords and data "
+                "cross the network as plain text. Give --pg-cert and --pg-key, or put a TLS proxy in front "
+                "and use --pg-tls proxy."
+            )
+        elif pg_settings.tls == "required" and not pg_server.encrypted and remote:
+            console.print(
+                "[yellow]The PostgreSQL endpoint has no certificate, so only programs on this machine can "
+                "connect. Give --pg-cert and --pg-key to let other machines in.[/yellow]"
+            )
+
     if not auth and not _is_loopback(host):
         console.print(
             f"[bold red]WARNING: this server is open.[/bold red] It listens on {host} without sign-in, so "
@@ -179,6 +208,10 @@ def serve(
             serve_info.unlink()
         except Exception:
             pass
+        if pg_settings is not None:
+            from havn.server import pgwire
+
+            pgwire.stop_for_serve()
         if scheduler is not None:
             # No new runs; cancel queued ones and give running ones the
             # scheduler's grace period. Its workers are daemon threads, so
@@ -197,6 +230,45 @@ def _is_loopback(host: str) -> bool:
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return host == "localhost"
+
+
+def _postgres_settings(project_dir: Path, web_host: str, port, host, cert, key, tls, proxies: list[str]):
+    """The PostgreSQL endpoint as configured: options and environment first, then project.yml. None when off."""
+    from havn.config import POSTGRES_TLS_MODES, PostgresEndpointConfig, load_project
+    from havn.server.pgwire import PgSettings
+
+    try:
+        configured = load_project(project_dir).server.postgres
+    except Exception as e:  # the server starts without a readable project.yml too
+        if port is None:
+            return None
+        console.print(f"[yellow]Could not read server.postgres: {escape(str(e))}[/yellow]")
+        configured = PostgresEndpointConfig()
+    port = port if port is not None else configured.port
+    if port is None:
+        return None
+    tls = (tls or configured.tls).lower()
+    if tls not in POSTGRES_TLS_MODES:
+        console.print(f"[red]--pg-tls must be one of {', '.join(POSTGRES_TLS_MODES)}[/red]")
+        raise typer.Exit(1)
+
+    def path(given, from_config):
+        if given:
+            return Path(given).resolve()
+        if not from_config:
+            return None
+        return Path(from_config) if Path(from_config).is_absolute() else project_dir / from_config
+
+    return PgSettings(
+        port=port,
+        host=host or configured.host or web_host,
+        cert=path(cert, configured.cert),
+        key=path(key, configured.key),
+        tls=tls,
+        trusted_proxies=list(proxies),
+        public_host=configured.public_host,
+        public_port=configured.public_port,
+    )
 
 
 def _configured_proxies(project_dir: Path) -> list[str]:

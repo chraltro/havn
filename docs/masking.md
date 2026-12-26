@@ -141,3 +141,4 @@ The policies are stored in `_havn.masking_policies` in the warehouse, so each en
 - [Authentication](auth.md): users, roles and tokens
 - [Governance](governance.md): row policies, classification of personal data, governed Python
 - [Dashboards and Sharing](dashboards-sharing.md): who a shared dashboard shows data as
+- [Power BI, Tableau and Excel](bi-tools.md): masks and row policies hold for outside tools too

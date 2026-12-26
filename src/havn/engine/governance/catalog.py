@@ -552,7 +552,7 @@ class GovernanceSnapshot:
             rows=rows,
             masked=masked,
             opaque=opaque,
-            blocked_schemas=set() if viewer.is_admin else {INTERNAL_SCHEMA},
+            blocked_schemas=set() if viewer.sees_internal else {INTERNAL_SCHEMA},
         )
 
 

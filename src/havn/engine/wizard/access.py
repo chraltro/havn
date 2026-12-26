@@ -13,10 +13,14 @@ ATTRIBUTE = "simple_only"
 
 _PATHS = frozenset({
     "/simple", "/favicon.svg", "/logo.svg",
-    "/api/auth/login", "/api/auth/me", "/api/auth/status", "/api/health",
+    "/api/auth/login", "/api/auth/me", "/api/auth/status", "/api/health", "/odata",
 })
 _PREFIXES = (
     "/simple/", "/assets/", "/api/simple/", "/api/wizard/",
+    # The simple view sends its users on to Power BI, Tableau and Excel. These
+    # only read, through the query layer, and havn's own tables stay closed
+    # to such a user there (Viewer.sees_internal).
+    "/api/bi/", "/odata/",
     # Someone signed in may open a public dashboard link, as anyone else can. The
     # routes themselves refuse such a user a link that needs an account.
     "/api/published/",

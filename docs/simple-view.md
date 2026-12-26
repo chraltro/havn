@@ -663,9 +663,10 @@ when "Show to people who only have the simple view" is on in its settings in the
 engineer view (the cog, in edit mode). It sets `show_in_simple` to true in the
 dashboard's settings. Everyone else sees every dashboard in both views already.
 
-The server then answers that user on the simple view and its API, and refuses
-every other request with 403, the connections for the assistant and for shared
-editing sessions included. A public
+The server then answers that user on the simple view and its API, and on the
+doors for [Power BI, Tableau and Excel](bi-tools.md), where havn's own tables
+stay closed to them. It refuses every other request with 403, the connections
+for the assistant and for shared editing sessions included. A public
 link to a dashboard opens for them as it does for anyone; a dashboard link that
 needs an account does not. They cannot
 remove the attribute themselves. The change applies to sessions already signed
@@ -962,6 +963,19 @@ It never runs inside the server: every preview and every run of such a script
 happens in a separate process without the server's own secrets, and it is
 previewed, with no network and nothing saved, before it can be stored. The
 script is written to `export/` with an entry in the audit log.
+
+## Power BI, Excel and Tableau
+
+**Power BI, Excel og Tableau** / **Power BI, Excel and Tableau** at the foot of
+the front page opens a page with one button for Power BI, one for each table in
+Tableau, and the address Excel needs. Each tool asks for the person's havn user
+name and password and shows what that person may see: a column hidden from them
+here is hidden there too, and nothing can be changed from the tool. The finished
+models stand first, with the description each model has.
+
+Power BI and Tableau need the PostgreSQL endpoint, which the administrator
+turns on with `havn serve --pg-port`; the page says so when it is off. Excel
+works without it. [Power BI, Tableau and Excel](bi-tools.md) has the details.
 
 ## The language model
 

@@ -255,3 +255,42 @@ def test_loopback(host, loopback):
     from havn.cli.admin import _is_loopback
 
     assert _is_loopback(host) is loopback
+
+
+# --- the PostgreSQL endpoint --------------------------------------------------
+
+
+def test_the_postgresql_endpoint_starts_and_stops_with_the_server(serve, project):
+    from tests.pgwire_client import PgClient
+
+    conn = duckdb.connect(str(project / "warehouse.duckdb"))
+    conn.execute("CREATE SCHEMA gold; CREATE TABLE gold.orders AS SELECT 1 AS id, 12.5 AS amount")
+    conn.close()
+    port = _free_port()
+    server = serve(HAVN_PG_PORT=str(port))
+    assert f"PostgreSQL endpoint at 127.0.0.1:{port}" in server.output()
+    with PgClient(port, "anyone", None) as client:
+        assert client.rows("select id, amount from gold.orders") == [["1", "12.5"]]
+        assert client.rows("select table_name from information_schema.tables where table_schema = 'gold'") == [
+            ["orders"]]
+    assert server.request("/api/bi/connection")[1]["postgres"]["port"] == port
+    server.stop()
+    with pytest.raises(OSError):
+        socket.create_connection(("127.0.0.1", port), timeout=2).close()
+
+
+def test_the_postgresql_endpoint_is_off_by_default(serve):
+    server = serve()
+    assert "PostgreSQL endpoint" not in server.output()
+    assert server.request("/api/bi/connection")[1]["postgres"] == {"enabled": False}
+
+
+def test_an_open_server_does_not_offer_the_endpoint_to_other_machines(serve):
+    server = serve("--pg-port", str(_free_port()), "--pg-host", "0.0.0.0", up=False)
+    assert server.proc.wait(timeout=30) != 0
+    assert "sign-in" in server.output()
+
+
+def test_an_endpoint_without_encryption_says_so(serve):
+    server = serve("--auth", "--pg-port", str(_free_port()), "--pg-tls", "off", host="0.0.0.0")
+    assert "not encrypted" in server.output()

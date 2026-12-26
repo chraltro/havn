@@ -67,6 +67,28 @@ class StreamConfig(BaseModel):
 SCHEDULER_OVERLAP_POLICIES = ("skip", "queue")
 
 
+POSTGRES_TLS_MODES = ("required", "proxy", "off")
+
+
+class PostgresEndpointConfig(BaseModel):
+    """``server.postgres:`` in project.yml: the PostgreSQL endpoint that BI tools connect to.
+
+    Off until ``port`` is set. ``tls`` is ``required`` (remote clients must
+    encrypt, which needs ``cert`` and ``key``), ``proxy`` (a reverse proxy in
+    front ends TLS) or ``off``. ``public_host`` and ``public_port`` are what
+    people outside type, when that differs from what the server listens on.
+    """
+    model_config = ConfigDict(extra="ignore")
+
+    port: int | None = None
+    host: str | None = None
+    cert: str | None = None
+    key: str | None = None
+    tls: str = "required"
+    public_host: str | None = None
+    public_port: int | None = None
+
+
 class ServerConfig(BaseModel):
     """``server:`` in project.yml: how ``havn serve`` listens."""
     model_config = ConfigDict(extra="ignore")
@@ -74,11 +96,44 @@ class ServerConfig(BaseModel):
     # Addresses or networks of reverse proxies whose X-Forwarded-For is
     # believed; checked by server/trusted_proxy.py.
     trusted_proxies: list[str] = Field(default_factory=list)
+    postgres: PostgresEndpointConfig = Field(default_factory=PostgresEndpointConfig)
+
+
+def _port(value: Any, name: str) -> int | None:
+    if value is None or value == "":
+        return None
+    try:
+        port = int(value) if not isinstance(value, bool) else -1
+    except (TypeError, ValueError):
+        port = -1
+    if not 0 < port < 65536:
+        raise ProjectConfigError(f"project.yml: '{name}' must be a port number, not {value!r}")
+    return port
 
 
 def _parse_server(raw: Any) -> ServerConfig:
-    given = _mapping(raw or None, "server").get("trusted_proxies") or []
-    return ServerConfig(trusted_proxies=[str(a) for a in (given if isinstance(given, list) else [given])])
+    section = _mapping(raw or None, "server")
+    given = section.get("trusted_proxies") or []
+    pg = _mapping(section.get("postgres"), "server.postgres")
+    tls = str(pg.get("tls") or "required").lower()
+    if tls not in POSTGRES_TLS_MODES:
+        raise ProjectConfigError(
+            f"project.yml: 'server.postgres.tls' must be one of {', '.join(POSTGRES_TLS_MODES)}, not {pg.get('tls')!r}"
+        )
+
+    def text(key: str) -> str | None:
+        value = pg.get(key)
+        return str(value) if value not in (None, "") else None
+
+    return ServerConfig(
+        trusted_proxies=[str(a) for a in (given if isinstance(given, list) else [given])],
+        postgres=PostgresEndpointConfig(
+            port=_port(pg.get("port"), "server.postgres.port"),
+            host=text("host"), cert=text("cert"), key=text("key"), tls=tls,
+            public_host=text("public_host"),
+            public_port=_port(pg.get("public_port"), "server.postgres.public_port"),
+        ),
+    )
 
 
 class SchedulerConfig(BaseModel):

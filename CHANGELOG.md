@@ -4,6 +4,33 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **A PostgreSQL endpoint for Power BI, Tableau and other tools.**
+  `havn serve --pg-port 5432` (or `server.postgres` in `project.yml`) answers
+  programs that connect to PostgreSQL. A person signs in with their havn user
+  name and password and gets what that user may see: masked columns come back
+  masked, row policies hide rows, nothing can be written, and each query is
+  in the audit log. Queries run through the same layer as the SQL editor.
+  Import and DirectQuery in Power BI, live connections and extracts in
+  Tableau. Tested with psql, the PostgreSQL JDBC driver and Npgsql.
+  A user who is removed, demoted or given a new password loses what an open
+  connection had, within a second.
+  Connections from other machines must be encrypted: give a certificate with
+  `--pg-cert` and `--pg-key`, or let a trusted proxy encrypt with
+  `--pg-tls proxy`. See [Power BI, Tableau and Excel](docs/bi-tools.md).
+- **An OData feed for Excel** at `/odata/`: the tables and views a person may
+  read, with the same masks and row policies. Excel reads it with
+  **Get Data > From OData Feed** and nothing to install.
+- **"Open in Power BI" and "Open in Tableau".** The simple view has a page for
+  using the numbers in Power BI, Excel or Tableau, and a table in the engineer
+  view has **Connect a BI tool**. Each hands out a small file that opens the
+  tool on the warehouse and asks for the password; the file holds an address
+  and never a password. Also `GET /api/bi/connection`, `/api/bi/tables`,
+  `/api/bi/powerbi.pbids` and `/api/bi/tableau.tds`. An account locked to the
+  simple view may use these and both doors; havn's own tables (`_havn`) are
+  closed to such an account in every query, also when its role is admin.
+
 ## [0.7.1] - 2026-12-26
 
 ### Added

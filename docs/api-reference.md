@@ -49,6 +49,21 @@ For results from other systems, and for queries that take long, see [SQL API](sq
 | DELETE | `/v1/sql/{statement_id}` | execute | Cancel it |
 | GET | `/v1/export/duckdb` | execute | A copy of the warehouse as a DuckDB file |
 
+## Outside Tools
+
+The data itself goes over the [PostgreSQL endpoint and the OData feed](bi-tools.md). These tell a signed-in person where they are.
+
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/bi/connection` | read | `{username, postgres: {enabled, host, port, database, encrypted, tls, local_only}, odata: {url}}`. With the endpoint off, `postgres` is `{enabled: false}` |
+| GET | `/api/bi/tables` | read | `{tables: [{schema, name, description}]}`: the tables and views an outside tool can open, each model with its description. `_havn` is left out |
+| GET | `/api/bi/powerbi.pbids` | read | A Power BI data source file for the endpoint. `?mode=DirectQuery` or `Import`. 409 when the endpoint is off |
+| GET | `/api/bi/tableau.tds` | read | A Tableau data source file for one table. `?schema=gold&table=orders`. 404 for a table that does not exist, 409 when the endpoint is off |
+| GET | `/odata/` | read | The [OData feed](bi-tools.md#the-odata-feed): the tables and views the person may read |
+| GET | `/odata/$metadata` | read | Their columns and types, as CSDL |
+| GET | `/odata/{name}` | read | The rows of one, `name` being `schema_table`. `$select`, `$filter`, `$orderby`, `$top`, `$skip`, `$count=true` |
+| GET | `/odata/{name}/$count` | read | The number of rows, as plain text |
+
 ## Models
 
 | Method | Path | Permission | What it does |

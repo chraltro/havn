@@ -74,6 +74,7 @@ nav:
       - cli-reference.md
       - api-reference.md
       - sql-api.md
+      - bi-tools.md
       - flight-sql.md
       - mcp.md
 

@@ -999,7 +999,9 @@ The password must be at least 8 characters. `--role, -r` defaults to `viewer`.
 Start the web UI server.
 
 ```bash
-havn serve [--port PORT] [--host HOST] [--auth] [--watch] [--schedule] [--trusted-proxy ADDRESS]... [--env NAME] [--project PATH]
+havn serve [--port PORT] [--host HOST] [--auth] [--watch] [--schedule] [--trusted-proxy ADDRESS]...
+           [--pg-port PORT] [--pg-host HOST] [--pg-cert FILE] [--pg-key FILE] [--pg-tls MODE]
+           [--env NAME] [--project PATH]
 ```
 
 | Flag | Default | Description |
@@ -1010,10 +1012,17 @@ havn serve [--port PORT] [--host HOST] [--auth] [--watch] [--schedule] [--truste
 | `--watch, -w` | false | Rebuild models when their files change |
 | `--schedule, -s` | false | Run [schedules](scheduler.md) in the server. Also `HAVN_SCHEDULE=1` in the environment |
 | `--trusted-proxy` | none | Address or network of a reverse proxy whose `X-Forwarded-For` is believed; repeatable. See [Behind a reverse proxy](auth.md#behind-a-reverse-proxy) |
+| `--pg-port` | off | Port of the [PostgreSQL endpoint](bi-tools.md) for Power BI, Tableau and other PostgreSQL clients. Also `HAVN_PG_PORT` |
+| `--pg-host` | the `--host` | Address the endpoint listens on. Also `HAVN_PG_HOST` |
+| `--pg-cert`, `--pg-key` | none | Certificate and private key (PEM) for encrypted connections. Also `HAVN_PG_CERT`, `HAVN_PG_KEY` |
+| `--pg-tls` | `required` | `required`, `proxy` or `off`: who may connect without encryption. See [Encryption](bi-tools.md#encryption). Also `HAVN_PG_TLS` |
 | `--env, -e` | none | Environment to use |
 
 A server that listens on another address than this machine's own without
 `--auth` prints a warning: everyone who can reach it is an admin.
+
+The `--pg-*` options can also be set under `server.postgres` in
+[`project.yml`](configuration.md#server).
 
 ## Environments and Packages
 

@@ -265,6 +265,41 @@ def is_password_of(conn: duckdb.DuckDBPyConnection, username: str, password: str
         password, row[0], row[1], row[2] if row[2] is not None else LEGACY_PBKDF2_ITERATIONS)
 
 
+def verify_login(conn: duckdb.DuckDBPyConnection, username: str, password: str) -> dict | None:
+    """The user ``password`` belongs to, as ``validate_token`` describes one, or None.
+
+    For a door that signs in with every connection (the PostgreSQL endpoint):
+    it issues no token and writes nothing. A wrong password and an unknown
+    username cost the same hashing, as in :func:`authenticate`.
+    """
+    from havn.engine.database import meta_column_exists
+
+    row = None
+    # Looked for first: a database from before sign-in has no such table, and
+    # one from an older havn lacks the newer columns until somebody signs in
+    # on the web, which adds them.
+    if meta_column_exists(conn, "users", "attributes") and meta_column_exists(conn, "users", "password_iterations"):
+        row = conn.execute(
+            "SELECT password_hash, password_salt, password_iterations, role, display_name, attributes "
+            "FROM _havn.users WHERE username = ?",
+            [username],
+        ).fetchone()
+    if not row:
+        _pbkdf2(password, os.urandom(32), PBKDF2_ITERATIONS)
+        return None
+    stored_iterations = row[2] if row[2] is not None else LEGACY_PBKDF2_ITERATIONS
+    if not _verify_password(password, row[0], row[1], stored_iterations):
+        if stored_iterations < PBKDF2_ITERATIONS:
+            _pbkdf2(password, os.urandom(32), PBKDF2_ITERATIONS - stored_iterations)
+        return None
+    return {
+        "username": username,
+        "role": row[3],
+        "display_name": row[4],
+        "attributes": _decode_attributes(row[5]),
+    }
+
+
 def _issue_token(
     conn: duckdb.DuckDBPyConnection, username: str, current_hashes: list[str]
 ) -> str | None:

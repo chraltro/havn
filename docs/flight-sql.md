@@ -34,7 +34,7 @@ import polars as pl
 df = pl.from_arrow(table)
 ```
 
-This is plain Arrow Flight. The Flight SQL drivers for JDBC, ODBC and ADBC wrap the query in a message that havn does not read, so they do not work.
+This is plain Arrow Flight. The Flight SQL drivers for JDBC, ODBC and ADBC wrap the query in a message that havn does not read, so they do not work. For Power BI, Tableau and other tools that want a database to connect to, use the [PostgreSQL endpoint](bi-tools.md).
 
 ## Access
 

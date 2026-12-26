@@ -29,6 +29,14 @@ class Viewer:
         """Whether havn's own tables (users, tokens, the log of who did what) are open. Never to an agent."""
         return self.role == "admin" and not self.agent
 
+    @property
+    def sees_internal(self) -> bool:
+        """Whether a query may read havn's own tables. An account locked to the simple view may not:
+        its lock keeps it to the simple view's pages, and a door for outside tools must not give it more."""
+        from havn.engine.wizard.access import is_simple_only
+
+        return self.is_admin and not is_simple_only({"attributes": self.attributes})
+
     def cache_key(self) -> tuple:
         """Everything that can change what this viewer sees."""
         attrs = tuple(sorted((str(k), repr(v)) for k, v in (self.attributes or {}).items()))

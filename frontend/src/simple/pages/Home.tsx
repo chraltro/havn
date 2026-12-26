@@ -179,6 +179,9 @@ export default function Home() {
               {t("exports.title")}
             </Link>
           )}
+          <Link className="sv-textlink" href="/simple/connect">
+            {t("connect.link")}
+          </Link>
         </p>
       </PageFoot>
     </div>

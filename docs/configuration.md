@@ -150,9 +150,19 @@ job means the server's local time even when the project default is a zone.
 ```yaml
 server:
   trusted_proxies: [172.18.0.0/16]   # whose X-Forwarded-For is believed
+  postgres:                          # the endpoint for Power BI, Tableau and other PostgreSQL clients
+    port: 5432                       # off when not given
+    host: 0.0.0.0                    # default: the web server's host
+    cert: certs/fullchain.pem        # relative to the project folder
+    key: certs/privkey.pem
+    tls: required                    # required, proxy or off
+    public_host: data.example.com    # the address people connect to, when it differs
+    public_port: 5432
 ```
 
 See [Behind a reverse proxy](auth.md#behind-a-reverse-proxy). `havn serve --trusted-proxy` replaces the list.
+
+`postgres` is described in [Power BI, Tableau and Excel](bi-tools.md). The `--pg-*` options of `havn serve` and the `HAVN_PG_*` environment variables come before these values.
 
 ## Packages
 

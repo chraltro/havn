@@ -857,3 +857,20 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 .sv-open li.sv-open-shown { flex-wrap: wrap; }
 .sv-open-view { flex: 0 0 100%; margin-top: var(--sv-2); }
 .sv-made > [data-fileview], .sv-made > img, .sv-made > iframe { margin-top: var(--sv-2); }
+
+/* ── Power BI, Excel and Tableau ── */
+
+.sv-connect-state { max-width: 76ch; }
+.sv-connect-state code { font: inherit; white-space: nowrap; }
+.sv-connect .sv-section > .sv-btn { margin-top: var(--sv-2); }
+.sv-connect .sv-made { margin-top: 0; }
+.sv-connect-rows > li { display: flex; align-items: center; gap: var(--sv-2) var(--sv-3); }
+.sv-connect-rows > li > span:not(.sv-small) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sv-connect-rows .sv-btn { flex: none; }
+.sv-connect-details > li > .sv-small { flex: 0 0 96px; }
+.sv-connect-steps { margin-top: var(--sv-4); color: var(--sv-soft); }
+.sv-connect-steps > li { padding: var(--sv-1) 0; border-top: 0; }
+@media (max-width: 560px) {
+  .sv-connect-rows:not(.sv-connect-details) > li { flex-wrap: wrap; }
+  .sv-connect-rows:not(.sv-connect-details) > li > span { flex-basis: 100%; }
+}

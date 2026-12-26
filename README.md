@@ -129,6 +129,9 @@ havn serve          # http://localhost:3000
 havn serve --auth   # with role-based access control
 ```
 
+### Power BI, Tableau and Excel
+`havn serve --pg-port 5432` answers PostgreSQL clients, and `/odata/` is a feed Excel reads. Both go through havn's query layer: each person signs in as their havn user, masked columns stay masked and row policies apply. See [Power BI, Tableau and Excel](docs/bi-tools.md).
+
 ### Data Connectors
 Load data from Postgres, MySQL, BigQuery, Snowflake, Redshift, Databricks, Stripe, HubSpot, Shopify, Tripletex, Google Sheets, Excel and CSV files, S3/GCS, REST APIs and webhooks, from the CLI or the web UI. See [Connectors](docs/connectors.md).
 

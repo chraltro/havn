@@ -409,7 +409,7 @@ class GovernedSession:
             kind = (tree.args.get("kind") or "").upper()
             if kind in ("FUNCTION", "MACRO", "TABLE MACRO", "SECRET", "PERSISTENT SECRET") or "MACRO" in kind:
                 raise GovernanceError("Creating macros, functions and secrets is not available in governed sessions.")
-        if _targets_internal(tree) and not self.viewer.is_admin:
+        if _targets_internal(tree) and not self.viewer.sees_internal:
             raise GovernanceError("The _havn schema holds havn's own metadata and is admin-only.")
         if isinstance(tree, exp.Create) and (tree.args.get("kind") or "").upper() == "VIEW":
             # A view's body is stored, not run; every read of it is governed.

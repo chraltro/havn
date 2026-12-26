@@ -9,6 +9,7 @@ import Heading from "./parts/Heading";
 import Link from "./parts/Link";
 import Notice from "./parts/Notice";
 import Answer from "./pages/Answer";
+import Connect from "./pages/Connect";
 import Dashboard from "./pages/Dashboard";
 import Dashboards from "./pages/Dashboards";
 import Export from "./pages/Export";
@@ -56,6 +57,8 @@ function Page() {
       return <Exports />;
     case "export":
       return <Export key={route.name} name={route.name} />;
+    case "connect":
+      return <Connect />;
     case "report_setup":
       return <ReportSetup key={route.id} id={route.id} />;
     default:

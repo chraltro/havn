@@ -4,6 +4,7 @@ import SortableTable from "./SortableTable";
 import { useHintTriggerFn } from "./HintSystem";
 import LoadError from "./LoadError";
 import usePhone from "./usePhone";
+import BiConnectDialog from "./BiConnectDialog";
 
 // Split a qualified name into [schema, table] on the LAST dot, so
 // catalog-qualified names (e.g. DuckLake "__ducklake.foo.orders") keep the
@@ -33,6 +34,7 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
   // schema.table -> { description, columns: { col_name -> description }, grain, owner }
   const [docsMap, setDocsMap] = useState({});
   const [showDocs, setShowDocs] = useState(true);
+  const [connecting, setConnecting] = useState(false);
 
   // Load masking policies once on mount, build lookup map
   useEffect(() => {
@@ -237,9 +239,14 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
 
     return (
       <div style={{ padding: "20px 24px", overflow: "auto", height: "100%" }}>
-        <div style={{ fontSize: 15, fontWeight: 700, color: "var(--havn-text)", marginBottom: 4, letterSpacing: "-0.01em" }}>Warehouse</div>
-        <div style={{ fontSize: 12, color: "var(--havn-text-secondary)", marginBottom: 20 }}>
-          {tables.length} table{tables.length !== 1 ? "s" : ""} across {schemaNames.length} schema{schemaNames.length !== 1 ? "s" : ""}
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 20 }}>
+          <div>
+            <div style={{ fontSize: 15, fontWeight: 700, color: "var(--havn-text)", marginBottom: 4, letterSpacing: "-0.01em" }}>Warehouse</div>
+            <div style={{ fontSize: 12, color: "var(--havn-text-secondary)" }}>
+              {tables.length} table{tables.length !== 1 ? "s" : ""} across {schemaNames.length} schema{schemaNames.length !== 1 ? "s" : ""}
+            </div>
+          </div>
+          <button type="button" onClick={() => setConnecting(true)} style={st.actionBtn}>Connect a BI tool</button>
         </div>
         {schemaNames.map(schema => (
           <div key={schema} style={{ marginBottom: 20 }}>
@@ -270,6 +277,7 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
             </div>
           </div>
         ))}
+        {connecting && <BiConnectDialog tables={tables} onClose={() => setConnecting(false)} />}
       </div>
     );
   }
@@ -308,6 +316,7 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
           {onQueryTable && (
             <button onClick={handleQueryTable} style={st.actionBtnPrimary}>Query this table</button>
           )}
+          <button type="button" onClick={() => setConnecting(true)} style={st.actionBtn}>Connect a BI tool</button>
           <button onClick={loadStats} disabled={statsLoading} style={st.actionBtn}>
             {statsLoading ? "Loading..." : stats ? "Refresh stats" : "Show stats"}
           </button>
@@ -432,6 +441,7 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
           />
         </div>
       )}
+      {connecting && <BiConnectDialog table={selectedTable} tables={tables || []} onClose={() => setConnecting(false)} />}
     </div>
   );
 }

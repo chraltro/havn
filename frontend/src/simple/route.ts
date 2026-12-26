@@ -17,6 +17,7 @@ export type Route =
   | { page: "report"; id: string }
   | { page: "exports" }
   | { page: "export"; name: string }
+  | { page: "connect" }
   | { page: "missing" };
 
 function decode(part: string): string | null {
@@ -49,6 +50,7 @@ export function matchRoute(pathname: string, search = ""): Route {
     return { page: "missing" };
   }
   if (parts.length === 1 && parts[0] === "exports") return { page: "exports" };
+  if (parts.length === 1 && parts[0] === "connect") return { page: "connect" };
   const value = parts.length === 2 ? decode(parts[1]) : null;
   if (value && parts[0] === "exports") return { page: "export", name: value };
   if (value && parts[0] === "new") return { page: "wizard", id: value };

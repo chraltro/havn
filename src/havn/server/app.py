@@ -466,6 +466,8 @@ from havn.server.routes.simple import router as simple_router  # noqa: E402
 from havn.server.routes.simple_dashboards import router as simple_dashboards_router  # noqa: E402
 from havn.server.routes.simple_exports import router as simple_exports_router  # noqa: E402
 from havn.server.routes.simple_reports import router as simple_reports_router  # noqa: E402
+from havn.server.routes.bi import router as bi_router  # noqa: E402
+from havn.server.routes.odata import router as odata_router  # noqa: E402
 
 app.include_router(auth_router)
 app.include_router(files_router)
@@ -518,6 +520,8 @@ app.include_router(simple_router)
 app.include_router(simple_dashboards_router)
 app.include_router(simple_exports_router)
 app.include_router(simple_reports_router)
+app.include_router(bi_router)
+app.include_router(odata_router)
 
 # Register WebSocket endpoints (can't use APIRouter for WebSocket)
 register_websocket(app)

@@ -69,5 +69,6 @@ The statement runs on the server's own connection and may write: `CREATE`, `INSE
 
 ## Related Pages
 
+- [Power BI, Tableau and Excel](bi-tools.md): the PostgreSQL endpoint and the OData feed
 - [Arrow Flight SQL](flight-sql.md): Arrow over gRPC
 - [API Reference](api-reference.md): every other endpoint

@@ -82,6 +82,12 @@ class QueryIdentity:
             agent=user.get("agent") is True,
         )
 
+    def sees_internal(self) -> bool:
+        """Whether havn's own tables are open: to an admin, not to an agent, not to an account locked to the simple view."""
+        from havn.engine.wizard.access import is_simple_only
+
+        return self.role == "admin" and not self.agent and not is_simple_only({"attributes": self.attributes})
+
     def cache_key(self) -> str:
         """Key for caching results per identity.
 
@@ -174,7 +180,7 @@ def prepare_governed_sql(
     from havn.engine.sql_safety import ReadOnlyQueryError, validate_read_only_query
 
     try:
-        validate_read_only_query(sql, admin=identity.role == "admin" and not identity.agent, conn=conn)
+        validate_read_only_query(sql, admin=identity.sees_internal(), conn=conn)
     except ReadOnlyQueryError as e:
         raise GovernedQueryError(e.status_code, str(e)) from e
 
@@ -191,7 +197,7 @@ def prepare_governed_sql(
     if final_sql != sql:
         # Validate what actually runs, not only what was sent.
         try:
-            validate_read_only_query(final_sql, admin=identity.role == "admin" and not identity.agent, conn=conn)
+            validate_read_only_query(final_sql, admin=identity.sees_internal(), conn=conn)
         except ReadOnlyQueryError as e:
             raise GovernedQueryError(e.status_code, str(e)) from e
     return PreparedQuery(original_sql=sql, sql=final_sql, governed=governed)
@@ -359,7 +365,7 @@ def run_governed_query(
     fetch_cap = effective_limit if effective_limit is not None else row_cap
     if wrapped != prepared.sql:
         try:
-            validate_read_only_query(wrapped, admin=identity.role == "admin" and not identity.agent, conn=conn)
+            validate_read_only_query(wrapped, admin=identity.sees_internal(), conn=conn)
         except ReadOnlyQueryError as e:
             raise GovernedQueryError(e.status_code, str(e)) from e
 
@@ -440,3 +446,137 @@ def run_governed_query(
         "limit": effective_limit,
         "duration_ms": duration_ms,
     }
+
+
+class GovernedCursor:
+    """An open, governed result that is read in batches.
+
+    For a caller that sends rows on as they arrive (the PostgreSQL endpoint)
+    instead of holding the whole result. Values are the Python objects DuckDB
+    returns, not the JSON-ready ones of :func:`run_governed_query`.
+    """
+
+    def __init__(self, conn: duckdb.DuckDBPyConnection, prepared: PreparedQuery,
+                 identity: QueryIdentity, timeout_s: float):
+        self._conn = conn
+        self._prepared = prepared
+        self._identity = identity
+        self._timeout_s = timeout_s
+        self._timed_out = False
+        self.columns: list[str] = []
+        self.column_types: list[str] = []
+        self.row_count = 0
+
+    @property
+    def post_masked(self) -> bool:
+        """Whether a value may have been replaced after the query, so it need not match its column's type."""
+        governed = self._prepared.governed
+        return governed is not None and governed.needs_post_mask
+
+    def _expire(self) -> None:
+        self._timed_out = True
+        try:
+            self._conn.interrupt()
+        except Exception:
+            pass
+
+    def _guarded(self, call):
+        """Run one call into DuckDB under the timeout. A slow reader does not count against it."""
+        timer = threading.Timer(self._timeout_s, self._expire)
+        timer.daemon = True
+        timer.start()
+        try:
+            return call()
+        except duckdb.InterruptException as e:
+            if self._timed_out:
+                raise GovernedQueryError(
+                    408, f"Query exceeded {self._timeout_s}s timeout. Try adding filters or a LIMIT clause.",
+                ) from e
+            raise GovernedQueryError(408, "Query was cancelled") from e
+        except duckdb.Error as e:
+            raise GovernedQueryError(400, str(e)) from e
+        finally:
+            timer.cancel()
+
+    def _open(self, params) -> None:
+        result = self._guarded(lambda: self._conn.execute(self._prepared.sql, params))
+        description = result.description or []
+        self.columns = [d[0] for d in description]
+        self.column_types = [str(d[1]) for d in description]
+
+    def fetch(self, size: int) -> list[list]:
+        """The next ``size`` rows at most; an empty list when the result is read."""
+        rows = self._guarded(lambda: self._conn.fetchmany(size))
+        if not rows:
+            return []
+        self.row_count += len(rows)
+        out = [list(r) for r in rows]
+        if self.post_masked:
+            out = apply_post_query_governance(self._prepared, self.columns, out, self._identity, self._conn)
+        return out
+
+    def cancel(self) -> None:
+        """Stop the query from another thread."""
+        try:
+            self._conn.interrupt()
+        except Exception:
+            pass
+
+
+@contextmanager
+def open_governed_cursor(
+    conn: duckdb.DuckDBPyConnection,
+    sql: str,
+    identity: QueryIdentity,
+    *,
+    params: dict | list | None = None,
+    timeout_s: float | None = None,
+    task_label: str | None = None,
+    project_dir: Path | None = None,
+) -> Iterator[GovernedCursor]:
+    """Run a read-only query as ``identity`` and hand back its rows in batches.
+
+    The same validation, governance rewrites, read-only transaction, resource
+    slot and post-query masking as :func:`run_governed_query`, without the row
+    cap: the caller reads as far as it wants and the result is never held
+    whole. ``conn`` is busy until the block is left.
+
+    Raises :class:`GovernedQueryError` as :func:`run_governed_query` does.
+    """
+    from havn.engine.query_governor import get_timeout_for_role
+    from havn.engine.resource_manager import current_task, get_resource_manager
+
+    prepared = prepare_governed_sql(conn, sql, identity, params=params, project_dir=project_dir)
+    query_timeout = timeout_s if timeout_s is not None else get_timeout_for_role(identity.role)
+    cursor = GovernedCursor(conn, prepared, identity, query_timeout)
+    manager = get_resource_manager()
+    with manager.acquire_sync("query", task_label or f"sql:{sql[:60]}", conn=conn):
+        task = current_task()
+        if task is not None:
+            manager.register_cancel(task.task_id, conn.interrupt)
+        with read_only_execution(conn):
+            cursor._open(params)
+            yield cursor
+
+
+def describe_governed_query(
+    conn: duckdb.DuckDBPyConnection,
+    sql: str,
+    identity: QueryIdentity,
+    *,
+    params: dict | list | None = None,
+    project_dir: Path | None = None,
+) -> tuple[list[str], list[str], bool]:
+    """``(columns, column_types, post_masked)`` of a query's result, without running it.
+
+    What is described is the SQL as it would run for ``identity``, so a query
+    that would be refused is refused here too.
+    """
+    prepared = prepare_governed_sql(conn, sql, identity, params=params, project_dir=project_dir)
+    try:
+        with read_only_execution(conn):
+            rows = conn.execute("DESCRIBE " + prepared.sql.strip().rstrip(";"), params).fetchall()
+    except duckdb.Error as e:
+        raise GovernedQueryError(400, str(e)) from e
+    governed = prepared.governed
+    return [r[0] for r in rows], [str(r[1]) for r in rows], bool(governed is not None and governed.needs_post_mask)

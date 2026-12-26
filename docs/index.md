@@ -135,5 +135,6 @@ An assistant sidebar can answer questions about the project and change files. `h
 - [CLI Reference](cli-reference.md): every command
 - [API Reference](api-reference.md): every endpoint
 - [SQL API](sql-api.md): run SQL over HTTP
+- [Power BI, Tableau and Excel](bi-tools.md): connect outside tools to the warehouse
 - [Flight SQL](flight-sql.md): fetch many rows as Arrow
 - [MCP Server](mcp.md): tools for AI agents
