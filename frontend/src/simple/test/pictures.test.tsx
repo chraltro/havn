@@ -193,6 +193,15 @@ describe("a tile", () => {
     expect(screen.queryByText(/av 5/)).not.toBeInTheDocument();
   });
 
+  it("says why a pie was drawn as bars", () => {
+    const below = tile({ form: "pie", points: undefined, value: 5, picture: { ...lowest, rows: [["Eide", 9, 900], ["Lie", -4, 50]] } });
+    const { rerender } = show(<Tile tile={below} />);
+    expect(screen.getByText(/Et kakediagram kan bare vise tall over null/)).toBeInTheDocument();
+    expect(screen.getByText("Eide")).toBeInTheDocument();
+    rerender(<Tile tile={{ ...below, form: "bars" }} />);
+    expect(screen.queryByText(/kakediagram/)).toBeNull();
+  });
+
   it("goes empty with the period and comes back", () => {
     const bars: [string, number][] = [["Oslo", 30], ["Molde", 20]];
     const list = tile({ form: "bars", points: undefined, bars, bar_count: 2, value: 50, in_period: true });

@@ -639,6 +639,31 @@ describe("the shell", () => {
     expect(await screen.findByRole("form", { name: "Sign in" })).toBeInTheDocument();
   });
 
+  it("signs out from the settings, and asks for the sign-in again", async () => {
+    localStorage.setItem("havn_token", "t");
+    const { user } = await visit(
+      "/simple/settings",
+      (at) =>
+        at === "GET /auth/me"
+          ? { body: { username: "kari", role: "admin", display_name: "Kari Nordmann" } }
+          : at === "GET /simple/settings"
+            ? { body: { can_manage: false } }
+            : { status: 404, body: {} },
+      CONFIG,
+      true,
+    );
+    await user.click(await screen.findByRole("button", { name: "Logg ut Kari Nordmann" }));
+    expect(await screen.findByRole("form", { name: /Logg inn|Sign in/ })).toBeInTheDocument();
+    expect(localStorage.getItem("havn_token")).toBeNull();
+    expect(window.location.pathname).toBe("/simple");
+  });
+
+  it("has no sign-out where nobody signs in", async () => {
+    await visit("/simple/settings", (at) => (at === "GET /simple/settings" ? { body: { can_manage: false } } : { status: 404, body: {} }));
+    await screen.findByRole("heading", { name: "Innstillinger" });
+    expect(screen.queryByRole("button", { name: /^Logg ut/ })).toBeNull();
+  });
+
   it("links to the engineer view only for an account that may open it", async () => {
     const as = async (attributes: Record<string, unknown>) => {
       localStorage.setItem("havn_token", "t");

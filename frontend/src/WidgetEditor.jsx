@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from "react"
 import { api } from "./api";
 import { useDashboard } from "./DashboardContext";
 import { describedBy, isLinked } from "./widgetSource";
+import { amountColumn, categoryColumn, tablesBySchema } from "./widgetPresets";
 import { analyzeColumns, detectBestChart, pivotByColor } from "./charts/columns";
 import { DARK, LIGHT, ownColor, plainColor, surface } from "./charts/style";
 import { CHART_TYPES } from "./charts/types";
@@ -77,7 +78,7 @@ const DATE_GROUPING_OPTIONS = [
 // SQL Generator — builds SQL from visual config
 // ---------------------------------------------------------------------------
 
-function buildSQL(config) {
+export function buildSQL(config) {
   const { table, columns, aggregations, dateGrouping, filters, orderBy, limit, calculatedFields } = config;
   if (!table || columns.length === 0) return "";
 
@@ -152,6 +153,10 @@ function buildSQL(config) {
       if (dg && col && isTemporal(col.type)) {
         return `DATE_TRUNC('${dg}', ${o.column}) ${o.dir}`;
       }
+      // A column that is added up is sorted by its sum: the rows it is the sum of are gone.
+      const agg = col && effectiveAgg[col.name];
+      if (agg === "COUNT_DISTINCT") return `COUNT(DISTINCT ${o.column}) ${o.dir}`;
+      if (agg) return `${agg}(${o.column}) ${o.dir}`;
       return `${o.column} ${o.dir}`;
     });
 
@@ -232,6 +237,7 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
     savedVisual?.columnDisplayNames || {}
   );
   const [tableSearch, setTableSearch] = useState("");
+  const [systemTables, setSystemTables] = useState(false);
   const [sampleData, setSampleData] = useState(null);
 
   // Preview
@@ -490,24 +496,23 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
 
   // Quick presets for aggregations
   function applyPreset(preset) {
+    const textCol = categoryColumn(tableColumns, c => !isNumeric(c.type) && !isTemporal(c.type) && !/^BOOLEAN/i.test(c.type))
+      || tableColumns.find(c => !isNumeric(c.type) && !isTemporal(c.type));
+    const numCol = amountColumn(tableColumns, c => isNumeric(c.type));
     if (preset === "count_all") {
-      const textCol = tableColumns.find(c => !isNumeric(c.type) && !isTemporal(c.type));
-      const numCol = tableColumns.find(c => isNumeric(c.type));
       if (textCol) {
         setSelectedColumns([textCol, numCol || textCol]);
         if (numCol) setAggregations({ [numCol.name]: "COUNT" });
         else setAggregations({ [textCol.name]: "COUNT" });
       }
     } else if (preset === "sum_by") {
-      const numCols = tableColumns.filter(c => isNumeric(c.type));
-      const textCol = tableColumns.find(c => !isNumeric(c.type) && !isTemporal(c.type));
-      if (numCols.length && textCol) {
-        setSelectedColumns([textCol, numCols[0]]);
-        setAggregations({ [numCols[0].name]: "SUM" });
+      if (numCol && textCol) {
+        setSelectedColumns([textCol, numCol]);
+        setAggregations({ [numCol.name]: "SUM" });
+        setOrderBy([{ column: numCol.name, dir: "DESC" }]);
       }
     } else if (preset === "trend") {
       const dateCol = tableColumns.find(c => isTemporal(c.type));
-      const numCol = tableColumns.find(c => isNumeric(c.type));
       if (dateCol && numCol) {
         setSelectedColumns([dateCol, numCol]);
         setAggregations({ [numCol.name]: "SUM" });
@@ -516,10 +521,9 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
         setChartType("line");
       }
     } else if (preset === "top_10") {
-      const numCol = tableColumns.find(c => isNumeric(c.type));
-      const textCol = tableColumns.find(c => !isNumeric(c.type) && !isTemporal(c.type));
       if (numCol && textCol) {
         setSelectedColumns([textCol, numCol]);
+        setAggregations({ [numCol.name]: "SUM" });
         setOrderBy([{ column: numCol.name, dir: "DESC" }]);
         setRowLimit(10);
       }
@@ -527,17 +531,13 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
   }
 
   // Group tables by schema
-  const groupedTables = useMemo(() => {
-    const filtered = tableSearch
-      ? allTables.filter(t => `${t.schema}.${t.name}`.toLowerCase().includes(tableSearch.toLowerCase()))
-      : allTables;
-    const groups = {};
-    for (const t of filtered) {
-      if (!groups[t.schema]) groups[t.schema] = [];
-      groups[t.schema].push(t);
-    }
-    return groups;
-  }, [allTables, tableSearch]);
+  const { groups: groupedTables, hidden: hiddenTables } = useMemo(() => {
+    const term = tableSearch.toLowerCase();
+    const filtered = term ? allTables.filter(t => `${t.schema}.${t.name}`.toLowerCase().includes(term)) : allTables;
+    // A search looks everywhere, and a table that is already chosen stays in the list.
+    const system = systemTables || !!term || (!!selectedTable && tablesBySchema([selectedTable]).hidden > 0);
+    return tablesBySchema(filtered, { system });
+  }, [allTables, tableSearch, systemTables, selectedTable]);
 
   // Chart type groups
   const typeGroups = useMemo(() => {
@@ -598,6 +598,8 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
             {mode === "visual" ? (
               <VisualBuilder
                 groupedTables={groupedTables}
+                hiddenTables={hiddenTables}
+                showSystemTables={() => setSystemTables(true)}
                 tableSearch={tableSearch}
                 setTableSearch={setTableSearch}
                 selectedTable={selectedTable}
@@ -708,7 +710,7 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
 // ---------------------------------------------------------------------------
 
 function VisualBuilder({
-  groupedTables, tableSearch, setTableSearch,
+  groupedTables, hiddenTables, showSystemTables, tableSearch, setTableSearch,
   selectedTable, setSelectedTable, onTableChange, tableColumns, tableError, onRetryTable, selectedColumns,
   toggleColumn, selectAllColumns, selectNoColumns, quickSelectNumeric,
   aggregations, setAggregations, dateGrouping, setDateGrouping,
@@ -786,6 +788,11 @@ function VisualBuilder({
           ))}
           {Object.keys(groupedTables).length === 0 && (
             <div style={st.emptyMsg}>No tables found</div>
+          )}
+          {hiddenTables > 0 && (
+            <button style={st.systemTables} onClick={showSystemTables}>
+              Show havn's own {hiddenTables} tables
+            </button>
           )}
         </div>
       </div>}
@@ -2016,6 +2023,7 @@ const st = {
   tableItem: { display: "flex", alignItems: "center", gap: 6, width: "100%", background: "none", border: "none", color: "var(--havn-text)", cursor: "pointer", padding: "4px 8px", fontSize: 13, textAlign: "left", borderRadius: 4 },
   tableItemActive: { background: "var(--havn-accent)", color: "var(--havn-on-accent)" },
   tableIcon: { fontSize: 12, opacity: 0.5 },
+  systemTables: { display: "block", width: "100%", marginTop: 6, padding: "6px 8px", background: "none", border: "none", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: 12, textAlign: "left" },
   emptyMsg: { padding: 12, color: "var(--havn-text-secondary)", fontSize: 13, textAlign: "center" },
 
   // Column picker (merged with configuration)

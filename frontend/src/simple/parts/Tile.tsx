@@ -8,7 +8,7 @@ import { useCopy } from "../context";
 import type { Form, Tile as TileData, TileChange } from "../dashboards";
 import { cell, isNumeric, lastMonth, when, whole } from "../format";
 import { ofOne } from "../chartLook";
-import { columnLabel } from "../strings";
+import { columnLabel, type StringId } from "../strings";
 import { besideFigure, checksLine, figureOf, trustLine, unfinishedText } from "../summary";
 import type { Locale, Picture as PictureData, Table } from "../types";
 import Link from "./Link";
@@ -187,6 +187,11 @@ export function TileBody({ tile, large = 0, said, plain, href }: { tile: TileDat
         </p>
       )}
       <TileCaveat text={tile.caveat} href={href} />
+      {picture && picture.form !== form && (
+        <p className="sv-tile-apart">
+          {form === "pie" ? t("tile.no_pie") : t("tile.other_form", { asked: t(`form.${form}` as StringId), drawn: t(`form.${picture.form}` as StringId) })}
+        </p>
+      )}
       {picture && (
         <Picture
           picture={drawn ? { ...picture, rows: drawn.items, shown: drawn.items.length, ends: drawn.ends } : picture}

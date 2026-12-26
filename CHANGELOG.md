@@ -4,7 +4,28 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **The numbers of an answer can be downloaded.** "Download the numbers" under
+  the table of an answer in the simple view saves it as a CSV file that Excel
+  opens, without a column the reader may not see.
+- **The simple view has a way to sign out**, under Settings.
+
 ### Fixed
+
+- **Sorting a summed column in the visual widget builder.** A sort on a column
+  that was added up, averaged or counted gave a query the database refused.
+  It is now sorted by the sum.
+- **"Sum by category" and "Top 10" in the widget builder split by a name.** The
+  shortcuts took the first text column, which is often an id, and drew a bar per
+  row. They now take a column that names things before one that tells rows
+  apart, add the amount up, and sort by it.
+- **A pie that cannot be drawn says so.** Choosing a pie for numbers below zero
+  on a tile showed bars with no word about why.
+- **A new dashboard stays open while it is filled.** In the simple view, adding
+  the first answer to an empty dashboard closed the list of answers to add.
+- **Back closes the rows behind a number** in the simple view. It used to leave
+  the answer. Going back to a dashboard now lands where the page was left.
 
 - **The period on a dashboard reaches a split with no step of time in it.** A
   tile such as "Revenue per city" showed everything there is, whatever period
@@ -24,6 +45,9 @@ All notable changes to havn are documented in this file.
 
 ### Changed
 
+- **The table list in the widget builder starts with your own tables**, finished
+  ones first. havn's own bookkeeping tables are behind a button at the end, and a
+  search still finds them.
 - **A short list is shown whole.** A tile showed "the 8 largest of 11". A list
   is now cut only when that leaves out at least half as many names as it shows,
   so a tile shows up to twelve and an answer up to fifteen before it is cut.

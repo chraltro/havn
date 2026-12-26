@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import FocusTrap from "../../FocusTrap";
 import { useCopy } from "../context";
@@ -32,6 +32,8 @@ function without(table: Drill, names: string[]): Drill {
   return { ...table, columns: keep.map((i) => table.columns[i]), rows: table.rows.map((r) => keep.map((i) => r[i])) };
 }
 
+let sheets = 0;
+
 export default function DrillPanel({ at, load, onClose }: Props) {
   const { locale, t } = useCopy();
   const title = useId();
@@ -55,6 +57,21 @@ export default function DrillPanel({ at, load, onClose }: Props) {
     const root = document.documentElement;
     root.classList.add("sv-locked");
     return () => root.classList.remove("sv-locked");
+  }, []);
+
+  // The phone's Back closes the sheet, as it closes anything that came up over a page.
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const back = () => close.current();
+    sheets += 1;
+    if (!window.history.state?.sheet) window.history.pushState({ sheet: true }, "");
+    window.addEventListener("popstate", back);
+    return () => {
+      sheets -= 1;
+      window.removeEventListener("popstate", back);
+      setTimeout(() => !sheets && window.history.state?.sheet && window.history.back(), 0);
+    };
   }, []);
 
   const shown = amount(locale, at.value, at.type, at.places);

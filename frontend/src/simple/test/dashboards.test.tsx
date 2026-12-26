@@ -233,6 +233,24 @@ describe("changing a dashboard", () => {
     expect(screen.queryByRole("button", { name: "Legg til Utestående per kunde" })).toBeNull();
   });
 
+  it("stays open for the next answer after the first one on an empty dashboard", async () => {
+    let filled = false;
+    const full = board();
+    serve((at) => {
+      if (at.startsWith(`GET ${AT}`)) return { body: filled ? full : { ...full, tiles: [] } };
+      if (at.startsWith("GET /simple/dashboards?")) return { body: list() };
+      if (at.startsWith(`POST ${AT}/tiles`)) filled = true;
+      return { body: { added: "w1" } };
+    });
+    show(<Dashboard id={ID} />);
+    const user = userEvent.setup();
+    await user.click((await screen.findAllByRole("button", { name: "Legg til Omsetning per måned" }))[0]);
+    expect(await screen.findByRole("button", { name: "Ferdig" })).toBeInTheDocument();
+    expect(names().length).toBe(full.tiles.length);
+    await user.click(screen.getByRole("button", { name: "Ferdig" }));
+    expect(screen.getByRole("button", { name: "Endre" })).toBeInTheDocument();
+  });
+
   it("says so when a change was not saved, and shows what the server has", async () => {
     const { user } = await editing(board(), () => ({ status: 403, body: { detail: "Dashbordet er publisert." } }));
     await user.click(screen.getByRole("button", { name: `Flytt ${board().tiles[0].title} bakover` }));

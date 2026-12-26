@@ -211,6 +211,7 @@ function EditedTile({ tile, at, total, edits, handle, editor }: { tile: TileData
             <option value="wide">{t("tile.wide")}</option>
           </select>
         </label>
+        <div className="sv-tile-acts">
         <Button small disabled={at === 0} data-move="-1" aria-label={t("tile.earlier_named", { title })} onClick={() => edits.move(tile.id, at - 1)}>
           ←
         </Button>
@@ -231,6 +232,7 @@ function EditedTile({ tile, at, total, edits, handle, editor }: { tile: TileData
             {t("dash.engineer")}
           </ButtonLink>
         )}
+        </div>
       </div>
       <PeriodNote tile={tile} />
       <TileBody tile={tile} />

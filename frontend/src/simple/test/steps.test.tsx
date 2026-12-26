@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { STEPS } from "../steps";
 import type { Step } from "../types";
@@ -382,6 +382,22 @@ describe("result", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(number).toHaveFocus();
+  });
+
+  it("closes the rows behind a number on the browser's Back, and stays on the page", async () => {
+    serve(() => ({ body: fixtures.drill }));
+    const { user } = open(recorded("result"));
+    const before = window.location.pathname;
+    await user.click(button("Vis tallene"));
+    await user.click(button(/^293.333,74, vis radene bak$/));
+    await screen.findByRole("dialog", { name: /Radene bak 293.333,74/ });
+    expect(window.history.state).toEqual({ sheet: true });
+    act(() => {
+      window.history.replaceState(null, "");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(window.location.pathname).toBe(before);
   });
 
   it("uses the answer's own column names and unit", async () => {

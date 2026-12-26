@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useAuth } from "../../AuthContext";
 import { simple, StatusError } from "../api";
 import { useCopy } from "../context";
 import { period, whole } from "../format";
@@ -9,6 +10,7 @@ import Button, { ButtonLink } from "../parts/Button";
 import Field from "../parts/Field";
 import Heading from "../parts/Heading";
 import LoadState from "../parts/LoadState";
+import { navigate } from "../route";
 import type { Locale, May, Settings as Data } from "../types";
 import { useLoad } from "./useLoad";
 
@@ -18,6 +20,11 @@ export default function Settings() {
   const { locale, t } = useCopy();
   const look = useLook();
   const { data, failure, reload } = useLoad<Data>(() => simple.settings(), []);
+  const { authEnabled, currentUser, handleLogout } = useAuth();
+  const signOut = () => {
+    navigate("/simple", { replace: true });
+    handleLogout();
+  };
   return (
     <div className="sv-page">
       <Heading name={t("settings.title")} />
@@ -55,6 +62,7 @@ export default function Settings() {
         <ButtonLink kind="primary" href="/simple">
           {t("action.home")}
         </ButtonLink>
+        {authEnabled && currentUser && <Button onClick={signOut}>{t("settings.sign_out", { name: currentUser.display_name || currentUser.username })}</Button>}
       </ActionBar>
     </div>
   );

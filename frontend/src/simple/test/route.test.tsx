@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { isSimplePath, opensSimple, VIEW_KEY, type SimpleConfig } from "../entry";
 import { matchRoute, navigate, useRoute } from "../route";
 
@@ -42,6 +42,25 @@ describe("matchRoute", () => {
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
     expect(result.current).toEqual({ page: "sources", source: null });
+  });
+
+  it("comes back to where the page was left, once the page is tall enough again", async () => {
+    const scrolled = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const tall = (height: number) => Object.defineProperty(document.documentElement, "scrollHeight", { value: height, configurable: true });
+    window.history.replaceState(null, "", "/simple/d/1");
+    Object.defineProperty(window, "scrollY", { value: 700, configurable: true });
+    act(() => navigate("/simple/a/x"));
+    Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
+    tall(window.innerHeight);
+    act(() => {
+      window.history.replaceState(null, "", "/simple/d/1");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await new Promise((done) => requestAnimationFrame(done));
+    expect(scrolled).not.toHaveBeenCalled();
+    tall(window.innerHeight + 2000);
+    await waitFor(() => expect(scrolled).toHaveBeenCalledWith(0, 700));
+    scrolled.mockRestore();
   });
 });
 

@@ -1,9 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { useCopy } from "../context";
-import { cell, covered, dateText, decimals, measured, period } from "../format";
+import { fileName, saveFile, tableFile } from "../download";
+import { cell, covered, dateText, decimals, measured, period, whole } from "../format";
 import { figureOf, headlineSentence, unfinishedText } from "../summary";
 import type { Chart, Check, Drill, DrillParams, Explanation as Text, Headline, Table } from "../types";
 import { Caveat } from "./Basis";
+import Button from "./Button";
 import Change from "./Change";
 import ChecksSummary from "./ChecksSummary";
 import DataTable from "./DataTable";
@@ -81,6 +83,14 @@ export default function ResultView({ title, headline, explained, caveat, table, 
     <>
       {table.rows.some(canOpen) && <p className="sv-small sv-hint">{t("answer.drill_hint")}</p>}
       <DataTable table={table} label={title} openColumn={measure} canOpen={canOpen} onOpen={open} asked={chart} />
+      {table.rows.length > 0 && (
+        <p className="sv-after-table">
+          <Button small onClick={() => saveFile(fileName(title), tableFile(locale, table))}>
+            {t("answer.download")}
+          </Button>
+          <span className="sv-small sv-hint">{t(table.truncated ? "answer.download_some" : "answer.download_hint", { rows: whole(locale, table.rows.length) })}</span>
+        </p>
+      )}
     </>
   );
   // Someone who asked for a table gets it where the chart would stand, and not once more further down.

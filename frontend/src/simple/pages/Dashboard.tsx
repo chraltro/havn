@@ -102,6 +102,10 @@ export default function Dashboard({ id }: { id: string }) {
   // An empty dashboard has nothing to read, so it opens ready to be filled.
   const empty = data?.tiles.length === 0;
   const edit = !!data?.can.change && (editing || empty);
+  // Filling it is more than one answer: it stays open for the next until Done.
+  useEffect(() => {
+    if (empty) setEditing(true);
+  }, [empty]);
   useEffect(() => {
     if (edit && !list) dashboards.list(locale).then(setList, () => {});
   }, [edit, list, locale]);

@@ -259,6 +259,7 @@ h1 + .sv-lead, h1 + .sv-rows { margin-top: var(--sv-4); }
 
 /* ── What opens ── */
 
+.sv-after-table { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sv-2) var(--sv-3); margin: var(--sv-3) 0 0; }
 .sv-folds { margin-top: var(--sv-8); }
 .sv-folds > * { border-top: 1px solid var(--havn-border); }
 .sv-folds > .sv-unchecked { padding: 14px 0; }
@@ -559,6 +560,7 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-grip { flex: none; width: 28px; height: 34px; margin-left: -6px; cursor: grab; touch-action: none; background: radial-gradient(circle, var(--havn-text-secondary) 1.5px, transparent 1.7px) center / 7px 7px; background-clip: content-box; padding: 7px; }
 .sv-grip:active { cursor: grabbing; }
 .sv-tile-tools { display: flex; flex-wrap: wrap; gap: var(--sv-2); margin: var(--sv-3) 0 var(--sv-4); }
+.sv-tile-acts { display: contents; }
 .sv-dragged { z-index: 5; opacity: 0.9; pointer-events: none; transform-origin: 24px 24px; }
 .sv-dragged .sv-tile { border-color: var(--havn-accent); }
 .sv-drop-before::before, .sv-drop-after::before { content: ""; position: absolute; z-index: 4; top: 0; bottom: 0; width: 3px; background: var(--havn-accent); left: -10px; }
@@ -595,6 +597,8 @@ label.sv-option .sv-option-text { grid-column: 2; }
   .sv-cell-wide, .sv-cell-small { grid-column: auto; }
   /* One column: every tile is as wide as the page. */
   .sv-tile-size { display: none; }
+  /* Moving and removing keep a line of their own, whatever the choices above them need. */
+  .sv-tile-acts { display: flex; flex-basis: 100%; align-items: center; gap: var(--sv-2); }
   .sv-drop-before::before, .sv-drop-after::before { left: 0; right: 0; bottom: auto; top: -10px; width: auto; height: 3px; }
   .sv-drop-after::before { top: auto; bottom: -10px; }
 }

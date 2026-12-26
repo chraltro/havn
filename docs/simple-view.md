@@ -308,7 +308,10 @@ An answer shows its figure, one or two sentences, the caveat if there is one,
 and the chart. One line then says what the checks were made against and how many
 agree. A check that failed or was not done is listed above that line, open. The
 passed checks, the table, and how the number is calculated (steps, assumptions,
-tables read) open on request.
+tables read) open on request. Under the table, "Download the numbers" saves it
+as a CSV file that Excel opens: with semicolons and decimal commas in Norwegian,
+commas and points in English, and without a column you may not see. A number in
+the table opens the rows behind it, and the browser's Back closes them again.
 
 The chart shows what was asked:
 
@@ -389,7 +392,9 @@ columns, bars, a pie or a table, or split by name over time, among the forms its
 answer can be drawn in. Choose whether it is per day, week, month, quarter or
 year and how many rows it shows, make it narrow or wide, give it another name,
 remove it, and move it by dragging or with the arrow buttons. Every change is saved as
-it is made.
+it is made. A form the numbers cannot take is drawn as the nearest one, and the
+tile says why: a pie of numbers below zero stands as bars. A dashboard that
+starts empty stays open for the next answer until "Done".
 
 - **One period for the whole page**: the last 12 months, this year, last year,
   all, any year, quarter or month there is data for, or two dates of your own.
@@ -584,8 +589,8 @@ there are and how they went, without the figures.
 ### Settings, and inviting people
 
 "Innstillinger" / "Settings" at the foot of the page has the language, which
-follows the browser and not the workspace, and a form to change your own
-password. For an admin it also has:
+follows the browser and not the workspace, a form to change your own
+password, and "Sign out" where people sign in. For an admin it also has:
 
 - the people who can log in, and a form to invite one: see answers, also ask
   questions, or also connect sources, and whether the engineer view is closed to

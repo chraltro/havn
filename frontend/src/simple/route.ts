@@ -62,7 +62,24 @@ function subscribe(f: () => void) {
   };
 }
 
+const here = () => window.location.pathname + window.location.search;
+const left = new Map<string, number>();
+
+/** Going back lands where the page was left, once it is tall enough again: its numbers arrive after the page does. */
+function comeBack() {
+  const y = left.get(here());
+  if (!y) return;
+  const until = performance.now() + 2000;
+  const step = () => {
+    if (document.documentElement.scrollHeight - window.innerHeight >= y) window.scrollTo(0, y);
+    else if (performance.now() < until) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+if (typeof window !== "undefined") window.addEventListener("popstate", comeBack);
+
 export function navigate(path: string, { replace = false } = {}) {
+  left.set(here(), window.scrollY);
   if (replace) window.history.replaceState(null, "", path);
   else window.history.pushState(null, "", path);
   tell();

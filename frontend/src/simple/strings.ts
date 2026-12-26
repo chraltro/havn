@@ -207,6 +207,12 @@ export const STRINGS = {
   "answer.rows": { nb: "Vis tallene", en: "Show the numbers" },
   "answer.rows_close": { nb: "Skjul tallene", en: "Hide the numbers" },
   "answer.built": { nb: "Regnet ut {built}, data hentet {synced}.", en: "Calculated {built}, data loaded {synced}." },
+  "answer.download": { nb: "Last ned tallene", en: "Download the numbers" },
+  "answer.download_hint": { nb: "En fil med {rows} rader som åpnes i Excel.", en: "A file with {rows} rows that opens in Excel." },
+  "answer.download_some": {
+    nb: "En fil med de {rows} første radene. Svaret har flere.",
+    en: "A file with the first {rows} rows. The answer has more.",
+  },
   "answer.drill_hint": { nb: "Trykk på et tall for å se radene bak.", en: "Press a number to see the rows behind it." },
 
   "answer.fetching": { nb: "Kontrollerer", en: "Checking" },
@@ -264,6 +270,7 @@ export const STRINGS = {
     en: "Only for you, in this browser.",
   },
   "settings.look": { nb: "Utseende", en: "Appearance" },
+  "settings.sign_out": { nb: "Logg ut {name}", en: "Sign out {name}" },
   "settings.people": { nb: "Folk", en: "People" },
   "settings.no_logins": {
     nb: "havn kjører uten innlogging, så alle som når denne adressen kan gjøre alt. Be den som drifter havn om å slå på innlogging før du inviterer noen.",
@@ -451,6 +458,14 @@ export const STRINGS = {
   "tile.points": { nb: "{value} prosentpoeng", en: "{value} percentage points" },
   "tile.last12_before": { nb: "de tolv månedene før", en: "the twelve months before" },
   "tile.empty": { nb: "Ingen tall i denne perioden.", en: "No numbers in this period." },
+  "tile.no_pie": {
+    nb: "Et kakediagram kan bare vise tall over null. Noen av disse er under, så de vises som stolper.",
+    en: "A pie chart can only show numbers above zero. Some of these are below, so they are shown as bars.",
+  },
+  "tile.other_form": {
+    nb: "Disse tallene kan ikke tegnes som {asked}. De står som {drawn}.",
+    en: "These numbers cannot be drawn as {asked}. They are shown as {drawn}.",
+  },
   "tile.empty_always": { nb: "Svaret har ingen tall ennå.", en: "The answer has no numbers yet." },
   "tile.failed": { nb: "Tallet kunne ikke hentes.", en: "The number could not be loaded." },
   "tile.hidden": { nb: "Du har ikke tilgang til tallene i dette svaret.", en: "You do not have access to the numbers in this answer." },
