@@ -640,6 +640,7 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
                 setCalculatedFields={setCalculatedFields}
                 columnDisplayNames={columnDisplayNames}
                 setColumnDisplayNames={setColumnDisplayNames}
+                linked={linked}
               />
             ) : (
               <SQLBuilder
@@ -718,6 +719,7 @@ function VisualBuilder({
   cacheTtl, setCacheTtl, previewData,
   calculatedFields, setCalculatedFields,
   columnDisplayNames, setColumnDisplayNames,
+  linked,
 }) {
   // Access dashboard context for default time column
   const dashCtx = useDashboard();
@@ -1084,8 +1086,9 @@ function VisualBuilder({
         </div>
       )}
 
-      {/* ---- Visualization (chart type + config) ---- */}
-      {selectedTable && (
+      {/* ---- Visualization (chart type + config) ----
+          A saved answer or metric has its numbers without a table: its title and chart can be changed as it is. */}
+      {(selectedTable || linked) && (
         <div style={st.formSection}>
           <ChartAndTypeConfig
             widgetType={widgetType}

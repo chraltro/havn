@@ -682,6 +682,54 @@ def test_a_locked_user_does_not_get_what_engineers_keep(c, shop):
     assert len(seen(c, d, headers=lo)["tiles"]) == 2
 
 
+def test_an_engineer_shows_a_dashboard_to_a_locked_user(c, shop):
+    d = ok(c.post("/api/dashboards", json={"name": "Shown"}))["id"]
+    w = widget(c, d, widget_type="chart", chart_type="bar", title="Per customer",
+               sql_query="SELECT customer, sum(revenue) AS r FROM gold.sales GROUP BY 1 ORDER BY 1")
+    lo, at = h(shop, "lo"), f"/api/simple/dashboards/{d}"
+
+    def listed() -> bool:
+        return d in [x["id"] for x in ok(c.get("/api/simple/dashboards", headers=lo))["dashboards"]]
+
+    # Only the switch itself opens it: other settings, and a value that is not true, do not.
+    for settings in ({"darkMode": True}, {"show_in_simple": "yes"}, {"show_in_simple": False}):
+        ok(c.put(f"/api/dashboards/{d}", json={"settings": settings}))
+        assert c.get(at, headers=lo).status_code == 404 and not listed()
+    ok(c.put(f"/api/dashboards/{d}", json={"settings": {"darkMode": True, "show_in_simple": True}}))
+    [tile] = seen(c, d, headers=lo)["tiles"]
+    assert listed() and tile["source"] == "sql" and tile["chart_type"] == "bar" and tile["result"]["rows"]
+    # It is still the engineer's page: nothing here lays it out again, and the engineer view stays closed to them.
+    assert "simple" not in ok(c.get(f"/api/dashboards/{d}"))["settings"]
+    assert c.get(f"/api/dashboards/{d}", headers=lo).status_code == 403
+    assert seen(c, d, headers=lo)["can"] == {"change": False, "ask": False, "refresh": False}
+
+    # What is changed in the editor is what they see next.
+    ok(c.put(f"/api/dashboards/{d}/widgets/{w['id']}", json={
+        "chart_type": "line", "title": "Revenue per customer",
+        "sql_query": "SELECT customer, sum(revenue) AS r FROM gold.sales GROUP BY 1 ORDER BY 1 LIMIT 2"}))
+    [tile] = seen(c, d, headers=lo)["tiles"]
+    assert (tile["chart_type"], tile["title"], len(tile["result"]["rows"])) == ("line", "Revenue per customer", 2)
+
+    # A template is never shown, and switching it off closes the dashboard again.
+    ok(c.put(f"/api/dashboards/{d}", json={"is_template": True}))
+    assert c.get(at, headers=lo).status_code == 404
+    ok(c.put(f"/api/dashboards/{d}", json={"is_template": False, "settings": {"darkMode": True}}))
+    assert c.get(at, headers=lo).status_code == 404 and not listed()
+
+
+def test_what_an_engineer_changes_on_a_dashboard_made_here_shows_here(c):
+    d = made(c, "revenue", "per-customer")
+    first, second = (t["id"] for t in seen(c, d)["tiles"])
+    # The editor saves the form as a widget and a chart type, a name, and a place on its grid.
+    ok(c.put(f"/api/dashboards/{d}/widgets/{first}", json={"widget_type": "kpi", "chart_type": None, "title": "Money in"}))
+    ok(c.patch(f"/api/dashboards/{d}/widgets/positions", json={"positions": [
+        {"id": second, "position": {"x": 1, "y": 1, "w": 16, "h": 5}},
+        {"id": first, "position": {"x": 17, "y": 1, "w": 8, "h": 4}}]}))
+    tiles = seen(c, d)["tiles"]
+    assert [(t["id"], t["size"]) for t in tiles] == [(second, "wide"), (first, "small")]
+    assert (tiles[1]["form"], tiles[1]["title"], tiles[1]["named"]) == ("figure", "Money in", True)
+
+
 @pytest.fixture
 def policies(c):
     from havn.server.deps import _get_shared_conn

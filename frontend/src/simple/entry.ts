@@ -17,6 +17,9 @@ export function isSimplePath(pathname: string): boolean {
   return pathname === "/simple" || pathname.startsWith("/simple/");
 }
 
+/** Where the simple view shows one dashboard. */
+export const simpleDashboardPath = (id: string): string => `/simple/d/${encodeURIComponent(id)}`;
+
 let config: Promise<SimpleConfig> | null = null;
 
 export function simpleConfig(): Promise<SimpleConfig> {

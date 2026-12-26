@@ -4,6 +4,21 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **A dashboard opens in both views from either one.** The simple view has "Edit
+  in the engineer view" on a dashboard, and on every tile while it is being
+  changed, for those who may open that view and change the dashboard. The
+  engineer view has "Show in simple view" on an open dashboard and in the list.
+- **An open dashboard has its own address in the engineer view**,
+  `/data/dashboards/<id>`. A reload keeps it open, back and forward work, and
+  `?widget=<id>` opens the editor on one widget.
+- **A dashboard built in the engineer view can be shown to people who only have
+  the simple view.** "Show to people who only have the simple view" in the
+  dashboard's settings turns it on. Without it nothing changes for them.
+- **The chart type and title of a saved answer can be changed in the widget
+  editor** without choosing a table or writing SQL.
+
 ## [0.6.0] - 2026-12-25
 
 ### Added

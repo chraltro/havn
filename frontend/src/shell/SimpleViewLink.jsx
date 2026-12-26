@@ -1,17 +1,18 @@
 import React, { useEffect, useState } from "react";
-import { rememberView, simpleConfig } from "../simple/entry";
+import { rememberView, simpleConfig, simpleDashboardPath } from "../simple/entry";
 import { Icon } from "./icons";
 
-/** Whether the project has the simple view on (`simple_view.enabled`). */
-export function useSimpleViewEnabled() {
+/** Whether the project has the simple view on (`simple_view.enabled`). With `ask` false the server is not asked. */
+export function useSimpleViewEnabled(ask = true) {
   const [enabled, setEnabled] = useState(false);
   useEffect(() => {
+    if (!ask) return;
     let stopped = false;
     simpleConfig().then((c) => !stopped && setEnabled(!!c?.enabled), () => {});
     return () => {
       stopped = true;
     };
-  }, []);
+  }, [ask]);
   return enabled;
 }
 
@@ -22,6 +23,24 @@ export function SimpleViewLink({ className }) {
     <a className={className} href="/simple" onClick={() => rememberView("simple")} title="Open the simple view">
       <Icon name="sign" />
       Simple view
+    </a>
+  );
+}
+
+/** The way to one dashboard as the simple view shows it. The caller says whether the project has that view on. */
+export function SimpleDashboardLink({ id, style, className, onClick }) {
+  return (
+    <a
+      className={className}
+      style={style}
+      href={simpleDashboardPath(id)}
+      title="Open this dashboard in the simple view"
+      onClick={(e) => {
+        rememberView("simple");
+        onClick?.(e);
+      }}
+    >
+      Show in simple view
     </a>
   );
 }

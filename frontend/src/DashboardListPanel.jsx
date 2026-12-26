@@ -3,6 +3,7 @@ import { api } from "./api";
 import { useDashboard } from "./DashboardContext";
 import FocusTrap from "./FocusTrap";
 import { clickable, useDismiss } from "./a11y";
+import { SimpleDashboardLink, useSimpleViewEnabled } from "./shell/SimpleViewLink";
 
 function timeAgo(dateStr) {
   if (!dateStr) return "";
@@ -51,6 +52,7 @@ export default function DashboardListPanel({ onOpenDashboard, showConfirm }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [favorites, setFavorites] = useState(loadFavorites);
   const fileInputRef = useRef(null);
+  const simpleView = useSimpleViewEnabled();
 
   function toggleFavorite(id) {
     setFavorites(prev => {
@@ -325,6 +327,7 @@ export default function DashboardListPanel({ onOpenDashboard, showConfirm }) {
                 key={d.id}
                 dashboard={d}
                 isFavorite={favorites.includes(d.id)}
+                simpleView={simpleView}
                 onToggleFavorite={() => toggleFavorite(d.id)}
                 onOpen={() => onOpenDashboard(d.id)}
                 onClone={() => handleClone(d.id, d.name)}
@@ -339,7 +342,7 @@ export default function DashboardListPanel({ onOpenDashboard, showConfirm }) {
   );
 }
 
-function DashboardCard({ dashboard, isFavorite, onToggleFavorite, onOpen, onClone, onExport, onDelete }) {
+function DashboardCard({ dashboard, isFavorite, simpleView, onToggleFavorite, onOpen, onClone, onExport, onDelete }) {
   const [showActions, setShowActions] = useState(false);
   const actionsRef = useRef(null);
   const menuBtnRef = useRef(null);
@@ -377,6 +380,9 @@ function DashboardCard({ dashboard, isFavorite, onToggleFavorite, onOpen, onClon
         {showActions && (
           <div ref={actionsRef} style={st.cardMenu} onClick={(e) => e.stopPropagation()}>
             <button style={st.cardMenuItem} onClick={() => { setShowActions(false); onOpen(); }}>Open</button>
+            {simpleView && (
+              <SimpleDashboardLink id={dashboard.id} className="havn-tool-link" style={{ ...st.cardMenuItem, display: "flex", alignItems: "center", textDecoration: "none", boxSizing: "border-box", whiteSpace: "nowrap" }} onClick={() => setShowActions(false)} />
+            )}
             <button style={st.cardMenuItem} onClick={() => { setShowActions(false); onClone(); }}>Clone</button>
             <button style={st.cardMenuItem} onClick={() => { setShowActions(false); onExport(); }}>Export</button>
             <button style={{ ...st.cardMenuItem, color: "var(--havn-red)" }} onClick={() => { setShowActions(false); onDelete(); }}>Delete</button>

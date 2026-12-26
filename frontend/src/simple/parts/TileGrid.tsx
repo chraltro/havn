@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { useCopy } from "../context";
 import type { Form, Grain, Size, Tile as TileData } from "../dashboards";
 import { animate, reducedMotion, TRAVEL_MS } from "../motion";
-import Button from "./Button";
+import Button, { ButtonLink } from "./Button";
 import Tile, { PeriodNote, TileBody, TrustLine } from "./Tile";
 
 export interface Edits {
@@ -148,7 +148,7 @@ function EditedName({ tile, rename }: { tile: TileData; rename: Edits["rename"] 
   );
 }
 
-function EditedTile({ tile, at, total, edits, handle }: { tile: TileData; at: number; total: number; edits: Edits; handle: ReactNode }) {
+function EditedTile({ tile, at, total, edits, handle, editor }: { tile: TileData; at: number; total: number; edits: Edits; handle: ReactNode; editor?: string | null }) {
   const { t } = useCopy();
   const [sure, setSure] = useState(false);
   const title = tile.title || t("form.figure");
@@ -226,6 +226,11 @@ function EditedTile({ tile, at, total, edits, handle }: { tile: TileData; at: nu
         >
           {t(sure ? "tile.remove_sure" : "tile.remove")}
         </Button>
+        {editor && (
+          <ButtonLink small kind="quiet" href={editor} aria-label={t("tile.engineer_named", { title })}>
+            {t("dash.engineer")}
+          </ButtonLink>
+        )}
       </div>
       <PeriodNote tile={tile} />
       <TileBody tile={tile} />
@@ -244,11 +249,13 @@ interface Props {
   plain?: boolean;
   /** Tiles lead to their answers. */
   links?: boolean;
+  /** Where the engineer view edits a tile, for those who may open it; shown while the dashboard is being changed. */
+  editor?: ((tile: TileData) => string) | null;
   /** Stands last, as wide as a tile. */
   children?: ReactNode;
 }
 
-export default function TileGrid({ tiles, edits, plain, links, children }: Props) {
+export default function TileGrid({ tiles, edits, plain, links, editor, children }: Props) {
   const { t } = useCopy();
   const { box, remember } = useTravel(tiles.map((x) => `${x.id}${x.size}`).join());
   const pressed = useRef<{ id: string; way: string } | null>(null);
@@ -299,6 +306,7 @@ export default function TileGrid({ tiles, edits, plain, links, children }: Props
                 at={i}
                 total={tiles.length}
                 edits={{ ...edits, move }}
+                editor={editor?.(tile)}
                 handle={
                   <span
                     className="sv-grip"

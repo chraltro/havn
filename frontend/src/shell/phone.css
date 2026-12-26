@@ -176,6 +176,8 @@
   .havn-dash-head { flex-wrap: wrap; gap: 10px; }
   .havn-dash-toolbar { flex-wrap: wrap !important; height: auto !important; gap: 8px; }
   .havn-dash-tools { flex-wrap: wrap; }
+  /* A link among buttons is as tall as they are. */
+  .havn-tool-link { min-height: 40px; }
 
   .havn-widget-editor { width: 100vw !important; height: 100vh !important; height: 100dvh !important; max-height: none !important; border: none !important; border-radius: 0 !important; }
   .havn-widget-body { flex-direction: column; }

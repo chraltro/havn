@@ -510,6 +510,29 @@ It is the same dashboard as in the engineer view, and opens in both. A widget
 with SQL of its own shows here as "not checked", and its SQL is changed in the
 engineer view. Deleting an answer leaves a tile that says so.
 
+Someone who may open the engineer view and may change the dashboard has "Edit in
+the engineer view" at the bottom of the page. It opens the same dashboard in the
+editor, ready to be changed. Under "Change", every tile has the same link, which
+opens the editor on that chart. In the engineer view, "Show in simple view" on
+the dashboard and in the menu of its card in the list leads back here.
+
+What is changed there shows here the next time the page is loaded:
+
+- The title of a chart, its SQL, and the settings of the chart: colours, numbers
+  at the marks, grid, legend, lines at a value, the titles and ends of the axes.
+- The chart type. A widget with SQL of its own is drawn as the type it has. A
+  tile that shows a saved answer takes the nearest of the forms above: an area
+  chart is a line here, a donut a pie, a waterfall columns. A type its numbers
+  cannot take, such as a pie of months, gives the form havn would have picked.
+- The order and the width. Tiles are read page by page, row by row from the top,
+  and a widget wider than half the grid is a wide tile. Exact places and heights
+  are not kept here, since this page has its own grid and fits a phone.
+
+What stays in the engineer view: the filter bar, cross-filtering, images and
+dividers, the canvas colour, and pages as tabs. A widget with SQL of its own
+that uses a parameter is shown with the parameter's default, and does not
+follow the period chosen here.
+
 ## Who can do what
 
 | Action | Permissions |
@@ -565,6 +588,12 @@ The request replaces all of the user's attributes, so include the ones to keep.
 
 On the server, `havn users create kari --password-stdin --attribute simple_only=true`
 creates the account with the attribute in place.
+
+Such a user sees the dashboards made in the simple view and those with a saved
+answer on them. A dashboard an engineer built from SQL alone is shown to them
+when "Show to people who only have the simple view" is on in its settings in the
+engineer view (the cog, in edit mode). It sets `show_in_simple` to true in the
+dashboard's settings. Everyone else sees every dashboard in both views already.
 
 The server then answers that user on the simple view and its API, and refuses
 every other request with 403, the connections for the assistant and for shared

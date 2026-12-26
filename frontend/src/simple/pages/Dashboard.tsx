@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StatusError } from "../api";
-import { useCopy } from "../context";
+import { dashboardPath } from "../../navigation";
+import { useCopy, useEngineerLink } from "../context";
 import {
   chosenPeriod,
   choosePeriod,
@@ -16,6 +17,7 @@ import ActionBar from "../parts/ActionBar";
 import Button from "../parts/Button";
 import ChangeBox from "../parts/ChangeBox";
 import Heading from "../parts/Heading";
+import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
 import PeriodPicker from "../parts/PeriodPicker";
 import TileGrid, { type Edits } from "../parts/TileGrid";
@@ -79,6 +81,7 @@ function AddTile({ list, on, add }: { list: DashboardList | null; on: string[]; 
 
 export default function Dashboard({ id }: { id: string }) {
   const { locale, t } = useCopy();
+  const engineer = useEngineerLink();
   const period = useRef(chosenPeriod(id));
   const [chosen, setChosen] = useState(period.current);
   const [waiting, setWaiting] = useState(false);
@@ -254,6 +257,13 @@ export default function Dashboard({ id }: { id: string }) {
     </>
   );
   const changeBox = data.can.ask && <ChangeBox key="say" busy={starting} onAsk={ask} />;
+  // The same dashboard, where its charts and their SQL are edited by hand.
+  const inEngineer = engineer && data.can.change && (
+    <Link className="sv-textlink" href={dashboardPath(id, { edit: true })}>
+      {t("dash.engineer")}
+    </Link>
+  );
+  const tileEditor = (tile: TileData) => dashboardPath(id, { widget: tile.id });
   const status = updating
     ? t(load.total > 1 ? "dash.refreshing_of" : "dash.refreshing", { done: load.done, total: load.total })
     : load.failed.length > 0
@@ -275,7 +285,7 @@ export default function Dashboard({ id }: { id: string }) {
       {empty && <p className="sv-lead">{t(edit ? "dash.empty" : "dash.empty_reader")}</p>}
       <div className="sv-wide" aria-busy={waiting} data-waiting={waiting ? "" : undefined}>
         {edit && changeBox}
-        <TileGrid tiles={data.tiles} edits={edit ? edits : null} links>
+        <TileGrid tiles={data.tiles} edits={edit ? edits : null} links editor={inEngineer ? tileEditor : null}>
           {edit && <AddTile list={list} on={data.tiles.flatMap((x) => x.answer ?? [])} add={add} />}
         </TileGrid>
         {!edit && changeBox}
@@ -333,6 +343,7 @@ export default function Dashboard({ id }: { id: string }) {
                       {t("dash.front")}
                     </button>
                   ))}
+                {inEngineer}
               </>
             ) : (
               <>
@@ -341,6 +352,7 @@ export default function Dashboard({ id }: { id: string }) {
                     {t("answer.refresh")}
                   </button>
                 )}
+                {inEngineer}
                 <span role="status">{status}</span>
               </>
             )

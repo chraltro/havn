@@ -33,10 +33,15 @@ def simple_only_may_open(path: str) -> bool:
     return path in _PATHS or path.startswith(_PREFIXES)
 
 
+#: The dashboard setting an engineer turns on to show a dashboard to those locked to the simple view.
+SHOWN_SETTING = "show_in_simple"
+
+
 def may_open_dashboard(d: dict, user: dict | None) -> bool:
     """Whether ``user`` sees ``d`` here. Someone locked to the simple view gets the dashboards that hold an
-    answer or were made here, and not what engineers keep for themselves."""
+    answer, were made here or were set to show here, and not what engineers keep for themselves."""
     if d["is_template"]:
         return False
-    return not is_simple_only(user) or bool(d["settings"].get("simple")) or any(
+    settings = d["settings"]
+    return not is_simple_only(user) or bool(settings.get("simple")) or settings.get(SHOWN_SETTING) is True or any(
         (w.get("source") or "sql") == "answer" for w in d["widgets"])

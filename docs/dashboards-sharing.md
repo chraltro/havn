@@ -30,6 +30,30 @@ saved chart looks the same in all of them.
 Scheduled reports are rendered on the server and draw a simpler chart of their
 own; see [Scheduled reports](#scheduled-reports).
 
+## The address of a dashboard
+
+An open dashboard has an address of its own, `/data/dashboards/<id>`. It can be
+bookmarked and sent to a colleague, a reload keeps the dashboard open, and the
+browser's back and forward move between the list and the dashboards you opened.
+Closing the dashboard returns to `/data/dashboards`.
+
+While a widget is open in the editor the address ends in `?widget=<widget id>`,
+and opening such an address opens the editor on that widget.
+`/data/dashboards/<id>?edit=1` opens the dashboard in edit mode.
+
+## In the simple view
+
+Where the project has the [simple view](simple-view.md) on, **Show in simple
+view** in the toolbar of a dashboard, and in the menu of its card in the list,
+opens the same dashboard at `/simple/d/<id>`. The simple view links back with
+"Edit in the engineer view". Both views read one dashboard, so a change in one
+shows in the other. [Simple View](simple-view.md#in-the-engineer-view) lists
+what carries over and what does not.
+
+People whose account is locked to the simple view (`simple_only`) see a
+dashboard built here only when it holds a saved answer, or when **Show to
+people who only have the simple view** is on in the dashboard's settings.
+
 ## Share links
 
 Open a dashboard and choose **Share**.

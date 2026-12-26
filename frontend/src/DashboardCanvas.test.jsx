@@ -8,6 +8,9 @@ vi.mock("./api", () => ({
   },
 }));
 vi.mock("./ChartPanel", () => ({ default: () => <div data-testid="chart" /> }));
+// Whether the project has the simple view on; the server is not asked here.
+let simpleView = false;
+vi.mock("./shell/SimpleViewLink", async (original) => ({ ...(await original()), useSimpleViewEnabled: (ask = true) => ask && simpleView }));
 
 const { default: DashboardContext } = await import("./DashboardContext");
 const { default: DashboardCanvas } = await import("./DashboardCanvas");
@@ -59,6 +62,7 @@ function renderCanvas(props = {}) {
 
 beforeEach(() => {
   gridWidth = 1400;
+  simpleView = false;
   globalThis.ResizeObserver = FakeResizeObserver;
   ctx = makeCtx({
     id: "d1", name: "Sales", description: "", filters: [], settings: { pages: PAGES },
@@ -120,6 +124,63 @@ describe("DashboardCanvas", () => {
     expect(cell("Tall").style.gridRow).toBe("span 5");
     expect(cell("Tall").style.minHeight).toBe("0px");
     expect(cell("Next").style.gridRow).toBe("span 3");
+  });
+
+  it("links to the dashboard in the simple view where the project has it on", () => {
+    localStorage.removeItem("havn_view");
+    const { unmount } = renderCanvas();
+    expect(screen.queryByRole("link", { name: "Show in simple view" })).toBeNull();
+    unmount();
+
+    simpleView = true;
+    renderCanvas();
+    const link = screen.getByRole("link", { name: "Show in simple view" });
+    expect(link.getAttribute("href")).toBe("/simple/d/d1");
+    link.addEventListener("click", (e) => e.preventDefault());
+    fireEvent.click(link);
+    // "/" opens the view that was chosen last.
+    expect(localStorage.getItem("havn_view")).toBe("simple");
+  });
+
+  it("has no way to the simple view for a template or an embedded dashboard", () => {
+    simpleView = true;
+    ctx.dashboard.is_template = true;
+    const { unmount } = renderCanvas();
+    expect(screen.queryByRole("link", { name: "Show in simple view" })).toBeNull();
+    unmount();
+    ctx.dashboard.is_template = false;
+    renderCanvas({ embedMode: true });
+    expect(screen.queryByRole("link", { name: "Show in simple view" })).toBeNull();
+  });
+
+  const openSettings = async () => {
+    fireEvent.click(screen.getByTitle("Dashboard settings"));
+    await act(async () => {}); // the settings panel's column lookup
+  };
+
+  it("shows the dashboard to people who only have the simple view when that is switched on", async () => {
+    simpleView = true;
+    const { unmount } = renderCanvas();
+    await openSettings();
+    const box = screen.getByRole("checkbox", { name: "Show to people who only have the simple view" });
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    expect(ctx.saveDashboard).toHaveBeenCalledWith({ settings: { pages: PAGES, show_in_simple: true } });
+    unmount();
+
+    ctx.dashboard.settings = { pages: PAGES, show_in_simple: true };
+    renderCanvas();
+    await openSettings();
+    const on = screen.getByRole("checkbox", { name: "Show to people who only have the simple view" });
+    expect(on.checked).toBe(true);
+    fireEvent.click(on);
+    expect(ctx.saveDashboard).toHaveBeenLastCalledWith({ settings: { pages: PAGES, show_in_simple: undefined } });
+  });
+
+  it("leaves that switch out where the project has no simple view", async () => {
+    renderCanvas();
+    await openSettings();
+    expect(screen.queryByRole("checkbox", { name: "Show to people who only have the simple view" })).toBeNull();
   });
 
   it("keeps an embedded canvas in the page flow instead of pinning it over the filter bar", () => {

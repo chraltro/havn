@@ -7,6 +7,7 @@ import { sixths, spans } from "../parts/TileGrid";
 import Dashboard from "../pages/Dashboard";
 import Dashboards from "../pages/Dashboards";
 import type { Dashboard as DashboardData, DashboardList, Tile as TileData } from "../dashboards";
+import { EngineerContext } from "../context";
 import { serve, show, type Handler } from "./helpers";
 // Recorded from a running server: the sample company, Norwegian.
 import recorded from "./dashboard.json";
@@ -237,6 +238,55 @@ describe("changing a dashboard", () => {
     await user.click(screen.getByRole("button", { name: `Flytt ${board().tiles[0].title} bakover` }));
     expect(await screen.findByText(/Endringen ble ikke lagret/)).toHaveTextContent("Dashbordet er publisert.");
     await waitFor(() => expect(names()[0]).toBe(board().tiles[0].title));
+  });
+});
+
+describe("the way to the engineer view", () => {
+  const AT_ENGINEER = `/data/dashboards/${ID}`;
+  const openAs = async (engineer: boolean, d = board()) => {
+    serve(answers(d));
+    show(
+      <EngineerContext.Provider value={engineer}>
+        <Dashboard id={ID} />
+      </EngineerContext.Provider>,
+    );
+    await screen.findByRole("heading", { level: 1, name: d.title });
+    return userEvent.setup();
+  };
+  const links = () => screen.queryAllByRole("link").filter((a) => a.getAttribute("href")?.startsWith("/data/"));
+
+  it("leads to the same dashboard there, ready to be changed, and to each tile's editor while changing", async () => {
+    const user = await openAs(true);
+    expect(links().map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Rediger i ingeniørvisningen", `${AT_ENGINEER}?edit=1`]]);
+    await user.click(screen.getByRole("button", { name: "Endre" }));
+    const first = board().tiles[0];
+    const tile = screen.getByRole("link", { name: `Rediger ${first.title} i ingeniørvisningen` });
+    expect(tile.getAttribute("href")).toBe(`${AT_ENGINEER}?widget=${first.id}`);
+    expect(links()).toHaveLength(board().tiles.length + 1);
+    // An ordinary link: the other view is another application, and "/" opens it from then on.
+    document.addEventListener("click", (e) => e.preventDefault(), { once: true });
+    await user.click(tile);
+    expect(localStorage.getItem("havn_view")).toBe("engineer");
+  });
+
+  it("is in English too", async () => {
+    serve(answers());
+    show(
+      <EngineerContext.Provider value>
+        <Dashboard id={ID} />
+      </EngineerContext.Provider>,
+      "en",
+    );
+    expect(await screen.findByRole("link", { name: "Edit in the engineer view" })).toBeTruthy();
+  });
+
+  it("is not shown to an account that may not open that view, or may not change the dashboard", async () => {
+    const user = await openAs(false);
+    await user.click(screen.getByRole("button", { name: "Endre" }));
+    expect(links()).toEqual([]);
+    cleanup();
+    await openAs(true, board({ can: { change: false, ask: false, refresh: false } }));
+    expect(links()).toEqual([]);
   });
 });
 

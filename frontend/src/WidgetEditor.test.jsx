@@ -158,6 +158,26 @@ describe("WidgetEditor", () => {  it("stays open with the settings intact when t
     expect(screen.getByRole("button", { name: /Table/ }).style.outline).toBe("");
   });
 
+  it("changes the chart of a saved answer without giving it a table", async () => {
+    const answer = {
+      id: "w5", widget_type: "chart", chart_type: "line", title: "", sql_query: "", source: "answer", source_ref: "revenue",
+      config: {}, position: { x: 1, y: 1, w: 8, h: 4 }, cache_ttl: 0,
+    };
+    ctx.widgetData = {};
+    ctx.updateWidget.mockResolvedValue({ ...answer, chart_type: "bar" });
+    await renderEditor(answer);
+    fireEvent.click(screen.getByRole("button", { name: "Bar" }));
+    fireEvent.change(screen.getByPlaceholderText("Widget title"), { target: { value: "Money in" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save changes" })); });
+
+    const [id, saved] = ctx.updateWidget.mock.calls[0];
+    expect(id).toBe("w5");
+    expect(saved).toMatchObject({ widget_type: "chart", chart_type: "bar", title: "Money in" });
+    // It still shows the answer: no SQL of its own was written over it.
+    expect(saved).not.toHaveProperty("sql_query");
+    expect(saved).not.toHaveProperty("source");
+  });
+
   it("asks with the app's confirm dialog when it has one", async () => {
     const confirm = vi.spyOn(window, "confirm");
     const showConfirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);

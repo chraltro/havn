@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { tabToPath, pathToTab } from "../navigation";
+import { tabToPath, pathToTab, pathToDashboard, canonicalPath } from "../navigation";
 import { preloadTab } from "./pages";
 
 /** The active tab, kept in step with the URL and the browser's history. */
@@ -12,14 +12,16 @@ export function useTabNavigation({ setHintTrigger }) {
   const setActiveTab = useCallback((tab) => {
     _setActiveTab(tab);
     const path = tabToPath(tab);
-    if (window.location.pathname !== path) {
+    const at = window.location.pathname;
+    // An open dashboard has a path of its own under its tab, and keeps it.
+    if (at !== path && !(pathToTab(at) === tab && pathToDashboard(at))) {
       history.pushState({ tab }, "", path);
     }
   }, []);
   // An old or partial URL (/develop, /explore/dag) is rewritten in place to
   // its canonical path, so bookmarks and shared links converge.
   useEffect(() => {
-    const canonical = tabToPath(activeTab);
+    const canonical = canonicalPath(window.location.pathname);
     if (window.location.pathname !== canonical) {
       history.replaceState({ tab: activeTab }, "", canonical + window.location.search + window.location.hash);
     }

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { SECTIONS, tabToPath, pathToTab, navigationForAgent, placeForAgent } from "./navigation";
+import { SECTIONS, tabToPath, pathToTab, dashboardPath, pathToDashboard, canonicalPath, navigationForAgent, placeForAgent } from "./navigation";
 import NavRail from "./NavRail";
 import { isProductionEnv } from "./EnvironmentSwitcher";
 
@@ -29,6 +29,26 @@ describe("navigation routes", () => {
     expect(pathToTab("/explore/dag")).toBe("DAG");
     expect(pathToTab("/configure/masking")).toBe("Masking");
     expect(pathToTab("/nowhere")).toBe("Overview");
+  });
+
+  it("gives one dashboard a path of its own under the Dashboards tab", () => {
+    expect(dashboardPath()).toBe("/data/dashboards");
+    expect(dashboardPath("Ab-1")).toBe("/data/dashboards/Ab-1");
+    expect(dashboardPath("a b", { widget: "w/1" })).toBe("/data/dashboards/a%20b?widget=w%2F1");
+    expect(dashboardPath("d1", { edit: true })).toBe("/data/dashboards/d1?edit=1");
+    expect(pathToTab("/data/dashboards/Ab-1")).toBe("Dashboards");
+    // The id keeps its letters as they are written.
+    expect(pathToDashboard("/data/dashboards/Ab-1/")).toBe("Ab-1");
+    expect(pathToDashboard("/data/dashboards/a%20b")).toBe("a b");
+    for (const path of ["/data/dashboards", "/data/reports/d1", "/nowhere/dashboards/d1", "/data/dashboards/d1/more", "/data/dashboards/%E0%A4%A"])
+      expect(pathToDashboard(path), path).toBeNull();
+  });
+
+  it("converges an old path on the current one and keeps the dashboard it names", () => {
+    expect(canonicalPath("/explore/dashboards/d1")).toBe("/data/dashboards/d1");
+    expect(canonicalPath("/explore/dashboards")).toBe("/data/dashboards");
+    expect(canonicalPath("/develop/git/x")).toBe("/build/git");
+    expect(canonicalPath("/nowhere")).toBe("/");
   });
 });
 

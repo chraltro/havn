@@ -6,6 +6,7 @@ import DashboardFilterManager from "./DashboardFilterManager";
 import DashboardFilterBar from "./DashboardFilterBar";
 import ShareDialog from "./ShareDialog";
 import FocusTrap from "./FocusTrap";
+import { SimpleDashboardLink, useSimpleViewEnabled } from "./shell/SimpleViewLink";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -16,6 +17,9 @@ const ROW_HEIGHT = 64;
 const GAP = 12;
 const MIN_W = 3;
 const MIN_H = 2;
+
+// The dashboard setting that lets accounts locked to the simple view open it: engine/wizard/access.py.
+const SHOWN_IN_SIMPLE = "show_in_simple";
 
 const AUTO_REFRESH_OPTIONS = [
   { label: "Off", value: 0 },
@@ -87,6 +91,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
   const [newPageName, setNewPageName] = useState("");
   const gridRef = useRef(null);
   const refreshMenuRef = useRef(null);
+  const simpleView = useSimpleViewEnabled(!embedMode);
 
   // Load temporal columns when settings panel opens
   useEffect(() => {
@@ -610,6 +615,10 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
             </>
           )}
 
+          {simpleView && !dashboard.is_template && (
+            <SimpleDashboardLink id={dashboard.id} className="havn-tool-link" style={{ ...st.toolBtn, textDecoration: "none", display: "inline-flex", alignItems: "center", whiteSpace: "nowrap" }} />
+          )}
+
           <button style={st.toolBtn} onClick={() => setShowShareDialog(true)} title="Publish, share links, embed and scheduled reports">
             Share
           </button>
@@ -839,6 +848,23 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
                 />
                 Dark mode
               </label>
+
+              {simpleView && !dashboard.is_template && (
+                <>
+                  <label style={{ ...st.settingsLabel, marginTop: 12, display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={!!dashboard?.settings?.[SHOWN_IN_SIMPLE]}
+                      onChange={(e) => saveDashboard({ settings: { ...dashboard.settings, [SHOWN_IN_SIMPLE]: e.target.checked || undefined } })}
+                      style={{ accentColor: "var(--havn-accent)" }}
+                    />
+                    Show to people who only have the simple view
+                  </label>
+                  <div style={{ fontSize: 10, color: "var(--havn-text-secondary)", marginTop: 2 }}>
+                    Everyone else sees this dashboard in the simple view already. People locked to the simple view see it only with this on, or when it holds a saved answer.
+                  </div>
+                </>
+              )}
 
               <label style={{ ...st.settingsLabel, marginTop: 12 }}>Default time column</label>
               <select

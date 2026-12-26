@@ -52,6 +52,40 @@ export function pathToTab(pathname) {
   return tab || SECTION_DEFAULT[section.id];
 }
 
+const segments = (pathname) => pathname.replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
+
+/**
+ * The path of one dashboard under the Dashboards tab, and of the list without
+ * an id. `widget` opens that widget's editor; `edit` opens the dashboard ready
+ * to be changed.
+ */
+export function dashboardPath(id, { widget, edit } = {}) {
+  const list = tabToPath("Dashboards");
+  if (!id) return list;
+  const query = new URLSearchParams();
+  if (widget) query.set("widget", widget);
+  if (edit) query.set("edit", "1");
+  const asked = query.toString();
+  return `${list}/${encodeURIComponent(id)}${asked ? `?${asked}` : ""}`;
+}
+
+/** The id of the dashboard a path names, or null for every other path. */
+export function pathToDashboard(pathname) {
+  const parts = segments(pathname);
+  if (parts.length !== 3 || parts[1].toLowerCase() !== tabSlug("Dashboards") || pathToTab(pathname) !== "Dashboards") return null;
+  try {
+    return decodeURIComponent(parts[2]);
+  } catch {
+    return null;
+  }
+}
+
+/** The path a URL converges on: its tab's own, with the dashboard it names kept. */
+export function canonicalPath(pathname) {
+  const tab = pathToTab(pathname);
+  return tab === "Dashboards" ? dashboardPath(pathToDashboard(pathname)) : tabToPath(tab);
+}
+
 // What each page is for, in the words the agent sidebar gets. A tab added above
 // needs a line here (navigation.test.jsx).
 const ABOUT = {

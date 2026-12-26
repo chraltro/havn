@@ -16,6 +16,10 @@ vi.mock("./api", () => ({
   },
 }));
 
+// Whether the project has the simple view on; the server is not asked here.
+let simpleView = false;
+vi.mock("./shell/SimpleViewLink", async (original) => ({ ...(await original()), useSimpleViewEnabled: () => simpleView }));
+
 const { DashboardProvider } = await import("./DashboardContext");
 const { default: DashboardListPanel } = await import("./DashboardListPanel");
 
@@ -34,6 +38,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => {});
   onOpen = vi.fn();
+  simpleView = false;
   listDashboards.mockResolvedValue([SALES]);
   listDashboardTemplates.mockResolvedValue([]);
 });
@@ -67,6 +72,23 @@ describe("DashboardListPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Actions for Sales" }));
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
     expect(onOpen).toHaveBeenCalledTimes(2);
+  });
+
+  it("links a card to the simple view where the project has it on", async () => {
+    const { unmount } = renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "Actions for Sales" }));
+    expect(screen.queryByRole("link", { name: "Show in simple view" })).toBeNull();
+    unmount();
+
+    simpleView = true;
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "Actions for Sales" }));
+    expect(screen.getByRole("link", { name: "Show in simple view" }).getAttribute("href")).toBe("/simple/d/d1");
+    // Following the link does not also open the card.
+    const link = screen.getByRole("link", { name: "Show in simple view" });
+    link.addEventListener("click", (e) => e.preventDefault());
+    fireEvent.click(link);
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
   it("reports a failed clone", async () => {
