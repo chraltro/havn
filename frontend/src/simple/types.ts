@@ -1,3 +1,5 @@
+import type { ChartConfig } from "../charts/types";
+
 export type Locale = "nb" | "en";
 
 export interface Action {
@@ -44,6 +46,8 @@ export interface Column {
   hidden?: boolean;
   /** What the answer calls the column; a ready question's columns are named by the dictionary. */
   label?: string;
+  /** Its names begin with a number that is only there to sort them by ("1 mandag"). */
+  numbered?: boolean;
 }
 
 export interface Table {
@@ -68,10 +72,22 @@ export interface Headline {
   period: string | null;
   previous: number | null;
   previous_period: string | null;
+  /** The part of `period` and of `previous_period` the figures are for, when that is not all of it. */
+  span?: [string, string] | null;
+  previous_span?: [string, string] | null;
+  /** The day a figure without a period is about: the last date in the data that it counts up to. */
+  as_of?: string | null;
   count: number | null;
-  top: { label: string; value: number } | null;
+  /** The first of them in the order the question asked for; `lowest` when that is from below. */
+  top: { label: string; value: number; lowest?: boolean; metric?: string } | null;
   /** The answer's other numbers in the same period, and in the one before. */
-  also?: { label: string; value: number; previous: number | null }[];
+  also?: { label: string; value: number; previous: number | null; unit?: string | null }[];
+  /** What the figure is of, when it stands above a list. */
+  of?: FigureOf | null;
+  /** The figure is a share, and is the whole or nothing of it. */
+  share?: "all" | "none" | null;
+  /** The newest period is still running. */
+  unfinished?: Unfinished | null;
   /** What the figure counts: "%", "dager". */
   unit?: string | null;
   /** The number came out as something that cannot be, and is left out. */
@@ -80,6 +96,71 @@ export interface Headline {
   periods: [string, number | null][];
   /** Set when the question was about a change: `value` and `period` are then the ones asked about. */
   comparison?: Comparison | null;
+  /** What the chart is drawn from; null for one number over time, which `periods` holds. */
+  picture?: Picture | null;
+  /** What someone has said of how the chart is to look, as the chart engine takes it (engine/dashboards/look.py). */
+  look?: ChartConfig | null;
+  /** Which of the periods shown the data has only a part of. */
+  covers?: string | null;
+}
+
+/** What one number above a list is of (engine/dashboards/pictures.py `figure_of`). */
+export type FigureOf =
+  /** All of the names, added up or worked out as one. `count` is null when nobody counted them. */
+  | { kind: "all"; count: number | null; adds: boolean }
+  /** The ones the question named a number of; `value` is those together. */
+  | { kind: "listed"; count: number; value: number; of: number; order: "asc" | "desc" | "own"; ends: [number, number] | null }
+  /** The names have no number together. */
+  | { kind: "none" };
+
+/** The period that begins at `at` holds the months before `until`; null there when nothing shorter is known. */
+export interface Unfinished {
+  at: string;
+  until: string | null;
+}
+
+/** A chart as the server works it out (engine/dashboards/pictures.py): the same for an answer, a tile and a report. */
+export interface Picture {
+  form: "line" | "column" | "combo" | "stacked" | "grouped" | "stacked100" | "lines" | "bars" | "pie";
+  /** Set when time stands along the axis; the rows are then oldest first. */
+  grain: string | null;
+  /** What stands along the axis, then a number per series. */
+  rows: [string | null, ...(number | null)[]][];
+  series: {
+    /** A metric, or a name the answer is split by. */
+    name: string | null;
+    metric: string;
+    /** The answer's word for a metric. */
+    label?: string;
+    unit: string | null;
+    panel: number;
+    mark: "column" | "line" | "stack" | "slice";
+    /** Read against a scale of its own on the right: someone asked for one chart. */
+    axis?: "right";
+    /** Everything that is not shown on its own. */
+    rest: boolean;
+  }[];
+  /** How many names there are, and how many of them are shown. */
+  names: number | null;
+  shown: number | null;
+  /** How many of them are from each end, when both were asked for. */
+  ends?: [number, number] | null;
+  /** The ones along the axis are not from an end: some are there so that every series has a place. */
+  picked?: boolean;
+  /** The names stand in order by this other column, and are written with it. */
+  sorted_by?: string;
+  sorted_label?: string;
+  /** How the names stand: from the lowest, from the largest, or in an order of their own. */
+  order: "asc" | "desc" | "own";
+  /** Set when each series is a name or a period. */
+  split?: string;
+  split_grain?: string | null;
+  split_order?: "asc" | "desc" | "last";
+  /** The same count for the names along the axis, when the series are names too. */
+  along?: number | null;
+  along_shown?: number | null;
+  /** The last slice is the rest. */
+  rest?: boolean;
 }
 
 export interface Comparison {
@@ -95,6 +176,10 @@ export interface Comparison {
   holds: boolean | null;
   /** One of the periods has no number (any more). */
   missing: boolean;
+  /** The data does not cover the same part of the two periods, so nothing is compared. */
+  uneven?: boolean;
+  /** What is compared, when it is not the whole periods. */
+  spans?: { period: [string, string]; previous_period: [string, string] } | null;
   /** Largest effect first; the effects add up to `change`. */
   parts: { label: string; from: number; to: number; effect: number | null }[];
   /** The part the others were measured against, so that it moves nothing by itself. */
@@ -110,8 +195,12 @@ export interface Comparison {
 export interface Chart {
   type: string;
   x: string;
-  y: string;
+  y: string | string[];
   series: string | null;
+  /** How many the question named: "de 20 største". */
+  top?: number | null;
+  /** And how many from the other end: "de 3 største og de 3 minste". */
+  bottom?: number | null;
 }
 
 /** The drill query's parameters from one row; null where the row's cell is empty. */
@@ -144,12 +233,28 @@ export interface Source {
   rows: number;
   last_sync_at: string | null;
   status: "ok" | "failed" | "never";
+  /** Why the last load failed, and what to do about it. */
+  problem?: string | null;
+  /** It is loaded with a login or an address somebody filled in, which can be changed. */
+  has_login?: boolean;
+  has_tables?: boolean;
   /** The rows came from a stand-in for the system the source is named after. */
   test_server?: boolean;
   /** Whose books these are, with the organisation number, when the system tells. */
   company?: string | null;
   /** A spreadsheet: another file can take its place. */
   replaceable?: boolean;
+}
+
+/** What a person may do: see, ask as well, or also connect sources and invite others. */
+export type May = "see" | "ask" | "connect";
+
+export interface Settings {
+  can_manage: boolean;
+  logins?: boolean;
+  people?: { username: string; name: string; may: May; simple_only: boolean }[];
+  model?: { provider: string; name: string; ready: boolean };
+  usage?: { month: string; tokens: number; cap: number | null; cap_reached: boolean };
 }
 
 /** A table a question can read. `source` is null when it was loaded outside this view. */
@@ -165,6 +270,10 @@ export interface Home {
   workspace: { name: string };
   can_connect: boolean;
   can_ask: boolean;
+  /** There are tables to ask about, also when no source is connected here. */
+  has_data?: boolean;
+  /** May load a source again. */
+  can_load?: boolean;
   sources: Source[];
   /** Ready questions that have no saved answer yet, as a person asks them. */
   ready?: { id: string; text: string }[];
@@ -172,6 +281,14 @@ export interface Home {
   open_sessions: { id: string; kind: string; state: string; updated_at: string }[];
   /** Drafts a schedule made that nobody has prepared yet. */
   review?: (ReportCard & { refresh_failed: boolean })[];
+}
+
+/** What the language model wrote about an answer's figures. */
+export interface Explanation {
+  text: string;
+  written_at: string;
+  /** "Claude", or null for another model. */
+  by?: string | null;
 }
 
 export interface Answer {
@@ -187,6 +304,7 @@ export interface Answer {
     sources?: string[];
   };
   headline: Headline | null;
+  explanation?: Explanation | null;
   table: Table;
   chart: Chart | null;
   drill_params: string[] | null;
@@ -199,15 +317,20 @@ export interface Answer {
   freshness: { last_built_at: string | null; last_sync_at: string | null };
   /** `failed`: the newest finished run did not go through. */
   refresh: { running: boolean; failed: boolean };
-  can: { refresh: boolean; delete: boolean };
+  /** `explain`: there is no text about the numbers as they are now, and one can be written. */
+  can: { refresh: boolean; delete: boolean; rename?: boolean; ask?: boolean; explain?: boolean };
 }
 
 export interface ReviewColumn {
   name: string;
+  /** Nobody has saved a choice for it: `visible` is a suggestion, and the model does not see it. */
+  undecided?: boolean;
   /** What the column is called in the spreadsheet it came from. */
   label?: string;
   type: string;
   visible: boolean;
+  /** Hidden by an engineer's policy or by the column it is made of: not chosen here. */
+  fixed?: boolean;
   reason?: string;
 }
 
@@ -254,7 +377,7 @@ export interface ReportList {
   reports: ReportCard[];
   schedules: ReportSchedule[];
   has_answers: boolean;
-  can: { edit: boolean; schedule: boolean };
+  can: { edit: boolean; schedule: boolean; describe?: boolean };
 }
 
 export interface ReportChoices {
@@ -262,7 +385,9 @@ export interface ReportChoices {
   company: string;
   period: string;
   periods: ReportPeriod[];
-  answers: { slug: string; title: string; kind: "period" | "as_of"; split: boolean; failed: boolean; selected: boolean }[];
+  answers: { slug: string; title: string; kind: "period" | "as_of"; split: boolean; failed: boolean; selected: boolean; how?: string }[];
+  /** Whether the language model can suggest a report from a sentence. */
+  can_describe?: boolean;
 }
 
 export interface ReportChange {
@@ -274,7 +399,17 @@ export interface ReportChange {
 }
 
 /** One answer in a report. A section with a `problem` has none of the figures. */
-export interface ReportSection {
+/** What a report's page knows about one box of words. */
+export interface ReportWords {
+  /** A text by the language model that nobody has saved as theirs. */
+  draft?: { text: string; by: string | null; written_at: string } | null;
+  /** The figures are others than those the text was written from. */
+  outdated?: boolean;
+  /** Why the language model wrote nothing here. */
+  skipped?: "check" | "limited" | "hidden" | "dropped" | null;
+}
+
+export interface ReportSection extends ReportWords {
   slug: string;
   title: string;
   comment: string;
@@ -291,9 +426,15 @@ export interface ReportSection {
   changes?: ReportChange[];
   /** Oldest first; null where the data has no row. */
   chart?: { form: "columns" | "line"; grain: string; points: [string, number | null][] } | null;
+  /** Not on a report that was prepared before there was one. */
+  picture?: Picture | null;
+  /** What someone has said of how the chart is to look, as the chart engine takes it (engine/dashboards/look.py). */
+  look?: ChartConfig | null;
   table?: Table | null;
   checked_at?: string | null;
   loaded_at?: string | null;
+  /** The last date in the data a figure without a period counts up to. */
+  as_of?: string | null;
   built_at?: string | null;
   /** The last month there is data for, when that is before the period's end. */
   data_until?: string | null;
@@ -331,15 +472,20 @@ export interface Report extends ReportContent {
   id: string;
   state: "draft" | "ready";
   digest: string | null;
+  /** The words about the summary, and which figures each section shows. On a draft. */
+  summary_text?: ReportWords | null;
+  figures?: Record<string, string>;
   prepared_by: string | null;
   newer_data: boolean;
   schedule: ReportSchedule | null;
   links: ReportLink[];
   sharing: { enabled: boolean; days: number[] };
-  can: { edit: boolean; schedule: boolean };
+  can: { edit: boolean; schedule: boolean; draft?: boolean };
 }
 
 export interface ReportText {
+  /** The figures on the page while the words were written. */
+  figures?: Record<string, string>;
   summary?: string;
   comments?: Record<string, string>;
 }

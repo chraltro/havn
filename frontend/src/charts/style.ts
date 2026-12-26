@@ -20,17 +20,70 @@ export const PALETTES: Record<string, string[]> = {
   diverging: ["#b2182b", "#2166ac", "#d6604d", "#4393c3", "#f4a582", "#92c5de", "#fddbc7", "#d1e5f0"],
 };
 
+/** The colour someone gave this name. How they wrote it, large or small letters, is no difference. */
+export function ownColor(config: ChartConfig, name: string | undefined): string | undefined {
+  const own = config.seriesColors;
+  if (!own || name === undefined) return undefined;
+  if (own[name]) return own[name];
+  const low = name.toLowerCase();
+  const key = Object.keys(own).find((k) => k.toLowerCase() === low);
+  return key === undefined ? undefined : own[key];
+}
+
 /** Colour for the series in `slot`. Past the end of the palette they share one grey: a made-up ninth hue looks like another. */
 export function slotColor(config: ChartConfig, slot: number, name?: string): string {
-  const own = name !== undefined && config.seriesColors?.[name];
+  const own = ownColor(config, name);
   if (own) return own;
+  // Colours someone listed can be fewer than the series there are.
+  if (Array.isArray(config.palette)) return config.palette[slot] ?? PALETTES.default[slot] ?? "var(--hv-rest)";
   const palette = PALETTES[config.palette ?? "default"] ?? PALETTES.default;
   return palette[slot] ?? "var(--hv-rest)";
 }
 
+/** `n` colours of one kind, dark to light, for a chart that was asked for in one colour and has more than one series. */
+function shades(color: string, n: number): string[] {
+  return Array.from({ length: n }, (_, i) => {
+    // From some of the way to the text to half of the way to the page.
+    const at = n === 1 ? 0 : (i / (n - 1)) * 0.9 - 0.4;
+    if (Math.abs(at) < 0.02) return color;
+    const kept = Math.round((1 - Math.abs(at)) * 100);
+    return `color-mix(in srgb, ${color} ${kept}%, ${at < 0 ? "var(--havn-text)" : "var(--hv-page)"})`;
+  });
+}
+
+/**
+ * The colour of every series of a chart. One without a colour of its own never gets the one somebody gave another:
+ * "orange bars" for this year leaves the orange that would have been last year's to this year alone.
+ */
+export function colorsOf(config: ChartConfig, slots: Map<string, number>, names: string[]): Map<string, string> {
+  assign(slots, names);
+  const out = new Map<string, string>();
+  for (const n of names) {
+    const own = ownColor(config, n);
+    if (own) out.set(n, own);
+  }
+  const left = names.filter((n) => !out.has(n));
+  if (Array.isArray(config.palette) && config.palette.length === 1 && names.length > 1) {
+    const all = shades(config.palette[0], left.length);
+    left.forEach((n, i) => out.set(n, all[i]));
+    return out;
+  }
+  const taken = new Set([...out.values()].map((c) => c.toLowerCase()));
+  const wanted = left.map((n) => slotColor(config, slots.get(n) ?? names.length));
+  const free = PALETTES.default.filter((c) => !taken.has(c) && !wanted.includes(c));
+  left.forEach((n, i) => {
+    const color = wanted[i];
+    const used = color !== "var(--hv-rest)" && taken.has(color.toLowerCase());
+    const mine = used ? (free.shift() ?? "var(--hv-rest)") : color;
+    taken.add(mine.toLowerCase());
+    out.set(n, mine);
+  });
+  return out;
+}
+
 /** One series wears the accent of the theme, unless the chart was given colours of its own. */
 export function oneColor(config: ChartConfig, name?: string): string {
-  const own = name !== undefined && config.seriesColors?.[name];
+  const own = ownColor(config, name);
   if (own) return own;
   return config.palette && config.palette !== "default" ? slotColor(config, 0) : "var(--havn-accent)";
 }
@@ -50,6 +103,15 @@ export function assign(slots: Map<string, number>, names: string[]) {
     taken.add(free);
     slots.set(n, free);
   }
+}
+
+/** One hex value for a colour setting, for a control that knows nothing of variables or pairs. */
+export function plainColor(color: string | null | undefined): string | undefined {
+  const slot = Number(/^var\(--hv-(\d)\)$/.exec(color ?? "")?.[1]) - 1;
+  const dark = typeof document !== "undefined" && document.documentElement.style.colorScheme !== "light";
+  if (LIGHT[slot]) return (dark ? DARK : LIGHT)[slot];
+  const hex = color?.match(/#[0-9a-f]{6}\b/gi);
+  return hex ? (hex[dark ? hex.length - 1 : 0]) : undefined;
 }
 
 /** A number the way a saved widget asks for it. `percent` takes a share: 0.25 is 25%. */
@@ -121,6 +183,11 @@ const INK = "#0b1014";
 /** The colour of text on top of `color`: black or white, whichever reads best there in light and in dark. */
 export function inkOn(color: string): string {
   if (color.startsWith("#")) return autoContrast(color);
+  const pair = /^light-dark\((#\w+), (#\w+)\)$/.exec(color);
+  if (pair) return `light-dark(${autoContrast(pair[1])}, ${autoContrast(pair[2])})`;
+  if (color === "var(--havn-text)") return "var(--hv-page)";
+  const mixed = /^color-mix\(in srgb, .+ (\d+)%, var\((--[\w-]+)\)\)$/.exec(color);
+  if (mixed) return mixed[2] === "--havn-text" ? "var(--hv-page)" : inkMixed(Number(mixed[1]) / 100);
   const slot = Number(/^var\(--hv-(\d)\)$/.exec(color)?.[1]) - 1;
   return LIGHT[slot] ? `light-dark(${autoContrast(LIGHT[slot])}, ${autoContrast(DARK[slot])})` : INK;
 }

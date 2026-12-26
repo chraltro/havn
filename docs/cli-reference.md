@@ -381,6 +381,22 @@ havn history [--limit N] [--all] [--project PATH]
 
 Rows for models that change detection found unchanged (`skipped`) are hidden; `--all` shows them.
 
+### havn api
+
+Print what the running server answers on an address, as JSON. Only reading
+addresses: the command sends a GET.
+
+```bash
+havn api ADDRESS [--project PATH]
+havn api /api/lineage/gold.orders
+```
+
+The addresses are in the [API reference](api-reference.md).
+
+`havn query`, `havn tables`, `havn history` and `havn api` go to the server when
+one is running for the project. If it has sign-in, set `HAVN_TOKEN` to a token
+(see [Tokens](auth.md#tokens)); you then see what that user may see.
+
 ## Semantic Layer
 
 Metrics are defined as YAML in the project's `metrics/` directory. See [Semantic Layer](semantic-layer.md) for the definition format.

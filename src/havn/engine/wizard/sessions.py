@@ -22,6 +22,8 @@ from typing import Any
 
 MAX_SESSIONS = 200
 KEEP_FINISHED_DAYS = 7
+#: An answer nobody has said is right waits this long for someone to come back to it.
+KEEP_UNCONFIRMED_DAYS = 14
 
 _ID_RE = re.compile(r"^ws_[0-9a-f]{12}$")
 _locks: dict[str, threading.RLock] = {}
@@ -175,14 +177,26 @@ def prune(project_dir: Path) -> int:
         # Finished ones go first, oldest first; a running session is never dropped.
         keep.sort(key=lambda s: (not s.finished, s.updated_at))
         for s in keep[: len(keep) - MAX_SESSIONS + 1]:
-            if (s.job and s.job.get("status") == "running") or s.data.get("build"):
+            if (s.job and s.job.get("status") == "running") or builds(s.data):
                 continue  # a build is removed through its session; see ``Flow.abandon``
             drop(s)
     return removed
 
 
+def builds(data: dict) -> list[dict]:
+    """What a session has built and nobody confirmed: the version being worked on, and the one that stands behind it."""
+    return [v["build"] for v in (data, data.get("before") or {}) if v.get("build")]
+
+
+def left_behind(project_dir: Path) -> list[Session]:
+    """The sessions that hold something built and have waited for their user for :data:`KEEP_UNCONFIRMED_DAYS`."""
+    before = (datetime.now(timezone.utc) - timedelta(days=KEEP_UNCONFIRMED_DAYS)).isoformat(timespec="seconds")
+    return [s for s in all_sessions(project_dir) if not s.finished and builds(s.data) and s.updated_at <= before
+            and (s.job or {}).get("status") != "running"]
+
+
 _scanned: set[str] = set()
-_scan_lock = threading.Lock()
+_scan_lock = threading.RLock()
 
 
 def interrupted_once(project_dir: Path, mark, abandoned) -> None:
@@ -192,20 +206,24 @@ def interrupted_once(project_dir: Path, mark, abandoned) -> None:
     A job thread dies with the process, so a session whose job says
     ``running`` on disk at the first wizard request of a process was cut
     off by a restart (as ``mark_stale_runs_failed`` handles job runs).
+    Requests that come meanwhile wait: a session one of them starts would
+    look the same.
     """
     key = str(Path(project_dir).resolve())
     with _scan_lock:
         if key in _scanned:
             return
-        _scanned.add(key)
-    for s in all_sessions(project_dir):
-        if s.job and s.job.get("status") == "running":
-            with lock_for(s.id):
-                fresh = load(project_dir, s.id)
-                if fresh.job and fresh.job.get("status") == "running":
-                    mark(fresh)
-        elif s.state == "cancelled" and s.data.get("build"):
-            abandoned(s)
+        try:
+            for s in all_sessions(project_dir):
+                if s.job and s.job.get("status") == "running":
+                    with lock_for(s.id):
+                        fresh = load(project_dir, s.id)
+                        if fresh.job and fresh.job.get("status") == "running":
+                            mark(fresh)
+                elif s.state == "cancelled" and builds(s.data):
+                    abandoned(s)
+        finally:
+            _scanned.add(key)
 
 
 def forget_scan(project_dir: Path | None = None) -> None:

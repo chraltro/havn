@@ -16,13 +16,13 @@ from havn.engine.wizard.copy import t
 
 COMPONENTS = (
     "choice", "form", "progress", "column_review", "table_preview",
-    "plan_review", "result", "schedule", "message", "compose",
+    "plan_review", "result", "schedule", "message", "compose", "report_setup",
 )
 ACTION_KINDS = ("primary", "secondary", "quiet")
 FIELD_TYPES = ("text", "secret", "number", "select", "url", "file")
 TASK_STATUSES = ("waiting", "running", "done", "failed")
 COMPOSE_KINDS = ("text", "note", "field", "table")
-MAX_COMPOSE_CHILDREN = 12
+MAX_COMPOSE_CHILDREN = 30
 MAX_TEXT = 2000
 
 _REQUIRED_PROPS: dict[str, tuple[str, ...]] = {
@@ -36,6 +36,7 @@ _REQUIRED_PROPS: dict[str, tuple[str, ...]] = {
     "schedule": ("options",),
     "message": ("tone", "text"),
     "compose": ("children",),
+    "report_setup": ("title", "company", "period", "periods", "answers"),
 }
 
 
@@ -235,6 +236,9 @@ def validate_answer(step: dict, action_id: str, values: Any, text: str | None, l
             raise FieldErrors({"selected": t("field.choose", locale)})
         if len(selected) > hi:
             raise FieldErrors({"selected": t("field.choose_max", locale, max=hi)})
+        toggle = props.get("toggle")
+        if toggle:
+            return {"selected": selected, toggle["name"]: bool(values.get(toggle["name"], toggle["value"]))}
         return {"selected": selected}
 
     if comp == "form":
@@ -262,6 +266,16 @@ def validate_answer(step: dict, action_id: str, values: Any, text: str | None, l
 
     if comp == "table_preview" and props.get("choices"):
         return _preview_values(props, action_id, values, locale)
+
+    if comp == "report_setup":
+        chosen = values.get("answers")
+        ids = {a["slug"] for a in props["answers"]}
+        if not isinstance(chosen, list) or not chosen or any(c not in ids for c in chosen):
+            raise FieldErrors({"answers": t("field.choose", locale)})
+        if values.get("period") not in {p["id"] for p in props["periods"]}:
+            raise FieldErrors({"period": t("field.option", locale)})
+        words = {k: " ".join(str(values.get(k) or "").split())[:120] for k in ("title", "company")}
+        return {**words, "period": values["period"], "answers": list(dict.fromkeys(chosen))}
 
     if comp == "schedule":
         ids = [o["id"] for o in props["options"]]

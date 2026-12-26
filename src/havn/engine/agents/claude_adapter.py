@@ -10,8 +10,19 @@ from collections.abc import AsyncGenerator
 from havn.engine.agents.base import AgentAdapter, spawn_cli
 
 # Tools allowed in each permission mode
-_READ_ONLY_TOOLS = "Read,Glob,Grep"
+# "ask" may not change files, but it does get the havn commands that read: a
+# question about the data has no answer without them.
+_READ_ONLY_TOOLS = ",".join([
+    "Read", "Glob", "Grep",
+    *(f"Bash(havn {name}:*)" for name in ("query", "tables", "history", "api", "ls", "metrics", "macros")),
+])
 _FULL_TOOLS = "Edit,Write,Read,Glob,Grep,Bash"
+# The file tools stay out of the data files and the secrets on every system.
+# The shell is another matter: see confine.py.
+_CLOSED_FILES = ",".join(f"Read({pattern})" for pattern in (
+    "./.env", "./.env.*", "./.havn/**", "./_backups/**", "./_snapshots/**", "./output/**",
+    "./**/*.duckdb", "./**/*.duckdb.*",
+))
 
 
 class ClaudeCodeAdapter(AgentAdapter):
@@ -24,14 +35,16 @@ class ClaudeCodeAdapter(AgentAdapter):
         self._process: asyncio.subprocess.Process | None = None
         self.permission_mode: str = "auto"  # "ask" or "auto"
         self.model: str = ""
-        self._has_conversation: bool = False  # True after first message
+        # Claude's id for this conversation, from its first event. Resumed by id:
+        # "the latest conversation in this folder" may be a colleague's.
+        self._conversation: str = ""
 
     async def start_session(
         self, project_path: str, system_prompt: str | None = None
     ) -> None:
         self._project_path = project_path
         self._system_prompt = system_prompt
-        self._has_conversation = False
+        self._conversation = ""
 
     async def send_message(self, message: str) -> AsyncGenerator[dict, None]:
         tools = _FULL_TOOLS if self.permission_mode == "auto" else _READ_ONLY_TOOLS
@@ -40,12 +53,13 @@ class ClaudeCodeAdapter(AgentAdapter):
             "--output-format", "stream-json",
             "--verbose",
             "--allowedTools", tools,
+            "--disallowedTools", _CLOSED_FILES,
         ]
         if self.model:
             cmd.extend(["--model", self.model])
         # Continue previous conversation for follow-up messages
-        if self._has_conversation:
-            cmd.append("--continue")
+        if self._conversation:
+            cmd.extend(["--resume", self._conversation])
         cmd.extend(["-p", message])
         if self._system_prompt:
             cmd.extend(["--append-system-prompt", self._system_prompt])
@@ -59,7 +73,7 @@ class ClaudeCodeAdapter(AgentAdapter):
             self._process = None
 
         try:
-            self._process = await spawn_cli(cmd, cwd=self._project_path)
+            self._process = await spawn_cli(cmd, cwd=self._project_path, launch=self.launch)
         except (FileNotFoundError, OSError):
             yield {"type": "error", "content": "Claude Code not found. Install it with: npm install -g @anthropic-ai/claude-code"}
             yield {"type": "done", "content": ""}
@@ -73,6 +87,8 @@ class ClaudeCodeAdapter(AgentAdapter):
                 continue
             try:
                 event = json.loads(text)
+                if isinstance(event.get("session_id"), str):
+                    self._conversation = event["session_id"]
                 is_result = event.get("type") == "result"
                 for chunk in self._parse_event(event):
                     # Skip result text if we already streamed assistant content
@@ -97,7 +113,6 @@ class ClaudeCodeAdapter(AgentAdapter):
             if stderr:
                 yield {"type": "error", "content": stderr}
 
-        self._has_conversation = True
         yield {"type": "done", "content": ""}
 
     def _parse_event(self, event: dict) -> list[dict]:
@@ -142,7 +157,7 @@ class ClaudeCodeAdapter(AgentAdapter):
                 await asyncio.wait_for(self._process.wait(), timeout=5)
             except asyncio.TimeoutError:
                 self._process.kill()
-        self._has_conversation = False
+        self._conversation = ""
 
     @classmethod
     def is_available(cls) -> bool:

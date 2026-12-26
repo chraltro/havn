@@ -6,20 +6,24 @@ import type { Home } from "../types";
 
 // A session still on its first question, or waiting for a file, holds no work worth coming back to.
 const FIRST_STATES: Record<string, string[]> = {
-  new_source: ["choose_source", "upload"],
-  new_question: ["goal"],
+  new_source: ["choose_source", "choose_more", "unsupported", "upload"],
+  new_question: ["goal", "follow_up"],
   new_dashboard: ["pick"],
+  new_report: ["describe"],
   remove_source: ["confirm"],
+  source_tables: ["choose_tables", "choose_sheets"],
 };
 
 export const isUnused = (s: Home["open_sessions"][number]) => !!FIRST_STATES[s.kind]?.includes(s.state);
+
+type Kind = "new_source" | "new_question" | "new_dashboard" | "remove_source" | "source_tables" | "load_source";
 
 /** Start a session and go to it, clearing away the ones nobody got anywhere with. */
 export function useStart(home: Home | null) {
   const { locale } = useCopy();
   const [starting, setStarting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const start = async (kind: "new_source" | "new_question" | "new_dashboard" | "remove_source", known: Known = {}) => {
+  const start = async (kind: Kind, known: Known = {}) => {
     if (starting) return;
     setStarting(true);
     setProblem(null);

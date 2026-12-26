@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { api } from "../api";
+import WideTable from "../WideTable";
 
 const thStyle = { textAlign: 'left', padding: '8px 12px', borderBottom: '1px solid var(--havn-border)', color: 'var(--havn-text-secondary)', fontSize: 11, textTransform: 'uppercase' };
 const tdStyle = { padding: '8px 12px', borderBottom: '1px solid var(--havn-border)' };
@@ -42,7 +43,7 @@ export function CDCSection({ addOutput }) {
     <div style={{ marginTop: 24 }}>
       <h3 style={{ fontSize: 15, fontWeight: 600, color: 'var(--havn-text)', marginBottom: 12 }}>Change Data Capture</h3>
       <p style={{ fontSize: 13, color: 'var(--havn-text-secondary)', marginBottom: 12 }}>Track incremental data changes from connected sources.</p>
-      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+      <WideTable style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
         <thead>
           <tr>
             <th style={thStyle}>Connector</th>
@@ -90,7 +91,7 @@ export function CDCSection({ addOutput }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </WideTable>
     </div>
   );
 }

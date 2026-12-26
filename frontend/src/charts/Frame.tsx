@@ -48,6 +48,8 @@ export interface FrameProps {
   name: string;
   locale: Locale;
   caption?: ReactNode;
+  /** False takes the key to the colours away. */
+  legend?: boolean | null;
   /** In pixels. With `fill` it is the least, and the chart takes the room its frame has. */
   height: number;
   fill?: boolean;
@@ -63,7 +65,7 @@ export interface FrameProps {
 const MAX_ROWS = 500;
 
 /** What every chart has in common: its size, pointer and keyboard, tooltip, legend and the table behind it. */
-export default function Frame({ draw, name, locale, caption, height: least, fill, need = 0, text, print, onPick, svg }: FrameProps) {
+export default function Frame({ draw, name, locale, caption, legend, height: least, fill, need = 0, text, print, onPick, svg }: FrameProps) {
   const [ref, width, room] = useSize<HTMLDivElement>(print);
   const [at, setAt] = useState<number | null>(null);
   const height = Math.max(fill ? Math.max(least, room) : least, need);
@@ -99,7 +101,7 @@ export default function Frame({ draw, name, locale, caption, height: least, fill
     <figure className={`${shape}${drawing.beside ? " hv-beside" : ""}`} aria-label={name || undefined}>
       {caption && <figcaption>{caption}</figcaption>}
       <div className="hv-in">
-        {keys && keys.length > 0 && (
+        {legend !== false && keys && keys.length > 0 && (
           <ul className="hv-keys" aria-hidden="true">
             {keys.map((k) => (
               <li key={k.name}>
@@ -134,23 +136,26 @@ export default function Frame({ draw, name, locale, caption, height: least, fill
         </div>
       </div>
       {drawing.note && <p className="hv-note">{drawing.note}</p>}
-      <table className="hv-sr">
-        <caption>{table.rows.length > MAX_ROWS ? `${name}. ${word(locale, "more_rows", { shown: MAX_ROWS, total: table.rows.length })}` : name}</caption>
-        <thead>
-          <tr>
-            {table.head.map((h, i) => (
-              <th key={i} scope="col">
-                {h}
-              </th>
+      {/* A table grows with its columns whatever width it is given, so a box holds it. */}
+      <div className="hv-sr">
+        <table>
+          <caption>{table.rows.length > MAX_ROWS ? `${name}. ${word(locale, "more_rows", { shown: MAX_ROWS, total: table.rows.length })}` : name}</caption>
+          <thead>
+            <tr>
+              {table.head.map((h, i) => (
+                <th key={i} scope="col">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {table.rows.slice(0, MAX_ROWS).map((row, r) => (
+              <tr key={r}>{row.map((v, i) => (i ? <td key={i}>{v}</td> : <th key={i} scope="row">{v}</th>))}</tr>
             ))}
-          </tr>
-        </thead>
-        <tbody>
-          {table.rows.slice(0, MAX_ROWS).map((row, r) => (
-            <tr key={r}>{row.map((v, i) => (i ? <td key={i}>{v}</td> : <th key={i} scope="row">{v}</th>))}</tr>
-          ))}
-        </tbody>
-      </table>
+          </tbody>
+        </table>
+      </div>
     </figure>
   );
 }

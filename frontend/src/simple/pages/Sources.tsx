@@ -8,7 +8,7 @@ import ColumnPicker, { ColumnCount, decisionsOf } from "../parts/ColumnPicker";
 import Heading from "../parts/Heading";
 import LoadState from "../parts/LoadState";
 import Mark from "../parts/Mark";
-import type { Decisions, Home, ReviewTable, SourceTable } from "../types";
+import type { Decisions, Home, ReviewTable, Source, SourceTable } from "../types";
 import { useLoad } from "./useLoad";
 import { useStart } from "./useStart";
 
@@ -28,6 +28,7 @@ function Visibility({ source, label }: { source: string; label: string }) {
   if (!data || !decisions) return <LoadState failure={failure} retry={reload} />;
 
   const changed = JSON.stringify(decisions) !== JSON.stringify(decisionsOf(data.tables));
+  const undecided = data.tables.flatMap((x) => x.columns).filter((c) => c.undecided).length;
   const save = async () => {
     setSaving(true);
     setProblem(null);
@@ -43,6 +44,7 @@ function Visibility({ source, label }: { source: string; label: string }) {
   return (
     <div className="sv-page">
       <Heading name={t("sources.columns_title", { source: label })} />
+      {undecided > 0 && <p className="sv-lead">{t("sources.suggested", { count: undecided })}</p>}
       <ColumnPicker
         tables={data.tables}
         decisions={decisions}
@@ -57,8 +59,8 @@ function Visibility({ source, label }: { source: string; label: string }) {
         left={saved && !changed ? <span role="status">{t("sources.saved")}</span> : <ColumnCount decisions={decisions} />}
       >
         <ButtonLink href="/simple/sources">{t("sources.back")}</ButtonLink>
-        <Button kind="primary" disabled={saving || !changed} onClick={save}>
-          {t("sources.save")}
+        <Button kind="primary" disabled={saving || (!changed && !undecided)} onClick={save}>
+          {t(undecided && !changed ? "sources.use_suggested" : "sources.save")}
         </Button>
       </ActionBar>
     </div>
@@ -102,6 +104,20 @@ function LooseTables({ tables, canDecide }: { tables: SourceTable[]; canDecide: 
   );
 }
 
+function LoadNow({ source, starting, start }: { source: Source; starting: boolean; start: ReturnType<typeof useStart>["start"] }) {
+  const { t } = useCopy();
+  return (
+    <Button
+      small
+      disabled={starting}
+      aria-label={t("sources.load_named", { source: source.label })}
+      onClick={() => start("load_source", { source: source.name })}
+    >
+      {t("sources.load")}
+    </Button>
+  );
+}
+
 export default function Sources({ source }: { source: string | null }) {
   const { locale, t } = useCopy();
   const { data, failure, reload } = useLoad<Home>(() => simple.home(locale), [locale]);
@@ -136,21 +152,42 @@ export default function Sources({ source }: { source: string | null }) {
               <span className="sv-small">
                 {t("sources.rows", { tables: s.tables.length, rows: whole(locale, s.rows) })}
               </span>
+              {s.problem && <p className="sv-why">{s.problem}</p>}
+              {data.can_load && !data.can_connect && (
+                <span className="sv-choices">
+                  <LoadNow source={s} starting={starting} start={start} />
+                </span>
+              )}
               {data.can_connect && (
                 <span className="sv-choices">
-                  <ButtonLink small href={`/simple/sources?columns=${encodeURIComponent(s.name)}`}>
-                    {t("sources.columns")}
-                  </ButtonLink>
-                  {s.replaceable && (
+                  <LoadNow source={s} starting={starting} start={start} />
+                  {s.has_login && (
                     <Button
                       small
                       disabled={starting}
-                      aria-label={t("sources.replace_named", { source: s.label })}
+                      aria-label={t(s.replaceable ? "sources.replace_named" : "sources.login_named", { source: s.label })}
                       onClick={() => start("new_source", { source: s.name })}
                     >
-                      {t("sources.replace")}
+                      {t(s.replaceable ? "sources.replace" : "sources.login")}
                     </Button>
                   )}
+                  {s.has_tables && (
+                    <Button
+                      small
+                      disabled={starting}
+                      aria-label={t("sources.tables_named", { source: s.label })}
+                      onClick={() => start("source_tables", { source: s.name })}
+                    >
+                      {t("sources.tables")}
+                    </Button>
+                  )}
+                  <ButtonLink
+                    small
+                    href={`/simple/sources?columns=${encodeURIComponent(s.name)}`}
+                    aria-label={t("sources.columns_named", { source: s.label })}
+                  >
+                    {t("sources.columns")}
+                  </ButtonLink>
                   <Button
                     small
                     kind="quiet"
@@ -168,9 +205,14 @@ export default function Sources({ source }: { source: string | null }) {
       )}
       {loose.length > 0 && <LooseTables tables={loose} canDecide={!!all.data?.can_decide} />}
       <ActionBar note={problem ?? undefined}>
-        <ButtonLink kind="primary" href="/simple">
+        <ButtonLink kind={data.can_connect ? undefined : "primary"} href="/simple">
           {t("action.home")}
         </ButtonLink>
+        {data.can_connect && (
+          <Button kind="primary" disabled={starting} onClick={() => start("new_source")}>
+            {t("action.connect")}
+          </Button>
+        )}
       </ActionBar>
     </div>
   );

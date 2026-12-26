@@ -4,7 +4,7 @@ import { st } from "./styles";
 
 export function MethodGrid({ setView }) {
   return (
-    <div style={st.methodGrid}>
+    <div className="havn-one-col" style={st.methodGrid}>
       <div style={st.methodCard} onClick={() => setView("file")} {...clickable(() => setView("file"), "Upload file")}
         onMouseEnter={(e) => e.currentTarget.style.borderColor = "var(--havn-accent)"}
         onMouseLeave={(e) => e.currentTarget.style.borderColor = ""}>

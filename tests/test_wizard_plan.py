@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 
 import pytest
+import yaml
 
 from havn.engine.wizard import library
 from havn.engine.wizard.plan import (
@@ -230,6 +231,13 @@ def _mutations():
             return p
         return f
 
+    def chart_of(**chart):
+        def f(p):
+            p = copy.deepcopy(p)
+            p["answer"]["chart"] = {**p["answer"]["chart"], **chart}
+            return p
+        return f
+
     def drill_unlisted_param(p):
         p = copy.deepcopy(p)
         p["drill"]["sql"] += " AND invoice_date > $since"
@@ -301,6 +309,12 @@ def _mutations():
         ("range_upside_down", range_of({"min": 5, "max": 1}), "plan_answer", "answer.range must be"),
         ("range_words", range_of({"min": "0"}), "plan_answer", "answer.range must be"),
         ("range_key", range_of({"low": 0}), "plan_answer", "answer.range must be"),
+        ("chart_type", chart_of(type="radar"), "plan_answer", "answer.chart.type must be one of"),
+        ("chart_x", chart_of(x="city"), "plan_answer", "answer.chart.x names city"),
+        ("chart_series", chart_of(series="city"), "plan_answer", "answer.chart.series names city"),
+        ("chart_y", chart_of(y=["kept_metric"]), "plan_answer", "answer.chart.y names kept_metric"),
+        ("chart_bottom", chart_of(top=3, bottom=0), "plan_answer", "answer.chart.bottom must be a whole number"),
+        ("chart_top", chart_of(top=0), "plan_answer", "answer.chart.top must be a whole number"),
         ("drill_unlisted_param", drill_unlisted_param, "plan_drill", "uses $since, which is not in drill.params"),
         ("drill_param_not_dimension", drill_param_not_dimension, "plan_drill", "drill param period is not a dimension"),
         ("drill_no_measure", drill_no_measure, "plan_drill", "must select drill.measure_column"),
@@ -316,7 +330,7 @@ def _mutations():
                                  "JOIN bronze.acc_customer c ON c.customer_id = i.customer_id"),
          "plan_controls", "must read exactly one table with no join"),
         ("control_two_tables", control("SELECT SUM(amount_ex_vat) AS value FROM bronze.acc_invoice "
-                                       "WHERE customer_id IN (SELECT customer_id FROM bronze.acc_customer)"),
+                                       "WHERE amount_ex_vat > (SELECT COUNT(*) FROM bronze.acc_customer)"),
          "plan_controls", "must read exactly one table with no join"),
         ("control_silver", control("SELECT SUM(amount_ex_vat) AS value FROM silver.wz_invoices"),
          "plan_controls", "must read a bronze or landing table"),
@@ -326,6 +340,15 @@ def _mutations():
          "plan_controls", "must return one column named value"),
         ("control_writes", control("DROP TABLE bronze.acc_invoice"), "plan_controls", "is not one read-only SELECT"),
     ]
+
+
+def test_a_control_may_pick_its_rows_by_another_table(ctx):
+    plan = built_plan()
+    plan["controls"][0]["sql"] = ("SELECT SUM(amount_ex_vat) AS value FROM bronze.acc_invoice WHERE customer_id IN "
+                                  "(SELECT customer_id FROM bronze.acc_customer WHERE customer_name ILIKE '%nordlys%')")
+    assert run(plan, ctx) == []
+    plan["controls"][0]["sql"] = plan["controls"][0]["sql"].replace("bronze.acc_customer", "silver.wz_invoices")
+    assert "bronze or landing" in run(plan, ctx)[0]["summary"]
 
 
 @pytest.mark.parametrize("name,mutate,check,fragment", _mutations(), ids=[m[0] for m in _mutations()])
@@ -406,3 +429,43 @@ def test_a_repair_cannot_widen_the_bounds(before, after, kept):
     old["answer"]["range"], new["answer"]["range"] = before, after
     assert keep_range(new, old)["answer"]["range"] == kept
     assert keep_range(new, {}) == new
+
+
+def _joined(measure: str, gold: str, unit: str = "NOK") -> dict:
+    """A plan with ``measure`` over a model that has columns of the books and of the webshop's file."""
+    return {"files": [
+        {"path": "transform/silver/wz_web.sql", "content": (
+            "@config materialized=table, schema=silver\n\nSELECT ordrenr, CAST(belop_eks_mva AS DOUBLE) AS web "
+            "FROM landing.nettbutikk_ordre\n")},
+        {"path": "transform/gold/wz_both.sql", "content": f"@config materialized=table, schema=gold\n\n{gold}\n"},
+        {"path": "metrics/wz_both.yml", "content": yaml.safe_dump({"metrics": [
+            {"name": "wz_both", "model": "gold.wz_both", "measure": measure, "dimensions": ["k"]}]})}],
+        "answer": {"spec": {"metrics": ["wz_both"], "dimensions": ["k"]}, "unit": {"en": unit}}}
+
+
+SIDE_BY_SIDE = ("WITH b AS (SELECT customer_id AS k, SUM(amount_ex_vat) AS booked FROM bronze.acc_invoice GROUP BY 1), "
+                "w AS (SELECT ordrenr AS k, SUM(web) AS web FROM silver.wz_web GROUP BY 1) "
+                "SELECT b.k, booked, web, coalesce(booked, 0) + coalesce(web, 0) AS total, booked - web AS rest, booked / web AS per "
+                "FROM b LEFT JOIN w ON w.k = b.k")
+STACKED = ("SELECT k, kind, SUM(amount) AS amount FROM (SELECT customer_id AS k, 'a' AS kind, amount_ex_vat AS amount FROM bronze.acc_invoice "
+           "UNION ALL SELECT ordrenr, 'b', web FROM silver.wz_web) AS u GROUP BY 1, 2")
+
+
+@pytest.mark.parametrize("measure,gold,unit,asks", [
+    ("SUM(booked) / NULLIF(SUM(web), 0)", SIDE_BY_SIDE, "NOK", False),
+    ("SUM(per)", SIDE_BY_SIDE, "NOK", False),
+    ("SUM(booked) - SUM(web)", SIDE_BY_SIDE, "NOK", False),
+    ("SUM(rest)", SIDE_BY_SIDE, "NOK", False),
+    ("100 * (SUM(booked) - SUM(web)) / SUM(booked)", SIDE_BY_SIDE, "%", False),
+    ("SUM(booked) + SUM(web)", SIDE_BY_SIDE, "NOK", True),
+    ("SUM(total)", SIDE_BY_SIDE, "NOK", True),
+    ("SUM(total) / COUNT(*)", SIDE_BY_SIDE, "NOK", True),
+    ("100 * SUM(web) / SUM(booked)", SIDE_BY_SIDE, "%", True),
+    ("SUM(amount)", STACKED, "NOK", True),
+    ("SUM(CASE WHEN kind = 'a' THEN amount ELSE -amount END)", STACKED, "NOK", True),
+], ids=lambda v: v if isinstance(v, str) and "SELECT" not in v else "")
+def test_only_amounts_that_are_added_can_be_counted_twice(two_sources, measure, gold, unit, asks):
+    from havn.engine.wizard.parts import combined
+
+    found = combined(_joined(measure, gold, unit), two_sources.sources)
+    assert set(found) == ({"books", "landing.nettbutikk_ordre"} if asks else set())

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import Kpi from "./charts/Kpi";
+import SeriesChart from "./charts/SeriesChart";
 import SavedChart, { displayNames, withoutNulls } from "./charts/SavedChart";
 import SortableTable from "./SortableTable";
 
@@ -130,9 +131,29 @@ function Result({ widget, data, onPick }) {
   const rows = useMemo(() => withoutNulls(data.rows, config.nullHandling), [data.rows, config.nullHandling]);
   if (type === "kpi") return <Kpi columns={data.columns} rows={data.rows} config={config} />;
   if (type === "chart") {
+    const { series, labels, grain } = data.tile ?? {};
+    // A percentage and an amount have an axis each, which rows alone do not say.
+    if (series && (new Set(series.map((s) => s.panel)).size > 1 || series.some((s) => s.axis))) {
+      const word = (n) => labels?.[n] || n;
+      return (
+        <div style={st.chart}>
+          <SeriesChart
+            rows={rows.map(([at, ...values]) => [String(at ?? ""), ...values])}
+            series={series.map((s) => ({ ...s, name: word(s.name), mark: s.mark === "slice" ? "column" : s.mark }))}
+            grain={form === "hbar" ? null : grain}
+            config={{ ...config, seriesColors: config.seriesColors && Object.fromEntries(Object.entries(config.seriesColors).map(([k, v]) => [word(k), v])) }}
+            name={widget.title || data.tile.title || ""}
+            locale="en"
+            height={40}
+            fill
+          />
+        </div>
+      );
+    }
+    const own = labels ? { ...config, _visual: { ...config._visual, columnDisplayNames: { ...labels, ...config._visual?.columnDisplayNames } } } : config;
     return (
       <div style={st.chart}>
-        <SavedChart type={form} columns={data.columns} rows={data.rows} config={config} name={widget.title || ""} height={40} fill onPick={onPick} />
+        <SavedChart type={form} columns={data.columns} rows={data.rows} config={own} every={!!series} name={widget.title || ""} height={40} fill onPick={onPick} />
       </div>
     );
   }

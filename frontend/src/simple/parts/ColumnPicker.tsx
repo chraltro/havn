@@ -126,15 +126,17 @@ export default function ColumnPicker({ tables, decisions, onChange, disabled }: 
                   ? t("columns.because", { table: table.label, reason: column.reason })
                   : t("columns.by_you", { table: table.label })}
               </span>
-              <Button
-                small
-                disabled={disabled}
-                data-col={`${tableKey(table)}.${column.name}`}
-                aria-label={t("columns.show_named", { column: column.label ?? column.name, table: table.label })}
-                onClick={() => set(tableKey(table), column.name, true)}
-              >
-                {t("columns.show")}
-              </Button>
+              {!column.fixed && (
+                <Button
+                  small
+                  disabled={disabled}
+                  data-col={`${tableKey(table)}.${column.name}`}
+                  aria-label={t("columns.show_named", { column: column.label ?? column.name, table: table.label })}
+                  onClick={() => set(tableKey(table), column.name, true)}
+                >
+                  {t("columns.show")}
+                </Button>
+              )}
             </li>
           ))}
         </ul>

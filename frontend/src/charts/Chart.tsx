@@ -7,7 +7,7 @@ import { bullet, gauge, progress, radar, sparkline } from "./Meters";
 import type { Input } from "./plot";
 import { bubble, scatter } from "./Points";
 import { funnel, heatmap, pie, sankey, treemap } from "./Shares";
-import { assign, numbers, oneColor, slotColor } from "./style";
+import { colorsOf, numbers, oneColor } from "./style";
 import type { Cell, ChartConfig, ChartType, Row } from "./types";
 import { word } from "./words";
 
@@ -89,8 +89,8 @@ export default function Chart({ type, columns, rows, x, y, config, name = "", lo
       text,
       paint: (names) => {
         if (names.length === 1) return (n) => oneColor(look, n);
-        assign(slots.current, names);
-        return (n) => slotColor(look, slots.current.get(n) ?? names.length, n);
+        const colors = colorsOf(look, slots.current, names);
+        return (n) => colors.get(n) ?? "var(--hv-rest)";
       },
     };
   }, [columns, rows, x, y, kind, look, locale, name, text]);
@@ -100,6 +100,7 @@ export default function Chart({ type, columns, rows, x, y, config, name = "", lo
       draw={draw}
       name={name}
       locale={locale}
+      legend={look.showLegend}
       height={height}
       fill={fill}
       need={kind === "hbar" ? lyingHeight(input) : 0}

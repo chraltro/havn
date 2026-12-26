@@ -1,0 +1,273 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import PeriodPicker from "../parts/PeriodPicker";
+import Picture from "../parts/Picture";
+import Change from "../parts/Change";
+import ResultChart from "../parts/ResultChart";
+import ResultView from "../parts/ResultView";
+import Tile from "../parts/Tile";
+import type { Period, Tile as TileData } from "../dashboards";
+import { headlineSentence } from "../summary";
+import type { Headline, Picture as PictureData, Table } from "../types";
+import { show } from "./helpers";
+import recorded from "./dashboard.json";
+
+const plain = (s: string | null | undefined) => (s ?? "").replace(/[\u00a0\u202f]/g, " ");
+afterEach(cleanup);
+
+const series = (name: string | null, over: object = {}) => ({ name, metric: "income", unit: null, panel: 0, mark: "column" as const, rest: false, ...over });
+const both: PictureData = {
+  form: "column",
+  grain: "month",
+  rows: [["2026-10-01", 100, 80, 20], ["2026-11-01", 120, 90, 25]],
+  series: [
+    series("income", { label: "Inntekter" }),
+    series("cost", { metric: "cost", label: "Kostnader" }),
+    series("margin", { metric: "margin", label: "Margin", unit: "%", panel: 1, mark: "line" }),
+  ],
+  names: null,
+  shown: null,
+  order: "own",
+};
+const split: PictureData = {
+  form: "stacked",
+  grain: "month",
+  split: "grp",
+  split_order: "desc",
+  rows: [["2026-10-01", 5, 4, 9], ["2026-11-01", 6, null, 8]],
+  series: [series("Verktøy", { mark: "stack" }), series(null, { mark: "stack" }), series(null, { mark: "stack", rest: true })],
+  names: 9,
+  shown: 2,
+  order: "own",
+};
+const lowest: PictureData = {
+  form: "bars",
+  grain: null,
+  rows: [["Eide", 3.1, 900], ["Lie", 4.25, 50]],
+  series: [series("margin", { metric: "margin", label: "Margin", unit: "%" }), series("income", { label: "Salg", panel: 1 })],
+  names: 40,
+  shown: 2,
+  order: "asc",
+};
+const heads = () => [...document.querySelectorAll(".hv-sr thead th")].map((h) => h.textContent);
+const legend = () => [...document.querySelectorAll(".hv-keys li")].map((k) => k.textContent);
+
+describe("a chart of several numbers", () => {
+  it("draws them all, and gives a percentage an axis of its own", () => {
+    show(<Picture picture={both} name="Resultat" />);
+    expect(heads().slice(1)).toEqual(["Inntekter", "Kostnader", "Margin"]);
+    expect([...document.querySelectorAll(".hv-title")].map((t) => t.textContent)).toEqual(["Inntekter, Kostnader", "Margin"]);
+  });
+
+  it("says what a split leaves out, and tells the rest from what has no name", () => {
+    show(<Picture picture={split} name="Omsetning" />);
+    expect(legend()).toEqual(["Verktøy", "tom", "Andre"]);
+    expect(screen.getByText("De 2 største av 9. Resten er lagt sammen som Andre.")).toBeInTheDocument();
+  });
+
+  it("keeps the lowest first and says so", () => {
+    show(<Picture picture={lowest} name="Margin" />);
+    const text = plain(document.body.textContent);
+    expect(text.indexOf("Eide")).toBeLessThan(text.indexOf("Lie"));
+    expect(text).toContain("De 2 minste av 40");
+    expect(text).toContain("Margin. I grått: Salg.");
+    expect(text).toContain("900");
+  });
+
+  it("reads a second number against an axis on the right when someone asked for one chart", () => {
+    const one = { ...both, form: "combo" as const, series: [both.series[0], { ...both.series[2], panel: 0, axis: "right" as const }], rows: [["2026-10-01", 100, 20], ["2026-11-01", 120, 25]] as PictureData["rows"] };
+    show(<Picture picture={one} name="Resultat" />);
+    expect([...document.querySelectorAll(".hv-title")].map((t) => t.textContent).sort()).toEqual(["Inntekter", "Margin (%)"]);
+    expect(document.querySelectorAll(".hv-chart svg")).toHaveLength(1);
+    const ends = [...document.querySelectorAll("svg text")].map((x) => plain(x.textContent));
+    expect(ends.filter((x) => x === "0")).toHaveLength(2);
+    expect(ends).toEqual(expect.arrayContaining(["120", "25"]));
+    expect(legend()).toEqual(["Inntekter", "Margin"]);
+  });
+
+  it("says that one slice is all of it, and what a list is sorted by", () => {
+    const pie: PictureData = { ...lowest, form: "pie", names: 2, order: "desc", rows: [["Med rabatt", 10], ["Uten rabatt", 0]], series: [series("income", { mark: "slice" })] };
+    show(<Picture picture={pie} name="Andel" />);
+    expect(screen.getByText("Med rabatt er 100 % av dette, så det er ingenting å sammenligne med.")).toBeInTheDocument();
+    show(<Picture picture={{ ...lowest, names: 2, order: "own", sorted_by: "city", sorted_label: "By" }} name="Forfalt" />);
+    expect(screen.getByText("Sortert etter by.")).toBeInTheDocument();
+  });
+
+  it("shows shares with their amounts", () => {
+    show(<Picture picture={{ ...split, form: "pie", grain: null, split: undefined, rest: true, rows: [["A", 75], [null, 25]], series: [series("income", { mark: "slice" })] }} name="Andel" />);
+    expect(plain(legend().join("|"))).toBe("A75 (75 %)|Andre25 (25 %)");
+  });
+});
+
+const head = (over: Partial<Headline> = {}): Headline => ({
+  value: 3.5, metric: "margin", grain: null, period: null, previous: null, previous_period: null, count: 40, top: null,
+  unit: "%", impossible: false, periods: [], ...over,
+});
+const table = { columns: [{ name: "grp", type: "VARCHAR" }, { name: "margin", type: "DOUBLE" }], rows: [], row_count: 0, truncated: false } as unknown as Table;
+
+describe("an answer", () => {
+  it("is drawn from what the server worked out", () => {
+    show(<ResultChart headline={head({ picture: lowest })} table={table} chart={null} />);
+    expect(screen.getByText("De 2 minste av 40")).toBeInTheDocument();
+  });
+
+  it("names the lowest, and which number that is", () => {
+    const top = { label: "Eide", value: 3.1, lowest: true, metric: "margin" };
+    expect(plain(headlineSentence("nb", head({ top }), ["customer_name", "margin"]))).toBe("40 kunder. Lavest er Eide med 3,10 %.");
+    const other = head({ top: { ...top, metric: "income", value: 50, lowest: false }, picture: lowest });
+    expect(plain(headlineSentence("nb", other, ["customer_name", "margin"]))).toContain("Salg: størst er Eide med 50.");
+  });
+
+  it("says that a period has no numbers instead of showing another", () => {
+    const h = head({ value: null, grain: "month", period: "2023-03-01", count: null, periods: [["2026-11-01", 1], ["2024-12-01", 2]] });
+    expect(headlineSentence("nb", h, [])).toBe("Det finnes ingen tall for mars 2023. Tallene går fra desember 2024 til november 2026.");
+  });
+});
+
+describe("an answer someone asked to have as a table", () => {
+  const rows = Array.from({ length: 38 }, (_, i) => [`${i < 3 ? "1 Topp" : "2 Andre"} ${i + 1}`, 100 - i]);
+  const list = { columns: [{ name: "grp", type: "VARCHAR", label: "Kunde", numbered: true }, { name: "margin", type: "DOUBLE", label: "Margin" }], rows, row_count: 38, truncated: false } as unknown as Table;
+  const view = (chart: object) => (
+    <ResultView title="Kunder" headline={head({ value: 3.5, count: 38 })} table={list} chart={{ type: "table", x: "grp", y: "margin", series: null, ...chart }} checks={[]} method={{} as never} drillParams={null} loadDrill={vi.fn()} />
+  );
+
+  it("has the table where the chart would stand, and not once more", () => {
+    show(view({}));
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.queryByText("Vis tallene")).not.toBeInTheDocument();
+    // The number a name begins with to be sorted by is not for reading.
+    expect(screen.getByText("Topp 1")).toBeInTheDocument();
+  });
+
+  it("begins with the ends the question named, and has the rest on request", async () => {
+    show(view({ top: 3, bottom: 2 }));
+    expect(screen.getAllByRole("row")).toHaveLength(6);
+    expect(screen.getByText("Andre 38")).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Vis alle 38" }));
+    expect(screen.getAllByRole("row")).toHaveLength(39);
+  });
+});
+
+describe("what changed a number", () => {
+  const lines = (over: object) => ({
+    ...head({ metric: "cost", unit: null, grain: "year", period: "2026-01-01" }),
+    comparison: {
+      name: "Kostnadene", period: "2026-01-01", previous_period: "2025-01-01", value: 30, previous: 20, change: 10, assumed: null, holds: null, missing: false, by: "Kostnadstype",
+      parts: [{ label: "Husleie", from: 12, to: 20, effect: 8 }, { label: "Strøm", from: 8, to: 10, effect: 2 }],
+      groups: [{ label: "Husleie", from: 12, to: 20, effect: 8, part: null }, { label: "strøm", from: 8, to: 10, effect: 2, part: null }],
+      ...over,
+    },
+  }) as Headline;
+
+  it("is one table when the groups are the parts", () => {
+    const { rerender } = show(<Change headline={lines({})} />);
+    expect(screen.getAllByRole("table")).toHaveLength(1);
+    rerender(<Change headline={lines({ groups: [{ label: "Oslo", from: 20, to: 30, effect: 10, part: null }] })} />);
+    expect(screen.getAllByRole("table")).toHaveLength(2);
+  });
+});
+
+describe("a tile", () => {
+  const tile = (over: Partial<TileData>) => ({ ...(structuredClone(recorded.dashboard.tiles[0]) as unknown as TileData), ...over });
+
+  it("shows every number of its answer", () => {
+    show(<Tile tile={tile({ picture: both, also: [{ label: "Kostnader", value: 170, unit: null }] })} />);
+    expect(screen.getByText("Kostnader: 170.")).toBeInTheDocument();
+    expect(heads().slice(1)).toEqual(["Inntekter", "Kostnader", "Margin"]);
+  });
+
+  it("shows as many rows as were asked for, and says how many are left out", () => {
+    const bars = Array.from({ length: 30 }, (_, i) => [`Kunde ${i + 1}`, i + 1] as [string, number]);
+    const asked = tile({ form: "bars", points: undefined, bars, bar_count: 40, bar_order: "asc", rows: 20 });
+    const { rerender } = show(<Tile tile={asked} />);
+    expect(screen.getByText("De 20 minste av 40")).toBeInTheDocument();
+    expect(screen.getByText("Kunde 20")).toBeInTheDocument();
+    // What the server sent is what there is room for; the front page has less, and never leaves out one or two.
+    rerender(<Tile tile={{ ...asked, bars: bars.slice(0, 8), rows: null }} />);
+    expect(screen.getByText("De 8 minste av 40")).toBeInTheDocument();
+    rerender(<Tile plain tile={{ ...asked, bars: bars.slice(0, 8), rows: null }} />);
+    expect(screen.getByText("De 3 minste av 40")).toBeInTheDocument();
+    rerender(<Tile plain tile={{ ...asked, bars: bars.slice(0, 5), bar_count: 5, rows: null }} />);
+    expect(screen.getByText("Kunde 5")).toBeInTheDocument();
+    expect(screen.queryByText(/av 5/)).not.toBeInTheDocument();
+  });
+
+  it("shows both ends where both were asked for", () => {
+    const bars = [["Stor", 9], ["Nest", 8], ["Tredje", 7], ["C", 3], ["B", 2], ["Liten", 1]] as [string, number][];
+    const asked = tile({ form: "bars", points: undefined, bars, bar_count: 38, bar_order: "desc", bar_ends: [3, 3], rows: 6 });
+    const { rerender } = show(<Tile tile={asked} />);
+    expect(screen.getByText("De 3 største og de 3 minste av 38")).toBeInTheDocument();
+    rerender(<Tile plain tile={asked} />);
+    expect(screen.getByText("De 2 største og den minste av 38")).toBeInTheDocument();
+    expect(screen.getByText("Stor")).toBeInTheDocument();
+    expect(screen.getByText("Liten")).toBeInTheDocument();
+  });
+
+  it("says what the number above a list is of, and shows none where it would mean nothing", () => {
+    const list = { form: "bars" as const, points: undefined, bars: [["A", 5], ["B", 3]] as [string, number][], bar_count: 40, bar_order: "desc" as const, in_period: false, mark: null, change: null, value: 100, unit: null };
+    const figure = () => plain(document.querySelector(".sv-tile-figure")?.textContent);
+    const { rerender } = show(<Tile tile={tile({ ...list, of: { kind: "all", count: 40, adds: true } })} />);
+    expect(figure()).toBe("100alle 40 til sammen");
+    rerender(<Tile tile={tile({ ...list, of: { kind: "all", count: 40, adds: false } })} />);
+    expect(figure()).toBe("100alle 40 under ett");
+    rerender(<Tile tile={tile({ ...list, of: { kind: "listed", count: 2, value: 8, of: 40, order: "desc", ends: null } })} />);
+    expect(figure()).toBe("8de 2 største til sammen");
+    expect(screen.getByText("Alle 40 til sammen: 100.")).toBeInTheDocument();
+    rerender(<Tile tile={tile({ ...list, of: { kind: "none" } })} />);
+    expect(figure()).toBe("");
+  });
+
+  it("says which dates it shows when they are not the period above, and that a quarter is still running", () => {
+    show(<Tile plain tile={tile({ in_period: false, grain: "quarter", mark: "2026-10-01", form: "column", unfinished: { at: "2026-10-01", until: "2026-12-01" } })} />);
+    expect(screen.getByText("Viser 4. kvartal 2026, ikke perioden du har valgt.")).toBeInTheDocument();
+    expect(screen.getByText("4. kvartal 2026 er ikke ferdig ennå, og går til og med november.")).toBeInTheDocument();
+  });
+
+  it("says in words that a share is all there is", () => {
+    show(<Tile tile={tile({ form: "figure", value: 100, unit: "%", change: null, share: "all" })} />);
+    expect(screen.getByText("Det er alt: delen er like stor som helheten.")).toBeInTheDocument();
+  });
+
+  it("names the periods the data has only a part of", () => {
+    show(<Tile tile={tile({ covers: "Derfor er bare en del av 2024 med." })} />);
+    expect(screen.getByText("Derfor er bare en del av 2024 med.")).toBeInTheDocument();
+  });
+});
+
+describe("the period", () => {
+  const period = { ...(recorded.dashboard.period as unknown as Period) };
+  const open = (chosen = "last12") => {
+    const pick = vi.fn();
+    show(<PeriodPicker period={period} chosen={chosen} onPick={pick} />);
+    return { pick, user: userEvent.setup(), more: screen.getByLabelText<HTMLSelectElement>("Annen periode") };
+  };
+
+  it("is any year, quarter or month there is data for", async () => {
+    const { pick, user, more } = open();
+    expect([...more.querySelectorAll("optgroup")].map((g) => g.label)).toEqual(["År", "Kvartaler", "Måneder"]);
+    await user.selectOptions(more, "2024");
+    await user.selectOptions(more, "2026-Q3");
+    expect(pick.mock.calls).toEqual([["2024"], ["2026-Q3"]]);
+  });
+
+  it("is two dates of one's own, in the right order", async () => {
+    const { pick, user, more } = open();
+    await user.selectOptions(more, "Egne datoer");
+    const [from, to] = [screen.getByLabelText("Fra og med"), screen.getByLabelText("Til og med")];
+    expect(from).toHaveValue("2025-12-01");
+    expect(to).toHaveValue("2026-11-30");
+    await user.clear(from);
+    await user.type(from, "2026-12-15");
+    expect(screen.getByRole("alert")).toHaveTextContent("Den siste datoen");
+    expect(screen.getByRole("button", { name: "Vis perioden" })).toBeDisabled();
+    await user.clear(from);
+    await user.type(from, "2026-01-15");
+    await user.click(screen.getByRole("button", { name: "Vis perioden" }));
+    expect(pick).toHaveBeenCalledWith("2026-01-15_2026-11-30");
+  });
+
+  it("keeps showing one that has left the data", () => {
+    expect(open("2019").more).toHaveDisplayValue("2019");
+  });
+});

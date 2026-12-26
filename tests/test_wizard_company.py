@@ -23,7 +23,7 @@ from tests.test_wizard_new_question import (
 from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
     answer,
     client_for,
-    decisions_of,
+    load_tables,
     project,
     provider,
     query,
@@ -39,12 +39,14 @@ def credentials(c) -> dict:
     return step_to(c, start(c, "new_source"), "continue", {"selected": ["tripletex"]}, expect="credentials")
 
 
-def login(c, body: dict, token: str = API_TOKEN, expect: str = "column_review") -> dict:
+def login(c, body: dict, token: str = API_TOKEN, expect: str = "choose_tables") -> dict:
     return step_to(c, body, "test", {"fields": {"api_token": token, "start_date": "2025-01-01"}}, expect=expect)
 
 
 def finish(c, body: dict) -> dict:
-    return step_to(c, body, "save", {"decisions": decisions_of(body["step"])}, expect="source_done")
+    done = load_tables(c, body)
+    assert done["step"]["state"] == "source_done", done["step"]
+    return done
 
 
 def company_on_sources_page(c):
@@ -88,7 +90,7 @@ def test_another_companys_token_stops_and_asks(project, provider, fake):  # noqa
         assert (project / ".env").read_text() == env
 
         body = login(c, credentials(c), expect="other_company")
-        finish(c, step_to(c, body, "replace", expect="column_review"))
+        finish(c, step_to(c, body, "replace", expect="choose_tables"))
         assert "Et Annet" in company_on_sources_page(c)
         assert "PENDING" not in (project / ".env").read_text() + (project / "project.yml").read_text()
 
@@ -104,7 +106,7 @@ def test_an_office_picks_the_client(project, provider, fake):  # noqa: F811
         body = step_to(c, body, "back", expect="credentials")
         body = login(c, body, OFFICE_TOKEN, expect="choose_company")
         fake.users.clear()
-        body = finish(c, step_to(c, body, "continue", {"fields": {"company": "71"}}, expect="column_review"))
+        body = finish(c, step_to(c, body, "continue", {"fields": {"company": "71"}}, expect="choose_tables"))
         assert "Å Kafe AS" in body["step"]["props"]["text"]
         assert yaml.safe_load((project / "project.yml").read_text())["connections"]["tripletex"]["company_id"] == "71"
         assert "company_id=71," in (project / "ingest/connector_tripletex.py").read_text()
@@ -124,7 +126,7 @@ def test_a_login_that_lists_its_own_company_is_not_asked(project, provider, fake
     own = {"id": 1, "name": "Prøveselskapet AS", "organizationNumber": "000000001"}
     fake.clients = [own]
     with client_for(project) as c:
-        finish(c, login(c, credentials(c), API_TOKEN, expect="column_review"))
+        finish(c, login(c, credentials(c), API_TOKEN, expect="choose_tables"))
         fake.clients = [own, *CLIENTS]
         (field,) = login(c, credentials(c), API_TOKEN, expect="choose_company")["step"]["props"]["fields"]
         assert [o["id"] for o in field["options"]] == ["0", "70", "71"]
@@ -141,7 +143,7 @@ def test_a_client_known_by_another_id_is_the_same_company(project, provider, fak
     with client_for(project) as c:
         connect_tripletex(c, credentials(c))
         fake.clients = [{"id": 71, "name": "Prøveselskapet AS", "organizationNumber": "000000001"}]
-        login(c, credentials(c), OFFICE_TOKEN, expect="column_review")
+        login(c, credentials(c), OFFICE_TOKEN, expect="choose_tables")
 
 
 @pytest.mark.parametrize("hidden", [{"name"}, {"name", "organizationNumber", "company", "companyId", "id"}])
@@ -153,7 +155,7 @@ def test_a_company_tripletex_does_not_name(project, provider, fake, hidden):  # 
         assert result.status_code == 200
         fake.hidden = set()
         body = settle(c, result.json())
-        assert body["step"]["state"] == "column_review", body["step"]
+        assert body["step"]["state"] == "choose_tables", body["step"]
         body = finish(c, body)
         assert "None" not in body["step"]["props"]["text"] and company_on_sources_page(c) is None
 

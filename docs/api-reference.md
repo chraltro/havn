@@ -147,7 +147,7 @@ Only one of these runs at a time in a project. Starting another gives 409, or `"
 | GET | `/api/stream/events` | read | Follow what is running, as server-sent events. `?from_event=0` |
 | GET | `/api/stream/active` | read | What is running now |
 | POST | `/api/stream/cancel` | execute | Stop what is running |
-| GET | `/api/history` | read | What has run. `?limit=50` |
+| GET | `/api/history` | read | What has run. `?limit=50`; `&skipped=false` leaves out models found unchanged |
 | GET | `/api/history/runs` | read | The same, one row per run |
 | GET | `/api/history/runs/{pipeline_run_id}` | read | The models of one run |
 | GET | `/api/history/runs/{pipeline_run_id}/comparison` | read | A run next to the one before it |

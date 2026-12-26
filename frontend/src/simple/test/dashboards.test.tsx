@@ -60,7 +60,7 @@ describe("a dashboard", () => {
     const text = plain(tile.textContent);
     expect(text).toContain("6 412 225desember 2025 til november 2026");
     expect(text).toContain("−1,7 % mot de tolv månedene før");
-    expect(text).toContain("Kontrollert, oppdatert");
+    expect(text).toContain("Delvis kontrollert, oppdatert");
     expect(within(tile).getByRole("link")).toHaveAttribute("href", "/simple/a/gross-margin-per-month");
   });
 
@@ -75,7 +75,7 @@ describe("a dashboard", () => {
     const { calls, user } = await open();
     await user.click(screen.getByRole("button", { name: "I fjor" }));
     await waitFor(() => expect(calls.some((c) => c.at.includes("period=last_year"))).toBe(true));
-    await user.selectOptions(screen.getByLabelText("Én måned"), "november 2026");
+    await user.selectOptions(screen.getByLabelText("Annen periode"), "november 2026");
     await waitFor(() => expect(calls.some((c) => c.at.includes("period=2026-11"))).toBe(true));
     cleanup();
     const again = serve(answers());
@@ -85,9 +85,53 @@ describe("a dashboard", () => {
   });
 
   it("gives a reader without write access no way to change it", async () => {
-    await open(board({ can: { change: false, ask: false } }));
+    await open(board({ can: { change: false, ask: false, refresh: false } }));
     expect(screen.queryByRole("button", { name: "Endre" })).toBeNull();
+    expect(screen.queryByLabelText("Hva vil du endre eller legge til?")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Oppdater tallene" })).toBeNull();
     expect(titles()).toHaveLength(4);
+  });
+});
+
+describe("updating the numbers", () => {
+  const refresh = { jobs: 2, running: false, done: 0, total: 0, failed: [] as string[] };
+
+  it("starts it, says how far it has come, and says when it is done", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let now = refresh;
+      const calls = serve((at, init) => (at === `GET ${AT}/refresh` ? { body: now } : at.startsWith(`GET ${AT}`) ? { body: board({ refresh: now }) } : answers()(at, init)));
+      show(<Dashboard id={ID} />);
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      now = { ...refresh, running: true, done: 1, total: 2 };
+      await user.click(await screen.findByRole("button", { name: "Oppdater tallene" }));
+      expect(sent(calls).map(([at]) => at)).toEqual([`POST ${AT}/refresh`]);
+      expect(screen.queryByRole("button", { name: "Oppdater tallene" })).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(3100));
+      expect(await screen.findByText(/1 av 2 kilder er ferdige/)).toBeInTheDocument();
+      // The numbers are read again when it is done, not over and over on the way.
+      expect(calls.filter((c) => c.at.startsWith(`GET ${AT}?`))).toHaveLength(1);
+      now = refresh;
+      await act(() => vi.advanceTimersByTimeAsync(3100));
+      expect(await screen.findByText("Tallene er oppdatert.")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("names what failed, and can be tried again", async () => {
+    await open(board({ refresh: { ...refresh, failed: ["Eksempelfirma"] } }));
+    expect(screen.getByText(/oppdatering av Eksempelfirma ble ikke fullført/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Oppdater tallene" })).toBeInTheDocument();
+  });
+});
+
+describe("the front page choice", () => {
+  it("puts this one there", async () => {
+    const { calls, user } = await editing(board({ front: false }));
+    await user.click(screen.getByRole("button", { name: "Vis på forsiden" }));
+    expect(sent(calls)).toEqual([[`PATCH ${AT}`, { front: true }]]);
+    expect(screen.getByText("Står på forsiden")).toBeInTheDocument();
   });
 });
 
@@ -110,6 +154,26 @@ describe("changing a dashboard", () => {
     await user.selectOptions(form, "Linje");
     expect(document.querySelector(".hv-line")).not.toBeNull();
     expect(sent(calls)).toEqual([[`PATCH ${AT}/tiles/${board().tiles[0].id}`, { form: "line" }]]);
+  });
+
+  it("shows an answer per year when asked, and loads its figures again", async () => {
+    const d = board();
+    d.tiles[0] = { ...d.tiles[0], step: "month", steps: ["month", "quarter", "year"] };
+    const { calls, user } = await editing(d);
+    const steps = screen.getAllByLabelText("Vis per");
+    expect(steps).toHaveLength(1);
+    expect(within(steps[0]).getAllByRole("option").map((o) => o.textContent)).toEqual(["Per måned", "Per kvartal", "Per år"]);
+    const loaded = () => calls.filter((c) => c.at.startsWith(`GET ${AT}`)).length;
+    const before = loaded();
+    await user.selectOptions(steps[0], "Per år");
+    expect(sent(calls)).toEqual([[`PATCH ${AT}/tiles/${d.tiles[0].id}`, { step: "year" }]]);
+    await waitFor(() => expect(loaded()).toBe(before + 1));
+  });
+
+  it("names a year that is still running by the months it holds", () => {
+    const tile = { ...board().tiles[0], in_period: false, grain: "year", mark: "2026-01-01", from: "2026-01-01", to: "2026-12-01" } as TileData;
+    show(<Tile tile={tile} />);
+    expect(screen.getByText("januar til november 2026")).toBeInTheDocument();
   });
 
   it("renames in place, and an empty name brings the answer's own back", async () => {

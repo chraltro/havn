@@ -1,4 +1,4 @@
-import { decimals as shared, valueText } from "../charts/format";
+import { decimals as shared, spanText, valueText } from "../charts/format";
 import { tr } from "./strings";
 import type { Column, Locale, ReportPeriod } from "./types";
 
@@ -81,6 +81,19 @@ export function period(locale: Locale, v: string, grain: string | null): string 
   return dateText(locale, v);
 }
 
+/** The period that begins on `v`, or the part of it a figure is for: a start and the day after its end. */
+export function covered(locale: Locale, v: string, grain: string | null, part: [string, string] | null | undefined): string {
+  if (!part) return period(locale, v, grain);
+  const [y, m] = part[0].split("-").map(Number);
+  const [endYear, endMonth] = part[1].split("-").map(Number);
+  // Two months are named, since "oktober til november" reads as something that goes on between them.
+  if ((endYear - y) * 12 + endMonth - m === 2 && m < 12) {
+    const months = [m - 1, m].map((i) => new Intl.DateTimeFormat(TAG[locale], { month: "long" }).format(new Date(y, i, 1)));
+    return `${months.join(locale === "nb" ? " og " : " and ")} ${y}`;
+  }
+  return spanText(locale, part[0], part[1]);
+}
+
 /** A moment, near ones in words. */
 export function when(locale: Locale, v: string | null | undefined, now = new Date()): string {
   const d = v ? new Date(v) : null;
@@ -125,14 +138,23 @@ export function span(locale: Locale, p: ReportPeriod): string {
   return tr(locale, "period.span", { from, to: period(locale, last, "month") });
 }
 
+/** The month a stretch of time ends in; `end` is the day after it. */
+export function lastMonth(locale: Locale, end: string): string {
+  const d = new Date(Date.parse(`${end.slice(0, 10)}T00:00:00Z`) - 86_400_000);
+  return new Intl.DateTimeFormat(TAG[locale], { month: "long", timeZone: "UTC" }).format(d);
+}
+
 const GRAINS = ["day", "week", "month", "quarter", "year"];
+
+/** The number a name begins with when it is there to sort by; the server says which columns have it. */
+const SORTING = /^\d{1,2}[.:)]?\s+(?=[^\d\s])/;
 
 /** One table cell in words. */
 export function cell(locale: Locale, v: unknown, column: Column, places?: number): string {
   if (v === null || v === undefined) return "";
   if (typeof v === "boolean") return tr(locale, v ? "value.yes" : "value.no");
   if (typeof v === "number") return isIdentifier(column.name) ? String(v) : amount(locale, v, column.type, places);
-  const text = String(v);
+  const text = column.numbered ? String(v).replace(SORTING, "") : String(v);
   if (/^(DATE|TIMESTAMP)/i.test(column.type ?? "")) {
     const name = column.name.toLowerCase();
     return GRAINS.includes(name) ? period(locale, text, name) : dateText(locale, text);

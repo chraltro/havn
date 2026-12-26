@@ -3,7 +3,7 @@ import { styles } from "./styles";
 
 export function ZoomControls({ canvasRef, scale, setScale, offsetX, setOffsetX, offsetY, setOffsetY, fitToView }) {
   return (
-    <div style={styles.zoomControls}>
+    <div className="havn-dag-zoom" style={styles.zoomControls}>
       <button
         onClick={() => {
           const newScale = Math.min(3.0, scale * 1.2);

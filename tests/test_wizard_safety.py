@@ -24,7 +24,7 @@ from tests.test_wizard_new_question import (
 from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
     answer,
     client_for,
-    decisions_of,
+    load_tables,
     project,
     provider,
     query,
@@ -112,7 +112,7 @@ REFUSED = {
     "aliases in a metric file": edited(METRIC, "metrics:\n", "x: &a [1, 1]\ny: [*a, *a]\nmetrics:\n"),
     "a metric file nested too deep": edited(METRIC, "metrics:\n", "x: " + "[" * 5000 + "\nmetrics:\n"),
     "a date that does not exist in a metric file": edited(METRIC, "metrics:\n", "x: 2024-13-45\nmetrics:\n"),
-    "six controls": with_control(*["SELECT sum(amount_ex_vat) AS value FROM bronze.acc_invoice"] * 6),
+    "one control too many": with_control(*["SELECT sum(amount_ex_vat) AS value FROM bronze.acc_invoice"] * (plans.MAX_CONTROLS + 1)),
     "PIVOT": edited(GOLD, "FROM silver.wz_invoices\n", "FROM (PIVOT silver.wz_invoices ON customer_name USING sum(amount_ex_vat))\n"),
 }
 
@@ -176,14 +176,14 @@ def quiet(session_id: str) -> None:
 
 
 def test_going_back_from_a_rejected_answer_shows_it_again(project, provider):  # noqa: F811
-    broken = built_plan(files=[])
-    provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan(), broken], repair_plan=[broken])
+    broken = {"files": [{"path": BUILT[GOLD], "content": "SELECT 1"}]}
+    provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan(), broken], repair_plan=[built_plan(files=[])])
     with client_for(project) as c:
         connect_sample(c)
         body = step_to(c, ask_typed(c), "build", expect="result")
         before = body["step"]["props"]["table"]
-        body = step_to(c, body, "wrong", text="no", expect="problem")
-        body = step_to(c, body, "back", expect="result")
+        body = step_to(c, body, "wrong", text="no", expect="clarify")
+        body = step_to(c, body, "keep", expect="result")
         assert body["step"]["props"]["table"] == before
 
 
@@ -245,8 +245,9 @@ def test_a_table_that_is_not_the_wizards_is_never_replaced(project, provider):  
         body = ask_typed(c)
         query("CREATE SCHEMA IF NOT EXISTS gold")
         query("CREATE TABLE gold.wz_revenue_by_customer AS SELECT 'precious' AS x")
-        body = step_to(c, body, "build", expect="problem")
+        body = step_to(c, body, "build", expect="result")
         assert query("SELECT x FROM gold.wz_revenue_by_customer") == [("precious",)]
+        assert relations("gold") == {"wz_revenue_by_customer", "wz_revenue_by_customer_2"}
         c.post(f"/api/wizard/sessions/{body['session']['id']}/cancel")
         quiet(body["session"]["id"])
         assert query("SELECT x FROM gold.wz_revenue_by_customer") == [("precious",)]
@@ -283,7 +284,7 @@ def test_the_session_knows_its_files_before_they_are_written(project, provider, 
     with client_for(project) as c:
         connect_sample(c)
         monkeypatch.setattr(changesets, "apply_change_set", dies)
-        step_to(c, ask_typed(c), "build", expect="problem")
+        step_to(c, ask_typed(c), "build", expect="clarify")
     assert seen["applied"] and sorted(seen["created_files"]) == sorted(BUILT)
 
 
@@ -348,6 +349,8 @@ def test_checks_hide_their_figures_from_someone_a_policy_limits(project, provide
     with client_for(project) as c:
         connect_sample(c)
         ready(c, "revenue_per_customer_month")
+        # Reads as the simple view's pages do, where only the engineer's policy below limits anyone.
+        viewer, admin = {**viewer, "simple_view": True}, {**admin, "simple_view": True}
         a = {"models": ["gold.revenue_by_customer_month"], "sources": [], "controls": [], "drill": None}
         conn = _get_shared_conn()
         assert shown_checks(conn, project, checks, a, viewer, "nb")[0]["detail"] == "Kari, 5"
@@ -381,10 +384,9 @@ def tripletex(c) -> dict:
     body = answer(c, body, "continue", {"selected": ["tripletex"]}).json()
     lead = body["step"]["body"]
     r = answer(c, body, "test", {"fields": {"api_token": API_TOKEN, "start_date": "2025-01-01"}})
-    body = settle(c, r.json())
-    assert body["step"]["state"] == "column_review", body["step"]
-    body = step_to(c, body, "save", {"decisions": decisions_of(body["step"])}, expect="source_done")
-    return {"lead": lead, **body}
+    done = load_tables(c, r.json())
+    assert done["step"]["state"] == "source_done", done["step"]
+    return {"lead": lead, **done}
 
 
 def test_connecting_a_source_again_changes_the_connection_it_has(project, provider, fake):  # noqa: F811
@@ -423,8 +425,7 @@ def test_an_unused_session_is_only_cancelled_on_its_first_step(project, provider
 
 
 def test_typed_text_comes_back_with_the_step(project, provider):  # noqa: F811
-    broken = built_plan(files=[])
-    provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[broken], repair_plan=[broken])
+    provider["p"] = Scripted(route_question=[ROUTE_BUILD])  # The builder does not answer.
     with client_for(project) as c:
         connect_sample(c)
         body = ask_typed(c, "revenue per customer")
@@ -473,9 +474,14 @@ def test_failures_shown_to_the_model_hold_no_figures(project, provider):  # noqa
     p = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[plan], repair_plan=[plan])
     with client_for(project) as c:
         connect_sample(c)
-        step_to(c, ask_typed(c), "build", expect="problem")
+        body = step_to(c, ask_typed(c), "build", expect="clarify")
+        assert "32,244,933.00" in body["step"]["body"]
+        step_to(c, body, "continue", {"selected": []}, text="per month then")
     sent = json.dumps([call["payload"]["failures"] for call in p.calls if call["purpose"] == "repair_plan"])
     assert "invoices_total" in sent and not any(ch.isdigit() for ch in sent)
+    # What the user is told of the check is not in the question the choice answers, either.
+    assert p.calls[-1]["payload"]["clarifications"] == [{"question": "What do you want to see instead?", "answer": "per month then"}]
+    assert "244" not in json.dumps([call["payload"].get("clarifications") for call in p.calls])
 
 
 def _repairs(provider) -> list[dict]:  # noqa: F811
@@ -525,21 +531,21 @@ def second_plan(metric: str, file: str, *, factor: int = 1, drill: str | None = 
     return plan
 
 
-def test_a_metric_name_taken_meanwhile_stops_the_build(project, provider):  # noqa: F811
+def test_a_metric_name_taken_meanwhile_gets_another(project, provider):  # noqa: F811
     with client_for(project) as c:
         connect_sample(c)
-        taken = second_plan("wz_revenue", "aa", factor=1000)
+        taken = second_plan("wz_revenue", "aa")
         provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[taken], repair_plan=[taken])
         waiting = ask_typed(c)
         assert waiting["step"]["state"] == "plan_review"
         provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan()], repair_plan=[])
         step_to(c, step_to(c, ask_typed(c), "build", expect="result"), "confirm", expect="schedule")
         figure = c.get("/api/simple/answers/revenue-per-customer").json()["headline"]["value"]
-        provider["p"] = Scripted(repair_plan=[taken])
-        step_to(c, waiting, "build", expect="problem")
+        provider["p"] = Scripted(repair_plan=[])
+        assert step_to(c, waiting, "build", expect="result")["step"]["props"]["headline"]["metric"] == "wz_revenue_2"
         assert c.get("/api/simple/answers/revenue-per-customer").json()["headline"]["value"] == figure
-    assert not (project / "metrics/aa.yml").exists()
-    assert relations("gold") == {"wz_revenue_by_customer"}
+    assert yaml.safe_load((project / "metrics/aa.yml").read_text())["metrics"][0]["name"] == "wz_revenue_2"
+    assert yaml.safe_load((project / "metrics/wz_revenue.yml").read_text())["metrics"][0]["name"] == "wz_revenue"
 
 
 def test_undo_keeps_what_another_answers_drill_reads(project, provider):  # noqa: F811

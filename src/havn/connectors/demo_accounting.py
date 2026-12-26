@@ -88,8 +88,11 @@ class DemoAccountingConnector(BaseConnector):
         return {"success": True}
 
     def discover(self, config: dict[str, Any]) -> list[DiscoveredResource]:
+        from havn.connectors.demo_accounting_data import build
+
+        rows = build()
         return [
-            DiscoveredResource(name=name, schema="landing", description=_DESCRIPTIONS[name])
+            DiscoveredResource(name=name, schema="landing", description=_DESCRIPTIONS[name], rows=len(rows[name.removeprefix("demo_")]))
             for name in TABLES
         ]
 

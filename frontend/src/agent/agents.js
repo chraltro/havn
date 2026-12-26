@@ -38,7 +38,7 @@ export const AGENTS = [
 export const MODE_INFO = {
   review: { label: "Review", title: "Review mode: edits are verified as a change set before you apply them" },
   auto: { label: "Auto", title: "Auto mode: agent can read and write project files directly" },
-  ask: { label: "Ask", title: "Ask mode: agent can only read files" },
+  ask: { label: "Ask", title: "Ask mode: agent can read files and data, and changes nothing" },
 };
 export const MODE_NEXT = { review: "auto", auto: "ask", ask: "review" };
 

@@ -1,0 +1,224 @@
+/*
+ * The engineer view on a phone. Same width as PHONE_QUERY in usePhone.js.
+ * Nothing in this file applies above it. The components carry their styles
+ * inline, which is why the rules here need !important.
+ */
+@media (max-width: 760px) {
+  /* 100vh is the height without the browser's address bar, so the bottom bar
+     would sit under the fold until the page is scrolled. */
+  .havn-frame, .havn-shell { height: 100vh !important; height: 100dvh !important; }
+  .havn-shell { padding-bottom: 58px; }
+
+  /* Safari zooms the page when a field with smaller text gets focus. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  select,
+  textarea:not(.inputarea) { font-size: 16px !important; }
+
+  .havn-frame button:not(.monaco-editor *, [data-run-index]),
+  .havn-frame input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(.monaco-editor *),
+  .havn-frame select,
+  [role="dialog"] button { min-height: 40px; }
+
+  .havn-icon-btn { min-width: 40px !important; }
+  .havn-wide-only { display: none !important; }
+
+  /* Header */
+  .havn-header { padding: 0 10px !important; gap: 8px !important; min-height: 54px !important; }
+  .havn-crumb, .havn-omnibox-kbd, .havn-userinfo { display: none !important; }
+  .havn-header-right { gap: 6px !important; min-width: 0; }
+  .havn-omnibox { container-type: inline-size; min-width: 40px !important; }
+  @container (max-width: 80px) { .havn-omnibox-text { display: none; } }
+  .havn-simple-link {
+    display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 10px; flex-shrink: 0;
+    border: 1px solid var(--havn-border-light); border-radius: var(--havn-radius);
+    color: var(--havn-text); font-size: 13px; font-weight: 500; white-space: nowrap; text-decoration: none;
+  }
+  .havn-simple-link svg { width: 16px; height: 16px; }
+
+  /* Tab rows scroll sideways when they do not fit. */
+  .havn-subtabs, .havn-tabs { overflow-x: auto; scrollbar-width: none; flex-shrink: 0; min-width: 0; }
+  .havn-tabs { flex-shrink: 1; min-height: 40px; }
+  .havn-subtabs::-webkit-scrollbar, .havn-tabs::-webkit-scrollbar { display: none; }
+  .havn-subtabs > button, .havn-tabs > * { flex-shrink: 0; }
+  .havn-subtabs { padding: 4px 8px 0 !important; }
+  .havn-subtabs > [data-havn-tab] { font-size: 13px !important; }
+  .havn-subtabs:has(.havn-file-actions) { flex-wrap: wrap; }
+  .havn-open-files { margin-left: auto; }
+  .havn-file-actions {
+    flex: 1 0 100%; min-width: 0; margin: 4px -8px 0 !important; padding: 4px 8px !important;
+    border-top: 1px solid var(--havn-border);
+  }
+  .havn-file-actions > :first-child { flex: 1; min-width: 0; }
+
+  /* The rest of the destinations, from "More" in the bottom bar. */
+  .havn-more-backdrop {
+    position: fixed; inset: 0; z-index: 10000; background: rgba(0, 0, 0, 0.5);
+    display: flex; flex-direction: column; justify-content: flex-end;
+  }
+  .havn-more {
+    max-height: 90vh; overflow: auto; padding: 0 8px 12px; background: var(--havn-bg-secondary);
+    border-top: 1px solid var(--havn-border); color: var(--havn-text); font-family: var(--havn-font);
+  }
+  .havn-more-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 4px 4px 12px; flex-shrink: 0; }
+  .havn-more-head h2 { font-size: 15px; font-weight: 600; }
+  .havn-more-head button, .havn-more-user button {
+    min-height: 40px; padding: 0 14px; background: none; border: 1px solid var(--havn-border-light);
+    border-radius: var(--havn-radius); color: var(--havn-text); font-size: 13px; cursor: pointer;
+  }
+  .havn-more-item {
+    display: flex; align-items: center; gap: 14px; width: 100%; min-height: 48px; padding: 0 12px;
+    background: none; border: none; border-radius: var(--havn-radius); color: var(--havn-text);
+    font: 500 15px var(--havn-font); text-align: left; text-decoration: none; cursor: pointer;
+  }
+  .havn-more-item svg { width: 20px; height: 20px; color: var(--havn-text-secondary); }
+  .havn-more-item[aria-current="page"], .havn-more-item[aria-current="page"] svg { color: var(--havn-accent); }
+  .havn-more-user {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    margin: 8px 4px 0 12px; padding-top: 12px; border-top: 1px solid var(--havn-border);
+  }
+  .havn-more-name { min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+  .havn-more-role { margin-left: 8px; font-size: 12px; color: var(--havn-text-secondary); text-transform: capitalize; }
+
+  /* Files and the agent cover the page, down to the bottom bar. */
+  .havn-sidebar { display: none !important; }
+  .havn-sidebar.havn-sidebar-open, .havn-agent {
+    display: flex !important; position: fixed; inset: 0 0 58px 0; width: auto !important; height: auto !important;
+    z-index: 60; border: none !important;
+  }
+  .havn-sidebar-open { background: var(--havn-bg-secondary); }
+  .havn-sidebar button, .havn-agent button { min-width: 40px; }
+  .havn-sidebar [data-havn-file] { min-height: 40px; font-size: 14px; }
+  .havn-sidebar [data-havn-file] button { opacity: 1 !important; pointer-events: auto !important; min-width: 40px; }
+
+  .havn-cover-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 4px 16px; flex-shrink: 0; }
+  .havn-cover-head h2 { font-size: 15px; font-weight: 600; }
+  .havn-cover-head button, .havn-back {
+    min-height: 40px; padding: 0 14px; background: none; border: 1px solid var(--havn-border-light);
+    border-radius: var(--havn-radius); color: var(--havn-text); font: 500 13px var(--havn-font); cursor: pointer;
+  }
+  .havn-back { align-self: flex-start; flex-shrink: 0; margin-bottom: 12px; }
+
+  /* Pages in general */
+  .havn-page { padding: 16px 12px !important; }
+  .havn-one-col { grid-template-columns: minmax(0, 1fr) !important; }
+  .havn-cards { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+  .havn-two-col { grid-template-columns: 1fr 1fr !important; }
+  .havn-one-pane { flex: 1 1 auto !important; width: 100% !important; min-width: 0 !important; border-right: none !important; }
+  .havn-one-pane button { min-height: 44px; }
+  .havn-doc { padding: 12px !important; min-width: 0; overflow-wrap: anywhere; }
+  .havn-doc pre, .havn-doc :not(.havn-table-scroll) > table { display: block; max-width: 100%; overflow-x: auto; }
+  .havn-doc td, .havn-doc th { overflow-wrap: normal; }
+  .havn-stack { flex-direction: column !important; }
+  .havn-stack > * { width: auto !important; min-width: 0 !important; flex: 0 0 auto !important; border-right: none !important; }
+  .havn-stack-top { max-height: 40vh; }
+
+  /* A wide table scrolls inside its own box, with columns at a readable width. */
+  .havn-table-scroll { overflow-x: auto; max-width: 100%; }
+  .havn-table-scroll > table { width: max-content !important; min-width: 100%; }
+  .havn-table-scroll > table > * > tr > :is(td, th):not([colspan]) { max-width: 70vw; overflow-wrap: break-word; }
+
+  /* A form or detail row that spans the table is as wide as the box, and stays
+     put while the columns scroll. */
+  .havn-table-scroll { container-type: inline-size; }
+  .havn-table-scroll > table > * > tr > td[colspan] > div { position: sticky; left: 0; width: calc(100cqw - 24px); box-sizing: border-box; }
+  .havn-wrap, .havn-form-row { flex-wrap: wrap; }
+  .havn-form-row input { flex: 1 1 130px !important; min-width: 0; }
+  .havn-connector { flex-direction: column; align-items: stretch !important; overflow-wrap: anywhere; }
+
+  /* Ship */
+  .havn-ship { grid-template-columns: minmax(0, 1fr) !important; height: auto !important; overflow: auto; }
+  .havn-ship > * { border-left: none !important; border-right: none !important; border-bottom: 1px solid var(--havn-border); }
+  .havn-layers { grid-template-columns: 1fr 1fr !important; }
+
+  /* Query: the page scrolls from the editor to the rows. */
+  .havn-query-area { overflow: auto !important; min-width: 0; }
+  .havn-query-area > * { flex-shrink: 0 !important; }
+  .havn-query-editor { height: 150px !important; }
+  .havn-query-results { flex: none !important; height: 60vh; }
+  .havn-query-tables {
+    position: fixed; inset: 0 0 58px 0; z-index: 60; width: auto !important; background: var(--havn-bg-secondary);
+  }
+  .havn-query-tables > :last-child { flex: 1; min-height: 0; width: auto !important; }
+  .havn-query-history { margin-left: 0 !important; position: static !important; }
+  .havn-query-history-list { position: fixed !important; inset: auto 8px 66px 8px !important; width: auto !important; max-height: 60vh !important; }
+
+  /* Tables */
+  .havn-table-page { padding: 12px !important; }
+  .havn-table-page > * { flex-shrink: 0; }
+  .havn-table-actions { margin-left: 0 !important; flex-wrap: wrap; }
+  .havn-table-columns { max-height: 180px; overflow: auto; }
+
+  /* DAG */
+  .havn-dag-head { padding: 8px !important; }
+  .havn-dag-controls { width: 100%; gap: 8px !important; justify-content: space-between !important; }
+  .havn-dag-legend { flex: 1 0 100%; order: 3; flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; }
+  .havn-dag-search { flex: 1 1 0; min-width: 0; }
+  .havn-dag-selector { flex: 1 0 100%; order: 2; flex-wrap: wrap; }
+  .havn-dag-search input, .havn-dag-selector input { flex: 1; min-width: 0; width: 100% !important; min-height: 40px; }
+  .havn-dag-selector input { flex: 1 0 100%; }
+  .havn-dag-selector button { flex: 1; }
+  .havn-dag-zoom button { width: 40px !important; }
+  .havn-dag-main { flex-direction: column; }
+  .havn-dag-detail {
+    width: auto !important; min-width: 0 !important; max-width: none !important; height: 50%; resize: none !important;
+    border-left: none !important; border-top: 1px solid var(--havn-border);
+  }
+
+  /* Model workbench: the inspector goes under the editor. */
+  .havn-wb-lineage { overflow-x: auto; }
+  .havn-wb-lineage > :first-child { flex: none !important; order: 2; margin-left: 12px; overflow: visible !important; }
+  .havn-wb-split { flex-direction: column !important; }
+  .havn-wb-editor { min-height: 160px; }
+  .havn-wb-inspector { width: auto !important; height: 45%; border-left: none !important; border-top: 1px solid var(--havn-border); }
+  .havn-wb-actions > button { flex: 1 1 40%; }
+
+  /* Dashboards */
+  .havn-dash-head { flex-wrap: wrap; gap: 10px; }
+  .havn-dash-toolbar { flex-wrap: wrap !important; height: auto !important; gap: 8px; }
+  .havn-dash-tools { flex-wrap: wrap; }
+
+  .havn-widget-editor { width: 100vw !important; height: 100vh !important; height: 100dvh !important; max-height: none !important; border: none !important; border-radius: 0 !important; }
+  .havn-widget-body { flex-direction: column; }
+  .havn-widget-config { width: auto !important; flex: 1 1 60%; min-height: 0; border-right: none !important; }
+  .havn-widget-preview { flex: 1 1 40% !important; min-height: 0; order: -1; border-bottom: 1px solid var(--havn-border); }
+  /* Menus that hang from a button would start or end outside the screen. */
+  .havn-menu {
+    position: fixed !important; inset: auto 8px 66px 8px !important; max-height: 60vh !important;
+    overflow: auto !important; z-index: 200 !important;
+  }
+
+  .havn-dag-zone { width: 40px !important; }
+
+  .havn-run-summary { margin: 6px 8px !important; padding: 8px 12px !important; }
+  .havn-run-summary > * { margin-bottom: 4px !important; }
+
+  /* Runs: two lines a run, sorted by time. */
+  .havn-run-filters { flex-wrap: wrap; }
+  .havn-run-filters input { flex: 1; min-width: 160px; }
+  .havn-run-sort { display: none !important; }
+  .havn-run-row { flex-wrap: wrap; row-gap: 4px !important; min-height: 48px; }
+  .havn-run-row > * { flex: 0 0 auto !important; width: auto !important; }
+  .havn-run-row > :nth-child(3) { flex: 1 1 50% !important; }
+  .havn-run-row > :nth-child(4) { flex: 0 0 auto !important; margin-left: 22px; }
+  .havn-run-row > :last-child { margin-left: auto; }
+  .havn-run-detail { flex-wrap: wrap; padding-left: 12px !important; }
+  .havn-run-detail > :last-child { max-width: 100% !important; white-space: normal !important; }
+
+  /* Output: one line over the bottom bar until it is opened. */
+  .havn-output { height: 45vh; }
+  .havn-output[data-collapsed] { height: auto; }
+  .havn-output-head { padding: 0 8px !important; }
+  .havn-output-head button { min-width: 40px; }
+  .havn-output-last {
+    flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font: 400 12px var(--havn-font-mono);
+  }
+
+  /* Welcome tour */
+  .havn-tour {
+    width: auto !important; max-width: none !important; max-height: calc(100vh - 90px); overflow: auto;
+    padding: 16px 16px 14px !important;
+  }
+  .havn-tour button { min-height: 40px; font-size: 13px !important; }
+  .havn-tour-dots { display: none !important; }
+}

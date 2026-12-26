@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { api } from './api';
 import { useAuth } from './AuthContext';
 import LoadError from './LoadError';
+import WideTable from './WideTable';
 
 const ROLES = ['admin', 'editor', 'viewer'];
 const csv = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
@@ -187,7 +188,7 @@ function RowPolicies({ canManage, showConfirm, summary, onChanged }) {
         <div style={s.empty}>No row policies yet. Everyone who can read a table sees all of its rows.</div>
       )}
       {canManage && policies.length > 0 && (
-        <table style={s.table}>
+        <WideTable style={s.table}>
           <thead><tr>
             <th style={s.th}>Table</th><th style={s.th}>Filter</th><th style={s.th}>Applies to</th><th style={s.th}>Exempt</th><th style={s.th}>Status</th><th style={s.th}></th>
           </tr></thead>
@@ -213,12 +214,12 @@ function RowPolicies({ canManage, showConfirm, summary, onChanged }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </WideTable>
       )}
       {!canManage && summary && (
         readOnly.length === 0
           ? <div style={s.empty}>No row policies are in effect.</div>
-          : <table style={s.table}>
+          : <WideTable style={s.table}>
               <thead><tr><th style={s.th}>Table</th><th style={s.th}>Source</th><th style={s.th}>Effect</th></tr></thead>
               <tbody>{readOnly.map((p, i) => (
                 <tr key={i}>
@@ -226,7 +227,7 @@ function RowPolicies({ canManage, showConfirm, summary, onChanged }) {
                   <td style={s.td}>{p.inherited_from ? `inherited from ${p.inherited_from}` : 'explicit'}</td>
                   <td style={s.td}>{p.deny ? 'no rows' : 'filtered'}</td>
                 </tr>))}</tbody>
-            </table>
+            </WideTable>
       )}
     </div>
   );
@@ -320,14 +321,14 @@ function Preview({ canManage, summary }) {
                 <div style={s.dim}>Only policies on tables the query reads take effect.</div></>}
           </div>
           <div style={{ overflow: 'auto', maxHeight: 360, border: '1px solid var(--havn-border)', borderRadius: 'var(--havn-radius)' }}>
-            <table style={s.table}>
+            <WideTable style={s.table}>
               <thead><tr>{result.columns.map((c) => <th key={c} style={s.th}>{c}</th>)}</tr></thead>
               <tbody>
                 {result.rows.map((r, i) => (
                   <tr key={i}>{(Array.isArray(r) ? r : result.columns.map((c) => r[c])).map((v, j) => <td key={j} style={s.td}>{v === null ? <span style={s.dim}>NULL</span> : String(v)}</td>)}</tr>
                 ))}
               </tbody>
-            </table>
+            </WideTable>
           </div>
         </div>
       )}
@@ -343,7 +344,7 @@ function Classifications({ summary }) {
       <div style={s.h2}>Classifications</div>
       <div style={s.desc}>Columns that carry personal data, tagged with <code style={s.code}>@pii</code>, set by a masking policy, or inherited through lineage. Read-only: change them in the model SQL or the masking policies.</div>
       {tables.length === 0 ? <div style={s.empty}>No classified columns.</div> : (
-        <table style={s.table}>
+        <WideTable style={s.table}>
           <thead><tr><th style={s.th}>Table</th><th style={s.th}>Column</th><th style={s.th}>Origin</th><th style={s.th}>Masked</th></tr></thead>
           <tbody>
             {tables.flatMap((t) => t.columns.map((c) => (
@@ -355,16 +356,16 @@ function Classifications({ summary }) {
               </tr>
             )))}
           </tbody>
-        </table>
+        </WideTable>
       )}
       {declassified.length > 0 && (
         <>
           <div style={{ ...s.h2, marginTop: 20 }}>Declassified</div>
-          <table style={s.table}>
+          <WideTable style={s.table}>
             <tbody>{declassified.map((d, i) => (
               <tr key={i}><td style={s.td}>{d.relation}</td><td style={s.td}><code style={s.code}>{d.column}</code></td><td style={s.td}>{d.reason}</td></tr>
             ))}</tbody>
-          </table>
+          </WideTable>
         </>
       )}
       {(summary?.notes || []).length > 0 && (
@@ -392,7 +393,7 @@ export default function GovernancePanel({ showConfirm }) {
     <div style={s.container}>
       <div style={s.header}>
         <span style={s.headerTitle}>Governance</span>
-        <div style={s.tabs} role="tablist">
+        <div className="havn-tabs" style={s.tabs} role="tablist">
           {VIEWS.map((v) => (
             <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)}
               style={{ ...s.tab, ...(view === v ? s.tabActive : {}) }}>{v}</button>

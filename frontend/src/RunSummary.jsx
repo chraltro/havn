@@ -30,7 +30,7 @@ export default function RunSummary({ summary, onNavigate, onDismiss }) {
   const errorCount = errors || (models ? models.filter((m) => m.result === "error").length : 0);
 
   return (
-    <div style={{
+    <div className="havn-run-summary" style={{
       ...st.container,
       borderColor: isSuccess ? "var(--havn-green)" : "var(--havn-red)",
     }}>
@@ -45,7 +45,7 @@ export default function RunSummary({ summary, onNavigate, onDismiss }) {
         <button onClick={onDismiss} style={st.dismiss}>Dismiss</button>
       </div>
 
-      <div style={st.stats}>
+      <div className="havn-wrap" style={st.stats}>
         {builtCount > 0 && (
           <div style={st.stat}>
             <span style={st.statValue}>{builtCount}</span>
@@ -86,7 +86,7 @@ export default function RunSummary({ summary, onNavigate, onDismiss }) {
 
       {/* Built models list (top 5) */}
       {models && models.filter((m) => m.result === "built").length > 0 && (
-        <div style={st.modelList}>
+        <div className="havn-wide-only" style={st.modelList}>
           {models.filter((m) => m.result === "built").slice(0, 5).map((m) => (
             <span key={m.name} style={st.modelChip}>{m.name}</span>
           ))}

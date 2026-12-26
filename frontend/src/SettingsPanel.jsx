@@ -3,6 +3,7 @@ import { api } from "./api";
 import { useTheme } from "./ThemeProvider";
 import { COLOR_THEMES, FONT_THEMES, getColorThemeIds, getFontThemeIds } from "./themes";
 import { useHintSettings } from "./HintSystem";
+import WideTable from "./WideTable";
 
 function ThemeSection() {
   const { colorThemeId, fontThemeId, setColorThemeId, setFontThemeId } = useTheme();
@@ -155,7 +156,7 @@ function SchedulerSection() {
       {loading ? <p style={{ color: 'var(--havn-text-secondary)' }}>Loading...</p> : streams.length === 0 ? (
         <p style={{ color: 'var(--havn-text-secondary)' }}>No streams with a schedule in project.yml</p>
       ) : (
-        <table style={sec.table}>
+        <WideTable style={sec.table}>
           <thead>
             <tr>
               <th style={sec.th}>Stream</th>
@@ -193,7 +194,7 @@ function SchedulerSection() {
               );
             })}
           </tbody>
-        </table>
+        </WideTable>
       )}
     </div>
   );
@@ -243,7 +244,7 @@ function SecretsSection({ showConfirm }) {
       <p style={sec.desc}>Secrets are stored in .env and referenced as {"${VAR}"} in project.yml. Values are never exposed.</p>
       {error && <p style={{ color: "var(--havn-red)", fontSize: "12px", margin: "4px 0" }}>{error}</p>}
       {secrets.length > 0 && (
-        <table style={sec.table}>
+        <WideTable style={sec.table}>
           <thead>
             <tr>
               <th style={sec.th}>Key</th>
@@ -262,9 +263,9 @@ function SecretsSection({ showConfirm }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </WideTable>
       )}
-      <div style={sec.addRow}>
+      <div className="havn-form-row" style={sec.addRow}>
         <input value={newKey} onChange={(e) => setNewKey(e.target.value)} placeholder="KEY" style={sec.input} aria-label="Secret key" />
         <input value={newVal} onChange={(e) => setNewVal(e.target.value)} placeholder="value" style={sec.input} type="password" aria-label="Secret value" />
         <button onClick={addSecret} style={sec.addBtn} aria-label="Add secret">Add</button>
@@ -368,7 +369,7 @@ function UsersSection({ showConfirm }) {
       </p>
       {error && <p style={{ color: "var(--havn-red)", fontSize: "12px", margin: "4px 0" }}>{error}</p>}
       {users.length > 0 && (
-        <table style={sec.table}>
+        <WideTable style={sec.table}>
           <thead>
             <tr>
               <th style={sec.th}>Username</th>
@@ -411,9 +412,9 @@ function UsersSection({ showConfirm }) {
               </React.Fragment>
             ))}
           </tbody>
-        </table>
+        </WideTable>
       )}
-      <div style={sec.addRow}>
+      <div className="havn-form-row" style={sec.addRow}>
         <input value={newUser} onChange={(e) => setNewUser(e.target.value)} placeholder="username" style={sec.input} aria-label="New username" />
         <input value={newPass} onChange={(e) => setNewPass(e.target.value)} placeholder="password" style={sec.input} type="password" aria-label="New user password" />
         <select value={newRole} onChange={(e) => setNewRole(e.target.value)} style={sec.roleSelect} aria-label="New user role">
@@ -500,7 +501,7 @@ function AlertsSection() {
       {loading ? <p style={{ color: 'var(--havn-text-secondary)' }}>Loading...</p> : history.length === 0 ? (
         <p style={{ color: 'var(--havn-text-secondary)' }}>No alerts sent yet.</p>
       ) : (
-        <table style={sec.table}>
+        <WideTable style={sec.table}>
           <thead>
             <tr>
               <th style={sec.th}>Type</th>
@@ -529,7 +530,7 @@ function AlertsSection() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </WideTable>
       )}
     </div>
   );
@@ -734,7 +735,7 @@ function SectionGroup({ label, children }) {
 export default function SettingsPanel({ onShowGuide, showConfirm }) {
   return (
     <div style={sec.container}>
-      <div style={sec.content}>
+      <div className="havn-page" style={sec.content}>
         <SectionGroup label="Appearance">
           <ThemeSection />
         </SectionGroup>

@@ -5,6 +5,7 @@ import ExplainPanel from "../ExplainPanel";
 import { useHintTriggerFn } from "../HintSystem";
 import ResizeHandle from "../ResizeHandle";
 import useResizable from "../useResizable";
+import usePhone from "../usePhone";
 import { MOD_KEY } from "../platform";
 import { completionFits } from "./queryAutocomplete";
 import { useDismiss } from "../a11y";
@@ -53,6 +54,9 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
   const [tables, setTables] = useState([]);
   const [tablesError, setTablesError] = useState(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const phone = usePhone();
+  // On a phone the table list covers the panel instead of standing beside it.
+  const [tablesOpen, setTablesOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [viewMode, setViewMode] = useState(session.viewMode);
   const [explainResult, setExplainResult] = useState(null);
@@ -491,15 +495,27 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
     >
       <div style={st.main}>
         {/* Schema sidebar */}
-        <div data-havn-hint="query-sidebar" data-havn-guide="query-tables" style={{ display: "flex", flexDirection: "column", width: sidebarWidth, flexShrink: 0 }}>
-          <SchemaSidebar tables={tables} tablesError={tablesError} onRetryTables={loadTables} onInsert={insertAtCursor} maskingPolicies={maskingPolicies} onOpenModel={onOpenModel} />
-        </div>
-        <ResizeHandle direction="horizontal" label="Resize table list" onResize={onSidebarResize} onResizeStart={() => { hideCompletions(); onSidebarResizeStart(); }} />
+        {(!phone || tablesOpen) && (
+          <div data-havn-hint="query-sidebar" data-havn-guide="query-tables" className="havn-query-tables" style={{ display: "flex", flexDirection: "column", width: sidebarWidth, flexShrink: 0 }}>
+            {phone && (
+              <div className="havn-cover-head">
+                <h2>Tables</h2>
+                <button type="button" onClick={() => setTablesOpen(false)}>Close</button>
+              </div>
+            )}
+            <SchemaSidebar
+              tables={tables} tablesError={tablesError} onRetryTables={loadTables}
+              onInsert={(text) => { insertAtCursor(text); setTablesOpen(false); }}
+              maskingPolicies={maskingPolicies} onOpenModel={onOpenModel}
+            />
+          </div>
+        )}
+        {!phone && <ResizeHandle direction="horizontal" label="Resize table list" onResize={onSidebarResize} onResizeStart={() => { hideCompletions(); onSidebarResizeStart(); }} />}
 
         {/* Query area */}
-        <div ref={queryAreaRef} style={st.queryArea}>
+        <div ref={queryAreaRef} className="havn-query-area" style={st.queryArea}>
           {/* SQL textarea */}
-          <div style={{ ...st.editorWrapper, height: visibleEditorHeight }}>
+          <div className="havn-query-editor" style={{ ...st.editorWrapper, height: visibleEditorHeight }}>
             <textarea
               ref={textareaRef}
               defaultValue=""
@@ -534,14 +550,14 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
               />
             )}
           </div>
-          <ResizeHandle
+          {!phone && <ResizeHandle
             direction="vertical"
             label="Resize editor"
             onResize={onEditorResize}
             onResizeStart={() => { hideCompletions(); onEditorResizeStart(visibleEditorHeight); }}
             onDoubleClick={resetEditorHeight}
-          />
-          <div style={st.shortcutHint}>
+          />}
+          <div className="havn-wide-only" style={st.shortcutHint}>
             <span style={st.shortcutKey}>{MOD_KEY}+Enter</span> run selection or all &nbsp;·&nbsp;
             <span style={st.shortcutKey}>{MOD_KEY}+Shift+F</span> format &nbsp;·&nbsp;
             <span style={st.shortcutKey}>Tab</span> autocomplete
@@ -561,14 +577,17 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
               </button>
             ) : (
               <button onClick={() => runQuery()} disabled={!sql.trim()} style={!sql.trim() ? st.runBtnDisabled : st.runBtn} aria-label="Run query" title="Run the query, or only the selected text if you have a selection">
-                Run <span style={st.shortcut}>{MOD_KEY}+Enter</span>
+                Run <span className="havn-wide-only" style={st.shortcut}>{MOD_KEY}+Enter</span>
               </button>
+            )}
+            {phone && (
+              <button type="button" onClick={() => setTablesOpen(true)} style={st.fmtBtn}>Tables</button>
             )}
             <button onClick={explainQuery} disabled={explaining || !sql.trim()} style={st.fmtBtn} title="Show query execution plan">
               {explaining ? "Explaining…" : "Explain"}
             </button>
             <button onClick={formatQuery} disabled={formatting || !sql.trim()} style={st.fmtBtn} title={`Format SQL (${MOD_KEY}+Shift+F)`}>
-              Format <span style={st.shortcut}>{MOD_KEY}+Shift+F</span>
+              Format <span className="havn-wide-only" style={st.shortcut}>{MOD_KEY}+Shift+F</span>
             </button>
             <button
               onClick={() => setLimitEnabled(!limitEnabled)}
@@ -682,7 +701,7 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
 
           {/* Results area */}
           {viewMode === "plan" && explainResult && (
-            <div style={st.results}>
+            <div className="havn-query-results" style={st.results}>
               <ExplainPanel plan={explainResult.plan} raw={explainResult.raw} isAnalyze={explainResult.isAnalyze} />
             </div>
           )}
@@ -695,7 +714,7 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
             />
           )}
           {viewMode === "chart" && results && (
-            <div style={queryRunning ? { ...st.results, ...st.resultsStale } : st.results} aria-busy={queryRunning}>
+            <div className="havn-query-results" style={queryRunning ? { ...st.results, ...st.resultsStale } : st.results} aria-busy={queryRunning}>
               <div style={st.resultsBody}>
                 <ChartPanel key={runSeq} columns={results.columns} rows={results.rows} />
               </div>
@@ -708,7 +727,7 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
               <div style={st.emptyText} role="status">
                 {queryRunning
                   ? "Running query…"
-                  : sql.trim() ? `Press ${MOD_KEY}+Enter to run your query` : "Write a SQL query above to get started"}
+                  : sql.trim() ? (phone ? "Tap Run to see the rows" : `Press ${MOD_KEY}+Enter to run your query`) : "Write a SQL query above to get started"}
               </div>
             </div>
           )}

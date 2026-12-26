@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import usePhone from "./usePhone";
 
 /* ------------------------------------------------------------------ */
 /* Onboarding Steps                                                    */
@@ -7,7 +8,7 @@ import { createPortal } from "react-dom";
 
 // position: where to place the card
 //   "bottom-center"    — bottom center (default for most steps)
-//   "below-overview"   — below the "Overview" nav item, left-aligned
+//   "below-overview"   — below the "Home" nav item, left-aligned
 //   "below-actions"    — right below the actions area (top-right)
 //   "beside-sidebar"   — right of sidebar, vertically centered
 //   "center"           — centered on screen
@@ -34,7 +35,8 @@ const ONBOARDING_STEPS = [
   {
     id: "navigation",
     title: "Finding Your Way",
-    description: "{Overview|Dashboard with stats, pipeline health, and quick actions.} is your home base. {Develop|Write and edit SQL transforms, ingest scripts, and manage git.} is where you build. {Explore|Run queries, browse tables, and visualize your DAG.} is for discovery. {Observe|Monitor data quality, schema changes, and pipeline history.} keeps things healthy. {Configure|Set up connectors, masking policies, themes, and scheduling.} ties it all together.",
+    description: "{Home|Pipeline health, the last runs and what needs attention.} is where you start. {Build|Write SQL transforms and ingest scripts, plan jobs, and use git.} is for writing models. {Data|Run queries, browse tables, see the model graph, and make dashboards.} is for looking at the results. {Observe|Data quality, performance, schema changes and earlier runs.} shows how the pipeline is doing. {Ship|Check a branch and merge it.} takes a change to production. {Settings|Themes, users, masking policies and the documentation.} has the rest.",
+    phoneDescription: "The bar at the bottom has the main pages. Home shows pipeline health. Build is for writing models. Data is for queries, tables and dashboards. Observe shows how the pipeline is doing, and Ship takes a change to production. Settings, your files and the agent are under More.",
     illustration: "welcome",
     navigate: "Overview",
     highlight: '[data-havn-guide="tabs"]',
@@ -47,6 +49,7 @@ const ONBOARDING_STEPS = [
     id: "project",
     title: "Your Project",
     description: "{Ingest scripts|Python files in ingest/ that pull raw data from external sources into landing/} bring data in, {SQL transforms|.sql files in transform/ that define how data moves between schema layers} shape it layer by layer through bronze, silver, and gold, and {export scripts|Python files in export/ that send finished data to external systems} send it out. The file tree on the left is your pipeline.",
+    phoneDescription: "Python files in ingest/ bring data in, SQL files in transform/ shape it layer by layer through bronze, silver and gold, and Python files in export/ send it out. The file tree is your pipeline. Open it with More, then Files and tables.",
     illustration: "data-flow",
     navigate: "Overview",
     highlight: '[data-havn-guide="files-pane"]',
@@ -83,6 +86,7 @@ const ONBOARDING_STEPS = [
     id: "ready",
     title: "You're Ready",
     description: "Edit a SQL file. Run the pipeline. Query the results. That's the core loop.\nPress {Ctrl+K|Opens the command palette: search for files, tables, and commands from anywhere.} to find anything fast. Replay this tour anytime from Settings.\nData in safe waters.",
+    phoneDescription: "Edit a SQL file. Run the pipeline. Query the results. That's the core loop.\nTap Search at the top to find anything fast. Replay this tour anytime from Settings.\nData in safe waters.",
     illustration: "welcome",
     navigate: "Editor",
     highlight: null,
@@ -391,6 +395,7 @@ export default function Onboarding({ onComplete, isOpen, onNavigate, tables, onS
   const [highlightSelector, setHighlightSelector] = useState(null);
   const [cardVisible, setCardVisible] = useState(false);
   const highlightTimerRef = useRef(null);
+  const phone = usePhone();
   const steps = ONBOARDING_STEPS;
   const step = steps[currentStep];
   const transitioning = useRef(false);
@@ -590,6 +595,7 @@ export default function Onboarding({ onComplete, isOpen, onNavigate, tables, onS
 
   // Compute card position based on step.position
   function getPositionStyle() {
+    if (phone) return { position: "fixed", left: 12, right: 12, bottom: 70, zIndex: 9999 };
     const pos = step.position || "bottom-center";
     switch (pos) {
       case "center":
@@ -637,7 +643,7 @@ export default function Onboarding({ onComplete, isOpen, onNavigate, tables, onS
         animation: cardVisible ? "havn-onboarding-card-enter 300ms ease-out both" : "none",
         opacity: cardVisible ? undefined : 0,
       }}>
-        <div style={styles.card}>
+        <div className="havn-tour" style={styles.card}>
           {/* Top section: step counter + progress bar */}
           <div style={styles.stepCounterRow}>
             <span style={styles.stepCounter}>
@@ -656,10 +662,10 @@ export default function Onboarding({ onComplete, isOpen, onNavigate, tables, onS
             <div style={styles.textArea}>
               <h2 style={styles.title}>{step.title}</h2>
               <p style={styles.description}>
-                {parseDescription(step.description)}
+                {parseDescription((phone && step.phoneDescription) || step.description)}
               </p>
             </div>
-            {step.illustration && (
+            {step.illustration && !phone && (
               <div style={styles.illustrationArea}>
                 <Illustration id={step.illustration} />
               </div>
@@ -668,7 +674,7 @@ export default function Onboarding({ onComplete, isOpen, onNavigate, tables, onS
 
           {/* Navigation */}
           <div style={styles.nav}>
-            <div style={styles.dots}>
+            <div className="havn-tour-dots" style={styles.dots}>
               {steps.map((_, i) => (
                 <button
                   key={i}
@@ -698,7 +704,7 @@ export default function Onboarding({ onComplete, isOpen, onNavigate, tables, onS
                 )}
                 <button onClick={goNext} style={styles.btnPrimary}>
                   {isLast ? "Start building" : "Next"}
-                  <span style={styles.keyHint}>↵</span>
+                  {!phone && <span style={styles.keyHint}>↵</span>}
                 </button>
                 {isLast && isSample && onClearSample && (
                   <button onClick={() => { onComplete(); onClearSample(); }} style={styles.btnGhost}>

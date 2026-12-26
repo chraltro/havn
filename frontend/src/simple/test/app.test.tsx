@@ -97,6 +97,17 @@ describe("the first page", () => {
     await waitFor(() => expect(calls[calls.length - 1].body).toMatchObject({ action: "continue", values: { selected: ["overdue"] }, text: null }));
   });
 
+  it("connects a data source from the page that lists them, for those who may", async () => {
+    const { calls, user } = await visit("/simple/sources", (at, init) =>
+      at === "POST /wizard/sessions" ? { body: payload("choose_source") } : home({ can_connect: true })(at, init));
+    await user.click(await screen.findByRole("button", { name: "Koble til en datakilde" }));
+    await waitFor(() => expect(calls.find((c) => c.at.startsWith("POST"))?.body).toMatchObject({ kind: "new_source" }));
+    cleanup();
+    await visit("/simple/sources", home({ can_connect: false }));
+    await screen.findByRole("heading", { name: "Datakilder" });
+    expect(screen.queryByRole("button", { name: "Koble til en datakilde" })).toBeNull();
+  });
+
   it("names a source that did not load or is not the real system", async () => {
     const [source] = fixtures.home.sources;
     await visit("/simple", home({ sources: [
@@ -269,16 +280,70 @@ describe("an answer", () => {
     const fresh = { last_built_at: "2026-12-22T06:00:00+01:00", last_sync_at: "2026-12-22T06:00:00+01:00" };
     let polls = 0;
     const { calls, user } = await visit(`/simple/a/${SLUG}`, (at) => {
+      if (at.startsWith("GET") && at.endsWith("/refresh")) return { body: { running: ++polls < 2, failed: false } };
       if (at.endsWith("/refresh")) return { body: { status: "started" } };
       if (at.includes("/check")) return { body: { checked_at: "2026-12-22T05:01:00+00:00", checks: fixtures.answer.checks } };
       if (!calls.some((c) => c.at.endsWith("/refresh"))) return answer();
-      polls += 1;
-      return polls < 2 ? answer({ refresh: { running: true, failed: false } }) : answer({ freshness: fresh });
+      return answer({ freshness: fresh });
     });
     await user.click(await screen.findByRole("button", { name: "Oppdater tallene" }));
     expect(await screen.findByText(/^Oppdaterer/)).toBeInTheDocument();
     await waitFor(() => expect(calls.some((c) => c.at.includes("/check"))).toBe(true), { timeout: 6000 });
     expect(screen.queryByText(/ble ikke fullført/)).toBeNull();
+    // The numbers themselves are read once before and once after: only the progress is asked for on the way.
+    expect(polls).toBe(2);
+    expect(calls.filter((c) => c.at.startsWith(`GET /simple/answers/${SLUG}?`))).toHaveLength(2);
+  }, 10_000);
+
+  const TEXT = { text: "Ole Berg skylder mest.", written_at: "2026-12-22T05:00:00+00:00", by: "Claude" };
+  const writing = (pending: boolean, tone = "success") => ({
+    body: {
+      session: { id: "ws_x", kind: "explain_answer", state: "writing", locale: "nb" },
+      step: { id: "s", state: pending ? "writing" : "written", component: pending ? "progress" : "message", title: "", pending, props: { tone }, actions: [] },
+    },
+  });
+
+  it("shows the language model's text with who wrote it, in place of its own sentence", async () => {
+    await visit(`/simple/a/${SLUG}`, () => answer({ explanation: TEXT }));
+    expect(await screen.findByText(TEXT.text)).toHaveClass("sv-cap");
+    expect(screen.getByText(/^Skrevet av Claude/)).toBeInTheDocument();
+    expect(document.querySelectorAll(".sv-cap")).toHaveLength(1);
+  });
+
+  it("has the text written on request, and shows it when it is there", async () => {
+    const can = { refresh: true, delete: true, explain: true };
+    const { calls, user } = await visit(`/simple/a/${SLUG}`, (at) => {
+      if (at.endsWith("/wizard/sessions")) return writing(true);
+      if (at.includes("/wizard/sessions/")) return writing(false);
+      return calls.some((c) => c.at.includes("/wizard/sessions/")) ? answer({ explanation: TEXT }) : answer({ can });
+    });
+    await user.click(await screen.findByRole("button", { name: /^La språkmodellen skrive/ }));
+    expect(await screen.findByText(/skriver om tallene/)).toBeInTheDocument();
+    expect(await screen.findByText(TEXT.text, {}, { timeout: 5000 })).toBeInTheDocument();
+  }, 10_000);
+
+  it("says when no text came of it, and keeps its own sentence", async () => {
+    const can = { refresh: true, delete: true, explain: true };
+    const { user } = await visit(`/simple/a/${SLUG}`, (at) =>
+      at.endsWith("/wizard/sessions") ? writing(true) : at.includes("/wizard/sessions/") ? writing(false, "info") : answer({ can }),
+    );
+    await user.click(await screen.findByRole("button", { name: /^La språkmodellen skrive/ }));
+    expect(await screen.findByText(/^Det ble ingen tekst/, {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(document.querySelector(".sv-cap")?.textContent).toBeTruthy();
+  }, 10_000);
+
+  it("writes the text again after an update that changed the numbers", async () => {
+    let polls = 0;
+    const { calls, user } = await visit(`/simple/a/${SLUG}`, (at) => {
+      if (at.endsWith("/refresh")) return { body: { status: "started" } };
+      if (at.includes("/check")) return { body: { checked_at: "2026-12-22T05:01:00+00:00", checks: fixtures.answer.checks } };
+      if (at.includes("/wizard/")) return writing(true);
+      if (!calls.some((c) => c.at.endsWith("/refresh"))) return answer({ explanation: TEXT });
+      polls += 1;
+      return polls < 2 ? answer({ refresh: { running: true, failed: false } }) : answer({ can: { refresh: true, delete: true, explain: true } });
+    });
+    await user.click(await screen.findByRole("button", { name: "Oppdater tallene" }));
+    await waitFor(() => expect(calls.some((c) => c.at.endsWith("/wizard/sessions"))).toBe(true), { timeout: 6000 });
   }, 10_000);
 
   it("says when an update did not go through", async () => {
@@ -288,6 +353,47 @@ describe("an answer", () => {
     await user.click(await screen.findByRole("button", { name: "Oppdater tallene" }));
     expect(await screen.findByText(/ble ikke fullført/, {}, { timeout: 4000 })).toBeInTheDocument();
     expect(calls.some((c) => c.at.includes("/check"))).toBe(false);
+  });
+
+  const CAN = { can: { refresh: true, delete: true, rename: true, ask: true } };
+
+  it("goes on from what is typed under it, with the answer in hand", async () => {
+    const { calls, user } = await visit(`/simple/a/${SLUG}`, (at) =>
+      at === "POST /wizard/sessions" ? { body: payload("goal") } : at.startsWith("POST /wizard") ? { body: payload("plan_review") } : answer(CAN),
+    );
+    await user.type(await screen.findByLabelText("Spør videre eller endre"), "per år i stedet{Enter}");
+    await waitFor(() => expect(window.location.pathname).toMatch(/^\/simple\/new\//));
+    const sent = calls.filter((c) => c.at.startsWith("POST /wizard"));
+    expect(sent[0].body).toEqual({ kind: "new_question", locale: "nb", answer: SLUG });
+    expect(sent[1].body).toMatchObject({ action: "continue", text: "per år i stedet", values: { selected: [] } });
+  });
+
+  it("is renamed where the name stands, and keeps the old one on Escape or an error", async () => {
+    let ok = true;
+    const { calls, user } = await visit(`/simple/a/${SLUG}`, (at) =>
+      at.startsWith("PATCH") ? (ok ? { body: { title: "Salg" } } : { status: 403, body: { detail: "Ikke lov" } }) : answer(CAN),
+    );
+    const old = (await screen.findByRole("heading", { level: 1 })).textContent!;
+    await user.click(screen.getByRole("button", { name: "Gi nytt navn" }));
+    await user.keyboard("Feil{Escape}");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(old);
+    expect(calls.some((c) => c.at.startsWith("PATCH"))).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Gi nytt navn" }));
+    await user.keyboard("Salg{Enter}");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Salg");
+    expect(calls.filter((c) => c.at.startsWith("PATCH")).map((c) => c.body)).toEqual([{ title: "Salg" }]);
+    ok = false;
+    await user.click(screen.getByRole("button", { name: "Gi nytt navn" }));
+    await user.keyboard("Annet{Enter}");
+    expect(await screen.findByText("Navnet ble ikke lagret. Prøv igjen.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Salg");
+  });
+
+  it("offers neither to someone who may only read", async () => {
+    await visit(`/simple/a/${SLUG}`, () => answer({ can: { refresh: false, delete: false, rename: false, ask: false } }));
+    expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Spør videre eller endre")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Gi nytt navn" })).toBeNull();
   });
 
   it("has no chart when no period has a number", async () => {
@@ -371,13 +477,29 @@ describe("sources", () => {
       }
       return at.includes("/visibility") ? { body: structuredClone(fixtures.visibility) } : home()(at, init);
     });
-    await user.click(await screen.findByRole("link", { name: "Velg hva språkmodellen får se" }));
+    await user.click(await screen.findByRole("link", { name: "Velg hva språkmodellen får se i Eksempelfirma" }));
     expect(await screen.findByRole("button", { name: "Lagre valgene" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Skjul city i demo_customer" }));
     await user.click(screen.getByRole("button", { name: "Lagre valgene" }));
     expect(await screen.findByText("Valgene er lagret.")).toBeInTheDocument();
     const put = calls.find((c) => c.at.startsWith("PUT"))!;
     expect(put.body.decisions["landing.demo_customer"].city).toBe(false);
+  });
+
+  it("saves the suggested choices as they stand", async () => {
+    const suggested = structuredClone(fixtures.visibility) as { tables: { schema: string; name: string; columns: { name: string; visible: boolean; undecided?: boolean }[] }[] };
+    for (const c of suggested.tables[0].columns) c.undecided = true;
+    const { calls, user } = await visit("/simple/sources?columns=landing.budsjett", (at, init) =>
+      at.startsWith("PUT") ? { body: structuredClone(fixtures.visibility) } : at.includes("/visibility") ? { body: suggested } : home()(at, init),
+    );
+    expect(await screen.findByText(/Dette er et forslag\./)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Bruk disse valgene" }));
+    expect(await screen.findByText("Valgene er lagret.")).toBeInTheDocument();
+    const [table] = suggested.tables;
+    expect(calls.find((c) => c.at.startsWith("PUT"))!.body.decisions[`${table.schema}.${table.name}`]).toEqual(
+      Object.fromEntries(table.columns.map((c) => [c.name, c.visible])),
+    );
+    expect(screen.getByRole("button", { name: "Lagre valgene" })).toBeDisabled();
   });
 
   const LOOSE = { schema: "landing", name: "budsjett", source: null, columns: 4, undecided: 3 };
@@ -422,6 +544,80 @@ describe("sources", () => {
       at.includes("/visibility") ? { status: 403, body: { detail: "Du trenger administratortilgang." } } : home()(at, init),
     );
     expect(await screen.findByText("Du trenger administratortilgang.")).toBeInTheDocument();
+  });
+});
+
+describe("a source that did not load", () => {
+  it("says why, and offers to load it or change the login before disconnecting", async () => {
+    const [source] = fixtures.home.sources;
+    const failed = { ...source, name: "tripletex", label: "Tripletex", status: "failed", has_login: true, has_tables: true, problem: "Tripletex godtok ikke nøkkelen." };
+    const { calls, user } = await visit("/simple/sources", (at, init) =>
+      at === "POST /wizard/sessions" ? { body: payload("choose_source") } : home({ can_load: true, sources: [failed] })(at, init),
+    );
+    expect(await screen.findByText("Tripletex godtok ikke nøkkelen.")).toBeInTheDocument();
+    const names = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label")).filter((n) => n?.includes("Tripletex"));
+    expect(names).toEqual(["Hent Tripletex nå", "Endre innloggingen til Tripletex", "Velg tabeller fra Tripletex", "Koble fra Tripletex"]);
+    await user.click(screen.getByRole("button", { name: "Hent Tripletex nå" }));
+    expect(calls.find((c) => c.at === "POST /wizard/sessions")!.body).toEqual({ kind: "load_source", locale: "nb", source: "tripletex" });
+  });
+});
+
+describe("settings", () => {
+  const SETTINGS = {
+    can_manage: true,
+    logins: true,
+    people: [{ username: "kari", name: "Kari", may: "connect", simple_only: false }],
+    model: { provider: "agent", name: "Claude Code", ready: true },
+    usage: { month: "2026-12", tokens: 250000, cap: 1000000, cap_reached: false },
+  };
+  const at = (settings: unknown, invite?: Handler): Handler => (url, init) =>
+    url === "GET /simple/settings" ? { body: settings } : url.startsWith("POST /simple/people") && invite ? invite(url, init) : home()(url, init);
+
+  it("changes the language for this browser alone", async () => {
+    const { user } = await visit("/simple/settings", at({ can_manage: false }));
+    await user.selectOptions(await screen.findByLabelText("Språk"), "en");
+    expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    expect(document.documentElement.lang).toBe("en");
+    expect(localStorage.getItem("havn_simple_locale")).toBe("en");
+    expect(screen.queryByRole("heading", { name: "People" })).toBeNull();
+  });
+
+  it("invites a person, and shows the password once", async () => {
+    const { calls, user } = await visit("/simple/settings", at(SETTINGS, () => ({ body: { username: "ola", password: "abcd-efgh-jkmn-pqrs" } })));
+    expect(await screen.findByText(/Claude Code/)).toBeInTheDocument();
+    expect(screen.getByText(/tokens brukt i desember 2026, 25 %/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Brukernavn"), "ola");
+    await user.click(screen.getByRole("button", { name: "Lag innlogging" }));
+    expect(await screen.findByLabelText("Passord")).toHaveValue("abcd-efgh-jkmn-pqrs");
+    expect(calls.find((c) => c.at.startsWith("POST /simple/people"))!.body).toEqual({ name: "", username: "ola", may: "ask", simple_only: true });
+  });
+
+  it("changes your own password", async () => {
+    let wrong = true;
+    const handler: Handler = (url, init) => {
+      if (!url.startsWith("PUT /simple/password")) return at({ can_manage: false, logins: true })(url, init);
+      return wrong ? { status: 400, body: { field_errors: { current: "Dette er ikke passordet du har nå." } } } : { body: { status: "updated" } };
+    };
+    const { calls, user } = await visit("/simple/settings", handler);
+    await user.type(await screen.findByLabelText("Passordet du har nå"), "gammelt");
+    await user.type(screen.getByLabelText("Nytt passord"), "mye bedre{Enter}");
+    expect(await screen.findByText("Dette er ikke passordet du har nå.")).toBeInTheDocument();
+    wrong = false;
+    await user.click(screen.getByRole("button", { name: "Lagre nytt passord" }));
+    expect(await screen.findByText(/Passordet er byttet/)).toBeInTheDocument();
+    expect(calls.filter((c) => c.at.startsWith("PUT /simple/password")).pop()!.body).toEqual({ current: "gammelt", new: "mye bedre" });
+    expect(screen.getByLabelText("Nytt passord")).toHaveValue("");
+  });
+
+  it("puts a refusal at the field, and says when there are no logins", async () => {
+    const { user } = await visit("/simple/settings", at(SETTINGS, () => ({ status: 400, body: { field_errors: { username: "kari er i bruk." } } })));
+    await user.type(await screen.findByLabelText("Brukernavn"), "kari{Enter}");
+    expect(await screen.findByText("kari er i bruk.")).toBeInTheDocument();
+    cleanup();
+    vi.resetModules();
+    await visit("/simple/settings", at({ ...SETTINGS, logins: false }));
+    expect(await screen.findByText(/uten innlogging/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Lag innlogging" })).toBeNull();
   });
 });
 

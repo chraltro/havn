@@ -6,7 +6,7 @@ import { formatElapsed } from "./format";
 
 export function ResultsTable({ setLimitEnabled, results, runSeq, queryRunning, runQuery, maskedColumns }) {
   return (
-    <div style={queryRunning ? { ...st.results, ...st.resultsStale } : st.results} aria-busy={queryRunning}>
+    <div className="havn-query-results" style={queryRunning ? { ...st.results, ...st.resultsStale } : st.results} aria-busy={queryRunning}>
       <div style={st.resultsHeader}>
         <span style={st.resultsCount}>{results.rows.length.toLocaleString()} row{results.rows.length !== 1 ? "s" : ""}</span>
         <span style={st.resultsSep}>&middot;</span>

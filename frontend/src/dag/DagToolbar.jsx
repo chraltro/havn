@@ -14,10 +14,10 @@ export function DagToolbar({
   clearSelector,
 }) {
   return (
-    <div style={styles.header}>
-      <div style={styles.headerControls}>
+    <div className="havn-dag-head" style={styles.header}>
+      <div className="havn-dag-controls" style={styles.headerControls}>
         {!rewindMode && (
-          <div style={styles.legend}>
+          <div className="havn-dag-legend" style={styles.legend}>
             <span style={styles.legendItem}>
               <span style={{ ...styles.legendDot, background: SCHEMA_COLORS.import }} />imported
             </span>
@@ -44,7 +44,7 @@ export function DagToolbar({
           </div>
         )}
         {!rewindMode && (
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <div className="havn-dag-search" style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <input
               value={dagSearch}
               onChange={(e) => setDagSearch(e.target.value)}
@@ -55,7 +55,7 @@ export function DagToolbar({
           </div>
         )}
         {!rewindMode && (
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <div className="havn-dag-selector" style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <input
               value={selector}
               onChange={(e) => setSelector(e.target.value)}

@@ -13,6 +13,7 @@ import { DagToolbar } from "./DagToolbar";
 import { RewindTimeline } from "./RewindTimeline";
 import { ZoomControls } from "./ZoomControls";
 import { LineagePanel } from "./LineagePanel";
+import useTouchPan from "./useTouchPan";
 
 // ---------------------------------------------------------------------------
 // Main DAG Panel
@@ -258,6 +259,8 @@ export default function DAGPanel({ onOpenFile, showConfirm }) {
     setScale(newScale);
   }
 
+  const touch = useTouchPan({ canvasRef, scale, offsetX, offsetY, setScale, setOffsetX, setOffsetY });
+
   async function handlePreviewSelector() {
     const text = selector.trim();
     if (!text) { setSelectorMatches(null); setSelectorError(null); return; }
@@ -355,7 +358,7 @@ export default function DAGPanel({ onOpenFile, showConfirm }) {
         </div>
       )}
 
-      <div style={styles.mainArea}>
+      <div className="havn-dag-main" style={styles.mainArea}>
         <div style={{ flex: 1, overflow: "hidden", background: "var(--havn-bg-tertiary)", position: "relative" }} data-havn-hint="dag-canvas">
           <canvas
             ref={canvasRef}
@@ -365,11 +368,12 @@ export default function DAGPanel({ onOpenFile, showConfirm }) {
             onMouseLeave={() => { setHovered(null); isPanning.current = false; }}
             onClick={handleClick}
             onWheel={handleWheel}
+            {...touch}
             // The highlight itself is painted on the canvas, so this attribute
             // is the only place it is observable from the DOM. It is what the
             // preview test asserts on.
             data-selector-matches={selectorMatches ? [...selectorMatches].sort().join(",") : undefined}
-            style={{ ...styles.canvas, cursor: "grab", width: "100%", height: "100%" }}
+            style={{ ...styles.canvas, cursor: "grab", width: "100%", height: "100%", touchAction: "none" }}
           />
           {/* Zoom controls */}
           <ZoomControls

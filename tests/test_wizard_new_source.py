@@ -139,28 +139,69 @@ def query(sql, params=None):
         cur.close()
 
 
-def run_sample_company(c):
+def sample_tables(c):
     body = c.post("/api/wizard/sessions", json={"kind": "new_source", "locale": "en"}).json()
     assert body["step"]["state"] == "choose_source"
-    assert body["step"]["props"]["options"][0]["id"] == "demo_accounting"
+    assert "demo_accounting" in [o["id"] for o in body["step"]["props"]["options"]]
     r = answer(c, body, "continue", {"selected": ["demo_accounting"]})
     assert r.status_code == 200, r.text
     body = settle(c, r.json())
+    assert body["step"]["state"] == "choose_tables", body["step"]
+    return body
+
+
+def to_columns(c, body, tables=None):
+    """From the step that offers the tables to the one about their columns, with the ones that are ticked, or ``tables``."""
+    assert body["step"]["state"] == "choose_tables", body["step"]
+    r = answer(c, body, "continue", {"selected": tables or body["step"]["props"]["selected"]})
+    assert r.status_code == 200, r.text
+    return settle(c, r.json())
+
+
+def load_tables(c, body, tables=None):
+    """From the step that offers the tables to the end, with the suggested choice for each column that is asked about."""
+    return save_columns(c, to_columns(c, body, tables))
+
+
+def save_columns(c, body):
+    if body["step"]["state"] == "column_review":
+        r = answer(c, body, "save", {"decisions": decisions_of(body["step"])})
+        assert r.status_code == 200, r.text
+        body = settle(c, r.json())
+    return body
+
+
+def run_sample_company(c):
+    body = to_columns(c, sample_tables(c))
     assert body["step"]["state"] == "column_review", body["step"]
     return body
+
+
+ALL_DEMO = {"demo_customer", "demo_invoice", "demo_ledger_account", "demo_ledger_posting"}
 
 
 class TestSampleCompany:
     def test_whole_flow_without_a_model_call(self, project, provider):
         with client_for(project) as c:
-            body = run_sample_company(c)
+            body = sample_tables(c)
+            props = body["step"]["props"]
+            options = {o["id"]: o for o in props["options"]}
+            assert set(options) == set(props["selected"]) == ALL_DEMO
+            assert options["demo_customer"]["label"] == "Customers" and "40 rows" in options["demo_customer"]["description"]
+            assert "revenue" in options["demo_ledger_posting"]["without"].lower()
+            assert not (project / "ingest/connector_demo_accounting.py").exists()
+
+            body = to_columns(c, body)
             step = body["step"]
+            assert step["state"] == "column_review", step
             by_table = {t["name"]: t for t in step["props"]["tables"]}
-            assert set(by_table) == {"demo_customer", "demo_invoice", "demo_ledger_account", "demo_ledger_posting"}
+            assert set(by_table) == ALL_DEMO and by_table["demo_customer"]["label"] == "Customers"
             assert by_table["demo_customer"]["row_count"] == 40
             hidden = {c["name"] for c in by_table["demo_customer"]["columns"] if not c["visible"]}
             assert hidden == {"name", "contact_person", "email", "phone", "postal_address"}
             assert all("reason" in c for c in by_table["demo_customer"]["columns"] if not c["visible"])
+            assert "administrators" in step["body"] and "engineer view" in step["body"]
+            assert not (project / "ingest/connector_demo_accounting.py").exists()
 
             r = answer(c, body, "save", {"decisions": decisions_of(step)})
             assert r.status_code == 200, r.text
@@ -168,8 +209,11 @@ class TestSampleCompany:
             assert done["step"]["state"] == "source_done", done["step"]
             assert done["step"]["props"]["tone"] == "success"
 
-            counted = query("SELECT COUNT(*) FROM landing.demo_customer")[0][0]
-            assert counted == 40
+            assert query("SELECT COUNT(*) FROM landing.demo_customer")[0][0] == 40
+            views = {r[0] for r in query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'bronze'")}
+            assert {"acc_customer", "acc_invoice", "acc_ledger_account", "acc_ledger_posting"} <= views
+            assert (project / "ingest/connector_demo_accounting.py").is_file()
+            assert "demo_accounting" in (project / "project.yml").read_text()
             vis = {(s, t, col): v for s, t, col, v in query(
                 "SELECT schema_name, table_name, column_name, visible FROM _havn.ai_column_visibility")}
             for table, info in by_table.items():
@@ -178,10 +222,8 @@ class TestSampleCompany:
             assert vis[("bronze", "acc_customer", "customer_name")] is False
             assert vis[("bronze", "acc_customer", "email")] is False
             assert vis[("bronze", "acc_invoice", "amount_ex_vat")] is True
-            views = {r[0] for r in query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'bronze'")}
-            assert {"acc_customer", "acc_invoice", "acc_ledger_account", "acc_ledger_posting"} <= views
-            assert (project / "ingest/connector_demo_accounting.py").is_file()
-            assert "demo_accounting" in (project / "project.yml").read_text()
+            assert not list((project / ".havn/wizard/staged").iterdir())
+            assert query("SELECT status, rows_affected > 0 FROM _havn.run_log WHERE target = 'connector_demo_accounting.py'") == [("success", True)]
 
             # The finished screen still navigates: another source starts a new session.
             r = answer(c, done, "another")
@@ -196,6 +238,54 @@ class TestSampleCompany:
             r = answer(c, body, "save", {"decisions": decisions})
             assert r.status_code == 400 and "decisions" in r.json()["field_errors"]
 
+    def test_a_table_left_out_takes_its_questions_with_it(self, project, provider):
+        with client_for(project) as c:
+            done = load_tables(c, sample_tables(c), ["demo_customer", "demo_invoice"])
+            assert done["step"]["state"] == "source_done", done["step"]
+            assert (project / "transform/bronze/acc_invoice.sql").is_file()
+            assert not (project / "transform/bronze/acc_ledger_posting.sql").exists()
+            body = c.post("/api/wizard/sessions", json={"kind": "new_question", "locale": "en"}).json()
+            offered = json.dumps(body["step"]["props"])
+            assert "revenue-by-month" not in offered
+
+            # They come back from the source's own page.
+            r = c.post("/api/wizard/sessions", json={"kind": "source_tables", "source": "demo_accounting", "locale": "en"})
+            assert r.status_code == 200, r.text
+            body = settle(c, r.json())
+            assert body["step"]["state"] == "choose_tables"
+            assert set(body["step"]["props"]["selected"]) == {"demo_customer", "demo_invoice"}
+            # Only the columns of the new ones are asked about.
+            body = to_columns(c, body, sorted(ALL_DEMO))
+            assert body["step"]["state"] == "column_review", body["step"]
+            assert {t["name"] for t in body["step"]["props"]["tables"]} == {"demo_ledger_account", "demo_ledger_posting"}
+            done = save_columns(c, body)
+            assert done["step"]["state"] == "source_done", done["step"]
+            assert query("SELECT visible FROM _havn.ai_column_visibility WHERE table_name = 'acc_ledger_posting' AND column_name = 'amount'") == [(True,)]
+            assert (project / "transform/bronze/acc_ledger_posting.sql").is_file()
+            assert query("SELECT COUNT(*) > 0 FROM bronze.acc_ledger_posting") == [(True,)]
+
+            # And go again.
+            body = settle(c, c.post("/api/wizard/sessions", json={"kind": "source_tables", "source": "demo_accounting"}).json())
+            done = settle(c, answer(c, body, "continue", {"selected": ["demo_customer", "demo_invoice"]}).json())
+            assert done["step"]["state"] == "source_done", done["step"]
+            assert not (project / "transform/bronze/acc_ledger_posting.sql").exists()
+            left = {r[0] for r in query("SELECT table_name FROM information_schema.tables WHERE table_schema IN ('landing', 'bronze')")}
+            assert left == {"demo_customer", "demo_invoice", "acc_customer", "acc_invoice"}
+
+    def test_what_a_table_left_out_costs(self, project, provider):
+        titles = lambda name, table, *beside: {t["en"] for t in library.questions_without(  # noqa: E731
+            library.source(name), table, [library.source(b) for b in beside])}
+        assert {"Revenue per month", "Days paid late per customer"} <= titles("demo_accounting", "demo_invoice")
+        # Tripletex has no day of payment, so that question is not lost with the table.
+        assert "Revenue per month" in titles("tripletex", "tripletex_invoice") and "Days paid late per customer" not in titles("tripletex", "tripletex_invoice")
+        # The webshop's one question reads the books too.
+        assert not titles("demo_webshop", "demo_shop_order") and len(titles("demo_webshop", "demo_shop_order", "demo_accounting")) == 1
+
+    def test_no_table_is_400(self, project, provider):
+        with client_for(project) as c:
+            r = answer(c, sample_tables(c), "continue", {"selected": []})
+            assert r.status_code == 400 and "selected" in r.json()["field_errors"]
+
     def test_a_provider_connected_meanwhile_stops_in_preparing(self, project, provider):
         with client_for(project) as c:
             body = run_sample_company(c)
@@ -203,12 +293,12 @@ class TestSampleCompany:
             for f in other.pack_files:
                 (project / f["path"]).write_text(f["content"])
             path = project / ".havn/wizard/connections.json"
-            path.write_text(json.dumps({**json.loads(path.read_text()), "tripletex": {
+            path.write_text(json.dumps({"tripletex": {
                 "connector": "tripletex", "script": "ingest/connector_tripletex.py", "tables": []}}))
-            r = answer(c, body, "save", {"decisions": decisions_of(body["step"])})
-            done = settle(c, r.json())
+            done = save_columns(c, body)
             assert done["step"]["state"] == "problem"
             assert "already has an accounting system (Tripletex)" in done["step"]["props"]["details"]
+            assert query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'landing'") == [(0,)]
 
 
 class TestRouting:
@@ -220,7 +310,7 @@ class TestRouting:
             assert r.status_code == 200, r.text
             assert r.json()["step"]["state"] == "identify"
             body = settle(c, r.json())
-            assert body["step"]["state"] == "column_review"
+            assert body["step"]["state"] == "choose_tables"
             assert len(provider["p"].calls) == 1
             rows = query("SELECT purpose, ok FROM _havn.ai_calls")
             assert rows == [("route_source", True)]
@@ -230,7 +320,9 @@ class TestRouting:
         with client_for(project) as c:
             body = c.post("/api/wizard/sessions", json={"kind": "new_source"}).json()
             body = settle(c, answer(c, body, "continue", {"selected": []}, text="We use Fiken").json())
-            assert body["step"]["state"] == "unsupported" and body["session"]["finished"]
+            assert body["step"]["state"] == "unsupported" and not body["session"]["finished"]
+            assert "Fiken" in body["step"]["props"]["text"]
+            assert [a["id"] for a in body["step"]["actions"]][0] == "upload"
         lines = (project.parent / "registry/inbox/requests.jsonl").read_text().splitlines()
         assert json.loads(lines[-1])["kind"] == "source" and json.loads(lines[-1])["text"] == "We use Fiken"
 
@@ -256,8 +348,10 @@ class TestCredentials:
     def test_failing_then_passing_test(self, project, provider, fake_source):
         with client_for(project) as c:
             body = c.post("/api/wizard/sessions", json={"kind": "new_source"}).json()
-            ids = [o["id"] for o in body["step"]["props"]["options"]]
-            assert ids[0] == "demo_accounting" and "fake_secret" in ids
+            assert body["step"]["props"]["options"][-1]["label"] == "Something else"
+            body = answer(c, body, "continue", {"selected": ["more"]}).json()
+            assert body["step"]["state"] == "choose_more"
+            assert {"fake_secret", "postgres", "rest_api"} <= {o["id"] for o in body["step"]["props"]["options"]}
             body = answer(c, body, "continue", {"selected": ["fake_secret"]}).json()
             step = body["step"]
             assert step["state"] == "credentials" and step["props"]["guide"]["title"] == "Find your token"
@@ -282,8 +376,11 @@ class TestCredentials:
             assert TOKEN not in session_file and "${FAKE_SECRET_TOKEN}" in session_file
             assert f'FAKE_SECRET_TOKEN="{TOKEN}"' in (project / ".env").read_text()
 
-            body = settle(c, answer(c, body, "continue", {"selected": ["fake_things"]}).json())
+            body = to_columns(c, body, ["fake_things"])
             assert body["step"]["state"] == "column_review", body["step"]
             assert [t["name"] for t in body["step"]["props"]["tables"]] == ["fake_things"]
+            body = save_columns(c, body)
+            assert body["step"]["state"] == "source_done", body["step"]
+            assert query("SELECT COUNT(*) FROM landing.fake_things") == [(2,)]
             assert "${FAKE_SECRET_TOKEN}" in (project / "project.yml").read_text()
             assert TOKEN not in (project / "project.yml").read_text()

@@ -1,6 +1,18 @@
 import { useState, useEffect, useRef } from "react";
 import { api } from "../api";
 import { pathToTab } from "../navigation";
+import { simpleConfig } from "../simple/entry";
+
+/**
+ * Whether the tour may open without being asked for: only in a workspace with
+ * nothing in it yet. Someone who comes from the simple view, or to models that
+ * are already there, has not come to be shown around. Settings can open it at
+ * any time. No answer from the server counts as no.
+ */
+async function tourOpensItself() {
+  const [config, models] = await Promise.all([simpleConfig(), api.listModels()]);
+  return !config?.enabled && models.length === 0;
+}
 
 /** The first-visit tour and the sample project it runs on. */
 export function useOnboarding({ addOutput, showConfirm, setActiveTab }) {
@@ -13,11 +25,11 @@ export function useOnboarding({ addOutput, showConfirm, setActiveTab }) {
   // to end on wherever the tour stopped instead.
   const tourReturnTabRef = useRef(null);
   useEffect(() => {
-    api.getOverview().then((overview) => {
+    api.getOverview().then(async (overview) => {
       const name = overview.project_name || "__default__";
       onboardingProjectRef.current = name;
       setIsSampleProject(!!overview.is_sample);
-      if (!localStorage.getItem(`havn_onboarding_completed:${name}`)) {
+      if (!localStorage.getItem(`havn_onboarding_completed:${name}`) && await tourOpensItself()) {
         tourReturnTabRef.current = pathToTab(window.location.pathname);
         setOnboardingOpen(true);
       }

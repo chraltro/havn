@@ -1,6 +1,11 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { api } from "../api";
+import { navigationForAgent } from "../navigation";
 import { AGENTS, timestamp } from "./agents";
+
+// The server's close code for a user who may not use the agent (routes/agent.py).
+const REFUSED = 4003;
+const UNCONFINED = "This server's system cannot close the warehouse file to the agent. What it reads through havn is masked, and it is told to read no other way.";
 
 /** One WebSocket per agent while the sidebar is open, and what each has said so far. */
 export function useAgentConnections({ isOpen, onFileChanged }) {
@@ -78,7 +83,7 @@ export function useAgentConnections({ isOpen, onFileChanged }) {
 
     ws.onopen = () => {
       const st = agentStatesRef.current[agentId] || {};
-      ws.send(JSON.stringify({ type: "start", agent: agentId, model: st.selectedModel || "", mode: st.permissionMode || "review" }));
+      ws.send(JSON.stringify({ type: "start", agent: agentId, model: st.selectedModel || "", mode: st.permissionMode || "review", navigation: navigationForAgent() }));
     };
 
     ws.onmessage = (event) => {
@@ -98,7 +103,11 @@ export function useAgentConnections({ isOpen, onFileChanged }) {
           return {
             ...s,
             isConnected: true,
-            messages: hasHistory ? s.messages : [...s.messages, { role: "system", content: `${AGENTS.find((a) => a.id === data.agent)?.name || data.agent} connected`, ts: timestamp() }],
+            messages: hasHistory ? s.messages : [
+              ...s.messages,
+              { role: "system", content: `${AGENTS.find((a) => a.id === data.agent)?.name || data.agent} connected`, ts: timestamp() },
+              ...(data.confined === false ? [{ role: "system", content: UNCONFINED, ts: timestamp() }] : []),
+            ],
           };
         });
       } else if (data.type === "mode_changed") {
@@ -152,7 +161,15 @@ export function useAgentConnections({ isOpen, onFileChanged }) {
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
+      if (event?.code === REFUSED) {
+        // Asking again gets the same answer, so say it once and stop.
+        updateAgent(agentId, (s) => ({
+          ...s, isConnected: false, isStreaming: false, refused: true,
+          messages: s.refused ? s.messages : [...s.messages, { role: "error", content: event.reason || "You do not have access to the agent.", ts: timestamp() }],
+        }));
+        return;
+      }
       // A dropped socket never sends "done", so end the stream here; otherwise
       // the input stays locked and the last bubble keeps its cursor forever.
       updateAgent(agentId, (s) => {

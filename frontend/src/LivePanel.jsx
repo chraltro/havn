@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
+import WideTable from "./WideTable";
 
 /*
  * Observe > Live: which models refresh continuously, how far behind each one
@@ -253,7 +254,7 @@ export default function LivePanel() {
         ) : (
           <>
             <div style={st.card}>
-              <table style={st.table}>
+              <WideTable style={st.table}>
                 <thead>
                   <tr>
                     <th style={st.th}>Model</th>
@@ -326,10 +327,10 @@ export default function LivePanel() {
                     </React.Fragment>
                   ))}
                 </tbody>
-              </table>
+              </WideTable>
             </div>
 
-            <div style={st.grid}>
+            <div className="havn-one-col" style={st.grid}>
               <div style={st.card}>
                 <div style={st.cardTitle}>Sources</div>
                 {(status.sources || []).length === 0 ? (
@@ -338,7 +339,7 @@ export default function LivePanel() {
                     tables on every commit; other loads call <code>advance_source</code>.
                   </div>
                 ) : (
-                  <table style={st.table}>
+                  <WideTable style={st.table}>
                     <thead>
                       <tr>
                         <th style={st.th}>Source</th>
@@ -360,7 +361,7 @@ export default function LivePanel() {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </WideTable>
                 )}
               </div>
 

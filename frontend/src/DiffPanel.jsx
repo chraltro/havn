@@ -3,6 +3,7 @@ import SortableTable from "./SortableTable";
 import { useHintTriggerFn } from "./HintSystem";
 import { useWarehouse } from "./WarehouseContext";
 import { clickable } from "./a11y";
+import WideTable from "./WideTable";
 
 const MODES = [
   { id: "changed", label: "Changed only" },
@@ -179,7 +180,7 @@ export default function DiffPanel({ api, addOutput }) {
         <div style={{ flex: 1, overflow: "auto" }} data-havn-hint="diff-results">
           {/* Changed models */}
           {changedResults.length > 0 && (
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+            <WideTable style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
               <thead>
                 <tr style={{ borderBottom: "2px solid var(--havn-border)", textAlign: "left" }}>
                   <th style={thStyle} scope="col">Model</th>
@@ -275,7 +276,7 @@ export default function DiffPanel({ api, addOutput }) {
                   </React.Fragment>
                 ))}
               </tbody>
-            </table>
+            </WideTable>
           )}
 
           {changedResults.length === 0 && (

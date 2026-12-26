@@ -185,6 +185,23 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(skip_slow)
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _no_real_language_model():
+    """The wizard has no language model unless a test gives it one.
+
+    A machine with a coding agent installed would otherwise send the sample
+    company to it: an answer is written about as soon as it is calculated.
+    """
+    from havn.engine.ai.config import AIConfigError
+
+    def none(tier, config, wizard=None):
+        raise AIConfigError("tests call no language model")
+
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr("havn.engine.wizard.config.provider_for", none)
+        yield
+
+
 @pytest.fixture(autouse=True)
 def _reset_server_auth():
     """Leave the server's auth switch off after every test.

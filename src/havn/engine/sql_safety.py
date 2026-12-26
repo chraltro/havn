@@ -836,6 +836,22 @@ _TABLE_POSITION_CALL_RE = re.compile(
 _INTERNAL_SCHEMA_RE = re.compile(r"_havn\b", re.IGNORECASE)
 
 
+def parse_tree(query: str) -> dict | None:
+    """DuckDB's own parse tree of ``query``, or None for a statement it does not write out."""
+    import json
+
+    try:
+        # fetchall, not fetchone: on DuckDB 2.0 a half-read result keeps the
+        # parser connection busy for extract_statements on the next call.
+        raw = _parser_conn().execute("SELECT json_serialize_sql(?)", [query]).fetchall()[0][0]
+        tree = json.loads(raw)
+    except RecursionError:
+        raise
+    except Exception:
+        return None
+    return None if tree.get("error") else tree
+
+
 def _check_parse_tree(query: str, *, admin: bool = False, conn=None) -> None:
     """Refuse file scans and dangerous calls found in DuckDB's own parse tree.
 
@@ -845,18 +861,11 @@ def _check_parse_tree(query: str, *, admin: bool = False, conn=None) -> None:
     function name (U&"read_csv") do not matter. Only SELECT-shaped statements
     serialise; for the rest (a dynamic PIVOT) see :func:`_check_without_tree`.
     """
-    import json
-
     try:
-        # fetchall, not fetchone: on DuckDB 2.0 a half-read result keeps the
-        # parser connection busy for extract_statements on the next call.
-        raw = _parser_conn().execute("SELECT json_serialize_sql(?)", [query]).fetchall()[0][0]
-        tree = json.loads(raw)
+        tree = parse_tree(query)
     except RecursionError:
         raise ReadOnlyQueryError("Query is nested too deeply.", status_code=400)
-    except Exception:
-        tree = {"error": True}
-    if tree.get("error"):
+    if tree is None:
         _check_without_tree(query, admin=admin)
         return
 

@@ -4,6 +4,23 @@ description:
   nb: Oppdiktede ordrer fra nettbutikken til eksempelfirmaet, med varer, rabatter og kostpris. Ordrene har samme fakturanummer som i regnskapet.
   en: Invented orders from the sample company's webshop, with products, discounts and unit costs. The orders carry the same invoice numbers as the books.
 default_tables: [demo_shop_order, demo_shop_order_line, demo_shop_product]
+# What each table is called on the table step. One that is not listed is not offered.
+tables:
+  demo_shop_order:
+    label: {nb: Ordrer, en: Orders}
+    description:
+      nb: "Én rad per ordre, med dato, kunde, beløp og fakturanummer."
+      en: "One row per order, with date, customer, amount and invoice number."
+  demo_shop_order_line:
+    label: {nb: Ordrelinjer, en: Order lines}
+    description:
+      nb: "Hva som ble bestilt: vare, antall, pris, rabatt og kostpris."
+      en: "What was ordered: product, quantity, price, discount and unit cost."
+  demo_shop_product:
+    label: {nb: Varer, en: Products}
+    description:
+      nb: "Varene med varegruppe, pris og kostpris i dag."
+      en: "The products with their group, price and unit cost today."
 guide: null
 provides: webshop.v1
 pack:

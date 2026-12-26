@@ -31,6 +31,7 @@ logger = logging.getLogger("havn.engine.report_render")
 # read on white mail and paper backgrounds). Assigned in order, never cycled:
 # series past the eighth fold into the last slot's table instead.
 SERIES_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#4a3aa7", "#e34948"]
+REST_COLOR = "#7b8088"
 INK = "#0b0b0b"
 INK_SECONDARY = "#52514e"
 INK_MUTED = "#8a8984"
@@ -363,7 +364,7 @@ def _chart_series(w: dict) -> tuple[list[str], list[tuple[str, list[float]]]] | 
     if not numeric_idx:
         return None
     labels = [format_cell(r[0]) for r in rows]
-    series = [(str(columns[i]), [(_num(r[i]) or 0.0) for r in rows]) for i in numeric_idx[: len(SERIES_COLORS)]]
+    series = [(str(columns[i]), [(_num(r[i]) or 0.0) for r in rows]) for i in numeric_idx[: len(SERIES_COLORS) + 1]]
     return labels, series
 
 
@@ -382,24 +383,121 @@ def _style_axes(ax) -> None:
     ax.set_axisbelow(True)
 
 
+def _colors(cfg: dict, names: list[str]) -> list[str]:
+    """A colour for each name: the one the widget gives it, else the one it has here."""
+    from havn.engine.dashboards.look import on_paper
+
+    own = {str(k).lower(): c for k, c in (cfg.get("seriesColors") or {}).items()}
+    listed = [on_paper(c) for c in cfg["palette"]] if isinstance(cfg.get("palette"), list) else []
+    out: list[str | None] = [on_paper(own.get(str(name).lower())) for name in names]
+    left = [i for i, c in enumerate(out) if c is None]
+    if len(listed) == 1 and listed[0] and len(names) > 1:
+        for at, i in enumerate(left):
+            out[i] = _shade(listed[0], at / (len(left) - 1) * 0.9 - 0.4 if len(left) > 1 else 0)
+        return [str(c) for c in out]
+    # A colour someone gave one of them is not also what another happens to have.
+    taken = {c.lower() for c in out if c}
+    wanted = {i: (listed[i] if i < len(listed) else None)
+              # Past the last colour comes what is left, added together.
+              or (SERIES_COLORS[i] if i < len(SERIES_COLORS) else REST_COLOR) for i in left}
+    free = [c for c in SERIES_COLORS if c.lower() not in taken | {w.lower() for w in wanted.values()}]
+    for i, color in wanted.items():
+        out[i] = (free.pop(0) if free else REST_COLOR) if color != REST_COLOR and color.lower() in taken else color
+    return [str(c) for c in out]
+
+
+def _shade(color: str, at: float) -> str:
+    """``color`` that far on the way to the ink, below zero, or to the page."""
+    def parts(code: str) -> list[int]:
+        return [int(code[i:i + 2], 16) for i in (1, 3, 5)]
+
+    there = parts(INK if at < 0 else SURFACE)
+    return "#" + "".join(f"{round(c + (t - c) * abs(at)):02x}" for c, t in zip(parts(color), there))
+
+
+def _as_asked(ax, cfg: dict, ctype: str, series: list) -> None:
+    """The grid, axes, lines and numbers a widget's settings ask for."""
+    from havn.engine.dashboards.look import on_paper
+
+    lying = ctype == "horizontal_bar"
+    if cfg.get("showGridlines") is False:
+        ax.grid(visible=False)
+    if cfg.get("xAxisLabel"):
+        ax.set_xlabel(str(cfg["xAxisLabel"]), fontsize=8, color=INK_SECONDARY)
+    if cfg.get("yAxisLabel"):
+        ax.set_ylabel(str(cfg["yAxisLabel"]), fontsize=8, color=INK_SECONDARY)
+    low, high = _num(cfg.get("yMin")), _num(cfg.get("yMax"))
+    if (low is not None or high is not None) and (low is None or high is None or low < high):
+        (ax.set_xlim if lying else ax.set_ylim)(low, high)
+    for line in cfg.get("referenceLines") or []:
+        at = _num(line.get("value"))
+        if at is not None:
+            (ax.axvline if lying else ax.axhline)(
+                at, color=on_paper(line.get("color")) or INK_SECONDARY, linewidth=1.2,
+                linestyle="-" if line.get("style") == "solid" else "--")
+            if line.get("label"):
+                ax.annotate(str(line["label"]), (at, 1) if lying else (1, at), xycoords=(
+                    ("data", "axes fraction") if lying else ("axes fraction", "data")), fontsize=8, color=INK_SECONDARY,
+                    ha="right", va="bottom")
+    if cfg.get("showDataLabels"):
+        for bars in ax.containers:
+            ax.bar_label(bars, fmt=format_number, fontsize=7, color=INK_SECONDARY, padding=2,
+                         rotation=90 if len(series) > 1 and not lying else 0)
+        if not ax.containers:
+            for _, values in series:
+                for i, v in list(enumerate(values))[:: max(1, len(values) // 12)]:
+                    ax.annotate(format_number(v), (i, v), fontsize=7, color=INK_SECONDARY, ha="center",
+                                xytext=(0, 4), textcoords="offset points")
+
+
+def _read_right(w: dict, series: list) -> set[int]:
+    """Which of ``series`` someone asked to have in the same chart although it counts something else."""
+    about = (w.get("tile") or {}).get("series") or []
+    right = {str(s["name"]) for s in about if s.get("axis") == "right"}
+    found = {i for i, (name, _) in enumerate(series) if name in right}
+    return found if len(found) < len(series) else set()
+
+
+def _right_axis(ax, x: list, lines: list) -> None:
+    """Lines against a scale of their own on the right, named and written in their own colour."""
+    from matplotlib.ticker import FuncFormatter
+
+    beside = ax.twinx()
+    for name, values, color in lines:
+        beside.plot(x, values, color=color, linewidth=2, marker="o", markersize=3, label=name)
+        # The key is the chart's own, and holds what is read on both sides.
+        ax.plot([], [], color=color, linewidth=2, label=name)
+    held = [v for _, values, _ in lines for v in values]
+    beside.set_ylim(min(0, *held) * 1.05, max(0, *held) * 1.1 or 1)
+    beside.set_ylabel(", ".join(name for name, _, _ in lines), fontsize=8, color=lines[0][2])
+    beside.tick_params(axis="y", labelsize=8, length=0, labelcolor=lines[0][2])
+    beside.yaxis.set_major_formatter(FuncFormatter(lambda v, _pos: format_number(v).replace(".0K", "K").replace(".0M", "M")))
+    for side in beside.spines.values():
+        side.set_visible(False)
+
+
 def _draw_chart(ax, w: dict) -> bool:
     parsed = _chart_series(w)
     if parsed is None:
         return False
     labels, series = parsed
     ctype = (w.get("chart_type") or "bar").lower()
+    # Bars that lie down have two names: the one every saved widget has, and an older one.
+    ctype = "horizontal_bar" if ctype == "hbar" else ctype
     max_points = 60
     if len(labels) > max_points and ctype not in _LINE_TYPES:
         labels = labels[:max_points]
         series = [(n, v[:max_points]) for n, v in series]
     x = list(range(len(labels)))
+    cfg = w.get("config") or {}
+    colors = _colors(cfg, [name for name, _ in series])
     if ctype in _PIE_TYPES:
         name, values = series[0]
-        vals = [max(v, 0.0) for v in values[: len(SERIES_COLORS)]]
+        vals = [max(v, 0.0) for v in values[: len(SERIES_COLORS) + 1]]
         if not any(vals):
             return False
         ax.pie(
-            vals, labels=labels[: len(vals)], colors=SERIES_COLORS[: len(vals)],
+            vals, labels=labels[: len(vals)], colors=_colors(cfg, labels[: len(vals)]),
             wedgeprops={"linewidth": 2, "edgecolor": SURFACE, "width": 0.45 if ctype == "donut" else 1},
             textprops={"fontsize": 8, "color": INK_SECONDARY},
         )
@@ -408,26 +506,31 @@ def _draw_chart(ax, w: dict) -> bool:
     _style_axes(ax)
     if ctype in _LINE_TYPES:
         for i, (name, values) in enumerate(series):
-            ax.plot(x, values, color=SERIES_COLORS[i], linewidth=2, label=name)
+            ax.plot(x, values, color=colors[i], linewidth=2, label=name)
             if ctype in ("area", "stacked_area"):
-                ax.fill_between(x, values, color=SERIES_COLORS[i], alpha=0.12)
+                ax.fill_between(x, values, color=colors[i], alpha=0.12)
     elif ctype in _SCATTER_TYPES:
         if len(series) >= 1 and all(_num(l) is not None for l in labels):
             xs = [float(_num(l)) for l in labels]
             for i, (name, values) in enumerate(series[:3]):
-                ax.scatter(xs, values, s=24, color=SERIES_COLORS[i], edgecolors=SURFACE, linewidths=1, label=name)
+                ax.scatter(xs, values, s=24, color=colors[i], edgecolors=SURFACE, linewidths=1, label=name)
         else:
             return False
     else:
         horizontal = ctype == "horizontal_bar"
-        n = len(series)
+        aside = _read_right(w, series) if not horizontal else set()
+        n = len(series) - len(aside)
         width = 0.8 / n
-        for i, (name, values) in enumerate(series):
+        if aside:
+            _right_axis(ax, x, [(*series[i], colors[i]) for i in sorted(aside)])
+        own = [i for i in range(len(series)) if i not in aside]
+        columns, colors = [series[i] for i in own], [colors[i] for i in own]
+        for i, (name, values) in enumerate(columns):
             pos = [xi - 0.4 + width * (i + 0.5) for xi in x]
             if horizontal:
-                ax.barh(pos, values, height=width * 0.92, color=SERIES_COLORS[i], label=name)
+                ax.barh(pos, values, height=width * 0.92, color=colors[i], label=name)
             else:
-                ax.bar(pos, values, width=width * 0.92, color=SERIES_COLORS[i], label=name)
+                ax.bar(pos, values, width=width * 0.92, color=colors[i], label=name)
     from matplotlib.ticker import FuncFormatter
 
     value_axis = ax.xaxis if ctype == "horizontal_bar" else ax.yaxis
@@ -441,7 +544,8 @@ def _draw_chart(ax, w: dict) -> bool:
         ax.set_yticklabels([l[:18] for l in labels])
         ax.grid(axis="x", color=GRID, linewidth=0.8)
         ax.grid(axis="y", visible=False)
-    if len(series) >= 2:
+    _as_asked(ax, cfg, ctype, series)
+    if len(series) >= 2 and cfg.get("showLegend") is not False:
         ax.legend(frameon=False, fontsize=8, labelcolor=INK_SECONDARY, loc="upper left", bbox_to_anchor=(0, 1.12), ncol=min(4, len(series)))
     return True
 

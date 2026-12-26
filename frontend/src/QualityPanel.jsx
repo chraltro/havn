@@ -4,6 +4,7 @@ import { schemaWeight } from './schemaOrder';
 import { sortData, useSortable } from './sorting';
 import { usePipeline } from './PipelineContext';
 import LoadError, { loadErrorMessage } from './LoadError';
+import WideTable from './WideTable';
 
 const SUB_TABS = ['Freshness', 'Profiles', 'Assertions', 'Contracts', 'Anomalies'];
 
@@ -313,7 +314,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
   return (
     <div style={s.container}>
       <div style={s.header}>
-        <div style={s.cards}>
+        <div className="havn-cards" style={s.cards}>
           <div style={s.card}>
             <div style={s.cardLabel}>Models</div>
             <div style={s.cardValue}>{loadErrors.freshness !== undefined ? '\u2014' : totalModels}</div>
@@ -341,7 +342,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
             <div style={{ ...s.cardValue, color: anomalyCount > 0 ? 'var(--havn-yellow)' : 'var(--havn-text-dim)' }}>{loadErrors.anomalies !== undefined ? '\u2014' : anomalyCount}</div>
           </div>
         </div>
-        <div style={s.tabs} role="tablist" aria-label="Quality views">
+        <div className="havn-tabs" style={s.tabs} role="tablist" aria-label="Quality views">
           {SUB_TABS.map(t => (
             <button key={t} type="button" role="tab" aria-selected={tab === t} style={{ ...s.tab, ...(tab === t ? s.tabActive : {}) }} onClick={() => setTab(t)}>{t}</button>
           ))}
@@ -366,7 +367,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                   </select>
                   <span style={s.count}>{filteredFreshness.length} of {freshness.length}</span>
                 </div>
-                <table style={s.table}>
+                <WideTable style={s.table}>
                   <thead><tr>
                     <SortTh label="Model" sortKey="model" current={freshSort.sortKey} dir={freshSort.sortDir} onToggle={freshSort.toggle} style={s.th} />
                     <SortTh label="Last Run" sortKey="last_run_at" current={freshSort.sortKey} dir={freshSort.sortDir} onToggle={freshSort.toggle} style={s.th} />
@@ -391,7 +392,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </WideTable>
               </>
             )}
 
@@ -402,7 +403,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                   <input style={s.filterInput} placeholder="Filter by model..." aria-label="Filter profiles by model" value={profileFilter} onChange={e => setProfileFilter(e.target.value)} />
                   <span style={s.count}>{filteredProfiles.length} of {profiles.length}</span>
                 </div>
-                <table style={s.table}>
+                <WideTable style={s.table}>
                   <thead><tr>
                     <SortTh label="Model" sortKey="model" current={profileSort.sortKey} dir={profileSort.sortDir} onToggle={profileSort.toggle} style={s.th} />
                     <SortTh label="Row Count" sortKey="row_count" current={profileSort.sortKey} dir={profileSort.sortDir} onToggle={profileSort.toggle} style={s.th} />
@@ -436,7 +437,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                             <tr>
                               <td colSpan={4} style={{ padding: 0 }}>
                                 <div style={{ maxHeight: 300, overflowY: 'auto' }}>
-                                  <table style={{ ...s.table, margin: 0 }}>
+                                  <WideTable style={{ ...s.table, margin: 0 }}>
                                     <tbody>
                                       {cols.map((col, ci) => (
                                         <tr key={`${i}-${ci}`} style={{ background: 'var(--havn-bg-tertiary)' }}>
@@ -447,7 +448,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                                         </tr>
                                       ))}
                                     </tbody>
-                                  </table>
+                                  </WideTable>
                                 </div>
                               </td>
                             </tr>
@@ -456,7 +457,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                       );
                     })}
                   </tbody>
-                </table>
+                </WideTable>
               </>
             )}
 
@@ -472,7 +473,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                   </select>
                   <span style={s.count}>{groupedAssertions.length} model{groupedAssertions.length !== 1 ? 's' : ''}, {filteredAssertions.length} assertion{filteredAssertions.length !== 1 ? 's' : ''}</span>
                 </div>
-                <table style={s.table}>
+                <WideTable style={s.table}>
                   <thead><tr>
                     <th style={s.th}>Model</th>
                     <th style={s.th}>Result</th>
@@ -513,7 +514,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                             <tr>
                               <td colSpan={4} style={{ padding: 0 }}>
                                 <div style={{ maxHeight: 300, overflowY: 'auto', background: 'var(--havn-bg-tertiary)' }}>
-                                  <table style={{ ...s.table, margin: 0 }}>
+                                  <WideTable style={{ ...s.table, margin: 0 }}>
                                     <tbody>
                                       {g.assertions.map((a, ai) => (
                                         <tr key={ai}>
@@ -525,7 +526,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                                         </tr>
                                       ))}
                                     </tbody>
-                                  </table>
+                                  </WideTable>
                                 </div>
                               </td>
                             </tr>
@@ -534,7 +535,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                       );
                     })}
                   </tbody>
-                </table>
+                </WideTable>
               </>
             )}
 
@@ -558,7 +559,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                   <span style={s.count}>{filteredContracts.length} of {(showHistory ? contractHistory : mergedContracts).length}</span>
                 </div>
                 {showHistory ? (
-                  <table style={s.table}>
+                  <WideTable style={s.table}>
                     <thead><tr>
                       <SortTh label="Contract" sortKey="name" current={historySort.sortKey} dir={historySort.sortDir} onToggle={historySort.toggle} style={s.th} />
                       <SortTh label="Model" sortKey="model" current={historySort.sortKey} dir={historySort.sortDir} onToggle={historySort.toggle} style={s.th} />
@@ -622,7 +623,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                               <tr>
                                 <td colSpan={6} style={{ padding: 0 }}>
                                   <div style={{ maxHeight: 300, overflowY: 'auto', background: 'var(--havn-bg-tertiary)' }}>
-                                    <table style={{ ...s.table, margin: 0 }}>
+                                    <WideTable style={{ ...s.table, margin: 0 }}>
                                       <tbody>
                                         {detail.map((d, di) => (
                                           <tr key={di}>
@@ -634,7 +635,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                                           </tr>
                                         ))}
                                       </tbody>
-                                    </table>
+                                    </WideTable>
                                   </div>
                                 </td>
                               </tr>
@@ -643,9 +644,9 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                         );
                       })}
                     </tbody>
-                  </table>
+                  </WideTable>
                 ) : (
-                  <table style={s.table}>
+                  <WideTable style={s.table}>
                     <thead><tr>
                       <SortTh label="Contract" sortKey="name" current={contractSort.sortKey} dir={contractSort.sortDir} onToggle={contractSort.toggle} style={s.th} />
                       <SortTh label="Model" sortKey="model" current={contractSort.sortKey} dir={contractSort.sortDir} onToggle={contractSort.toggle} style={s.th} />
@@ -705,7 +706,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                               <tr>
                                 <td colSpan={5} style={{ padding: 0 }}>
                                   <div style={{ maxHeight: 300, overflowY: 'auto', background: 'var(--havn-bg-tertiary)' }}>
-                                    <table style={{ ...s.table, margin: 0 }}>
+                                    <WideTable style={{ ...s.table, margin: 0 }}>
                                       <tbody>
                                         {hasDetail ? detail.map((d, di) => (
                                           <tr key={di}>
@@ -743,7 +744,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                                           </tr>
                                         ))}
                                       </tbody>
-                                    </table>
+                                    </WideTable>
                                   </div>
                                 </td>
                               </tr>
@@ -752,7 +753,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                         );
                       })}
                     </tbody>
-                  </table>
+                  </WideTable>
                 )}
               </>
             )}
@@ -770,7 +771,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                     <div style={s.emptyText}>Anomalies surface when model metrics deviate significantly from their historical baselines. At least 3 profiling runs are needed to establish a baseline.</div>
                   </div>
                 ) : (
-                  <table style={s.table}>
+                  <WideTable style={s.table}>
                     <thead><tr>
                       <SortTh label="Model" sortKey="model" current={anomalySort.sortKey} dir={anomalySort.sortDir} onToggle={anomalySort.toggle} style={s.th} />
                       <SortTh label="Metric" sortKey="metric" current={anomalySort.sortKey} dir={anomalySort.sortDir} onToggle={anomalySort.toggle} style={s.th} />
@@ -829,7 +830,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                         );
                       })}
                     </tbody>
-                  </table>
+                  </WideTable>
                 )}
               </>
             )}

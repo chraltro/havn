@@ -6,6 +6,7 @@ import FormStep from "./FormStep";
 import MessageStep from "./MessageStep";
 import PlanReviewStep from "./PlanReviewStep";
 import ProgressStep from "./ProgressStep";
+import ReportSetupStep from "./ReportSetupStep";
 import ResultStep from "./ResultStep";
 import ScheduleStep from "./ScheduleStep";
 import type { StepProps } from "./StepShell";
@@ -23,4 +24,5 @@ export const STEPS: Record<string, ComponentType<StepProps>> = {
   schedule: ScheduleStep,
   message: MessageStep,
   compose: ComposeStep,
+  report_setup: ReportSetupStep,
 };

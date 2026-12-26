@@ -53,7 +53,11 @@ class DemoWebshopConnector(BaseConnector):
         return {"success": True}
 
     def discover(self, config: dict[str, Any]) -> list[DiscoveredResource]:
-        return [DiscoveredResource(name=n, schema="landing", description=d) for n, d in _DESCRIPTIONS.items()]
+        from havn.connectors.demo_accounting_data import build_shop
+
+        rows = build_shop()
+        return [DiscoveredResource(name=n, schema="landing", description=d, rows=len(rows[n.removeprefix("demo_shop_")]))
+                for n, d in _DESCRIPTIONS.items()]
 
     def generate_script(
         self,

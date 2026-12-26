@@ -1,0 +1,25 @@
+import { ownColor } from "../charts/style";
+import type { ChartConfig } from "../charts/types";
+
+type Look = ChartConfig | null | undefined;
+
+/** The look of a chart of one number, whatever the chart calls it. */
+export function ofOne(look: Look, metric: string | null | undefined): ChartConfig | null {
+  if (!look) return null;
+  const own = ownColor(look, metric ?? undefined);
+  return own ? { ...look, palette: [own] } : look;
+}
+
+/** The look of a chart of several, with colours by the words the page has for them; of a split of `metric`, without words. */
+export function ofSeveral(look: Look, words: [metric: string, word: string][], metric?: string): ChartConfig | null {
+  if (!look?.seriesColors) return look ?? null;
+  const own = { ...look.seriesColors };
+  // A split has names from the data. The one colour of its number is then for all of them, in shades.
+  const whole = words.length ? undefined : (metric && own[metric]) || undefined;
+  if (whole && metric) {
+    delete own[metric];
+    return { ...look, palette: look.palette ?? [whole], seriesColors: own };
+  }
+  for (const [metric, word] of words) if (own[metric]) own[word] = own[metric];
+  return { ...look, seriesColors: own };
+}

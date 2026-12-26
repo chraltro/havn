@@ -41,6 +41,10 @@ class GeminiCLIAdapter(AgentAdapter):
             prompt = f"[Context: {self._system_prompt}]\n\n{message}"
 
         approval = _APPROVAL_MODES.get(self.permission_mode, "yolo")
+        if self.confined:
+            # Plan mode has no shell, so no data either. The files are held
+            # read-only by havn's own rules instead (see confine.py).
+            approval = "yolo"
         cmd = [
             "gemini",
             "-p", prompt,
@@ -58,7 +62,7 @@ class GeminiCLIAdapter(AgentAdapter):
             self._process = None
 
         try:
-            self._process = await spawn_cli(cmd, cwd=self._project_path)
+            self._process = await spawn_cli(cmd, cwd=self._project_path, launch=self.launch)
         except (FileNotFoundError, OSError):
             yield {"type": "error", "content": "Gemini CLI not found. Install it with: npm install -g @google/gemini-cli"}
             yield {"type": "done", "content": ""}

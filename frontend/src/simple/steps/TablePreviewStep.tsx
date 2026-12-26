@@ -16,8 +16,8 @@ interface Option {
 interface Choices {
   choices: { key: string; label: string; kind: string; misfits: Record<string, number> }[];
   kinds: Option[];
-  header: { value: string; options: Option[] };
-  sheet?: { value: string; options: Option[] };
+  /** Not there for sheets that are put together: each has its own. */
+  header?: { value: string; options: Option[] };
   notes: { tone: string; text: string }[];
 }
 
@@ -41,12 +41,9 @@ const Preview = (p: StepProps) => (
 
 function FilePreview(p: StepProps) {
   const { locale, t } = useCopy();
-  const { choices, kinds, header, sheet, notes } = p.step.props as Choices;
+  const { choices, kinds, header, notes } = p.step.props as Choices;
   const rows = whole(locale, (p.step.props as Table).row_count);
   const [picked, setPicked] = useState(() => Object.fromEntries(choices.map((c) => [c.key, c.kind])));
-  // Choosing another row or sheet reads the file again at once: the button for it would only repeat the choice.
-  const reread = (values: { header?: string; sheet?: string }) =>
-    p.send("reread", { header: header.value, ...(sheet && { sheet: sheet.value }), ...values });
   return (
     <StepShell
       {...p}
@@ -60,20 +57,15 @@ function FilePreview(p: StepProps) {
         </p>
       ))}
       <Preview {...p} />
-      {sheet && (
+      {header && (
         <Field
-          field={{ name: "sheet", label: t("file.sheet"), type: "select", required: true, options: sheet.options }}
-          value={sheet.value}
-          onChange={(v) => reread({ sheet: v })}
+          field={{ name: "header", label: t("file.header"), type: "select", required: true, options: header.options }}
+          value={header.value}
+          // Choosing another row reads the file again at once: the button for it would only repeat the choice.
+          onChange={(v) => p.send("reread", { header: v })}
           disabled={p.sending}
         />
       )}
-      <Field
-        field={{ name: "header", label: t("file.header"), type: "select", required: true, options: header.options }}
-        value={header.value}
-        onChange={(v) => reread({ header: v })}
-        disabled={p.sending}
-      />
       <section className="sv-section">
         <h2>{t("file.columns")}</h2>
         <ul className="sv-rows sv-kinds">

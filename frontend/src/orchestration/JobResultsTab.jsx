@@ -7,6 +7,7 @@ import { s } from "./styles";
 import { StatusBadge } from "./badges";
 import { formatDuration } from "./format";
 import { timeAgoSeconds } from "../timeAgo";
+import WideTable from "../WideTable";
 
 /* ------------------------------------------------------------------ */
 /* Job Results Tab                                                     */
@@ -114,7 +115,7 @@ export function JobResultsTab({ showConfirm }) {
           <div style={s.emptyText}>Run a job from the Plan Jobs tab to see results here.</div>
         </div>
       ) : (
-        <table style={{ ...s.table, tableLayout: "fixed" }}>
+        <WideTable style={{ ...s.table, tableLayout: "fixed" }}>
           <colgroup>
             <col style={{ width: "auto" }} />
             <col style={{ width: 90 }} />
@@ -176,7 +177,7 @@ export function JobResultsTab({ showConfirm }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </WideTable>
       )}
     </div>
   );

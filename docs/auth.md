@@ -88,7 +88,7 @@ curl -X POST http://localhost:3000/api/auth/login \
 curl http://localhost:3000/api/tables -H "Authorization: Bearer $HAVN_TOKEN"
 ```
 
-A token works for 30 days. There are no separate tokens for programs: make a user for the program and sign in as that user. The commands that go through a running server read the token from the environment variable `HAVN_TOKEN`.
+A token works for 30 days. There are no separate tokens for programs: make a user for the program and sign in as that user. The commands that go through a running server, such as `havn query`, `havn tables`, `havn history`, `havn shell`, `havn metrics query`, `havn ask`, `havn live` and `havn mcp`, read the token from the environment variable `HAVN_TOKEN`.
 
 `GET /api/auth/me` tells who a token belongs to. `GET /api/auth/status` tells whether sign-in is on and whether the first user is missing. It needs no token.
 

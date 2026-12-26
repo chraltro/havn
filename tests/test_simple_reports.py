@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import time
 
 import pytest
 
 from havn.engine import sharing
+from havn.engine.masking import create_policy
 from tests.test_simple_api import SLUG, h, serve, world  # noqa: F401 - fixture
 
 MONTH = "month:2026-11"
@@ -76,10 +78,10 @@ def test_a_draft_shows_the_figures_of_the_answer(c, team):
     (s,) = body["sections"]
     assert s["value"] == pytest.approx(1230111.78)
     assert {ch["kind"] for ch in s["changes"]} == {"previous", "year_ago"}
-    assert len(s["table"]["rows"]) == 5 and s["table"]["row_count"] == 17
+    assert len(s["table"]["rows"]) == 10 and s["table"]["row_count"] == 17
     assert len(s["chart"]["points"]) == 24 and s["checks"] and s["checked_at"]
     assert "relations" not in s
-    assert body["can"] == {"edit": True, "schedule": True} and body["sharing"] == {"enabled": True, "days": [7, 30, 90]}
+    assert body["can"] == {"edit": True, "schedule": True, "draft": False} and body["sharing"] == {"enabled": True, "days": [7, 30, 90]}
 
 
 def test_what_cannot_be_asked_for(c, team):
@@ -144,7 +146,7 @@ def test_a_reader_opens_prepared_reports_and_changes_nothing(c, team):
     prepare(c, ed, rid)
     share(c, ed, rid)
     body = read(c, vi, rid)
-    assert body["can"] == {"edit": False, "schedule": False} and body["links"] == [] and body["digest"] is None
+    assert body["can"] == {"edit": False, "schedule": False, "draft": False} and body["links"] == [] and body["digest"] is None
     assert rid in [r["id"] for r in c.get("/api/simple/reports", headers=vi).json()["reports"]]
     refused = [
         ("GET", "/new", None), ("POST", "", {"period": MONTH, "answers": [SLUG]}), ("PATCH", f"/{rid}", {"summary": "x"}),
@@ -170,13 +172,77 @@ def test_a_link_shows_the_frozen_report_without_a_login(c, team):
     r = c.get(f"/api/simple/shared/{key}")
     assert r.status_code == 200, r.text
     assert set(r.json()) == KEYS_SHARED
-    assert r.json()["sections"] == ready["sections"]
+    (shown,), (own,) = r.json()["sections"], ready["sections"]
+    # The names were turned off for the model, and are masked outside the simple view.
+    assert {k: v for k, v in shown.items() if k != "table"} == {k: v for k, v in own.items() if k != "table"}
+    assert [c["name"] for c in shown["table"]["columns"] if c.get("hidden")] == ["customer_name"]
+    assert [[v for v in row if v != "***"] for row in shown["table"]["rows"]] == [row[1:] for row in own["table"]["rows"]]
     assert r.headers["cache-control"] == "no-store" and "noindex" in r.headers["x-robots-tag"]
     for secret in (rid, '"ed"', "gold.", "prepared_by", link["id"]):
         assert secret not in r.text, secret
     links = read(c, ed, rid)["links"]
     assert [(x["status"], x["view_count"], x["token_hint"]) for x in links] == [("active", 1, key[-4:])]
     assert key not in json.dumps(links)
+
+
+def test_a_draft_is_nobodys_words_until_it_is_saved(c, team, monkeypatch):
+    from havn.engine import meeting_store as store
+    from havn.engine.wizard import explain, meeting_text
+    from havn.server.deps import _get_shared_conn
+
+    ed = h(team, "ed")
+    rid = make(c, ed)
+    figures = read(c, ed, rid)["figures"]
+    assert set(figures) == {SLUG}
+
+    def write(report, metrics, user, *, write_to, locale, boxes, **_):
+        entry = {"version": explain.VERSION, "sent": {}, "salt": "", "names": {}, "by": "Claude", "period": MONTH, "written_at": "2026-12-01T00:00:00+00:00",
+                 "figures": figures}
+        texts = {b: {**entry, "text": f"{b} {locale}"} for b in boxes or ["@summary", SLUG]}
+        with write_to() as cur:
+            store.change_drafts(cur, report["id"], lambda d: {**d, "texts": {**d.get("texts", {}), **texts}})
+        return True
+
+    monkeypatch.setattr(meeting_text, "write", write)
+    start = {"kind": "draft_report", "locale": "nb"}
+    for wrong in ("nope", f"{rid}/other", f"{rid}/summary"):
+        assert c.post("/api/wizard/sessions", json={**start, "source": wrong}, headers=ed).status_code == 404, wrong
+    assert c.post("/api/wizard/sessions", json={**start, "source": rid}, headers=h(team, "vi")).status_code == 403
+    r = c.post("/api/wizard/sessions", json={**start, "source": rid}, headers=ed)
+    assert r.status_code == 200, r.text
+    session = f"/api/wizard/sessions/{r.json()['session']['id']}"
+    for _ in range(100):
+        step = c.get(session, headers=ed).json()["step"]
+        if not step["pending"]:
+            break
+        time.sleep(0.05)
+    assert step["state"] == "written" and step["actions"][0]["href"] == f"/simple/reports/{rid}"
+    assert "draft_report" not in json.dumps(c.get("/api/simple/home", headers=ed).json())
+
+    body = read(c, ed, rid)
+    assert body["summary"] == "" and body["summary_text"]["draft"] == {
+        "text": "@summary nb", "by": "Claude", "written_at": "2026-12-01T00:00:00+00:00"}
+    assert body["sections"][0]["comment"] == "" and body["sections"][0]["draft"]["text"] == f"{SLUG} nb"
+    # The summary is saved, with the largest customer named; nobody takes over the comment.
+    top = body["sections"][0]["table"]["rows"][0][0]
+    saved = {"summary": f"{top} var størst.", "figures": body["figures"]}
+    assert c.patch(f"/api/simple/reports/{rid}", json=saved, headers=ed).status_code == 200
+    assert read(c, ed, rid)["summary_text"] == {"draft": None, "outdated": False, "skipped": None}
+    ready = prepare(c, ed, rid)
+    assert ready["summary"] == saved["summary"] and ready["sections"][0]["comment"] == ""
+    assert SLUG + " nb" not in json.dumps(ready) and "named" not in ready["sections"][0]
+    _, key = share(c, ed, rid)
+    # The name is masked outside the simple view, in the words as in the table.
+    assert c.get(f"/api/simple/shared/{key}").json()["summary"] == "*** var størst."
+
+    cur = _get_shared_conn().cursor()
+    create_policy(cur, schema_name="gold", table_name="revenue_by_customer_month", column_name="revenue", method="redact",
+                  exempted_roles=["admin", "editor"])
+    try:
+        reader = read(c, h(team, "vi"), rid)
+        assert reader["sections"][0]["problem"] == "withheld" and reader["summary"] == "", "written from what they may not see"
+    finally:
+        cur.execute("DELETE FROM _havn.masking_policies WHERE column_name = 'revenue'")
 
 
 def test_a_link_runs_no_query_on_the_data(c, team):

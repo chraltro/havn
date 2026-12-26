@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useMemo } from "react";
 import { clickable } from "./a11y";
+import usePhone from "./usePhone";
 
 // Match file:line:col at start of message (lint output, e.g. "transform\silver\foo.sql:19:20 ...")
 const FILE_LINE_RE = /^([\w./\\-]+\.\w+):(\d+):(\d+)/;
@@ -130,6 +131,8 @@ const END_RE = /(?:Ingested|Built|Skipped|Failed) ([^\s]+)/;
 
 export default function OutputPanel({ output, onClear, height = 80, onOpenFile, running, progress, collapsed, onToggleCollapse }) {
   const endRef = useRef(null);
+  const phone = usePhone();
+  const last = output[output.length - 1];
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -153,14 +156,18 @@ export default function OutputPanel({ output, onClear, height = 80, onOpenFile, 
   const pctText = running && progress > 0 && progress < 1 ? `${Math.round(progress * 100)}%` : "";
 
   return (
-    <div style={{ ...styles.container, height }} role="region" aria-label="Output">
-      <div style={styles.header}>
+    <div className="havn-output" data-collapsed={collapsed ? "true" : undefined} style={{ ...styles.container, height }} role="region" aria-label="Output">
+      <div className="havn-output-head" style={styles.header}>
         <button onClick={onToggleCollapse} style={styles.collapseBtn} aria-label={collapsed ? "Expand output" : "Collapse output"}>
           {collapsed ? "\u25B2" : "\u25BC"}
         </button>
         <span style={styles.headerTitle}>Output</span>
         {running && <span style={styles.runningBadge} aria-live="polite">{pctText || "running"}</span>}
-        <span style={styles.count}>{output.length > 0 ? `${output.length} entries` : ""}</span>
+        {phone && collapsed && last ? (
+          <span className="havn-output-last" style={{ color: (typeStyles[last.type] || typeStyles.info).color }}>{last.message}</span>
+        ) : (
+          <span style={styles.count}>{output.length > 0 ? `${output.length} entries` : ""}</span>
+        )}
         <button onClick={onClear} style={styles.clearBtn} aria-label="Clear output">
           Clear
         </button>

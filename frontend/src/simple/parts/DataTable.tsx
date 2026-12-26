@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useCopy } from "../context";
 import { cell, decimals, isNumeric, whole } from "../format";
 import { columnLabel, type StringId } from "../strings";
-import type { Table } from "../types";
+import type { Chart, Table } from "../types";
 
 const PAGE = 50;
 
@@ -16,23 +16,51 @@ interface Props {
   openColumn?: string | null;
   canOpen?: (row: any[]) => boolean;
   onOpen?: (row: any[]) => void;
+  /** How many the question named from each end: those are shown first, and the rest on request. */
+  asked?: Pick<Chart, "top" | "bottom"> | null;
 }
 
-export default function DataTable({ table, label, hiddenWords = "table.hidden", openColumn, canOpen, onOpen }: Props) {
+/** What `asked` leaves of `total` rows, from the start and from the end; null when that is all of them. */
+function endsOf(asked: Props["asked"], total: number): [number, number] | null {
+  const [first, last] = [asked?.top ?? asked?.bottom ?? 0, asked?.bottom ?? 0];
+  return first + last > 0 && first + last < total ? [first, last] : null;
+}
+
+/** Whether the table goes on past the right edge, which a phone shows no other sign of. */
+function useWider(): [RefObject<HTMLDivElement | null>, boolean] {
+  const at = useRef<HTMLDivElement>(null);
+  const [wider, setWider] = useState(false);
+  useEffect(() => {
+    const el = at.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const look = () => setWider(el.scrollWidth > el.clientWidth + 1);
+    const seen = new ResizeObserver(look);
+    seen.observe(el);
+    look();
+    return () => seen.disconnect();
+  }, []);
+  return [at, wider];
+}
+
+export default function DataTable({ table, label, hiddenWords = "table.hidden", openColumn, canOpen, onOpen, asked }: Props) {
   const { locale, t } = useCopy();
   const [limit, setLimit] = useState(PAGE);
+  const [all, setAll] = useState(false);
+  const [scroll, wider] = useWider();
   const { columns, rows, row_count: total, truncated } = table;
   if (!rows.length) return <p>{t("table.empty")}</p>;
-  const shown = rows.slice(0, limit);
+  const ends = all ? null : endsOf(asked, rows.length);
+  const shown = ends ? [...rows.slice(0, ends[0]), ...(ends[1] ? rows.slice(-ends[1]) : [])] : rows.slice(0, limit);
   const places = columns.map((c, j) => decimals(rows.map((r) => r[j]), c.type));
-  // The number a narrow screen keeps in view while the rest scrolls.
+  // The number a narrow screen keeps in view while the rest scrolls. A table that opens nothing has no such number.
   const kept = columns.findIndex((c) => c.name === openColumn);
   const numberClass = (type: string | undefined, i: number) =>
-    isNumeric(type) ? (i === (kept < 0 ? columns.length - 1 : kept) ? "sv-num sv-kept" : "sv-num") : undefined;
+    isNumeric(type) ? (i === kept ? "sv-num sv-kept" : "sv-num") : undefined;
   const more = Math.min(PAGE, rows.length - shown.length);
   return (
     <>
-      <div className="sv-table-scroll" role="region" aria-label={label} tabIndex={0}>
+      {wider && <p className="sv-small sv-wider">{t("table.wider", { count: columns.length })}</p>}
+      <div ref={scroll} className="sv-table-scroll" role="region" aria-label={label} tabIndex={0}>
         <table className="sv-table">
           <thead>
             <tr>
@@ -76,7 +104,15 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
           </tbody>
         </table>
       </div>
-      {(more > 0 || truncated || rows.length < total) && (
+      {ends && (
+        <div className="sv-table-foot">
+          <span>{t("table.shown", { shown: whole(locale, shown.length), total: whole(locale, total) })}</span>
+          <button type="button" className="sv-btn sv-btn-secondary sv-btn-row" onClick={() => setAll(true)}>
+            {t("table.all", { total: whole(locale, rows.length) })}
+          </button>
+        </div>
+      )}
+      {!ends && (more > 0 || truncated || rows.length < total) && (
         <div className="sv-table-foot">
           <span>{t("table.shown", { shown: whole(locale, shown.length), total: whole(locale, total) })}</span>
           {more > 0 ? (

@@ -1,0 +1,18 @@
+connector: bigquery
+label: {nb: Google BigQuery, en: Google BigQuery}
+description:
+  nb: Tabeller fra et datasett i BigQuery.
+  en: Tables from a dataset in BigQuery.
+aliases: [bigquery, big query]
+many: true
+requires: {module: google.cloud.bigquery, package: google-cloud-bigquery}
+default_tables: []
+guide: null
+fields:
+  - {name: project, label: {nb: Prosjekt-ID, en: Project ID}, required: true}
+  - {name: dataset, label: {nb: Datasett, en: Dataset}, required: true}
+  - name: credentials_json
+    label: {nb: Nøkkelen til en tjenestekonto, en: The key of a service account}
+    help: {nb: JSON-filen fra Google Cloud skrevet som base64., en: The JSON file from Google Cloud written as base64.}
+    required: true
+  - {name: location, label: {nb: Hvor datasettet ligger, en: Where the dataset is stored}}

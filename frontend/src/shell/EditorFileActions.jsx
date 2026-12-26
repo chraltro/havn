@@ -7,7 +7,7 @@ export function EditorFileActions({
   runCurrentFile, isTransformFile, bindStatusText,
 }) {
   return (
-    <div style={styles.fileActions} data-havn-hint="editor-toolbar">
+    <div className="havn-file-actions" style={styles.fileActions} data-havn-hint="editor-toolbar">
       <span style={styles.fileName}>
         {activeFile}
         {dirty && <span style={styles.modifiedDot}> *</span>}

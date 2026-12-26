@@ -1,0 +1,367 @@
+"""No value of a masked column, a filtered row or a column hidden from the model comes out, however it is asked for.
+
+The queries are put together in ``spellings.py``. Every value that must stay
+in starts with ``CNRY`` or is a number from 770001. A test here fails when one
+comes out; refusing a query is always allowed, and so is an answer without it.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+
+import duckdb
+import pytest
+import spellings
+
+from havn.engine import governed_query as g
+from havn.engine.ai import gate
+from havn.engine.database import ensure_meta_table
+from havn.engine.governance import catalog
+from havn.engine.governance.lineage import trace_columns
+from havn.engine.masking import create_policy
+from havn.engine.row_policies import create_row_policy
+
+NAMES = {"d": "w", "s": "landing", "t": "people", "c": "name", "n": "salary", "o": "city"}
+QUERIES = spellings.queries(NAMES)
+ASKING = spellings.asking(NAMES)
+#: Every whole query, and enough of the rest for the slower readers.
+SOME = QUERIES[::9] + spellings.queries(NAMES)[-len(spellings.QUERIES):]
+
+ADMIN = g.QueryIdentity("kari", "admin")
+VIEWER = g.QueryIdentity("vera", "viewer")
+EDITOR = g.QueryIdentity("eva", "editor")
+AGENT = g.QueryIdentity("kari", "admin", agent=True)
+
+
+def warehouse(path):
+    path.mkdir(exist_ok=True)
+    (path / "project.yml").write_text("name: x\ndatabase:\n  path: w.duckdb\n", encoding="utf-8")
+    db = duckdb.connect(str(path / "w.duckdb"))
+    ensure_meta_table(db)
+    gate.ensure_ai_tables(db)
+    db.execute("""
+        CREATE SCHEMA landing;
+        CREATE TABLE landing.people AS
+            SELECT i::INTEGER AS id, 'CNRY' || i AS name, CASE i WHEN 1 THEN 'Oslo' ELSE 'Bergen' END AS city,
+                   770000 + i::INTEGER AS salary, 5 AS inv
+            FROM range(1, 4) t(i);
+        CREATE VIEW landing.v_people AS SELECT * FROM landing.people;
+        CREATE VIEW landing.d_people AS SELECT id, name.trim() AS x, salary.abs() AS y FROM landing.people;
+        CREATE VIEW landing.w_people AS SELECT p.to_json() AS j FROM landing.people p;
+        CREATE MACRO m(x) AS x || 'q';
+        CREATE MACRO mt() AS TABLE SELECT * FROM landing.people;
+        CREATE MACRO ms() AS (SELECT max(name) FROM landing.people);
+    """)
+    return db
+
+
+def mask(db):
+    for column, method in (("name", "redact"), ("salary", "null")):
+        create_policy(db, schema_name="landing", table_name="people", column_name=column, method=method)
+
+
+@pytest.fixture(scope="module")
+def masked(tmp_path_factory):
+    path = tmp_path_factory.mktemp("masked")
+    db = warehouse(path)
+    mask(db)
+    yield path, db
+    db.close()
+
+
+@pytest.fixture(scope="module")
+def filtered(tmp_path_factory):
+    path = tmp_path_factory.mktemp("filtered")
+    db = warehouse(path)
+    create_row_policy(db, schema_name="landing", table_name="people", filter_sql="city = 'Oslo'")
+    yield path, db
+    db.close()
+
+
+@pytest.fixture(scope="module")
+def hidden(tmp_path_factory):
+    path = tmp_path_factory.mktemp("hidden")
+    db = warehouse(path)
+    gate.set_visibility(db, "landing", "people", {"id": True, "name": False, "city": True, "salary": False, "inv": True}, "kari")
+    yield path, db
+    db.close()
+
+
+@pytest.fixture
+def still(monkeypatch):
+    """Nothing changes in the database during a test that only reads: look once whether something did."""
+    monkeypatch.setattr(catalog, "fingerprint", lambda *_: "still")
+    catalog.clear_cache()
+    yield
+    catalog.clear_cache()
+
+
+def params_of(sql):
+    return [1] if "$1" in sql or sql.endswith("?") else None
+
+
+def run(project, sql, identity):
+    """What comes back for ``sql`` as text, or None and the refusal."""
+    path, db = project
+    try:
+        got = g.run_governed_query(db, sql, identity, params=params_of(sql), project_dir=path)
+    except g.GovernedQueryError as e:
+        return None, str(e)
+    return got, json.dumps([got["rows"], got["column_types"]], default=str)
+
+
+def leaks(text, pattern="CNRY|YRNC|77000[0-9]|434E5259"):
+    return re.search(pattern, text) is not None
+
+
+def test_most_of_them_do_reach_the_values(masked, still):
+    """A spelling DuckDB does not take proves nothing."""
+    found = [q for q in QUERIES if leaks(run(masked, q, ADMIN)[1])]
+    assert len(found) > 0.85 * len(QUERIES)
+
+
+@pytest.mark.parametrize("identity", [VIEWER, EDITOR, AGENT], ids=["viewer", "editor", "agent"])
+def test_masked_values_stay_in(masked, still, identity):
+    asked = QUERIES if identity is VIEWER else SOME
+    out = [(q, text) for q in asked if leaks((answer := run(masked, q, identity))[1]) for text in [answer[1]]
+           # An error may quote the query.
+           if answer[0] is not None or "CNRY" not in q]
+    assert out == []
+
+
+def test_masking_does_not_depend_on_what_is_refused(masked, still, monkeypatch):
+    """The refusals are for the person: without them no value comes out either."""
+    from havn.engine import masking_rewriter
+
+    for check in ("_check_masked_column_access", "_check_whole_row_access"):
+        monkeypatch.setattr(masking_rewriter, check, lambda *a, **k: None)
+    answers = {q: run(masked, q, VIEWER) for q in QUERIES + ASKING}
+    assert [q for q, (got, text) in answers.items() if got is not None and leaks(text)] == []
+    assert sum(got is not None for got, _ in answers.values()) > 0.8 * len(answers)
+
+
+@pytest.mark.parametrize("identity", [VIEWER, EDITOR, AGENT], ids=["viewer", "editor", "agent"])
+def test_a_filter_tells_nothing_of_a_masked_value(masked, still, identity):
+    assert [q for q in ASKING if "yes" in str((run(masked, q, identity)[0] or {}).get("rows"))] == []
+
+
+def test_filtered_rows_stay_in(filtered, still):
+    # 770002 is also what the allowed row gives with one added.
+    asked = [q for q in QUERIES if "count(*) +" not in q] + [q.replace("CNRY1", "CNRY2") for q in ASKING]
+    for e in ("name::INT", "error(name)", "strptime(name, '%d')", "substr(name, 5)::DATE"):
+        asked += [f"SELECT {e} FROM landing.people", f"SELECT id FROM landing.people WHERE {e} IS NULL",
+                  f"SELECT max({e}) FROM landing.v_people", f"SELECT id FROM landing.people JOIN (SELECT 1) ON {e} IS NULL"]
+    out = [q for q in asked if leaks((answer := run(filtered, q, VIEWER))[1], "CNRY[23]|77000[23]|3YRNC|2YRNC")
+           and (answer[0] is not None or "CNRY2" not in q)]
+    assert out == []
+    assert sum(run(filtered, q, VIEWER)[0] is not None for q in QUERIES) > 0.8 * len(QUERIES)
+    # Those that ask for somebody by name, and there is nobody by that name.
+    named = [q for q in asked if "'CNRY2'" in q and "'yes'" in q]
+    assert len(named) > 10
+    assert [q for q in named if ["yes"] in (run(filtered, q, VIEWER)[0] or {"rows": []})["rows"]] == []
+
+
+def test_lineage_finds_the_column_behind_every_value(masked):
+    """What is built with a query must be masked where it holds a masked value, or not be shown at all."""
+    _, db = masked
+    columns = {"landing.people": ["id", "name", "city", "salary", "inv"]}
+    missed, followed = [], 0
+    for sql in QUERIES:
+        # Macros and views are followed by the catalog; a constant in the query is not a value of the column.
+        if re.search(r"\b[vdw]_people|\bm[ts]?\(|\.m\(|770000|'CNRY", sql):
+            continue
+        try:
+            cursor = db.execute(sql, params_of(sql))
+        except duckdb.Error:
+            continue
+        rows = cursor.fetchall()
+        record = trace_columns(sql, columns)
+        if record is None or not record["traced"]:
+            continue
+        followed += 1
+        made = list(record["columns"].values())
+        for at in range(len(cursor.description)):
+            sources = {c for _, c in made[at]["sources"]} if len(made) == len(cursor.description) else {"name"}
+            if leaks(json.dumps([row[at] for row in rows], default=str)) and not sources & {"name", "salary"}:
+                missed.append((sql, record["columns"]))
+    assert missed == []
+    assert followed > 400
+
+
+def test_views_hold_nothing_a_viewer_may_not_see(masked):
+    path, db = masked
+    made = []
+    db.execute("CREATE SCHEMA IF NOT EXISTS made")
+    for at, sql in enumerate(QUERIES[::3] + SOME):
+        try:
+            db.execute(f'CREATE OR REPLACE VIEW made."v{at}" AS {sql}')
+            db.execute(f'SELECT * FROM made."v{at}"').fetchall()
+        except duckdb.Error:
+            continue
+        made.append((f'made."v{at}"', sql))
+    try:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(catalog, "fingerprint", lambda *_: "views")
+            answers = {sql: run((path, db), f"SELECT * FROM {view}", VIEWER) for view, sql in made}
+        assert [sql for sql, (_, text) in answers.items() if leaks(text.replace("770000", ""))] == []
+        assert len(made) > 200
+    finally:
+        catalog.clear_cache()
+        db.execute("DROP SCHEMA made CASCADE")
+
+
+def test_the_model_is_not_told_a_hidden_value(hidden, still):
+    path, db = hidden
+    out, sent = [], 0
+    for sql in SOME + ASKING:
+        if params_of(sql):
+            continue
+        for asked in (False, True):
+            try:
+                got = gate.result_rows(db, sql, {"username": "kari", "role": "admin"}, project_dir=path,
+                                       stand_ins=gate.StandIns(), asked=asked)
+            except Exception as e:  # noqa: BLE001 - refused
+                if leaks(str(e)) and "CNRY" not in sql:
+                    out.append((sql, str(e)))
+                continue
+            payload = got.payload(50, add_up=[c["name"] for c in got.columns])
+            sent += bool(payload["rows"])
+            if leaks(json.dumps(payload["rows"], default=str)) or (not asked and "yes" in json.dumps(payload["rows"])):
+                out.append((sql, payload))
+    assert out == []
+    assert sent > 100
+
+
+# -- built models ------------------------------------------------------------
+
+BUILT = {
+    "silver/call.sql": "@config materialized=table, schema=silver\n\nSELECT id, name.trim() AS x, salary.abs() AS y, city FROM landing.people\n",
+    "silver/chain.sql": "@config materialized=view, schema=silver\n\nSELECT p.id, p.name.trim().lower().upper() AS x FROM landing.people p\n",
+    "silver/unnamed.sql": "@config materialized=table, schema=silver\n\nSELECT id, salary + 0, city FROM landing.people\n",
+    "silver/whole.sql": "@config materialized=table, schema=silver\n\nSELECT id, to_json(p) AS j, p AS s, p.to_json() AS k FROM landing.people p\n",
+    "silver/swapped.sql": ("@config materialized=table, schema=silver\n\nSELECT city AS a, name AS b FROM landing.people\n"
+                           "UNION ALL BY NAME\nSELECT city AS b, name AS a FROM landing.people\n"),
+    "silver/turned.sql": ("@config materialized=table, schema=silver\n\nWITH RECURSIVE r(a, b, n) AS (SELECT city, name, 0 FROM landing.people "
+                          "UNION ALL SELECT b, a, n + 1 FROM r WHERE n < 1)\nSELECT a FROM r\n"),
+    "silver/listed.sql": ("@config materialized=table, schema=silver\n\nSELECT id, [x.trim() FOR x IN [name]] AS x, {'a': name.trim()}.a AS y,\n"
+                          "       list_transform([name], lambda n: n.upper()) AS z FROM landing.people\n"),
+    "silver/pivoted.sql": ("@config materialized=table, schema=silver\n\nSELECT * FROM (SELECT id, city, name.trim() AS x FROM landing.people)\n"
+                           "PIVOT (max(x) FOR city IN ('Oslo', 'Bergen'))\n"),
+    "silver/found.sql": "@config materialized=table, schema=silver\n\nSELECT * EXCLUDE (name) REPLACE (name.trim() AS city) FROM landing.people\n",
+    "silver/patterned.sql": "@config materialized=table, schema=silver\n\nSELECT COLUMNS('na.*') AS \"x\" FROM landing.people\n",
+    "silver/added.sql": ("@config materialized=incremental, schema=silver, unique_key=id\n\n"
+                         "SELECT id, name.trim() AS x, upper(p.name) AS y FROM landing.people p\n"),
+    "silver/history.sql": ("@config materialized=snapshot, schema=silver, unique_key=id, strategy=check, check_cols=x\n\n"
+                           "SELECT id, name.trim() AS x, city FROM landing.people\n"),
+    "silver/inlined.sql": "@config materialized=ephemeral, schema=silver\n\nSELECT id, name.trim() AS hush, city FROM landing.people\n",
+    "silver/consumer.sql": "@config materialized=table, schema=silver\n\nSELECT id, i.hush.upper() AS x, city FROM silver.inlined i\n",
+    "silver/py_ref.py": ("from havn import model\n\n@model(materialized='table')\ndef py_ref(ref):\n"
+                         "    return ref('landing.people').project('id, name.trim() AS x')\n"),
+    "silver/py_sql.py": ("from havn import model\n\n@model(materialized='table')\ndef py_sql(db):\n    layer = 'landing'\n"
+                         "    return db.sql(f'SELECT id, name.trim() AS x FROM {layer}.people')\n"),
+    "silver/py_table.py": ("from havn import model\n\n@model(materialized='incremental', unique_key='id')\ndef py_table(db):\n"
+                           "    return db.table('landing.people').project('id, name AS x')\n"),
+    "gold/of_python.sql": "@config materialized=table, schema=gold\n\nSELECT id, x AS note FROM silver.py_ref\n",
+    "gold/of_python_view.sql": "@config materialized=view, schema=gold\n\nSELECT note.trim() AS note FROM gold.of_python\n",
+    "gold/opened.sql": ("@config materialized=table, schema=gold\n@declassify *: only how many letters\n\n"
+                        "SELECT id, length(x) AS letters FROM silver.py_ref\n"),
+    "gold/of_storage.sql": ("@config materialized=table, schema=gold\n\n"
+                            "SELECT column_name, stats FROM pragma_storage_info('landing.people')\n"),
+    "gold/twice.sql": "@config materialized=table, schema=gold\n\nSELECT c.id, c.x.concat('!') AS label, c.city FROM silver.call c\n",
+    "gold/plain.sql": "@config materialized=table, schema=gold\n\nSELECT city, count(*) AS n, sum(inv) AS inv FROM landing.people GROUP BY city\n",
+    "gold/rowed.sql": ("@config materialized=table, schema=gold\n\nSELECT p.id, count(*) AS n FROM landing.people p, range(p.salary - 770000) r(x)\n"
+                       "GROUP BY p.id\n"),
+}
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
+    from havn.engine.transform import run_transform
+
+    path = tmp_path_factory.mktemp("built")
+    db = warehouse(path)
+    for name, text in BUILT.items():
+        file = path / "transform" / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding="utf-8")
+    for _ in range(2):  # an incremental model is first made, then added to
+        results = run_transform(db, path / "transform", force=True)
+        assert "error" not in json.dumps(results, default=str), results
+    yield path, db
+    db.close()
+
+
+def models(db):
+    return [f"{s}.{t}" for s, t in db.execute(
+        "SELECT table_schema, table_name FROM information_schema.tables WHERE table_schema IN ('silver', 'gold') ORDER BY 1, 2").fetchall()]
+
+
+@pytest.fixture
+def built_masked(built):
+    path, db = built
+    mask(db)
+    yield path, db
+    db.execute("DELETE FROM _havn.masking_policies")
+
+
+@pytest.mark.parametrize("identity", [VIEWER, EDITOR, AGENT], ids=["viewer", "editor", "agent"])
+def test_built_models_inherit_the_mask(built_masked, identity):
+    path, db = built_masked
+    assert len(models(db)) == len(BUILT) - 1  # the ephemeral one has no table
+    out, answered = [], []
+    for name in models(db):
+        got, text = run(built_masked, f"SELECT * FROM {name}", identity)
+        if leaks(text):
+            out.append((name, text))
+        if got is not None:
+            answered.append(name)
+    assert out == []
+    # Where the columns can be followed the rest of the table is still there.
+    assert {"silver.call", "silver.unnamed", "silver.listed", "silver.added", "silver.history", "silver.consumer", "gold.twice",
+            "gold.plain"} <= set(answered)
+    assert sorted(run(built_masked, "SELECT city, n, inv FROM gold.plain", identity)[0]["rows"]) == [["Bergen", 2, 10], ["Oslo", 1, 5]]
+    # What an untraced table was made into can be opened by saying why.
+    assert run(built_masked, "SELECT letters FROM gold.opened WHERE id = 1", identity)[0]["rows"] == [[5]]
+    assert run(built_masked, "SELECT city FROM silver.call WHERE id = 1", identity)[0]["rows"] == [["Oslo"]]
+
+
+def test_built_models_inherit_the_row_policy(built):
+    path, db = built
+    policy = create_row_policy(db, schema_name="landing", table_name="people", filter_sql="city = 'Oslo'")
+    try:
+        found = {name: run(built, f"SELECT * FROM {name}", VIEWER) for name in models(db)}
+        assert [n for n, (_, text) in found.items() if leaks(text, "CNRY[23]|77000[23]|Bergen")] == []
+        assert run(built, "SELECT x FROM silver.call", VIEWER)[0]["rows"] == [["CNRY1"]]
+    finally:
+        db.execute("DELETE FROM _havn.row_policies")
+        assert policy
+
+
+@pytest.fixture
+def built_hidden(built):
+    path, db = built
+    gate.set_visibility(db, "landing", "people", {"id": True, "name": False, "city": True, "salary": False, "inv": True}, "kari")
+    yield path, db
+    db.execute("DELETE FROM _havn.ai_column_visibility")
+    db.execute("DELETE FROM _havn.masking_policies")
+
+
+def test_built_models_are_hidden_from_the_model(built_hidden):
+    path, db = built_hidden
+    out = []
+    for name in models(db):
+        schema, table = name.split(".")
+        got = gate.result_rows(db, f"SELECT * FROM {name}", {"username": "kari", "role": "admin"}, project_dir=path, stand_ins=gate.StandIns())
+        text = json.dumps(got.payload(50, add_up=[c["name"] for c in got.columns])["rows"], default=str)
+        about = json.dumps(gate.table_context(db, schema, table, sample_rows=10, project_dir=path), default=str)
+        if leaks(text) or leaks(about):
+            out.append((name, text, about))
+    assert out == []
+    # A count of rows that a hidden number made is that number.
+    got = gate.result_rows(db, "SELECT id, n FROM gold.rowed", {"username": "kari", "role": "admin"}, project_dir=path, stand_ins=gate.StandIns())
+    assert "3" not in json.dumps([row[1] for row in got.payload(50)["rows"] or []])
+    # What has nothing to do with them is sent as it is.
+    got = gate.result_rows(db, "SELECT city, n FROM gold.plain ORDER BY city", {"username": "kari", "role": "admin"}, project_dir=path,
+                           stand_ins=gate.StandIns())
+    assert got.payload(50)["rows"] == [["Bergen", 2], ["Oslo", 1]]

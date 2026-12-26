@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from havn.engine.wizard.parts import SourceMap
 
 MAX_FILES = 8
-MAX_CONTROLS = 5
+MAX_CONTROLS = 12
 MAX_LINKS = 3
 #: What may be done to a link's keys before they are compared: the text ones, or a period the dates fall in.
 LINK_TEXT = ("trim", "lower")
@@ -30,10 +30,12 @@ _LINK_KEYS = {"left", "left_column", "left_amount", "right", "right_column", "ri
 MAX_FILE_CHARS = 20_000
 MAX_CAVEAT = 240
 #: What ``answer`` may hold beyond its query and chart; each is optional, and an answer file has the same keys.
-ANSWER_EXTRAS = ("unit", "labels", "caveat", "range", "comparison", "period")
+ANSWER_EXTRAS = ("unit", "labels", "caveat", "range", "comparison", "period", "units", "scope", "balance", "numbered")
 #: Those of them that hold words in the session's language.
-_ANSWER_TEXTS = ("unit", "labels", "caveat")
+_ANSWER_TEXTS = ("unit", "labels", "caveat", "scope")
 _LINK_TEXTS = ("rows", "finds")
+#: What the answer's chart may be. The shared chart engine draws them all; ``table`` is no chart.
+CHARTS = ("bar", "line", "grouped", "stacked", "stacked100", "pie", "combo", "table")
 #: ``ratio`` is scale * sum(measure_column) / sum(denominator_column) over the drill's rows.
 AGGREGATES = ("sum", "avg", "count", "min", "max", "ratio", "none")
 _PATH_RE = re.compile(r"(transform/(silver|gold)/[a-z0-9_]+\.sql|metrics/[a-z0-9_]+\.yml|tests/unit/[a-z0-9_]+\.yml)")
@@ -77,7 +79,7 @@ class PlanContext:
     existing_relations: set[str] = field(default_factory=set)
     #: Paths this session created earlier (D11: it may write them again).
     session_files: set[str] = field(default_factory=set)
-    #: A playbook may reuse a file that exists with identical content.
+    #: The plan is a ready question's own, which may use a few things a model's may not.
     playbook: bool = False
     #: Which source each table comes from; None where that is not known, and the rules about it are left out.
     sources: SourceMap | None = None
@@ -253,8 +255,10 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
         if len(str(f.get("content") or "")) > MAX_FILE_CHARS:
             out.append(failure("plan_files", f"{f.get('path')} is longer than {MAX_FILE_CHARS} characters."))
 
-    # 2. Paths. 3. Only new files.
+    # 2. Paths. 3. Only new files, or one that is there already to the letter.
     paths: list[str] = []
+    #: What is on disk as it stands is not written again, so an engineer's own directives in it are no concern here.
+    as_it_is: set[str] = set()
     for f in files:
         path = str(f.get("path") or "")
         if not _PATH_RE.fullmatch(path):
@@ -271,8 +275,9 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
             continue
         paths.append(path)
         on_disk = ctx.project_dir / path
-        reused = (ctx.playbook and on_disk.is_file()
-                  and same_content(on_disk.read_text(encoding="utf-8"), str(f.get("content") or "")))
+        reused = on_disk.is_file() and same_content(on_disk.read_text(encoding="utf-8"), str(f.get("content") or ""))
+        if reused:
+            as_it_is.add(path)
         if reused or path in ctx.session_files:
             continue
         name = model_name(path)
@@ -285,6 +290,7 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
     sql_files = [f for f in files if str(f.get("path") or "") in paths and str(f["path"]).endswith(".sql")]
     plan_models = {model_name(f["path"]) for f in sql_files}
     plan_models.discard(None)
+    existing = ctx.existing_models | ctx.existing_relations
 
     # 4. to 7. SQL files.
     from havn.engine.sql_analysis import (
@@ -298,6 +304,10 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
     for f in sql_files:
         path, content = f["path"], _universal(str(f.get("content") or ""))
         name = model_name(path)
+        if path in as_it_is and not ctx.playbook:
+            if path.startswith("transform/gold/"):
+                gold_models.add(name)
+            continue
         out += [failure("plan_sql_config", p) for p in _directive_problems(path, content)]
         folder = path.split("/")[1]
         first = next((ln.strip() for ln in content.splitlines() if ln.strip()), "")
@@ -326,13 +336,15 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
                 out.append(failure("plan_sql_reads", f"{path} reads {ref}; _havn is never allowed."))
             elif ref == name:
                 out.append(failure("plan_sql_reads", f"{path} reads itself."))
-            elif not (ref in ctx.source_tables or ref in plan_models or ref in ctx.existing_models):
-                out.append(failure("plan_sql_reads", f"{path} reads {ref}, which is not a bronze or landing table "
+            elif not (ref in ctx.source_tables or ref in plan_models or ref in existing):
+                out.append(failure("plan_sql_reads", f"{path} reads {ref}, which is not a table "
                                                      "that exists, a model in this plan or an existing model."))
             if folder == "gold" and schema == "landing":
                 out.append(failure("plan_gold_layer", f"{path} reads {ref}; gold models read silver or bronze, never landing."))
-            elif folder == "gold" and schema not in ("silver", "bronze", "_havn") and ref != name:
-                out.append(failure("plan_gold_layer", f"{path} reads {ref}; gold models read silver or bronze models only."))
+            elif folder == "gold" and schema not in ("silver", "bronze", "_havn") and ref != name and (
+                    ref in plan_models or ref not in existing):
+                out.append(failure("plan_gold_layer", f"{path} reads {ref}; gold models read silver or bronze models, or "
+                                                      "gold models that exist, never one in the same plan."))
         asserts = [a.strip() for a in parse_assertions(content)]
         if any(_QUOTED_ASSERT_RE.fullmatch(a) for a in asserts):
             out.append(failure("plan_sql_asserts", f"{path}: write @assert expressions without quotes around them."))
@@ -372,9 +384,7 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
         if not isinstance(entries, list) or not entries:
             out.append(failure("plan_metrics", f"{path} must hold a metrics: list."))
             continue
-        on_disk = ctx.project_dir / path
-        reused = (ctx.playbook and on_disk.is_file()
-                  and same_content(on_disk.read_text(encoding="utf-8"), str(f.get("content") or "")))
+        reused = path in as_it_is
         for entry in entries:
             try:
                 m = _parse_metric(entry, path)
@@ -418,7 +428,12 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,79}", str(answer.get("slug") or "")):
         out.append(failure("plan_answer", "answer.slug must be lower case letters, digits and dashes."))
 
+    out += [failure("plan_answer", p) for p in _chart_problems(answer, spec_raw, dims, grain, plan_metrics)]
     out += _caveat_problems(answer.get("caveat"))
+    if answer.get("scope") is not None and not all(isinstance(t, str) and len(t) <= 60 for t in _in_words(answer["scope"])):
+        out.append(failure("plan_answer", "answer.scope must be a few words, at most 60 characters."))
+    if answer.get("balance") not in (None, True, False):
+        out.append(failure("plan_answer", "answer.balance must be true or false."))
     if _bad_range(answer.get("range")):
         out.append(failure("plan_answer", "answer.range must be {min, max}: numbers or null, with min below max."))
     if answer.get("period") is not None:
@@ -443,7 +458,7 @@ def check_plan(plan: dict, ctx: PlanContext) -> list[dict]:
     else:
         refs, ref_problems = table_refs(dsql)
         out += [failure("plan_drill", f"drill.sql: {p}.") for p in ref_problems]
-        for ref in sorted(refs - plan_models - ctx.existing_models - ctx.source_tables):
+        for ref in sorted(refs - plan_models - existing - ctx.source_tables):
             out.append(failure("plan_drill", f"drill.sql reads {ref}, which is not a model in this plan, an existing "
                                              "model or a bronze or landing table that exists."))
         used = set(_PARAM_RE.findall(dsql))
@@ -514,14 +529,11 @@ def _also_problems(drill: dict, extras: list[str], dims: list[str], plan_models:
 
     Each entry names the metric and what a drill has (``measure_column``,
     ``aggregate``, ``denominator_column``, ``scale``), read from the drill's
-    own rows or from a ``sql`` with the same parameters. It is for the ready
-    questions; a model's plan has one number that counts.
+    own rows or from a ``sql`` with the same parameters.
     """
     also = drill.get("also")
     if also is None:
         return []
-    if not ctx.playbook:
-        return ["drill.also is not allowed."]
     if not isinstance(also, list) or not all(isinstance(a, dict) for a in also):
         return ["drill.also must be a list of objects."]
     out = []
@@ -620,6 +632,42 @@ def _link_problems(plan: dict, ctx: PlanContext) -> list[str]:
     return out
 
 
+def _chart_problems(answer: dict, spec: dict, dims: list[str], grain: str | None, metrics: dict) -> list[str]:
+    """What answer.chart names that the answer does not have, or asks of numbers that cannot be drawn that way."""
+    from havn.engine.dashboards.forms import MAX_ROWS, SUMS, metrics_of
+    from havn.engine.dashboards.look import read as read_look
+    from havn.engine.wizard.parts import is_sum
+
+    chart, named = answer.get("chart"), [str(m) for m in spec.get("metrics") or []]
+    if not isinstance(chart, dict) or chart.get("type") not in CHARTS:
+        return [f"answer.chart.type must be one of {', '.join(CHARTS)}."]
+    if chart["type"] == "table":
+        return []
+    out = [f"answer.chart.look names the color {c}; use one of the names or a hex value." for c in read_look(chart.get("look"), {})[1]]
+    # The column the grain is cut from is the same axis.
+    times = {str(metrics[m].time_dimension) for m in named if m in metrics and metrics[m].time_dimension} if grain else set()
+    axes = [*dims, *([grain] if grain else [])]
+    for key in ("x", "series"):
+        if chart.get(key) and chart[key] not in axes and chart[key] not in times:
+            out.append(f"answer.chart.{key} names {chart[key]}; it must be one of {', '.join(axes) or 'none'}.")
+    if chart.get("series") and chart.get("series") == chart.get("x"):
+        out.append("answer.chart.series must be another column than answer.chart.x.")
+    y = chart.get("y") if isinstance(chart.get("y"), list) else [chart.get("y")]
+    for m in (m for m in y if m and m not in named):
+        out.append(f"answer.chart.y names {m}, which is not a metric of answer.spec.")
+    drawn = [m for m in metrics_of({"spec": spec, "chart": chart}) if m in metrics]
+    if chart["type"] in SUMS and (fixed := [m for m in (drawn[:1] if dims else drawn) if not is_sum(metrics[m].measure)]):
+        out.append(f"answer.chart.type {chart['type']} needs numbers that can be added up, and {fixed[0]} is a share, an "
+                   "average or a count of different things: use line or grouped.")
+    if chart["type"] == "pie" and not dims:
+        out.append("answer.chart.type pie needs a dimension in answer.spec.")
+    for key in ("top", "bottom"):
+        many = chart.get(key)
+        if many is not None and (isinstance(many, bool) or not isinstance(many, int) or not 1 <= many <= MAX_ROWS):
+            out.append(f"answer.chart.{key} must be a whole number from 1 to {MAX_ROWS}, or null.")
+    return out
+
+
 def _in_words(value: Any) -> list[Any]:
     """The texts of ``value``: one from a model, one per language in a playbook."""
     return list(value.values()) if isinstance(value, dict) else [value]
@@ -690,12 +738,17 @@ def _control_shape(sql: str, ctx: PlanContext) -> list[str]:
         return ["the SQL does not parse."]
     tables, problems = table_refs(sql)
     problems = [f"{p}." for p in problems]
-    if list(tree.find_all(exp.Join)) or len(tables) != 1:
+    # "Protective gear sold to one customer" has the group on the line and the customer on the order. IN picks rows
+    # and cannot repeat one, which is what a join is kept out for.
+    picks = {id(t) for i in tree.find_all(exp.In) if i.args.get("query") for t in i.args["query"].find_all(exp.Table)}
+    read_from = {f"{t.db}.{t.name}".lower() for t in tree.find_all(exp.Table) if id(t) not in picks and t.db}
+    if list(tree.find_all(exp.Join)) or len(read_from) != 1:
         problems.append("must read exactly one table with no join.")
-    elif not next(iter(tables)).startswith(("bronze.", "landing.")):
-        problems.append("must read a bronze or landing table.")
-    elif not tables <= ctx.source_tables:
+    elif any(n.startswith(("bronze.", "landing.")) and n not in ctx.source_tables for n in tables):
         problems.append("reads a table that does not exist.")
+    elif not tables <= ctx.source_tables | ctx.existing_models | ctx.existing_relations:
+        # A model of the plan itself would only be compared with itself.
+        problems.append("must read a bronze or landing table, or a silver or gold table that existed before this plan.")
     names = _selected_names(sql)
     if names != ["value"]:
         problems.append("must return one column named value.")
@@ -727,6 +780,8 @@ def localise(plan: dict, locale: str) -> dict:
             answer["unit"] = {locale: answer["unit"].strip()}
         if isinstance(answer.get("caveat"), str):
             answer["caveat"] = {locale: answer["caveat"].strip()}
+        if isinstance(answer.get("scope"), str):
+            answer["scope"] = {locale: answer["scope"].strip()}
         if isinstance(answer.get("labels"), dict):
             answer["labels"] = {locale: dict(answer["labels"])}
         if isinstance(answer.get("comparison"), dict):
@@ -742,21 +797,22 @@ def _comparison_words(comparison: dict, change: Callable[[Any], Any]) -> dict:
             **({"by": {**by, "label": change(by.get("label"))}} if isinstance(by := comparison.get("by"), dict) else {})}
 
 
-def plain(plan: dict) -> dict:
+def plain(plan: dict, locale: str = "en") -> dict:
     """The plan as the model wrote it (for ``previous_plan``): one language, plain strings."""
     from havn.engine.wizard.copy import pick
 
     out = {k: v for k, v in plan.items() if k != "accepts_zero"}
     for key in ("title", "summary", "steps", "assumptions"):
         if isinstance(out.get(key), dict):
-            out[key] = pick(out[key], "en")
-    out["controls"] = [{**c, "label": pick(c.get("label"), "en")} for c in out.get("controls") or []]
+            out[key] = pick(out[key], locale)
+    out["controls"] = [{**c, "label": pick(c.get("label"), locale)} for c in out.get("controls") or []]
     if isinstance(out.get("links"), list):
-        out["links"] = [{k: pick(v, "en") if k in _LINK_TEXTS else v for k, v in ln.items()} for ln in out["links"]]
+        out["links"] = [{k: pick(v, locale) if k in _LINK_TEXTS else v for k, v in ln.items()} for ln in out["links"]]
     if isinstance(out.get("answer"), dict):
-        out["answer"] = {k: pick(v, "en") if k in _ANSWER_TEXTS else v for k, v in out["answer"].items()}
+        # What is read from the SQL is not the model's to say.
+        out["answer"] = {k: pick(v, locale) if k in _ANSWER_TEXTS else v for k, v in out["answer"].items() if k != "numbered"}
         if isinstance(out["answer"].get("comparison"), dict):
-            out["answer"]["comparison"] = _comparison_words(out["answer"]["comparison"], lambda v: pick(v, "en"))
+            out["answer"]["comparison"] = _comparison_words(out["answer"]["comparison"], lambda v: pick(v, locale))
     return out
 
 
@@ -780,6 +836,13 @@ def caveat(answer: dict, locale: str) -> str | None:
     from havn.engine.wizard.copy import pick
 
     return str(pick(answer.get("caveat"), locale) or "").strip() or None
+
+
+def scope(answer: dict, locale: str) -> str | None:
+    """The part of the company the number covers, as it reads in a sentence ("i nettbutikken"), or None for all of it."""
+    from havn.engine.wizard.copy import pick
+
+    return str(pick(answer.get("scope"), locale) or "").strip() or None
 
 
 def first_metric(plan: dict) -> Any | None:
@@ -809,10 +872,10 @@ def plan_models(plan: dict) -> list[str]:
 
 
 def source_tables_read(plan: dict) -> list[str]:
-    """Bronze and landing relations the plan's models read (for the review screen)."""
+    """The tables the plan's models read that are not its own (for the review screen)."""
     out: set[str] = set()
     for f in plan.get("files") or []:
         if str(f.get("path") or "").endswith(".sql"):
             refs, _ = table_refs(sql_body(str(f.get("content") or "")))
-            out |= {r for r in refs if r.split(".")[0] in ("bronze", "landing")}
-    return sorted(out)
+            out |= refs
+    return sorted(out - set(plan_models(plan)))

@@ -47,6 +47,16 @@ describe("DashboardWidget", () => {
     }
   });
 
+  it("fetches the numbers of a saved answer, and goes by the answer's name", () => {
+    const answer = { id: "a1", widget_type: "chart", chart_type: "bar", title: "", sql_query: null, source: "answer", source_ref: "revenue", config: {}, position: { h: 4 } };
+    renderWidget(answer);
+    expect(ctx.refreshWidget).toHaveBeenCalledWith("a1");
+    expect(screen.queryByText(/No query configured/)).toBeNull();
+    ctx.widgetData = { a1: { columns: ["month", "revenue"], rows: [["2026-10-01", 5]], row_count: 1, tile: { title: "Revenue per month" } } };
+    renderWidget(answer);
+    expect(screen.getByTitle("Revenue per month")).toBeInTheDocument();
+  });
+
   it("names the pager buttons and lets the table own the only scroller", () => {
     const rows = Array.from({ length: 120 }, (_, i) => [i]);
     ctx.widgetData = { t1: { columns: ["n"], rows, row_count: rows.length } };

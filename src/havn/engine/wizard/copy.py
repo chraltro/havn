@@ -19,6 +19,59 @@ COPY: dict[str, dict[str, str]] = {
     "action.cancel": {"nb": "Avbryt", "en": "Cancel"},
     # --- meeting reports ----------------------------------------------------
     "report.title": {"nb": "Møterapport", "en": "Meeting report"},
+    "report.open": {"nb": "Åpne rapporten", "en": "Open the report"},
+    "report.describe": {"nb": "Hva skal rapporten handle om?", "en": "What should the report be about?"},
+    "report.describe_placeholder": {
+        "nb": "For eksempel: styrerapport for tredje kvartal om lønnsomhet",
+        "en": "For example: board report on profitability for the third quarter",
+    },
+    "report.nothing": {
+        "nb": "En rapport viser tall fra dataene dine. Koble til en datakilde først.",
+        "en": "A report shows numbers from your data. Connect a data source first.",
+    },
+    "report.propose": {"nb": "Foreslå en rapport", "en": "Suggest a report"},
+    "report.by_hand": {"nb": "Velg innholdet selv", "en": "Choose the contents myself"},
+    "report.proposing": {"nb": "Lager et forslag", "en": "Making a suggestion"},
+    "task.propose_report": {"nb": "Finner ut hva rapporten skal inneholde", "en": "Working out what the report should contain"},
+    "report.cap": {
+        "nb": "Månedens grense for bruk av språkmodellen er nådd. Du kan fortsatt velge innholdet selv.",
+        "en": "This month's limit for the language model is reached. You can still choose the contents yourself.",
+    },
+    "report.no_model": {
+        "nb": "Språkmodellen svarte ikke. Prøv igjen, eller velg innholdet selv.",
+        "en": "The language model did not answer. Try again, or choose the contents yourself.",
+    },
+    "report.no_match": {
+        "nb": "Det ble ikke noe forslag av det du skrev. Skriv det på en annen måte, eller velg innholdet selv.",
+        "en": "What you wrote did not give a suggestion. Put it another way, or choose the contents yourself.",
+    },
+    "report.cannot": {"nb": "Dette kan ikke være med:", "en": "This cannot be included:"},
+    "report.setup": {"nb": "Forslag til rapport", "en": "Suggested report"},
+    "report.other_period": {
+        "nb": "Du skrev «{asked}», og den perioden kan ikke velges. En rapport handler om en periode som er over, så den er satt til {period}.",
+        "en": "You wrote \"{asked}\", and that period cannot be chosen. A report is about a period that is over, so it is set to {period}.",
+    },
+    "report.no_period": {
+        "nb": "Du nevnte ingen periode, så rapporten er satt til {period}.",
+        "en": "You did not mention a period, so the report is set to {period}.",
+    },
+    "report.no_room": {
+        "nb": "Det ble ikke plass til dette. Still det som et eget spørsmål: {question}",
+        "en": "There was no room for this. Ask it as a question of its own: {question}",
+    },
+    "report.make": {"nb": "Lag utkastet", "en": "Make the draft"},
+    "report.done_without": {
+        "nb": "Utkastet til rapporten er klart, men uten disse tallene:",
+        "en": "The draft of the report is ready, but without these numbers:",
+    },
+    "task.report": {"nb": "Setter sammen rapporten", "en": "Putting the report together"},
+    "draft.title": {"nb": "Skriver utkast", "en": "Writing drafts"},
+    "task.draft": {"nb": "Skriver utkast til tekstene", "en": "Drafting the texts"},
+    "draft.done": {"nb": "Utkastet er skrevet.", "en": "The draft is written."},
+    "draft.none": {
+        "nb": "Det ble ikke noe utkast denne gangen. Rapporten står som før.",
+        "en": "There is no draft this time. The report stands as before.",
+    },
     # --- shared states -------------------------------------------------------
     "problem.title": {"nb": "Dette gikk ikke", "en": "This did not work"},
     "problem.text": {
@@ -54,6 +107,18 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "Språkmodellen svarte ikke slik den skulle.",
         "en": "The language model did not answer as expected.",
     },
+    "model_not_installed": {
+        "nb": "Språkmodellen er ikke satt opp: Claude Code finnes ikke på serveren. Be den som drifter havn installere "
+              "Claude Code og logge inn der, eller velge en annen tjeneste i project.yml. Ferdige spørsmål virker uansett.",
+        "en": "The language model is not set up: Claude Code is not on the server. Ask whoever runs havn to install "
+              "Claude Code and sign in there, or to choose another service in project.yml. Ready questions still work.",
+    },
+    "model_not_signed_in": {
+        "nb": "Språkmodellen er ikke satt opp: Claude Code på serveren er ikke logget inn. Be den som drifter havn "
+              "åpne Claude Code på serveren og logge inn. Ferdige spørsmål virker uansett.",
+        "en": "The language model is not set up: Claude Code on the server is not signed in. Ask whoever runs havn "
+              "to open Claude Code on the server and sign in. Ready questions still work.",
+    },
     "model_failed_because": {
         "nb": "Språkmodellen svarte ikke slik den skulle. Teknisk melding, på engelsk: {error}",
         "en": "The language model did not answer as expected. Technical message: {error}",
@@ -73,8 +138,8 @@ COPY: dict[str, dict[str, str]] = {
     # --- new_source ----------------------------------------------------------
     "choose_source.title": {"nb": "Hvor ligger dataene?", "en": "Where is the data?"},
     "choose_source.placeholder": {
-        "nb": "Eller skriv hva du bruker, for eksempel Tripletex",
-        "en": "Or type what you use, for example Tripletex",
+        "nb": "Eller skriv hva du bruker, for eksempel Visma, PostgreSQL eller HubSpot",
+        "en": "Or type what you use, for example Visma, PostgreSQL or HubSpot",
     },
     "choose_source.engineer_made": {
         "nb": "{source} er allerede koblet til fra ingeniørvisningen. Tilkoblingen må endres der.",
@@ -101,11 +166,11 @@ COPY: dict[str, dict[str, str]] = {
     "other_company.keep": {"nb": "Behold det som er", "en": "Keep what is there"},
     "slot_taken.title": {"nb": "Arbeidsområdet har allerede et regnskap", "en": "This workspace already has accounting data"},
     "slot_taken.file_title": {"nb": "{source} kan ikke kobles til ennå", "en": "{source} cannot be connected yet"},
-    "slot_taken.sample": {
-        "nb": "Tallene kommer nå fra {existing}. Arbeidsområdet kan bare ha ett regnskap om gangen, "
-              "så {existing} må fjernes før du kobler til {source}.",
-        "en": "The numbers come from {existing} now. A workspace can only have one set of accounts at a time, "
-              "so {existing} has to be removed before you connect {source}.",
+    "slot_taken.switch": {
+        "nb": "Tallene kommer nå fra {existing}, og arbeidsområdet kan bare ha ett regnskap om gangen. havn henter {source} ved siden av "
+              "og prøver svarene dine på de nye tallene. Du ser hva som skjer med hvert av dem før noe byttes.",
+        "en": "The numbers come from {existing} now, and a workspace can only have one set of accounts at a time. havn loads {source} beside it "
+              "and tries your answers on the new numbers. You see what happens to each of them before anything is switched.",
     },
     "slot_taken.other": {
         "nb": "Tallene kommer nå fra {existing}. Arbeidsområdet kan bare ha ett regnskap om gangen. "
@@ -119,9 +184,7 @@ COPY: dict[str, dict[str, str]] = {
         "en": "{source} needs the file {existing}, and it was made or changed in the engineer view. "
               "It has to be moved there before you can connect.",
     },
-    "slot_taken.clear": {"nb": "Fjern {existing} og fortsett", "en": "Remove {existing} and continue"},
     "slot_taken.sources": {"nb": "Gå til Datakilder", "en": "Go to Data sources"},
-    "clearing.title": {"nb": "Fjerner {existing}", "en": "Removing {existing}"},
     # --- remove_source ---------------------------------------------------------
     "remove.title": {"nb": "Koble fra {source}?", "en": "Disconnect {source}?"},
     "remove.text": {
@@ -187,7 +250,6 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "Et oppdiktet handelsfirma med kunder, fakturaer og hovedbok. Krever ingen innlogging.",
         "en": "An invented trading company with customers, invoices and a ledger. No login needed.",
     },
-    "task.save_visibility": {"nb": "Lagrer hva språkmodellen får se", "en": "Saving what the language model may see"},
     "choose_tables.title": {"nb": "Hvilke tabeller skal hentes?", "en": "Which tables should be loaded?"},
     "upload.title": {"nb": "Last opp et regneark", "en": "Upload a spreadsheet"},
     "upload.title_again": {"nb": "Ny fil for {source}", "en": "A new file for {source}"},
@@ -244,6 +306,10 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "Den siste raden er en sum og blir ikke med, så tallene ikke telles to ganger.",
         "en": "The last row is a total and is left out, so nothing is counted twice.",
     },
+    "preview.totals_left_out": {
+        "nb": "Den siste raden i {count} av arkene er en sum og blir ikke med, så tallene ikke telles to ganger.",
+        "en": "The last row on {count} of the sheets is a total and is left out, so nothing is counted twice.",
+    },
     "preview.missing": {
         "nb": "Disse kolonnene var i forrige fil, men er ikke i denne: {columns}.",
         "en": "These columns were in the last file and are not in this one: {columns}.",
@@ -265,22 +331,22 @@ COPY: dict[str, dict[str, str]] = {
         "en": "{found} of {total} organisation numbers in {sheet} are in the accounts.",
     },
     "loading.title": {"nb": "Henter data", "en": "Loading data"},
-    "task.setup": {"nb": "Setter opp tilkoblingen", "en": "Setting up the connection"},
+    "task.explain": {"nb": "Skriver hva tallene sier", "en": "Writing what the numbers say"},
+    "explain.title": {"nb": "Skriver om tallene", "en": "Writing about the numbers"},
+    "explain.done": {"nb": "Teksten er skrevet på nytt.", "en": "The text has been written again."},
+    "explain.none": {"nb": "Det ble ingen ny tekst. Tallet står som før.", "en": "There is no new text. The number stands as before."},
     "task.load": {"nb": "Henter radene", "en": "Loading the rows"},
-    "task.count": {"nb": "Teller radene", "en": "Counting the rows"},
     "column_review.title": {"nb": "Hva får språkmodellen se?", "en": "What may the language model see?"},
     "column_review.body": {
         "nb": (
-            "En språkmodell skriver beregningene for deg. Den får alltid se navnene på tabeller og kolonner. "
-            "Innhold får den bare se fra kolonnene du lar stå som synlige, og da noen få eksempelrader. "
-            "Kolonner som ser ut som personopplysninger er skjult på forhånd. "
-            "Skjulte kolonner lastes fortsatt inn og kan brukes i tabellene dine."
+            "Språkmodellen som regner for deg, ser navnene på alle kolonner, men innholdet bare i dem du lar stå synlige. "
+            "Det som ser ut som personopplysninger, er skjult på forhånd. "
+            "I ingeniørvisningen er skjulte kolonner maskert for andre enn administratorer."
         ),
         "en": (
-            "A language model writes the calculations for you. It always sees the names of tables and columns. "
-            "It only sees content from the columns you leave visible, and then a few sample rows. "
-            "Columns that look like personal data are hidden already. "
-            "Hidden columns are still loaded and can be used in your tables."
+            "The language model that calculates for you sees the names of all columns, but the content only of those you leave visible. "
+            "What looks like personal data is hidden already. "
+            "In the engineer view, hidden columns are masked for everyone but administrators."
         ),
     },
     "column_review.save": {"nb": "Lagre og fortsett", "en": "Save and continue"},
@@ -292,8 +358,13 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "ser ut som fødselsnumre eller kontonumre",
         "en": "looks like national identity or bank account numbers",
     },
+    "reason.masked": {"nb": "kolonnen er maskert", "en": "the column is masked"},
+    "reason.behind": {"nb": "den er laget av en skjult kolonne", "en": "it is made from a hidden column"},
     "reason.name_person": {"nb": "navnet tyder på personopplysninger", "en": "the name suggests personal data"},
     "reason.name_contact": {"nb": "navnet tyder på personopplysninger", "en": "the name suggests personal data"},
+    "reason.name_pay": {"nb": "navnet tyder på lønn", "en": "the name suggests pay"},
+    "reason.name_health": {"nb": "navnet tyder på fravær eller helse", "en": "the name suggests absence or health"},
+    "reason.value_health": {"nb": "ser ut som fravær eller helse", "en": "looks like absence or health"},
     "reason.free_text": {"nb": "fritekst som kan inneholde navn", "en": "free text that may contain names"},
     "reason.nested": {
         "nb": "feltet er sammensatt og kan inneholde flere opplysninger",
@@ -310,7 +381,6 @@ COPY: dict[str, dict[str, str]] = {
     "preparing.title": {"nb": "Gjør dataene klare", "en": "Preparing the data"},
     "task.pack": {"nb": "Legger dataene i felles form", "en": "Putting the data in the shared shape"},
     "task.pack_build": {"nb": "Gjør tallene klare", "en": "Getting the numbers ready"},
-    "task.pack_visibility": {"nb": "Overfører synlighet", "en": "Carrying over visibility"},
     "preparing.second_accounting": {
         "nb": "Arbeidsområdet har allerede et regnskapssystem ({existing}). Det kan bare være ett om gangen.",
         "en": "This workspace already has an accounting system ({existing}). There can only be one at a time.",
@@ -323,11 +393,203 @@ COPY: dict[str, dict[str, str]] = {
     "source_done.sheet": {"nb": "{source} er hentet inn med {rows|rad|rader}.", "en": "{source} was loaded with {rows|row|rows}."},
     "source_done.company": {"nb": "Koblet til {company}.", "en": "Connected to {company}."},
     "source_done.ask": {"nb": "Still det første spørsmålet", "en": "Ask the first question"},
+    "source_done.ask_more": {"nb": "Still et spørsmål", "en": "Ask a question"},
     "source_done.another": {"nb": "Koble til en kilde til", "en": "Connect another source"},
-    "unsupported.title": {"nb": "Den kilden kan vi ikke ennå", "en": "That source is not supported yet"},
+    "unsupported.title": {"nb": "havn har ingen ferdig kobling til dette", "en": "havn has no ready connection to this"},
     "unsupported.text": {
-        "nb": "Vi har notert at du bruker den. Du kan prøve eksempelfirmaet i mellomtiden.",
-        "en": "We have noted that you use it. You can try the sample company in the meantime.",
+        "nb": "Du skrev «{typed}». De fleste systemer kan lagre det du ser som Excel eller CSV, og den filen kan du laste opp. "
+              "Har systemet et API, og du har en nøkkel til det, kan havn hente dataene selv.",
+        "en": "You wrote \"{typed}\". Most systems can save what you see as Excel or CSV, and you can upload that file. "
+              "If the system has an API and you have a key to it, havn can load the data by itself.",
+    },
+    "unsupported.package": {
+        "nb": "havn kan hente fra {source}, men serveren mangler programpakken {package}. Be den som drifter havn om å installere den. "
+              "I mellomtiden kan du lagre det du trenger som Excel eller CSV og laste opp filen.",
+        "en": "havn can load from {source}, but the server lacks the package {package}. Ask whoever runs havn to install it. "
+              "Meanwhile you can save what you need as Excel or CSV and upload the file.",
+    },
+    "unsupported.package_title": {"nb": "{source} er ikke klar på denne serveren", "en": "{source} is not ready on this server"},
+    "unsupported.webhook": {
+        "nb": "En webhook tar imot det et annet system sender, og har ingen data før noe er sendt. Den settes opp i ingeniørvisningen. "
+              "Tabellen den fyller, kan du stille spørsmål om her når den har rader.",
+        "en": "A webhook receives what another system sends, and has no data until something is sent. It is set up in the engineer view. "
+              "Once the table it fills has rows, you can ask questions about it here.",
+    },
+    "unsupported.upload": {"nb": "Last opp en fil", "en": "Upload a file"},
+    "unsupported.api": {"nb": "Hent fra et API", "en": "Load from an API"},
+    "unsupported.back": {"nb": "Velg en annen kilde", "en": "Choose another source"},
+    "choose_source.more": {"nb": "Noe annet", "en": "Something else"},
+    "choose_source.more_description": {
+        "nb": "En database, et API, en fil på nett eller filer i skyen.",
+        "en": "A database, an API, a file on the web or files in the cloud.",
+    },
+    "choose_more.title": {"nb": "Hva slags kilde er det?", "en": "What kind of source is it?"},
+    "source_name.label": {"nb": "Hva skal kilden hete?", "en": "What should the source be called?"},
+    "source_name.help": {
+        "nb": "Navnet vises her i havn, for eksempel Ordresystemet.",
+        "en": "The name is shown here in havn, for example Order system.",
+    },
+    "source_name.taken": {"nb": "Du har allerede en kilde som heter {label}. Velg et annet navn.",
+                          "en": "You already have a source called {label}. Choose another name."},
+    "credentials.connect_title": {"nb": "Koble til {source}", "en": "Connect {source}"},
+    "credentials.keep_secret": {
+        "nb": "Lim inn nøkkel eller passord på nytt. havn viser aldri det som er lagret.",
+        "en": "Paste the key or password again. havn never shows what is stored.",
+    },
+    "choose_tables.load": {"nb": "Hent tabellene", "en": "Load the tables"},
+    "choose_tables.rows": {"nb": "{rows|rad|rader}.", "en": "{rows|row|rows}."},
+    "choose_tables.without": {
+        "nb": "Uten denne kan havn ikke svare på: {questions}.",
+        "en": "Without it havn cannot answer: {questions}.",
+    },
+    "choose_sheets.title": {"nb": "Hvilke ark skal hentes?", "en": "Which sheets should be loaded?"},
+    "choose_sheets.together": {"nb": "Slå sammen ark med like overskrifter", "en": "Put sheets with the same headers together"},
+    "choose_sheets.together_help": {
+        "nb": "De blir én tabell, med arknavnet i en egen kolonne. Gjelder: {sheets}.",
+        "en": "They become one table, with the sheet's name in a column of its own. This is about: {sheets}.",
+    },
+    "choose_sheets.left_out": {"nb": "Uten rader, og derfor ikke i listen: {sheets}.", "en": "Without rows, and therefore not in the list: {sheets}."},
+    "choose_sheets.column": {"nb": "Ark", "en": "Sheet"},
+    "preview.title_one_of": {"nb": "Stemmer {label}? ({at} av {total})", "en": "Is {label} right? ({at} of {total})"},
+    "preview.together": {
+        "nb": "Radene kommer fra arkene {sheets}. Arknavnet blir en egen kolonne.",
+        "en": "The rows come from the sheets {sheets}. The sheet's name becomes a column.",
+    },
+    "preview.next": {"nb": "Neste tabell", "en": "Next table"},
+    "preview.load_rest": {"nb": "Hent alle uten å se på resten", "en": "Load all without looking at the rest"},
+    "trying.title": {"nb": "Prøver svarene dine på de nye tallene", "en": "Trying your answers on the new numbers"},
+    "task.try": {"nb": "Regner ut hvert svar på nytt", "en": "Calculating each answer again"},
+    "trying.failed": {
+        "nb": "Dataene ble hentet, men havn fikk ikke satt dem opp ({tables}). Ingenting er endret.",
+        "en": "The data was loaded, but havn could not set it up ({tables}). Nothing has changed.",
+    },
+    "switch.title": {"nb": "Bytt til {new}?", "en": "Switch to {new}?"},
+    "switch.text": {
+        "nb": "Tallene fra {new} er hentet og prøvd. Når du bytter, går {old} ut, og ingen av tallene derfra blir igjen.",
+        "en": "The numbers from {new} are loaded and tried. When you switch, {old} goes, and none of its numbers stay.",
+    },
+    "switch.samples": {
+        "nb": "{samples} går også ut, så oppdiktede og ekte tall ikke blandes.",
+        "en": "{samples} goes too, so invented and real numbers are not mixed.",
+    },
+    "switch.kept": {"nb": "Disse svarene regnes ut på nytt", "en": "These answers are calculated again"},
+    "switch.doubt": {
+        "nb": "Disse regnes ut på nytt, men en kontroll stemmer ikke. Se på dem etterpå",
+        "en": "These are calculated again, but one of their checks does not agree. Look at them afterwards",
+    },
+    "switch.gone_tables": {
+        "nb": "Disse kan ikke regnes ut uten tabellene, og fjernes",
+        "en": "These cannot be calculated without the tables, and are removed",
+    },
+    "switch.gone": {
+        "nb": "Disse kan ikke regnes ut av de nye dataene, og fjernes",
+        "en": "These cannot be calculated from the new data, and are removed",
+    },
+    "switch.confirm": {"nb": "Bytt", "en": "Switch"},
+    "switch.keep": {"nb": "Behold {old}", "en": "Keep {old}"},
+    "switch.tables_title": {"nb": "Noe bruker tabellene du tar bort", "en": "Something uses the tables you are leaving out"},
+    "switch.tables_text": {
+        "nb": "havn har prøvd svarene dine uten dem.",
+        "en": "havn has tried your answers without them.",
+    },
+    "switch.tables_back": {"nb": "Velg tabeller på nytt", "en": "Choose the tables again"},
+    "switch.tables_confirm": {"nb": "Ta dem bort", "en": "Leave them out"},
+    "load_source.done_title": {"nb": "Dataene er hentet", "en": "The data is loaded"},
+    "load_source.done": {
+        "nb": "{source} har nå {rows|rad|rader}, og svarene som bruker dem er regnet ut på nytt.",
+        "en": "{source} now has {rows|row|rows}, and the answers that use them are calculated again.",
+    },
+    "load_source.not_built": {
+        "nb": "Noe som bygger på dem lot seg ikke regne ut: {tables}.",
+        "en": "Something built on them could not be calculated: {tables}.",
+    },
+    "load_source.failed_title": {"nb": "{source} ble ikke hentet", "en": "{source} was not loaded"},
+    "load_source.said": {"nb": "Kilden svarte: {message}", "en": "The source answered: {message}"},
+    "load_source.silent": {"nb": "Hentingen stoppet uten å si hvorfor.", "en": "The load stopped without saying why."},
+    "load_source.kept": {"nb": "Radene fra forrige henting ligger der fortsatt.", "en": "The rows from the last load are still there."},
+    "load_source.gone": {"nb": "{source} er koblet fra.", "en": "{source} has been disconnected."},
+    "load_source.new_login": {"nb": "Endre innloggingen", "en": "Change the login"},
+    "load_source.new_file": {"nb": "Last opp en ny fil", "en": "Upload a new file"},
+    "place.running": {"nb": "Setter inn en datakilde", "en": "Putting a data source in place"},
+    "password.short": {"nb": "Passordet må ha minst {least} tegn.", "en": "The password must have at least {least} characters."},
+    "password.wrong": {"nb": "Dette er ikke passordet du har nå.", "en": "This is not the password you have now."},
+    "invite.no_username": {"nb": "Skriv et brukernavn.", "en": "Write a username."},
+    "invite.bad_username": {
+        "nb": "Bruk bare bokstavene a til z, tall, punktum, bindestrek og understrek.",
+        "en": "Use only the letters a to z, digits, full stops, hyphens and underscores.",
+    },
+    "invite.taken": {"nb": "{username} er i bruk. Velg et annet brukernavn.", "en": "{username} is taken. Choose another username."},
+    "place.undoing": {"nb": "Setter tilbake en datakilde", "en": "Putting a data source back"},
+    "task.setup": {"nb": "Setter opp tilkoblingen", "en": "Setting up the connection"},
+    "task.finish": {"nb": "Rydder opp og kontrollerer svarene", "en": "Tidying up and checking the answers"},
+    "choose_tables.skipped": {
+        "nb": "havn kan ikke hente tabeller med mellomrom eller spesialtegn i navnet: {tables}. Be om en visning med et enklere navn for dem du trenger.",
+        "en": "havn cannot load tables with spaces or special characters in the name: {tables}. Ask for a view with a plainer name for those you need.",
+    },
+    "choose_tables.taken": {
+        "nb": "{tables} finnes allerede fra {source}. Ta bort det valget, eller koble fra {source} først.",
+        "en": "{tables} already exists from {source}. Remove that choice, or disconnect {source} first.",
+    },
+    "choose_tables.taken_engineer": {
+        "nb": "{tables} finnes allerede og er laget i ingeniørvisningen. Ta bort det valget.",
+        "en": "{tables} already exists and was made in the engineer view. Remove that choice.",
+    },
+    "source_done.partial": {
+        "nb": "Adressen ga {rows|rad|rader}, men systemet har flere, og havn fant ikke veien til neste side. Tallene blir for lave. "
+              "Be leverandøren om en adresse som gir alt, eller last opp en fil.",
+        "en": "The address gave {rows|row|rows}, but the system has more, and havn found no way to the next page. The numbers will be too low. "
+              "Ask the supplier for an address that gives everything, or upload a file.",
+    },
+    "source_done.empty": {"nb": "Uten rader, og derfor ikke med: {tables}.", "en": "Without rows, and therefore left out: {tables}."},
+    # What went wrong at a source. havn.engine.wizard.failures finds the cause.
+    "source_error.package_missing": {
+        "nb": "Serveren mangler en programpakke som trengs for å hente fra {source}. Be den som drifter havn om å installere den.",
+        "en": "The server lacks a package that is needed to load from {source}. Ask whoever runs havn to install it.",
+    },
+    "source_error.extension": {
+        "nb": "Serveren fikk ikke lastet ned det DuckDB trenger for å lese fra {source}. Be den som drifter havn om å åpne for extensions.duckdb.org.",
+        "en": "The server could not download what DuckDB needs to read from {source}. Ask whoever runs havn to allow extensions.duckdb.org.",
+    },
+    "source_error.refused": {
+        "nb": "{source} godtok ikke innloggingen. Den kan være utløpt, slettet eller mangle tilgang.",
+        "en": "{source} did not accept the login. It may have expired, been deleted or lack access.",
+    },
+    "source_error.not_found": {
+        "nb": "{source} fant ikke det vi spurte etter. Sjekk adressen.",
+        "en": "{source} did not find what we asked for. Check the address.",
+    },
+    "source_error.busy": {
+        "nb": "{source} har for mange forespørsler akkurat nå. Vent litt og prøv igjen.",
+        "en": "{source} has too many requests right now. Wait a while and try again.",
+    },
+    "source_error.their_error": {
+        "nb": "{source} svarte med en feil hos dem. Prøv igjen om litt.",
+        "en": "{source} answered with an error on their side. Try again in a while.",
+    },
+    "source_error.certificate": {
+        "nb": "Sertifikatet til {source} kunne ikke godkjennes, så havn sendte ingenting. Be den som drifter systemet om å se på det.",
+        "en": "The certificate of {source} could not be approved, so havn sent nothing. Ask whoever runs the system to look at it.",
+    },
+    "source_error.no_database": {"nb": "{source} har ingen database med det navnet.", "en": "{source} has no database with that name."},
+    "source_error.no_table": {
+        "nb": "En av tabellene finnes ikke lenger hos {source}. Velg tabeller på nytt.",
+        "en": "One of the tables no longer exists at {source}. Choose the tables again.",
+    },
+    "source_error.no_column": {
+        "nb": "En kolonne havn trenger, finnes ikke lenger hos {source}.",
+        "en": "A column havn needs no longer exists at {source}.",
+    },
+    "source_error.no_tables": {
+        "nb": "Innloggingen virker, men havn finner ingen tabeller der. Sjekk navnet på databasen og skjemaet, og at brukeren har lov til å lese.",
+        "en": "The login works, but havn finds no tables there. Check the names of the database and the schema, and that the user may read.",
+    },
+    "source_error.unreachable": {
+        "nb": "havn fikk ikke kontakt med {source}. Sjekk adressen, og at serveren til havn slipper til. Er den riktig, prøv igjen om litt.",
+        "en": "havn could not reach {source}. Check the address, and that the server havn runs on is let in. If it is right, try again in a while.",
+    },
+    "source_error.no_rows": {
+        "nb": "{source} svarte, men uten noen rader.",
+        "en": "{source} answered, but without any rows.",
     },
     "preparing.second_provider": {
         "nb": "Arbeidsområdet har allerede en kilde av samme slag ({existing}). Det kan bare være én om gangen.",
@@ -363,9 +625,24 @@ COPY: dict[str, dict[str, str]] = {
     "task.check": {"nb": "Kontrollerer dem", "en": "Checking them"},
     "task.build": {"nb": "Regner ut tallene", "en": "Calculating the numbers"},
     "task.reconcile": {"nb": "Avstemmer mot kildene", "en": "Reconciling against the sources"},
+    "lookup.now": {"nb": "Ser i dataene", "en": "Looking in the data"},
+    "lookup.now_for": {"nb": "Ser i dataene: {what}", "en": "Looking in the data: {what}"},
     "task.repair": {"nb": "Retter feil", "en": "Fixing what failed"},
     "plan_review.needs_text": {"nb": "Skriv hva som skal være annerledes.", "en": "Write what should be different."},
-    "result.needs_text": {"nb": "Skriv hva som er feil.", "en": "Write what is wrong."},
+    "result.needs_text": {"nb": "Skriv hva som skal være annerledes.", "en": "Write what should be different."},
+    "change.keep": {"nb": "Behold svaret som det var", "en": "Keep the answer as it was"},
+    "change.keep_plan": {"nb": "Behold planen som den var", "en": "Keep the plan as it was"},
+    "change.nothing": {"nb": "Det ble det samme som før. Skriv endringen på en annen måte.",
+                       "en": "It came out the same as before. Write the change in another way."},
+    "change.unchanged": {"nb": "Svaret du hadde, er ikke endret.", "en": "The answer you had has not changed."},
+    "follow_up.title": {"nb": "Hva vil du endre eller vite mer om?", "en": "What do you want to change or know more about?"},
+    "follow_up.placeholder": {
+        "nb": "For eksempel: per år i stedet, eller hvilke kunder står bak?",
+        "en": "For example: per year instead, or which customers are behind it?",
+    },
+    "follow_up.back": {"nb": "Tilbake til svaret", "en": "Back to the answer"},
+    "instead.failed": {"nb": "Det lot seg ikke regne ut", "en": "It could not be calculated"},
+    "instead.retry": {"nb": "Prøv det samme en gang til", "en": "Try the same once more"},
     "instead.title": {"nb": "Dette finnes ikke i dataene", "en": "The data does not have this"},
     "instead.question": {"nb": "Hva vil du se i stedet?", "en": "What do you want to see instead?"},
     "instead.show_anyway": {"nb": "Null er riktig. Vis tallet likevel.", "en": "Zero is right. Show the number anyway."},
@@ -379,8 +656,18 @@ COPY: dict[str, dict[str, str]] = {
     "clarify.needs_text": {"nb": "Velg et svar eller skriv med egne ord.", "en": "Pick an answer or say it in your own words."},
     "result.title": {"nb": "Svaret", "en": "The answer"},
     "result.confirm": {"nb": "Dette stemmer", "en": "This is right"},
-    "result.wrong": {"nb": "Noe er feil", "en": "Something is wrong"},
-    "result.placeholder": {"nb": "Hva er feil?", "en": "What is wrong?"},
+    "result.wrong": {"nb": "Endre noe", "en": "Change something"},
+    "result.placeholder": {
+        "nb": "Hva er feil, eller hva skal være annerledes? For eksempel: per år i stedet",
+        "en": "What is wrong, or what should be different? For example: per year instead",
+    },
+    "result.replace": {"nb": "Erstatt svaret", "en": "Replace the answer"},
+    "result.keep_both": {"nb": "Behold begge", "en": "Keep both"},
+    "result.previous": {"nb": "Vis det forrige", "en": "Show the previous one"},
+    "result.follows": {
+        "nb": "Når du erstatter «{title}», følger dashbord og rapporter som viser det, med.",
+        "en": "When you replace “{title}”, the dashboards and reports that show it follow.",
+    },
     # What an answer was checked against, inside "Kontrollert mot regnskapet".
     "against.accounting.v1": {"nb": "regnskapet", "en": "the books"},
     "against.webshop.v1": {"nb": "nettbutikken", "en": "the webshop"},
@@ -437,6 +724,10 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "dataene har ikke tall for begge periodene",
         "en": "the data has no number for both periods",
     },
+    "check.comparison_uneven": {
+        "nb": "periodene kan ikke sammenlignes, fordi dataene ikke dekker like mye av dem",
+        "en": "the periods cannot be compared, because the data does not cover as much of each",
+    },
     "check.comparison_differs": {
         "nb": "delene gir ikke tallet som vises",
         "en": "the parts do not give the number shown",
@@ -456,6 +747,7 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "{name} er 0 i alle dataene, så tallet sier ikke noe.",
         "en": "{name} is 0 in all the data, so the number says nothing.",
     },
+    "check.zero_everywhere": {"nb": "0 i alle dataene", "en": "0 in all the data"},
     "check.always_same": {
         "nb": "{name} er {value} på alle {rows} radene, så tallet sier ikke noe.",
         "en": "{name} is {value} on all {rows} rows, so the number says nothing.",
@@ -492,9 +784,17 @@ COPY: dict[str, dict[str, str]] = {
     "schedule.weekly": {"nb": "Hver mandag kl. 06", "en": "Every Monday at 06:00"},
     "schedule.hourly": {"nb": "Hver time", "en": "Every hour"},
     "schedule.manual": {"nb": "Bare når jeg ber om det", "en": "Only when I ask"},
+    "schedule.as_is": {"nb": "Som det er satt opp nå", "en": "The way it is set up now"},
+    "schedule.concerns": {"nb": "Gjelder alle tall fra {sources}.", "en": "This applies to every number from {sources}."},
     "schedule.save": {"nb": "Lagre", "en": "Save"},
     "question_done.title": {"nb": "Ferdig", "en": "Done"},
-    "question_done.text": {"nb": "Ferdig. Tallene ligger på forsiden.", "en": "Done. The numbers are on the first page."},
+    "question_done.text": {"nb": "Tallene ligger på forsiden.", "en": "The numbers are on the first page."},
+    "question_done.often": {
+        "nb": "Alle tall fra {sources} oppdateres {often}.",
+        "en": "Every number from {sources} is updated {often}.",
+    },
+    "question_done.often_own": {"nb": "De oppdateres {often}.", "en": "They are updated {often}."},
+    "question_done.change_often": {"nb": "Endre hvor ofte", "en": "Change how often"},
     "question_done.open": {"nb": "Åpne svaret", "en": "Open the answer"},
     "question_done.another": {"nb": "Still et nytt spørsmål", "en": "Ask a new question"},
     # --- dashboards ---------------------------------------------------------
@@ -504,25 +804,28 @@ COPY: dict[str, dict[str, str]] = {
         "en": "For example: how our profit is doing, and who owes us money",
     },
     "dashboard.nothing": {
-        "nb": "Et dashbord settes sammen av svar. Koble til en datakilde eller still et spørsmål først.",
-        "en": "A dashboard is made of answers. Connect a data source or ask a question first.",
+        "nb": "Et dashbord viser tall fra dataene dine. Koble til en datakilde først.",
+        "en": "A dashboard shows numbers from your data. Connect a data source first.",
     },
     "dashboard.set_holds": {"nb": "Viser: {titles}.", "en": "Shows: {titles}."},
     "dashboard.propose": {"nb": "Foreslå et dashbord", "en": "Suggest a dashboard"},
     "dashboard.proposing": {"nb": "Lager et forslag", "en": "Making a suggestion"},
-    "task.propose": {"nb": "Velger svar som passer", "en": "Choosing answers that fit"},
+    "task.propose": {
+        "nb": "Finner ut hva dashbordet skal vise",
+        "en": "Working out what the dashboard should show",
+    },
     "task.arrange": {"nb": "Setter sammen dashbordet", "en": "Putting the dashboard together"},
     "dashboard.cap": {
-        "nb": "Månedens grense for bruk av språkmodellen er nådd. Velg et av de ferdige dashbordene, eller legg svar på et tomt.",
-        "en": "This month's limit for the language model is reached. Choose one of the ready dashboards, or add answers to an empty one.",
+        "nb": "Månedens grense for bruk av språkmodellen er nådd. Du kan fortsatt velge et av de ferdige dashbordene.",
+        "en": "This month's limit for the language model is reached. You can still choose one of the ready dashboards.",
     },
     "dashboard.no_model": {
         "nb": "Språkmodellen svarte ikke. Velg et av de ferdige dashbordene, eller prøv igjen.",
         "en": "The language model did not answer. Choose one of the ready dashboards, or try again.",
     },
     "dashboard.no_match": {
-        "nb": "Ingen av svarene passer til det du skrev. Skriv det på en annen måte, eller still det som et spørsmål.",
-        "en": "None of the answers fit what you wrote. Put it another way, or ask it as a question.",
+        "nb": "Det ble ikke noe forslag av det du skrev. Skriv det på en annen måte.",
+        "en": "What you wrote did not give a suggestion. Put it another way.",
     },
     "dashboard.untitled": {"nb": "Nytt dashbord", "en": "New dashboard"},
     "dashboard.will_build": {
@@ -536,26 +839,221 @@ COPY: dict[str, dict[str, str]] = {
     "dashboard.is_new": {"nb": "Nytt", "en": "New"},
     "dashboard.is_saved": {"nb": "Finnes", "en": "Exists"},
     "dashboard.suggested": {
-        "nb": "Dette finnes det ikke noe svar på ennå. Du kan spørre om det fra dashbordet etterpå:",
-        "en": "There is no answer to this yet. You can ask about it from the dashboard afterwards:",
+        "nb": "Dette ble det ikke plass til. Du kan spørre om det fra dashbordet etterpå:",
+        "en": "There was no room for this. You can ask about it from the dashboard afterwards:",
     },
+    "dashboard.how": {"nb": "Slik regnes de nye ut:", "en": "How the new ones are calculated:"},
+    "dashboard.cannot": {"nb": "Dette kan ikke vises:", "en": "This cannot be shown:"},
     "dashboard.create": {"nb": "Lag dashbordet", "en": "Create the dashboard"},
     "dashboard.rewrite": {"nb": "Skriv det på en annen måte", "en": "Put it another way"},
     "dashboard.none_built": {"nb": "Ingen av svarene kunne lages.", "en": "None of the answers could be made."},
     "dashboard.done": {"nb": "Dashbordet er klart.", "en": "The dashboard is ready."},
     "dashboard.done_without": {
-        "nb": "Dashbordet er klart, men uten disse svarene. De er ikke lagret, fordi tallene ikke kunne bekreftes.",
-        "en": "The dashboard is ready, but without these answers. They were not saved, because the numbers could not be confirmed.",
+        "nb": "Dashbordet er klart, men uten disse tallene:",
+        "en": "The dashboard is ready, but without these numbers:",
     },
+    "dashboard.retry": {"nb": "Prøv å lage dem på nytt", "en": "Try to make them again"},
     "dashboard.open": {"nb": "Åpne dashbordet", "en": "Open the dashboard"},
+    "dashboard.period": {"nb": "Dashbordet åpnes med {period}.", "en": "The dashboard opens with {period}."},
+    "dashboard.no_period": {
+        "nb": "Dashbordet kan ikke åpnes med perioden du ba om. Velg en av periodene øverst på det.",
+        "en": "The dashboard cannot open with the period you asked for. Choose one of the periods at the top of it.",
+    },
+    "dashboard.on_front": {
+        "nb": "Forsiden viser «{title}». Vil du ha det nye der i stedet?",
+        "en": "The front page shows “{title}”. Do you want the new one there instead?",
+    },
+    "dashboard.to_front": {"nb": "Vis det på forsiden", "en": "Show it on the front page"},
+    "dashboard.published": {
+        "nb": "Dashbordet er delt med noen som ser mer enn du gjør, så du kan ikke endre det. "
+              "Be den som delte det, eller en administrator.",
+        "en": "The dashboard is shared with someone who sees more than you do, so you cannot change it. "
+              "Ask whoever shared it, or an administrator.",
+    },
+    # --- changing a dashboard in words --------------------------------------
+    "change.ask": {"nb": "Hva vil du endre eller legge til?", "en": "What do you want to change or add?"},
+    "change.placeholder": {
+        "nb": "For eksempel: legg til lønn per kvartal, og vis marginen som linje",
+        "en": "For example: add wages per quarter, and show the margin as a line",
+    },
+    "change.propose": {"nb": "Vis hva som blir endret", "en": "Show what will change"},
+    "change.proposing": {"nb": "Finner ut hva som skal endres", "en": "Working out what to change"},
+    "task.change": {"nb": "Leser det du skrev, og ser på dashbordet", "en": "Reading what you wrote, and the dashboard"},
+    "change.review": {"nb": "Endringer på {title}", "en": "Changes to {title}"},
+    "change.col_tile": {"nb": "Flis", "en": "Tile"},
+    "change.col_change": {"nb": "Endring", "en": "Change"},
+    "change.rest": {"nb": "Resten av dashbordet blir som det er.", "en": "The rest of the dashboard stays as it is."},
+    "change.renamed": {"nb": "Dashbordet får navnet «{title}».", "en": "The dashboard is named “{title}”."},
+    "change.added": {"nb": "Legges til", "en": "Is added"},
+    "change.made": {"nb": "Lages og legges til", "en": "Is made and added"},
+    "change.shown_as": {"nb": "{what}, vist som {form}", "en": "{what}, shown as {form}"},
+    "change.removed": {"nb": "Tas bort", "en": "Is removed"},
+    "change.form": {"nb": "Vises som {form}", "en": "Is shown as {form}"},
+    "change.step": {"nb": "Vises {step}", "en": "Is shown {step}"},
+    "change.wide": {"nb": "Blir bred", "en": "Becomes wide"},
+    "change.small": {"nb": "Blir smal", "en": "Becomes narrow"},
+    "change.title": {"nb": "Får navnet «{title}»", "en": "Is named “{title}”"},
+    "change.first": {"nb": "Står først", "en": "Stands first"},
+    "change.last": {"nb": "Står sist", "en": "Stands last"},
+    "change.place": {"nb": "Står som nummer {at}", "en": "Stands as number {at}"},
+    "change.text_tile": {"nb": "Tekst", "en": "Text"},
+    "change.unnamed_tile": {"nb": "Flis uten navn", "en": "Tile without a name"},
+    "change.refused": {
+        "nb": "Dette kan ikke vises slik du ba om, og blir som før: {titles}.",
+        "en": "This cannot be shown the way you asked, and stays as it was: {titles}.",
+    },
+    "change.do": {"nb": "Gjør endringene", "en": "Make the changes"},
+    "change.leave": {"nb": "La dashbordet være som det er", "en": "Leave the dashboard as it is"},
+    "change.left": {"nb": "Dashbordet er som det var.", "en": "The dashboard is as it was."},
+    "change.none": {
+        "nb": "Det du skrev, endrer ikke noe på dashbordet.",
+        "en": "What you wrote does not change anything on the dashboard.",
+    },
+    "change.say_more": {
+        "nb": "Skriv hvilken flis det gjelder, og hva som skal bli annerledes.",
+        "en": "Write which tile it is about, and what is to be different.",
+    },
+    "change.cap": {
+        "nb": "Månedens grense for bruk av språkmodellen er nådd. Du kan fortsatt endre dashbordet for hånd med «Endre».",
+        "en": "This month's limit for the language model is reached. You can still change the dashboard by hand with “Change”.",
+    },
+    "change.no_model": {
+        "nb": "Språkmodellen svarte ikke. Dashbordet er som før. Prøv igjen, eller endre det for hånd med «Endre».",
+        "en": "The language model did not answer. The dashboard is as it was. Try again, or change it by hand with “Change”.",
+    },
+    "change.not_yet": {
+        "nb": "Ikke alt lot seg lage, så dashbordet er ikke endret ennå. Under står det som gikk galt, og det som kan gjøres.",
+        "en": "Not everything could be made, so the dashboard is not changed yet. "
+              "Below is what went wrong, and what can be done.",
+    },
+    "change.arrange": {"nb": "Endrer dashbordet", "en": "Changing the dashboard"},
+    "change.done": {"nb": "Dashbordet er endret.", "en": "The dashboard is changed."},
+    "change.gone_tiles": {
+        "nb": "Dashbordet er endret, men noen andre har tatt bort dette mens du holdt på: {titles}.",
+        "en": "The dashboard is changed, but someone else has removed this in the meantime: {titles}.",
+    },
+    "change.gone": {"nb": "Dashbordet er slettet.", "en": "The dashboard has been deleted."},
+    "change.full": {
+        "nb": "Det er plass til {most} svar på et dashbord. Be om å ta bort noe samtidig.",
+        "en": "A dashboard has room for {most} answers. Ask for something to be removed at the same time.",
+    },
+    "period.last12": {"nb": "de siste 12 månedene", "en": "the last 12 months"},
+    "period.this_year": {"nb": "tallene for i år", "en": "the numbers for this year"},
+    "period.last_year": {"nb": "tallene for i fjor", "en": "the numbers for last year"},
+    "period.all": {"nb": "alle tallene", "en": "all the numbers"},
+    "period.other": {"nb": "tallene for {period}", "en": "the numbers for {period}"},
+    "period.quarter": {"nb": "{quarter}. kvartal {year}", "en": "quarter {quarter} of {year}"},
+    "covers.from": {"nb": "De første tallene er fra {first}.", "en": "The first numbers are from {first}."},
+    "covers.to": {"nb": "De siste tallene er fra {last}.", "en": "The last numbers are from {last}."},
+    "covers.both": {"nb": "De første tallene er fra {first} og de siste fra {last}.",
+                    "en": "The first numbers are from {first} and the last from {last}."},
+    "covers.part": {"nb": "Derfor er bare en del av {periods} med.", "en": "So only part of {periods} is included."},
+    "covers.held": {
+        "nb": "Til og med {last} er tallene ikke sammenlignet med en tidligere periode, fordi dataene ikke dekker hele den.",
+        "en": "Up to and including {last} nothing is compared with an earlier period, because the data does not cover all of it."},
+    "covers.week": {"nb": "uken fra {day}", "en": "the week from {day}"},
+    "covers.and": {"nb": "og", "en": "and"},
+    "period.dates": {"nb": "{first} til {last}", "en": "{first} to {last}"},
+    "step.day": {"nb": "per dag", "en": "per day"},
+    "step.week": {"nb": "per uke", "en": "per week"},
+    "step.month": {"nb": "per måned", "en": "per month"},
+    "step.quarter": {"nb": "per kvartal", "en": "per quarter"},
+    "step.year": {"nb": "per år", "en": "per year"},
+    "colour.teal": {"nb": "turkis", "en": "teal"},
+    "colour.orange": {"nb": "oransje", "en": "orange"},
+    "colour.blue": {"nb": "blå", "en": "blue"},
+    "colour.yellow": {"nb": "gul", "en": "yellow"},
+    "colour.pink": {"nb": "rosa", "en": "pink"},
+    "colour.green": {"nb": "grønn", "en": "green"},
+    "colour.purple": {"nb": "lilla", "en": "purple"},
+    "colour.red": {"nb": "rød", "en": "red"},
+    "colour.grey": {"nb": "grå", "en": "grey"},
+    "colour.black": {"nb": "svart (hvit på mørk side)", "en": "black (white on a dark page)"},
+    "look.color": {"nb": "Farge: {color}", "en": "Colour: {color}"},
+    "look.color_of": {"nb": "Farge på {name}: {color}", "en": "Colour of {name}: {color}"},
+    "look.palette": {"nb": "Farger i rekkefølge: {colors}", "en": "Colours in order: {colors}"},
+    "look.values_on": {"nb": "Tallene skrives i diagrammet", "en": "The numbers are written in the chart"},
+    "look.values_off": {"nb": "Uten tall i diagrammet", "en": "No numbers in the chart"},
+    "look.grid_on": {"nb": "Med rutenett", "en": "With grid lines"},
+    "look.grid_off": {"nb": "Uten rutenett", "en": "Without grid lines"},
+    "look.legend_on": {"nb": "Med forklaring av fargene", "en": "With a key to the colours"},
+    "look.legend_off": {"nb": "Uten forklaring av fargene", "en": "Without a key to the colours"},
+    "look.line": {"nb": "Strek ved {value}", "en": "Line at {value}"},
+    "look.line_named": {"nb": "Strek ved {value}: «{label}»", "en": "Line at {value}: “{label}”"},
+    "look.x_title": {"nb": "Tekst under diagrammet: «{value}»", "en": "Text below the chart: “{value}”"},
+    "look.y_title": {"nb": "Tekst over tallene: «{value}»", "en": "Text above the numbers: “{value}”"},
+    "look.min": {"nb": "Aksen begynner på {value}", "en": "The axis starts at {value}"},
+    "look.max": {"nb": "Aksen slutter på {value}", "en": "The axis ends at {value}"},
+    "look.auto_colors": {"nb": "Vanlige farger igjen", "en": "The usual colours again"},
+    "look.auto_palette": {"nb": "Vanlige farger igjen", "en": "The usual colours again"},
+    "look.auto_values": {"nb": "Uten tall i diagrammet", "en": "No numbers in the chart"},
+    "look.auto_grid": {"nb": "Med rutenett", "en": "With grid lines"},
+    "look.auto_legend": {"nb": "Med forklaring av fargene", "en": "With a key to the colours"},
+    "look.auto_lines": {"nb": "Uten strek", "en": "Without a line"},
+    "look.auto_x_title": {"nb": "Uten tekst under diagrammet", "en": "No text below the chart"},
+    "look.auto_y_title": {"nb": "Uten tekst over tallene", "en": "No text above the numbers"},
+    "look.auto_min": {"nb": "Aksen begynner der det passer", "en": "The axis starts where it suits the numbers"},
+    "look.auto_max": {"nb": "Aksen slutter der det passer", "en": "The axis ends where it suits the numbers"},
+    "form.not": {
+        "nb": "«{form}» passer ikke for «{title}», fordi {why}. Det vises som «{instead}».",
+        "en": "“{form}” does not fit “{title}”, because {why}. It is shown as “{instead}”.",
+    },
+    "form.why_share": {"nb": "tallet er en andel eller et snitt, og deler av det kan ikke legges sammen",
+                       "en": "the number is a share or an average, and its parts cannot be added up"},
+    "form.why_whole": {"nb": "tallet ikke er delt opp i noe", "en": "the number is not split into anything"},
+    "form.why_time": {"nb": "tallet ikke har noen tid i seg", "en": "the number has no time in it"},
+    "form.why_one": {"nb": "det bare er ett tall å vise", "en": "there is only one number to show"},
+    "form.why_minus": {"nb": "noen av delene er under null", "en": "some of its parts are below zero"},
+    "look.shades": {"nb": "Alle i nyanser av {color}", "en": "All in shades of {color}"},
+    "look.one_chart_on": {"nb": "Alle tallene i samme diagram", "en": "All the numbers in one chart"},
+    "look.one_chart_off": {"nb": "Et eget diagram for hver type tall", "en": "A chart of its own for each kind of number"},
+    "look.auto_one_chart": {"nb": "Et eget diagram for hver type tall", "en": "A chart of its own for each kind of number"},
+    "look.word_one_chart": {"nb": "alle tallene i samme diagram", "en": "all the numbers in one chart"},
+    "look.unseen_light": {
+        "nb": "{color} synes ikke på lys side, så der brukes {instead}",
+        "en": "{color} cannot be seen on a light page, so {instead} is used there",
+    },
+    "look.unseen_dark": {
+        "nb": "{color} synes ikke på mørk side, så der brukes {instead}",
+        "en": "{color} cannot be seen on a dark page, so {instead} is used there",
+    },
+    "look.no_place": {
+        "nb": "«{title}» vises som {form}, og der kan dette ikke endres: {what}.",
+        "en": "“{title}” is shown as {form}, where this cannot be changed: {what}.",
+    },
+    "look.no_name": {
+        "nb": "Fant ikke «{name}» i «{title}», så den fargen er ikke tatt med.",
+        "en": "“{name}” was not found in “{title}”, so that colour is left out.",
+    },
+    "look.no_color": {
+        "nb": "Fargen «{color}» er ukjent. Skriv et vanlig fargenavn, eller en kode som #1f77b4.",
+        "en": "The colour “{color}” is not known. Write a common colour name, or a code such as #1f77b4.",
+    },
+    "look.word_colors": {"nb": "én farge på alt", "en": "one colour for everything"},
+    "look.word_palette": {"nb": "farger i rekkefølge", "en": "colours in order"},
+    "look.word_values": {"nb": "tallene", "en": "the numbers"},
+    "look.word_grid": {"nb": "rutenettet", "en": "the grid lines"},
+    "look.word_legend": {"nb": "forklaringen av fargene", "en": "the key to the colours"},
+    "look.word_lines": {"nb": "strek ved et tall", "en": "a line at a number"},
+    "look.word_x_title": {"nb": "tekst under diagrammet", "en": "text below the chart"},
+    "look.word_y_title": {"nb": "tekst over tallene", "en": "text above the numbers"},
+    "look.word_min": {"nb": "hvor aksen begynner", "en": "where the axis starts"},
+    "look.word_max": {"nb": "hvor aksen slutter", "en": "where the axis ends"},
+    "change.rows": {"nb": "Viser {rows|rad|rader}", "en": "Shows {rows|row|rows}"},
     "form.figure": {"nb": "Tall", "en": "Figure"},
     "form.line": {"nb": "Linje", "en": "Line"},
     "form.column": {"nb": "Søyler", "en": "Columns"},
+    "form.combo": {"nb": "Søyler med linje", "en": "Columns with a line"},
+    "form.stacked": {"nb": "Stablede søyler", "en": "Stacked columns"},
+    "form.grouped": {"nb": "Søyler side om side", "en": "Columns side by side"},
+    "form.stacked100": {"nb": "Andeler over tid", "en": "Shares over time"},
+    "form.lines": {"nb": "En linje per navn", "en": "A line per name"},
+    "form.pie": {"nb": "Kakediagram", "en": "Pie chart"},
     "form.bars": {"nb": "Stolper per navn", "en": "Bars per name"},
     "form.table": {"nb": "Tabell", "en": "Table"},
     "problem.plan_invalid": {
-        "nb": "Planen besto ikke kontrollene to ganger på rad.",
-        "en": "The plan failed the checks twice in a row.",
+        "nb": "Ingen av utregningene som ble prøvd, besto kontrollene.",
+        "en": "None of the calculations that were tried passed the checks.",
     },
     "problem.build_failed": {
         "nb": "Tallene kunne ikke bekreftes mot kildene, så ingenting ble lagret.",
@@ -564,10 +1062,6 @@ COPY: dict[str, dict[str, str]] = {
     "problem.impossible": {
         "nb": "Dataene kan ikke svare på dette spørsmålet, så ingenting ble lagret.",
         "en": "The data cannot answer this question, so nothing was kept.",
-    },
-    "problem.too_many_changes": {
-        "nb": "Planen er endret for mange ganger. Start et nytt spørsmål.",
-        "en": "The plan has been changed too many times. Start a new question.",
     },
     "problem.run_failed": {"nb": "Kjøringen feilet: {message}", "en": "The run failed: {message}"},
     "problem.gate_timeout": {

@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { api } from "./api";
+import WideTable from "./WideTable";
+import usePhone from "./usePhone";
 
 function NavItem({ table, isActive, onClick }) {
   return (
@@ -54,7 +56,7 @@ function TableDetail({ table }) {
       </div>
 
       <h4 style={s.sectionTitle}>Columns ({table.columns.length})</h4>
-      <table style={s.colTable}>
+      <WideTable style={s.colTable}>
         <thead>
           <tr>
             <th style={s.colTh}>Column</th>
@@ -73,7 +75,7 @@ function TableDetail({ table }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </WideTable>
 
       {table.sql && (
         <div style={s.sqlSection}>
@@ -92,6 +94,8 @@ function TableDetail({ table }) {
 }
 
 export default function DocsPanel() {
+  // One pane at a time on a phone: the list, or the table picked from it.
+  const phone = usePhone();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -113,7 +117,7 @@ export default function DocsPanel() {
         expanded[schema.name] = true;
       }
       setExpandedSchemas(expanded);
-      if (!selected && result.schemas?.length > 0 && result.schemas[0].tables.length > 0) {
+      if (!phone && !selected && result.schemas?.length > 0 && result.schemas[0].tables.length > 0) {
         setSelected(result.schemas[0].tables[0].full_name);
       }
     } catch (e) { setError(e.message || "Failed to load docs"); }
@@ -156,7 +160,7 @@ export default function DocsPanel() {
         )}
         {!loading && data && data.schemas.length > 0 && (
           <>
-            <div style={s.nav}>
+            {!(phone && selectedTable) && <div className="havn-one-pane" style={s.nav}>
               {data.schemas.map((schema) => (
                 <div key={schema.name}>
                   <button
@@ -181,10 +185,11 @@ export default function DocsPanel() {
                   ))}
                 </div>
               ))}
-            </div>
-            <div style={s.content}>
+            </div>}
+            {(!phone || selectedTable) && <div className="havn-doc" style={s.content}>
+              {phone && <button className="havn-back" type="button" onClick={() => setSelected(null)}>All tables</button>}
               <TableDetail table={selectedTable} />
-            </div>
+            </div>}
           </>
         )}
       </div>

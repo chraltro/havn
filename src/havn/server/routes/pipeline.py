@@ -912,18 +912,19 @@ def list_streams(request: Request) -> dict:
 
 
 @router.get("/api/history")
-def get_history(request: Request, conn: DbConn, limit: int = 50) -> list[dict]:
-    """Get run history."""
+def get_history(request: Request, conn: DbConn, limit: int = 50, skipped: bool = True) -> list[dict]:
+    """Get run history. ``skipped=false`` leaves out models that were found unchanged."""
     _require_permission(request, "read")
     ensure_meta_table(conn)
     rows = conn.execute(
         """
         SELECT run_id, run_type, target, status, started_at, duration_ms, rows_affected, error
         FROM _havn.run_log
+        WHERE ? OR status IS DISTINCT FROM 'skipped'
         ORDER BY started_at DESC
         LIMIT ?
         """,
-        [limit],
+        [skipped, limit],
     ).fetchall()
     return [
         {

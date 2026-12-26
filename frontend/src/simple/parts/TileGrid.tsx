@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { useCopy } from "../context";
-import type { Form, Size, Tile as TileData } from "../dashboards";
+import type { Form, Grain, Size, Tile as TileData } from "../dashboards";
 import { animate, reducedMotion, TRAVEL_MS } from "../motion";
 import Button from "./Button";
 import Tile, { PeriodNote, TileBody, TrustLine } from "./Tile";
@@ -8,7 +8,9 @@ import Tile, { PeriodNote, TileBody, TrustLine } from "./Tile";
 export interface Edits {
   move: (id: string, to: number) => void;
   form: (id: string, form: Form) => void;
+  step: (id: string, step: Grain) => void;
   size: (id: string, size: Size) => void;
+  rows: (id: string, rows: number) => void;
   rename: (id: string, title: string) => void;
   remove: (tile: TileData) => void;
 }
@@ -79,6 +81,10 @@ interface Drag {
   over: string | null;
   after: boolean;
 }
+
+const ROW_CHOICES = [5, 10, 20];
+/** As many as the server gives a tile. */
+const ALL_ROWS = 500;
 
 const EDGE = 80;
 
@@ -169,6 +175,35 @@ function EditedTile({ tile, at, total, edits, handle }: { tile: TileData; at: nu
             </select>
           </label>
         )}
+        {(tile.steps?.length ?? 0) > 1 && (
+          <label>
+            <span className="sv-sr">{t("tile.step")}</span>
+            <select className="sv-btn sv-btn-row" value={tile.step ?? ""} onChange={(e) => edits.step(tile.id, e.target.value as Grain)}>
+              {tile.steps!.map((s) => (
+                <option key={s} value={s}>
+                  {t(`step.${s}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {/* A pie and bars over time have no rows to choose between. */}
+        {(tile.form === "bars" ? (tile.bar_count ?? 0) : tile.form === "table" ? (tile.table?.row_count ?? 0) : 0) > ROW_CHOICES[0] && (
+          <label>
+            <span className="sv-sr">{t("tile.rows")}</span>
+            <select className="sv-btn sv-btn-row" value={tile.rows ?? 0} onChange={(e) => edits.rows(tile.id, Number(e.target.value))}>
+              <option value={0}>{t("tile.rows_auto")}</option>
+              {[...new Set([...ROW_CHOICES, ...(tile.rows && tile.rows < ALL_ROWS ? [tile.rows] : [])])]
+                .sort((a, b) => a - b)
+                .map((n) => (
+                  <option key={n} value={n}>
+                    {t("tile.rows_some", { count: n })}
+                  </option>
+                ))}
+              <option value={ALL_ROWS}>{t("tile.rows_all")}</option>
+            </select>
+          </label>
+        )}
         <label className="sv-tile-size">
           <span className="sv-sr">{t("tile.size")}</span>
           <select className="sv-btn sv-btn-row" value={tile.size} onChange={(e) => edits.size(tile.id, e.target.value as Size)}>
@@ -192,9 +227,9 @@ function EditedTile({ tile, at, total, edits, handle }: { tile: TileData; at: nu
           {t(sure ? "tile.remove_sure" : "tile.remove")}
         </Button>
       </div>
+      <PeriodNote tile={tile} />
       <TileBody tile={tile} />
       <div className="sv-tile-foot">
-        <PeriodNote tile={tile} />
         <TrustLine tile={tile} />
       </div>
     </article>
@@ -205,6 +240,7 @@ interface Props {
   tiles: TileData[];
   /** Given while the dashboard is being changed. */
   edits?: Edits | null;
+  /** Less in each tile: the front page has more than the dashboard to show. */
   plain?: boolean;
   /** Tiles lead to their answers. */
   links?: boolean;
@@ -233,9 +269,7 @@ export default function TileGrid({ tiles, edits, plain, links, children }: Props
 
   // While a tile is being changed its width is the one chosen for it.
   const sizes = tiles.map((x): Size => (x.form === "text" ? "wide" : x.size));
-  // The front page is two even columns, whatever the dashboard's own page makes of them.
-  const even = spans(sizes.map((): Size => "small"), 2);
-  const [six, two] = plain ? [even.map((n) => n * 3), even] : [sixths(sizes), spans(sizes, 2)];
+  const [six, two] = [sixths(sizes), spans(sizes, 2)];
   return (
     <ul className={`sv-grid-tiles${edits ? " sv-editing" : ""}`} ref={box}>
       {tiles.map((tile, i) => {

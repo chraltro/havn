@@ -4,7 +4,7 @@ import { st } from "./styles";
 
 export function AgentInput({
   selectedAgent, input, setInput, textareaRef, sendMessage, toggleMode, changeModel, isConnected,
-  isStreaming, permissionMode, selectedModel,
+  isStreaming, permissionMode, selectedModel, refused,
 }) {
   return (
     <div style={st.inputArea}>
@@ -18,7 +18,7 @@ export function AgentInput({
             sendMessage();
           }
         }}
-        placeholder={isConnected ? "Ask the agent\u2026" : "Connecting\u2026"}
+        placeholder={isConnected ? "Ask the agent\u2026" : refused ? "Not available" : "Connecting\u2026"}
         disabled={!isConnected}
         style={st.textarea}
         rows={3}

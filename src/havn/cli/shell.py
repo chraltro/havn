@@ -11,10 +11,6 @@ mirroring ``havn query``'s behavior at ``cli/query.py:_try_route_via_server``.
 
 from __future__ import annotations
 
-from havn.textio import read_project_text
-
-import os
-import sys
 import time
 from pathlib import Path
 from typing import Annotated, Optional
@@ -50,17 +46,13 @@ def shell(
     project_dir = _resolve_project(project_dir)
     config = _load_config(project_dir, env)
 
-    if not _warehouse_exists(config, project_dir):
+    server = _server_base(project_dir)
+    if server:
+        console.print(f"[dim]havn serve detected at {server}; queries will route through it.[/dim]")
+        runner = _ServerRunner(server)
+    elif not _warehouse_exists(config, project_dir):
         console.print("[yellow]No warehouse database found. Run a pipeline first.[/yellow]")
         raise typer.Exit(1)
-
-    server_info = _server_info(project_dir)
-    if server_info:
-        console.print(
-            f"[dim]havn serve detected at {server_info['host']}:{server_info['port']}; "
-            f"queries will route through it.[/dim]"
-        )
-        runner = _ServerRunner(server_info)
     else:
         try:
             conn = open_warehouse(config, project_dir, read_only=False)
@@ -246,101 +238,50 @@ class _LocalRunner:
 
 
 class _ServerRunner:
-    def __init__(self, info: dict) -> None:
-        self.host = info["host"]
-        self.port = info["port"]
+    def __init__(self, base: str) -> None:
+        self.base = base
 
     def execute(self, sql: str) -> tuple[list[str], list[tuple]]:
         import json as _json
         import urllib.error
         import urllib.request
 
-        body = _json.dumps({"sql": sql}).encode("utf-8")
+        from havn.engine import server_client
+
         req = urllib.request.Request(
-            f"http://{self.host}:{self.port}/api/query",
-            data=body,
-            headers={"Content-Type": "application/json"},
-            method="POST",
+            f"{self.base}/api/query", data=_json.dumps({"sql": sql}).encode("utf-8"),
+            headers=server_client.headers(), method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=300) as resp:
+            with server_client.open_request(req, 300) as resp:
                 data = _json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             try:
                 err_body = e.read().decode("utf-8")
             except Exception:
                 err_body = str(e)
-            raise RuntimeError(err_body)
+            raise RuntimeError(server_client.error_message(err_body, e.code))
         return data.get("columns", []), [tuple(r) for r in data.get("rows", [])]
 
     def close(self) -> None:
         pass
 
 
-def _server_info(project_dir: Path) -> dict | None:
-    import json as _json
+def _server_base(project_dir: Path) -> str | None:
+    """The address of a live server for this project, or None."""
+    import urllib.request
 
-    info_path = project_dir / ".havn" / "serve.json"
-    if not info_path.exists():
-        return None
-    try:
-        info = _json.loads(read_project_text(info_path))
-    except Exception:
-        return None
-    pid = info.get("pid")
-    if pid is not None and not _pid_alive(int(pid)):
-        try:
-            info_path.unlink()
-        except Exception:
-            pass
+    from havn.engine import server_client
+
+    base = server_client.find(project_dir)
+    if base is None:
         return None
     # Smoke-test the HTTP port; if it refuses we treat as no server.
     try:
-        import urllib.error
-        import urllib.request
-
-        urllib.request.urlopen(
-            f"http://{info.get('host', '127.0.0.1')}:{int(info.get('port', 3000))}/api/health",
-            timeout=2,
-        )
+        server_client.open_request(urllib.request.Request(f"{base}/api/health"), 2)
     except Exception:
         return None
-    return {
-        "host": info.get("host", "127.0.0.1"),
-        "port": int(info.get("port", 3000)),
-    }
-
-
-def _pid_alive(pid: int) -> bool:
-    if pid <= 0:
-        return False
-    if sys.platform == "win32":
-        # Match the Windows path used by `havn query`.
-        try:
-            import ctypes
-
-            kernel32 = ctypes.windll.kernel32
-            handle = kernel32.OpenProcess(0x1000, False, int(pid))
-            if not handle:
-                return False
-            try:
-                exit_code = ctypes.c_ulong(0)
-                if kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)) == 0:
-                    return False
-                return exit_code.value == 259
-            finally:
-                kernel32.CloseHandle(handle)
-        except Exception:
-            return True
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
+    return base
 
 
 # --- run + render ---

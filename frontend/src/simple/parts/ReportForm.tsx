@@ -1,0 +1,155 @@
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useCopy } from "../context";
+import { sentence, span } from "../format";
+import type { ReportChoices } from "../types";
+import Button from "./Button";
+import Field from "./Field";
+import Mark from "./Mark";
+
+type Choice = ReportChoices["answers"][number];
+
+const GROUPS = [
+  { kind: "month", label: "setup.months" },
+  { kind: "quarter", label: "setup.quarters" },
+  { kind: "ytd", label: "setup.years" },
+] as const;
+
+function Order({ answers, disabled, onChange }: { answers: Choice[]; disabled?: boolean; onChange: (a: Choice[]) => void }) {
+  const { t } = useCopy();
+  const list = useRef<HTMLUListElement>(null);
+  const moved = useRef<{ slug: string; up: boolean } | null>(null);
+  const [said, setSaid] = useState("");
+
+  // Moving a row takes the keyboard off its button. It goes back, or to the other button at the end of the list.
+  useLayoutEffect(() => {
+    if (!moved.current) return;
+    const row = list.current?.querySelector(`[data-slug=${JSON.stringify(moved.current.slug)}]`);
+    const [up, down] = row?.querySelectorAll<HTMLButtonElement>("button") ?? [];
+    const first = moved.current.up ? up : down;
+    (first?.disabled ? (moved.current.up ? down : up) : first)?.focus();
+    moved.current = null;
+  }, [answers]);
+
+  // Only what is in the report has a place in it, so a row moves past the ones that are not.
+  const inReport = answers.flatMap((a, i) => (a.selected ? [i] : []));
+  const move = (from: number, up: boolean) => {
+    const at = inReport.indexOf(from) + (up ? -1 : 1);
+    const to = inReport[at];
+    const next = [...answers];
+    [next[from], next[to]] = [next[to], next[from]];
+    moved.current = { slug: answers[from].slug, up };
+    setSaid(t("setup.moved", { title: answers[from].title, at: at + 1, total: inReport.length }));
+    onChange(next);
+  };
+  return (
+    <>
+      <ul className="sv-rows sv-order" ref={list}>
+        {answers.map((a, i) => (
+          <li key={a.slug} data-slug={a.slug}>
+            <label className="sv-option">
+              <input
+                type="checkbox"
+                checked={a.selected}
+                disabled={disabled}
+                onChange={(e) => onChange(answers.map((x) => (x === a ? { ...x, selected: e.target.checked } : x)))}
+              />
+              <span className="sv-option-name">{a.title}</span>
+              {a.kind === "as_of" && <span className="sv-option-text">{t("setup.as_of")}</span>}
+              {a.how && <span className="sv-option-text">{t("setup.made", { how: a.how })}</span>}
+              {a.failed && <span className="sv-option-text">{t("setup.failed")}</span>}
+            </label>
+            {a.selected && inReport.length > 1 && (
+              <>
+                <Button small disabled={disabled || i === inReport[0]} aria-label={t("setup.up_named", { title: a.title })} onClick={() => move(i, true)}>
+                  {t("setup.up")}
+                </Button>
+                <Button
+                  small
+                  disabled={disabled || i === inReport[inReport.length - 1]}
+                  aria-label={t("setup.down_named", { title: a.title })}
+                  onClick={() => move(i, false)}
+                >
+                  {t("setup.down")}
+                </Button>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="sv-sr" role="status">
+        {said}
+      </p>
+    </>
+  );
+}
+
+/** What a report is made with: the title, what the user chose, in order, and nothing else. */
+export const chosen = (r: ReportChoices) => ({
+  title: r.title,
+  company: r.company,
+  period: r.period,
+  answers: r.answers.filter((a) => a.selected).map((a) => a.slug),
+});
+
+interface Props {
+  value: ReportChoices;
+  onChange: (value: ReportChoices) => void;
+  disabled?: boolean;
+  /** Said by the period when it is not one the user asked for. */
+  periodNote?: string | null;
+}
+
+/** The choices of a report: its period, title, company, and the answers in it. */
+export default function ReportForm({ value, onChange, disabled, periodNote }: Props) {
+  const { locale, t } = useCopy();
+  const id = useId();
+  const set = (part: Partial<ReportChoices>) => onChange({ ...value, ...part });
+  return (
+    <>
+      <div className="sv-field">
+        <label htmlFor={`${id}-period`}>{t("setup.period")}</label>
+        <p id={`${id}-help`} className="sv-small">
+          {t("setup.period_help")}
+        </p>
+        <select
+          id={`${id}-period`}
+          aria-describedby={periodNote ? `${id}-help ${id}-note` : `${id}-help`}
+          value={value.period}
+          disabled={disabled}
+          onChange={(e) => set({ period: e.target.value })}
+        >
+          {GROUPS.map((g) => (
+            <optgroup key={g.kind} label={t(g.label)}>
+              {value.periods
+                .filter((p) => p.kind === g.kind)
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {sentence(span(locale, p))}
+                  </option>
+                ))}
+            </optgroup>
+          ))}
+        </select>
+        {periodNote && (
+          <p id={`${id}-note`} className="sv-line sv-note sv-below-field">
+            <Mark tone="warn" />
+            <span>{periodNote}</span>
+          </p>
+        )}
+      </div>
+      <Field field={{ name: "title", label: t("setup.name") }} value={value.title} maxLength={120} disabled={disabled} onChange={(title) => set({ title })} />
+      <Field
+        field={{ name: "company", label: t("setup.company") }}
+        value={value.company}
+        maxLength={120}
+        disabled={disabled}
+        onChange={(company) => set({ company })}
+      />
+      <section className="sv-section">
+        <h2>{t("setup.answers")}</h2>
+        <p>{t("setup.answers_help")}</p>
+        <Order answers={value.answers} disabled={disabled} onChange={(answers) => set({ answers })} />
+      </section>
+    </>
+  );
+}

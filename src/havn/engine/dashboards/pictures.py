@@ -1,0 +1,435 @@
+"""What a chart of an answer is drawn from: rows along an axis, and one or more series.
+
+The simple view's answer page, its tiles, its front page and its reports all
+draw this one shape, so that they show the same numbers::
+
+    {"form", "x", "grain", "rows": [[along, number, ...], ...],
+     "series": [{"name", "metric", "unit", "panel", "mark", "rest"}],
+     "names", "shown", "ends", "order"}
+
+Numbers in different units, or so far apart that one would lie flat, go in
+panels of their own under each other. Two scales in one chart are easy to
+misread, so that is only done when someone has asked for one chart: a series
+with ``"axis": "right"`` is then read against a scale of its own. Where a split
+has more names than colours, the first ones are shown and the rest is the
+whole minus them, so that the pieces always add up to the figure above. That
+takes a number that can be added up; for a share or an average the rest is
+left out, and ``names`` against ``shown`` says so.
+
+Everything is read through :class:`.tiles.Reader`, so masks and row policies hold.
+"""
+
+from __future__ import annotations
+
+import re
+from decimal import Decimal
+from typing import Any
+
+from havn.engine.dashboards import numbered
+from havn.engine.dashboards.forms import SPLITS, adds_up, asked_rows, axes_of, cut, ends, metrics_of, names_of
+
+#: Colours there are: a question can name this many.
+COLOURS = 8
+#: Names a split shows at once: as many as there are colours, else the first ``MOST`` and the rest together.
+MOST = 6
+#: Names along the axis of a chart that also splits them, when the question named no number.
+ALONG = 12
+#: Bars on an answer's own page, when the question named no number.
+BARS = 10
+PANELS = 3
+#: In one panel the smaller number has to be visible beside the larger.
+FAR_APART = 50
+#: Rows read to split an answer; more than this is no chart.
+READ = 100_000
+
+_PERCENT = re.compile(r"%|\bprosent|\bpercent|\bpct\b|_percent|_pct|_prosent", re.IGNORECASE)
+#: Words of a number that counts something else than money. They have no unit to write after it.
+_COUNTED = re.compile(r"\b(antall|number of|count|dager|days|måneder|months)\b", re.IGNORECASE)
+
+
+def units_of(answer: dict, metrics: dict, locale: str) -> dict[str, str | None]:
+    """What each of the answer's metrics counts: a unit, a blank for a plain count, None where nothing says it."""
+    from havn.engine.wizard.copy import pick
+    from havn.engine.wizard.plan import column_labels, unit
+
+    named = [str(m) for m in (answer.get("spec") or {}).get("metrics") or []]
+    given, labels, out = answer.get("units") or {}, column_labels(answer, locale), {}
+    for i, name in enumerate(named):
+        own = str(pick(given.get(name), locale) or "").strip() if isinstance(given, dict) else ""
+        if not own and i == 0:
+            own = unit(answer, locale) or ""
+        if not own and _PERCENT.search(f"{name} {labels.get(name.lower(), '')}"):
+            own = "%"
+        if not own and (_is_count(metrics.get(name)) or _COUNTED.search(labels.get(name.lower(), ""))):
+            own = " "
+        out[name] = own or None
+    return out
+
+
+def _is_count(metric: Any) -> bool:
+    from sqlglot import exp
+
+    from havn.engine.wizard import parts
+
+    tree = parts.expression(metric.measure) if metric is not None else None
+    found = parts.aggregates(tree) if tree is not None else []
+    return bool(found) and all(isinstance(a, exp.Count) for a in found) and not parts.is_ratio(tree)
+
+
+def _size(values: list) -> float:
+    return max((abs(float(v)) for v in values if v is not None), default=0.0)
+
+
+def panels(names: list[str], values: dict[str, list], units: dict[str, str | None]) -> dict[str, int]:
+    """Which panel each metric is drawn in; one that there is no room for is not in it."""
+    out: dict[str, int] = {}
+    held: list[tuple[str | None, float, float]] = []
+    for name in names:
+        size, own = _size(values[name]), units.get(name)
+        for i, (their, low, high) in enumerate(held):
+            low, high = (min(low, size), max(high, size)) if size else (low, high)
+            if their == own and (low == 0 or high / low <= FAR_APART):
+                held[i], out[name] = (their, low, high), i
+                break
+        else:
+            if len(held) < PANELS:
+                out[name] = len(held)
+                held.append((own, size, size))
+    return out
+
+
+def order_of(reader, dim: str) -> tuple[str, str]:
+    """``(order, metric)``: whether the names of ``dim`` stand by a number, lowest (``asc``) or highest first
+    (``desc``), or in an order of their own, such as age bands (``own``)."""
+    if sorted_by(reader, dim):
+        return "own", reader.metric
+    terms = reader.ordering({dim, *reader.spec.get("metrics", [])})
+    if not terms:
+        return "desc", reader.metric
+    if terms[0].field == dim:
+        return "own", reader.metric
+    return ("asc" if terms[0].direction == "asc" else "desc"), terms[0].field
+
+
+def sorted_by(reader, dim: str) -> str | None:
+    """Another column the names of ``dim`` are to stand by: customers "sorted by city"."""
+    dims = [d for d in reader.spec.get("dimensions") or [] if d != dim]
+    first = next(iter(reader.ordering({dim, *dims, *reader.spec.get("metrics", [])})), None)
+    return first.field if first is not None and first.field in dims else None
+
+
+def figure_of(answer: dict, metrics: dict, total: int | None, drawn: dict | None = None,
+              rows: int | None = None) -> dict | None:
+    """What the one number above a list is of, so that it is never read as something it is not.
+
+    ``{"kind": "all", "count", "adds"}`` for the whole list, added up (``adds``) or worked out as one, such as a margin.
+    ``{"kind": "listed", "count", "value", "of"}`` when the question named how many it wants: ``value`` is those
+    together, ``of`` how many there are.
+    ``{"kind": "none"}`` when the names have no number together, such as the highest price of each.
+    ``total`` is how many names there are, None when nobody counted, ``drawn`` the bars of the ones shown, and ``rows``
+    how many of them someone chose here.
+    """
+    from sqlglot import exp
+
+    from havn.engine.wizard import parts
+
+    name = str((answer.get("spec") or {}).get("metrics", [""])[0])
+    if total is not None and total < 2:
+        return None
+    adds = adds_up(answer, metrics, name)
+    metric = metrics.get(name)
+    tree = parts.expression(metric.measure) if metric is not None and not adds else None
+    found = parts.aggregates(tree) if tree is not None else []
+    if found and all(isinstance(a, (exp.Max, exp.Min, exp.ArgMax, exp.ArgMin, exp.AnyValue, exp.First, exp.Last)) for a in found):
+        return {"kind": "none"}
+    at = next((i for i, s in enumerate(drawn["series"], 1) if s["metric"] == name), None) if drawn else None
+    if adds and at and drawn["form"] == "bars" and (rows or asked_rows(answer)) and drawn["shown"] < drawn["names"]:
+        shown = [row[at] for row in drawn["rows"] if row[at] is not None]
+        if shown:
+            return {"kind": "listed", "count": len(shown), "value": sum(shown[1:], shown[0]), "of": drawn["names"],
+                    "order": drawn.get("order") or "desc", "ends": drawn.get("ends")}
+    return {"kind": "all", "count": total, "adds": adds}
+
+
+def all_or_none(value: Any, answer: dict) -> str | None:
+    """``"all"`` or ``"none"`` for a share that is the whole or nothing of it: 100 % looks like a number and says none."""
+    from havn.engine.wizard.plan import bounds
+
+    if value is None or [float(b) if b is not None else None for b in bounds(answer)] != [0, 100]:
+        return None
+    return {0: "none", 100: "all"}.get(round(float(value), 6))  # type: ignore[call-overload]
+
+
+def shown_unit(reader, name: str) -> str | None:
+    return (reader.units.get(name) or "").strip() or None
+
+
+def _metric(reader, metric: str, **more: Any) -> dict:
+    return {"name": metric, "metric": metric, "unit": shown_unit(reader, metric), "panel": 0, "mark": "column", "rest": False, **more}
+
+
+def _usable(reader, got: dict, names: list[str]) -> dict[str, list]:
+    """The columns of ``names`` that hold numbers. A mask on the second number hides that one, not the first."""
+    from havn.engine.dashboards.tiles import Unreadable, _number
+
+    out: dict[str, list] = {}
+    at = {c.lower(): i for i, c in enumerate(got["columns"])}
+    for name in names:
+        try:
+            out[name] = [_number(row[at[name.lower()]]) for row in got["rows"]]
+        except Unreadable:
+            if name == reader.metric:
+                raise
+    return out
+
+
+def along_time(reader, form: str) -> bool:
+    """Whether ``form`` of the answer has time along its axis."""
+    if form in ("bars", "pie") or not reader.grain:
+        return False
+    return not (form in SPLITS and reader.spec.get("dimensions")) or axes_of(reader.answer)[0] == reader.grain
+
+
+def metric_label(name: str, answer: dict, locale: str) -> str:
+    from havn.engine.wizard.plan import column_labels
+
+    return column_labels(answer, locale).get(name.lower()) or name.replace("_", " ").capitalize()
+
+
+def label(drawn: dict | None, answer: dict, locale: str) -> dict | None:
+    """``drawn`` with the answer's own word on every series that is a number of its own."""
+    if drawn and not drawn.get("split"):
+        for s in drawn["series"]:
+            s["label"] = metric_label(s["metric"], answer, locale)
+    if drawn and drawn.get("sorted_by"):
+        from havn.engine.wizard.plan import column_labels
+
+        drawn["sorted_label"] = column_labels(answer, locale).get(drawn["sorted_by"], drawn["sorted_by"])
+    return drawn
+
+
+_REST = {"nb": "Andre", "en": "Other"}
+_NONE = {"nb": "Ikke oppgitt", "en": "Not given"}
+
+
+def _word(value: Any, rest: bool, locale: str) -> str:
+    if value is None:
+        return (_REST if rest else _NONE).get(locale, "Other")
+    return str(value)
+
+
+def column_names(drawn: dict, locale: str) -> list[str]:
+    """The columns of ``drawn`` as a table, for the editor and published pages."""
+    return [drawn["x"], *(_word(s["name"], s["rest"], locale) for s in drawn["series"])]
+
+
+def named_rows(drawn: dict, locale: str) -> list[list]:
+    if drawn["grain"]:
+        return drawn["rows"]
+    last = len(drawn["rows"]) - 1
+    return [[_word(row[0], bool(drawn.get("rest")) and i == last, locale), *row[1:]] for i, row in enumerate(drawn["rows"])]
+
+
+def _filled(rows: list[list], grain: str | None) -> list[list]:
+    """``rows`` with an empty one where the data has no period."""
+    from havn.engine.dashboards.tiles import _day, _filled as fill
+
+    if not grain or not rows:
+        return rows
+    held = {_day(row[0]): row for row in rows}
+    empty = [None] * (len(rows[0]) - 1)
+    return [held.get(day) or [day, *empty] for day, _ in fill([(d, None) for d in held], grain)]
+
+
+def picture(reader, form: str, r=None, grain: str | None = None, rows: int | None = None, together: bool = False) -> dict | None:
+    """The chart of ``reader``'s answer as ``form`` over ``r``, with time per ``grain``; None when there is nothing to draw.
+
+    ``rows`` is how many bars to show; without it the number the question named, or :data:`BARS`. ``together`` when
+    someone asked for one chart, whatever its numbers count.
+    """
+    dims = reader.spec.get("dimensions") or []
+    if form in ("bars", "pie"):
+        return per_name(reader, form, r, rows)
+    if form in SPLITS and dims:
+        return split(reader, form, r, grain)
+    if form in ("column", "line", "combo", "stacked") and reader.grain:
+        return over_time(reader, form, r, grain or str(reader.grain), together)
+    return None
+
+
+def over_time(reader, form: str, r, grain: str, together: bool = False) -> dict | None:
+    """Every number of the answer per ``grain``."""
+    from havn.engine.ai.spec import OrderTerm
+    from havn.engine.dashboards.tiles import _day
+
+    names = metrics_of(reader.answer)
+    got = reader.rows(reader.sql(r, metrics=names, dimensions=[], grain=grain, order_by=[OrderTerm(grain, "desc")]))
+    got["rows"] = [row for row in reversed(got["rows"]) if row[0] is not None]
+    values = _usable(reader, got, names)
+    drawn = panels([n for n in names if n in values and any(v is not None for v in values[n])], values, reader.units)
+    if not drawn or not got["rows"]:
+        return None
+    if form == "stacked" and (any(min((v for v in values[n] if v is not None), default=0) < 0 for n in drawn) or set(drawn.values()) != {0}):
+        # A pile only says something when all of it is one kind of amount, and nothing is taken away.
+        form = "column"
+    # One chart has room for two scales, one on each side.
+    right = {n for n, panel in drawn.items() if panel == 1} if together else set()
+    series = []
+    for i, (name, panel) in enumerate(drawn.items()):
+        # A share has no length of its own to stand up from zero with, beside amounts that do.
+        line = form == "line" or (form == "combo" and i > 0) or (reader.units.get(name) == "%" and len(set(drawn.values())) > 1)
+        # Columns of two scales beside each other would be held against each other.
+        line = line or name in right
+        series.append(_metric(reader, name, panel=max(panel - 1, 0) if right else panel, **({"axis": "right"} if name in right else {}),
+                              mark="line" if line else "stack" if form == "stacked" else "column"))
+    return {"form": form, "x": grain, "grain": grain, "series": series, "names": None, "shown": None, "order": "own",
+            "rows": _filled([[_day(row[0]), *(values[n][i] for n in drawn)] for i, row in enumerate(got["rows"])], grain)}
+
+
+def per_name(reader, form: str, r, rows: int | None = None) -> dict | None:
+    """Every number of the answer per name, in the answer's own order or largest first."""
+    dim = names_of(reader.answer)
+    if dim is None:
+        return None
+    from havn.engine.ai.spec import OrderTerm
+
+    names = metrics_of(reader.answer)
+    order, by = order_of(reader, dim)
+    beside = sorted_by(reader, dim)
+    got = None
+    if beside:
+        got = reader.rows(reader.sql(r, metrics=names, dimensions=[dim, beside], grain=None,
+                                     order_by=[*reader.ordering({beside, *names}), OrderTerm(dim, "asc")]))
+        if len({row[0] for row in got["rows"]}) < len(got["rows"]):
+            # A name that is there under two of them has no one place in that order.
+            got, beside, order = None, None, "desc"
+    got = got or reader.rows(reader.sql(r, metrics=names, dimensions=[dim], grain=None,
+                                        order_by=reader.ordering({dim, *names}) or [OrderTerm(names[0])]))
+    values = _usable(reader, got, names)
+    kept = [i for i, v in enumerate(values[names[0]]) if v is not None]
+    if not kept:
+        return None
+    labels = [row[0] for row in got["rows"]]
+    shown_as = numbered.names(labels, dim in (reader.answer.get("numbered") or []))
+    labels = [shown_as.get(v, v) for v in labels]
+    asked = rows or asked_rows(reader.answer)
+    base = {"x": dim, "grain": None, "order": order, "by": by, "names": len(kept)}
+    first = values[names[0]]
+    if form == "pie":
+        parts = [(labels[i], first[i]) for i in kept]
+        if adds_up(reader.answer, reader.metrics, names[0]) and all(v >= 0 for _, v in parts) and any(v > 0 for _, v in parts):
+            most = min(asked, COLOURS) if asked else len(parts) if len(parts) <= COLOURS else MOST
+            shown = parts[:most]
+            out = [[k, v] for k, v in shown]
+            if len(parts) > len(shown):
+                out.append([None, _left(sum(v for _, v in parts), [v for _, v in shown])])
+            return {**base, "form": "pie", "shown": len(shown), "rest": len(parts) > len(shown), "rows": out,
+                    "series": [_metric(reader, names[0], mark="slice")]}
+    if beside:
+        at = [c.lower() for c in got["columns"]].index(beside.lower())
+        # The order can only be followed when what it is by can be read.
+        labels = [v if row[at] is None else f"{v}, {row[at]}" for v, row in zip(labels, got["rows"])]
+    first_last = ends(reader.answer, len(kept), order, BARS, rows)
+    kept = cut(kept, first_last)
+    # The bars are of the number they stand in order by.
+    names.sort(key=lambda n: order != "own" and n != by)
+    drawn = panels([n for n in names if n in values], values, reader.units)
+    return {**base, "form": "bars", "shown": len(kept), "rest": False, "ends": list(first_last) if first_last[1] else None,
+            **({"sorted_by": beside} if beside else {}),
+            "series": [_metric(reader, n, panel=p) for n, p in drawn.items()],
+            "rows": [[labels[i], *(values[n][i] for n in drawn)] for i in kept]}
+
+
+def _left(whole: Any, shown: list) -> Any:
+    """``whole`` less what is shown, with the noise a float subtraction leaves taken off."""
+    left = whole - sum((v for v in shown if v is not None), type(whole)(0))
+    return left if isinstance(left, Decimal) or abs(left) > abs(whole) * 1e-9 else 0
+
+
+def split(reader, form: str, r, grain: str | None) -> dict | None:
+    """The answer's first number along time or one dimension, with a series per name of another."""
+    from havn.engine.ai.spec import OrderTerm
+    from havn.engine.dashboards.tiles import _day, _number
+
+    along, by = axes_of(reader.answer)
+    own = reader.spec.get("grain")
+    if along is None or by is None:
+        return None
+    timed, over = along == own, by == own
+    metric = metrics_of(reader.answer)[0]
+    adds = adds_up(reader.answer, reader.metrics, metric)
+    grain = (grain or own) if timed or over else None
+    x, s = (grain if timed else along), (grain if over else by)
+    dims = [d for d in (None if timed else along, None if over else by) if d]
+
+    def read(dimensions: list[str], per: str | None, order: list) -> list[list]:
+        got = reader.rows(reader.sql(r, metrics=[metric], dimensions=dimensions, grain=per, order_by=order), limit=READ)
+        if got["truncated"]:
+            raise OverflowError("too many rows to split")
+        at = {c.lower(): i for i, c in enumerate(got["columns"])}
+        keys = [at[k.lower()] for k in (x, s) if k.lower() in at]
+        day = at.get(str(per).lower())
+        return [[*(_day(row[i]) if i == day and row[i] is not None else row[i] for i in keys),
+                 _number(row[at[metric.lower()]])] for row in got["rows"]]
+
+    def ranked(dim: str) -> tuple[list, str]:
+        order, _ = order_of(reader, dim)
+        terms = reader.ordering({dim, metric}) or [OrderTerm(metric)]
+        return [k for k, v in read([dim], None, terms) if v is not None], order
+
+    # What stands along the axis.
+    count, first_last, picked = None, (0, 0), False
+    if timed:
+        keys = sorted({k for k, _ in read([], grain, []) if k is not None})
+        order = "own"
+    else:
+        every, order = ranked(along)
+        count = len(every)
+        first_last = ends(reader.answer, count, order, ALONG)
+        keys = cut(every, first_last)
+    # Its series.
+    if over:
+        names = sorted({k for k, _ in read([], grain, []) if k is not None})
+        total, names, held = len(names), names[-COLOURS:], "own"
+    else:
+        names, held = ranked(by)
+        total, asked = len(names), asked_rows(reader.answer) if timed else None
+        most = min(asked, COLOURS) if asked else total if total <= COLOURS else MOST
+        if held == "own" and total > most:
+            big = {k for k, _ in sorted(read([by], None, []), key=lambda p: -(p[1] or 0))[:most]}
+            names = [k for k in names if k in big]
+        names = names[:most]
+    cells: dict[tuple, Any] = {}
+    for k, name, v in read(dims, grain, []):
+        if (k, name) in cells:
+            # Two names a mask made alike cannot be told apart, so there is nothing to split by.
+            return None
+        cells[k, name] = v
+    if not timed and len(keys) < count:
+        # A group with a colour in the key and no bar in the chart is a promise not kept.
+        seen = {n for k, n in cells if k in set(keys)}
+        lost = [k for k in every if any((k, n) in cells for n in names if n not in seen)]
+        if lost and len(lost) <= ALONG:
+            wanted = {*keys, *lost}
+            keys, first_last, picked = [k for k in every if k in wanted], (0, 0), True
+    rest = adds and not over and total > len(names)
+    whole = dict(read([d for d in dims if d != by], grain if timed else None, [])) if rest else {}
+    along_as = {} if timed else numbered.names(every, along in (reader.answer.get("numbered") or []))
+    names_as = {} if over else numbered.names({n for _, n in cells}, by in (reader.answer.get("numbered") or []))
+    rows = []
+    for k in keys:
+        row = [cells.get((k, n)) for n in names]
+        rows.append([along_as.get(k, k), *row, *([_left(whole[k], row) if whole.get(k) is not None else None] if rest else [])])
+    if not rows or not names:
+        return None
+    if form == "stacked100" and any(v is not None and v < 0 for row in rows for v in row[1:]):
+        form = "stacked"
+    mark = "line" if form == "lines" else "column" if form == "grouped" else "stack"
+    series = [_metric(reader, metric, name=names_as.get(n, n), mark=mark) for n in names]
+    if rest:
+        series.append(_metric(reader, metric, name=None, mark=mark, rest=True))
+    return {"form": form, "x": x, "grain": grain if timed else None, "split": by, "split_grain": grain if over else None,
+            "rows": _filled(rows, grain if timed else None), "series": series, "names": total, "shown": len(names), "order": order,
+            "split_order": "last" if over else "asc" if held == "asc" else "desc", "along": count, "along_shown": None if timed else len(keys),
+            "ends": list(first_last) if first_last[1] else None, "picked": picked and len(keys) < (count or 0)}
+

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { api } from "./api";
+import { hasQuery } from "./widgetSource";
 
 const DashboardContext = createContext(null);
 
@@ -187,7 +188,7 @@ export function DashboardProvider({ children }) {
     // Mark all as loading
     const loadingState = {};
     for (const w of dashboard.widgets || []) {
-      if (w.sql_query) {
+      if (hasQuery(w)) {
         loadingState[w.id] = { ...widgetData[w.id], loading: true, error: null };
       }
     }
@@ -214,7 +215,7 @@ export function DashboardProvider({ children }) {
       setWidgetData(prev => {
         const next = { ...prev };
         for (const w of dashboard.widgets || []) {
-          if (w.sql_query && next[w.id]) {
+          if (hasQuery(w) && next[w.id]) {
             next[w.id] = { ...next[w.id], loading: false, error: e.message || "Batch query failed" };
           }
         }
@@ -295,7 +296,7 @@ export function DashboardProvider({ children }) {
   // Auto-refresh on filter/parameter/crossFilter changes (debounced)
   const filterDebounceRef = useRef(null);
   useEffect(() => {
-    if (!dashboard || !dashboard.widgets?.some(w => w.sql_query)) return;
+    if (!dashboard || !dashboard.widgets?.some(hasQuery)) return;
     if (filterDebounceRef.current) clearTimeout(filterDebounceRef.current);
     filterDebounceRef.current = setTimeout(() => refreshAllRef.current(), 300);
     return () => { if (filterDebounceRef.current) clearTimeout(filterDebounceRef.current); };

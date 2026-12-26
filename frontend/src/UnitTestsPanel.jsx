@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { api } from "./api";
 import { clickable } from "./a11y";
+import WideTable from "./WideTable";
 
 const STATUS_COLORS = {
   pass: "var(--havn-green)",
@@ -23,7 +24,7 @@ export function RowDiffTable({ label, rows, total, color }) {
       <div style={{ ...st.rowDiffTitle, color }}>
         {label} ({total})
       </div>
-      <table style={st.table}>
+      <WideTable style={st.table}>
         <thead>
           <tr>
             {columns.map((c) => (
@@ -44,7 +45,7 @@ export function RowDiffTable({ label, rows, total, color }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </WideTable>
       {total > rows.length && (
         <div style={st.dim}>... and {total - rows.length} more</div>
       )}
@@ -162,7 +163,7 @@ export default function UnitTestsPanel() {
         )}
 
         {rows.length > 0 && (
-          <table style={st.table}>
+          <WideTable style={st.table}>
             <thead>
               <tr>
                 <th style={{ ...st.thSticky, width: 70 }}>Status</th>
@@ -239,7 +240,7 @@ export default function UnitTestsPanel() {
                 );
               })}
             </tbody>
-          </table>
+          </WideTable>
         )}
       </div>
     </div>

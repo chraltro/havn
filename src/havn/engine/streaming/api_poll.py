@@ -33,10 +33,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlparse, urlunparse, parse_qs
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 import duckdb
 
+from havn.connectors.web import open_url
 from havn.engine.cdc import ensure_cdc_table, get_watermark, update_watermark
 from havn.engine.utils import validate_identifier
 
@@ -102,7 +103,7 @@ def _build_headers(config: dict) -> dict:
             headers.update(extra)
     auth = config.get("auth_header")
     if auth:
-        headers["Authorization"] = auth
+        headers[config.get("key_header") or "Authorization"] = auth
     return headers
 
 
@@ -115,7 +116,7 @@ def _fetch_once(url: str, method: str, headers: dict, timeout: int) -> object:
     for attempt in range(_MAX_RETRIES):
         try:
             req = Request(url, method=method, headers=headers)
-            with urlopen(req, timeout=timeout) as resp:
+            with open_url(req, timeout=timeout) as resp:
                 raw = resp.read()
                 return json.loads(raw)
         except HTTPError as exc:

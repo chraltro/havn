@@ -10,7 +10,7 @@ const join = (a: ReportText, b: ReportText): ReportText => ({
   ...b,
   ...(a.comments || b.comments ? { comments: { ...a.comments, ...b.comments } } : {}),
 });
-const empty = (t: ReportText) => !Object.keys(t).length;
+const empty = (t: ReportText) => t.summary === undefined && !t.comments;
 
 /**
  * Saves words as they are typed. One request at a time, so an older one never

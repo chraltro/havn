@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import secrets
+import threading
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -87,7 +88,10 @@ class Ctx:
     def __init__(self, rt: Runtime, session: Session, user: dict) -> None:
         self.rt = rt
         self.session = session
-        self.user = user
+        # Reads and runs scripts without the masks made in the simple view (engine/governance/viewer.py).
+        self.user = {**user, "simple_view": True}
+        #: While a job runs, what it reports progress to and hears of a cancel from.
+        self.handle: jobs.JobHandle | None = None
 
     @property
     def data(self) -> dict:
@@ -106,7 +110,8 @@ class State:
     name: str
     step: Callable[[Ctx], dict]
     handle: Callable[[Ctx, Answer], Go] | None = None
-    #: Background work: ``job(ctx, handle) -> next state``.
+    #: Background work: ``job(ctx, handle) -> next state``. ``kind/state`` goes on in
+    #: another flow, which starts there with the data the job left.
     job: Callable[[Ctx, jobs.JobHandle], str] | None = None
     #: Task list of a job state: ``[(id, copy key)]``.
     tasks: Callable[[Ctx], list[tuple[str, str]]] | None = None
@@ -128,8 +133,8 @@ class Flow:
     #: Copy key shown when a permission is missing.
     forbidden_key: str = "needs_editor"
     identifiers: Callable[[Ctx], list[str]] = field(default=lambda ctx: [])
-    #: For a session about one existing source: puts it in ``ctx.data`` and
-    #: returns the state to start in. Raises KeyError for a source that is not there.
+    #: For a session about one existing source, dashboard or saved answer: puts it in ``ctx.data``
+    #: and returns the state to start in. Raises KeyError for one that is not there.
     begin: Callable[[Ctx, str], str] | None = None
     #: Removes what a session built and nobody confirmed. Runs in the background when it is cancelled.
     abandon: Callable[[Ctx], None] | None = None
@@ -154,21 +159,28 @@ def flow_for(kind: str) -> Flow:
 
 
 _builtin_loaded = False
+_builtin_lock = threading.RLock()
 
 
 def _load_builtin_flows() -> None:
     global _builtin_loaded
     if _builtin_loaded:
         return
-    _builtin_loaded = True
     import importlib
 
-    for name in ("new_source", "new_question", "new_dashboard", "remove_source"):
-        try:
-            importlib.import_module(f"havn.engine.wizard.flows.{name}")
-        except ModuleNotFoundError as e:
-            if e.name != f"havn.engine.wizard.flows.{name}":
-                raise
+    # Requests that come at the same moment wait for the first one's import: until
+    # it is done, a flow that is not read yet looks like one that does not exist.
+    with _builtin_lock:
+        if _builtin_loaded:
+            return
+        for name in ("new_source", "new_question", "new_dashboard", "remove_source", "load_source", "explain_answer", "draft_report",
+                     "new_report"):
+            try:
+                importlib.import_module(f"havn.engine.wizard.flows.{name}")
+            except ModuleNotFoundError as e:
+                if e.name != f"havn.engine.wizard.flows.{name}":
+                    raise
+        _builtin_loaded = True
 
 
 # ---------------------------------------------------------------------------
@@ -283,7 +295,7 @@ def _start_job(rt: Runtime, session_id: str, user: dict) -> None:
         if job.get("status") != "running":
             return _abandon(ctx)  # cancelled before the thread got going
         state = flow.states[job["state"]]
-        handle = jobs.JobHandle(rt.project_dir, session_id, job["id"])
+        handle = ctx.handle = jobs.JobHandle(rt.project_dir, session_id, job["id"])
         next_state: str | None = None
         problem: str | None = None
         final = False
@@ -323,6 +335,10 @@ def _end_job(ctx: Ctx, fresh: Session, next_state: str | None, problem: str | No
     fresh.job["finished_at"] = sessions.now()
     fresh.job["tasks"] = [dict(x) for x in (fresh.step.get("props") or {}).get("tasks", fresh.job.get("tasks", []))]
     ctx.session = fresh
+    if next_state and "/" in next_state:
+        # The session is the other flow's from here, so "back" leads to where that one starts.
+        fresh.kind, next_state = next_state.split("/", 1)
+        fresh.history = [{"state": flow_for(fresh.kind).start, "at": sessions.now()}]
     if problem:
         _to_problem(ctx, failed, problem, final=final)
     else:
@@ -398,11 +414,16 @@ def mark_interrupted(rt: Runtime) -> None:
 
 
 def create(rt: Runtime, kind: str, user: dict, locale: str, *, source: str | None = None) -> Session:
-    """Start a session. ``source`` names the connection it is about, for a flow that has ``begin``."""
+    """Start a session. ``source`` is the connection, dashboard or answer it is about, for a flow that has ``begin``."""
     flow = flow_for(kind)
     _check_permissions(flow, user, locale)
     mark_interrupted(rt)
     sessions.prune(rt.project_dir)
+    for old in sessions.left_behind(rt.project_dir):
+        try:
+            cancel(rt, old.id, {"username": old.user, "role": "admin"})
+        except Exception:  # noqa: BLE001 - it waits for the next one; the session asked for must still start
+            logger.warning("What session %s left behind could not be removed", old.id, exc_info=True)
     s = Session(id=sessions.new_id(), kind=kind, user=str(user.get("username") or "local"), locale=locale)
     with sessions.lock_for(s.id):
         ctx = Ctx(rt, s, user)
@@ -487,7 +508,7 @@ def cancel(rt: Runtime, session_id: str, user: dict, *, unused: bool = False) ->
         s.revision += 1
         sessions.save(rt.project_dir, s)
     if not running and flow_for(s.kind).abandon is not None and any(
-            s.data.get(k) for k in ("build", "unfinished", "upload", "placed")):
+            s.data.get(k) for k in ("build", "before", "unfinished", "fresh", "upload", "placed", "staged")):
         ctx = Ctx(rt, sessions.load(rt.project_dir, session_id), user)
         jobs.start(session_id, lambda: _abandon(ctx), after=True)
     return s

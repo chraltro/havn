@@ -399,7 +399,7 @@ class TestCodexAdapter:
             async def wait(self) -> int:
                 return 0
 
-        async def fake_spawn(cmd, cwd=None, stdin=None):
+        async def fake_spawn(cmd, cwd=None, stdin=None, launch=None):
             captured_cmds.append(list(cmd))
             return FakeProcess("thread-abc-123")
 

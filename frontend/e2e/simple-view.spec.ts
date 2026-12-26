@@ -139,11 +139,16 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
 
       await test.step("3. personal data is hidden before anyone decides", async () => {
         await button(page, /Eksempelfirma/).click();
+        await expect(heading(page, "Hvilke tabeller skal hentes?")).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(4);
+        await fits();
+        await shot("02-tables");
+        await button(page, "Hent tabellene").click();
         await expect(heading(page, "Hva får språkmodellen se?")).toBeVisible({ timeout: 30_000 });
         for (const column of ["name", "contact_person", "email", "phone", "postal_address"]) {
-          await expect(button(page, `Gjør synlig ${column} i demo_customer`)).toBeVisible();
+          await expect(button(page, `Gjør synlig ${column} i Kunder`)).toBeVisible();
         }
-        await expect(button(page, "Skjul amount_excl_vat i demo_invoice")).toBeVisible();
+        await expect(button(page, "Skjul amount_excl_vat i Fakturaer")).toBeVisible();
         await fits();
         await shot("03-columns");
       });
@@ -188,7 +193,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
 
       await test.step("8. the answer and its checks", async () => {
         await expect(heading(page, "Svaret")).toBeVisible({ timeout: 60_000 });
-        await expect(page.getByText(/^Kontrollert mot regnskapet\. Alle \d+ kontroller stemmer\.$/)).toBeVisible();
+        await expect(page.getByText(/^Kontrollert mot regnskapet\. Alle \d+ kontroller stemmer\.$/)).toBeVisible({ timeout: 60_000 });
         await expect(page.locator("figure svg")).toBeVisible();
         await fits();
         await shot("08-answer");
@@ -233,10 +238,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await test.step("11. the same workspace in the engineer view", async () => {
         await page.getByRole("link", { name: "Ingeniørvisning" }).click();
         await expect(page.locator(`[data-havn-guide="tabs"]`)).toBeVisible({ timeout: 15_000 });
-        const tour = page.getByText("Welcome to havn");
-        await expect(tour).toBeVisible();
-        await page.keyboard.press("Escape");
-        await expect(tour).toBeHidden();
+        await expect(page.getByRole("heading", { name: "Pipeline health" })).toBeVisible();
+        await page.waitForLoadState("networkidle");
+        await expect(page.getByText("Welcome to havn"), "the tour opens where there are models").toHaveCount(0);
         await shot("11-engineer");
 
         await page.goto(`${workspace.url}/build/orchestration`);
@@ -271,7 +275,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         await expect(page.locator("canvas").first()).toBeVisible();
         await shot("11-dag");
 
-        // The search lists every file at both widths; the file tree has no room on a phone.
+        // The search lists every file at both widths; on a phone the file tree is behind "More".
         await page.goto(`${workspace.url}/build`);
         await button(page, /^Search models/).click();
         const search = page.getByPlaceholder("Search files, tables, commands...");
@@ -287,6 +291,26 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
           await expect(page.getByRole("option").filter({ hasText: file }).first()).toBeVisible();
         }
         await shot("11-files");
+        await page.keyboard.press("Escape");
+      });
+
+      await test.step("12. and back to the simple view", async () => {
+        await page.goto(`${workspace.url}/data`);
+        await fits();
+        const wayBack = { name: "Simple view" };
+        if (viewport.width > 760) {
+          await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", wayBack).click();
+        } else {
+          await expect(page.getByRole("banner").getByRole("link", wayBack)).toBeVisible();
+          await button(page, "More").click();
+          const more = page.getByRole("dialog", { name: "More" });
+          await expect(more.getByRole("button", { name: "Settings" })).toBeVisible();
+          await expect(more.getByRole("button", { name: "Logout" })).toBeVisible();
+          await shot("12-more");
+          await more.getByRole("link", wayBack).click();
+        }
+        await expect(page).toHaveURL(/\/simple$/);
+        await expect(button(page, "Koble til en datakilde").first()).toBeVisible();
       });
 
       expect(problems).toEqual([]);

@@ -5,6 +5,7 @@ export type Route =
   | { page: "wizard"; id: string }
   | { page: "answer"; slug: string }
   | { page: "sources"; source: string | null }
+  | { page: "settings" }
   | { page: "dashboards" }
   | { page: "dashboard"; id: string }
   | { page: "present"; id: string }
@@ -28,6 +29,7 @@ export function matchRoute(pathname: string, search = ""): Route {
   if (parts.length === 1 && parts[0] === "sources") {
     return { page: "sources", source: new URLSearchParams(search).get("columns") };
   }
+  if (parts.length === 1 && parts[0] === "settings") return { page: "settings" };
   if (parts.length === 1 && parts[0] === "d") return { page: "dashboards" };
   if (parts.length === 3 && parts[0] === "d" && parts[2] === "present") {
     const id = decode(parts[1]);

@@ -452,6 +452,29 @@ def test_diff_samples_are_masked_for_role(project):
     assert diff["sample_removed"] and all(r["region"] != "north" for r in diff["sample_removed"])
 
 
+def test_diff_samples_are_left_out_when_the_change_reads_a_masked_table(project):
+    from havn.engine.masking import create_policy, ensure_masking_table
+
+    rw = duckdb.connect(str(project / "warehouse.duckdb"))
+    ensure_masking_table(rw)
+    create_policy(rw, schema_name="landing", table_name="orders", column_name="region",
+                  method="redact", exempted_roles=["admin"])
+    rw.close()
+    content = BRONZE.replace("amount, status", "amount, region.upper() AS status")
+    assert content != BRONZE
+    reports = {}
+    for role in ("viewer", "admin"):
+        cs = create_change_set(project, [{"path": "transform/bronze/orders.sql", "content": content}], source="test")
+        conn = duckdb.connect(str(project / "warehouse.duckdb"), read_only=True)
+        try:
+            reports[role] = verify_and_store(project, cs.id, conn=conn, role=role).report
+        finally:
+            conn.close()
+    assert "NORTH" in json.dumps(reports["admin"]["diffs"], default=str)
+    assert "NORTH" not in json.dumps(reports["viewer"]["diffs"], default=str)
+    assert reports["viewer"]["diffs"][0]["samples_withheld"] is True
+
+
 # ---------------------------------------------------------------------------
 # Agent sidebar review mode
 # ---------------------------------------------------------------------------
@@ -503,7 +526,7 @@ def _receive_until(ws, predicate, limit=20):
 
 
 def test_review_mode_produces_verified_change_set(client, project):
-    from havn.engine.agents import registry
+    from havn.engine.agents import confine, registry
 
     original = registry.AGENT_REGISTRY.copy()
     registry.AGENT_REGISTRY["editor"] = EditingAdapter
@@ -511,7 +534,8 @@ def test_review_mode_produces_verified_change_set(client, project):
     try:
         with client.websocket_connect("/ws/agent") as ws:
             ws.send_json({"type": "start", "agent": "editor", "mode": "review"})
-            assert ws.receive_json() == {"type": "ready", "agent": "editor", "mode": "review"}
+            assert ws.receive_json() == {"type": "ready", "agent": "editor", "mode": "review",
+                                         "confined": confine.abi_version() >= 1}
             adapter = EditingAdapter.instances[-1]
             assert adapter.path != project and "Review mode" in adapter.prompt
             assert (adapter.path / "transform/gold/revenue.sql").exists()

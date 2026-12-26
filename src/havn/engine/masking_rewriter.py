@@ -1,9 +1,9 @@
 """Pre-query SQL rewriting for column-level masking.
 
-Rewrites SQL *before* execution to inject masking expressions at the
-column-reference level, preventing alias-based bypass.  Falls back to
-post-query masking (``masking.apply_masking``) when SQLGlot cannot
-parse the query.
+Rewrites SQL *before* execution so that a table with a masked column is read
+through its masks (:mod:`havn.engine.governance.source`): no spelling of a
+column reaches the value.  Refuses what would give a meaningless answer, such
+as a filter on a masked column.
 """
 
 from __future__ import annotations
@@ -23,26 +23,40 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # SQL expression builders -- one per masking method
 # ---------------------------------------------------------------------------
-# Each builder receives the column SQL string and the policy's
-# ``method_config`` dict and returns a DuckDB SQL expression string.
+# Each builder receives the column SQL string, the policy's ``method_config``
+# and the column's type, and returns a DuckDB SQL expression. They run on
+# every row of the table, so none of them may raise: a cast that fails puts
+# the raw value in the error message.
 
 
-def _sql_hash(col: str, cfg: dict) -> str:
-    return f"LEFT(SHA256(CAST({col} AS VARCHAR))::VARCHAR, 8)"
+def _text(col: str) -> str:
+    return f"CAST({col} AS VARCHAR)"
 
 
-def _sql_redact(col: str, cfg: dict) -> str:
-    return "'***'"
+def _literal(value: Any) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
 
 
-def _sql_null(col: str, cfg: dict) -> str:
+def _unless_null(col: str, masked: str) -> str:
+    return f"CASE WHEN {col} IS NULL THEN NULL ELSE {masked} END"
+
+
+def _sql_hash(col: str, cfg: dict, col_type: str = "") -> str:
+    return f"LEFT(SHA256({_text(col)})::VARCHAR, 8)"
+
+
+def _sql_redact(col: str, cfg: dict, col_type: str = "") -> str:
+    return _unless_null(col, "'***'")
+
+
+def _sql_null(col: str, cfg: dict, col_type: str = "") -> str:
     return "NULL"
 
 
-def _sql_partial(col: str, cfg: dict) -> str:
-    show_first = int(cfg.get("show_first", 0))
-    show_last = int(cfg.get("show_last", 0))
-    c = f"CAST({col} AS VARCHAR)"
+def _sql_partial(col: str, cfg: dict, col_type: str = "") -> str:
+    show_first = max(0, int(cfg.get("show_first", 0)))
+    show_last = max(0, int(cfg.get("show_last", 0)))
+    c = _text(col)
     if show_first == 0 and show_last == 0:
         return f"REPEAT('*', LENGTH({c}))"
     parts = []
@@ -56,103 +70,92 @@ def _sql_partial(col: str, cfg: dict) -> str:
     return " || ".join(parts)
 
 
-def _sql_email(col: str, cfg: dict) -> str:
-    c = f"CAST({col} AS VARCHAR)"
-    return (
+def _sql_email(col: str, cfg: dict, col_type: str = "") -> str:
+    c = _text(col)
+    return _unless_null(col, (
         f"CASE WHEN {c} LIKE '%@%' "
-        f"THEN '***' || SUBSTRING({c} FROM POSITION('@' IN {c})) "
+        f"THEN '***@' || SPLIT_PART({c}, '@', -1) "
         f"ELSE '***' END"
-    )
+    ))
 
 
-def _sql_phone(col: str, cfg: dict) -> str:
+def _sql_phone(col: str, cfg: dict, col_type: str = "") -> str:
     show_last = int(cfg.get("show_last", 4))
-    c = f"CAST({col} AS VARCHAR)"
-    return f"'***' || RIGHT({c}, {show_last})"
+    return f"'***' || RIGHT({_text(col)}, {show_last})"
 
 
-def _sql_credit_card(col: str, cfg: dict) -> str:
-    show_last = int(cfg.get("show_last", 4))
-    c = f"REGEXP_REPLACE(CAST({col} AS VARCHAR), '[^0-9]', '', 'g')"
+def _sql_credit_card(col: str, cfg: dict, col_type: str = "") -> str:
+    show_last = max(0, int(cfg.get("show_last", 4)))
+    c = f"REGEXP_REPLACE({_text(col)}, '[^0-9]', '', 'g')"
     return (
-        f"REPEAT('*', GREATEST(LENGTH({c}) - {show_last}, 0)) || "
-        f"RIGHT({c}, {show_last})"
-    )
+        f"CASE WHEN LENGTH({c}) <= {show_last} THEN REPEAT('*', {show_last}) "
+        f"ELSE REPEAT('*', LENGTH({c}) - {show_last}) || RIGHT({c}, {show_last}) END"
+    ) if show_last else f"REPEAT('*', LENGTH({c}))"
 
 
-def _sql_first_initial(col: str, cfg: dict) -> str:
-    # Simplified: first char + '.' -- complex multi-word logic stays in
-    # post-query fallback for exact parity. This covers the common case.
-    c = f"CAST({col} AS VARCHAR)"
-    return f"LEFT({c}, 1) || '.'"
+def _sql_first_initial(col: str, cfg: dict, col_type: str = "") -> str:
+    c = f"TRIM({_text(col)})"
+    return _unless_null(col, (
+        f"CASE WHEN {c} = '' THEN '***' "
+        f"ELSE UPPER(RTRIM(REGEXP_REPLACE({c}, '(\\S)\\S*\\s*', '\\1. ', 'g'))) END"
+    ))
 
 
-def _sql_ip_address(col: str, cfg: dict) -> str:
-    keep_octets = int(cfg.get("keep_octets", 2))
-    keep_octets = max(0, min(keep_octets, 3))
-    c = f"CAST({col} AS VARCHAR)"
-    parts = []
-    for i in range(1, 5):
-        if i <= keep_octets:
-            parts.append(f"SPLIT_PART({c}, '.', {i})")
-        else:
-            parts.append("'x'")
-    return " || '.' || ".join(parts)
+def _sql_ip_address(col: str, cfg: dict, col_type: str = "") -> str:
+    keep_octets = max(0, min(int(cfg.get("keep_octets", 2)), 3))
+    c = _text(col)
+    parts = [f"SPLIT_PART({c}, '.', {i})" if i <= keep_octets else "'x'" for i in range(1, 5)]
+    kept = " || '.' || ".join(parts)
+    return _unless_null(col, (
+        f"CASE WHEN LENGTH({c}) - LENGTH(REPLACE({c}, '.', '')) = 3 THEN {kept} ELSE 'x.x.x.x' END"
+    ))
 
 
-def _sql_range(col: str, cfg: dict) -> str:
+def _sql_range(col: str, cfg: dict, col_type: str = "") -> str:
     bucket = int(cfg.get("bucket_size", 10000))
-    return (
-        f"CAST(CAST(FLOOR(CAST({col} AS DOUBLE) / {bucket}) * {bucket} AS BIGINT) AS VARCHAR)"
-        f" || '-' || "
-        f"CAST(CAST(FLOOR(CAST({col} AS DOUBLE) / {bucket}) * {bucket} + {bucket} AS BIGINT) AS VARCHAR)"
-    )
+    lower = f"FLOOR(TRY_CAST({col} AS DOUBLE) / {bucket}) * {bucket}"
+    return _unless_null(col, (
+        f"COALESCE(TRY_CAST({lower} AS HUGEINT)::VARCHAR || '-' || "
+        f"TRY_CAST({lower} + {bucket} AS HUGEINT)::VARCHAR, '***')"
+    ))
 
 
-def _sql_noise(col: str, cfg: dict) -> str | None:
-    pct = float(cfg.get("percentage", 10.0))
-    seed_key = str(cfg.get("seed_key", "")).replace("'", "''")
-    # Deterministic noise using HASH for reproducibility.
-    # DuckDB HASH returns a UBIGINT; we mod and scale to [-pct, +pct].
+def _shift(col: str, cfg: dict, width: int) -> str:
+    """A number below ``width`` that is always the same for the same value."""
+    return f"CAST(HASH({_text(col)} || {_literal(cfg.get('seed_key', ''))}) % {width} AS INTEGER)"
+
+
+def _sql_noise(col: str, cfg: dict, col_type: str = "") -> str:
     scale = 1_000_000
-    pct_scaled = int(pct * 2 * scale / 100)  # range width in micro-units
-    if pct_scaled == 0:
-        return None  # percentage too small to mask; leave for post-query
-    return (
-        f"CAST({col} AS DOUBLE) * "
-        f"(1.0 + (CAST(HASH(CAST({col} AS VARCHAR) || '{seed_key}') % {pct_scaled} AS DOUBLE) "
-        f"- {pct_scaled // 2}) / {scale}.0)"
-    )
+    width = int(float(cfg.get("percentage", 10.0)) * 2 * scale / 100)
+    if width < 2:
+        raise ValueError("the percentage is too small to mask anything")
+    noisy = f"TRY_CAST({col} AS DOUBLE) * (1.0 + ({_shift(col, cfg, width)} - {width // 2}) / {scale}.0)"
+    return f"TRY_CAST(ROUND({noisy}) AS HUGEINT)" if "INT" in col_type.upper() else f"ROUND({noisy}, 2)"
 
 
-def _sql_date_shift(col: str, cfg: dict) -> str:
-    max_days = int(cfg.get("max_days", 30))
-    seed_key = str(cfg.get("seed_key", "")).replace("'", "''")
-    range_width = max_days * 2 + 1
-    return (
-        f"CAST({col} AS DATE) + "
-        f"CAST(CAST(HASH(CAST({col} AS VARCHAR) || '{seed_key}') % {range_width} AS INTEGER) "
-        f"- {max_days} AS INTEGER)"
-    )
+def _sql_date_shift(col: str, cfg: dict, col_type: str = "") -> str:
+    max_days = max(0, int(cfg.get("max_days", 30)))
+    days = f"({_shift(col, cfg, max_days * 2 + 1)} - {max_days})"
+    if col_type.upper().startswith("TIMESTAMP"):
+        return f"{col} + TO_DAYS({days})"
+    return f"TRY_CAST({col} AS DATE) + {days}"
 
 
-def _sql_truncate(col: str, cfg: dict) -> str:
+def _sql_truncate(col: str, cfg: dict, col_type: str = "") -> str:
     length = int(cfg.get("length", 3))
-    c = f"CAST({col} AS VARCHAR)"
+    c = _text(col)
     return (
         f"CASE WHEN LENGTH({c}) <= {length} THEN {c} "
         f"ELSE LEFT({c}, {length}) || '...' END"
     )
 
 
-def _sql_consistent_hash(col: str, cfg: dict) -> str:
-    prefix = cfg.get("prefix", "")
+def _sql_consistent_hash(col: str, cfg: dict, col_type: str = "") -> str:
     length = int(cfg.get("length", 8))
-    return f"'{prefix}' || LEFT(SHA256(CAST({col} AS VARCHAR))::VARCHAR, {length})"
+    return f"{_literal(cfg.get('prefix', ''))} || LEFT(SHA256({_text(col)})::VARCHAR, {length})"
 
 
-# Map method name -> SQL builder.  Methods present here are rewritten
-# pre-query; methods absent fall through to post-query masking.
 _SQL_BUILDERS: dict[str, Any] = {
     "hash": _sql_hash,
     "redact": _sql_redact,
@@ -169,6 +172,9 @@ _SQL_BUILDERS: dict[str, Any] = {
     "truncate": _sql_truncate,
     "consistent_hash": _sql_consistent_hash,
 }
+
+#: Methods whose result is not text.
+_KEEPS_TYPE = frozenset({"null", "noise", "date_shift"})
 
 
 # ---------------------------------------------------------------------------
@@ -267,38 +273,45 @@ def _match_policy(
     return None
 
 
-def _mask_expression(col_sql: str, policy: dict) -> str | None:
-    """Build the SQL masking expression for a policy.
+def _mask_sql(column: str, policy: dict, columns: dict[str, str]) -> str:
+    """What stands for ``column`` in a read of its table. ``columns`` are the table's, with their types.
 
-    Returns None if the method has no SQL builder (residual).
+    A method that is not known, or whose settings make no sense, hides the
+    value altogether. So does a condition on a column the table does not have.
     """
-    builder = _SQL_BUILDERS.get(policy["method"])
-    if builder is None:
-        return None
-    cfg = policy.get("method_config") or {}
+    col = '"' + column.replace('"', '""') + '"'
     try:
-        return builder(col_sql, cfg)
+        masked = _SQL_BUILDERS[policy["method"]](col, policy.get("method_config") or {}, columns[column])
     except Exception:
-        logger.debug("Failed to build SQL mask for method=%s", policy["method"], exc_info=True)
-        return None
+        logger.warning("The mask on %s.%s.%s could not be built, so the column reads as empty",
+                       policy["schema_name"], policy["table_name"], column, exc_info=True)
+        return "NULL"
+    condition = (policy.get("condition_column") or "").lower()
+    given = next((c for c in columns if c.lower() == condition), None)
+    if given is None:
+        return masked
+    test = '"' + given.replace('"', '""') + '"'
+    raw = col if policy["method"] in _KEEPS_TYPE else _text(col)
+    return (
+        f"CASE WHEN LOWER(CAST({test} AS VARCHAR)) = LOWER({_literal(policy.get('condition_value') or '')}) "
+        f"THEN {masked} ELSE {raw} END"
+    )
 
 
-def _expand_star(
-    conn: duckdb.DuckDBPyConnection,
-    schema: str,
-    table: str,
-) -> list[str] | None:
-    """Get column names for a table to expand SELECT *."""
-    try:
-        rows = conn.execute(
-            "SELECT column_name FROM information_schema.columns "
-            "WHERE table_catalog = current_database() "
-            "AND table_schema = ? AND table_name = ? ORDER BY ordinal_position",
-            [schema, table],
-        ).fetchall()
-        return [r[0] for r in rows] if rows else None
-    except Exception:
-        return None
+def _table_columns(conn: duckdb.DuckDBPyConnection, schema: str, table: str, catalog: str = "") -> dict[str, str]:
+    """``{column: type}`` of a table, in order."""
+    where, params = "table_catalog = current_database()", []
+    if catalog:
+        where, params = "lower(table_catalog) = lower(?)", [catalog]
+    if schema:
+        where += " AND lower(table_schema) = lower(?)"
+        params.append(schema)
+    rows = conn.execute(
+        f"SELECT column_name, data_type FROM information_schema.columns "
+        f"WHERE {where} AND lower(table_name) = lower(?) ORDER BY ordinal_position",
+        [*params, table],
+    ).fetchall()
+    return {str(c): str(t) for c, t in rows}
 
 
 class MaskedColumnAccessError(Exception):
@@ -455,11 +468,12 @@ def _check_whole_row_access(parsed: exp.Expression, scope: "_Scope") -> None:
 def _check_renamed_output(parsed: exp.Expression, scope: "_Scope", deny) -> None:
     """Refuse shapes that move a masked column's value under another name.
 
-    ``SELECT *`` over a masked table is masked after the query, by result
-    column name. Anything that renames the column on the way out escapes that:
-    alias column lists, ``* RENAME``/``* REPLACE``, a star in a later UNION
-    branch (the first branch names the columns), and a star that emits the
-    masked column twice (DuckDB renames the second copy ``ssn_1``).
+    The value is masked where the table is read, so none of these would show
+    it. They are refused because the reader would take ``***`` under a new
+    name for the value: alias column lists, ``* RENAME``/``* REPLACE``, a star
+    in a later UNION branch (the first branch names the columns), and a star
+    that emits the masked column twice (DuckDB renames the second copy
+    ``ssn_1``).
     """
     for alias in parsed.find_all(exp.TableAlias):
         if not alias.columns:
@@ -696,35 +710,34 @@ def rewrite_query_with_masking(
     conn: duckdb.DuckDBPyConnection,
     policies: list[dict] | None = None,
 ) -> tuple[str, bool, set[str]]:
-    """Rewrite SQL to inject masking expressions at the column source level.
+    """Rewrite ``sql`` so that every table with a masked column is read through its masks.
 
     Parameters
     ----------
     sql : the original SQL query
     user_role : the requesting user's role (for exemption checks)
-    conn : DuckDB connection (for loading policies and resolving ``SELECT *``)
+    conn : DuckDB connection (for loading policies and the tables' columns)
     policies : the policies to enforce. Defaults to ``_havn.masking_policies``;
         the governance layer passes explicit plus lineage-inherited ones.
 
     Returns
     -------
     (rewritten_sql, was_rewritten, handled_policy_ids)
-        *was_rewritten*: True if pre-query masking was applied.
-        *handled_policy_ids*: policy IDs successfully handled pre-query.
-        Pass these as ``skip_policy_ids`` to ``apply_masking`` so they
-        are not double-masked.
+        *was_rewritten*: True if a table is read through a mask.
+        *handled_policy_ids*: the policies applied in the SQL. Pass these as
+        ``skip_policy_ids`` to ``apply_masking`` so they are not double-masked.
 
     Raises
     ------
     MaskedColumnAccessError
-        If the query filters, sorts, or joins on a masked column.
+        If the query filters, sorts, or joins on a masked column, or reads
+        one in a shape that is refused. That the values stay hidden does not
+        rest on these checks (:mod:`havn.engine.governance.source`): they tell
+        the person what is wrong where the answer would mean nothing.
     """
     # Load policies and filter by role exemption
     if policies is None:
         policies = load_policies(conn)
-    if not policies:
-        return sql, False, set()
-
     active_policies = [
         p for p in policies if user_role not in p["exempted_roles"]
     ]
@@ -737,7 +750,7 @@ def rewrite_query_with_masking(
     # Parse
     try:
         parsed = sqlglot.parse_one(sql, read="duckdb")
-    except sqlglot.errors.ParseError:
+    except sqlglot.errors.SqlglotError:
         parsed = None
     if parsed is None or isinstance(parsed, exp.Command):
         # Post-query masking matches result columns by name, which is only
@@ -760,293 +773,26 @@ def rewrite_query_with_masking(
 
     # Deny queries that filter/sort/join on masked columns
     _check_masked_column_access(parsed, alias_map, cte_names, lookup)
-    star_over_policied = False
     if _references_policied_table(parsed, cte_names, policied):
-        scope = _Scope(parsed, conn, lookup)
-        _check_whole_row_access(parsed, scope)
-        star_over_policied = scope.has_star_over_policied(parsed)
+        _check_whole_row_access(parsed, _Scope(parsed, conn, lookup))
 
-    rewritten_any = False
-    handled_ids: set[str] = set()
+    from havn.engine.governance.catalog import is_cte_reference
+    from havn.engine.governance.source import mask_sources
 
-    # Process each SELECT statement in the AST
-    for select in parsed.find_all(exp.Select):
-        new_expressions = []
-        select_modified = False
+    def policy_of(table: exp.Table) -> dict[str, dict]:
+        # Without a schema (the search path decides), any table of that name
+        # counts: masking too much is the safe direction.
+        schema, name = table.db.lower(), table.name.lower()
+        return {c: p for (s, t, c), p in lookup.items() if t == name and (s == schema or not schema)}
 
-        for sel_expr in select.expressions:
-            result = _rewrite_select_expression(
-                sel_expr, alias_map, cte_names, lookup, conn,
-            )
-            if result is not None:
-                new_expr, expr_handled = result
-                new_expressions.append(new_expr)
-                handled_ids.update(expr_handled)
-                if expr_handled or new_expr is not sel_expr:
-                    select_modified = True
-            else:
-                new_expressions.append(sel_expr)
-
-        if select_modified:
-            select.set("expressions", new_expressions)
-            rewritten_any = True
-
-    if not rewritten_any:
-        return sql, False, set()
-
-    if star_over_policied:
-        # Callers skip the post-query pass for every policy in handled_ids,
-        # but a * over the table still emits the raw column for that pass to
-        # mask (SELECT *, ssn LIKE '1%' AS x / LATERAL (SELECT p.ssn AS z)).
-        raise MaskedColumnAccessError(
-            "This query combines * over a table with masked columns with "
-            "expressions on a masked column, which masking cannot follow. "
-            "List the columns by name instead."
+    try:
+        handled = mask_sources(
+            parsed, policy_of,
+            lambda table: _table_columns(conn, table.db, table.name, table.catalog),
+            _mask_sql, skip=is_cte_reference,
         )
-
-    try:
-        rewritten_sql = parsed.sql(dialect="duckdb")
-    except Exception:
-        logger.debug("SQLGlot SQL generation failed, falling back")
+    except ValueError as e:
+        raise MaskedColumnAccessError(f"This query reads a table with masked columns in a way masking cannot follow: {e}.") from None
+    if not handled:
         return sql, False, set()
-
-    return rewritten_sql, rewritten_any, handled_ids
-
-
-def _rewrite_select_expression(
-    sel_expr: exp.Expression,
-    alias_map: dict[str, str],
-    cte_names: set[str],
-    lookup: dict[tuple[str, str, str], dict],
-    conn: duckdb.DuckDBPyConnection,
-) -> tuple[exp.Expression, set[str]] | None:
-    """Rewrite a single SELECT expression to apply masking.
-
-    Returns (new_expression, handled_policy_ids) or None if unchanged.
-    """
-    handled: set[str] = set()
-
-    # Handle SELECT *
-    if isinstance(sel_expr, exp.Star):
-        return _rewrite_star(alias_map, cte_names, lookup, conn, handled)
-
-    # Handle table.* (e.g. SELECT c.* FROM customers c)
-    if isinstance(sel_expr, exp.Column) and isinstance(sel_expr.this, exp.Star):
-        table_ref = (sel_expr.table or "").lower()
-        fqn = alias_map.get(table_ref)
-        if fqn and "." in fqn:
-            schema, table = fqn.split(".", 1)
-            return _rewrite_table_star(
-                sel_expr, schema, table, alias_map, cte_names, lookup, conn, handled
-            )
-        return None
-
-    # Determine if sel_expr is a top-level column reference (possibly aliased)
-    # vs a complex expression containing column references.
-    # For top-level columns: we build a replacement expression with alias.
-    # For complex expressions: we replace column nodes in-place.
-    is_aliased = isinstance(sel_expr, exp.Alias)
-    inner_expr = sel_expr.this if is_aliased else sel_expr
-    existing_alias = sel_expr.alias if is_aliased else ""
-
-    # If the inner expression is a bare column reference, handle it directly
-    if isinstance(inner_expr, exp.Column) and not isinstance(inner_expr.this, exp.Star):
-        col_name = inner_expr.name.lower()
-        fqn = _resolve_column_table(inner_expr, alias_map, cte_names)
-        matched_policy = _match_policy(fqn, col_name, lookup)
-
-        if matched_policy:
-            col_sql = inner_expr.sql(dialect="duckdb")
-            mask_sql = _mask_expression(col_sql, matched_policy)
-            if mask_sql and matched_policy.get("condition_column"):
-                mask_sql = _conditional(mask_sql, col_sql, inner_expr, matched_policy)
-            if mask_sql:
-                try:
-                    mask_node = sqlglot.parse_one(mask_sql, read="duckdb")
-                    # Preserve or add alias
-                    alias_name = existing_alias or inner_expr.output_name or col_name
-                    result_expr = exp.Alias(
-                        this=mask_node,
-                        alias=exp.to_identifier(alias_name),
-                    )
-                    handled.add(matched_policy["id"])
-                    return result_expr, handled
-                except Exception:
-                    logger.debug("Failed to parse mask: %s", mask_sql, exc_info=True)
-        return None
-
-    # For complex expressions (UPPER(email), email || ' ' || name, etc.):
-    # Walk inner column references and replace in-place.
-    changed = False
-    columns_in_expr = list(inner_expr.find_all(exp.Column))
-    for column in columns_in_expr:
-        if isinstance(column.this, exp.Star):
-            continue
-        col_name = column.name.lower()
-        fqn = _resolve_column_table(column, alias_map, cte_names)
-        matched_policy = _match_policy(fqn, col_name, lookup)
-
-        if matched_policy is None:
-            continue
-
-        col_sql = column.sql(dialect="duckdb")
-        mask_sql = _mask_expression(col_sql, matched_policy)
-        if mask_sql is None:
-            continue
-        if matched_policy.get("condition_column"):
-            mask_sql = _conditional(mask_sql, col_sql, column, matched_policy)
-
-        try:
-            mask_node = sqlglot.parse_one(mask_sql, read="duckdb")
-            column.replace(mask_node)
-            changed = True
-            handled.add(matched_policy["id"])
-        except Exception:
-            logger.debug("Failed to parse mask: %s", mask_sql, exc_info=True)
-
-    if not changed:
-        return None
-
-    return sel_expr, handled
-
-
-def _conditional(mask_sql: str, col_sql: str, column: exp.Column, policy: dict) -> str:
-    """Mask only the rows whose condition column holds the condition value.
-
-    The condition column is read from the same relation as the masked column
-    (same qualifier), the way the post-query pass reads it from the same
-    result row. If the relation has no such column the query fails to bind,
-    which refuses it rather than leaving the column unmasked.
-    """
-    cond = exp.column(policy["condition_column"], table=column.table or None, quoted=True)
-    value = str(policy.get("condition_value") or "").replace("'", "''")
-    return (
-        f"CASE WHEN CAST({cond.sql(dialect='duckdb')} AS VARCHAR) = '{value}' "
-        f"THEN {mask_sql} ELSE {col_sql} END"
-    )
-
-
-def _rewrite_star(
-    alias_map: dict[str, str],
-    cte_names: set[str],
-    lookup: dict[tuple[str, str, str], dict],
-    conn: duckdb.DuckDBPyConnection,
-    handled: set[str],
-) -> tuple[exp.Expression, set[str]] | None:
-    """Expand SELECT * and apply masking to matched columns.
-
-    If we can't resolve the table columns, returns None (no rewrite).
-    """
-    # Find the tables in scope -- collect all FQNs from alias_map
-    tables = set()
-    for alias, fqn in alias_map.items():
-        if "." in fqn and alias not in cte_names:
-            tables.add(fqn)
-
-    if not tables:
-        return None
-
-    # Check if any policies match these tables
-    has_match = False
-    for (s, t, c), p in lookup.items():
-        if f"{s}.{t}" in tables and not p.get("condition_column"):
-            has_match = True
-            break
-    if not has_match:
-        return None
-
-    # Expand * into explicit columns with masking
-    # For simplicity with multiple tables, we only expand if there's
-    # exactly one non-CTE table (most common case for SELECT *)
-    if len(tables) == 1:
-        fqn = next(iter(tables))
-        schema, table = fqn.split(".", 1)
-        columns = _expand_star(conn, schema, table)
-        if not columns:
-            return None
-
-        # Build explicit column list with masking applied
-        parts = []
-        for col_name in columns:
-            key = (schema, table, col_name.lower())
-            policy = lookup.get(key)
-            col_ref = f'"{schema}"."{table}"."{col_name}"'
-
-            if policy and not policy.get("condition_column"):
-                mask_sql = _mask_expression(col_ref, policy)
-                if mask_sql:
-                    parts.append(f"{mask_sql} AS \"{col_name}\"")
-                    handled.add(policy["id"])
-                    continue
-
-            parts.append(f'"{col_name}"')
-
-        if parts:
-            try:
-                combined = ", ".join(parts)
-                # Parse as a select to extract expressions
-                wrapper = sqlglot.parse_one(f"SELECT {combined}", read="duckdb")
-                new_exprs = list(wrapper.find(exp.Select).expressions)
-                if len(new_exprs) == 1:
-                    return new_exprs[0], handled
-                # Multiple expressions from star expansion -- can't splice
-                # into the single-expression slot. Return None for post-query.
-                return None
-            except Exception:
-                return None
-
-    return None
-
-
-def _rewrite_table_star(
-    sel_expr: exp.Expression,
-    schema: str,
-    table: str,
-    alias_map: dict[str, str],
-    cte_names: set[str],
-    lookup: dict[tuple[str, str, str], dict],
-    conn: duckdb.DuckDBPyConnection,
-    handled: set[str],
-) -> tuple[exp.Expression, set[str]] | None:
-    """Expand table.* and apply masking."""
-    columns = _expand_star(conn, schema, table)
-    if not columns:
-        return None
-
-    has_match = False
-    for col_name in columns:
-        key = (schema, table, col_name.lower())
-        if key in lookup:
-            has_match = True
-            break
-    if not has_match:
-        return None
-
-    # Same logic as _rewrite_star for a single table
-    parts = []
-    for col_name in columns:
-        key = (schema, table, col_name.lower())
-        policy = lookup.get(key)
-        col_ref = f'"{schema}"."{table}"."{col_name}"'
-
-        if policy and not policy.get("condition_column"):
-            mask_sql = _mask_expression(col_ref, policy)
-            if mask_sql:
-                parts.append(f"{mask_sql} AS \"{col_name}\"")
-                handled.add(policy["id"])
-                continue
-
-        parts.append(f'"{schema}"."{table}"."{col_name}"')
-
-    if not parts:
-        return None
-
-    try:
-        combined = ", ".join(parts)
-        wrapper = sqlglot.parse_one(f"SELECT {combined}", read="duckdb")
-        new_exprs = list(wrapper.find(exp.Select).expressions)
-        if len(new_exprs) == 1:
-            return new_exprs[0], handled
-        return None
-    except Exception:
-        return None
+    return parsed.sql(dialect="duckdb"), True, handled

@@ -12,7 +12,7 @@ from havn.engine.connector import (
     register_connector,
     validate_identifier,
 )
-from havn.engine.connector_script import from_env, literal
+from havn.engine.connector_script import from_env, literal, named_resources
 
 SHOPIFY_RESOURCES = [
     ("orders", "/admin/api/2024-01/orders.json", "Orders"),
@@ -55,6 +55,8 @@ class ShopifyConnector(BaseConnector):
             default="orders,products,customers",
             example="orders,products,customers",
         ),
+        ParamSpec("order_status", "Which orders to sync. Shopify gives only the open ones unless told otherwise",
+                  required=False, default="open", param_type="enum", enum_values=["open", "closed", "cancelled", "any"]),
     ]
 
     def test_connection(self, config: dict[str, Any]) -> dict:
@@ -96,8 +98,11 @@ class ShopifyConnector(BaseConnector):
         token_line = "access_token = " + from_env(config.get("access_token"), "SHOPIFY_ACCESS_TOKEN")
 
         resources_str = config.get("resources", "orders,products,customers")
-        selected = [r.strip() for r in resources_str.split(",")]
+        selected = named_resources("shopify_", tables) or [r.strip() for r in resources_str.split(",")]
 
+        order_status = config.get("order_status") or "open"
+        if order_status not in ("open", "closed", "cancelled", "any"):
+            raise ValueError(f"Unknown order_status {order_status!r}")
         resource_entries = []
         for name, endpoint, _ in SHOPIFY_RESOURCES:
             if name in selected:
@@ -152,7 +157,7 @@ total_rows = 0
 for resource_name, endpoint in RESOURCES.items():
     table = f"{target_schema}.shopify_{{resource_name}}"
     all_records = []
-    url = f"{{BASE}}{{endpoint}}?limit=250"
+    url = f"{{BASE}}{{endpoint}}?limit=250" + ("&status={order_status}" if resource_name == "orders" else "")
 
     print(f"Fetching Shopify {{resource_name}}...")
     while url:

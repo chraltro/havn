@@ -71,7 +71,8 @@ export function pie(input: Input, width: number, height: number, hole: boolean):
             const at = middle(i, hole ? (outer + inner) / 2 : outer * 0.68);
             // Only where the slice is wide enough at that distance.
             const room = (p.value / total) * 2 * Math.PI * (hole ? (outer + inner) / 2 : outer * 0.68);
-            const said = label(p);
+            // The share alone where the amount does not fit: the key beside the pie has both.
+            const said = room < wide(label(p), text) * 1.25 ? percent(input, p.value / total) : label(p);
             if (room < wide(said, text) * 0.9 || (hole && outer - inner < wide(said, text))) return null;
             return (
               <text key={i} x={at.x} y={at.y} dy="0.32em" textAnchor="middle" style={{ fill: inkOn(colors[i]) }}>

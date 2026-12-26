@@ -24,7 +24,9 @@ from tests.test_wizard_library import _scaffold, apply_files
 from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
     answer,
     client_for,
-    decisions_of,
+    load_tables,
+    save_columns,
+    to_columns,
     project,
     provider,
     query,
@@ -382,7 +384,7 @@ def test_a_failed_load_leaves_the_last_one(tmp_path, fake, monkeypatch):
 def test_through_the_wizard(project, provider, fake):  # noqa: F811
     with client_for(project) as c:
         body = c.post("/api/wizard/sessions", json={"kind": "new_source", "locale": "nb"}).json()
-        assert [o["id"] for o in body["step"]["props"]["options"]] == ["demo_accounting", "demo_webshop", "tripletex", "spreadsheet"]
+        assert [o["id"] for o in body["step"]["props"]["options"]][:4] == ["demo_accounting", "demo_webshop", "tripletex", "spreadsheet"]
         body = answer(c, body, "continue", {"selected": ["tripletex"]}).json()
         step = body["step"]
         assert step["state"] == "credentials"
@@ -397,21 +399,21 @@ def test_through_the_wizard(project, provider, fake):  # noqa: F811
         assert body["step"]["error"].startswith("Tripletex godtok ikke nøkkelen")
         assert "tlxr_wrong" not in json.dumps(body) and not (project / ".env").exists()
 
-        # The pack needs all four tables, so there is no table to choose.
         body = answer(c, body, "test", {"fields": {"api_token": API_TOKEN, "start_date": "2025-01-01"}}).json()
         sid = body["session"]["id"]
-        body = settle(c, body)
+        assert body["step"]["state"] == "choose_tables", body["step"]
+        assert {o["id"] for o in body["step"]["props"]["options"]} == set(body["step"]["props"]["selected"]) == set(TABLES)
+        body = to_columns(c, body)
         assert body["step"]["state"] == "column_review", body["step"]
         assert {t["name"] for t in body["step"]["props"]["tables"]} == set(TABLES)
         hidden = {c["name"] for t in body["step"]["props"]["tables"] for c in t["columns"] if not c["visible"]}
         assert {"name", "email", "phone_number"} <= hidden
+        body = save_columns(c, body)
+        assert body["step"]["state"] == "source_done", body["step"]
         for path in (sessions.store_dir(project) / f"{sid}.json", project / "project.yml",
                      project / "ingest/connector_tripletex.py"):
             assert API_TOKEN not in path.read_text(encoding="utf-8"), path.name
         assert API_TOKEN in (project / ".env").read_text()
-
-        body = settle(c, answer(c, body, "save", {"decisions": decisions_of(body["step"])}).json())
-        assert body["step"]["state"] == "source_done", body["step"]
         assert query("SELECT COUNT(*) FROM bronze.acc_invoice") == [(260,)]
         shown = dict(query("SELECT column_name, visible FROM _havn.ai_column_visibility "
                            "WHERE schema_name = 'bronze' AND table_name = 'acc_customer'"))
@@ -427,7 +429,7 @@ def test_the_wizard_says_it_is_a_test_server(project, provider, fake, monkeypatc
         body = answer(c, body, "continue", {"selected": ["tripletex"]}).json()
         assert body["step"]["body"].startswith(said) and fake.base not in json.dumps(body)
         body = settle(c, answer(c, body, "test", {"fields": {"api_token": API_TOKEN}}).json())
-        body = settle(c, answer(c, body, "save", {"decisions": decisions_of(body["step"])}).json())
+        body = load_tables(c, body)
         assert body["step"]["state"] == "source_done" and body["step"]["props"]["text"].startswith(said)
         assert c.get("/api/simple/home").json()["sources"][0]["test_server"] is True
 

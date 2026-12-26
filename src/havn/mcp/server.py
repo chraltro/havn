@@ -17,8 +17,6 @@ to stderr or it corrupts the stream.
 
 from __future__ import annotations
 
-from havn.textio import read_project_text
-
 import contextlib
 import io
 import json
@@ -175,52 +173,45 @@ class MCPServer:
 
         return load_project(self.project_dir, env=self.env)
 
-    def _server_info(self) -> tuple[str, int] | None:
-        """Return (host, port) of a live ``havn serve`` for this project."""
-        info_path = self.project_dir / ".havn" / "serve.json"
-        if not info_path.exists():
-            return None
-        try:
-            info = json.loads(read_project_text(info_path))
-            host = info.get("host", "127.0.0.1")
-            port = int(info.get("port", 3000))
-            pid = info.get("pid")
-        except Exception:
-            return None
-        if pid is not None:
-            from havn.cli.query import _pid_alive
+    @staticmethod
+    def _masked() -> bool:
+        """Whether no role is exempt from a mask here: always, unless the operator opted out with the admin role."""
+        import os
 
-            if not _pid_alive(int(pid)):
-                return None
-        return host, port
+        from havn.engine.governance.viewer import run_by_agent
 
-    def _query_via_server(self, sql: str, max_rows: int) -> dict | None:
-        """Run sql through a running ``havn serve``, or return None if there
-        is no live server (caller falls back to a direct connection)."""
-        server = self._server_info()
-        if server is None:
-            return None
-        host, port = server
+        return run_by_agent() or os.environ.get("HAVN_MCP_ROLE", "").strip().lower() != "admin"
+
+    def _via_server(self, method: str, path: str, body: dict | None = None):
+        """Ask a running ``havn serve``, or return None if there is no live
+        server (caller falls back to a direct connection)."""
         import urllib.error
         import urllib.request
 
-        body = json.dumps({"sql": sql, "limit": min(max_rows, 50_000)}).encode("utf-8")
+        from havn.engine import server_client
+
+        base = server_client.find(self.project_dir)
+        if base is None:
+            return None
         req = urllib.request.Request(
-            f"http://{host}:{port}/api/query",
-            data=body,
-            headers={"Content-Type": "application/json"},
-            method="POST",
+            base + path, data=json.dumps(body).encode("utf-8") if body is not None else None,
+            headers=server_client.headers(agent=self._masked()), method=method,
         )
         try:
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
+            with server_client.open_request(req, 60) as resp:
+                return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
             try:
-                detail = e.read().decode("utf-8")
+                detail = server_client.error_message(e.read().decode("utf-8"), e.code)
             except Exception:
                 detail = str(e)
-            raise ToolError(f"query failed via havn serve at {host}:{port}: {detail}")
+            raise ToolError(f"query failed via havn serve at {base.removeprefix('http://')}: {detail}")
         except (urllib.error.URLError, ConnectionError, OSError):
+            return None
+
+    def _query_via_server(self, sql: str, max_rows: int) -> dict | None:
+        data = self._via_server("POST", "/api/query", {"sql": sql, "limit": min(max_rows, 50_000)})
+        if data is None:
             return None
         return {
             "columns": data.get("columns", []),
@@ -270,7 +261,8 @@ class MCPServer:
         conn = open_warehouse(config, self.project_dir, read_only=True)
         try:
             data = run_governed_query(
-                conn, sql, QueryIdentity(username="mcp", role=role, source="mcp", attributes={}),
+                conn, sql, QueryIdentity(username="mcp", role=role, source="mcp", attributes={},
+                                         agent=not trusted and self._masked()),
                 limit=max_rows + 1, project_dir=self.project_dir,
             )
         except GovernedQueryError as e:
@@ -854,6 +846,11 @@ class MCPServer:
 
     def _tool_run_history(self, args: dict) -> dict:
         limit = max(1, min(int(args.get("limit") or 20), 500))
+        # Not as SQL when a server answers: the run log is in havn's own
+        # schema, which no agent's query reaches, while the history is open.
+        runs = self._via_server("GET", f"/api/history?limit={limit}")
+        if runs is not None:
+            return {"runs": [{k: v for k, v in run.items() if k != "run_id"} for run in runs]}
         result = self._execute_readonly(
             "SELECT run_type, target, status, started_at, duration_ms, rows_affected, error "
             "FROM _havn.run_log "
@@ -1016,7 +1013,9 @@ class MCPServer:
         return _change_set_payload(cs, report_text(cs))
 
     def _tool_run_transform(self, args: dict) -> dict:
-        if self._server_info() is not None:
+        from havn.engine import server_client
+
+        if server_client.find(self.project_dir) is not None:
             raise ToolError(
                 "The warehouse is locked by a running `havn serve`. "
                 "Run transforms through the web UI, or stop the server first."

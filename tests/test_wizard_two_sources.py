@@ -12,7 +12,7 @@ from tests.test_wizard_new_question import start_question, step_to
 from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
     answer,
     client_for,
-    decisions_of,
+    load_tables,
     project,
     provider,
     query,
@@ -28,9 +28,7 @@ def pick(c, connector: str) -> dict:
 
 
 def connect(c, connector: str) -> dict:
-    body = pick(c, connector)
-    assert body["step"]["state"] == "column_review", body["step"]
-    return settle(c, answer(c, body, "save", {"decisions": decisions_of(body["step"])}).json())
+    return load_tables(c, pick(c, connector))
 
 
 @contextmanager
@@ -101,12 +99,13 @@ def test_an_answer_over_both_sources(project, provider):  # noqa: F811
         body = step_to(c, body, "confirm", expect="schedule")
         step_to(c, body, "save", {"selected": "daily"}, expect="question_done")
 
-        # One job per source, each loading its own source first.
+        # One job per source, each loading its own source first. The one that had a schedule keeps it.
         saved = {p.name: yaml.safe_load(p.read_text()) for p in jobs.glob("*.yml")}
         assert set(saved) == {"simple-demo-accounting.yml", "simple-demo-webshop.yml"}
         assert saved["simple-demo-webshop.yml"]["targets"][0] == "ingest/connector_demo_webshop.py"
+        assert saved["simple-demo-webshop.yml"]["schedules"] == ["0 6 * * *"]
+        assert saved["simple-demo-accounting.yml"]["schedules"] == ["0 6 * * 1"]
         for job in saved.values():
-            assert job["schedules"] == ["0 6 * * *"]
             assert "gold.product_group_margin_by_month" in job["targets"]
 
         got = c.get("/api/simple/answers/margin-per-product-group-month/drill",

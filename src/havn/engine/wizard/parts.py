@@ -70,6 +70,33 @@ def is_ratio(tree: exp.Expression) -> bool:
     return any(_has_aggregate(d.expression) for d in tree.find_all(exp.Div))
 
 
+def is_sum(measure: str) -> bool:
+    """Whether the number for a whole is the sum of the numbers for its parts: sums and counts of rows,
+    added, subtracted or times a fixed number."""
+
+    def adds(node: exp.Expression) -> bool:
+        node = node.unnest()
+        if isinstance(node, exp.Filter):
+            return adds(node.this)
+        if isinstance(node, (exp.Sum, exp.Count)):
+            return node.find(exp.Distinct) is None
+        if isinstance(node, (exp.Add, exp.Sub)):
+            return adds(node.this) and adds(node.expression)
+        if isinstance(node, exp.Mul):
+            return (adds(node.this) and _is_fixed(node.expression)) or (_is_fixed(node.this) and adds(node.expression))
+        if isinstance(node, exp.Div):
+            return adds(node.this) and _is_fixed(node.expression)
+        # Rounding and an empty sum written as 0 do not change what the number is.
+        return isinstance(node, (exp.Neg, exp.Cast, exp.Round, exp.Coalesce)) and adds(node.this)
+
+    tree = expression(measure)
+    return tree is not None and adds(tree)
+
+
+def _is_fixed(tree: exp.Expression) -> bool:
+    return tree.find(exp.Column) is None and not _has_aggregate(tree)
+
+
 def _has_aggregate(tree: exp.Expression) -> bool:
     return any(_is_aggregate(n) for n in tree.walk())
 
@@ -225,8 +252,7 @@ class SourceMap:
 
     def planned(self, source: str) -> bool:
         """Whether a source holds a budget or a forecast, by the name it was given."""
-        names = [source, *(self.names.get(source) or {}).values()]
-        return any(_PLANNED.search(str(n)) for n in names)
+        return _sounds_planned(source, *(self.names.get(source) or {}).values())
 
     def name(self, source: str, locale: str) -> str:
         from havn.engine.wizard.copy import pick
@@ -238,13 +264,30 @@ class SourceMap:
 _PLANNED = re.compile(r"bud(sj|g)ett?|prognose|forecast", re.IGNORECASE)
 
 
-def combined(plan: dict, sources: SourceMap) -> dict[str, list[str]]:
-    """The sources the answer's first metric takes amounts from, each with the columns it adds up.
+def _sounds_planned(*names: Any) -> bool:
+    return any(_PLANNED.search(str(n)) for n in names)
 
-    Empty when there is only one. Whether one source's amounts are part of the
-    other's cannot be read from names, and it decides what the number is.
+
+def is_planned(project_dir: Path | None, relation: str) -> bool:
+    """As :meth:`SourceMap.planned`, for a table with no map at hand."""
+    from havn.engine.wizard.flows.new_source import connections
+
+    table = relation.rpartition(".")[2]
+    labels = [e.get("label") for e in (connections(project_dir) if project_dir else {}).values()
+              if table in [str(x).lower() for x in e.get("tables") or []]]
+    return _sounds_planned(relation, *labels)
+
+
+def combined(plan: dict, sources: SourceMap) -> dict[str, list[str]]:
+    """The sources whose amounts the answer's first metric adds to each other, or shows in percent of
+    each other, each with the columns it adds up.
+
+    Empty when none are. Whether one source's amounts are part of the other's
+    cannot be read from names, and it decides what the number is: the sum, or
+    what the whole is that a share is of. Kroner per hour, or sales less
+    costs, count nothing twice wherever the parts are from.
     """
-    from havn.engine.wizard.plan import first_metric
+    from havn.engine.wizard.plan import _in_words, first_metric
 
     metric = first_metric(plan)
     tree = expression(metric.measure) if metric else None
@@ -259,7 +302,148 @@ def combined(plan: dict, sources: SourceMap) -> dict[str, list[str]]:
                     out[source].append(column)
     # What was planned is never the same money as what happened.
     out = {source: columns for source, columns in out.items() if not known.planned(source)}
-    return out if len(out) > 1 else {}
+    if len(out) < 2:
+        return {}
+    answer = plan.get("answer") or {}
+    units = answer.get("units") if isinstance(answer.get("units"), dict) else {}
+    added = _Added(known).sources(model, tree, share="%" in _in_words(units.get(metric.name, answer.get("unit"))))
+    return {source: columns for source, columns in out.items() if source in added}
+
+
+@dataclass(frozen=True)
+class _Term:
+    """Something added to the rest (``sign`` 1) or taken from it (-1), and the sources it is from."""
+
+    sign: int
+    sources: frozenset[str]
+
+
+class _Added:
+    """Which sources are added to each other, read from a metric's formula down through the models' SQL.
+
+    A column whose SQL is not understood counts as adding up everything it
+    reads, so the user is asked rather than not.
+    """
+
+    def __init__(self, known: SourceMap) -> None:
+        self.known = known
+        self.found: set[str] = set()
+        self._done: dict[tuple[str, str], list[_Term]] = {}
+
+    def sources(self, model: str, measure: exp.Expression, *, share: bool) -> set[str]:
+        def column(c: exp.Column) -> list[_Term]:
+            return self._column(model, c.name.lower())
+
+        self._sum(self._terms(measure, column))
+        for ratio in measure.find_all(exp.Div) if share else ():
+            whole = {s for t in self._terms(ratio.expression, column) for s in t.sources}
+            for part in self._terms(ratio.this, column):
+                if whole and part.sign > 0 and part.sources and not part.sources & whole:
+                    self.found |= part.sources | whole
+        return self.found
+
+    def _sum(self, terms: list[_Term]) -> list[_Term]:
+        """``terms`` are added together. Those from different sources that pull the same way may hold the same money."""
+        kept = [t for t in terms if t.sources]
+        for i, a in enumerate(kept):
+            for b in kept[i + 1:]:
+                if a.sign == b.sign and not a.sources & b.sources:
+                    self.found |= a.sources | b.sources
+        return kept
+
+    def _apart(self, parts: list[list[_Term]]) -> list[_Term]:
+        """What comes of numbers that are not added: a product, a ratio, the larger of two. Each is a sum of its own."""
+        together = frozenset(s for p in parts for t in self._sum(p) for s in t.sources)
+        return [_Term(1, together)] if together else []
+
+    def _terms(self, node: exp.Expression, column) -> list[_Term]:
+        node = node.unnest()
+
+        def of(child: exp.Expression) -> list[_Term]:
+            return self._terms(child, column)
+
+        if isinstance(node, exp.Column):
+            return column(node)
+        if isinstance(node, exp.Add):
+            return of(node.this) + of(node.expression)
+        if isinstance(node, (exp.Sub, exp.Neg)):
+            taken = [_Term(-t.sign, t.sources) for t in of(node.this if isinstance(node, exp.Neg) else node.expression)]
+            return taken if isinstance(node, exp.Neg) else of(node.this) + taken
+        if isinstance(node, (exp.Alias, exp.Cast, exp.Round, exp.Sum, exp.Avg, exp.Max, exp.Min, exp.AnyValue, exp.Window,
+                             exp.Filter, exp.Distinct, exp.Count)):
+            inner = node.expressions if isinstance(node, exp.Distinct) else [node.this]
+            return [t for i in inner if isinstance(i, exp.Expression) for t in of(i)]
+        if isinstance(node, exp.Mul) and (_is_fixed(node.this) or _is_fixed(node.expression)):
+            side, by = (node.expression, node.this) if _is_fixed(node.this) else (node.this, node.expression)
+            sign = -1 if isinstance(by.unnest(), exp.Neg) else 1
+            return [_Term(t.sign * sign, t.sources) for t in of(side)]
+        if isinstance(node, exp.Div) and _is_fixed(node.expression):
+            return of(node.this)
+        if isinstance(node, exp.Coalesce):
+            # Row by row one of them, and the rows are added.
+            return [t for i in (node.this, *node.expressions) for t in of(i)]
+        if isinstance(node, (exp.Case, exp.If)):
+            ways = [i.args["true"] for i in node.args.get("ifs") or []] if isinstance(node, exp.Case) else [node.args.get("true")]
+            other = node.args.get("default") if isinstance(node, exp.Case) else node.args.get("false")
+            return [t for i in (*ways, other) if i is not None for t in of(i)]
+        return self._apart([of(i) for i in node.iter_expressions()])
+
+    def _column(self, relation: str, column: str) -> list[_Term]:
+        if relation in self.known.source_of:
+            source = self.known.source_of[relation]
+            return [] if self.known.planned(source) else [_Term(1, frozenset({source}))]
+        key = (relation, column)
+        if key not in self._done:
+            self._done[key] = []
+            try:
+                self._done[key] = self._output(self._scope(relation), column)
+            except (sqlglot.errors.SqlglotError, LookupError):
+                sources = {s for s in self.known.of_column(relation, column) if not self.known.planned(s)}
+                if len(sources) > 1:
+                    self.found |= sources
+                self._done[key] = [_Term(1, frozenset(sources))]
+        return self._done[key]
+
+    def _scope(self, relation: str):
+        from sqlglot.optimizer.qualify import qualify
+        from sqlglot.optimizer.scope import build_scope
+
+        schema: dict[str, dict[str, dict[str, str]]] = {}
+        for r in self.known._reads(relation):
+            space, _, table = r.partition(".")
+            schema.setdefault(space, {})[table] = {c: "UNKNOWN" for c in self.known._outputs(r)}
+        tree = qualify(sqlglot.parse_one(self.known.queries[relation], read="duckdb"), schema=schema, dialect="duckdb",
+                       validate_qualify_columns=False)
+        scope = build_scope(tree)
+        if scope is None:
+            raise LookupError(relation)
+        return scope
+
+    def _output(self, scope, column: str) -> list[_Term]:
+        tree = scope.expression
+        if isinstance(tree, exp.SetOperation):
+            left, right = scope.union_scopes
+            if not isinstance(tree, exp.Union):
+                return self._output(left, column)
+            names = [n.lower() for n in left.expression.named_selects]
+            at = names.index(column) if column in names else -1
+            if at < 0:
+                raise LookupError(column)
+            others = [n.lower() for n in right.expression.named_selects]
+            other = column if tree.args.get("by_name") else others[at]
+            return self._output(left, column) + (self._output(right, other) if other in others else [])
+        for select in tree.selects:
+            if select.alias_or_name.lower() == column:
+                return self._terms(select, lambda c: self._from(scope, c))
+        raise LookupError(column)
+
+    def _from(self, scope, column: exp.Column) -> list[_Term]:
+        source = scope.sources.get(column.table)
+        if source is None:
+            raise LookupError(column.sql())
+        if isinstance(source, exp.Table):
+            return self._column(f"{source.db}.{source.name}".lower(), column.name.lower())
+        return self._output(source, column.name.lower())
 
 
 def source_map(project_dir: Path, models: list, columns: dict[str, set[str]]) -> SourceMap:

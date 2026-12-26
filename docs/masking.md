@@ -122,11 +122,17 @@ A person who sees a column masked cannot use it in `WHERE`, `HAVING`, `ORDER BY`
 
 ## How It Is Applied
 
-havn changes the query before it runs: every reference to the column is replaced by its masked form. An alias, a subquery or an expression around the column does not get past it. A query that havn cannot follow is refused when it names a table with masked columns.
+The values are masked where the table is read. Before a query runs, havn puts a subquery in place of every table that has a masked column, and the subquery gives the masked values. The rest of the query only has those, whatever it says and however it names the column. A query that havn cannot follow is refused when it names a table with masked columns.
 
-Masking follows the data. If `gold.customer_list` takes its email column from a masked column in `silver.customers`, it is masked as well, without a policy of its own. [Governance](governance.md) explains how, how to stop it for a column, and how to hide whole rows.
+An empty value stays empty. `rowid` cannot be used on a table with masked columns. When the column's type is an `ENUM`, which lists its values, those who see it masked cannot ask about types in SQL either.
+
+Masking follows the data. If `gold.customer_list` takes its email column from a masked column in `silver.customers`, it is masked as well, without a policy of its own. [Governance](governance.md) explains how, how to stop it for a column, and how to hide whole rows. A table is refused when havn cannot tell which of its columns were made from a masked one, for instance when a Python model made it.
 
 Commands, jobs and schedules run as the system and see the real values.
+
+A coding agent is never exempt. The assistant in the sidebar and the [MCP server](mcp.md) read every masked column masked, also when an administrator uses them. On Linux the sidebar's shell cannot open the warehouse file, its copies or `.env` either; [In the agent sidebar](ask.md#what-the-agent-can-see) says what cannot be closed.
+
+When somebody turns a column off for the language model in the [simple view](simple-view.md#a-hidden-column-is-masked-in-the-engineer-view), havn makes a policy for it. The page marks it with "Set in the simple view", and `origin` is `simple_view` in the API. You can change its method and roles. If you delete it, the simple view asks about the column again.
 
 The policies are stored in `_havn.masking_policies` in the warehouse, so each environment has its own.
 

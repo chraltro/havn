@@ -9,10 +9,16 @@ import { SidebarLoadError, SchemaTree } from "./SchemaTree";
 export function Sidebar({
   tables, files, loadErrors, refreshAll, sidebarFilter, setSidebarFilter, activeTab, selectedTable,
   sidebarWidth, setShowNewDialog, activeFile, openFile, createFile, deleteFile, moveFile,
-  handleSelectTable,
+  handleSelectTable, open = false, onClose,
 }) {
   return (
-    <aside className="havn-sidebar" style={{ ...styles.sidebar, width: sidebarWidth }} data-havn-guide="sidebar" role="navigation" aria-label="File browser">
+    <aside className={open ? "havn-sidebar havn-sidebar-open" : "havn-sidebar"} style={{ ...styles.sidebar, width: sidebarWidth }} data-havn-guide="sidebar" role="navigation" aria-label="File browser">
+      {open && (
+        <div className="havn-more-head">
+          <h2>Files and tables</h2>
+          <button type="button" onClick={onClose}>Close</button>
+        </div>
+      )}
       <div style={{ padding: "6px 8px", borderBottom: "1px solid var(--havn-border)" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="var(--havn-text-dim)" strokeWidth="1.5" style={{ flexShrink: 0 }}>

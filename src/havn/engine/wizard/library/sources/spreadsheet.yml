@@ -3,5 +3,6 @@ label: {nb: Regneark (Excel eller CSV), en: Spreadsheet (Excel or CSV)}
 description:
   nb: Last opp en fil, for eksempel et budsjett eller en ordreliste. Du kan legge inn flere.
   en: Upload a file, for example a budget or a list of orders. You can add several.
+aliases: [excel, regneark, spreadsheet, csv, csv-fil, csv file, xlsx, xls]
 default_tables: []
 guide: null

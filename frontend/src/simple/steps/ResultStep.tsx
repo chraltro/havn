@@ -7,7 +7,7 @@ import StepShell, { type StepProps } from "./StepShell";
 
 export default function ResultStep(p: StepProps) {
   const { locale, t } = useCopy();
-  const { answer, headline, table, chart, checks, against, drill, drill_params } = p.step.props;
+  const { answer, headline, explanation, table, chart, checks, against, drill, drill_params } = p.step.props;
   const id = p.session.id;
   const loadDrill = useCallback((params: DrillParams) => simple.sessionDrill(id, params, locale), [id, locale]);
   return (
@@ -18,6 +18,7 @@ export default function ResultStep(p: StepProps) {
       <ResultView
         title={answer.title}
         headline={headline}
+        explained={{ text: explanation }}
         caveat={answer.caveat}
         table={table}
         chart={chart}

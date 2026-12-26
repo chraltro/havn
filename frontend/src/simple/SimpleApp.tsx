@@ -3,6 +3,7 @@ import { api } from "../api";
 import { useAuth } from "../AuthContext";
 import LoginPage from "../LoginPage";
 import { BarContext, EngineerContext, LocaleContext, useCopy } from "./context";
+import { useLanguage } from "./language";
 import { rememberView, simpleConfig, type SimpleConfig } from "./entry";
 import Heading from "./parts/Heading";
 import Link from "./parts/Link";
@@ -15,6 +16,7 @@ import Present from "./pages/Present";
 import Report from "./pages/Report";
 import Reports from "./pages/Reports";
 import ReportSetup from "./pages/ReportSetup";
+import Settings from "./pages/Settings";
 import Sources from "./pages/Sources";
 import Wizard from "./pages/Wizard";
 import { useRoute } from "./route";
@@ -38,6 +40,8 @@ function Page() {
       return <Present key={route.id} id={route.id} />;
     case "sources":
       return <Sources source={route.source} />;
+    case "settings":
+      return <Settings />;
     case "reports":
       return <Reports />;
     case "report":
@@ -137,6 +141,7 @@ export default function SimpleApp() {
   const auth = useAuth();
   const [config, setConfig] = useState<SimpleConfig | null>(null);
   const [failed, setFailed] = useState(false);
+  const locale = useLanguage(config?.locale);
   const load = useCallback(() => {
     setFailed(false);
     simpleConfig().then(setConfig, () => setFailed(true));
@@ -146,12 +151,12 @@ export default function SimpleApp() {
     const root = document.documentElement;
     const before = root.lang;
     root.classList.add("sv-root");
-    if (config) root.lang = config.locale;
+    if (locale) root.lang = locale;
     return () => {
       root.lang = before;
       root.classList.remove("sv-root");
     };
-  }, [config]);
+  }, [locale]);
 
   if (failed)
     return (
@@ -161,10 +166,10 @@ export default function SimpleApp() {
         </Notice>
       </div>
     );
-  if (!config || !auth.authChecked) return null;
+  if (!config || !locale || !auth.authChecked) return null;
   if (auth.authRequired && config.enabled) return <LoginPage onLogin={auth.handleLogin} needsSetup={auth.needsSetup} />;
   return (
-    <LocaleContext.Provider value={config.locale}>
+    <LocaleContext.Provider value={locale}>
       <Shell off={!config.enabled} />
     </LocaleContext.Provider>
   );

@@ -6,6 +6,8 @@ warehouse each time it is opened. Preparing it stores the figures and the
 words together as ``content``, and nothing changes that content except
 preparing the report again. While a ready report is open for changes it is a
 draft that still has its ``content``, and that is what its links go on showing.
+``drafts`` are texts a language model wrote that nobody has saved as theirs;
+they are never part of ``content``.
 
 A share link is a random key whose SHA-256 is all that is stored, as in
 :mod:`havn.engine.sharing`. Unlike a published dashboard it runs nothing: it
@@ -19,7 +21,7 @@ from __future__ import annotations
 import datetime as _dt
 import json
 import secrets
-from typing import Any
+from typing import Any, Callable
 
 import duckdb
 
@@ -30,11 +32,12 @@ LINK_DAYS = (7, 30, 90)
 
 _REPORT = ("id", "title", "company", "period_kind", "period_start", "period_end", "answers", "summary", "comments",
            "state", "content", "prepared_at", "prepared_by", "schedule_id", "refresh_status", "refresh_at",
-           "created_by", "created_at", "updated_at")
+           "created_by", "created_at", "updated_at", "drafts")
 _LINK = ("id", "report_id", "token_hint", "expires_at", "revoked_at", "revoked_by", "created_by", "created_at",
          "last_viewed_at", "view_count")
-_SCHEDULE = ("id", "title", "company", "period_kind", "answers", "day", "hour", "job", "created_by", "created_at")
-_JSON = {"answers", "comments", "content"}
+_SCHEDULE = ("id", "title", "company", "period_kind", "answers", "day", "hour", "job", "created_by", "created_at",
+             "locale")
+_JSON = {"answers", "comments", "content", "drafts"}
 
 
 class LinkError(Exception):
@@ -69,7 +72,7 @@ def _row(names: tuple[str, ...], row: tuple) -> dict:
 def _select(conn, table: str, names: tuple[str, ...], rest: str = "", params: list | None = None) -> list[dict]:
     try:
         rows = conn.execute(f"SELECT {', '.join(names)} FROM _havn.{table} {rest}", params or []).fetchall()
-    except duckdb.CatalogException:  # a warehouse opened read-only before it was upgraded
+    except (duckdb.CatalogException, duckdb.BinderException):  # a warehouse opened read-only before it was upgraded
         return []
     return [_row(names, r) for r in rows]
 
@@ -150,6 +153,19 @@ def update_draft(conn, report_id: str, *, comments: dict[str, str] | None = None
                              "RETURNING id", [*params, report_id]))
 
 
+def change_drafts(conn, report_id: str, change: Callable[[dict], dict]) -> None:
+    """Store ``change(drafts)`` on a report that is a draft. Asked again when somebody else changed them meanwhile."""
+    for _ in range(5):
+        found = conn.execute(f"SELECT drafts FROM _havn.meeting_reports WHERE id = ? AND state = '{DRAFT}'", [report_id]).fetchall()
+        if not found:
+            return
+        was = found[0][0]
+        text = json.dumps(change(json.loads(was) if was else {}), ensure_ascii=False)
+        if text == was or _write(conn, "UPDATE _havn.meeting_reports SET drafts = ? WHERE id = ? AND drafts IS NOT DISTINCT FROM ? "
+                                       f"AND state = '{DRAFT}' RETURNING id", [text, report_id, was]):
+            return
+
+
 def set_refresh(conn, report_id: str, status: str) -> None:
     _write(conn, "UPDATE _havn.meeting_reports SET refresh_status = ?, refresh_at = ? WHERE id = ? RETURNING id",
            [status, _now(), report_id])
@@ -179,7 +195,7 @@ def restore(conn, report: dict) -> bool:
     was = report["content"]
     return bool(_write(
         conn, "UPDATE _havn.meeting_reports SET state = ?, title = ?, company = ?, summary = ?, comments = ?, answers = ?, "
-              "period_kind = ?, period_start = CAST(? AS DATE), period_end = CAST(? AS DATE), updated_at = ? "
+              "period_kind = ?, period_start = CAST(? AS DATE), period_end = CAST(? AS DATE), updated_at = ?, drafts = NULL "
               f"WHERE id = ? AND state = '{DRAFT}' AND content IS NOT NULL RETURNING id",
         [READY, was["title"], was["company"], was["summary"],
          json.dumps({s["slug"]: s["comment"] for s in was["sections"] if s.get("comment")}),
@@ -257,12 +273,12 @@ def new_schedule_id() -> str:
 
 
 def create_schedule(conn, schedule_id: str, *, title: str, company: str, period_kind: str, answers: list[str], day: int,
-                    hour: int, job: str, created_by: str) -> dict:
+                    hour: int, job: str, created_by: str, locale: str | None = None) -> dict:
     _ensure(conn)
     _insert(conn, "meeting_schedules", {
         "id": schedule_id, "title": title, "company": company, "period_kind": period_kind,
         "answers": json.dumps(answers), "day": day, "hour": hour, "job": job, "created_by": created_by,
-        "created_at": _now()})
+        "created_at": _now(), "locale": locale})
     return get_schedule(conn, schedule_id)
 
 

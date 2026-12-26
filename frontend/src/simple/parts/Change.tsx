@@ -1,5 +1,5 @@
 import { useCopy } from "../context";
-import { figures, measured, period, signed } from "../format";
+import { covered, figures, measured, signed } from "../format";
 import type { Headline } from "../types";
 
 interface Line {
@@ -14,7 +14,10 @@ export default function Change({ headline }: { headline: Headline }) {
   const { locale, t } = useCopy();
   const c = headline.comparison!;
   if (!c.parts.length || c.change === null) return null;
-  const words = { before: period(locale, c.previous_period, headline.grain), period: period(locale, c.period, headline.grain) };
+  const words = {
+    before: covered(locale, c.previous_period, headline.grain, c.spans?.previous_period),
+    period: covered(locale, c.period, headline.grain, c.spans?.period),
+  };
   const write = figures(locale, c.parts.flatMap((p) => [p.from, p.to]));
   const beside = (c.groups ?? []).flatMap((g) => [g.from, g.to]).filter((v) => v !== null);
   const own = (v: number | null) => (v === null ? t("value.none") : measured(locale, v, headline.unit, beside));
@@ -70,10 +73,14 @@ export default function Change({ headline }: { headline: Headline }) {
     );
   };
 
+  const names = (lines: { label: string }[]) => lines.map((l) => l.label.toLowerCase()).sort().join("\n");
+  // Rent and power are both the groups and the parts of what the premises cost: one table says it.
+  const same = groups.length > 0 && names(groups) === names(parts);
+
   return (
     <>
       {groups.length > 0 && table(t("compare.by", { by: (c.by ?? "").toLowerCase() }), c.by ?? "", groups, t("compare.how_by"))}
-      {table(t("compare.title"), t("compare.part"), parts, how)}
+      {!same && table(t("compare.title"), t("compare.part"), parts, how)}
     </>
   );
 }

@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import copy
 import functools
+import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from importlib import resources
+from pathlib import Path
 from typing import Any
 
 import yaml
@@ -73,6 +76,10 @@ class LibraryError(ValueError):
     """A library file is malformed (a bug in havn, caught by the tests)."""
 
 
+#: The landing tables a pack file reads.
+_LANDING = re.compile(r"\blanding\.(\w+)")
+
+
 @dataclass(frozen=True)
 class SourceDef:
     connector: str
@@ -89,11 +96,35 @@ class SourceDef:
     fields: list[dict] | None = None
     #: What to say for a ``code`` in the connector's test result.
     errors: dict[str, dict] = field(default_factory=dict)
+    #: What people call it, lower case, for the text a user types.
+    aliases: list[str] = field(default_factory=list)
+    #: What the table step calls each table: ``{name: {"label", "description"}}``. Empty: whatever the system has.
+    tables: dict[str, dict] = field(default_factory=dict)
+    #: Whether a project may have several, each with a name the user gives it.
+    many: bool = False
+    #: It loads one table, which gets the connection's name.
+    one_table: bool = False
+    #: The Python package the server needs for it: ``{"module", "package"}``.
+    requires: dict | None = None
+    #: Params the form does not ask for, with the value the simple view uses.
+    config: dict = field(default_factory=dict)
 
-    def pack_reads(self) -> set[str]:
-        """The landing tables the pack's views are built from."""
-        origins = (o for cols in self.pack_visibility.values() for refs in cols.values() for o in refs)
-        return {str(o).split(".")[1] for o in origins}
+    def missing_package(self) -> str | None:
+        """The package to install before this source works, or None."""
+        import importlib.util
+
+        if not self.requires:
+            return None
+        try:
+            found = importlib.util.find_spec(self.requires["module"]) is not None
+        except ModuleNotFoundError:  # its parent package is missing too
+            found = False
+        return None if found else str(self.requires["package"])
+
+    def files_for(self, tables: list[str]) -> list[dict]:
+        """The pack's files that ``tables`` are enough for."""
+        have = {str(t).lower() for t in tables}
+        return [f for f in self.pack_files if set(_LANDING.findall(f["content"].lower())) <= have]
 
 
 @dataclass(frozen=True)
@@ -154,6 +185,12 @@ def _sources() -> dict[str, SourceDef]:
             pack_visibility=dict(pack.get("visibility") or {}),
             fields=raw.get("fields"),
             errors=dict(raw.get("errors") or {}),
+            aliases=[str(a).lower() for a in raw.get("aliases") or []],
+            tables=dict(raw.get("tables") or {}),
+            many=bool(raw.get("many")),
+            one_table=bool(raw.get("one_table")),
+            requires=raw.get("requires"),
+            config=dict(raw.get("config") or {}),
         )
     return out
 
@@ -232,6 +269,14 @@ def may_replace(entry: dict, on_disk: str) -> bool:
 
     text = on_disk.replace("\r\n", "\n").replace("\r", "\n")
     return hashlib.sha256(text.encode("utf-8")).hexdigest() in (entry.get("replaces") or [])
+
+
+def questions_without(src: SourceDef, table: str, beside: Iterable[SourceDef] = ()) -> list[dict]:
+    """The titles of the ready questions ``src`` can answer, alone or with the sources ``beside`` it, but not without ``table``."""
+    own = {view.lower(): {c.lower() for c in columns} for s in (*beside, src) for view, columns in s.pack_visibility.items()}
+    lost = {f"bronze.{Path(f['path']).stem}" for f in src.pack_files if table.lower() in _LANDING.findall(f["content"].lower())}
+    return [pb.plan["title"] for pb in sorted(playbooks().values(), key=lambda p: p.order)
+            if lost & {str(r["table"]).lower() for r in pb.requires} and is_eligible(pb, own)]
 
 
 def pack_visibility(src: SourceDef, landing: dict[str, dict[str, bool]]) -> dict[str, dict[str, bool]]:

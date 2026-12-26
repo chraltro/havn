@@ -1,0 +1,75 @@
+connector: stripe
+label: {nb: Stripe, en: Stripe}
+description:
+  nb: Betalinger, kunder, fakturaer og abonnementer fra Stripe.
+  en: Payments, customers, invoices and subscriptions from Stripe.
+aliases: [stripe]
+default_tables: [stripe_charges, stripe_customers, stripe_invoices, stripe_subscriptions, stripe_refunds]
+config: {resources: ""}
+# What each table is called on the table step. One that is not listed is not offered.
+tables:
+  stripe_charges:
+    label: {nb: Betalinger, en: Charges}
+    description:
+      nb: "Hver betaling, med beløp, dato og status."
+      en: "Every payment, with amount, date and status."
+  stripe_customers:
+    label: {nb: Kunder, en: Customers}
+    description:
+      nb: "Kundene i Stripe, med kontaktopplysninger."
+      en: "The customers in Stripe, with contact details."
+  stripe_invoices:
+    label: {nb: Fakturaer, en: Invoices}
+    description:
+      nb: "Fakturaer sendt fra Stripe."
+      en: "Invoices sent from Stripe."
+  stripe_subscriptions:
+    label: {nb: Abonnementer, en: Subscriptions}
+    description:
+      nb: "Abonnementer med status og periode."
+      en: "Subscriptions with status and period."
+  stripe_refunds:
+    label: {nb: Refusjoner, en: Refunds}
+    description:
+      nb: "Penger som er betalt tilbake."
+      en: "Money that was paid back."
+  stripe_payment_intents:
+    label: {nb: Betalingsforsøk, en: Payment intents}
+    description:
+      nb: "Forsøk på å betale, også de som ikke ble fullført."
+      en: "Attempts to pay, including those not completed."
+  stripe_products:
+    label: {nb: Varer, en: Products}
+    description:
+      nb: "Det dere selger gjennom Stripe."
+      en: "What you sell through Stripe."
+  stripe_prices:
+    label: {nb: Priser, en: Prices}
+    description:
+      nb: "Prisene på varene."
+      en: "The prices of the products."
+  stripe_balance_transactions:
+    label: {nb: Saldobevegelser, en: Balance transactions}
+    description:
+      nb: "Alt som har endret saldoen i Stripe, gebyrer medregnet."
+      en: "Everything that changed the Stripe balance, fees included."
+  stripe_disputes:
+    label: {nb: Tvister, en: Disputes}
+    description:
+      nb: "Betalinger kunden har klaget på til banken."
+      en: "Payments the customer has disputed with the bank."
+guide:
+  title: {nb: Dette trenger du, en: What you need}
+  steps:
+    - text:
+        nb: En API-nøkkel fra Stripe, under Utviklere og API-nøkler. En begrenset nøkkel som bare kan lese, er nok.
+        en: An API key from Stripe, under Developers and API keys. A restricted key that can only read is enough.
+    - text:
+        nb: Stripe oppgir beløp i øre og cent. 12500 er altså 125,00.
+        en: Stripe gives amounts in the smallest unit, so 12500 is 125.00.
+fields:
+  - {name: api_key, label: {nb: API-nøkkel, en: API key}, required: true}
+errors:
+  refused:
+    nb: Stripe godtok ikke nøkkelen, eller den mangler lesetilgang til noe av det du valgte.
+    en: Stripe did not accept the key, or it cannot read something you chose.

@@ -65,7 +65,10 @@ class CodexAdapter(AgentAdapter):
         if self._thread_id:
             cmd.extend(["resume", self._thread_id])
         cmd.extend(["--json", "--skip-git-repo-check"])
-        if self.permission_mode == "ask":
+        if self.permission_mode == "ask" and not self.confined:
+            # Codex's own read-only sandbox also cuts the network, and with it
+            # every question about the data. It is used where havn cannot keep
+            # the project read-only itself (see confine.py).
             cmd.extend(["--sandbox", "read-only"])
         else:
             # In auto mode the user has opted in to letting the agent edit
@@ -99,7 +102,7 @@ class CodexAdapter(AgentAdapter):
 
         try:
             self._process = await spawn_cli(
-                cmd, cwd=self._project_path, stdin=asyncio.subprocess.PIPE
+                cmd, cwd=self._project_path, stdin=asyncio.subprocess.PIPE, launch=self.launch
             )
         except FileNotFoundError:
             yield {"type": "error", "content": "Codex CLI not found. Install it with: npm install -g @openai/codex"}

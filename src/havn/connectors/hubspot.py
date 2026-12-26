@@ -11,7 +11,7 @@ from havn.engine.connector import (
     register_connector,
     validate_identifier,
 )
-from havn.engine.connector_script import from_env
+from havn.engine.connector_script import from_env, named_resources
 
 HUBSPOT_OBJECTS = [
     ("contacts", "/crm/v3/objects/contacts", "CRM contacts"),
@@ -80,7 +80,7 @@ class HubSpotConnector(BaseConnector):
         key_line = "api_key = " + from_env(config.get("api_key"), "HUBSPOT_API_KEY")
 
         objects_str = config.get("objects", "contacts,companies,deals")
-        selected = [o.strip() for o in objects_str.split(",")]
+        selected = named_resources("hubspot_", tables) or [o.strip() for o in objects_str.split(",")]
 
         obj_entries = []
         for name, endpoint, _ in HUBSPOT_OBJECTS:

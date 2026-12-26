@@ -1,0 +1,52 @@
+connector: shopify
+label: {nb: Shopify, en: Shopify}
+description:
+  nb: Ordrer, varer og kunder fra nettbutikken din i Shopify.
+  en: Orders, products and customers from your Shopify store.
+aliases: [shopify]
+default_tables: [shopify_orders, shopify_products, shopify_customers]
+config: {resources: "orders,products,customers,collections", order_status: any}
+# What each table is called on the table step. One that is not listed is not offered.
+tables:
+  shopify_orders:
+    label: {nb: Ordrer, en: Orders}
+    description:
+      nb: "Én rad per ordre, med dato, beløp og status."
+      en: "One row per order, with date, amount and status."
+  shopify_products:
+    label: {nb: Varer, en: Products}
+    description:
+      nb: "Varene i butikken."
+      en: "The products in the store."
+  shopify_customers:
+    label: {nb: Kunder, en: Customers}
+    description:
+      nb: "Kundene i butikken, med kontaktopplysninger."
+      en: "The store's customers, with contact details."
+  shopify_collections:
+    label: {nb: Kolleksjoner, en: Collections}
+    description:
+      nb: "Gruppene varene er samlet i."
+      en: "The groups the products are collected in."
+guide:
+  title: {nb: Dette trenger du, en: What you need}
+  steps:
+    - text:
+        nb: En tilgangsnøkkel for Admin API i Shopify, med lesetilgang til ordrer, varer og kunder. Den som administrerer butikken kan lage den.
+        en: An Admin API access token in Shopify that can read orders, products and customers. Whoever administers the store can create it.
+    - text:
+        nb: Skal du ha ordrer som er eldre enn 60 dager, må nøkkelen også ha tilgangen read_all_orders. Uten den gir Shopify bare de siste 60 dagene.
+        en: For orders older than 60 days the token also needs the scope read_all_orders. Without it Shopify gives only the last 60 days.
+fields:
+  - name: store
+    label: {nb: Navnet på butikken i Shopify, en: The store's name in Shopify}
+    help: {nb: Første del av adressen som slutter på .myshopify.com., en: The first part of the address that ends in .myshopify.com.}
+    required: true
+  - {name: access_token, label: {nb: Tilgangsnøkkel, en: Access token}, required: true}
+errors:
+  refused:
+    nb: Shopify godtok ikke nøkkelen, eller den mangler lesetilgang til ordrer, varer eller kunder.
+    en: Shopify did not accept the token, or it cannot read orders, products or customers.
+  not_found:
+    nb: Shopify kjenner ikke butikken. Sjekk navnet foran .myshopify.com.
+    en: Shopify does not know the store. Check the name before .myshopify.com.

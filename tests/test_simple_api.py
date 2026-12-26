@@ -120,8 +120,12 @@ def test_home(world):
         assert head["metric"] == "customer_revenue" and head["grain"] == "month"
         assert head["period"].startswith("2026-11") and head["previous_period"].startswith("2026-10")
         assert head["value"] == pytest.approx(1230111.78) and head["count"] == 17
-        assert head["top"] == {"label": ans["preview"]["rows"][0][1], "value": ans["preview"]["rows"][0][2]}
-        assert len(head["periods"]) == 24
+        assert head["top"] == {"label": ans["preview"]["rows"][0][1], "value": ans["preview"]["rows"][0][2],
+                               "lowest": False, "metric": "customer_revenue"}
+        # A card has room for a year; the split over time is in it, and adds up to the figure.
+        drawn = head["picture"]
+        assert len(head["periods"]) == 13 == len(drawn["rows"]) and drawn["form"] == "stacked"
+        assert sum(v for v in drawn["rows"][-1][1:] if v) == pytest.approx(head["value"])
         assert {ch["status"] for ch in ans["checks"]} == {"pass"}
         assert body["open_sessions"] == []
 
@@ -158,7 +162,8 @@ def test_answer_and_check(world):
         assert body["against"] == ["the books"] and body["stale"] is False
         assert "landing.demo_invoice" in body["answer"]["sources"]
         assert body["drill_params"] == ["customer_name", "period"]
-        assert body["refresh"] == {"running": False, "failed": False} and body["can"] == {"refresh": False, "delete": False}
+        assert body["refresh"] == {"running": False, "failed": False}
+        assert body["can"] == {"refresh": False, "delete": False, "rename": False, "ask": False, "explain": False}
         assert body["freshness"]["last_built_at"] and body["freshness"]["last_sync_at"]
         assert c.get("/api/simple/answers/nope", headers=h(world, "vi")).status_code == 404
         assert c.get("/api/simple/answers/..%2Fx", headers=h(world, "vi")).status_code == 404
@@ -246,20 +251,29 @@ def test_viewer_sees_masked_values(world):
             query("DELETE FROM _havn.masking_policies")
 
 
+def settled() -> None:
+    """Wait for the operation that is running."""
+    import time
+
+    from havn.server.routes import pipeline
+
+    for _ in range(600):
+        if not pipeline._pipeline_state["running"]:
+            break
+        time.sleep(0.05)
+
+
 def test_refresh_runs_the_job(world):
     with serve(world["project"]) as c:
         assert c.post(f"/api/simple/answers/{SLUG}/refresh", headers=h(world, "vi")).status_code == 403
+        assert c.patch(f"/api/simple/answers/{SLUG}", json={"title": "x"}, headers=h(world, "vi")).status_code == 403
+        # Whoever may read the answer can see how its update goes, without the numbers being read.
+        state = c.get(f"/api/simple/answers/{SLUG}/refresh", headers=h(world, "vi"))
+        assert state.json() == {"running": False, "failed": False}
         r = c.post(f"/api/simple/answers/{SLUG}/refresh", headers=h(world, "ed"))
         assert r.status_code == 200, r.text
         assert r.json()["job"] == "simple-demo_accounting"
-        from havn.server.routes import pipeline
-
-        for _ in range(600):
-            if not pipeline._pipeline_state["running"]:
-                break
-            import time
-
-            time.sleep(0.05)
+        settled()
 
 
 def test_visibility(world):
@@ -308,17 +322,20 @@ def test_tables_loaded_outside_the_wizard(world):
             assert c.get("/api/simple/tables").status_code == 401
             seen, can_decide = tables("vi")
             assert not can_decide
-            assert seen["bronze.budsjett"] == {"schema": "bronze", "name": "budsjett", "source": None, "columns": 2, "undecided": 2}
+            assert seen["bronze.budsjett"] == {"schema": "bronze", "name": "budsjett", "source": None, "columns": 2, "undecided": 0}
             at = "/api/simple/sources/landing.Budsjett%202026/visibility"
             assert c.get(at, headers=h(world, "ed")).status_code == 403
             (table,) = c.get(at, headers=h(world, "admin")).json()["tables"]
             assert table["row_count"] == 1
             assert {col["name"]: col["visible"] for col in table["columns"]} == {"kontaktperson": False, "belop": True}
+            # What is shown is a suggestion until it is saved, and hidden from the model meanwhile.
+            assert all(col["undecided"] for col in table["columns"])
             assert c.put(at, json={"decisions": {}}, headers=h(world, "admin")).status_code == 400
             chosen = {"landing.Budsjett 2026": {"kontaktperson": False, "belop": True}}
-            assert c.put(at, json={"decisions": chosen}, headers=h(world, "admin")).status_code == 200
+            r = c.put(at, json={"decisions": chosen}, headers=h(world, "admin"))
+            assert r.status_code == 200 and not any("undecided" in col for col in r.json()["tables"][0]["columns"])
             seen, _ = tables("admin")
-            assert seen["landing.Budsjett 2026"]["undecided"] == 0 and seen["bronze.budsjett"]["undecided"] == 2
+            assert seen["landing.Budsjett 2026"]["undecided"] == 0 and seen["bronze.budsjett"]["undecided"] == 0
 
             assert c.get("/api/simple/sources/bronze.broken/visibility", headers=h(world, "admin")).status_code == 409
             # A source's own tables are decided on under the source, and other schemas not at all.
@@ -336,6 +353,52 @@ def test_usage(world):
         body = c.get("/api/simple/usage", headers=h(world, "admin")).json()
         assert body["cap"] == 1000 and body["tokens"] == 0 and body["cap_reached"] is False
         assert body["models"] == []
+
+
+def test_settings_and_inviting_a_person(world, caplog):
+    with serve(world["project"]) as c:
+        assert c.get("/api/simple/settings", headers=h(world, "ed")).json() == {"can_manage": False, "logins": True}
+        assert c.post("/api/simple/people", json={"username": "x"}, headers=h(world, "ed")).status_code == 403
+        got = c.get("/api/simple/settings", headers=h(world, "admin")).json()
+        assert got["logins"] and {p["username"]: p["may"] for p in got["people"]} == {"admin": "connect", "ed": "ask", "vi": "see"}
+        assert got["usage"]["cap"] == 1000 and got["model"]["name"] and "password" not in str(got["people"])
+
+        for bad, word in (("", "Write"), ("kåre", "letters"), ("ED", "taken")):
+            r = c.post("/api/simple/people?locale=en", json={"username": bad}, headers=h(world, "admin"))
+            assert r.status_code == 400 and word in r.json()["field_errors"]["username"]
+        assert c.post("/api/simple/people", json={"username": "y", "may": "root"}, headers=h(world, "admin")).status_code == 422
+
+        r = c.post("/api/simple/people", json={"username": "ola", "name": "Ola", "may": "ask", "simple_only": True}, headers=h(world, "admin"))
+        assert r.status_code == 200, r.text
+        password = r.json()["password"]
+        token = c.post("/api/auth/login", json={"username": "ola", "password": password}).json()["token"]
+        mine = {"Authorization": f"Bearer {token}"}
+        assert c.get("/api/simple/home", headers=mine).json()["can_ask"] is True
+        assert c.get("/api/tables", headers=mine).status_code == 403, "the engineer view is closed to them"
+        assert password not in c.get("/api/simple/settings", headers=h(world, "admin")).text + caplog.text
+        log = query("SELECT detail FROM _havn.audit_log WHERE action = 'user_create' AND resource = 'ola'")
+        assert log == [("role=editor simple_only=true",)]
+        assert password not in str(query("SELECT * FROM _havn.users")) + str(query("SELECT * FROM _havn.audit_log"))
+
+        def change(current, new):
+            return c.put("/api/simple/password?locale=en", json={"current": current, "new": new}, headers=mine)
+
+        other = {"Authorization": f"Bearer {c.post('/api/auth/login', json={'username': 'ola', 'password': password}).json()['token']}"}
+        assert "not the password" in change("guess", "a better password").json()["field_errors"]["current"]
+        assert "at least 8" in change(password, "short").json()["field_errors"]["new"]
+        assert change(password, "a better password").status_code == 200
+        assert c.get("/api/simple/home", headers=mine).status_code == 200
+        assert c.get("/api/simple/home", headers=other).status_code == 401, "their other sessions end"
+        assert c.post("/api/auth/login", json={"username": "ola", "password": password}).status_code == 401
+        assert c.post("/api/auth/login", json={"username": "ola", "password": "a better password"}).status_code == 200
+        assert "a better password" not in str(query("SELECT * FROM _havn.audit_log")) + caplog.text
+        guesses = [change("guess", "yet another one").status_code for _ in range(30)]
+        assert guesses[0] == 400 and guesses[-1] == 429, "a borrowed session cannot try passwords for ever"
+    # The first login of a server is its administrator's, made at setup.
+    with serve(world["project"], auth=False) as c:
+        assert c.get("/api/simple/settings").json()["logins"] is False
+        assert c.post("/api/simple/people", json={"username": "first"}).status_code == 409
+        assert c.put("/api/simple/password", json={"current": "x", "new": "a better password"}).status_code == 409
 
 
 def test_delete_keeps_the_models(world):

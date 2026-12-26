@@ -89,7 +89,7 @@ describe("on a big screen", () => {
     show(<Present id={ID} />);
     await heading();
     const [tile] = screen.getAllByRole("article");
-    expect(tile).toHaveTextContent(/Kontrollert, oppdatert/);
+    expect(tile).toHaveTextContent(/Delvis kontrollert, oppdatert/);
     expect(tile).not.toHaveTextContent("desember 2025 til november 2026");
     expect(screen.getByRole("banner")).toHaveTextContent("Siste 12 måneder, desember 2025 til november 2026");
     expect(within(tile).queryByRole("link")).toBeNull();
@@ -124,20 +124,31 @@ describe("a dashboard made for you", () => {
     expect(screen.queryByRole("button", { name: "Lag dashbord for meg" })).toBeNull();
   });
 
-  it("turns a suggested question into a question, with the words filled in", async () => {
-    const calls = serve(answers(board({ suggestions: ["Hvem betaler sent?", "Hvor går lønna?"] }), list(), () => ({ body: session("goal") })));
+  it("sends a suggested question to this dashboard, and keeps it there until it has its tile", async () => {
+    const calls = serve(answers(board({ suggestions: ["Hvem betaler sent?", "Hvor går lønna?"] }), list(), () => ({ body: session("pick", "new_dashboard") })));
     show(<Dashboard id={ID} />);
     await userEvent.setup().click(await screen.findByRole("button", { name: "Spør: Hvor går lønna?" }));
     await waitFor(() => expect(window.location.pathname).toBe("/simple/new/s1"));
     const sent = calls.filter((c) => !c.at.startsWith("GET"));
     expect(sent.map((c) => [c.at.split(" ")[0], c.body])).toMatchObject([
-      ["PATCH", { drop_suggestion: 1 }],
-      ["POST", { kind: "new_question" }],
+      ["POST", { kind: "new_dashboard", dashboard: ID }],
+      ["POST", { action: "continue", text: "Hvor går lønna?" }],
     ]);
-    const { useDraft } = await import("../steps/drafts");
-    const Probe = () => <p>{useDraft("step1", "text", "")[0]}</p>;
-    show(<Probe />);
-    expect(screen.getByText("Hvor går lønna?", { selector: "p" })).toBeInTheDocument();
+  });
+
+  it("takes what to change in the reader's own words", async () => {
+    const calls = serve(answers(board(), list(), () => ({ body: session("proposing", "new_dashboard") })));
+    show(<Dashboard id={ID} />);
+    const user = userEvent.setup();
+    const field = await screen.findByLabelText("Hva vil du endre eller legge til?");
+    await user.click(screen.getByRole("button", { name: "Vis hva som blir endret" }));
+    expect(field).toHaveFocus();
+    await user.type(field, "vis marginen som linje{Enter}");
+    await waitFor(() => expect(window.location.pathname).toBe("/simple/new/s1"));
+    expect(calls.filter((c) => !c.at.startsWith("GET")).map((c) => c.body)).toMatchObject([
+      { kind: "new_dashboard", dashboard: ID },
+      { action: "continue", text: "vis marginen som linje" },
+    ]);
   });
 });
 
@@ -151,6 +162,24 @@ describe("the front page", () => {
     const others = within(screen.getByRole("heading", { name: "Andre svar" }).closest("section")!);
     expect(others.getAllByRole("listitem")).toHaveLength(1);
     expect(others.getByRole("listitem")).toHaveTextContent(/Omsetning per måned.*230.*kontrollert/i);
+  });
+
+  it("has the period of the dashboard's own page", async () => {
+    const calls = serve(answers());
+    show(<Home />);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "I fjor" }));
+    await waitFor(() => expect(calls.some((c) => c.at.includes(`/dashboards/${ID}?period=last_year`))).toBe(true));
+    expect(localStorage.length).toBe(1);
+  });
+
+  it("offers to make another, and asks also when only an engineer's tables are there", async () => {
+    serve((at: string, init: RequestInit) => {
+      const got = answers(board(), list({ can: { change: true, ask: true, build: true } as any }))(at, init);
+      return at.startsWith("GET /simple/home") ? { body: { ...(got as any).body, sources: [], answers: [], has_data: true } } : got;
+    });
+    show(<Home />);
+    expect(await screen.findByRole("button", { name: "Lag dashbord for meg" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Hva vil du vite?")).toBeInTheDocument();
   });
 
   it("offers to make one while there is none", async () => {

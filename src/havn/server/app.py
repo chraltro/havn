@@ -179,15 +179,25 @@ app.add_middleware(
 
 @app.middleware("http")
 async def simple_only_lock(request, call_next):
-    """Refuse a user with the ``simple_only`` attribute everywhere but the simple view."""
+    """Refuse a user with the ``simple_only`` attribute everywhere but the simple view.
+
+    And the sidebar's agent everywhere but the addresses it may read
+    (agent_access.py). Its user's own lock is checked with the credential.
+    """
+    from starlette.responses import JSONResponse
+
     from havn.engine.wizard.access import is_simple_only, simple_only_may_open
+    from havn.server import agent_access
     from havn.server.deps import _get_auth_enabled, _get_user
 
     path = request.scope["path"]
+    if agent_access.bearer(request) and not agent_access.may_open(request.method, path):
+        return JSONResponse(status_code=403, content={
+            "detail": "The assistant cannot open this address. It can read tables, models, metrics, lineage and "
+                      "runs; anything else is for the person to do in havn."})
     if simple_only_may_open(path) or not _get_auth_enabled() or "authorization" not in request.headers:
         return await call_next(request)
     from starlette.concurrency import run_in_threadpool
-    from starlette.responses import JSONResponse
 
     try:
         user = await run_in_threadpool(_get_user, request)

@@ -66,6 +66,9 @@ class QueryIdentity:
     # "look them up for username"; {} means the identity has none (a public
     # link that views as a role).
     attributes: dict | None = field(default=None, compare=False, hash=False)
+    # Which masks apply; see havn.engine.governance.viewer.Viewer.
+    simple_view: bool = False
+    agent: bool = False
 
     @classmethod
     def from_user(cls, user: dict, source: str = "query") -> "QueryIdentity":
@@ -75,6 +78,8 @@ class QueryIdentity:
             role=str(user.get("role") or "viewer"),
             source=source,
             attributes=dict(attrs) if isinstance(attrs, dict) else None,
+            simple_view=user.get("simple_view") is True,
+            agent=user.get("agent") is True,
         )
 
     def cache_key(self) -> str:
@@ -87,14 +92,16 @@ class QueryIdentity:
         import json
 
         attrs = json.dumps(self.attributes, sort_keys=True, default=str) if self.attributes else ""
-        return f"{self.role}:{self.username}:{attrs}"
+        masks = ("simple" if self.simple_view else "") + ("agent" if self.agent else "")
+        return f"{self.role}:{self.username}:{masks}:{attrs}"
 
     def viewer(self, conn: duckdb.DuckDBPyConnection) -> dict:
         """The ``{username, role, attributes}`` governance evaluates policies against."""
         attrs = self.attributes
         if attrs is None:
             attrs = _stored_attributes(conn, self.username)
-        return {"username": self.username, "role": self.role, "attributes": attrs}
+        return {"username": self.username, "role": self.role, "attributes": attrs,
+                "simple_view": self.simple_view, "agent": self.agent}
 
 
 def _stored_attributes(conn: duckdb.DuckDBPyConnection, username: str) -> dict:
@@ -167,7 +174,7 @@ def prepare_governed_sql(
     from havn.engine.sql_safety import ReadOnlyQueryError, validate_read_only_query
 
     try:
-        validate_read_only_query(sql, admin=identity.role == "admin", conn=conn)
+        validate_read_only_query(sql, admin=identity.role == "admin" and not identity.agent, conn=conn)
     except ReadOnlyQueryError as e:
         raise GovernedQueryError(e.status_code, str(e)) from e
 
@@ -184,7 +191,7 @@ def prepare_governed_sql(
     if final_sql != sql:
         # Validate what actually runs, not only what was sent.
         try:
-            validate_read_only_query(final_sql, admin=identity.role == "admin", conn=conn)
+            validate_read_only_query(final_sql, admin=identity.role == "admin" and not identity.agent, conn=conn)
         except ReadOnlyQueryError as e:
             raise GovernedQueryError(e.status_code, str(e)) from e
     return PreparedQuery(original_sql=sql, sql=final_sql, governed=governed)
@@ -352,7 +359,7 @@ def run_governed_query(
     fetch_cap = effective_limit if effective_limit is not None else row_cap
     if wrapped != prepared.sql:
         try:
-            validate_read_only_query(wrapped, admin=identity.role == "admin", conn=conn)
+            validate_read_only_query(wrapped, admin=identity.role == "admin" and not identity.agent, conn=conn)
         except ReadOnlyQueryError as e:
             raise GovernedQueryError(e.status_code, str(e)) from e
 
@@ -393,6 +400,8 @@ def run_governed_query(
                     conn.interrupt()
                 except Exception:
                     pass
+                # The caller closes this cursor next, which DuckDB refuses while the query is still stopping.
+                thread.join(timeout=5)
                 raise GovernedQueryError(
                     408,
                     f"Query exceeded {query_timeout}s timeout. "

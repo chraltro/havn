@@ -195,5 +195,6 @@ def test_cli_lint_fix_refuses_inside_havn_packages(tmp_path):
 
     result = CliRunner().invoke(app, ["lint", "--fix", "-p", str(pkg)])
     assert result.exit_code == 1
-    assert "havn_packages" in result.output
-    assert "packages install" in result.output
+    said = " ".join(result.output.split())
+    assert "havn_packages" in said.replace(" ", "")
+    assert "packagesinstall" in said.replace(" ", "")

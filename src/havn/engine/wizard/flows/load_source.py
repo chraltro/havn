@@ -1,0 +1,139 @@
+"""Flow ``load_source``: load a source again now, with everything built on it.
+
+loading → loaded, or load_failed with the reason and what can be done about it.
+A load that fails leaves the rows from the last one where they are.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from havn.engine.wizard import failures, jobs, placing, warehouse
+from havn.engine.wizard.copy import num
+from havn.engine.wizard.flows import Answer, Ctx, Flow, Go, State, register_flow, spreadsheet
+from havn.engine.wizard.flows.new_source import connections, source_label
+from havn.engine.wizard.steps import action, make_step
+
+
+def _begin(ctx: Ctx, source: str) -> str:
+    entry = connections(ctx.rt.project_dir)[source]
+    ctx.data.update({"connection": source, "label": source_label(source, entry, ctx.locale)})
+    return "loading"
+
+
+def _loading_step(ctx: Ctx) -> dict:
+    return make_step("loading", "progress", ctx.t("loading.title"), props={"tasks": []})
+
+
+def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
+    from havn.engine.circuit_breaker import default_breaker
+
+    rt, name = ctx.rt, ctx.data["connection"]
+    entry = connections(rt.project_dir).get(name)
+    if entry is None:  # disconnected in another tab
+        ctx.data["reason"] = ctx.t("load_source.gone", source=ctx.data["label"])
+        return "load_failed"
+    script = str(entry["script"])
+    handle.task("load", "running")
+    # A script that failed several times is left alone for a while. Somebody asking for it now has a reason to.
+    default_breaker.reset(Path(script).name)
+    run = handle.wait_for_gate(lambda: rt.run_script(script, ctx.user), ctx.t("progress.waiting_gate"), "load")
+    if run.get("status") != "success":
+        ctx.data["reason"] = why(rt.project_dir, name, entry, str(run.get("error") or ""), ctx.locale)
+        return "load_failed"
+    with rt.read_cursor() as cur:
+        ctx.data["rows"] = sum(warehouse.row_count(cur, "landing", t) for t in entry.get("tables") or []
+                               if warehouse.table_exists(cur, "landing", t))
+    handle.task("load", "done", ctx.t("choose_tables.rows", rows=num(ctx.data["rows"], ctx.locale)))
+
+    change = placing.Change(connection=name, tables=list(entry.get("tables") or []))
+    built, _ = placing.behind(ctx, change)
+    if built:
+        handle.task("build", "running")
+        models = placing._models(rt.project_dir, rt.config())
+        run = handle.wait_for_gate(lambda: rt.run_transform([models[n].full_name for n in sorted(built)]),
+                                   ctx.t("progress.waiting_gate"), "build")
+        ctx.data["not_built"] = [] if run.get("status") == "success" else sorted(str(n) for n in run.get("failed") or [])
+        placing.recheck(ctx, change)
+    handle.task("build", "done")
+    return "loaded"
+
+
+def why(project_dir: Path, name: str, entry: dict, error: str, locale: str) -> str:
+    """What stopped a load, in words: the known causes explained, and the rest as it was said, without secrets."""
+    from havn.engine.secrets import mask_output
+    from havn.engine.wizard.copy import t
+
+    error = mask_output(error, project_dir)
+    label = source_label(name, entry, locale)
+    return failures.explain(str(entry.get("connector")), error, locale, source=label) or (
+        t("load_source.said", locale, message=placing._scrub(error)[:300]) if error else t("load_source.silent", locale))
+
+
+def _loaded_step(ctx: Ctx) -> dict:
+    text = ctx.t("load_source.done", source=ctx.data["label"], rows=num(ctx.data["rows"], ctx.locale))
+    if ctx.data.get("not_built"):
+        text += " " + ctx.t("load_source.not_built", tables=", ".join(ctx.data["not_built"][:5]))
+    return make_step("loaded", "message", ctx.t("load_source.done_title"),
+                     props={"tone": "info" if ctx.data.get("not_built") else "success", "text": text},
+                     actions=[action("home", ctx.t("action.home"), "primary", href="/simple"),
+                              action("sources", ctx.t("removed.sources"), "quiet", href="/simple/sources")])
+
+
+def _failed_step(ctx: Ctx) -> dict:
+    entry = connections(ctx.rt.project_dir).get(ctx.data["connection"])
+    actions = [action("sources", ctx.t("removed.sources"), "quiet", href="/simple/sources")]
+    if entry:
+        is_file = entry.get("connector") == spreadsheet.CONNECTOR
+        if can_connect(ctx.user) and has_login(entry):
+            actions.append(action("login", ctx.t("load_source.new_file" if is_file else "load_source.new_login"), "secondary"))
+        actions.append(action("retry", ctx.t("action.retry"), "primary"))
+    return make_step("load_failed", "message", ctx.t("load_source.failed_title", source=ctx.data["label"]),
+                     props={"tone": "problem", "text": f"{ctx.data['reason']} {ctx.t('load_source.kept')}"}, actions=actions)
+
+
+def _failed_handle(ctx: Ctx, answer: Answer) -> Go:
+    if answer.action != "login":
+        return Go("loading")
+    from havn.engine.wizard import flows
+
+    return Go("@session", session=flows.create(ctx.rt, "new_source", ctx.user, ctx.locale, source=ctx.data["connection"]))
+
+
+def can_connect(user: dict) -> bool:
+    from havn.engine.auth import has_permission
+    from havn.engine.wizard.flows.new_source import FLOW as CONNECT
+
+    return all(has_permission(user.get("role", ""), p) for p in CONNECT.permissions)
+
+
+def has_login(entry: dict) -> bool:
+    """Whether there is something to fill in for this source: a login, an address or a file. The samples have none."""
+    from havn.engine.wizard import library
+
+    src = library.source(str(entry.get("connector") or ""))
+    return entry.get("connector") == spreadsheet.CONNECTOR or bool(src and src.fields)
+
+
+def has_tables(entry: dict) -> bool:
+    """Whether the source has tables to choose between. An address has the one."""
+    from havn.engine.wizard import library
+
+    src = library.source(str(entry.get("connector") or ""))
+    return bool(src) and not src.one_table
+
+
+FLOW = register_flow(Flow(
+    kind="load_source",
+    start="loading",
+    total=1,
+    permissions=("execute",),
+    identifiers=lambda ctx: [ctx.data.get("connection") or ""],
+    begin=_begin,
+    states={
+        "loading": State("loading", _loading_step, job=_loading_job,
+                         tasks=lambda ctx: [("load", "task.load"), ("build", "task.pack_build")]),
+        "loaded": State("loaded", _loaded_step, terminal=True),
+        "load_failed": State("load_failed", _failed_step, _failed_handle),
+    },
+))

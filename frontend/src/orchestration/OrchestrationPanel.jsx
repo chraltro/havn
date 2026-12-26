@@ -17,7 +17,7 @@ export default function OrchestrationPanel({ showConfirm }) {
   return (
     <div style={s.container}>
       <div style={s.header}>
-        <div style={s.tabs} role="tablist" aria-label="Orchestration views">
+        <div className="havn-tabs" style={s.tabs} role="tablist" aria-label="Orchestration views">
           {[
             { id: "plan-jobs", label: "Plan Jobs" },
             { id: "job-results", label: "Job Results" },

@@ -4,7 +4,7 @@ import { number } from "./format";
 import type { Drawing, Key, Stop } from "./Frame";
 import { bar, cut, gridStyle, height as heightIn, lying, names, pairs, roles, under, Values, wide, widest, type Box, type Input } from "./plot";
 import { niceScale, zeroScale, type Scale } from "./scale";
-import { inkOn } from "./style";
+import { inkOn, ownColor, type Numbers } from "./style";
 import type { ChartConfig } from "./types";
 import { word } from "./words";
 
@@ -17,9 +17,11 @@ export interface Series {
   name: string;
   color: string;
   values: (number | null)[];
+  /** How its numbers are written, when they count something else than the others. */
+  num?: Numbers;
 }
 
-export type Kind = "bar" | "line" | "dots" | "area" | "stacked" | "stacked100" | "stacked_area";
+export type Kind = "bar" | "line" | "dots" | "area" | "stacked" | "stacked100" | "stacked_area" | "stacked100_area";
 
 export interface Options {
   /** The axis below, when the page knows its periods better than the column tells. */
@@ -34,6 +36,12 @@ export interface Options {
 /** Columns closer than this run together. */
 const LEAST_BAND = 4;
 const THICKEST = 32;
+const REST = "var(--hv-rest)";
+
+/** Whether `n` places with `each` columns beside each other have room to be told apart. */
+export const fits = (n: number, width: number, each = 1): boolean => (width - 60) / Math.max(1, n) >= Math.max(LEAST_BAND, each > 1 ? each * 3.5 : 0);
+
+const numOf = (input: Input, s?: Series): Numbers => s?.num ?? input.num;
 
 export function seriesOf(input: Input): Series[] {
   const paint = input.paint(input.y.map((ci) => input.columns[ci]));
@@ -46,13 +54,16 @@ const share = (input: Input, part: number, whole: number) =>
 /** For an axis that the limits and lines of the chart are not about. */
 export const without = (config: ChartConfig): ChartConfig => ({ ...config, referenceLines: null, referenceBands: null, yMin: null, yMax: null });
 
+/** How many steps a value axis has room for without its labels touching. */
+const steps = (height: number) => (height < 55 ? 1 : height < 100 ? 2 : height < 160 ? 3 : 4);
+
 /** A scale over the numbers and what the page draws across them, between the limits it sets. */
 export function scaleFor(values: number[], config: ChartConfig, height: number, zero: boolean): Scale {
   const found = around(values, config, height, zero);
   const min = numberIn(config.yMin) ?? found.min;
   const max = numberIn(config.yMax) ?? found.max;
   if ((min === found.min && max === found.max) || min >= max) return found;
-  const { step, ticks } = niceScale(min, max, height < 160 ? 3 : 4);
+  const { step, ticks } = niceScale(min, max, steps(height));
   return { min, max, step, ticks: ticks.filter((v) => v >= min && v <= max) };
 }
 
@@ -60,7 +71,7 @@ function around(values: number[], config: ChartConfig, height: number, zero: boo
   const lines = (config.referenceLines ?? []).map((l) => numberIn(l.value));
   const bands = (config.referenceBands ?? []).flatMap((b) => [numberIn(b.from), numberIn(b.to)]);
   const all = [...values, ...[...lines, ...bands].filter((v) => v !== null)];
-  const wanted = height < 160 ? 3 : 4;
+  const wanted = steps(height);
   if (zero) return zeroScale(all, wanted);
   let [min, max] = [Infinity, -Infinity];
   for (const v of all) {
@@ -72,18 +83,25 @@ function around(values: number[], config: ChartConfig, height: number, zero: boo
   return flat ? niceScale(min, max, wanted) : zeroScale(all, wanted);
 }
 
+/** Room to the right of the plot for the names of the lines across it, where they are short enough to stand there. */
+function besidePlot(config: ChartConfig, width: number, text: number): number {
+  const most = widest((config.referenceLines ?? []).flatMap((l) => (l.label && numberIn(l.value) !== null ? [l.label] : [])), text);
+  return most && most < width * 0.2 ? Math.ceil(most) + 6 : 0;
+}
+
 /** Room for the value axis, the names below and the titles. */
-function frame(input: Input, width: number, height: number, labels: string[], n: number, a: Along, title?: string) {
+function frame(input: Input, width: number, height: number, labels: string[], n: number, a: Along, title?: string, over = 0, aside = 0) {
   const { text, config } = input;
-  const top = Math.ceil(text * 0.6) + 1 + (title ? Math.ceil(text * 1.7) : 0);
+  const top = Math.ceil(text * 0.6) + 1 + (title ? Math.ceil(text * 1.7) : 0) + over;
   let left = config.hideYLabels ? 2 : Math.ceil(widest(labels, text)) + 12;
-  let below = under(a, Math.max(1, width - left - 2) / n, text, height, config.hideXLabels);
+  const right = aside || besidePlot(config, width, text) + 2;
+  let below = under(a, Math.max(1, width - left - right) / n, text, height, config.hideXLabels);
   if (below.reach > left) {
     left = Math.ceil(below.reach);
-    below = under(a, Math.max(1, width - left - 2) / n, text, height, config.hideXLabels);
+    below = under(a, Math.max(1, width - left - right) / n, text, height, config.hideXLabels);
   }
   const foot = below.height + (config.xAxisLabel ? Math.ceil(text * 1.4) : 0);
-  const box: Box = { left, top, w: Math.max(1, width - left - 2), h: Math.max(1, height - top - foot) };
+  const box: Box = { left, top, w: Math.max(1, width - left - right), h: Math.max(1, height - top - foot) };
   const band = box.w / n;
   return { box, band, x: (i: number) => box.left + band * (i + 0.5), below };
 }
@@ -107,7 +125,7 @@ function Titles({ input, box, width, height, title }: { input: Input; box: Box; 
 }
 
 /** Bands behind the marks and lines over them, at values the page chose. */
-function References({ config, box, y, text, lines }: { config: ChartConfig; box: Box; y: (v: number) => number; text: number; lines: boolean }) {
+function References({ config, box, y, text, lines, width = 0 }: { config: ChartConfig; box: Box; y: (v: number) => number; text: number; lines: boolean; width?: number }) {
   if (!lines) {
     return (config.referenceBands ?? []).map((b, i) => {
       const [from, to] = [numberIn(b.from), numberIn(b.to)];
@@ -125,6 +143,7 @@ function References({ config, box, y, text, lines }: { config: ChartConfig; box:
       );
     });
   }
+  const beside = besidePlot(config, width, text) > 0;
   return (config.referenceLines ?? []).map((l, i) => {
     const v = numberIn(l.value);
     if (v === null) return null;
@@ -132,7 +151,7 @@ function References({ config, box, y, text, lines }: { config: ChartConfig; box:
       <g key={i}>
         <line x1={box.left} x2={box.left + box.w} y1={y(v)} y2={y(v)} stroke={l.color || "var(--hv-ink)"} strokeWidth={1.5} strokeDasharray={l.style === "solid" ? undefined : "6 4"} />
         {l.label && (
-          <text x={box.left + box.w - 4} y={y(v) - 5} textAnchor="end" className="hv-halo">
+          <text {...(beside ? { x: box.left + box.w + 6, y: y(v), dy: "0.32em" } : { x: box.left + box.w - 4, y: y(v) - 5, textAnchor: "end" })} className="hv-halo">
             {l.label}
           </text>
         )}
@@ -153,7 +172,7 @@ interface Marks {
 }
 
 function Columns({ series, band, x, y, at, about, text }: Marks) {
-  const thick = Math.max(1, Math.min((THICKEST * text) / 12.5 / (series.length > 2 ? 1.6 : 1), (band * (series.length > 1 ? 0.84 : 0.72)) / series.length, band - 2));
+  const { thick } = thickness(series.length, band, text);
   return series.map((s, si) =>
     s.values.map((v, i) => {
       if (v === null) return null;
@@ -197,21 +216,42 @@ function Lines({ series, x, y, at, about, text, box }: Marks) {
   );
 }
 
-/** Numbers written at the marks, when the page asks for them and there is room. */
-function dataLabels(input: Input, series: Series[], band: number, place: (si: number, i: number) => { x: number; y: number; room?: number } | null, ink?: (s: Series) => string): ReactNode {
-  const { config, num, text } = input;
-  if (!config.showDataLabels) return null;
-  const size = text * 0.9;
+const labelSize = (text: number) => text * 0.9;
+
+/** What is written at mark `i` of `s`, short, as on the axis. */
+function labelOf(input: Input, series: Series[], s: Series, i: number): string {
+  const { config } = input;
+  const v = s.values[i]!;
+  const num = numOf(input, s);
+  const part = share(input, Math.abs(v), series.reduce((t, o) => t + Math.abs(o.values[i] ?? 0), 0));
+  return config.dataLabelFormat === "percent" ? part : config.dataLabelFormat === "both" ? `${num.axis(v)} (${part})` : num.axis(v);
+}
+
+const written = (input: Input, series: Series[]) => series.flatMap((s) => s.values.flatMap((v, i) => (v === null ? [] : [labelOf(input, series, s, i)])));
+
+/** How much of the top the numbers over the marks take. Upright ones on narrow columns reach further. */
+function overhead(input: Input, series: Series[], each: number, turns: boolean): number {
+  if (!input.config.showDataLabels || (input.config.dataLabelPosition ?? "above") !== "above") return 0;
+  const size = labelSize(input.text);
+  const most = widest(written(input, series), size);
+  return Math.ceil(turns && most + 4 > each ? most + 4 : size * 0.6);
+}
+
+/** Numbers inside columns and the pieces of a stack, when the page asks for them and there is room. */
+function dataLabels(input: Input, series: Series[], band: number, place: (si: number, i: number) => { x: number; y: number; room: number }): ReactNode {
+  if (!input.config.showDataLabels) return null;
+  const size = labelSize(input.text);
   return series.map((s, si) =>
     s.values.map((v, i) => {
       if (v === null) return null;
-      const sum = series.reduce((t, o) => t + Math.abs(o.values[i] ?? 0), 0);
-      const part = share(input, Math.abs(v), sum);
-      const label = config.dataLabelFormat === "percent" ? part : config.dataLabelFormat === "both" ? `${num.axis(v)} (${part})` : num.axis(v);
-      const spot = place(si, i);
-      if (!spot || (spot.room ?? size * 1.5) < size * 1.3 || (ink && wide(label, size) + 4 > band)) return null;
+      const label = labelOf(input, series, s, i);
+      const { x, y, room } = place(si, i);
+      const long = wide(label, size) + 4;
+      const flat = long <= band && room >= size * 1.15;
+      // Upright in a narrow column, where the piece is tall enough for it.
+      if (!flat && (band < size * 1.1 || room < long)) return null;
       return (
-        <text key={`${si} ${i}`} x={spot.x} y={spot.y} textAnchor="middle" fontSize={size} className={ink ? undefined : "hv-halo"} style={{ fill: ink ? ink(s) : "var(--havn-text)" }}>
+        <text key={`${si} ${i}`} x={x} y={y} dy="0.34em" textAnchor="middle" fontSize={size} transform={flat ? undefined : `rotate(-90 ${x} ${y})`} style={{ fill: inkOn(s.color) }}>
           {label}
         </text>
       );
@@ -219,27 +259,65 @@ function dataLabels(input: Input, series: Series[], band: number, place: (si: nu
   );
 }
 
-/** Where a number goes: over a mark, under its end, or in the middle of it. */
-function labelAt(config: ChartConfig, v: number, y: (v: number) => number, text: number) {
-  const place = config.dataLabelPosition || "above";
-  if (place === "center") return (y(v) + y(0)) / 2 + text * 0.32;
-  return (place === "above") === v >= 0 ? y(v) - text * 0.4 : y(v) + text * 1.1;
+/**
+ * Numbers over columns and lines, `each` pixels for one. Columns that are too
+ * narrow get theirs upright; a line keeps every so many, counted from the newest.
+ */
+function Written({ input, series, each, x, y, turns, end }: { input: Input; series: Series[]; each: number; /** Where the drawing stops: the newest number must not run out over it. */ end: number; x: (si: number, i: number) => number; y: (v: number) => number; turns: boolean }) {
+  if (!input.config.showDataLabels) return null;
+  const size = labelSize(input.text);
+  const place = input.config.dataLabelPosition || "above";
+  const long = widest(written(input, series), size) + 4;
+  const upright = turns && long > each;
+  if (upright && each < size * 0.9) return null;
+  const every = upright ? 1 : Math.max(1, Math.ceil(long / each));
+  return series.map((s, si) =>
+    s.values.map((v, i) => {
+      if (v === null || (s.values.length - 1 - i) % every) return null;
+      const up = (place === "above") === v >= 0;
+      const half = wide(labelOf(input, series, s, i), size) / 2;
+      const at = { x: upright ? x(si, i) : Math.min(x(si, i), end - half), y: place === "center" ? (y(v) + y(0)) / 2 : up ? y(v) - size * 0.35 : y(v) + size * (upright ? 0.35 : 1.1) };
+      return (
+        <text
+          key={`${si} ${i}`}
+          {...at}
+          dy={upright ? "0.34em" : place === "center" ? "0.32em" : undefined}
+          textAnchor={upright && place !== "center" ? (up ? "start" : "end") : "middle"}
+          transform={upright ? `rotate(-90 ${at.x} ${at.y})` : undefined}
+          fontSize={size}
+          className="hv-halo"
+          style={{ fill: "var(--havn-text)" }}
+        >
+          {labelOf(input, series, s, i)}
+        </text>
+      );
+    }),
+  );
+}
+
+/** How thick a column is, and where the one of series `si` has its middle. */
+function thickness(n: number, band: number, text: number) {
+  const thick = Math.max(1, Math.min((THICKEST * text) / 12.5 / (n > 2 ? 1.6 : 1), (band * (n > 1 ? 0.84 : 0.72)) / n, band - 2));
+  return { thick, middle: (si: number) => thick * (si - (n - 1) / 2) };
 }
 
 const fills = (series: Series[], form?: Key["form"]): Key[] | undefined => {
   if (series.length < 2) return undefined;
-  const own = series.filter((s) => s.color !== "var(--hv-rest)");
+  const own = series.filter((s) => s.color !== REST);
   return own.map(({ name, color }) => ({ name, color, form }));
 };
 
-/** Series past the palette share one grey, and one line in the legend. */
+/** Series past the palette share one grey, and one line in the legend. One alone has its own name there. */
 const withRest = (input: Input, series: Series[], keys: Key[] | undefined): Key[] | undefined => {
   const rest = series.length - (keys?.length ?? series.length);
-  return keys && rest > 0 ? [...keys, { name: word(input.locale, "others", { count: rest }), color: "var(--hv-rest)", form: keys[0]?.form }] : keys;
+  if (!keys || rest < 1) return keys;
+  const name = rest === 1 ? series.find((s) => s.color === REST)!.name : word(input.locale, "others", { count: rest });
+  return [...keys, { name, color: REST, form: keys[0]?.form }];
 };
 
 function describe(input: Input, a: Along, series: Series[], given?: string): string {
-  const { locale, name, num, cols, x } = input;
+  const { locale, name, cols, x } = input;
+  const num = numOf(input, series[0]);
   if (series.length > 1) return word(locale, "several", { name, series: series.map((s) => s.name).join(", ") });
   const { values } = series[0];
   const top = values.reduce<number>((best, v, i) => (v !== null && (best < 0 || v > values[best]!) ? i : best), -1);
@@ -251,21 +329,22 @@ function describe(input: Input, a: Along, series: Series[], given?: string): str
 
 const tableOf = (input: Input, a: Along, series: Series[]) => ({
   head: [input.cols[input.x]?.isTemporal ? word(input.locale, "period") : (input.columns[input.x] ?? ""), ...series.map((s) => s.name)],
-  rows: a.full.map((full, i) => [full, ...series.map((s) => (s.values[i] === null ? word(input.locale, "no_number") : input.num.value(s.values[i]!)))]),
+  rows: a.full.map((full, i) => [full, ...series.map((s) => (s.values[i] === null ? word(input.locale, "no_number") : numOf(input, s).value(s.values[i]!)))]),
 });
 
 /** What is read at place `i`. */
 function reading(input: Input, series: Series[], i: number) {
-  const { num, locale } = input;
-  const text = (v: number | null) => (v === null ? word(locale, "no_number") : num.value(v));
-  if (series.length === 1) return [{ value: text(series[0].values[i]) }];
-  return series.map((s) => ({ name: s.name, value: text(s.values[i]), color: s.color }));
+  const text = (s: Series) => (s.values[i] === null ? word(input.locale, "no_number") : numOf(input, s).value(s.values[i]!));
+  if (series.length === 1) return [{ value: text(series[0]) }];
+  return series.map((s) => ({ name: s.name, value: text(s), color: s.color }));
 }
 
 /** Columns, lines and areas, side by side or on top of each other. */
 export function cartesian(input: Input, kind: Kind, width: number, height: number, options: Options = {}): Drawing | string {
   const { locale, num, config, text } = input;
-  const stacks = kind === "stacked" || kind === "stacked100" || kind === "stacked_area";
+  const whole = kind === "stacked100" || kind === "stacked100_area";
+  const area = kind === "stacked_area" || kind === "stacked100_area";
+  const stacks = whole || area || kind === "stacked";
   const columns = kind === "bar" || kind === "stacked" || kind === "stacked100";
   const all = options.along ?? names(input);
   const total = all.full.length;
@@ -282,20 +361,21 @@ export function cartesian(input: Input, kind: Kind, width: number, height: numbe
     a.full.forEach((_, i) => {
       let [up, down] = [0, 0];
       series.forEach((s, si) => {
-        const v = kind === "stacked100" ? (sums[i] ? ((s.values[i] ?? 0) / sums[i]) * 100 : 0) : (s.values[i] ?? 0);
+        const v = whole ? (sums[i] ? ((s.values[i] ?? 0) / sums[i]) * 100 : 0) : (s.values[i] ?? 0);
         if (v < 0) pieces[si][i] = [down, (down += v)];
         else pieces[si][i] = [up, (up += v)];
       });
     });
 
-  const whole = kind === "stacked100";
   const spread = stacks ? pieces.flatMap((p) => p.flat()) : known;
   const scale = whole
     ? zeroScale([...spread.map((v) => Math.round(v * 1e6) / 1e6)], 4)
     : scaleFor(spread, config, height, (kind !== "line" && kind !== "dots") || !!options.zero);
   const labels = scale.ticks.map((v) => (whole ? number(locale, v / 100, { style: "percent" }) : num.axis(v, scale.step)));
   const title = config.yAxisLabel || (series.length === 1 && !options.along ? series[0].name : undefined);
-  const { box, band, x, below } = frame(input, width, height, labels, n, a, title);
+  /** The width one number over a mark has. */
+  const room = (band: number) => (kind === "bar" && series.length > 1 ? thickness(series.length, band, text).thick : band);
+  const { box, band, x, below } = frame(input, width, height, labels, n, a, title, stacks ? 0 : overhead(input, series, room(Math.max(1, width - 60) / n), kind === "bar"));
   const y = heightIn(box, scale);
   const thick = Math.max(1, Math.min(((config.showDataLabels ? 1.5 : 1) * THICKEST * text) / 12.5, band * 0.72));
 
@@ -325,7 +405,7 @@ export function cartesian(input: Input, kind: Kind, width: number, height: numbe
         series.map((s, si) =>
           s.values.map((v, i) => v !== null && <circle key={`${si} ${i}`} className={at === i ? "hv-point hv-on" : "hv-point"} style={{ "--hv-c": s.color } as object} cx={x(i)} cy={y(v)} r={4} />),
         )}
-      {kind === "stacked_area" && (
+      {area && (
         <>
           {series.map((s, si) => (
             <path key={si} className="hv-piece" style={{ "--hv-c": s.color } as object} d={areas(s.values.map((v) => v ?? 0), x, (i) => [y(pieces[si][i][1]), y(pieces[si][i][0])])} />
@@ -353,23 +433,16 @@ export function cartesian(input: Input, kind: Kind, width: number, height: numbe
             );
           });
         })}
-      <References config={config} box={box} y={y} text={text} lines />
+      <References config={config} box={box} y={y} text={text} lines width={width} />
       {stacks
         ? columns &&
-          dataLabels(
-            input,
-            series,
-            thick,
-            (si, i) => {
-              const [from, to] = pieces[si][i];
-              return { x: x(i), y: (y(from) + y(to)) / 2 + text * 0.32, room: Math.abs(y(from) - y(to)) };
-            },
-            (s) => inkOn(s.color),
-          )
-        : dataLabels(input, series, band, (si, i) => {
-            const each = columns ? Math.min((THICKEST * text) / 12.5 / (series.length > 2 ? 1.6 : 1), (band * 0.84) / series.length) : 0;
-            return band / (columns ? series.length : 1) < text * 1.8 ? null : { x: x(i) + each * (si - (series.length - 1) / 2), y: labelAt(config, series[si].values[i]!, y, text) };
-          })}
+          dataLabels(input, series, thick, (si, i) => {
+            const [from, to] = pieces[si][i];
+            return { x: x(i), y: (y(from) + y(to)) / 2, room: Math.abs(y(from) - y(to)) };
+          })
+        : (
+            <Written end={width} input={input} series={series} each={room(band)} turns={kind === "bar"} x={(si, i) => x(i) + (columns ? thickness(series.length, band, text).middle(si) : 0)} y={y} />
+          )}
     </>
   );
   return {
@@ -395,13 +468,157 @@ function areas(values: (number | null)[], x: (i: number) => number, edges: (i: n
   return runs.map((run) => `M${run.map((i) => point(i, 0)).join("L")}L${[...run].reverse().map((i) => point(i, 1)).join("L")}z`).join("");
 }
 
+/** One value axis: the columns and lines read against it, and how much of the height it gets. */
+export interface Panel {
+  bars: Series[];
+  lines: Series[];
+  title?: string;
+  /** Never cut the axis off above zero. */
+  zero?: boolean;
+  /** Against the other panels; the same for all when left out. */
+  room?: number;
+  config: ChartConfig;
+  /** Lines read against a scale of their own on the right, when someone has asked for one chart. */
+  right?: { lines: Series[]; title: string };
+}
+
+/** A colour of a series for the words and numbers of its axis: dark enough to read, and still the series'. */
+const tint = (color: string) => `color-mix(in srgb, ${color} 62%, var(--havn-text))`;
+
+/** `scale` with zero as far up as `below`, a share of the height, so that two scales stand on one baseline. */
+function onBaseline(scale: Scale, below: number): Scale {
+  const own = -Math.min(0, scale.min) / (scale.max - scale.min || 1);
+  return scale.max > 0 && scale.min <= 0 && below > own && below < 1 ? { ...scale, min: (-below / (1 - below)) * scale.max } : scale;
+}
+
+/** The numbers of the axis on the right, and its name above it, in the colour of what is read there. */
+function RightAxis({ box, width, scale, labels, y, color, title, text, config }: { box: Box; width: number; scale: Scale; labels: string[]; y: (v: number) => number; color: string; title: string; text: number; config: ChartConfig }) {
+  return (
+    <>
+      <text x={width} y={box.top - text * 0.85} textAnchor="end" className="hv-title" style={{ fill: tint(color) }}>
+        {title}
+      </text>
+      {!config.hideYLabels &&
+        scale.ticks.map((v, i) => (
+          <text key={v} x={box.left + box.w + 8} y={y(v)} dy="0.32em" fontSize={text} style={{ fill: tint(color) }}>
+            {labels[i]}
+          </text>
+        ))}
+    </>
+  );
+}
+
 /**
- * Columns with a line. Two numbers of different size get a panel each, one
- * above the other: a second axis would let the reader compare heights that
- * have nothing to do with each other.
+ * Panels under each other over the same places along the axis. Numbers of
+ * different size or kind get one each: a second axis lets the reader compare
+ * heights that have nothing to do with each other, so a panel only has one
+ * when it was asked for.
  */
+export function panelled(input: Input, panels: Panel[], width: number, height: number, options: Options = {}): Drawing | string {
+  const { locale, text } = input;
+  const all = panels.flatMap((p) => [...p.bars, ...p.lines, ...(p.right?.lines ?? [])]);
+  const known = (list: Series[]) => list.flatMap((s) => s.values.filter((v) => v !== null));
+  if (!known(all).length) return word(locale, "need", { what: word(locale, "need_number") });
+  const a = options.along ?? names(input);
+  const n = a.full.length;
+  const whole = panels.reduce((sum, p) => sum + (p.room ?? 1), 0);
+  const parts = panels.map((p) => (p.room ?? 1) / whole);
+  // The names, the space between and the axis below are not the panels' own.
+  const own = ((height - text * 3.4 * panels.length) * 12.5) / text;
+  const below0 = (s: Scale) => -Math.min(0, s.min) / (s.max - s.min || 1);
+  const rights = panels.map((p, i) => p.right && scaleFor(known(p.right.lines), without(p.config), own * parts[i], true));
+  const scales = panels.map((p, i) => {
+    const scale = scaleFor(known([...p.bars, ...p.lines]), p.config, own * parts[i], !!p.zero || p.bars.length > 0);
+    return rights[i] ? onBaseline(scale, below0(rights[i]!)) : scale;
+  });
+  rights.forEach((s, i) => s && (rights[i] = onBaseline(s, below0(scales[i]))));
+  const rightLabels = rights.map((s, i) => (s ? s.ticks.map((v) => numOf(input, panels[i].right!.lines[0]).axis(v, s.step)) : []));
+  const aside = rights.some(Boolean) ? (input.config.hideYLabels ? 2 : Math.ceil(widest(rightLabels.flat(), text)) + 10) : 0;
+  const labels = scales.map((s, i) => s.ticks.map((v) => (numOf(input, [...panels[i].bars, ...panels[i].lines][0])).axis(v, s.step)));
+  const heads = panels.map((p) => (p.title ? Math.ceil(text * 1.7) : 0));
+  const about = Math.max(1, width - 60) / n;
+  const overs = panels.map((p) => Math.max(p.lines.length ? 0 : overhead(input, p.bars, p.bars.length > 1 ? thickness(p.bars.length, about, text).thick : about, true), overhead(input, [...p.lines, ...(p.right?.lines ?? [])], about, false)));
+  const { box, band, x, below } = frame(input, width, height, labels.flat(), n, a, undefined, 0, aside);
+  const between = text * 1.7 * (panels.length - 1) + [...heads, ...overs].reduce((sum, h) => sum + h, 0);
+  let top = box.top;
+  const boxes: Box[] = panels.map((_, i) => {
+    top += heads[i] + overs[i];
+    const own = { ...box, top, h: Math.max(1, (box.h - between) * parts[i]) };
+    top += own.h + text * 1.7;
+    return own;
+  });
+  const ys = boxes.map((b, i) => heightIn(b, scales[i]));
+  const first = panels[0].bars.length ? panels[0].bars : panels[0].lines;
+  // A panel with one number and its name above needs no legend for it.
+  const named = panels.every((p) => p.title && !p.right && p.bars.length + p.lines.length === 1);
+  const yr = boxes.map((b, i) => (rights[i] ? heightIn(b, rights[i]!) : null));
+  return {
+    body: (at) => (
+      <>
+        {below.draw(x, box.top + box.h, width)}
+        <Titles input={input} box={box} width={width} height={height} />
+        {panels.map((p, i) => {
+          const marks = { box: boxes[i], band, x, y: ys[i], at, about: options.about, text };
+          const alone = p.right && p.bars.length + p.lines.length === 1 ? (p.bars[0] ?? p.lines[0]) : undefined;
+          const head = p.right ? width - wide(p.right.title, text) - text : width;
+          return (
+            <g key={i}>
+              {p.title && (
+                <text x={0} y={boxes[i].top - overs[i] - text * 0.85} className="hv-title" style={alone && { fill: tint(alone.color) }}>
+                  {cut(p.title, head, text)}
+                </text>
+              )}
+              <References config={p.config} box={boxes[i]} y={ys[i]} text={text} lines={false} />
+              <Values box={boxes[i]} scale={scales[i]} labels={labels[i]} y={ys[i]} config={p.config} text={text} />
+              <Columns {...marks} series={p.bars} />
+              {p.lines.length > 0 && <Lines {...marks} series={p.lines} />}
+              {p.right && (
+                <>
+                  <RightAxis box={{ ...boxes[i], top: boxes[i].top - overs[i] }} width={width} scale={rights[i]!} labels={rightLabels[i]} y={yr[i]!} color={p.right.lines.length === 1 ? p.right.lines[0].color : "var(--havn-text)"} title={p.right.title} text={text} config={p.config} />
+                  <Lines {...marks} y={yr[i]!} series={p.right.lines} />
+                </>
+              )}
+              <References config={p.config} box={boxes[i]} y={ys[i]} text={text} lines width={p.right ? 0 : width} />
+              {p.lines.length > 0 || p.right ? (
+                // The line runs where the numbers over the columns would stand, so they go in the columns' feet.
+                dataLabels(input, p.bars, thickness(p.bars.length, band, text).thick, (si, at) => {
+                  const long = Math.abs(ys[i](p.bars[si].values[at]!) - ys[i](0));
+                  const deep = Math.min(long, wide(labelOf(input, p.bars, p.bars[si], at), labelSize(text)) + 12);
+                  return { x: x(at) + thickness(p.bars.length, band, text).middle(si), y: ys[i](0) - (Math.sign(p.bars[si].values[at]!) * deep) / 2, room: long };
+                })
+              ) : (
+                <Written end={width} input={input} series={p.bars} each={p.bars.length > 1 ? thickness(p.bars.length, band, text).thick : band} turns x={(si, at) => x(at) + thickness(p.bars.length, band, text).middle(si)} y={ys[i]} />
+              )}
+              <Written end={width} input={input} series={p.lines} each={band} turns={false} x={(_, at) => x(at)} y={ys[i]} />
+              {p.right && <Written end={width} input={input} series={p.right.lines} each={band} turns={false} x={(_, at) => x(at)} y={yr[i]!} />}
+            </g>
+          );
+        })}
+      </>
+    ),
+    stops: a.full.map((head, i) => ({
+      x: x(i),
+      y: Math.min(ys[0](Math.max(0, scales[0].min)), ...first.flatMap((s) => (s.values[i] === null ? [] : [ys[0](s.values[i]!)]))),
+      head,
+      lines: reading(input, all, i),
+      raw: a.raw[i],
+    })),
+    find: (px) => (n ? Math.max(0, Math.min(n - 1, Math.floor((px - box.left) / band))) : null),
+    label: describe(input, a, all, options.label),
+    table: tableOf(input, a, all),
+    keys: named
+      ? undefined
+      : withRest(
+          input,
+          all,
+          all.filter((s) => s.color !== REST).map((s) => ({ name: s.name, color: s.color, ...(panels.some((p) => p.lines.includes(s) || p.right?.lines.includes(s)) ? { form: "line" as const } : {}) })),
+        ),
+  };
+}
+
+/** Columns with a line, in a panel each when their sizes have nothing to do with each other. */
 export function combo(input: Input, width: number, height: number): Drawing | string {
-  const { locale, config, text, num } = input;
+  const { locale, config } = input;
   const numeric = roles(input).numeric.filter((i) => i !== input.x);
   if (numeric.length < 2) return word(locale, "need", { what: word(locale, "need_two") });
   const all = seriesOf({ ...input, y: numeric });
@@ -410,47 +627,14 @@ export function combo(input: Input, width: number, height: number): Drawing | st
   const lines = all.filter((s) => !bars.includes(s));
   const size = (list: Series[]) => list.reduce((m, s) => s.values.reduce<number>((n, v) => Math.max(n, Math.abs(v ?? 0)), m), 0);
   const [big, small] = [Math.max(size(bars), size(lines)), Math.min(size(bars), size(lines))];
-  if (!big) return word(locale, "need", { what: word(locale, "need_number") });
-  const apart = big > small * 4;
-  const a = names(input);
-  const n = a.full.length;
-
-  const known = (list: Series[]) => list.flatMap((s) => s.values.filter((v) => v !== null));
-  const scales = apart
-    ? [scaleFor(known(bars), config, height * 0.55, true), scaleFor(known(lines), without(config), height * 0.3, false)]
-    : [scaleFor(known(all), config, height, true)];
-  const labels = scales.map((s) => s.ticks.map((v) => num.axis(v, s.step)));
-  const { box, band, x, below } = frame(input, width, height, labels.flat(), n, a);
-  const between = text * 1.7;
-  const upper: Box = apart ? { ...box, h: (box.h - between) * 0.6 } : box;
-  const lower: Box = apart ? { ...box, top: upper.top + upper.h + between, h: (box.h - between) * 0.4 } : box;
-  const yBars = heightIn(upper, scales[0]);
-  const yLines = apart ? heightIn(lower, scales[1]) : yBars;
-  return {
-    body: (at) => (
-      <>
-        <References config={config} box={upper} y={yBars} text={text} lines={false} />
-        <Values box={upper} scale={scales[0]} labels={labels[0]} y={yBars} config={config} text={text} />
-        {apart && <Values box={lower} scale={scales[1]} labels={labels[1]} y={yLines} config={config} text={text} />}
-        {below.draw(x, box.top + box.h, width)}
-        <Titles input={input} box={box} width={width} height={height} />
-        <Columns series={bars} box={upper} band={band} x={x} y={yBars} at={at} text={text} />
-        <Lines series={lines} box={lower} band={band} x={x} y={yLines} at={at} text={text} />
-        <References config={config} box={upper} y={yBars} text={text} lines />
-      </>
-    ),
-    stops: a.full.map((head, i) => ({
-      x: x(i),
-      y: Math.min(yBars(0), ...bars.flatMap((s) => (s.values[i] === null ? [] : [yBars(s.values[i]!)]))),
-      head,
-      lines: reading(input, [...bars, ...lines], i),
-      raw: a.raw[i],
-    })),
-    find: (px) => (n ? Math.max(0, Math.min(n - 1, Math.floor((px - box.left) / band))) : null),
-    label: describe(input, a, all),
-    table: tableOf(input, a, all),
-    keys: [...bars.map(({ name, color }) => ({ name, color })), ...lines.map(({ name, color }) => ({ name, color, form: "line" as const }))],
-  };
+  const panels: Panel[] =
+    big > small * 4
+      ? [
+          { bars, lines: [], config, room: 3 },
+          { bars: [], lines, config: without(config), room: 2 },
+        ]
+      : [{ bars, lines, config }];
+  return panelled(input, panels, width, height);
 }
 
 const ROW = 22;
@@ -476,7 +660,7 @@ export function lyingBars(input: Input, width: number, height: number): Drawing 
   const max = one ? Math.max(0, ...known) : scale.max;
   const left = Math.min(widest(a.full, text), width * 0.36) + 12;
   // A number stands past the end of its bar, on the side the bar points to.
-  const past = one ? widest(values, text) + 10 : 14;
+  const past = one ? widest(values, text) + 10 : Math.max(14, Math.ceil(wide(labels[labels.length - 1], text) / 2) + 2);
   const before = min < 0 && one ? past : 0;
   const box: Box = { left: left + before, top: 4, w: Math.max(1, width - left - before - (max > 0 || !one ? past : 4)), h: Math.max(1, height - 4 - (one ? 4 : text * 2)) };
   const x = (v: number) => box.left + (box.w * (v - min)) / (max - min || 1);
@@ -511,7 +695,7 @@ export function lyingBars(input: Input, width: number, height: number): Drawing 
                   <path
                     key={si}
                     className={at !== null && at !== i ? "hv-mark hv-quiet" : "hv-mark"}
-                    style={{ "--hv-c": s.color } as object}
+                    style={{ "--hv-c": (one && ownColor(config, name)) || s.color } as object}
                     d={lying(from, middle + each * (si - series.length / 2), Math.max(1, Math.abs(x(to) - x(0))), one ? each : Math.max(1, each - 1.5), to < 0)}
                   />
                 );

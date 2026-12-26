@@ -104,7 +104,7 @@ function SavedViewsDropdown({ savedViews, onSave, onLoad, onDelete, showConfirm 
         <span style={{ fontSize: 10, marginLeft: 4 }}>{open ? "\u25B2" : "\u25BC"}</span>
       </button>
       {open && (
-        <div style={st.viewsDropdown}>
+        <div className="havn-menu" style={st.viewsDropdown}>
           {savedViews.map(v => (
             <div key={v.id} style={st.viewItem}>
               <button
@@ -440,7 +440,7 @@ function MultiSelectFilter({ filter, options, value, onChange, note }) {
           <span style={{ fontSize: 10, marginLeft: 4 }}>{open ? "\u25B2" : "\u25BC"}</span>
         </button>
         {open && (
-          <div style={st.multiSelectPopover}>
+          <div className="havn-menu" style={st.multiSelectPopover}>
             {showSearch && (
               <input
                 type="text"

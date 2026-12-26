@@ -1,6 +1,8 @@
 import { useId, useState } from "react";
 import { useCopy } from "../context";
+import Button from "../parts/Button";
 import Field from "../parts/Field";
+import Mark from "../parts/Mark";
 import { useDraft } from "./drafts";
 import StepShell, { type StepProps } from "./StepShell";
 
@@ -8,7 +10,12 @@ interface Option {
   id: string;
   label: string;
   description?: string;
+  /** What is lost when it is left out. */
+  without?: string;
 }
+
+/** From this many on, ticking them one by one is work. */
+const MANY = 5;
 
 /**
  * One option: pressing it answers. Several: checkboxes and the primary action.
@@ -22,16 +29,33 @@ export default function ChoiceStep(p: StepProps) {
   const multiple = !!step.props.multiple;
   const [selected, setSelected] = useState<string[]>(step.props.selected ?? []);
   const [text, setText] = useDraft(step.id, "text", step.props.text ?? "");
+  const extra = step.props.toggle as { name: string; label: string; help?: string; value: boolean } | undefined;
+  const [on, setOn] = useState(!!extra?.value);
   const free = step.free_text.enabled;
   const typed = text.trim();
   const toggle = (o: string) => setSelected((now) => (now.includes(o) ? now.filter((x) => x !== o) : [...now, o]));
 
+  // Where pressing an option is the only answer, the button that sends has nothing to send.
+  const actions = multiple || free ? step.actions : step.actions.filter((a) => a.kind !== "primary");
+
   return (
     <StepShell
       {...p}
+      step={{ ...step, actions }}
       notReady={multiple ? !selected.length && !typed : !typed}
-      answer={() => ({ values: { selected: multiple ? selected : [] }, text: typed || null })}
+      answer={() => ({ values: { selected: multiple ? selected : [], ...(extra && { [extra.name]: on }) }, text: typed || null })}
     >
+      {multiple && options.length > MANY && (
+        <p className="sv-inline sv-pick">
+          <span className="sv-small">{t("choice.picked", { count: selected.length, total: options.length })}</span>
+          <Button small kind="quiet" disabled={sending || selected.length === options.length} onClick={() => setSelected(options.map((o) => o.id))}>
+            {t("choice.all")}
+          </Button>
+          <Button small kind="quiet" disabled={sending || !selected.length} onClick={() => setSelected([])}>
+            {t("choice.none")}
+          </Button>
+        </p>
+      )}
       {multiple ? (
         <ul className="sv-rows sv-options">
           {options.map((o) => (
@@ -41,6 +65,12 @@ export default function ChoiceStep(p: StepProps) {
                 <span className="sv-option-name">{o.label}</span>
                 {o.description && <span className="sv-option-text">{o.description}</span>}
               </label>
+              {o.without && !selected.includes(o.id) && (
+                <p className="sv-line sv-without" role="status">
+                  <Mark tone="warn" />
+                  <span>{o.without}</span>
+                </p>
+              )}
             </li>
           ))}
         </ul>
@@ -69,6 +99,13 @@ export default function ChoiceStep(p: StepProps) {
           </ul>
         )
       )}
+      {extra && (
+        <label className="sv-option">
+          <input type="checkbox" checked={on} disabled={sending} onChange={() => setOn(!on)} />
+          <span className="sv-option-name">{extra.label}</span>
+          {extra.help && <span className="sv-option-text">{extra.help}</span>}
+        </label>
+      )}
       {fieldErrors.selected && !free && (
         <p className="sv-field-error" role="alert">
           {fieldErrors.selected}
@@ -76,7 +113,7 @@ export default function ChoiceStep(p: StepProps) {
       )}
       {free && (
         <Field
-          field={{ name: "text", label: t("choice.other"), placeholder: step.free_text.placeholder ?? undefined }}
+          field={{ name: "text", label: options.length ? t("choice.other") : step.title, placeholder: step.free_text.placeholder ?? undefined }}
           value={text}
           onChange={setText}
           error={fieldErrors.text ?? fieldErrors.selected}

@@ -164,6 +164,20 @@ def remove(ctx: Ctx, handle, name: str) -> None:
         raise WizardProblem(ctx.t("problem.run_failed", message=scrub_text(str(done.get("error") or ""), [name])))
 
 
+class _Quiet:
+    """For a removal inside a job with tasks of its own."""
+
+    def task(self, *args, **kwargs) -> None:
+        pass
+
+
+def remove_quietly(ctx: Ctx, name: str) -> None:
+    """:func:`remove` as the end of something else, which a cancelled session no longer stops."""
+    from havn.engine.wizard import jobs, placing
+
+    placing._insist(jobs, lambda: ctx.rt.run_exclusive(ctx.t("remove.running"), lambda: _remove(ctx, _Quiet(), name)))
+
+
 def _remove(ctx: Ctx, handle, name: str) -> dict:
     from havn.engine.ai.gate import forget_visibility
     from havn.engine.changesets import apply_change_set, create_change_set
@@ -271,8 +285,7 @@ def _cancel_builds(rt, removal: Removal) -> None:
 
     ours = set(removal.files)
     for s in sessions.all_sessions(rt.project_dir):
-        build = s.data.get("build") or {}
-        touched = set(build.get("created_files") or []) | set(build.get("adopted") or []) | set(build.get("reused") or [])
+        touched = {p for build in sessions.builds(s.data) for k in ("created_files", "adopted", "reused") for p in build.get(k) or []}
         if s.finished or not touched & ours:
             continue
         flows.cancel(rt, s.id, {"username": s.user, "role": "admin"})

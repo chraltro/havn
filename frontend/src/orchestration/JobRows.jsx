@@ -208,7 +208,7 @@ export function JobFormRow({ form, setForm, editing, saving, onSave, onCancel, o
           </div>
 
           {/* Row: name + description */}
-          <div style={{ display: "grid", gridTemplateColumns: "280px 1fr", gap: 12 }}>
+          <div className="havn-one-col" style={{ display: "grid", gridTemplateColumns: "280px 1fr", gap: 12 }}>
             <label style={s.formLabel}>
               <span style={s.formLabelText}>Name</span>
               <input

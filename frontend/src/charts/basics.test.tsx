@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import Bars from "./Bars";
 import { axisText, periodText, spanText, tickText, valueText } from "./format";
 import { niceScale, zeroScale } from "./scale";
-import TimeChart, { type Point } from "./TimeChart";
+import TimeChart, { everyPeriod, type Point } from "./TimeChart";
 
 const plain = (s: string | null | undefined) => (s ?? "").replace(/[\u00a0\u202f]/g, " ");
 afterEach(cleanup);
@@ -62,6 +62,21 @@ const YEAR: Point[] = [
 const chart = (over = {}) => (
   <TimeChart points={YEAR} form="columns" grain="month" name="Omsetning" locale="nb" {...over} />
 );
+
+describe("periods nobody has a number for", () => {
+  it("are gaps, for every length of time", () => {
+    expect(everyPeriod([["2026-05-01 00:00:00", 1], ["2026-08-01 00:00:00", 2]], "month")).toEqual([
+      ["2026-05-01 00:00:00", 1], ["2026-06-01", null], ["2026-07-01", null], ["2026-08-01 00:00:00", 2]]);
+    expect(everyPeriod([["2025-10-01", 1], ["2026-04-01", 2]], "quarter").map((p) => p[0])).toEqual(["2025-10-01", "2026-01-01", "2026-04-01"]);
+    expect(everyPeriod([["2025-12-29", 1], ["2026-01-12", 2]], "week").map((p) => p[0])).toEqual(["2025-12-29", "2026-01-05", "2026-01-12"]);
+  });
+
+  it("are left alone when the dates do not follow the calendar", () => {
+    const odd: Point[] = [["2026-01-01", 1], ["2026-02-15", 2], ["2026-04-01", 3]];
+    expect(everyPeriod(odd, "month")).toBe(odd);
+    expect(everyPeriod(odd)).toBe(odd);
+  });
+});
 
 describe("a chart over time", () => {
   it("says what it shows, and holds the numbers as a table", () => {

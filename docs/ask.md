@@ -117,6 +117,8 @@ The CLI runs headless, with no tools, in an empty temporary directory, so it
 sees only the prompt: the same catalog metadata the API providers get. Its
 vendor still receives that prompt. Without any `ai:` section, Ask uses the
 Anthropic API when `ANTHROPIC_API_KEY` is set and this provider otherwise.
+Claude Code is started without `ANTHROPIC_API_KEY`, so it uses its own sign-in;
+to pay with a key, name `provider: anthropic`.
 
 ### A local model: nothing leaves the machine
 
@@ -186,7 +188,57 @@ default:
   and **Discard**. A follow-up message revises the same change set, so the
   agent can fix a failing check.
 - **Auto**: the agent writes project files directly (as before).
-- **Ask**: the agent can only read.
+- **Ask**: the agent reads and changes nothing.
+
+#### What the agent can see
+
+In every mode it can read every table, model, metric, lineage and run, as the
+person who is signed in. It uses `havn query`, `havn tables`, `havn metrics`,
+`havn history` and `havn api`, which go to the server. It also knows which tab,
+file or table you have open when you send a message.
+
+- **Masked columns come back masked**, also when an administrator is asking. An
+  exempted role covers people, never the agent. The columns turned off in the
+  [simple view](simple-view.md#a-hidden-column-is-masked-in-the-engineer-view)
+  are among them. The user's row policies apply as well.
+- **It signs in by itself**, with a credential havn makes for each message. The
+  credential can read and nothing else: no users, tokens, secrets, audit log or
+  share links, and it cannot start a build or change a policy. It is kept in the
+  server's memory and in the agent's environment, never in a file, and stops
+  working when the answer is finished, or when your own session ends.
+- **On Linux its shell cannot open the data files**: the warehouse and other
+  database files, backups, snapshots, `output/`, `.env` and havn's own `.havn/`
+  folder. In Review and Ask it also cannot write to the project, or anywhere
+  outside its own temporary folder and settings. This uses Landlock, a part of
+  Linux from version 5.13, and needs no setup. The secrets in `.env` are not in
+  the agent's environment either, except the keys its own command line uses
+  (`ANTHROPIC_`, `CLAUDE_`, `OPENAI_`, `CODEX_`, `GEMINI_` and `GOOGLE_`).
+
+What havn cannot close:
+
+- **macOS, Windows and older Linux** have no such limit. There the agent runs
+  with the server's own access to files, and is told not to use it. The sidebar
+  says so when it connects.
+- **What the agent writes and havn runs later.** In Auto it can write a macro,
+  an ingest script or a git hook, and that code runs as the server, outside the
+  limits. Review shows you each change first.
+- **Other programs on the machine** that start work for whoever asks, such as
+  Docker, when the server's user may use them.
+- **Data you keep in the project as plain files**, such as a CSV file in `seeds/`.
+- **A server without sign-in** answers everyone on the machine as an
+  administrator, the agent's shell included. The agent's own commands are masked
+  there too, but nothing forces it to use them.
+
+For these reasons the sidebar is still refused to people whom a masking or row
+policy applies to, apart from an administrator covered only by a mask made in
+the simple view.
+
+In Auto, a new file placed directly in the project folder, outside the usual
+folders such as `transform/` and `metrics/`, is refused on Linux.
+
+Codex and Gemini get the same credential and limits. In Ask they can read data
+only on Linux with these limits; elsewhere their own read-only modes have no way
+to reach the server.
 
 ### From an MCP agent
 

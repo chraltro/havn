@@ -1,0 +1,258 @@
+"""What a chart is drawn from: several numbers, splits, shares, the lowest first, and older periods."""
+
+from __future__ import annotations
+
+import datetime as dt
+
+import duckdb
+import pytest
+
+from havn.engine.dashboards import forms, numbered, pictures, tiles
+from havn.engine.semantic import load_metrics
+from havn.engine.wizard import answers, parts
+
+D = dt.date
+USER = {"username": "x", "role": "admin"}
+
+#: Group n of 9 earns 10 * n a month, for 30 months from January 2024. The last has no name.
+SETUP = """
+CREATE SCHEMA gold;
+CREATE TABLE gold.sales AS
+SELECT DATE '2024-01-01' + INTERVAL (m) MONTH AS month, CASE WHEN n < 9 THEN 'G' || n END AS grp,
+       CASE WHEN n % 2 = 0 THEN 'N' ELSE 'S' END AS area, CAST(10 * n AS DECIMAL(18, 2)) AS income,
+       CAST(CASE WHEN n = 1 THEN 11 ELSE 5 * n END AS DECIMAL(18, 2)) AS cost, 1 AS orders
+FROM range(30) t(m), range(1, 10) k(n);
+CREATE TABLE gold.ages AS SELECT * FROM (VALUES ('0-30', 5), ('31-60', 9), ('61+', 2)) t(band, people);
+CREATE TABLE gold.places AS SELECT * FROM (VALUES ('Moe', 'Oslo', 9), ('Lie', 'Drammen', 1), ('Aas', 'Oslo', 9)) t(place, city, people);
+CREATE TABLE gold.days AS SELECT * FROM (VALUES ('1 mandag', 5), ('2 tirsdag', 9), ('3 onsdag', 2)) t(weekday, visits);
+CREATE TABLE gold.marked AS SELECT printf('K%02d', n) AS customer, n AS amount,
+       CASE WHEN n > 27 THEN 'Topp 3' WHEN n < 4 THEN 'Bunn 3' ELSE 'Andre kunder' END AS mark FROM range(1, 31) t(n);
+"""
+METRICS = """
+metrics:
+  - {name: income, model: gold.sales, measure: SUM(income), dimensions: [grp, area], time_dimension: month}
+  - {name: cost, model: gold.sales, measure: SUM(cost), dimensions: [grp, area], time_dimension: month}
+  - {name: result, model: gold.sales, measure: SUM(income - cost), dimensions: [grp, area], time_dimension: month}
+  - {name: margin_percent, model: gold.sales, measure: 100 * SUM(income - cost) / SUM(income), dimensions: [grp, area], time_dimension: month}
+  - {name: orders, model: gold.sales, measure: COUNT(*), dimensions: [grp, area], time_dimension: month}
+  - {name: people, model: gold.ages, measure: SUM(people), dimensions: [band]}
+  - {name: residents, model: gold.places, measure: SUM(people), dimensions: [place, city]}
+  - {name: highest, model: gold.sales, measure: MAX(income), dimensions: [grp]}
+  - {name: visits, model: gold.days, measure: SUM(visits), dimensions: [weekday]}
+  - {name: amount, model: gold.marked, measure: SUM(amount), dimensions: [customer, mark]}
+"""
+
+
+@pytest.fixture(scope="module")
+def shop(tmp_path_factory):
+    project = tmp_path_factory.mktemp("pictures")
+    (project / "metrics").mkdir()
+    (project / "metrics" / "m.yml").write_text(METRICS)
+    conn = duckdb.connect()
+    conn.execute(SETUP)
+    return conn, load_metrics(project)[0]
+
+
+def head(shop, metrics, dims=(), grain=None, chart=None, order=(), **more):
+    conn, defined = shop
+    answer = {"slug": "a", "spec": {"metrics": list(metrics), "dimensions": list(dims), "grain": grain, "order_by": list(order)},
+              "chart": chart, **more}
+    table = answers.read_rows(conn, answers.answer_sql(answer, defined), USER)
+    return answers.headline(conn, answer, defined, USER, table)
+
+
+def names(p):
+    return [s["name"] for s in p["series"]]
+
+
+@pytest.mark.parametrize("measure,adds", [
+    ("SUM(a)", True), ("COUNT(*)", True), ("SUM(a) - SUM(b)", True), ("ROUND(SUM(a) / 1000, 1)", True), ("-SUM(a)", True),
+    ("COALESCE(SUM(a), 0)", True), ("SUM(a) FILTER (WHERE b > 0)", True), ("0.25 * SUM(a)", True),
+    ("COUNT(DISTINCT a)", False), ("AVG(a)", False), ("MAX(a)", False), ("ARG_MAX(a, b)", False),
+    ("100 * SUM(a) / SUM(b)", False), ("SUM(a) / COUNT(*)", False), ("SUM(a) + MAX(b)", False), ("nonsense((", False),
+])
+def test_what_can_be_added_up(measure, adds):
+    assert parts.is_sum(measure) is adds
+
+
+def test_several_numbers_over_time_share_a_panel_when_they_are_alike(shop):
+    p = head(shop, ["income", "cost"], grain="month")["picture"]
+    assert p["form"] == "column" and names(p) == ["income", "cost"]
+    assert [s["panel"] for s in p["series"]] == [0, 0] and len(p["rows"]) == 30
+    assert p["rows"][0] == [D(2024, 1, 1), 450, 5 * 44 + 11]
+
+
+def test_a_percentage_gets_a_panel_of_its_own(shop):
+    got = head(shop, ["result", "margin_percent", "orders"], grain="month", labels={"en": {"margin_percent": "Margin"}})
+    marks = [(s["panel"], s["unit"], s["mark"], s["label"]) for s in got["picture"]["series"]]
+    assert marks == [(0, None, "column", "Result"), (1, "%", "line", "Margin"), (2, None, "column", "Orders")]
+
+
+@pytest.mark.parametrize("kind,marks", [("line", ["line", "line"]), ("combo", ["column", "line"]), ("stacked", ["stack", "stack"])])
+def test_the_chart_that_was_asked_for(shop, kind, marks):
+    p = head(shop, ["income", "cost"], grain="month", chart={"type": kind, "x": "month", "y": ["cost", "income"]})["picture"]
+    assert p["form"] == kind and [s["mark"] for s in p["series"]] == marks
+    # The chart's own y says which comes first.
+    assert names(p) == ["cost", "income"]
+
+
+def test_a_split_over_time_adds_up_with_the_rest_as_one(shop):
+    p = head(shop, ["income"], ["grp"], "month", {"type": "bar", "x": "month", "y": "income", "series": "grp"})["picture"]
+    # The one without a name is the largest of the nine, and is not the rest.
+    assert names(p) == [None, "G8", "G7", "G6", "G5", "G4", None]
+    assert [s["rest"] for s in p["series"]] == [False] * 6 + [True]
+    assert (p["names"], p["shown"], p["form"]) == (9, 6, "stacked")
+    assert {sum(row[1:]) for row in p["rows"]} == {450} and p["rows"][0][-1] == 60
+
+
+def test_the_rest_of_a_share_is_left_out_not_added_up(shop):
+    p = head(shop, ["margin_percent"], ["grp"], "month", {"type": "stacked", "x": "month", "series": "grp"})["picture"]
+    assert p["form"] == "lines" and (p["names"], p["shown"]) == (9, 6) and not any(s["rest"] for s in p["series"])
+
+
+def test_lowest_first_shows_the_lowest(shop):
+    got = head(shop, ["income", "cost"], ["grp"], chart={"type": "bar", "x": "grp", "y": "income"}, order=["income asc"])
+    assert (got["top"]["label"], got["top"]["lowest"]) == ("G1", True)
+    p = got["picture"]
+    assert (p["form"], p["order"], p["names"], p["shown"]) == ("bars", "asc", 9, 9)
+    assert [r[0] for r in p["rows"][:2]] == ["G1", "G2"]
+    split = head(shop, ["income"], ["grp"], "month", {"type": "line", "x": "month", "series": "grp"}, ["income asc"])["picture"]
+    assert names(split)[:6] == ["G1", "G2", "G3", "G4", "G5", "G6"]
+
+
+def test_ordered_by_another_number_says_which(shop):
+    got = head(shop, ["income", "margin_percent"], ["grp"], chart={"type": "bar", "x": "grp"}, order=["margin_percent asc"])
+    assert got["top"] == {"label": "G1", "value": pytest.approx(-10), "lowest": True, "metric": "margin_percent"}
+    assert got["picture"]["by"] == "margin_percent" and got["picture"]["rows"][0][0] == "G1"
+    assert names(got["picture"]) == ["margin_percent", "income"]
+
+
+def test_an_order_of_their_own_is_kept(shop):
+    p = head(shop, ["people"], ["band"], chart={"type": "bar", "x": "band"}, order=["band asc"])["picture"]
+    assert [r[0] for r in p["rows"]] == ["0-30", "31-60", "61+"] and p["order"] == "own"
+
+
+@pytest.mark.parametrize("top,shown", [(None, 9), (3, 3), (20, 9)])
+def test_the_number_of_names_that_was_asked_for(shop, top, shown):
+    p = head(shop, ["income"], ["grp"], chart={"type": "bar", "x": "grp", "top": top})["picture"]
+    assert (p["shown"], p["names"], len(p["rows"])) == (shown, 9, shown)
+
+
+def test_shares_of_the_whole(shop):
+    got = head(shop, ["income"], ["grp"], "month", {"type": "pie", "x": "grp", "y": "income"}, period="2024-05-01")
+    p = got["picture"]
+    # The slices are of the period the figure is of.
+    assert p["form"] == "pie" and sum(r[1] for r in p["rows"]) == got["value"] == 450 and p["rest"]
+    # What is below zero is no slice.
+    assert head(shop, ["result"], ["grp"], chart={"type": "pie", "x": "grp"})["picture"]["form"] == "bars"
+
+
+def test_names_along_the_axis_and_split_by_others(shop):
+    p = head(shop, ["income"], ["grp", "area"], chart={"type": "stacked", "x": "area", "series": "grp"})["picture"]
+    assert [r[0] for r in p["rows"]] == ["S", "N"] and p["along"] == 2 and p["split"] == "grp"
+    assert sum(v for r in p["rows"] for v in r[1:] if v is not None) == 450 * 30
+    years = head(shop, ["income"], ["area"], "year", {"type": "grouped", "x": "area", "series": "year"})["picture"]
+    assert names(years) == [D(2024, 1, 1), D(2025, 1, 1), D(2026, 1, 1)] and years["split_grain"] == "year"
+
+
+def test_every_period_and_the_one_asked_about(shop):
+    got = head(shop, ["income"], grain="month", period="2024-02-01")
+    assert len(got["periods"]) == 30 and got["period"][:10] == "2024-02-01" and got["value"] == 450
+    gone = head(shop, ["income"], ["grp"], "month", {"type": "pie", "x": "grp"}, period="2023-03-01")
+    # No other month stands in for it.
+    assert (gone["value"], gone["period"], gone["top"], gone["picture"]) == (None, D(2023, 3, 1), None, None)
+    assert len(gone["periods"]) == 30
+
+
+def test_a_month_without_rows_is_a_gap(shop):
+    conn, defined = shop
+    conn.execute("CREATE OR REPLACE TABLE gold.gappy AS SELECT * FROM gold.sales WHERE month <> DATE '2024-03-01'")
+    metric = {**{k: v for k, v in defined.items()}}
+    from dataclasses import replace
+
+    metric["income"] = replace(defined["income"], model="gold.gappy")
+    reader = tiles.Reader(conn, {"spec": {"metrics": ["income"], "dimensions": ["area"], "grain": "month"}}, metric, USER)
+    assert pictures.picture(reader, "stacked")["rows"][2] == [D(2024, 3, 1), None, None]
+
+
+def test_both_ends_where_both_were_asked_for(shop):
+    """ "Topp 2 og bunn 3": the least are in the chart, and the note can say which are shown."""
+    p = head(shop, ["income"], ["grp"], chart={"type": "bar", "x": "grp", "y": "income", "top": 2, "bottom": 3},
+             order=["income desc"])["picture"]
+    assert [r[0] for r in p["rows"]] == [None, "G8", "G3", "G2", "G1"]
+    assert (p["names"], p["shown"], p["ends"], p["order"]) == (9, 5, [2, 3], "desc")
+
+
+def test_a_list_loses_no_name_or_two():
+    shape = {"spec": {"dimensions": ["d"]}}
+    assert forms.ends(shape, 12, "desc", 10) == (12, 0) and forms.ends(shape, 13, "desc", 10) == (10, 0)
+    # Weeks and age bands have an order of their own, and half of them is no answer.
+    assert forms.ends(shape, 24, "own", 10) == (24, 0) and forms.ends(shape, 200, "own", 10) == (10, 0)
+    assert forms.ends(shape, 38, "desc", 10, rows=5) == (5, 0)
+    both = {**shape, "chart": {"top": 3, "bottom": 3}}
+    assert forms.ends(both, 38, "desc", 10) == (3, 3) and forms.ends(both, 5, "desc", 10) == (5, 0)
+    assert forms.cut(list("abcdefg"), (2, 1)) == ["a", "b", "g"]
+    assert forms.few(list("abcdefg"), 3, "desc", [3, 3]) == ["a", "b", "g"] and forms.few(list("abcdefg"), 3, "own") == list("abcdefg")
+
+
+def test_what_the_number_above_a_list_is_of(shop):
+    chart = {"type": "bar", "x": "grp", "y": "income"}
+    assert head(shop, ["income"], ["grp"], chart=chart)["of"] == {"kind": "all", "count": 9, "adds": True}
+    assert head(shop, ["margin_percent"], ["grp"], chart=chart)["of"] == {"kind": "all", "count": 9, "adds": False}
+    two = head(shop, ["income"], ["grp"], chart={**chart, "top": 2}, order=["income desc"])
+    assert (two["of"]["kind"], two["of"]["count"], two["of"]["value"], two["of"]["of"]) == ("listed", 2, 30 * (90 + 80), 9)
+    # The highest price of each name is no number for all of them.
+    assert head(shop, ["highest"], ["grp"], chart=chart)["of"] == {"kind": "none"}
+    # Over time the number is of its period, and needs no such words.
+    assert head(shop, ["income"], grain="month")["of"] is None
+
+
+def test_a_share_that_is_all_or_nothing():
+    whole = {"range": {"min": 0, "max": 100}}
+    assert [pictures.all_or_none(v, whole) for v in (100, 0, 99.6, None)] == ["all", "none", None, None]
+    # A margin or a growth has no such ends.
+    assert pictures.all_or_none(0, {"range": {"min": None, "max": 100}}) is None and pictures.all_or_none(100, {}) is None
+
+
+def test_one_chart_has_a_second_scale_when_someone_asked_for_it(shop):
+    def drawn(**look):
+        return head(shop, ["income", "orders"], grain="quarter", chart={"type": "combo", "x": "quarter", "y": ["income", "orders"], **look})["picture"]
+    apart, one = drawn(), drawn(look={"one_chart": True})
+    assert [s["panel"] for s in apart["series"]] == [0, 1] and not any(s.get("axis") for s in apart["series"])
+    assert [(s["mark"], s["panel"], s.get("axis")) for s in one["series"]] == [("column", 0, None), ("line", 0, "right")]
+
+
+def test_names_stand_by_the_column_that_was_asked_for(shop):
+    """ "Sorted by city": the picture follows it, and writes what it is sorted by."""
+    p = head(shop, ["residents"], ["place", "city"], chart={"type": "bar", "x": "place", "y": "residents"}, order=["city asc"],
+             labels={"nb": {"city": "By"}})["picture"]
+    assert [r[0] for r in p["rows"]] == ["Lie, Drammen", "Aas, Oslo", "Moe, Oslo"] and p["sorted_by"] == "city" and p["order"] == "own"
+
+
+def test_the_number_a_name_is_sorted_by_is_not_shown(shop):
+    p = head(shop, ["visits"], ["weekday"], chart={"type": "bar", "x": "weekday", "y": "visits"}, order=["weekday asc"])["picture"]
+    assert [r[0] for r in p["rows"]] == ["mandag", "tirsdag", "onsdag"]
+    # "10 Salg" may be what a department is called, unless the calculation wrote the number itself.
+    assert not numbered.is_numbered(["10 Salg", "20 Lager"]) and numbered.is_numbered(["10 Salg", "20 Lager"], known=True)
+    assert not numbered.is_numbered(["1 mandag", "1 tirsdag"]) and not numbered.is_numbered(["1 mandag", None, "tirsdag"])
+    plan = {"answer": {"spec": {"dimensions": ["place", "grp"]}}, "files": [{"path": "transform/gold/x.sql", "content": (
+        "@config materialized=table, schema=gold\nSELECT name AS place, CASE WHEN n < 4 THEN '1 Topp 3' ELSE '2 Andre' END AS grp FROM silver.x")}]}
+    assert numbered.in_plan(plan) == ["grp"]
+
+
+def test_a_group_with_a_colour_is_in_the_chart(shop):
+    """The three least were marked, and cut away with the rest of the 38."""
+    p = head(shop, ["amount"], ["customer", "mark"], chart={"type": "bar", "x": "customer", "y": "amount", "series": "mark"}, order=["amount desc"])["picture"]
+    drawn = {s["name"]: [r[0] for r in p["rows"] if r[i] is not None] for i, s in enumerate(p["series"], 1)}
+    assert drawn["Bunn 3"] == ["K03", "K02", "K01"] and drawn["Topp 3"] == ["K30", "K29", "K28"] and p["picked"]
+
+
+@pytest.mark.parametrize("spec,unit,form,why", [
+    ({"metrics": ["margin_percent"], "dimensions": ["grp"]}, "%", "pie", "share"),
+    ({"metrics": ["income"], "dimensions": ["grp"]}, None, "pie", None),
+    ({"metrics": ["income"], "dimensions": []}, None, "pie", "whole"),
+    ({"metrics": ["income", "cost"], "dimensions": []}, None, "combo", "time"),
+    ({"metrics": ["income"], "dimensions": [], "grain": "month"}, None, "combo", "one"),
+])
+def test_why_a_form_cannot_be_had(shop, spec, unit, form, why):
+    assert forms.why_not({"spec": spec, "unit": unit}, form, shop[1]) == why

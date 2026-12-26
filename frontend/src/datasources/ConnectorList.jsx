@@ -26,9 +26,9 @@ export function ConnectorList({ configured, syncing, health, doSync, doRemove, d
         const scriptKey = `ingest/${c.name}.py`;
         const h = health[scriptKey];
         return (
-        <div key={c.name} style={st.connectorItem}>
+        <div key={c.name} className="havn-connector" style={st.connectorItem}>
           <div style={st.connectorMain}>
-            <div style={st.connectorNameRow}>
+            <div className="havn-wrap" style={st.connectorNameRow}>
               <span style={st.connectorName}>{c.name}</span>
               <span style={st.connectorType}>{c.type}</span>
               <span style={{ ...st.statusDot, background: h ? (h.status === "success" ? "var(--havn-green)" : "var(--havn-red)") : (c.has_script ? "var(--havn-yellow)" : "var(--havn-text-dim)") }} />
@@ -46,7 +46,7 @@ export function ConnectorList({ configured, syncing, health, doSync, doRemove, d
               ))}
             </div>
           </div>
-          <div style={st.connectorActions}>
+          <div className="havn-wrap" style={st.connectorActions}>
             <button onClick={() => doSync(c.name)} disabled={syncing === c.name || !c.has_script} style={st.btn}>
               {syncing === c.name ? "Syncing..." : "Sync"}
             </button>

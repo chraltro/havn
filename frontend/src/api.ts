@@ -280,6 +280,8 @@ export interface DashboardWidget {
   chart_type: string | null;
   title: string;
   sql_query: string | null;
+  source?: "sql" | "answer" | "metric";
+  source_ref?: string | null;
   config: Record<string, unknown>;
   position: { x: number; y: number; w: number; h: number };
   filters: unknown[];

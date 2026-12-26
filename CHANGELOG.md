@@ -4,17 +4,125 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-25
+
 ### Added
 
+- **Anyone who logs in to the simple view can change their own password** under Settings. It asks for the
+  one they have, and ends their other sessions.
+- **Every connector can be used from the simple view**, with a form made for it:
+  databases, Shopify, HubSpot, Stripe, Google Sheets, files in S3, and any web
+  address that answers with JSON or CSV. A system havn does not know leads to
+  uploading a file or giving an address, and no longer to the sample company.
+- **Choose tables when connecting a source** in the simple view. Every table says
+  what it holds, and what can no longer be answered when it is left out. The
+  list can be opened again from the sources page.
+- **From the sample company to your own books without losing the answers.** The
+  new books are loaded beside the old, every saved answer is tried on them, and
+  a list shows what happens to each before anything is changed. The same goes
+  for another company in the same system. If it fails, the old books are back.
+- **Several sheets of a workbook** can be loaded at once. Sheets with the same
+  headers can become one table with the sheet's name in a column.
+- **A source that did not load says why** in the simple view, and can be loaded
+  at once or given a new login, without being disconnected first.
+- **Settings in the simple view**: language for each user, inviting a person with
+  a choice of what they may do, and the language model's use this month.
+- **The simple view answers in words.** When a number has been calculated, the
+  language model writes two to four sentences that answer the question asked:
+  "is it going well?" gets a judgement and what it rests on. havn calculates
+  every comparison. The model says which figures each sentence rests on, and havn
+  holds its numbers, units, months and names against those. Then a second, smaller
+  model reads whether the sentence follows from the figures, and looks for causes,
+  forecasts and exaggerations. A sentence that fails twice is left out, and a text
+  that could not be checked is not shown. This costs one more call for each text, or
+  two when something is written again. Figures from hidden
+  columns are not sent, and hidden names are sent as stand-ins. This means that
+  figures of an answer go to the model, which they did not before. Set
+  `ai.wizard.share_results: false` to keep it as it was.
+- **The model looks in the data before it plans an answer.** It gets the chart of
+  accounts and other small tables whole, and lists of the values that repeat in
+  larger ones, so that it no longer guesses which accounts, categories or periods
+  exist. When that is not enough it asks for a read-only query or for how a table,
+  model or metric is made, and the progress list says what it looks for. Queries run
+  as the user, on visible columns, with limits on rows, time and rounds. The
+  assumptions name the accounts and categories that were chosen.
+  `ai.wizard.share_results: false` turns this off too.
+- **A question about one customer's purchases of one thing can be checked.** A
+  control may pick its rows by another table with `IN (SELECT ...)`.
+- **Meeting reports from a sentence.** Describe the report ("board report on
+  profitability for the third quarter"), and the language model suggests the
+  period, the title and which numbers go in, in order. You change what you like
+  before anything is made. Numbers there is no answer for are built and checked,
+  and what the data cannot give is named with the reason.
+- **"Write a draft" in a meeting report.** The language model drafts the summary
+  and a comment for each number, from the report's own figures, checked in the
+  same way. A draft is not part of the report until you use it, and
+  never replaces what you wrote. Reports made on a schedule arrive with drafts.
+  The figures are calculated without a model as before.
+  `ai.wizard.share_results: false` turns the drafts off.
+- **A column turned off for the language model is masked in the engineer view.**
+  The simple view makes an ordinary masking policy for it, listed on the Masking
+  page as "Set in the simple view". It applies in queries, tables, dashboards,
+  links, exports, the API and MCP, and follows the column into models. Turning
+  the column on removes it. Columns turned off before this get theirs when the
+  warehouse is opened. A policy an engineer made is left alone.
+- **The sidebar assistant and MCP read masked columns masked for every role**,
+  administrators included. `HAVN_MCP_ROLE=admin` opts MCP out.
+- **The sidebar assistant can read the data on a server with sign-in**, in
+  Review, Auto and Ask: every table, model, metric, lineage and run, as the
+  person using it and with their row policies. Before this its commands were
+  refused with 401, and in Review they found no warehouse. havn makes a read-only
+  credential for each message, which stops working when the answer is finished.
+- **On Linux the assistant's shell cannot open the warehouse file**, its copies
+  and snapshots or `.env`, and in Review and Ask it cannot write to the project.
+  No dependency is needed. What this does not cover, and other systems, is in
+  `docs/ask.md`. The project's secrets are no longer in its environment.
+- The assistant knows which tab, file or table is open, and names the menu as it
+  is.
+- **`havn api <address>`** prints what the running server answers on an address,
+  as JSON.
+- **What the model sees follows column lineage.** A model's column is visible
+  when every column it is made of is, so the simple view asks once.
 - **Dashboards in the simple view.** Put a saved answer on a dashboard with one
   press, choose how it is shown, move tiles by dragging or with the keyboard,
   and set one period for the page. Every tile says whether its figure is checked
   and how old it is. See `docs/simple-view.md`.
-- **"Make a dashboard for me"** builds a ready set of answers in one go, or
-  suggests a dashboard from a sentence. An answer that fails its checks is left
-  out and named. The ready sets need no language model.
+- **"Make a dashboard for me"** makes the dashboard a sentence describes. The
+  numbers it needs that do not exist are planned, built and checked as new
+  questions, and shown per day, week, month, quarter or year as asked. What the
+  data cannot give is named with the reason. There are ready sets too, which
+  need no language model.
+- **Change a dashboard in your own words**, such as "remove revenue, add wages
+  per quarter and show the profit as a line". You see what will be different
+  before anything is, and a tile you did not mention stays as it is. A question
+  a dashboard suggests is answered on that dashboard.
+- **Say how a chart is to look**, in a question, a new dashboard or a change to
+  one: "make the costs red", "write the numbers on the bars", "remove the grid
+  lines", "draw a line at 500 000 named Goal". You see what will be set first,
+  and what a kind of chart has no place for is said. A colour that cannot be
+  seen on a light or dark page gets a nearby one there. The simple view, the
+  engineer view and reports draw it the same way.
+- **"Update the numbers"** on a dashboard loads the sources behind its tiles
+  once each, shows how far it has come and names what failed.
+- **Change an answer in your own words**, as many times as you like: on the plan,
+  on the result and on a saved answer ("Ask more or change it"). The language
+  model changes the plan that is there and leaves the rest. A saved answer can be
+  replaced, and dashboards and reports follow, or both are kept. The answer you
+  have is untouched until the new one has passed its checks and you confirm it.
+  What only concerns words, chart or order is not calculated again.
+- An answer that is being updated asks only how far the update has come, so the
+  page follows it on a slow server too.
+- Answers in the simple view can be renamed on their page. `PATCH
+  /api/simple/answers/{slug}`.
+- **Existing silver and gold models and metrics can be asked about** in the
+  simple view, and new answers build on them. A project with only such models can
+  ask questions too.
+- A text on the simple view's front page that asks for a dashboard goes on to the
+  page that makes one. "Make a dashboard for me" is always there for those who
+  may build.
 - **Show on a big screen** fills the screen with a dashboard's tiles, light or
-  dark. The simple view's front page shows the first dashboard.
+  dark. The simple view's front page shows the dashboard you choose for it, with
+  its period and the widths of its tiles.
 - **Dashboard widgets can show a saved answer or a metric** instead of holding a
   copy of its SQL. The widget follows the answer when it changes, and keeps its
   checks. Published pages, embeds, scheduled reports, clone and export work with
@@ -56,6 +164,15 @@ All notable changes to havn are documented in this file.
   that grow the most, gross profit per product group, and days paid late per
   customer. Each needs no language model and is offered only when the connected
   sources have the data for it.
+- **Charts in the simple view show what was asked.** Several numbers stand
+  beside each other, a percentage gets a chart of its own under the amount, a
+  number per name over time is stacked, side by side or one line each, and
+  shares are a pie or shares over time. More names than colours are added
+  together as "Other". Answers, dashboard tiles and meeting reports draw them
+  the same way.
+- **Any period on a simple view dashboard**: a year, a quarter, a month or two
+  dates of your own, beside the usual ones. The number of rows on a tile can be
+  chosen.
 - **Sample webshop connector** (`demo_webshop`): the orders behind two thirds of
   the sample company's invoices, with products, discounts and unit costs. It can
   be connected next to the sample company, and one ready question reads both.
@@ -98,6 +215,37 @@ All notable changes to havn are documented in this file.
 
 ### Changed
 
+- **Charts in the simple view show what was asked for.** "As a table" puts the
+  table where the chart was. "Top 3 and bottom 3" shows both ends. A list loses no
+  single name, and a week is never cut in two. "In the same chart" draws an
+  amount and a count together, with an axis on the right in the line's colour.
+  The large figure above a list says what it is of. "Sorted by city" is sorted by
+  city, and "1 Monday" is written "Monday". When a pie or stacked shares cannot be
+  drawn, the proposal says why.
+- **A dashboard described in words opens with the period it is about**, and the
+  quarter that is running is in the chart, marked as not finished. It used to be
+  left out of the last 12 months. A tile that does not follow the period says so
+  above its figure.
+- **The engineer view works on a phone.** The bottom bar has "More", with the
+  simple view, the files, the agent, Settings and Logout, and the simple view
+  also has a button at the top. Pages stack in one column, wide tables scroll
+  in their own box, and the model graph follows one or two fingers.
+- **The welcome tour opens by itself only in an empty workspace** that has the
+  simple view off. It names the pages as the menu does now, and Settings still
+  has it.
+- **A question that cannot be worked out ends in choices, not in an error.** The
+  simple view offers questions close to the one asked, another attempt, or your
+  own words. A failed plan gets two repairs instead of one
+  (`ai.wizard.max_repair_rounds`), and check names in English are no longer shown.
+- The simple view asks how often numbers should be updated only when the source
+  has no schedule. A new answer follows the one there is, and never changes it
+  without being asked.
+- **The simple view uses Claude Code unless `project.yml` names another
+  provider.** An `ANTHROPIC_API_KEY` in the environment no longer moves it to the
+  API, and Claude Code is started without the key, also by `havn ask`, so the
+  sign-in on the server is what is used. Name `provider: anthropic` to use a key.
+  When Claude Code is missing or not signed in, the simple view says that and
+  does not try another vendor's tool.
 - **One set of charts everywhere.** Dashboards, published pages, Ask, the query
   page and the simple view draw charts the same way: one value axis, readable
   dates, the same eight colours in the same order, and exact numbers with the
@@ -164,6 +312,83 @@ All notable changes to havn are documented in this file.
 
 ### Fixed
 
+- **This year is compared with the same months of last year.** An answer per year or
+  quarter that asked why a number had changed held a year that was not over against
+  the whole of the one before, on the page, in the list of what changed it and in
+  the text. Both are now cut to the months the data covers in both, and the page
+  says which. Where that cannot be done nothing is compared. Saved answers are right
+  from the next time they are opened, and their texts are written again when you ask
+  for it.
+- **An overdue amount is dated to the day it was measured to,** the latest invoice
+  date in the data, in a report's heading, in its drafts and on the answer's page.
+  A report dated it to the day the data was loaded.
+- **"Who buys less than before" shows the amount before and the amount now,** and a
+  question about a budget shows the amount reached and the budget. A customer who has
+  stopped is then told from one who buys a little less. This applies to new answers.
+- **What customers owe at the end of each month is no longer added up** in a report or a
+  dashboard tile for a quarter or a year, nor in the text about it. The last month in the
+  period is the number. This applies to new answers; make an older one again to get it.
+- **A number for a part of the company says so in the text,** as "in the web shop"
+  for a margin made from its order lines. This applies to new answers.
+- **A draft in a report is outdated when any figure it was written from changes,**
+  and not only those the page shows.
+- **Two series in a chart no longer get the same colour** when one of them was
+  given a colour. One colour asked for a split chart gives shades of it instead of
+  nothing, a colour finds "last year" also when the answer calls it "the year
+  before", and a colour that could not be used is always said. This also goes for
+  charts in e-mails.
+- The table on a phone no longer covers its columns when there is nothing to open
+  in it, and says that it goes on to the side.
+- What changed a number is one table when its groups and its parts are the same.
+- Two questions asked at the same moment right after havn has started both work.
+- **A ready question no longer stops working because something else has its name.**
+  A metric or model name that is taken is replaced by a free one, for ready questions
+  and for answers built at the same moment. If a ready question still cannot be used, a
+  plan is written for it. An answer nobody confirmed is not used in other answers, and
+  is removed after 14 days.
+- **What a dashboard is missing can be tried again** from the last step.
+- **Periods the data only partly covers are named** on every tile and answer page, and
+  nothing is compared with them. A year-before column is empty where the data has no
+  whole period a year earlier.
+- **A saved answer is used on a new dashboard only when its unit, period, length of time
+  and language are those asked for.**
+- **The question about counting the same money twice** is asked only when amounts from two
+  sources are added together or one is shown as a share of the other.
+- **Pay is suggested hidden from the language model**, and so are absence and health in
+  tables with an employee.
+- **"Connect a data source" is on the sources page**, and the sample sources stand last
+  once something is connected.
+- **Starting several sessions at once right after a restart** no longer fails with
+  "Unknown wizard kind".
+- **On a phone the page no longer zooms in or slides sideways** when a field is
+  tapped or two fingers are used.
+- **Simple view: every number in an answer is checked, not only the first.** An answer with
+  several measures checks each of them against its source and against the rows behind it. A tile
+  says "partly checked" when one of its numbers was not, and a measure that is 0 in all the data
+  says so.
+- **Logging in twice at the same moment no longer fails** with an internal error for one of the two.
+- **A REST API key no longer follows a redirect to another host.** The connector, the scripts it writes and
+  API polling sent it along. Connections made earlier need `havn connectors regenerate NAME`.
+  Polling also sends the key in the header the connection names.
+- Engineer view: a dashboard made in the simple view shows its figures there. Its widgets said
+  "Not configured". Editing or duplicating one keeps the answer it shows, and a report's condition can use it.
+  All series are drawn, not the first four, and a percentage beside an amount has an axis of its own.
+- **Suggested column choices can be saved as they stand.** The page where you
+  choose what the language model may see kept its button off until something was
+  changed, so a table loaded outside the simple view could not be given the
+  suggested choices. It now says that they are a suggestion and offers "Use these
+  choices". Until then the columns stay hidden, as before.
+- **Simple view: a question about an older period got the newest number.** Only
+  the 24 latest periods were read, and nothing said so. All of them are now
+  drawn, and a period without numbers is named.
+- **Simple view: a month without a number was left out of an answer's chart**, so
+  the months on each side stood next to each other. It is now a gap there too.
+- **Show on a big screen** cut off charts under a long note. A wide tile now has
+  its chart beside the figure.
+- **Simple view: lowest first was drawn largest first**, and the sentence named
+  the largest. Answers keep their own order.
+- **Simple view: a dashboard tile dropped every number but the first** of an
+  answer with several.
 - **Simple view: a ready question is not offered when it cannot be saved.** The
   front page showed it even when an earlier answer had taken its file name, and
   building it always failed.
@@ -313,6 +538,37 @@ All notable changes to havn are documented in this file.
   the language model even when a field inside them held personal data. They are
   suggested hidden. Text columns named for a person's role, such as `selger` or
   `kontaktperson`, are too.
+
+### Security
+
+- **The simple view's language model could get a hidden value** through the queries described
+  under 0.5.1, through the number of rows a hidden number made, by joining a hidden column with a visible one, or through a `UNION BY
+  NAME`, a whole row as one value or the values of an ENUM type. None of these are sent now.
+- Everything under 0.5.1 below is also in this version.
+
+## [0.5.1] - 2026-12-25
+
+### Security
+
+- **Masked values could be read with some queries.** A masking policy covered the usual ways to name a
+  column, but not all the ways DuckDB has. A viewer or an editor could get the real values of a masked
+  column, use it in a filter, and see it in a table or view built with such a query. Masking is now
+  done where the table is read, so the rest of the query only has the masked values, whatever it says.
+  Lineage reads such queries too, and what it cannot follow is refused to those the policy applies to. Upgrade
+  if you use masking. Models are checked again after the upgrade without a new build, except where the
+  file was changed after the last build: those are refused to the same people until they are built.
+- **Row policies did not follow the data into some tables**: those built from an ephemeral model, and those a
+  Python model made from a table it named in another way than with `ref` or a plain SQL text. The
+  largest and smallest value of a column could also come from rows that are kept from the reader.
+- A table built from one whose lineage could not be traced is refused to those a mask applies to, as the
+  first one is. This includes a Python model that names a masked table in its code. `@declassify *` in a SQL
+  model opens that model, also when it reads such a table.
+- The values an ENUM type lists are no longer shown to those who see the column masked.
+- The report on a change set left masked values in its sample rows when the change gave them another
+  column. Those rows are now left out for people the policy applies to.
+
+What is different for those who see a column masked: an empty value stays empty and does not become `***`,
+`rowid` cannot be used on the table, and `GROUP BY` on a column masked with `hash` takes longer on large tables.
 
 ## [0.5.0] - 2026-12-22
 

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import WideTable from "./WideTable";
 
 const CATEGORY_COLORS = {
   transform: "#4f46e5",
@@ -155,7 +156,7 @@ function TaskTable({ tasks, onCancel, showCancel }) {
     return <div className="resource-empty">No tasks.</div>;
   }
   return (
-    <table className="resource-task-table">
+    <WideTable className="resource-task-table">
       <thead>
         <tr>
           <th>Category</th>
@@ -198,7 +199,7 @@ function TaskTable({ tasks, onCancel, showCancel }) {
           </tr>
         ))}
       </tbody>
-    </table>
+    </WideTable>
   );
 }
 

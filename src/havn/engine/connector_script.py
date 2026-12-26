@@ -56,6 +56,11 @@ def sql_name(value: str, quote: str = '"') -> str:
     return quote + value.replace(quote, quote * 2) + quote
 
 
+def named_resources(prefix: str, tables: list[str]) -> list[str]:
+    """The service's own names for the chosen landing tables: ``shopify_orders`` is ``orders``."""
+    return [t[len(prefix):] for t in tables if t.startswith(prefix)]
+
+
 def env_name(value: Any) -> str | None:
     """``NAME`` when ``value`` is a ``${NAME}`` reference to a secret, else None."""
     match = _ENV_REF.fullmatch(value) if isinstance(value, str) else None

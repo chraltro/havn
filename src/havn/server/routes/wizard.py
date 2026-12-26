@@ -21,8 +21,13 @@ router = APIRouter()
 class CreateRequest(BaseModel):
     kind: str
     locale: str | None = None
-    #: The connection the session is about, for ``remove_source`` or to replace a source's data.
+    #: The connection the session is about, for ``remove_source`` or to replace a source's data;
+    #: for ``explain_answer`` the answer, for ``draft_report`` the report and perhaps one box of it.
     source: str | None = Field(default=None, max_length=200)
+    #: The dashboard to change, for ``new_dashboard``.
+    dashboard: str | None = Field(default=None, max_length=200)
+    #: The slug of the saved answer a ``new_question`` goes on from.
+    answer: str | None = Field(default=None, max_length=200)
 
 
 class AnswerRequest(BaseModel):
@@ -92,12 +97,38 @@ def create_session(body: CreateRequest, request: Request):
     except KeyError:
         raise HTTPException(400, f"Unknown wizard kind: {body.kind}")
     rt = _runtime()
-    if body.source is not None or flow.kind == "remove_source":
+    if body.answer is not None:
+        from havn.engine.wizard import answers
+
+        if flow.kind != "new_question" or not answers.valid_slug(body.answer):
+            raise HTTPException(404, "Answer not found")
+        try:
+            return _session_call(lambda: flows.create(rt, body.kind, user, _locale(body.locale), source=body.answer))
+        except KeyError:
+            raise HTTPException(404, "Answer not found") from None
+    if flow.kind == "explain_answer":
+        from havn.server.routes.simple import _answer_or_404
+
+        _answer_or_404(body.source or "")
+    elif flow.kind == "draft_report":
+        from havn.server.routes.simple_reports import check_can_draft
+
+        check_can_draft(body.source or "")
+    elif body.source is not None or flow.kind in ("remove_source", "source_tables", "load_source"):
         from havn.engine.wizard.flows.new_source import connections
 
-        if flow.begin is None or body.source not in connections(rt.project_dir):
+        other = flow.kind in ("new_dashboard", "new_question")
+        if flow.begin is None or other or body.source not in connections(rt.project_dir):
             raise HTTPException(404, "Source not found")
-    return _session_call(lambda: flows.create(rt, body.kind, user, _locale(body.locale), source=body.source))
+    if body.dashboard is not None:
+        if flow.kind != "new_dashboard":
+            raise HTTPException(404, "Dashboard not found")
+        from havn.server.routes.simple_dashboards import _dashboard
+
+        with rt.write_cursor() as cur:
+            _dashboard(cur, body.dashboard, user)
+    about = body.source if body.dashboard is None else body.dashboard
+    return _session_call(lambda: flows.create(rt, body.kind, user, _locale(body.locale), source=about))
 
 
 @router.post("/api/wizard/sessions/{session_id}/upload")
@@ -196,7 +227,8 @@ def drill_session(session_id: str, request: Request, conn: DbConnReadOnly):
         raise HTTPException(404, "Session not found")
     except flows.Conflict as e:
         return JSONResponse(status_code=409, content=_payload(e.session))
-    return drill_payload(conn, answer, user, request)
+    # As a saved answer's rows (`_require_simple_permission`): the simple view's own masks are for the model.
+    return drill_payload(conn, answer, {**user, "simple_view": True}, request)
 
 
 @router.post("/api/wizard/sessions/{session_id}/answer")

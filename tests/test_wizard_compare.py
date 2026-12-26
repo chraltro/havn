@@ -175,3 +175,108 @@ def test_what_a_comparison_must_say(change, expect):
 def test_a_comparison_needs_periods():
     assert "needs a spec.grain" in compare.problems(WHY_OCTOBER, None, COLUMNS)[0]
     assert compare.problems(None, None, COLUMNS) == []
+
+
+# ---------------------------------------------------------------------------
+# Equal parts of two periods
+# ---------------------------------------------------------------------------
+
+
+def held(first: tuple, last: tuple, step: int = 1) -> compare.Months:
+    out = [date(*first, 1)]
+    while out[-1] < date(*last, 1):
+        out.append(compare.add_months(out[-1], step))
+    return compare.Months(out[0], step, tuple(out))
+
+
+CHRISTMAS = date(2026, 12, 25)
+
+
+@pytest.mark.parametrize("grain, asked, before, months, expect", [
+    # December of the year before is not held against nothing.
+    ("year", (2026, 1), (2025, 1), held((2024, 12), (2026, 11)), ((2026, 1), (2026, 12), (2025, 1), (2025, 12))),
+    # The running month is no month yet.
+    ("year", (2026, 1), (2025, 1), held((2024, 12), (2026, 12)), ((2026, 1), (2026, 12), (2025, 1), (2025, 12))),
+    ("quarter", (2026, 10), (2025, 10), held((2024, 12), (2026, 11)), ((2026, 10), (2026, 12), (2025, 10), (2025, 12))),
+    # The data begins in April last year.
+    ("year", (2026, 1), (2025, 1), held((2025, 4), (2026, 11)), ((2026, 4), (2026, 12), (2025, 4), (2025, 12))),
+    ("year", (2025, 1), (2024, 1), held((2024, 1), (2026, 11)), "whole"),
+    ("quarter", (2026, 7), (2026, 4), held((2024, 12), (2026, 11)), "whole"),
+    # Only December of 2024: 2025 has no December of its own to hold against it if it ends before.
+    ("year", (2026, 1), (2024, 1), held((2024, 12), (2026, 11)), "uneven"),
+    # A row for a whole year cannot be cut.
+    ("year", (2026, 1), (2025, 1), held((2023, 1), (2026, 1), 12), "uneven"),
+    ("year", (2025, 1), (2024, 1), held((2023, 1), (2026, 1), 12), "whole"),
+    ("month", (2026, 12), (2026, 11), None, "uneven"), ("month", (2026, 11), (2026, 10), None, "whole"),
+])
+def test_only_equal_parts_are_compared(grain, asked, before, months, expect):
+    got = compare.window(date(*asked, 1), date(*before, 1), grain, months, CHRISTMAS)
+    if isinstance(expect, str):
+        assert (got.even, got.cut) == (expect == "whole", False)
+    else:
+        assert got.even and got.cut and (*got.now, *got.then) == tuple(date(*x, 1) for x in expect)
+
+
+@pytest.fixture
+def ledger(tmp_path):
+    """Sales and wages per month to November 2026: 100 and 40 a month in 2025, 100 and 50 in 2026, and a December in 2025."""
+    import duckdb
+
+    from havn.engine.migrations import apply_migrations
+    from havn.engine.semantic import _parse_metric
+
+    (tmp_path / "project.yml").write_text("name: t\n")
+    conn = duckdb.connect(str(tmp_path / "w.duckdb"))
+    apply_migrations(conn)
+    conn.execute("CREATE SCHEMA gold")
+    conn.execute("CREATE TABLE gold.result AS SELECT m::DATE AS month, 100 AS sales, CASE WHEN m < DATE '2026-01-01' THEN 40 ELSE 50 END AS wages "
+                 "FROM range(DATE '2024-12-01', DATE '2026-12-01', INTERVAL 1 MONTH) t(m)")
+    metrics = {"result": _parse_metric({"name": "result", "model": "gold.result", "measure": "SUM(sales - wages)", "time_dimension": "month"},
+                                       tmp_path / "m.yml")}
+    yield conn, metrics, tmp_path
+    conn.close()
+
+
+def year_answer(**more) -> dict:
+    return {"slug": "r", "title": "Resultat", "spec": {"metrics": ["result"], "dimensions": [], "grain": "year", "filters": [], "order_by": [],
+                                                       "limit": 5000}, "models": ["gold.result"], "sources": [], **more}
+
+
+WHY_THIS_YEAR = {"period": "2026-01-01", "compared_with": None, "assumed": None, "name": "resultatet", "scale": 1, "parts": [
+    {"column": "sales", "label": "Salg", "numerator": 1, "denominator": 0}, {"column": "wages", "label": "Lønn", "numerator": -1, "denominator": 0}]}
+
+
+def test_a_running_year_is_held_against_the_same_months(ledger):
+    conn, metrics, _ = ledger
+    got = compare.read(year_answer(comparison=WHY_THIS_YEAR), metrics, lambda sql: conn.execute(sql).fetchall(), CHRISTMAS)
+    assert (got["value"], got["previous"], got["change"]) == (550, 660, -110)
+    assert [(p["label"], p["from"], p["to"], p["effect"]) for p in got["parts"]] == [("Lønn", 440, 550, -110), ("Salg", 1100, 1100, 0)]
+    assert got["spans"] == {"period": [date(2026, 1, 1), date(2026, 12, 1)], "previous_period": [date(2025, 1, 1), date(2025, 12, 1)]}
+
+
+def test_what_cannot_be_cut_is_not_compared(ledger):
+    conn, metrics, _ = ledger
+    conn.execute("CREATE OR REPLACE TABLE gold.result AS SELECT date_trunc('year', month)::DATE AS month, sum(sales) AS sales, sum(wages) AS wages "
+                 "FROM gold.result GROUP BY 1")
+    got = compare.read(year_answer(comparison=WHY_THIS_YEAR), metrics, lambda sql: conn.execute(sql).fetchall(), CHRISTMAS)
+    assert got["uneven"] and got["value"] == 550 and got["change"] is None and got["parts"] == []
+
+
+@pytest.mark.parametrize("comparison", [WHY_THIS_YEAR, None])
+def test_the_page_and_what_is_sent_have_the_same_figures(ledger, comparison):
+    from havn.engine.ai import gate
+    from havn.engine.wizard import answers, explain
+
+    conn, metrics, root = ledger
+    gate.set_visibility(conn, "gold", "result", {"month": True, "sales": True, "wages": True}, "kari", project_dir=root)
+    user = {"username": "kari", "role": "admin", "simple_view": True}
+    answer = year_answer(**({"comparison": comparison} if comparison else {}))
+    table = answers.read_rows(conn, "SELECT 2026 AS year, 550 AS result", user)
+    head = answers.headline(conn, answer, metrics, user, table, "nb")
+    assert (head["value"], head["previous"]) == (550, 660)
+    assert head["span"] == [date(2026, 1, 1), date(2026, 12, 1)]
+    got = explain.prepare(conn, answer, metrics, user, question="Går det bedre?", about={}, locale="nb", project_dir=root, today=CHRISTMAS)
+    sent = {(f.period, f.value) for f in got.figures if f.about is None}
+    assert {("januar til november 2026", "550"), ("januar til november 2025", "660")} <= sent
+    assert ("2025", "720") not in sent, "the whole of last year would be held against a part of this"
+    assert got.valid_until == "2027-01-01", "and one month more then"

@@ -2,6 +2,8 @@ import React from "react";
 import EnvironmentSwitcher from "../EnvironmentSwitcher";
 import { styles } from "./styles";
 import { PipelineMenu } from "./PipelineMenu";
+import { SimpleViewLink } from "./SimpleViewLink";
+import usePhone from "../usePhone";
 
 /** Top bar: where you are, the omnibox, run status, actions, environment, user. */
 export function AppHeader({
@@ -9,8 +11,10 @@ export function AppHeader({
   showConfirm, activeTab, currentSectionDef, subTabs, recentStatus, setPaletteOpen,
   rememberFocusForPalette, handleRunLintWithReload,
 }) {
+  const phone = usePhone();
   return (
-    <header style={styles.header} role="banner">
+    <header className="havn-header" style={styles.header} role="banner">
+      {phone && <SimpleViewLink className="havn-simple-link" />}
       <span className="havn-crumb" style={styles.crumb}>
         {currentSectionDef?.label || "Home"}
         {subTabs.length > 0 && <span style={{ color: "var(--havn-text-dim)" }}> / </span>}
@@ -22,6 +26,7 @@ export function AppHeader({
       <button
         type="button"
         onClick={() => { rememberFocusForPalette(); setPaletteOpen(true); }}
+        className="havn-omnibox"
         style={styles.omnibox}
         aria-label="Search models, tables, files and commands"
         aria-keyshortcuts="Control+K Meta+K"
@@ -30,7 +35,7 @@ export function AppHeader({
         <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
           <circle cx="6.5" cy="6.5" r="5"/><path d="M10.5 10.5L14.5 14.5"/>
         </svg>
-        <span style={styles.omniboxText}>Jump to a model, table, file or command…</span>
+        <span className="havn-omnibox-text" style={styles.omniboxText}>{phone ? "Search" : "Jump to a model, table, file or command…"}</span>
         <kbd className="havn-omnibox-kbd" style={styles.omniboxKbd}>{/Mac|iPhone|iPad/.test(navigator.platform || "") ? "\u2318K" : "Ctrl K"}</kbd>
       </button>
 
@@ -42,7 +47,7 @@ export function AppHeader({
             background: "var(--havn-accent)",
             animation: "havn-pulse 1.5s ease-in-out infinite",
           }} />
-          <span style={{ fontSize: "11px", color: "var(--havn-text-secondary)", fontFamily: "var(--havn-font-mono)" }}>
+          <span className="havn-wide-only" style={{ fontSize: "11px", color: "var(--havn-text-secondary)", fontFamily: "var(--havn-font-mono)" }}>
             Running...
           </span>
         </div>
@@ -61,7 +66,7 @@ export function AppHeader({
       )}
 
       {/* Right side: run menu + new + env + user */}
-      <div style={styles.headerRight} data-havn-guide="actions">
+      <div className="havn-header-right" style={styles.headerRight} data-havn-guide="actions">
         <PipelineMenu
           running={running}
           onRunPipeline={runPipeline}

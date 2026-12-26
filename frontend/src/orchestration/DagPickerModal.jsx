@@ -218,7 +218,7 @@ export function DagPickerModal({ initialTargets, onCancel, onSave }) {
       onEscape={onCancel}
     >
       <div style={{ ...s.modalCard, width: "min(1200px, 95vw)", maxHeight: "92vh" }}>
-        <div style={s.modalHeader}>
+        <div className="havn-wrap" style={s.modalHeader}>
           <div id="havn-dag-picker-title" style={{ fontSize: 15, fontWeight: 600 }}>Pick targets from the DAG</div>
           <input
             style={{ ...s.filterInput, width: 260 }}
@@ -288,7 +288,7 @@ export function DagPickerModal({ initialTargets, onCancel, onSave }) {
                               title="Toggle '+upstream' selector on this target"
                               aria-label={`Include upstream of ${n.id}`}
                               aria-pressed={!!markers?.up}
-                              style={{
+                              className="havn-dag-zone" style={{
                                 ...s.dagZoneLeft,
                                 background: markers?.up
                                   ? `color-mix(in srgb, ${col.color} 40%, transparent)`
@@ -328,7 +328,7 @@ export function DagPickerModal({ initialTargets, onCancel, onSave }) {
                               title="Toggle 'downstream+' selector on this target"
                               aria-label={`Include downstream of ${n.id}`}
                               aria-pressed={!!markers?.down}
-                              style={{
+                              className="havn-dag-zone" style={{
                                 ...s.dagZoneRight,
                                 background: markers?.down
                                   ? `color-mix(in srgb, ${col.color} 40%, transparent)`

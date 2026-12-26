@@ -2,8 +2,10 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { api } from './api';
 import LoadError from './LoadError';
 import { renderMarkdown } from './wikiMarkdown';
+import usePhone from './usePhone';
 
 export default function WikiPanel() {
+  const phone = usePhone();
   const [pages, setPages] = useState([]);
   const [activePage, setActivePage] = useState(null);
   const [content, setContent] = useState(null);
@@ -105,9 +107,12 @@ export default function WikiPanel() {
     }
   };
 
+  // One pane at a time on a phone: the list, or the page picked from it.
+  const reading = phone && !!activePage;
+
   return (
     <div style={s.container}>
-      <div style={s.sidebar}>
+      {!reading && <div className="havn-one-pane" style={s.sidebar}>
         <div style={s.sidebarHeader}>
           <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--havn-text)', marginBottom: 8 }}>Wiki</div>
           <input style={s.search} placeholder="Search pages..." aria-label="Search wiki pages" value={search} onChange={e => setSearch(e.target.value)} />
@@ -134,8 +139,9 @@ export default function WikiPanel() {
             ))
           }
         </div>
-      </div>
-      <div style={s.main} ref={mainRef}>
+      </div>}
+      {(!phone || reading) && <div className="havn-doc" style={s.main} ref={mainRef}>
+        {phone && <button className="havn-back" type="button" onClick={() => { setActivePage(null); setContent(null); setContentError(null); }}>All pages</button>}
         {contentLoading ? <p style={{ color: 'var(--havn-text-secondary)' }}>Loading...</p> : contentError ? (
           <div role="alert" style={{ color: 'var(--havn-text-secondary)', textAlign: 'center', marginTop: 60 }}>
             <p style={{ fontSize: 16, color: 'var(--havn-red)' }}>Couldn't load this page</p>
@@ -155,7 +161,7 @@ export default function WikiPanel() {
             <p style={{ fontSize: 16 }}>Select a page from the sidebar</p>
           </div>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

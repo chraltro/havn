@@ -100,7 +100,7 @@ export function CronWizardModal({ initial, onCancel, onSave }) {
         </div>
 
         {/* Preview footer */}
-        <div style={s.cronPreview}>
+        <div className="havn-one-col" style={s.cronPreview}>
           <div style={s.cronExprBox}>
             <code style={s.cronExprCode}>{expr}</code>
             <span style={s.cronExprDesc}>{description}</span>

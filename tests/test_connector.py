@@ -135,8 +135,11 @@ def test_get_unknown_connector():
         assert "nonexistent_db" in str(e)
 
 
-def test_register_custom_connector():
+def test_register_custom_connector(monkeypatch):
     """Custom connectors can be registered with the decorator."""
+    from havn.engine import connector
+
+    monkeypatch.setattr(connector, "CONNECTORS", dict(connector.CONNECTORS))
 
     @register_connector
     class TestCustomConnector(BaseConnector):
@@ -281,6 +284,48 @@ def test_rest_api_connector_discover():
     resources = connector.discover({"table_name": "my_api_data"})
     assert len(resources) == 1
     assert resources[0].name == "my_api_data"
+
+
+@pytest.mark.parametrize("header", ["Authorization", "X-Api-Key"])
+def test_a_key_does_not_follow_a_redirect_to_another_host(header):
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from havn.engine.streaming import api_poll
+
+    keys: list = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/":
+                self.send_response(302)
+                self.send_header("Location", f"http://localhost:{self.server.server_port}/there")
+                return self.end_headers()
+            keys.append(self.headers.get(header))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'[{"id": 1}]')
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    connector = get_connector("rest_api")
+    config = {"url": f"{base}/", "auth_header": "a key", "key_header": header}
+    try:
+        assert connector.inspect(config)["success"] and connector.test_connection(config)["success"]
+        api_poll._fetch_once(config["url"], "GET", api_poll._build_headers(config), 5)
+        db = duckdb.connect()
+        exec(compile(connector.generate_script(config, ["t"]), "s", "exec"), {"db": db})  # noqa: S102 - the script under test
+        assert db.execute("SELECT id FROM landing.t").fetchall() == [(1,)]
+        assert keys == [None] * 4
+        connector.inspect({**config, "url": f"{base}/there"})
+        assert keys[-1] == "a key"
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_rest_api_connector_generate_script():

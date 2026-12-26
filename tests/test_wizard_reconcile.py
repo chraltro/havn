@@ -112,6 +112,35 @@ def test_a_second_metric_is_said_to_be_unchecked(conn):
     assert failures(checks) == []
 
 
+def with_its_own_check(plan: dict) -> dict:
+    """The plan of :func:`two_metrics` where the second number is a sum with a control and rows of its own."""
+    metric = plan["files"][2]
+    metric["content"] = metric["content"].replace("AVG(days_to_pay)", "SUM(days_to_pay)")
+    plan["drill"]["also"] = [{"metric": "wz_days", "measure_column": plan["drill"]["measure_column"], "aggregate": "count",
+                              "denominator_column": None, "scale": None, "sql": None}]
+    plan["controls"].append({"id": "count", "label": "Invoices", "strict": True, "metric": "wz_days",
+                             "sql": plan["controls"][0]["sql"].replace("SUM(amount_ex_vat)", "COUNT(*)")})
+    return plan
+
+
+def test_a_second_metric_with_a_control_and_rows_of_its_own_is_checked(conn):
+    plan = with_its_own_check(two_metrics("COUNT(*)"))
+    checks = reconcile(conn, plan, build(conn, plan), seed="ws_1", locale="en")
+    assert statuses(checks)["control_count"] == "pass", checks
+    assert statuses(checks)["metric_wz_days"] == "pass", checks[-1]
+
+
+def test_a_second_metric_that_disagrees_with_its_control_fails(conn):
+    plan = with_its_own_check(two_metrics("COUNT(*) + 1"))
+    assert statuses(reconcile(conn, plan, build(conn, plan), seed="ws_1", locale="en"))["control_count"] == "fail"
+
+
+def test_a_second_metric_that_is_zero_everywhere_says_so(conn):
+    plan = two_metrics("0")
+    checks = reconcile(conn, plan, build(conn, plan), seed="ws_1", locale="en")
+    assert (checks[-1]["status"], checks[-1]["detail"]) == ("warn", "0 in all the data")
+
+
 @pytest.mark.parametrize("limits,status,detail", [
     ({"min": 0}, "pass", "no row is below 0"),
     ({"min": 0, "max": 10_000_000}, "pass", "every row is between 0 and 10,000,000"),

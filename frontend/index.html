@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
     <title>havn</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <script src="/look.js"></script>
@@ -15,6 +15,14 @@
         --havn-on-accent: #0B0E14;
         --havn-on-green: #0B0E14;
         --havn-on-red: #0B0E14;
+      }
+
+      /* On a phone the page keeps its size and only moves up and down, as an app
+         does. Safari ignores maximum-scale for two fingers, so touch-action says it
+         too. The phone's own zoom still works. A graph with its own zoom is not
+         affected, nor is a trackpad or a mouse. */
+      @media (pointer: coarse) {
+        html { touch-action: pan-x pan-y; overscroll-behavior-x: none; }
       }
 
       /* Browsers do not inherit the font family into form controls, so a button

@@ -192,7 +192,7 @@ def test_describe_table_endpoint_is_local(two_warehouses):
     from havn.server.routes.query import describe_table
 
     payload = describe_table(
-        SimpleNamespace(), "silver", "orders", two_warehouses
+        SimpleNamespace(headers={}), "silver", "orders", two_warehouses
     )
 
     assert [c["name"] for c in payload["columns"]] == LOCAL_COLUMNS
@@ -207,6 +207,6 @@ def test_column_catalog_for_lineage_is_local(two_warehouses):
 
 
 def test_star_expansion_for_masking_is_local(two_warehouses):
-    from havn.engine.masking_rewriter import _expand_star
+    from havn.engine.masking_rewriter import _table_columns
 
-    assert _expand_star(two_warehouses, "silver", "orders") == LOCAL_COLUMNS
+    assert list(_table_columns(two_warehouses, "silver", "orders")) == LOCAL_COLUMNS

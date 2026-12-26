@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import ExplainPanel from "./ExplainPanel";
+import WideTable from "./WideTable";
 
 /**
  * Performance page (Observe): slowest models with their trend, regressions,
@@ -295,7 +296,7 @@ function PlanDiff({ diff }) {
         <div key={i} style={st.cardText}>{s}</div>
       ))}
       {ops.length > 0 && (
-        <table style={{ ...st.table, marginTop: 6 }}>
+        <WideTable style={{ ...st.table, marginTop: 6 }}>
           <thead>
             <tr>
               <th style={st.th}>Operator</th>
@@ -320,7 +321,7 @@ function PlanDiff({ diff }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </WideTable>
       )}
     </div>
   );
@@ -547,7 +548,7 @@ export default function PerformancePanel() {
         ) : !summary ? (
           <div style={st.dim}>{loading ? "Loading..." : ""}</div>
         ) : (
-          <div style={st.grid}>
+          <div className="havn-one-col" style={st.grid}>
             <div style={st.col}>
               <Section title="Slowest models" right={<span style={st.dim}>median build time</span>}>
                 {summary.slowest.length === 0 ? (
@@ -556,7 +557,7 @@ export default function PerformancePanel() {
                     build time, rows and plan here.
                   </div>
                 ) : (
-                  <table style={st.table}>
+                  <WideTable style={st.table}>
                     <thead>
                       <tr>
                         <th style={st.th}>Model</th>
@@ -582,7 +583,7 @@ export default function PerformancePanel() {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </WideTable>
                 )}
               </Section>
 

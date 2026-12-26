@@ -39,6 +39,7 @@ def mask(
     """
     from havn.engine.database import ensure_meta_table, open_warehouse
     from havn.engine.masking import (
+        SIMPLE_VIEW,
         create_policy,
         delete_policy,
         ensure_masking_table,
@@ -69,6 +70,7 @@ def mask(
             tbl.add_column("Method")
             tbl.add_column("Condition")
             tbl.add_column("Exempted")
+            tbl.add_column("Set in")
             for p in policies:
                 cond = ""
                 if p["condition_column"]:
@@ -81,6 +83,7 @@ def mask(
                     p["method"],
                     cond or "-",
                     ", ".join(p["exempted_roles"]),
+                    "simple view" if p["origin"] == SIMPLE_VIEW else "-",
                 )
             console.print(tbl)
 

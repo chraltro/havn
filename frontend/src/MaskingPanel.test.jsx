@@ -10,6 +10,9 @@ vi.mock("./api", () => ({
     listMaskingPolicies: () => Promise.resolve([{
       id: "p1", schema_name: "landing", table_name: "people", column_name: "ssn",
       method: "redact", method_config: {}, exempted_roles: ["admin"],
+    }, {
+      id: "p2", schema_name: "landing", table_name: "people", column_name: "email",
+      method: "redact", method_config: {}, exempted_roles: ["admin"], origin: "simple_view",
     }]),
     listTables: () => Promise.resolve([]),
   },
@@ -32,7 +35,13 @@ describe("MaskingPanel", () => {
     render(<MaskingPanel showConfirm={vi.fn()} />);
     expect(await screen.findByText("ssn")).toBeTruthy();
     expect(screen.getAllByRole("button", { name: /Add policy/ }).length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Delete" }).length).toBe(2);
+  });
+
+  it("says which policies come from the simple view", async () => {
+    render(<MaskingPanel showConfirm={vi.fn()} />);
+    const mark = await screen.findByText("Set in the simple view");
+    expect(mark.closest("tr").textContent).toContain("email");
   });
 
   it("sorts from header buttons and says which way", async () => {

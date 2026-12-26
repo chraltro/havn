@@ -1,21 +1,39 @@
-"""The AI gate: the one place table contents become language model input.
+"""The AI gate: the one place warehouse contents become language model input.
 
 The simple view lets a language model write models for people who cannot
-read SQL. The model needs to know what the tables look like, and a few
-example rows help it a great deal, but the rows are the customer's data. So
-everything a prompt may carry about a table is built here, by
-:func:`table_context`, and nothing else in havn reads a table to put its
+read SQL, and explain the numbers that come out of them. It needs to know what
+the tables look like, and what the result was, but both are the customer's
+data. So everything a prompt may carry about a table is built here by
+:func:`table_context`, everything it may carry of a query's result by
+:func:`result_rows`, and nothing else in havn reads the warehouse to put its
 contents in a prompt.
 
-Two things protect a value:
+A model sees the values of a column when all of these hold. :class:`_Sees` is
+the only place this is written down.
 
-- **Visibility.** The user decides, per column, whether the model may see
-  its values (``_havn.ai_column_visibility``). A column with no decision is
-  hidden: :func:`is_visible` is the default-deny rule and the only place it
-  is written down.
-- **Governance.** Sample rows and statistics are read through the governed
-  read path as the role ``ai``. No masking policy exempts that role, so every
-  masking and row policy applies.
+- No masking policy an engineer made and no ``@pii`` covers it, directly or
+  through what it is made of. This wins over a choice.
+- Nobody has turned it off (``_havn.ai_column_visibility``).
+- Somebody has turned it on, or it is made of columns that are all visible. A
+  model's column follows its source columns (column lineage), so nobody is
+  asked twice, and what is made of nothing, such as a count of rows, is
+  visible. A column nobody has decided on, and one that cannot be followed, is
+  hidden. ``@declassify`` stops what is behind a column from hiding it, as for
+  masking.
+
+A column that is turned off also gets an ordinary masking policy
+(:func:`set_visibility`, the one place that is made and removed), so that it is
+masked in the engineer view and for its agent. The policy says that it came
+from here (``origin``), and the simple view's own pages read without it: there
+the question is what a model may see, not what a person may. The choice stands
+as long as something masks the column. When an engineer removes the policy the
+column is undecided again.
+
+Sample rows and statistics are read through the governed read path as the role
+``ai``, and a result as the person it is for, so row policies apply. A hidden
+column of a result that still is the value itself (a customer's name) is sent
+as a stand-in, ``[customer_name 1]``, which the server puts the value back for.
+See :func:`result_rows`.
 
 Column and table names are always sent; the visibility screen says so.
 """
@@ -24,7 +42,9 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any
+from dataclasses import dataclass, field
+from functools import lru_cache
+from typing import Any, Iterable
 
 import duckdb
 
@@ -32,7 +52,8 @@ from havn.engine.governed_query import QueryIdentity
 
 logger = logging.getLogger("havn.ai.gate")
 
-AI_IDENTITY = QueryIdentity(username="ai", role="ai", source="wizard", attributes={})
+#: Reads with the simple view's masks off, so that a hidden column can be counted: this module decides what of it is sent.
+AI_IDENTITY = QueryIdentity(username="ai", role="ai", source="wizard", attributes={}, simple_view=True)
 
 #: Characters of a string sample that may reach a model.
 SAMPLE_STRING_CHARS = 80
@@ -40,6 +61,15 @@ SAMPLE_STRING_CHARS = 80
 DETECT_VALUES = 1000
 #: Share of sampled values a value detector needs before it suggests hiding.
 DETECT_SHARE = 0.6
+#: A table with no more rows and cells than this may be sent whole in place of a few sample rows: a chart of
+#: accounts, a list of products. Which account is meant cannot be told from five of them.
+WHOLE_TABLE_ROWS = 500
+WHOLE_TABLE_CELLS = 1000
+#: A column with no more distinct values than this has them all listed, one with more has the most used ones.
+LISTED_VALUES = 100
+MOST_USED_VALUES = 15
+#: Values listed for all the columns of one table together.
+TABLE_VALUES = 200
 
 _NUMERIC_TYPES = (
     "TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT", "UTINYINT", "USMALLINT",
@@ -68,30 +98,45 @@ def _relation(schema: str, table: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def get_visibility(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> dict[str, bool]:
-    """``{column: visible}`` for the columns the user decided on.
+def get_visibility(conn: duckdb.DuckDBPyConnection, schema: str, table: str, project_dir=None) -> dict[str, bool]:
+    """``{column: visible}`` for the columns with a decision that stands.
 
-    A column with no decision is absent, and absent means hidden.
+    Whether a model sees a column also depends on masking and on what the
+    column is made of: ask :func:`hidden_columns`.
+    """
+    return _decisions(conn, project_dir).get(f"{schema}.{table}".lower(), {})
+
+
+def _decisions(conn: duckdb.DuckDBPyConnection, project_dir) -> dict[str, dict[str, bool]]:
+    """Every decision that stands, by ``schema.table``.
+
+    A column that was turned off and that nothing masks any more is left out:
+    an engineer has removed the policy, and the question is open again.
     """
     if not _visibility_table_ready(conn):
         return {}
-    rows = conn.execute(
-        "SELECT column_name, visible FROM _havn.ai_column_visibility "
-        "WHERE schema_name = ? AND table_name = ?",
-        [schema.lower(), table.lower()],
-    ).fetchall()
-    return {str(c): bool(v) for c, v in rows}
-
-
-def decided_columns(conn: duckdb.DuckDBPyConnection) -> dict[str, set[str]]:
-    """``schema.table`` → its columns somebody has decided on, shown or hidden."""
-    out: dict[str, set[str]] = {}
-    if _visibility_table_ready(conn):
-        for schema, table, column in conn.execute(
-            "SELECT schema_name, table_name, column_name FROM _havn.ai_column_visibility"
-        ).fetchall():
-            out.setdefault(f"{schema}.{table}", set()).add(str(column))
+    rows = conn.execute("SELECT schema_name, table_name, column_name, visible FROM _havn.ai_column_visibility").fetchall()
+    masked = _masked(conn, project_dir) if any(not v for *_, v in rows) else set()
+    out: dict[str, dict[str, bool]] = {}
+    for schema, table, column, visible in rows:
+        relation = f"{schema}.{table}"
+        if visible or (relation, column) in masked:
+            out.setdefault(relation, {})[str(column)] = bool(visible)
     return out
+
+
+def _masked(conn: duckdb.DuckDBPyConnection, project_dir) -> set[tuple[str, str]]:
+    """``(schema.table, column)`` for every column a policy masks in all its rows, its own or an inherited one."""
+    from havn.engine.governance.catalog import get_snapshot
+
+    return {(f"{p['schema_name']}.{p['table_name']}".lower(), p["column_name"].lower())
+            for p in get_snapshot(conn, _project_dir(project_dir)).masks if not p.get("condition_column")}
+
+
+def _project_dir(given):
+    from havn.engine.governed_query import _default_project_dir
+
+    return given or _default_project_dir()
 
 
 def _visibility_table_ready(conn: duckdb.DuckDBPyConnection) -> bool:
@@ -105,12 +150,15 @@ def _visibility_table_ready(conn: duckdb.DuckDBPyConnection) -> bool:
 
 
 def forget_visibility(conn: duckdb.DuckDBPyConnection, tables: list[tuple[str, str]], username: str) -> None:
-    """Delete the decisions for ``(schema, table)`` pairs that no longer exist."""
+    """Delete the decisions for ``(schema, table)`` pairs that no longer exist, and the masks made from them."""
     if not _visibility_table_ready(conn):
         return
     from havn.engine.audit import log_audit
+    from havn.engine.masking import delete_policy
 
     for schema, table in tables:
+        for policy_id in _own_masks(conn, schema.lower(), table.lower()).values():
+            delete_policy(conn, policy_id)
         conn.execute("DELETE FROM _havn.ai_column_visibility WHERE schema_name = ? AND table_name = ?",
                      [schema.lower(), table.lower()])
         try:
@@ -126,8 +174,10 @@ def set_visibility(
     decisions: dict[str, bool],
     username: str,
     reasons: dict[str, str] | None = None,
+    *,
+    project_dir=None,
 ) -> None:
-    """Store the user's decisions for ``schema.table`` (upsert by column)."""
+    """Store the user's decisions for ``schema.table`` (upsert by column), with the masks that go with them."""
     ensure_ai_tables(conn)
     schema_l, table_l = schema.lower(), table.lower()
     reasons = reasons or {}
@@ -145,6 +195,7 @@ def set_visibility(
             "VALUES (?, ?, ?, ?, ?, ?, current_timestamp)",
             [schema_l, table_l, col, bool(visible), reasons.get(column), username],
         )
+    _set_masks(conn, schema_l, table_l, {str(c).lower(): bool(v) for c, v in decisions.items()}, project_dir)
     try:
         from havn.engine.audit import log_audit
 
@@ -161,9 +212,61 @@ def set_visibility(
         logger.debug("Audit of a visibility change failed: %s", e)
 
 
-def is_visible(visibility: dict[str, bool], column: str) -> bool:
-    """True only when the user marked ``column`` visible. Missing means hidden."""
-    return visibility.get(str(column).lower()) is True
+def _own_masks(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> dict[str, str]:
+    """``{column: policy id}`` for the masks that turning a column off in this table made."""
+    from havn.engine.masking import SIMPLE_VIEW, load_policies
+
+    return {p["column_name"].lower(): p["id"] for p in load_policies(conn)
+            if p["origin"] == SIMPLE_VIEW and (p["schema_name"].lower(), p["table_name"].lower()) == (schema, table)}
+
+
+def _set_masks(conn: duckdb.DuckDBPyConnection, schema: str, table: str, decisions: dict[str, bool], project_dir) -> None:
+    """A policy for every column turned off that nothing masks yet, and none from here for one turned on.
+
+    A policy somebody has changed on the Masking page is left as it is.
+    """
+    from havn.engine.masking import SIMPLE_VIEW, create_policy, delete_policy
+
+    own = _own_masks(conn, schema, table)
+    for column, visible in decisions.items():
+        if visible and column in own:
+            delete_policy(conn, own[column])
+    if all(decisions.values()):
+        return
+    masked = _masked(conn, project_dir)
+    types = {c.lower(): t for c, t in _columns(conn, schema, table)}
+    for column, visible in decisions.items():
+        if not visible and column in types and (f"{schema}.{table}", column) not in masked:
+            # Text in place of a number or a date would break the queries that calculate with it.
+            create_policy(conn, schema_name=schema, table_name=table, column_name=column,
+                          method="redact" if types[column].upper() == "VARCHAR" else "null",
+                          exempted_roles=_exempted_roles(), origin=SIMPLE_VIEW)
+
+
+def _exempted_roles() -> list[str]:
+    """As the Masking page has it: administrators, or nobody on a server without accounts, where everyone is one."""
+    import sys
+
+    server = sys.modules.get("havn.server.app")
+    return [] if server is not None and not server.AUTH_ENABLED else ["admin"]
+
+
+def hidden_columns(conn: duckdb.DuckDBPyConnection, schema: str, table: str, project_dir=None) -> dict[str, str]:
+    """``{column: why}`` for the columns of a table a model does not see the values of.
+
+    ``masked`` by an engineer's policy or ``@pii``, ``chosen`` by somebody in
+    the simple view, ``behind``: made of a column that is hidden, or
+    ``undecided``: nobody has been asked, and it cannot be told from what it
+    is made of.
+    """
+    return _Sees(conn, project_dir).hidden(f"{schema}.{table}".lower())
+
+
+def undecided_columns(conn: duckdb.DuckDBPyConnection, project_dir=None) -> dict[str, set[str]]:
+    """The columns somebody has to decide on before a model sees them, by ``schema.table``."""
+    sees = _Sees(conn, project_dir)
+    return {relation: found for relation in sees.columns
+            if (found := {c for c, why in sees.hidden(relation).items() if why == "undecided"})}
 
 
 # ---------------------------------------------------------------------------
@@ -208,6 +311,21 @@ _CONTACT_PARTS = (
     "tlf", "birth", "fodsel", "fodt", "ssn", "fnr", "personnummer", "iban", "kontonummer", "account_number",
 )
 _LEDGER_PARTS = ("kontonummer", "account_number")
+# What someone is paid, with ø and å written as o and a. ``lonn`` also ends ``arslonn`` and ``timelonn``.
+_WAGE_TOKENS = {"salary", "salaries", "wage", "wages", "remuneration", "lonnstrinn", "lonnsgrunnlag", "lonnsbelop", "lonnssats"}
+# Pay only when the table is about people: a shop has a bonus and an hourly rate too.
+_EMPLOYEE_PAY_TOKENS = {"pay", "payroll", "bonus", "commission", "provisjon", "timesats", "overtidstillegg", "rate"}
+_EMPLOYEE_PARTS = ("ansatt", "employee", "medarbeider", "staff", "personnel", "personal", "arbeidstaker", "worker")
+_EMPLOYEE_TOKENS = {"emp", "empno", "empid"}
+# Absence, health and what else the law calls sensitive. Read against whole words' beginnings.
+_HEALTH_STARTS = (
+    "fravar", "fraver", "fravaer", "sykdom", "syke", "sykt", "sykmeld", "egenmeld", "permisjon", "diagnos", "helse", "absence", "absent",
+    "sick", "illness", "disease", "health", "medical", "disability", "parental", "maternity", "uforhet", "fagforening",
+    "religion", "ethnicity",
+)
+# What the other columns of a table of absence say about it: which kind, and how much.
+_KIND_TOKENS = {"type", "kind", "reason", "cause", "arsak", "grunn", "kode", "code", "category", "kategori", "status",
+                "dager", "days", "timer", "hours", "antall", "count", "prosent", "percent", "grad"}
 _LEDGER_TABLE_WORDS = ("ledger", "posting", "hovedbok", "konto", "account", "voucher", "bilag")
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
@@ -267,6 +385,35 @@ def _name_contact(column: str, table: str) -> bool:
 def _name_role(column: str) -> bool:
     tokens = _tokens(column)
     return bool(tokens) and tokens[-1].replace("ø", "o").replace("å", "a").endswith(_ROLE_ENDINGS)
+
+
+def _folded(name: str) -> list[str]:
+    return [t.replace("ø", "o").replace("å", "a").replace("æ", "a") for t in _tokens(name)]
+
+
+def _is_health(token: str) -> bool:
+    return token.startswith(_HEALTH_STARTS)
+
+
+def _has_employee(table: str, columns: list[str]) -> bool:
+    """Whether each row of a table is about someone who works there, as far as names tell."""
+    tokens = [t for name in (table, *columns) for t in _folded(name)]
+    return any(t in _EMPLOYEE_TOKENS or any(part in t for part in _EMPLOYEE_PARTS) for t in tokens)
+
+
+def _name_pay(column: str, of_employees: bool) -> bool:
+    """A column with someone's pay: ``Årslønn``, ``base_salary``. ``lonnsomhet`` is profitability."""
+    tokens = _folded(column)
+    if any(t in _WAGE_TOKENS or t.endswith("lonn") for t in tokens):
+        return True
+    return of_employees and any(t in _EMPLOYEE_PAY_TOKENS or (t.startswith("lonns") and not t.startswith("lonnsom")) for t in tokens)
+
+
+def _name_health(column: str, table: str) -> bool:
+    """A column of a table of employees that says someone was away, or why: ``Fraværstype``, or ``Type`` in ``fravaer``."""
+    tokens = _folded(column)
+    return any(map(_is_health, tokens)) or (
+        bool(tokens) and tokens[-1] in _KIND_TOKENS and any(map(_is_health, _folded(table))))
 
 
 def _name_free_text(column: str) -> bool:
@@ -396,6 +543,11 @@ def _parsed(values: list[str]) -> list[Any]:
     return out
 
 
+def _health_reason(values: list[str], of_employees: bool) -> str | None:
+    """Kinds of absence are listed among others, such as holidays and hours, so one that is an illness is enough."""
+    return "value_health" if of_employees and any(_is_health(t) for v in values for t in _folded(v)[:1]) else None
+
+
 def _nested_reason(fields) -> str:
     """Why a nested column is suggested hidden: a field in it that names a person or a contact, else that it is nested."""
     # The table does not say what a field inside a value is about, so no business table exempts it.
@@ -407,8 +559,12 @@ def _nested_reason(fields) -> str:
     return "nested"
 
 
-def _column_reason(column: str, col_type: str, table: str, values_of) -> str | None:
+def _column_reason(column: str, col_type: str, table: str, values_of, of_employees: bool = False) -> str | None:
     """Why to suggest hiding ``column``, or None. ``values_of()`` reads up to :data:`DETECT_VALUES` of its values as text."""
+    if _name_pay(column, of_employees):
+        return "name_pay"
+    if of_employees and _name_health(column, table):
+        return "name_health"
     if _name_person(column, table):
         return "name_person"
     if _name_contact(column, table):
@@ -434,9 +590,10 @@ def _column_reason(column: str, col_type: str, table: str, values_of) -> str | N
             for v in parsed:
                 _json_keys(v, found)
             return _nested_reason(sorted(found))
-        return _value_reason(values, col_type)
+        return _value_reason(values, col_type) or _health_reason(values, of_employees)
     if kind.startswith("ENUM"):
-        return _value_reason(values_of(), "VARCHAR")
+        values = values_of()
+        return _value_reason(values, "VARCHAR") or _health_reason(values, of_employees)
     if _WHOLE_NUMBER_RE.match(kind):
         # Eleven digits with the right control digit. Eight digits prove nothing here: ids and amounts have them too.
         if _share(values_of(), lambda v: valid_birth_number(v.zfill(11)) or valid_bank_account(v.zfill(11))
@@ -453,7 +610,9 @@ def detect_columns(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> 
     """
     out = []
     rel = _relation(schema, table)
-    for column, col_type in _columns(conn, schema, table):
+    columns = _columns(conn, schema, table)
+    of_employees = _has_employee(table, [c for c, _ in columns])
+    for column, col_type in columns:
 
         def values_of(column=column, col_type=col_type) -> list[str]:
             # A MAP prints as {k=v}; as JSON its keys can be told from its values.
@@ -464,7 +623,7 @@ def detect_columns(conn: duckdb.DuckDBPyConnection, schema: str, table: str) -> 
                 ).fetchall()
             ]
 
-        reason = _column_reason(column, col_type, table, values_of)
+        reason = _column_reason(column, col_type, table, values_of, of_employees)
         out.append({
             "column": column,
             "type": col_type,
@@ -547,6 +706,44 @@ def _statistics(conn, rel: str, cols: list[tuple[str, str]], visible: set[str], 
     return row_count, stats
 
 
+_ID_RE = re.compile(r"(^|_)id$", re.IGNORECASE)
+
+
+def _listed(name: str, col_type: str, filled: int, distinct: int) -> int:
+    """How many of a visible column's values to list: a kind, a channel or an account number repeats, a key does not."""
+    kind = col_type.upper()
+    if not distinct or _ID_RE.search(name) or not (
+            kind.startswith(("VARCHAR", "ENUM", "BOOLEAN")) or (_is_numeric(kind) and "INT" in kind)):
+        return 0
+    if distinct <= LISTED_VALUES:
+        return distinct if filled >= 2 * distinct else 0
+    return MOST_USED_VALUES if filled >= 20 * distinct else 0
+
+
+def _list_values(conn, rel: str, columns: list[dict], filled: dict[str, int], project_dir) -> None:
+    """Puts ``values``, ``[value, rows with it]`` with the most used first, on the columns whose values repeat."""
+    from havn.engine.governed_query import GovernedQueryError, run_governed_query
+
+    room = TABLE_VALUES
+    for entry in columns:
+        count = _listed(entry["name"], entry["type"], filled.get(entry["name"], 0), entry.get("distinct") or 0) if entry["visible"] else 0
+        count = min(count, room)
+        if not count:
+            continue
+        col = _q(entry["name"])
+        try:
+            found = run_governed_query(
+                conn, f"SELECT {col} AS v, count(*) AS n FROM {rel} WHERE {col} IS NOT NULL GROUP BY {col} ORDER BY n DESC, v LIMIT {count}",
+                AI_IDENTITY, row_cap=count, project_dir=project_dir, task_label="ai:values")
+        except GovernedQueryError as e:
+            logger.info("No values of %s for the model: %s", rel, e)
+            continue
+        entry["values"] = [[_plain(v), int(n)] for v, n in found["rows"]]
+        room -= len(entry["values"])
+        if entry["distinct"] > len(entry["values"]):
+            entry["values_left_out"] = entry["distinct"] - len(entry["values"])
+
+
 def table_context(
     conn: duckdb.DuckDBPyConnection,
     schema: str,
@@ -554,34 +751,47 @@ def table_context(
     sample_rows: int,
     *,
     project_dir=None,
+    values: bool = False,
 ) -> dict:
     """What a model may know about ``schema.table``.
 
+    With ``values`` it may know what there is to choose from: a small table is
+    sent whole (``all_rows``), and in a larger one the visible columns whose
+    values repeat have them listed with how many rows hold each.
+
     Visible columns get statistics (and min and max when numeric or a date)
-    and appear in the sample rows. Hidden columns get name, type, null
-    fraction and distinct count, nothing else. Sample rows name the visible
-    columns one by one and are read as :data:`AI_IDENTITY`; with no visible
-    column no sample query runs.
+    and appear in the sample rows. Hidden columns (:func:`hidden_columns`) get
+    name, type, null fraction and distinct count, nothing else. Sample rows
+    name the visible columns one by one and are read as :data:`AI_IDENTITY`;
+    with no visible column no sample query runs.
     """
     from havn.engine.governed_query import GovernedQueryError, run_governed_query
 
     rel = _relation(schema, table)
-    visibility = get_visibility(conn, schema, table)
+    hidden = hidden_columns(conn, schema, table, project_dir)
     cols = _columns(conn, schema, table)
-    visible_cols = [name for name, _ in cols if is_visible(visibility, name)]
-    row_count, stats = _statistics(conn, rel, cols, set(visible_cols), project_dir)
+    visible_cols = [name for name, _ in cols if name.lower() not in hidden]
+    row_count, stats = (None, {}) if _Sees(conn, project_dir).rows_tell(f"{schema}.{table}".lower()) else _statistics(
+        conn, rel, cols, set(visible_cols), project_dir)
     columns: list[dict] = []
+    filled_in: dict[str, int] = {}
     for name, col_type in cols:
         entry: dict[str, Any] = {"name": name, "type": _type_name(col_type), "visible": name in visible_cols}
         if name in stats:
             filled, distinct, lo, hi = stats[name]
             entry["null_fraction"] = round(1 - float(filled) / row_count, 4) if row_count else 0.0
-            entry["distinct"] = int(distinct)
+            entry["distinct"], filled_in[name] = int(distinct), int(filled)
             if entry["visible"] and (_is_numeric(col_type) or _is_date(col_type)):
                 as_shown = _number if _is_numeric(col_type) else _plain
                 entry["min"], entry["max"] = as_shown(lo), as_shown(hi)
         columns.append(entry)
 
+    whole = bool(values and sample_rows > 0 and row_count and visible_cols and row_count <= WHOLE_TABLE_ROWS
+                 and row_count * len(visible_cols) <= WHOLE_TABLE_CELLS)
+    if whole:
+        sample_rows = max(row_count, sample_rows)
+    elif values:
+        _list_values(conn, rel, columns, filled_in, project_dir)
     samples: list[dict] = []
     if visible_cols and sample_rows > 0:
         sql = f"SELECT {', '.join(_q(c) for c in visible_cols)} FROM {rel} LIMIT {int(sample_rows)}"
@@ -598,7 +808,383 @@ def table_context(
         "row_count": row_count,
         "columns": columns,
         "sample_rows": samples,
+        **({"all_rows": True} if whole and len(samples) == row_count else {}),
     }
+
+
+# ---------------------------------------------------------------------------
+# Results of a query
+# ---------------------------------------------------------------------------
+
+#: Rows of a result the server reads to work out its figures. How many of them are sent is up to the caller.
+RESULT_ROWS = 5000
+_STAND_IN_RE = re.compile(r"\[([^\[\]]{1,60}) (\d+)\]")
+
+
+class StandIns:
+    """What a model gets in place of a hidden value: the same for the same value, within one call.
+
+    The values stay in this object. Nothing here is logged, and what is kept
+    with a text afterwards (:meth:`marks`) can only confirm a value somebody
+    already has.
+    """
+
+    def __init__(self) -> None:
+        self._tokens: dict[str, str] = {}
+        self._counts: dict[str, int] = {}
+
+    def __repr__(self) -> str:
+        return f"<StandIns for {len(self._tokens)} values>"
+
+    def token(self, name: str, value: Any) -> str | None:
+        if value is None:
+            return None
+        key = str(value)
+        if key not in self._tokens:
+            name = re.sub(r"[\[\]\s]+", " ", str(name)).strip()[:60] or "value"
+            self._counts[name] = self._counts.get(name, 0) + 1
+            self._tokens[key] = f"[{name} {self._counts[name]}]"
+        return self._tokens[key]
+
+    def tokens(self) -> set[str]:
+        return set(self._tokens.values())
+
+    def values(self) -> dict[str, str]:
+        """``{stand-in: value}``. For the server to put back, never for a prompt, a log or a file."""
+        return {t: v for v, t in self._tokens.items()}
+
+    def marks(self, text: str, salt: str) -> dict[str, str]:
+        """``{stand-in: mark}`` for the stand-ins in ``text``, to keep with it. See :func:`find_values`."""
+        used = set(stand_ins_in(text))
+        return {t: _mark(salt, v) for v, t in self._tokens.items() if t in used}
+
+
+def _mark(salt: str, value: str) -> str:
+    import hashlib
+    import hmac
+
+    return hmac.new(salt.encode(), value.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def stand_ins_in(text: str) -> list[str]:
+    return [m.group(0) for m in _STAND_IN_RE.finditer(text)]
+
+
+def find_values(marks: dict[str, str], salt: str, candidates) -> dict[str, str] | None:
+    """The value of each stand-in, found among what the reader may see. None when one of them is not there."""
+    wanted = {m: t for t, m in marks.items()}
+    out: dict[str, str] = {}
+    if wanted:
+        for value in {str(c) for c in candidates if c is not None}:
+            token = wanted.get(_mark(salt, value))
+            if token:
+                out[token] = value
+    return out if len(out) == len(marks) else None
+
+
+def put_back(text: str, values: dict[str, str]) -> str:
+    """``text`` with the values in place of their stand-ins."""
+    return _STAND_IN_RE.sub(lambda m: values.get(m.group(0), m.group(0)), text)
+
+
+@dataclass
+class ResultRows:
+    """A query's result as a model may see it.
+
+    ``rows`` hold values of visible columns, stand-ins for hidden labels, and
+    None in a column whose ``shown`` is ``hidden``. Whatever is worked out
+    from them is made of the same and may be sent too. ``withheld`` says why
+    there are no rows at all.
+    """
+
+    columns: list[dict]
+    rows: list[list[Any]]
+    truncated: bool = False
+    withheld: str | None = None
+    #: ``bronze.table.column`` of every column that had values in the result, for ``_havn.ai_calls``.
+    sent: list[str] = field(default_factory=list)
+
+    def shown(self, name: str) -> str:
+        return next((c["shown"] for c in self.columns if c["name"].lower() == name.lower()), "hidden")
+
+    def payload(self, limit: int, add_up: Iterable[str] = ()) -> dict:
+        """The result for a prompt: at most ``limit`` rows, and what the others come to.
+
+        ``add_up`` names the columns whose rows may be added together; a
+        percentage may not.
+        """
+        cols = [{"name": c["name"], "type": _type_name(c["type"]),
+                 **({"shown": "stand-in" if c["shown"] == "stand_in" else "hidden"} if c["shown"] != "value" else {})}
+                for c in self.columns]
+        if self.withheld:
+            return {"columns": cols, "rows": None, "withheld": self.withheld}
+        out: dict[str, Any] = {"columns": cols, "rows": [[_sent(v) for v in r] for r in self.rows[:limit]],
+                               "row_count": len(self.rows)}
+        if rest := self.rows[limit:]:
+            sums = {}
+            for i, c in enumerate(self.columns):
+                if c["shown"] == "value" and c["name"].lower() in {a.lower() for a in add_up}:
+                    numbers = [r[i] for r in rest if r[i] is not None]
+                    if numbers and all(_is_number(n) for n in numbers):
+                        sums[c["name"]] = _sent(sum(numbers))
+            out["not_listed"] = {"rows": len(rest), "sums": sums}
+        if self.truncated:
+            out["more_rows_exist"] = True
+        return out
+
+
+def _is_number(value: Any) -> bool:
+    import decimal
+
+    return isinstance(value, (int, float, decimal.Decimal)) and not isinstance(value, bool)
+
+
+def _sent(value: Any) -> Any:
+    """One cell for a prompt: a number with the digits that matter, a date as a date."""
+    value = _plain(value)
+    if isinstance(value, float):
+        return round(value, 2) if abs(value) >= 1 else round(value, 6)
+    return re.sub(r" 00:00:00$", "", value) if isinstance(value, str) else value
+
+
+def _function_names(conn: duckdb.DuckDBPyConnection) -> set[str]:
+    return {str(r[0]).lower() for r in conn.execute("SELECT DISTINCT function_name FROM duckdb_functions()").fetchall()}
+
+
+@lru_cache(maxsize=1)
+def built_in_functions() -> frozenset[str]:
+    """What DuckDB comes with. It lists a registered Python function as built in, so an empty database is asked."""
+    with duckdb.connect(":memory:") as empty:
+        return frozenset(_function_names(empty))
+
+
+class _Sees:
+    """What a model sees of the warehouse: the rule at the top of this module, column by column.
+
+    What a built table is made of is what was recorded when it was built
+    (:mod:`havn.engine.governance.lineage`), as for masking. The snapshot is
+    the one without the simple view's own masks: a column turned off there is
+    ``chosen``, not ``masked``.
+    """
+
+    def __init__(self, conn: duckdb.DuckDBPyConnection, project_dir) -> None:
+        from havn.engine.governance.catalog import _project_models, get_snapshot
+        from havn.engine.sql_analysis import fetch_column_catalog
+
+        project_dir = _project_dir(project_dir)
+        self.snapshot = get_snapshot(conn, project_dir, simple_view=True)
+        self.catalog = self.snapshot.catalog
+        self.columns = {k.lower(): [str(c).lower() for c in v] for k, v in fetch_column_catalog(conn).items()
+                        if not k.lower().startswith("_havn.")}
+        self.decided = _decisions(conn, project_dir)
+        # A SQL macro that reads a table brings values no column lineage shows.
+        self.reading_macros = {m for m in self.catalog.macros if self.catalog.macro_closure(m)}
+        self.models = _project_models(project_dir) if self.reading_macros else {}
+        self._why: dict[tuple[str, str], str | None] = {}
+        self._rows: dict[str, bool] = {}
+
+    def hidden(self, relation: str) -> dict[str, str]:
+        return {c: why for c in self.columns.get(relation, []) if (why := self.why(relation, c))}
+
+    def why(self, relation: str, column: str) -> str | None:
+        """Why ``relation.column`` is hidden, or None when a model sees it."""
+        at = (relation, column)
+        if at not in self._why:
+            self._why[at] = None  # a relation that reads itself adds nothing to its own answer
+            self._why[at] = self._reason(relation, column)
+        return self._why[at]
+
+    def _reason(self, relation: str, column: str) -> str | None:
+        key = tuple(relation.split(".", 1))
+        if column in self.snapshot.classifications.get(key, {}):
+            return "masked"
+        decided = self.decided.get(relation, {}).get(column)
+        if decided is False:
+            return "chosen"
+        declassified = self.snapshot.declassified.get(key, {})
+        if column in declassified or "*" in declassified:
+            return None
+        record = self.snapshot.lineage.get(key)
+        made = ((record or {}).get("columns") or {}).get(column)
+        if made is None or made.get("unresolved") or self.any_hidden(self._read_by_macros(relation)):
+            return None if decided else "undecided"
+        return "behind" if self.rows_tell(relation) or any(self.why(str(t).lower(), str(c).lower()) for t, c in made.get("sources") or []) else None
+
+    def rows_tell(self, relation: str) -> bool:
+        """Whether how many rows ``relation`` has says something of a hidden value: one was turned into as many rows."""
+        if relation not in self._rows:
+            self._rows[relation] = False  # a relation that reads itself adds nothing to its own answer
+            record = self.snapshot.lineage.get(tuple(relation.split(".", 1))) or {}
+            self._rows[relation] = any(self.why(str(t).lower(), str(c).lower()) for t, c in record.get("rows") or []) or any(
+                self.rows_tell(str(up).lower()) for up in record.get("reads") or [])
+        return self._rows[relation]
+
+    def any_hidden(self, relations: Iterable[str]) -> bool:
+        return any(self.why(r, c) for r in relations for c in self.columns.get(r, []))
+
+    def _read_by_macros(self, relation: str) -> set[str]:
+        from havn.engine.governance import origins
+
+        if not self.reading_macros:
+            return set()
+        view, model = self.catalog.views.get(tuple(relation.split(".", 1))), self.models.get(relation)
+        sql = view.sql if view is not None else str(getattr(model, "query", "") or "")
+        used = [m for m in self.reading_macros if origins.calls(sql, m)]
+        return {".".join(k) for m in used for k in self.catalog.macro_closure(m)} - {relation}
+
+    def named(self, relation: str, column: str) -> set[str]:
+        """The loaded columns behind ``relation.column``, as ``_havn.ai_calls`` names them."""
+        record = self.snapshot.lineage.get(tuple(relation.split(".", 1)))
+        made = ((record or {}).get("columns") or {}).get(column)
+        if made is None or made.get("unresolved") or relation.split(".", 1)[0] in ("landing", "bronze"):
+            return {f"{relation}.{column}"}
+        return set().union(*(self.named(str(t).lower(), str(c).lower()) for t, c in made.get("sources") or []))
+
+    def row_policy(self, reads: Iterable[str]) -> bool:
+        """Whether a row policy keeps some of the rows from the role ``ai``."""
+        from havn.engine.governance.viewer import Viewer
+
+        limited = set(self.snapshot.for_viewer(Viewer(username=AI_IDENTITY.username, role=AI_IDENTITY.role)).rows)
+        keys = {tuple(r.split(".", 1)) for r in reads}
+        return bool(limited & (keys | {base for k in keys for base in self.catalog.closure(k)}))
+
+
+class _Query:
+    """One query, followed to the tables it reads. ``withheld`` when nothing of its result may be sent."""
+
+    def __init__(self, conn: duckdb.DuckDBPyConnection, sql: str, sees: _Sees, asked: bool) -> None:
+        import sqlglot
+
+        from havn.engine.governance import origins
+        from havn.engine.governance.catalog import called_functions
+        from havn.engine.governance.trace import fully_read, spell_out
+
+        self.sees, self.withheld = sees, None
+        self.traced = origins.Origins(known=False)
+        self.reads: set[str] = set()
+        try:
+            tree = spell_out(sqlglot.parse_one(sql, read="duckdb"))
+            read = fully_read(sql, tree)
+        except (sqlglot.errors.SqlglotError, RecursionError):
+            self.withheld = "not_followed"
+            return
+        # A macro or a Python function may carry a name sqlglot takes for a function of its own.
+        own = {f for f in {*(_function_names(conn) - built_in_functions()), *sees.catalog.macros} if origins.calls(sql, f)}
+        sees.catalog.canonicalize(tree)
+        self.reads = {".".join(k) for k in sees.catalog.reference_counts(tree)}
+        for name in own | called_functions(tree):
+            self.reads |= {".".join(k) for k in sees.catalog.macro_closure(name)}
+        if any(r.startswith("_havn.") for r in self.reads) or origins.reaches_outside(tree, own):
+            self.withheld = "not_data"
+            return
+        macros = sees.catalog.macros
+
+        def plain(name: str) -> bool:
+            """A built-in, or a SQL macro that reads no table. What a Python function returns cannot be told."""
+            if name not in macros:
+                return name in built_in_functions() and name not in own
+            return macros[name].parsed and name not in sees.reading_macros and all(
+                plain(m) for m in macros[name].macro_calls if m != name)
+
+        if read and all(plain(f) for f in own):
+            self.traced = origins.trace(tree, sees.columns, plain)
+        self.holds_hidden = sees.any_hidden(self.reads)
+        self.same_as_hidden, crossed = self._equals_hidden()
+        if not self.traced.known and (self.holds_hidden or origins.names_own_type(tree)):
+            self.withheld = "not_followed"
+        elif not asked and (crossed or any(sees.why(*c) for c in self.traced.conditions)
+                            or any(sees.rows_tell(r) for r in self.reads)):
+            self.withheld = "hidden_filter"
+        elif sees.row_policy(self.reads):
+            self.withheld = "row_policy"
+
+    def _equals_hidden(self) -> tuple[set, bool]:
+        """The visible columns that must equal a hidden one, and whether there are any.
+
+        Their values are the hidden ones, and which of their rows are left
+        says which values the hidden column has. Two hidden columns that must
+        be equal, as a customer's name in two tables, say nothing.
+        """
+        found: set = set()
+        while True:
+            more = set()
+            for one, other in self.traced.equal:
+                for here, there in ((one, other), (other, one)):
+                    if any(self.sees.why(*s) or s in found for s in here):
+                        more |= {s for s in there if not self.sees.why(*s)}
+            if more <= found:
+                return found, bool(found)
+            found |= more
+
+    def shown(self, at: int) -> str:
+        """``value``, ``stand_in`` or ``hidden`` for output column ``at``."""
+        if not self.traced.known:
+            return "value"  # nothing it reads is hidden, or it was withheld
+        origin = self.traced.outputs[at][1]
+        if any(self.sees.why(*s) or s in self.same_as_hidden for s in origin.sources) or (not origin.known and self.holds_hidden):
+            return "stand_in" if origin.known and origin.keeps else "hidden"
+        return "value"
+
+    def names(self, at: int) -> set[str]:
+        """What ``_havn.ai_calls`` says was sent when output column ``at`` was."""
+        if not self.traced.known or not self.traced.outputs[at][1].known:
+            return {f"{r}.*" for r in self.reads}
+        return set().union(*(self.sees.named(*s) for s in self.traced.outputs[at][1].sources))
+
+
+def result_rows(conn: duckdb.DuckDBPyConnection, sql: str, user: dict, *, project_dir, stand_ins: StandIns,
+                params: dict | None = None, limit: int = RESULT_ROWS, asked: bool = False,
+                timeout: float | None = None) -> ResultRows:
+    """Run ``sql`` as ``user`` through the governed read path and keep what a model may see of the result.
+
+    ``withheld`` is set, and nothing is read, when the query
+
+    * could not be followed, and reads a table with a hidden column (``not_followed``),
+    * asks something of a hidden column in a filter, a join with a visible
+      column or a grouping, or makes as many rows as its value says, so that
+      even a count would tell of its values (``hidden_filter``). ``asked``
+      allows it: the filter is part of an answer a person asked for and approved.
+      A visible column that has to equal a hidden one is a stand-in even then,
+    * reads a table with a row policy for the role ``ai`` (``row_policy``),
+    * reads havn's own tables, a setting or a file (``not_data``).
+
+    ``stand_ins`` is shared by the calls whose results go into one prompt. The
+    simple view's own masks are off while reading, so that a hidden name is
+    the same stand-in for the same customer: what they cover is hidden here.
+    """
+    from decimal import Decimal, InvalidOperation
+
+    from havn.engine.read_path import run_read_query
+
+    query = _Query(conn, sql, _Sees(conn, project_dir), asked)
+    outputs = query.traced.outputs
+    if query.withheld:
+        return ResultRows(columns=[{"name": n, "type": "", "shown": "hidden"} for n, _ in outputs], rows=[],
+                          withheld=query.withheld)
+    got = run_read_query(conn, sql, user={**user, "simple_view": True}, params=params, limit=limit, timeout=timeout,
+                         task_label="ai:result")
+    if query.traced.known and len(got.columns) != len(outputs):
+        return ResultRows(columns=[], rows=[], withheld="not_followed")
+    shown = [query.shown(i) for i in range(len(got.columns))]
+    sent = set().union(*(query.names(i) for i, s in enumerate(shown) if s == "value"))
+
+    def cell(at: int, value: Any) -> Any:
+        if shown[at] == "hidden":
+            return None
+        if shown[at] == "stand_in":
+            return stand_ins.token(got.columns[at], value)
+        if isinstance(value, str) and str(got.column_types[at]).upper().startswith("DECIMAL"):
+            try:
+                return Decimal(value)
+            except InvalidOperation:
+                return None
+        return value
+
+    return ResultRows(
+        columns=[{"name": n, "type": str(t), "shown": s} for n, t, s in zip(got.columns, got.column_types, shown)],
+        rows=[[cell(i, v) for i, v in enumerate(row)] for row in got.rows],
+        truncated=got.truncated, sent=sorted(sent),
+    )
 
 
 # ---------------------------------------------------------------------------

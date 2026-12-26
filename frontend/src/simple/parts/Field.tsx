@@ -13,6 +13,8 @@ export interface FieldSpec {
   /** For a file: the endings the browser offers, and the size the server takes. */
   accept?: string;
   max_bytes?: number;
+  /** What a password manager is to do with a secret. */
+  autocomplete?: string;
   /** The file field whose name this one starts out with. */
   from_file?: string;
 }
@@ -70,7 +72,7 @@ export default function Field({ field, value, onChange, error, disabled, autoFoc
           maxLength={maxLength}
           type={field.type === "secret" ? "password" : "text"}
           inputMode={field.type === "number" ? "decimal" : field.type === "url" ? "url" : undefined}
-          autoComplete={field.type === "secret" ? "new-password" : "off"}
+          autoComplete={field.type === "secret" ? (field.autocomplete ?? "new-password") : "off"}
           spellCheck={field.type === "secret" || field.type === "url" ? false : undefined}
           placeholder={field.placeholder}
           onChange={(e) => onChange(e.target.value)}

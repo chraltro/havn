@@ -21,6 +21,11 @@ effects add up to the whole change, whatever the order; how a joint effect
 is shared between two parts depends on it. With ``relative_to`` every part is
 first divided by that one, so selling more at the same prices moves nothing.
 
+Only equal parts of two periods are compared (:func:`window`). A year whose
+last months are not over, or not in the data, is held against the same months
+of the other year, and both are cut when the data begins inside one of them.
+What cannot be cut is not compared: ``uneven``, without parts.
+
 ``by`` asks which group moved the number. A group's effect is what it added to
 the sum above the line beyond what the old number would have given on what it
 added below it. These add up to the whole change too, and have no order.
@@ -31,10 +36,12 @@ the person looking, :mod:`reconcile` as the system.
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, Callable
+
+from havn.engine.wizard.periods import MONTHS_IN, add_months
 
 MAX_PARTS = 6
 #: Groups shown one by one; the rest are one line.
@@ -69,6 +76,100 @@ def periods(comparison: dict, grain: str) -> tuple[date, date]:
     asked = bucket(_day(comparison["period"]) or date.min, grain)
     before = _day(comparison.get("compared_with")) if comparison.get("compared_with") else asked - timedelta(days=1)
     return asked, bucket(before or date.min, grain)
+
+
+Span = tuple[date, date]
+
+
+def after(day: date, grain: str) -> date:
+    """The first day after the period that begins on ``day``."""
+    if grain in ("day", "week"):
+        return day + timedelta(days=1 if grain == "day" else 7)
+    return add_months(day, MONTHS_IN[grain])
+
+
+@dataclass(frozen=True)
+class Months:
+    """The months a number has figures for, and how many of them one row of its model covers."""
+
+    first: date
+    step: int
+    held: tuple[date, ...]
+
+    def until(self, today: date) -> date:
+        """The first day after the last stretch that is over and has figures."""
+        running = today.replace(day=1)
+        return max((end for m in self.held if (end := add_months(m, self.step)) <= running), default=self.first)
+
+    def end(self) -> date:
+        """The first day after everything there are figures for."""
+        return add_months(self.held[-1], self.step)
+
+
+def months(answer: dict, metrics: dict, run: Callable[[str], list]) -> Months | None:
+    """The months ``answer``'s first number has figures for. ``run`` gives the rows of a query."""
+    from havn.engine.ai.spec import QuerySpec, compile_spec
+
+    spec = QuerySpec.from_dict(answer["spec"])
+    rows = run(compile_spec(QuerySpec(metrics=spec.metrics[:1], grain="month", start=spec.start, end=spec.end,
+                                      filters=spec.filters), metrics))
+    held = sorted({d for r in rows if r[-1] is not None and (d := _day(r[0]))})
+    if not held:
+        return None
+    at = {d.month for d in held}
+    # A model with a row per year or per quarter has it on the first day, and no figure for a month inside.
+    step = 12 if at == {1} and len(held) > 1 else 3 if len(at) > 1 and at <= {1, 4, 7, 10} else 1
+    return Months(held[0], step, tuple(held))
+
+
+@dataclass(frozen=True)
+class Window:
+    """The part of the period asked about, and of the one it is held against, that can be compared."""
+
+    now: Span
+    then: Span
+    #: Whether they are shorter than the periods they are in.
+    cut: bool = False
+    #: False when no part of them covers the same time.
+    even: bool = True
+
+
+def window(asked: date, before: date, grain: str, held: Months | None, today: date) -> Window:
+    """The equal parts of the periods that begin on ``asked`` and ``before``.
+
+    ``held`` matters for a quarter and a year only, which can be cut into
+    months. A shorter period has to be over.
+    """
+    whole = Window((asked, after(asked, grain)), (before, after(before, grain)))
+    if grain not in ("quarter", "year") or held is None:
+        return whole if max(whole.now[1], whole.then[1]) <= today else replace(whole, even=False)
+
+    def away(start: date, day: date) -> int:
+        return (day.year - start.year) * 12 + day.month - start.month
+
+    length, until = MONTHS_IN[grain], held.until(today)
+    begins = max(0, away(asked, held.first), away(before, held.first))
+    ends = min(length, away(asked, until), away(before, until))
+    if begins >= ends:
+        return replace(whole, even=False)
+    if (begins, ends) == (0, length):
+        return whole
+    return Window(*((add_months(d, begins), add_months(d, ends)) for d in (asked, before)), cut=True)
+
+
+def window_of(answer: dict, metrics: dict, run: Callable[[str], list], today: date | None = None) -> Window:
+    """:func:`window` for ``answer.comparison``."""
+    grain = answer["spec"]["grain"]
+    asked, before = periods(answer["comparison"], grain)
+    held = months(answer, metrics, run) if grain in ("quarter", "year") else None
+    return window(asked, before, grain, held, today or date.today())
+
+
+def read(answer: dict, metrics: dict, run: Callable[[str], list], today: date | None = None) -> dict:
+    """:func:`result` of ``answer.comparison``, from the rows ``run`` gives."""
+    part = window_of(answer, metrics, run, today)
+    by_group = run(sql(answer, metrics, by=True, part=part)) if answer["comparison"].get("by") else None
+    return result(answer, run(sql(answer, metrics, part=part)), by_group, part)
 
 
 def problems(comparison: Any, grain: str | None, columns: list[str], dimensions: list[str] | None = None) -> list[str]:
@@ -119,10 +220,11 @@ def problems(comparison: Any, grain: str | None, columns: list[str], dimensions:
     return out
 
 
-def sql(answer: dict, metrics: dict, *, by: bool = False) -> str:
+def sql(answer: dict, metrics: dict, *, by: bool = False, part: Window | None = None) -> str:
     """The number and each part's sum in the two periods: the period, the metric, then the parts in order.
 
     ``by`` gives a row per period and group, with the group after the period.
+    ``part`` is what of the periods is compared, when that is not all of them.
     """
     from havn.engine.ai.spec import QuerySpec, compile_spec
     from havn.engine.wizard.warehouse import _q
@@ -136,8 +238,16 @@ def sql(answer: dict, metrics: dict, *, by: bool = False) -> str:
                       dimensions=[str(comparison["by"]["column"])] if by else [],
                       start=spec.start, end=spec.end,
                       filters=spec.filters)
+    both = {metric.name: metric, **parts}
+    if part is not None and part.cut:
+        def within(span: Span) -> str:
+            start = max(str(x) for x in (spec.start, span[0]) if x)
+            end = min(str(x) for x in (spec.end, span[1]) if x)
+            return f"SELECT * FROM ({compile_spec(replace(query, start=start, end=end), both)}) AS q"
+
+        return f"{within(part.now)} UNION ALL {within(part.then)}"
     days = ", ".join(f"DATE '{d.isoformat()}'" for d in periods(comparison, spec.grain))
-    return (f"SELECT * FROM ({compile_spec(query, {metric.name: metric, **parts})}) AS q "
+    return (f"SELECT * FROM ({compile_spec(query, both)}) AS q "
             f"WHERE CAST({_q(spec.grain)} AS DATE) IN ({days})")
 
 
@@ -236,12 +346,13 @@ def groups(comparison: dict, asked: date, before: date, rows: list, sums: list[l
     return sorted(out, key=lambda g: abs(g["effect"]), reverse=True)
 
 
-def result(answer: dict, rows: list, by_group: list | None = None) -> dict:
+def result(answer: dict, rows: list, by_group: list | None = None, part: Window | None = None) -> dict:
     """What a page shows, from the rows :func:`sql` gave, and those it gave with ``by``.
 
     ``missing`` when either period has no number (any more). The parts are
     left out when they do not give the number shown, which is so for someone
-    who may not read all of them.
+    who may not read all of them. ``spans`` are the dates that are compared
+    when they are not the whole periods, and ``uneven`` says that nothing is.
     """
     from havn.engine.wizard.reconcile import _same
 
@@ -250,11 +361,14 @@ def result(answer: dict, rows: list, by_group: list | None = None) -> dict:
     out: dict[str, Any] = {"name": comparison["name"], "period": asked, "previous_period": before,
                            "assumed": comparison.get("assumed"), "missing": True, "value": None, "previous": None,
                            "change": None, "holds": None, "parts": [], "by": None, "groups": [], "rest": None,
-                           "relative_to": None}
+                           "relative_to": None, "uneven": False,
+                           "spans": {"period": list(part.now), "previous_period": list(part.then)} if part and part.cut else None}
     now, then = rows_by_period(answer, rows)
     value, previous = (_number(r[0]) if r else None for r in (now, then))
     if value is None or previous is None:
         return out
+    if part is not None and not part.even:
+        return {**out, "missing": False, "uneven": True, "value": value}
     change = value.quantize(_CENT) - previous.quantize(_CENT)
     out.update(missing=False, value=value, previous=previous, change=change)
     if out["assumed"]:

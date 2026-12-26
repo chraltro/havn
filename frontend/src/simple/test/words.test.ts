@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { amount, cell, decimals, figure, figures, measured, period, when } from "../format";
+import { covered, amount, cell, decimals, figure, figures, measured, period, when } from "../format";
 import { columnLabel, STRINGS, tr } from "../strings";
-import { checksLine, headlineSentence } from "../summary";
+import { checksLine, headlineSentence, trustLine } from "../summary";
 import { fixtures } from "./helpers";
 
 const plain = (s: string) => s.replace(/[\u00a0\u202f]/g, " ");
@@ -136,6 +136,30 @@ describe("the lines under a figure", () => {
     expect(says({ missing: true, value: null })).toContain("har ikke tall for både september 2026 og oktober 2026");
   });
 
+  it("says which part of a year that is not over was compared", () => {
+    const result = {
+      ...headline, unit: "kr", grain: "year", top: null, count: null,
+      comparison: {
+        name: "driftsresultatet", period: "2026-01-01", previous_period: "2025-01-01", value: 198518, previous: 1095035,
+        change: -896517, assumed: null, holds: null, missing: false, parts: [],
+        spans: { period: ["2026-01-01", "2026-12-01"], previous_period: ["2025-01-01", "2025-12-01"] },
+      },
+    };
+    const says = (c: object, locale: "nb" | "en" = "nb") =>
+      plain(headlineSentence(locale, { ...result, comparison: { ...result.comparison, ...c } } as any, []));
+    expect(says({})).toBe(
+      "Driftsresultatet falt fra 1 095 035 kr til 198 518 kr. Januar til november 2026 er sammenlignet med januar til november 2025, fordi dataene ikke dekker mer av begge periodene.",
+    );
+    expect(says({ assumed: "up", holds: false })).toMatch(/^Driftsresultatet steg ikke i januar til november 2026\. Driftsresultatet falt fra/);
+    expect(says({ uneven: true, spans: null, previous: null, change: null })).toBe(
+      "Dataene dekker ikke like mye av 2025 og 2026, så de kan ikke sammenlignes.",
+    );
+    expect(covered("nb", "2026-10-01", "quarter", ["2026-10-01", "2026-12-01"])).toBe("oktober og november 2026");
+    expect(covered("en", "2026-10-01", "quarter", ["2026-10-01", "2026-11-01"])).toBe("October 2026");
+    const alone = { ...result, comparison: null, previous: 1095035, previous_period: "2025-01-01", previous_span: ["2025-01-01", "2025-12-01"] };
+    expect(plain(headlineSentence("en", alone as any, []))).toContain("January to November 2025 showed");
+  });
+
   it("names every part that was checked against a source", () => {
     const parts = ["Omsetning i regnskapet", "Varekost i nettbutikken"].map((label, i) => ({ id: `control_${i}`, label, status: "pass" }));
     const all = [...parts, { id: "parts", label: "Delene gir tallet", status: "pass" }] as any;
@@ -151,7 +175,10 @@ describe("the lines under a figure", () => {
     expect(checksLine("nb", failed, "failed", false)).toEqual({ tone: "fail", text: "Totalen: Avviker med 10,00." });
     // A second number without a control of its own does not hide that the first one agrees.
     const second = { id: "metric_margin", label: "Dekningsgrad", status: "warn", detail: "ikke kontrollert mot kilden" };
-    expect(checksLine("nb", [...checks, second], "ok", false).tone).toBe("pass");
+    const partly = checksLine("nb", [...checks, second], "ok", false);
+    expect(partly).toMatchObject({ tone: "pass", partly: true });
+    expect(partly.text).toContain("Dekningsgrad: ikke kontrollert mot kilden.");
+    expect(trustLine("nb", partly, "i dag kl. 12.00")).toBe("Delvis kontrollert, oppdatert i dag kl. 12.00");
     expect(checksLine("nb", checks, "stale", false).tone).toBe("wait");
     expect(checksLine("nb", [], "ok", false).tone).toBe("wait");
   });

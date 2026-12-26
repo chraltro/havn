@@ -17,15 +17,40 @@ class Viewer:
     username: str
     role: str
     attributes: dict[str, Any] = field(default_factory=dict, hash=False, compare=False)
+    #: Set by the simple view's own routes and jobs only: the masks made there
+    #: (``origin`` ``simple_view``) say what a language model may see, not what
+    #: the people reading its pages may. A surface that does not say so masks.
+    simple_view: bool = False
+    #: A coding agent is reading: no role is exempt from a mask.
+    agent: bool = False
 
     @property
     def is_admin(self) -> bool:
-        return self.role == "admin"
+        """Whether havn's own tables (users, tokens, the log of who did what) are open. Never to an agent."""
+        return self.role == "admin" and not self.agent
 
     def cache_key(self) -> tuple:
         """Everything that can change what this viewer sees."""
         attrs = tuple(sorted((str(k), repr(v)) for k, v in (self.attributes or {}).items()))
-        return (self.username, self.role, attrs)
+        return (self.username, self.role, attrs, self.simple_view, self.agent)
+
+
+#: Set for the CLI of a coding agent that havn starts, and so for every ``havn`` command the agent runs.
+AGENT_ENV = "HAVN_AGENT"
+#: The server that agent belongs to, and what its commands sign in with there:
+#: a credential that can read, as the person using the sidebar, for as long as
+#: one answer takes (server/agent_access.py).
+AGENT_URL_ENV = "HAVN_AGENT_URL"
+AGENT_TOKEN_ENV = "HAVN_AGENT_TOKEN"
+#: What those commands, and the MCP server, send with a query to the running
+#: server. It can only take away, so anybody may send it.
+AGENT_HEADER = "X-Havn-Agent"
+
+
+def run_by_agent() -> bool:
+    import os
+
+    return bool(os.environ.get(AGENT_ENV))
 
 
 def viewer_from_user(user: dict | Viewer | None) -> Viewer:
@@ -41,4 +66,6 @@ def viewer_from_user(user: dict | Viewer | None) -> Viewer:
         username=str(user.get("username") or "anonymous"),
         role=str(user.get("role") or "viewer"),
         attributes=dict(attrs),
+        simple_view=user.get("simple_view") is True,
+        agent=user.get("agent") is True,
     )

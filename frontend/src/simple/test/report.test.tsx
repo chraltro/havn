@@ -8,7 +8,8 @@ import ReportSetup from "../pages/ReportSetup";
 import { matchRoute } from "../route";
 import SharedReport from "../SharedReport";
 import type { Report as ReportData, ReportPeriod, ReportSection } from "../types";
-import { serve, show, type Handler } from "./helpers";
+import ReportSetupStep from "../steps/ReportSetupStep";
+import { makeStep, serve, show, type Handler } from "./helpers";
 
 const plain = (s: string) => s.replace(/[\u00a0\u202f]/g, " ");
 const NOV: ReportPeriod = { id: "month:2026-11", kind: "month", start: "2026-11-01", end: "2026-12-01" };
@@ -105,6 +106,141 @@ describe("routes and words", () => {
     expect(difference("nb", 0)).toBe("0");
     expect(plain(percent("nb", -17.34))).toBe("−17,3 %");
     expect(percent("en", 12)).toBe("+12%");
+  });
+});
+
+describe("a report from a sentence", () => {
+  const choices = {
+    title: "Møterapport", company: "Fjord AS", period: NOV.id, periods: [NOV, OCT], can_describe: true,
+    answers: [{ slug: "revenue", title: "Omsetning per måned", kind: "period", split: false, failed: false, selected: true }],
+  };
+
+  it("sends what was typed, and still offers the contents by hand", async () => {
+    const calls = serve((at) => {
+      if (at.startsWith("GET /simple/reports/new")) return { body: choices };
+      return { body: { session: { id: "ws1", kind: "new_report" }, step: { id: "st1", pending: true, props: {}, actions: [] } } };
+    });
+    show(<ReportSetup id={null} />);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("Beskriv rapporten"), "styrerapport for tredje kvartal{Enter}");
+    await waitFor(() => expect(calls.filter((c) => c.at.startsWith("POST")).map((c) => c.body)).toEqual([
+      { kind: "new_report", locale: "nb" },
+      { step_id: "st1", action: "continue", values: { selected: [] }, text: "styrerapport for tredje kvartal" },
+    ]));
+    expect(screen.getByRole("heading", { name: "Eller velg innholdet selv" })).toBeInTheDocument();
+  });
+
+  it("can be described before there is a saved answer, and not without a model", async () => {
+    serve(() => ({ body: { ...choices, answers: [] } }));
+    show(<ReportSetup id={null} />);
+    expect(await screen.findByLabelText("Beskriv rapporten")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Lag utkastet" })).toBeNull();
+    cleanup();
+    serve(() => ({ body: { ...choices, can_describe: false, answers: [] } }));
+    show(<ReportSetup id={null} />);
+    expect(await screen.findByText(/trenger minst ett lagret svar/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Beskriv rapporten")).toBeNull();
+  });
+
+  it("shows the suggestion to be changed, with what is new and what cannot be had", async () => {
+    const send = vi.fn();
+    const props = {
+      ...choices, asked: "styrerapport", period_note: "Du nevnte ingen periode, så rapporten er satt til november 2026.",
+      answers: [{ ...choices.answers[0], slug: "answer:revenue" },
+        { ...choices.answers[0], slug: "new:1", title: "Margin per måned", how: "Fortjeneste delt på omsetning." }],
+      cannot: [{ title: "Sykefravær", why: "Det finnes ingen data om fravær." }],
+    };
+    const step = makeStep("report_setup", props, { actions: [{ id: "create", label: "Lag utkastet", kind: "primary" }] });
+    show(<ReportSetupStep step={step} session={{ id: "ws1" } as any} sending={false} fieldErrors={{}} send={send} cancel={() => {}} />);
+    const user = userEvent.setup();
+    expect(screen.getByText("Nytt. Fortjeneste delt på omsetning.")).toBeInTheDocument();
+    expect(screen.getByText(/Sykefravær: Det finnes ingen data om fravær/)).toBeInTheDocument();
+    expect(screen.getByText(/Du nevnte ingen periode/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Flytt Margin per måned opp" }));
+    await user.selectOptions(screen.getByLabelText("Periode"), OCT.id);
+    expect(screen.queryByText(/Du nevnte ingen periode/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Lag utkastet" }));
+    const [action, values] = send.mock.calls[0];
+    expect([action, typeof values === "function" ? values() : values]).toEqual(["create", {
+      values: { title: "Møterapport", company: "Fjord AS", period: OCT.id, answers: ["new:1", "answer:revenue"] },
+    }]);
+  });
+});
+
+describe("drafts by the language model", () => {
+  const text = (words: string) => ({ text: words, by: "Claude", written_at: "2026-12-10T06:00:00+00:00" });
+  const figures = { revenue: "f1", owed: "f2" };
+  const can = { edit: true, schedule: true, draft: true };
+  const drafted = (over: Partial<ReportData> = {}) =>
+    draft({
+      can,
+      figures,
+      summary_text: { draft: text("Omsetningen falt.") },
+      sections: [{ ...revenue, draft: text("Lavere enn i oktober.") }, { ...owed, comment: "Mitt eget", draft: text("42 er utestående.") }],
+      ...over,
+    });
+  const saved = (calls: { at: string; body: any }[]) => calls.filter((c) => c.at.startsWith("PATCH")).map((c) => c.body);
+
+  it("asks for a draft, and shows it when it is written", async () => {
+    let done = false;
+    const calls = serve((at) => {
+      if (at.startsWith("GET /simple/reports/m1")) return { body: done ? drafted() : draft({ can, figures }) };
+      if (at.startsWith("POST /wizard/sessions")) return { body: { session: { id: "ws1" }, step: { pending: true, props: {} } } };
+      done = true;
+      return { body: { session: { id: "ws1" }, step: { pending: false, props: { tone: "success" } } } };
+    });
+    show(<Report id="m1" />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Skriv et utkast" }));
+    expect(calls.find((c) => c.at.startsWith("POST"))!.body).toMatchObject({ kind: "draft_report", source: "m1" });
+    expect(await screen.findByText(/Språkmodellen skriver et utkast/)).toBeTruthy();
+    await user.type(screen.getByLabelText("Oppsummering"), "Min");
+    expect(await screen.findByText("Lavere enn i oktober.", undefined, { timeout: 4000 })).toBeTruthy();
+    // What was typed meanwhile stays, and the draft stands under it.
+    expect((screen.getByLabelText("Oppsummering") as HTMLTextAreaElement).value).toBe("Min");
+    expect(screen.getByText("Omsetningen falt.")).toBeTruthy();
+  });
+
+  it("marks a draft, keeps it off paper, and saves it only when it is taken", async () => {
+    const { calls, user } = open(drafted());
+    const summary = (await screen.findByLabelText("Oppsummering")) as HTMLTextAreaElement;
+    expect(summary.value).toBe("Omsetningen falt.");
+    expect(screen.getAllByText(/Utkast skrevet av Claude/)).toHaveLength(2);
+    expect(document.querySelectorAll(".sv-printonly")).toHaveLength(1);
+    expect(saved(calls)).toEqual([]);
+    await user.click(screen.getAllByRole("button", { name: "Bruk utkastet" })[0]);
+    await user.click(screen.getByRole("button", { name: "Fjern utkastet" }));
+    expect((screen.getByLabelText("Kommentar til Omsetning per måned") as HTMLTextAreaElement).value).toBe("");
+    expect(document.querySelectorAll(".sv-printonly")).toHaveLength(2);
+    await waitFor(() => expect(saved(calls)).toEqual([{ summary: "Omsetningen falt.", comments: { revenue: "" }, figures }]));
+  });
+
+  it("does not replace what a person wrote without asking", async () => {
+    const { calls, user } = open(drafted());
+    const box = (await screen.findByLabelText("Kommentar til Utestående")) as HTMLTextAreaElement;
+    expect(box.value).toBe("Mitt eget");
+    expect(screen.getByText(/Claude foreslår denne teksten i stedet/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Bruk alle utkastene" }));
+    expect(box.value).toBe("Mitt eget");
+    await user.click(screen.getByRole("button", { name: "Bytt ut teksten min" }));
+    expect(box.value).toBe("42 er utestående.");
+    await waitFor(() => expect(saved(calls).pop()?.comments.owed).toBe("42 er utestående."));
+  });
+
+  it("asks what to do with drafts nobody took when the report is prepared", async () => {
+    const { calls, user } = open(drafted(), (at) => ({ body: at.startsWith("POST") ? ready() : {} }));
+    await user.click(await screen.findByRole("button", { name: "Gjør klar" }));
+    expect(calls.some((c) => c.at.includes("/prepare"))).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Ta dem med og gjør klar" }));
+    await waitFor(() => expect(calls.some((c) => c.at.includes("/prepare"))).toBe(true));
+    expect(saved(calls)).toEqual([{ summary: "Omsetningen falt.", comments: { revenue: "Lavere enn i oktober." }, figures }]);
+  });
+
+  it("says when the figures moved and why a text is missing, and offers nothing without a model", async () => {
+    open(draft({ summary: "Gammel tekst", summary_text: { outdated: true }, sections: [{ ...revenue, skipped: "check" }, owed] }));
+    expect(await screen.findByText("Tallene har endret seg siden denne teksten ble skrevet.")).toBeTruthy();
+    expect(screen.getByText(/fordi en kontroll av tallet ikke stemmer/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /utkast|språkmodellen/i })).toBeNull();
   });
 });
 
@@ -273,10 +409,10 @@ describe("setting up", () => {
     const user = userEvent.setup();
     show(<ReportSetup id={null} />);
     expect(await screen.findByLabelText("Periode")).toHaveValue("month:2026-11");
-    const down = screen.getByRole("button", { name: "Flytt Omsetning ned" });
-    await user.click(down);
-    expect(down).toHaveFocus();
-    expect(screen.getByRole("status")).toHaveTextContent("Omsetning er nummer 2 av 3");
+    expect(screen.queryByRole("button", { name: "Flytt Margin opp" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Flytt Omsetning ned" }));
+    expect(screen.getByRole("button", { name: "Flytt Omsetning opp" })).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveTextContent("Omsetning er nummer 2 av 2");
     await user.selectOptions(screen.getByLabelText("Periode"), "ytd:2026-11");
     await user.click(screen.getByRole("button", { name: "Lag utkastet" }));
     await waitFor(() => expect(window.location.pathname).toBe("/simple/reports/m9"));

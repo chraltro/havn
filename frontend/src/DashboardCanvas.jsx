@@ -329,8 +329,10 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
     await addWidget({
       widget_type: widget.widget_type,
       chart_type: widget.chart_type,
-      title: `${widget.title} (copy)`,
+      title: widget.title ? `${widget.title} (copy)` : "",
       sql_query: widget.sql_query,
+      source: widget.source || "sql",
+      source_ref: widget.source_ref ?? null,
       config: widget.config || {},
       position: { x: 1, y: maxY, w: widget.position?.w || 8, h: widget.position?.h || 4 },
       filters: widget.filters || [],
@@ -477,7 +479,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
       {...(dashboard?.settings?.darkMode ? { "data-havn-dark": "true" } : {})}
     >
       {/* Toolbar — hidden in embed mode */}
-      {!embedMode && <div style={st.toolbar}>
+      {!embedMode && <div className="havn-dash-toolbar" style={st.toolbar}>
         <div style={st.toolbarLeft}>
           {!isFullscreen && (
             <button style={st.backBtn} onClick={onBack} title="Back to list">
@@ -503,7 +505,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
             </h2>
           )}
         </div>
-        <div style={st.toolbarRight}>
+        <div className="havn-dash-tools" style={st.toolbarRight}>
           {/* Save indicator */}
           <span
             style={st.saveIndicator}
@@ -933,7 +935,7 @@ function AddWidgetMenu({ onAdd }) {
         + Add widget
       </button>
       {open && (
-        <div style={st.addMenu}>
+        <div className="havn-menu" style={st.addMenu}>
           {templates.map(t => (
             <button key={t.id || "custom"} style={st.addMenuItem}
               onClick={() => { setOpen(false); onAdd(t.id); }}

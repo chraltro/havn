@@ -5,6 +5,7 @@ import { s } from "./styles";
 import { JobFormRow, JobTableRow } from "./JobRows";
 import { CronWizardModal } from "./CronWizardModal";
 import { DagPickerModal } from "./DagPickerModal";
+import WideTable from "../WideTable";
 
 /* ------------------------------------------------------------------ */
 /* Plan Jobs Tab                                                       */
@@ -253,7 +254,7 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
         // is not a scroll container, so the sticky header below still sticks
         // to the panel's scroller instead of to this box.
         <div style={{ border: "1px solid var(--havn-border)", borderRadius: 4, overflow: "clip" }}>
-          <table style={s.table}>
+          <WideTable style={s.table}>
             <thead>
               <tr>
                 <th style={s.th}>Name / Tags</th>
@@ -312,7 +313,7 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
                 );
               })}
             </tbody>
-          </table>
+          </WideTable>
         </div>
       )}
 

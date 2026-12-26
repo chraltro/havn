@@ -1,7 +1,8 @@
-"""The stretches of time a dashboard can be seen in: ``last12``, ``this_year``,
-``last_year``, ``all`` or a month (``2026-11``), and what each is held against.
+"""The stretches of time a dashboard can be seen in, and what each is held against.
 
-Month arithmetic is :mod:`havn.engine.wizard.periods`'.
+``last12``, ``this_year``, ``last_year``, ``all``, a year (``2024``), a quarter
+(``2026-Q3``), a month (``2026-11``) or two dates (``2026-01-15_2026-03-31``,
+both included). Month arithmetic is :mod:`havn.engine.wizard.periods`'.
 """
 
 from __future__ import annotations
@@ -11,12 +12,15 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from havn.engine.wizard.periods import add_months
+from havn.engine.wizard.periods import MONTHS_IN, add_months, aligned
 
 PERIODS = ("last12", "this_year", "last_year", "all")
 DEFAULT_PERIOD = "last12"
 
+_YEAR_RE = re.compile(r"^(\d{4})$")
+_QUARTER_RE = re.compile(r"^(\d{4})-Q([1-4])$")
 _MONTH_RE = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
+_DATES_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})$")
 
 
 def workspace_today(config) -> _dt.date:
@@ -34,19 +38,36 @@ def workspace_today(config) -> _dt.date:
     return _dt.datetime.now(_dt.timezone.utc).astimezone(zone).date()
 
 
-def valid_period(text: Any) -> bool:
-    if text in PERIODS:
-        return True
-    m = _MONTH_RE.match(str(text or ""))
-    return bool(m) and 1900 <= int(m[1]) <= 2200
-
-
 @dataclass(frozen=True)
 class Range:
     """From ``start`` up to, not including, ``end``. None is open."""
 
     start: _dt.date | None = None
     end: _dt.date | None = None
+
+
+def _named(text: Any) -> tuple[str, Range] | None:
+    """``(kind, dates)`` of a year, quarter, month or pair of dates; None when ``text`` is none of them."""
+    text = str(text or "")
+    try:
+        if m := _YEAR_RE.match(text):
+            kind, start = "year", _dt.date(int(m[1]), 1, 1)
+        elif m := _QUARTER_RE.match(text):
+            kind, start = "quarter", _dt.date(int(m[1]), 3 * int(m[2]) - 2, 1)
+        elif m := _MONTH_RE.match(text):
+            kind, start = "month", _dt.date(int(m[1]), int(m[2]), 1)
+        elif m := _DATES_RE.match(text):
+            r = Range(_dt.date.fromisoformat(m[1]), _dt.date.fromisoformat(m[2]) + _dt.timedelta(days=1))
+            return ("custom", r) if 1900 <= r.start.year and r.start < r.end and r.end.year <= 2200 else None
+        else:
+            return None
+    except (ValueError, OverflowError):
+        return None
+    return (kind, Range(start, add_months(start, MONTHS_IN[kind]))) if 1900 <= start.year <= 2200 else None
+
+
+def valid_period(text: Any) -> bool:
+    return text in PERIODS or _named(text) is not None
 
 
 @dataclass(frozen=True)
@@ -60,7 +81,10 @@ class Window:
 
     @property
     def kind(self) -> str:
-        return self.id if self.id in PERIODS or self.id == "custom" else "month"
+        if self.id in PERIODS or self.id == "custom":
+            return self.id
+        named = _named(self.id)
+        return named[0] if named else "month"
 
 
 def resolve(period_id: str, today: _dt.date, last: _dt.date | None) -> Window:
@@ -78,25 +102,45 @@ def resolve(period_id: str, today: _dt.date, last: _dt.date | None) -> Window:
         now = Range(add_months(whole_to, -12), whole_to)
         return Window("last12", now, now, Range(add_months(whole_to, -24), now.start))
     if period_id in ("this_year", "last_year"):
-        year = running.year - (period_id == "last_year")
-        whole = Range(_dt.date(year, 1, 1), _dt.date(year + 1, 1, 1))
-        end = min(whole.end, whole_to)
-        if end <= whole.start:
-            return Window(period_id, whole)
-        return Window(period_id, whole, Range(whole.start, end),
-                      Range(_dt.date(year - 1, 1, 1), add_months(end, -12)))
-    m = _MONTH_RE.match(period_id)
-    if not m:
+        return year_window(running.year - (period_id == "last_year"), today, last)
+    named = _named(period_id)
+    if named is None:
         raise ValueError(f"not a period: {period_id!r}")
-    now = Range(_dt.date(int(m[1]), int(m[2]), 1), add_months(_dt.date(int(m[1]), int(m[2]), 1), 1))
-    if now.start >= running:
-        return Window(period_id, now)
-    return Window(period_id, now, now, Range(add_months(now.start, -1), now.start))
+    kind, r = named
+    if kind == "custom":
+        # Dates that are not over yet, or that the data does not reach, have nothing whole to be held against.
+        if r.end > whole_to:
+            return Window(period_id, r)
+        return Window(period_id, r, r, Range(_year_before(r.start), _year_before(r.end)))
+    return _so_far(period_id, r, MONTHS_IN[kind], whole_to)
+
+
+def _year_before(day: _dt.date) -> _dt.date:
+    if (day.month, day.day) == (2, 29):
+        return _dt.date(day.year - 1, 3, 1)
+    return day.replace(year=day.year - 1)
+
+
+def _so_far(period_id: str, whole: Range, months: int, whole_to: _dt.date) -> Window:
+    """``whole``, and its whole months so far against the same months of the one ``months`` earlier."""
+    end = min(whole.end, whole_to)
+    if end <= whole.start:
+        return Window(period_id, whole)
+    return Window(period_id, whole, Range(whole.start, end),
+                  Range(add_months(whole.start, -months), add_months(end, -months)))
+
+
+def year_window(year: int, today: _dt.date, last: _dt.date) -> Window:
+    """``year``, and its whole months so far against the same months of the year before."""
+    running = today.replace(day=1)
+    period_id = {running.year: "this_year", running.year - 1: "last_year"}.get(year, f"{year:04d}")
+    return _so_far(period_id, Range(_dt.date(year, 1, 1), _dt.date(year + 1, 1, 1)), 12,
+                   min(add_months(last.replace(day=1), 1), running))
 
 
 def applies(kind: str, grain: str) -> bool:
-    """Whether a period of ``kind`` can be read from numbers per ``grain``."""
-    return kind == "all" or not (grain == "year" and kind in ("last12", "month") or grain == "quarter" and kind == "month")
+    """Whether a period of ``kind`` can be read from numbers per ``grain``. Two dates are read on their own."""
+    return not (grain == "year" and kind in ("last12", "quarter", "month") or grain == "quarter" and kind == "month")
 
 
 def _to_bucket(day: _dt.date | None, grain: str) -> _dt.date | None:
@@ -112,3 +156,29 @@ def _to_bucket(day: _dt.date | None, grain: str) -> _dt.date | None:
 
 def on_buckets(r: Range, grain: str) -> Range:
     return Range(_to_bucket(r.start, grain), _to_bucket(r.end, grain))
+
+
+def shown_in(r: Range, grain: str) -> Range:
+    """``r`` as a chart per ``grain`` shows it.
+
+    The last twelve months end in the middle of a quarter two times out of three. The quarter that is running is then
+    the last of the four: without it the newest months would be missing from a page that says it shows them.
+    """
+    if grain != "quarter" or r.end is None or aligned(r.end, grain):
+        return on_buckets(r, grain)
+    whole = widened(r, grain)
+    return Range(whole.start and (whole.start if aligned(r.start, grain) else add_months(whole.start, 3)), whole.end)
+
+
+def widened(r: Range, grain: str) -> Range:
+    """``r`` made longer until it holds whole months, quarters or years."""
+    if grain in ("day", "week"):
+        return on_buckets(r, grain)
+    step = MONTHS_IN[grain]
+
+    def down(day: _dt.date) -> _dt.date:
+        return add_months(day, -((day.month - 1) % step))
+
+    start = r.start and down(r.start)
+    end = r.end and (r.end if aligned(r.end, grain) else add_months(down(r.end), step))
+    return Range(start, end)

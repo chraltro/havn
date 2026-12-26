@@ -296,9 +296,9 @@ export default function ModelWorkbench({
       <style>{DECORATION_CSS}</style>
 
       {/* Lineage strip */}
-      <div style={s.lineageBar}>
+      <div className="havn-wb-lineage" style={s.lineageBar}>
       <div style={s.lineage} aria-label="Model lineage">
-        <span style={s.lineageLabel}>Lineage</span>
+        <span className="havn-wide-only" style={s.lineageLabel}>Lineage</span>
         {data?.upstream?.length ? data.upstream.map((u) => (
           <Chip key={u.name} name={u.name} onClick={u.path ? () => onOpenFile(u.path) : undefined}
                 title={u.path ? `Open ${u.path}` : `${u.name} (source table)`} />
@@ -326,13 +326,13 @@ export default function ModelWorkbench({
       </div>
 
       {/* Editor + inspector */}
-      <div style={s.split}>
-        <div style={s.editorPane}>{children}</div>
+      <div className="havn-wb-split" style={s.split}>
+        <div className="havn-wb-editor" style={s.editorPane}>{children}</div>
         {inspectorOpen && (
           <>
             <ResizeHandle direction="horizontal" onResize={(d) => onResize(-d)} onResizeStart={onResizeStart} />
-            <section id="havn-workbench-inspector" style={{ ...s.inspector, width }} aria-label="Model inspector">
-              <div role="tablist" style={s.tabs}>
+            <section id="havn-workbench-inspector" className="havn-wb-inspector" style={{ ...s.inspector, width }} aria-label="Model inspector">
+              <div className="havn-tabs" role="tablist" style={s.tabs}>
                 {TABS.map((t) => (
                   <button
                     key={t}
@@ -376,13 +376,13 @@ export default function ModelWorkbench({
       </div>
 
       {/* Action bar */}
-      <div style={s.actions} data-havn-hint="editor-toolbar">
+      <div className="havn-wb-actions" style={s.actions} data-havn-hint="editor-toolbar">
         <span style={s.status} title={status.text}>
           <Dot tone={status.tone} />
           <span style={s.ellipsis}>{status.text}</span>
         </span>
-        <button style={s.btn} onClick={onSave} disabled={!dirty}>Save <kbd style={s.kbd}>{SAVE_KEYS}</kbd></button>
-        <button style={s.btn} onClick={onPreview} disabled={previewRunning}>Preview <kbd style={s.kbd}>{RUN_KEYS}</kbd></button>
+        <button style={s.btn} onClick={onSave} disabled={!dirty}>Save <kbd className="havn-wide-only" style={s.kbd}>{SAVE_KEYS}</kbd></button>
+        <button style={s.btn} onClick={onPreview} disabled={previewRunning}>Preview <kbd className="havn-wide-only" style={s.kbd}>{RUN_KEYS}</kbd></button>
         <button style={s.btn} onClick={() => onBuild(data?.model)} disabled={running}
                 title={running ? "A run is already in progress" : "Save and build only this model"}>
           Build model
@@ -432,7 +432,7 @@ function PreviewTab({ preview, error, running, label, onPreview, onClear, langua
             ? "Preview runs the model function in the editor, including unsaved changes, against the active environment. It reads only; nothing is written."
             : "Preview runs the SQL in the editor, including unsaved changes, against the active environment."}
         </div>
-        <button style={{ ...s.btn, marginTop: 10 }} onClick={onPreview}>Preview <kbd style={s.kbd}>{RUN_KEYS}</kbd></button>
+        <button style={{ ...s.btn, marginTop: 10 }} onClick={onPreview}>Preview <kbd className="havn-wide-only" style={s.kbd}>{RUN_KEYS}</kbd></button>
       </div>
     );
   }

@@ -51,6 +51,7 @@ describe("AgentSidebar", () => {
 
   beforeEach(() => {
     MockWebSocket.instances = [];
+    sessionStorage.clear();
     originalWebSocket = global.WebSocket;
     global.WebSocket = MockWebSocket;
     // Also set WebSocket.OPEN constant
@@ -190,5 +191,43 @@ describe("AgentSidebar", () => {
     const table = screen.getByRole("button", { name: "Show table gold.orders" });
     fireEvent.keyDown(table, { key: " " });
     expect(onSelectTable).toHaveBeenCalledWith("gold", "orders");
+  });
+
+  it("tells the server the menu, and what is open when a message is sent", async () => {
+    const { rerender } = render(<AgentSidebar isOpen={true} onToggle={() => {}} place={{ tab: "Query", section: "Data" }} />);
+    await new Promise((r) => setTimeout(r, 10));
+    const ws = MockWebSocket.instances[0];
+    expect(ws.sentMessages[0].navigation.map((s) => s.name)).toContain("Data");
+    act(() => ws._receive({ type: "ready", confined: true }));
+    rerender(<AgentSidebar isOpen={true} onToggle={() => {}} place={{ tab: "Tables", section: "Data", table: "gold.a" }} />);
+    fireEvent.change(screen.getByPlaceholderText("Ask the agent…"), { target: { value: "what is this" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(ws.sentMessages.at(-1)).toEqual({
+      type: "message", message: "what is this", context: { tab: "Tables", section: "Data", table: "gold.a" },
+    });
+  });
+
+  it("says once why the agent is refused, and does not ask again", async () => {
+    vi.useFakeTimers();
+    try {
+      render(<AgentSidebar isOpen={true} onToggle={() => {}} />);
+      await act(() => vi.advanceTimersByTimeAsync(5));
+      const ws = MockWebSocket.instances[0];
+      const before = MockWebSocket.instances.length;
+      act(() => ws.onclose({ code: 4003, reason: "A policy covers you." }));
+      await act(() => vi.advanceTimersByTimeAsync(10000));
+      expect(MockWebSocket.instances.length).toBe(before);
+      expect(screen.getAllByText("A policy covers you.").length).toBe(1);
+      expect(screen.queryByText("Connecting\u2026")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says so where the server cannot close the data files to the agent", async () => {
+    render(<AgentSidebar isOpen={true} onToggle={() => {}} />);
+    await new Promise((r) => setTimeout(r, 10));
+    act(() => MockWebSocket.instances[0]._receive({ type: "ready", agent: "claude", confined: false }));
+    expect(screen.getByText(/cannot close the warehouse file/)).toBeInTheDocument();
   });
 });

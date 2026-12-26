@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { SECTIONS, tabToPath, pathToTab } from "./navigation";
+import { SECTIONS, tabToPath, pathToTab, navigationForAgent, placeForAgent } from "./navigation";
 import NavRail from "./NavRail";
 import { isProductionEnv } from "./EnvironmentSwitcher";
 
@@ -29,6 +29,21 @@ describe("navigation routes", () => {
     expect(pathToTab("/explore/dag")).toBe("DAG");
     expect(pathToTab("/configure/masking")).toBe("Masking");
     expect(pathToTab("/nowhere")).toBe("Overview");
+  });
+});
+
+describe("what the agent sidebar is told", () => {
+  it("describes every page in the menu", () => {
+    const menu = navigationForAgent();
+    expect(menu.map((s) => s.name)).toEqual(SECTIONS.map((s) => s.label));
+    for (const s of menu) for (const page of s.tabs.length ? s.tabs : [s]) expect(page.about, page.name).not.toBe("");
+  });
+
+  it("names what is open, and only what that tab shows", () => {
+    const open = { activeFile: "transform/gold/a.sql", dirty: true, selectedTable: "gold.a" };
+    expect(placeForAgent({ activeTab: "Editor", ...open })).toEqual({ tab: "Editor", section: "Build", file: "transform/gold/a.sql", unsaved: true });
+    expect(placeForAgent({ activeTab: "Tables", ...open })).toEqual({ tab: "Tables", section: "Data", table: "gold.a" });
+    expect(placeForAgent({ activeTab: "Overview", ...open })).toEqual({ tab: "Home", section: "Home" });
   });
 });
 

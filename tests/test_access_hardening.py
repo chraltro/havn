@@ -328,8 +328,6 @@ def test_ordinary_names_not_mistaken_for_rows(env_region, sql):
         "SELECT id, email, 'x' FROM landing.people UNION ALL SELECT * FROM landing.people",
         "SELECT * FROM (SELECT 1 AS a, 'e' AS b, 'x' AS q UNION ALL SELECT * FROM landing.people)",
         "SELECT * FROM landing.people p JOIN landing.people q USING (id)",
-        "SELECT *, ssn LIKE '123%' AS leak FROM landing.people",
-        "SELECT * FROM landing.people p, LATERAL (SELECT p.ssn AS z) t",
         "SELECT u.* FROM landing.people p, unnest([p.ssn]) u(v)",
     ],
 )
@@ -337,6 +335,20 @@ def test_renamed_output_refused(env, sql):
     r = env["viewer"].post("/api/query", json={"sql": sql})
     assert r.status_code == 403, r.text
     assert SSN not in r.text
+
+
+@pytest.mark.parametrize(
+    "sql, last",
+    [
+        ("SELECT *, ssn LIKE '123%' AS leak FROM landing.people", False),
+        ("SELECT * FROM landing.people p, LATERAL (SELECT p.ssn AS z) t", "***"),
+    ],
+)
+def test_what_is_worked_out_beside_a_star_works_on_the_mask(env, sql, last):
+    r = env["viewer"].post("/api/query", json={"sql": sql})
+    assert r.status_code == 200, r.text
+    assert SSN not in r.text
+    assert {row[-1] for row in r.json()["rows"]} == {last}
 
 
 @pytest.mark.parametrize(

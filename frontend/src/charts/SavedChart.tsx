@@ -18,10 +18,14 @@ export function withoutNulls(rows: Row[], handling?: string | null): Row[] {
 
 export const displayNames = (columns: string[], config?: SavedConfig | null): string[] => columns.map((c) => config?._visual?.columnDisplayNames?.[c] || c);
 
-type Props = Omit<ChartProps, "x" | "y" | "config"> & { config?: SavedConfig | null };
+type Props = Omit<ChartProps, "x" | "y" | "config"> & {
+  config?: SavedConfig | null;
+  /** Every column after the first is drawn, as in the rows of a saved answer. */
+  every?: boolean;
+};
 
 /** The chart of a saved widget, from the rows its query gives. `onPick` gets the column as the query names it. */
-export default function SavedChart({ columns, rows, config, onPick, ...rest }: Props) {
+export default function SavedChart({ columns, rows, config, every, onPick, ...rest }: Props) {
   const shown = useMemo(() => {
     const pivoted = pivotByColor(columns, rows, config?.columnEncoding);
     const data = pivoted ?? { columns, rows };
@@ -33,7 +37,7 @@ export default function SavedChart({ columns, rows, config, onPick, ...rest }: P
       columns: names,
       rows: withoutNulls(data.rows, config?.nullHandling),
       // Each value of the colour column is a series, however many there are.
-      y: pivoted ? names.slice(1).map((_, i) => i + 1) : undefined,
+      y: pivoted || every ? names.slice(1).map((_, i) => i + 1) : undefined,
       // Colours and columns are saved under the names the query gives.
       config: {
         ...config,
@@ -41,7 +45,7 @@ export default function SavedChart({ columns, rows, config, onPick, ...rest }: P
         comboBarColumns: config?.comboBarColumns?.map((c) => named.get(c) ?? c),
       },
     };
-  }, [columns, rows, config]);
+  }, [columns, rows, config, every]);
   return (
     <Chart
       {...rest}

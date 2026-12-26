@@ -11,15 +11,17 @@ import yaml
 
 from havn.engine.wizard import jobs, sessions
 from havn.engine.wizard.flows import spreadsheet
-from tests.test_spreadsheet_reader import CELLS, STRINGS, xlsx
+from tests.test_spreadsheet_reader import xlsx
 from tests.test_wizard_disconnect import start
-from tests.test_wizard_new_question import connect_sample, step_to
+from tests.test_wizard_new_question import connect_sample, relations, step_to
 from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
     answer,
     client_for,
     decisions_of,
+    load_tables,
     project,
     query,
+    save_columns,
     settle,
 )
 
@@ -47,8 +49,11 @@ def to_preview(c, data: bytes, name: str = "Salgsbudsjett 2026", filename: str =
 
 
 def finish(c, body: dict, **values) -> dict:
-    body = step_to(c, body, "load", values, expect="column_review")
-    return step_to(c, body, "save", {"decisions": decisions_of(body["step"])}, expect="source_done")
+    r = answer(c, body, "load", values)
+    assert r.status_code == 200, r.text
+    done = save_columns(c, settle(c, r.json()))
+    assert done["step"]["state"] == "source_done", done["step"]
+    return done
 
 
 def add(c, data: bytes, name: str) -> dict:
@@ -115,6 +120,10 @@ def test_several_files_and_a_new_file_for_one(project):  # noqa: F811
         body = step_to(c, body, "continue", {"fields": {"file": "ny.csv"}}, expect="preview")
         body = finish(c, body)
         assert query("SELECT * FROM landing.sheet_ordre")[0][1:] == (5, "3")
+        body = start(c, "new_source", source="sheet_ordre")
+        upload(c, body, "Dato;Beløp;Ordrenr\n01.01.2026;5;3\n".encode())
+        body = step_to(c, body, "continue", {"fields": {"file": "ny.csv"}}, expect="preview")
+        step_to(c, body, "load", {}, expect="source_done")  # nobody is asked twice about the same columns
         assert query("SELECT count(*) FROM landing.sheet_budsjett") == [(2,)]
         assert query("SELECT count(*) FROM bronze.sheet_ordre WHERE dato IS NOT NULL") == [(1,)]
         now = stored(project)
@@ -161,14 +170,100 @@ def test_another_header_row_and_sheet(project):  # noqa: F811
         body = step_to(c, body, "reread", {"header": "3"}, expect="preview")
         assert body["step"]["props"]["row_count"] == 2
 
-        two = '<row r="1"><c r="A1" t="inlineStr"><is><t>Navn</t></is></c><c r="B1" t="inlineStr"><is><t>Antall</t></is></c></row>' \
-              '<row r="2"><c r="A2" t="inlineStr"><is><t>x</t></is></c><c r="B2"><v>5</v></c></row>'
-        body = to_preview(c, xlsx({"En": CELLS, "To": two}, STRINGS), "Bok", "bok.xlsx")
-        assert body["step"]["props"]["sheet"] == {"value": "En", "options": [{"id": "En", "label": "En"}, {"id": "To", "label": "To"}]}
-        body = step_to(c, body, "reread", {"sheet": "To", "header": "3"}, expect="preview")
-        assert body["step"]["props"]["header"]["value"] == "1", "found anew for another sheet"
         finish(c, body)
-        assert query("SELECT * FROM bronze.sheet_bok") == [("x", 5)]
+
+
+def grid(*rows) -> str:
+    """The XML of a sheet with ``rows``: text as text, numbers as numbers."""
+    out = ""
+    for n, row in enumerate(rows, 1):
+        cells = "".join(f'<c r="{"ABCDEF"[i]}{n}"><v>{v}</v></c>' if isinstance(v, (int, float)) else
+                        f'<c r="{"ABCDEF"[i]}{n}" t="inlineStr"><is><t>{v}</t></is></c>' for i, v in enumerate(row))
+        out += f'<row r="{n}">{cells}</row>'
+    return out
+
+
+def book(*names, **more) -> bytes:
+    """A workbook with one sheet for each month in ``names``, and the sheets in ``more``."""
+    months = {m: grid(["Kunde", "Beløp"], ["A", i], [f"Bare {m}", i * 10]) for i, m in enumerate(names, 1)}
+    return xlsx({**months, **more}, [])
+
+
+def test_a_workbook_with_several_sheets(project):  # noqa: F811
+    prices = grid(["Vare", "Pris"], ["Hammer", 199], ["Sag", 249])
+    with client_for(project) as c:
+        body = to_preview(c, book("Jan", "Feb", Priser=prices, Tom=grid()), "Salg", "salg.xlsx", expect="choose_sheets")
+        props = body["step"]["props"]
+        assert [o["label"] for o in props["options"]] == props["selected"] == ["Jan", "Feb", "Priser"]
+        assert "2 rows" in props["options"][2]["description"] and "Vare, Pris" in props["options"][2]["description"]
+        assert "Tom" in body["step"]["body"] and props["toggle"]["value"] is True and "Jan, Feb" in props["toggle"]["help"]
+
+        body = step_to(c, body, "continue", {"selected": props["selected"], "together": True}, expect="preview")
+        assert "(1 of 2)" in body["step"]["title"] and body["step"]["props"]["row_count"] == 4
+        body = step_to(c, body, "next", {}, expect="preview")
+        assert "Priser" in body["step"]["title"] and body["step"]["props"]["header"]["value"] == "1"
+        done = finish(c, body)
+        assert "6 rows" in done["step"]["props"]["text"]
+        assert query("SELECT * FROM bronze.sheet_salg_jan ORDER BY sheet DESC, belop") == [
+            ("A", 1, "Jan"), ("Bare Jan", 10, "Jan"), ("A", 2, "Feb"), ("Bare Feb", 20, "Feb")]
+        assert query("SELECT * FROM bronze.sheet_salg_priser ORDER BY 1") == [("Hammer", 199), ("Sag", 249)]
+        (source,) = c.get("/api/simple/home").json()["sources"]
+        assert source["label"] == "Salg" and source["rows"] == 6
+
+        # A new month in the next file joins the others, in the same table.
+        body = start(c, "new_source", source="sheet_salg")
+        upload(c, body, book("Jan", "Feb", "Mars", Priser=prices), "salg.xlsx")
+        body = step_to(c, body, "continue", {"fields": {"file": "salg.xlsx"}}, expect="choose_sheets")
+        assert body["step"]["props"]["selected"] == ["Jan", "Feb", "Priser"]
+        body = step_to(c, body, "continue", {"selected": ["Jan", "Feb", "Mars", "Priser"], "together": True}, expect="preview")
+        finish(c, body)
+        assert query("SELECT DISTINCT sheet FROM landing.sheet_salg_jan ORDER BY 1") == [("Feb",), ("Jan",), ("Mars",)]
+        assert relations("landing") == {"sheet_salg_jan", "sheet_salg_priser"}
+
+        # The same choice stands on the source's own page, without a new file.
+        body = settle(c, start(c, "source_tables", source="sheet_salg"))
+        assert body["step"]["state"] == "choose_sheets" and body["step"]["props"]["selected"] == ["Jan", "Feb", "Mars", "Priser"]
+        finish(c, step_to(c, body, "continue", {"selected": ["Jan", "Feb"], "together": True}, expect="preview"))
+        assert relations("landing") == relations("bronze") == {"sheet_salg_jan"}
+        assert not (project / "transform/bronze/sheet_salg_priser.sql").exists()
+
+        from havn.server.wizard_runtime import ServerRuntime
+
+        assert ServerRuntime().run_script("ingest/connector_sheet_salg.py", {"username": "local", "role": "admin"})["status"] == "success"
+        step_to(c, start(c, "remove_source", source="sheet_salg"), "remove", expect="removed")
+        assert not relations("landing") and not relations("bronze") and stored(project) == []
+
+
+def test_a_line_of_totals_on_each_sheet_is_said(project):  # noqa: F811
+    month = grid(["Kunde", "Beløp"], ["A", 10], ["B", 20], ["Sum", 30])
+    with client_for(project) as c:
+        body = to_preview(c, xlsx({"Jan": month, "Feb": month}, []), "Salg", "salg.xlsx", expect="choose_sheets")
+        body = step_to(c, body, "continue", {"selected": ["Jan", "Feb"], "together": True}, expect="preview")
+        props = body["step"]["props"]
+        assert props["row_count"] == 4 and any("on 2 of the sheets is a total" in n["text"] for n in props["notes"]), props["notes"]
+
+
+def test_sheets_kept_apart(project):  # noqa: F811
+    with client_for(project) as c:
+        body = to_preview(c, book("Jan", "Feb"), "Salg", "salg.xlsx", expect="choose_sheets")
+        finish(c, step_to(c, body, "continue", {"selected": ["Jan", "Feb"], "together": False}, expect="preview"))
+        assert relations("bronze") == {"sheet_salg_jan", "sheet_salg_feb"}
+        assert query("SELECT * FROM bronze.sheet_salg_feb ORDER BY 2") == [("A", 2), ("Bare Feb", 20)]
+
+
+def test_a_spreadsheet_from_before_several_sheets(project):  # noqa: F811
+    """Its record names one table and no parts, and a new file still goes into it."""
+    with client_for(project) as c:
+        add(c, "Gruppe;Beløp\nA;10,50\n".encode(), "Ordre")
+        path = project / ".havn/wizard/connections.json"
+        recorded = json.loads(path.read_text())
+        (part,) = recorded["sheet_ordre"].pop("parts")
+        recorded["sheet_ordre"].update(columns=part["columns"], kinds=part["kinds"], sheet=None, header=1)
+        path.write_text(json.dumps(recorded))
+        body = start(c, "new_source", source="sheet_ordre")
+        upload(c, body, "Gruppe;Beløp\nB;5\n".encode())
+        finish(c, step_to(c, body, "continue", {"fields": {"file": "ny.csv"}}, expect="preview"))
+        assert query("SELECT gruppe FROM bronze.sheet_ordre") == [("B",)] and relations("landing") == {"sheet_ordre"}
 
 
 def test_choices_for_columns(project):  # noqa: F811
@@ -245,7 +340,7 @@ def test_cancelling_a_new_file_halfway_leaves_the_old_one(project, monkeypatch):
         body = start(c, "new_source", source="sheet_budsjett")
         upload(c, body, b"Dato;Beloep\n01.01.2026;1\n")
         body = step_to(c, body, "continue", {"fields": {"file": "ny.csv"}}, expect="preview")
-        monkeypatch.setattr("havn.server.wizard_runtime.ServerRuntime.run_script", lambda *a, **k: {"status": "failed", "error": "no"})
+        monkeypatch.setattr("havn.engine.runner.run_script", lambda *a, **k: {"status": "error", "error": "no"})
         body = settle(c, answer(c, body, "load", {}).json())
         assert body["step"]["state"] == "problem"
         monkeypatch.undo()
@@ -316,8 +411,8 @@ def test_how_many_customers_the_accounts_know(project):  # noqa: F811
 def test_connecting_the_accounts_later_tells_too(project):  # noqa: F811
     with client_for(project) as c:
         add(c, "Kunde;Beløp\nUkjent AS;1\n".encode(), "Ordre")
-        body = step_to(c, start(c, "new_source"), "continue", {"selected": ["demo_accounting"]}, expect="column_review")
-        body = step_to(c, body, "save", {"decisions": decisions_of(body["step"])}, expect="source_done")
+        body = step_to(c, start(c, "new_source"), "continue", {"selected": ["demo_accounting"]}, expect="choose_tables")
+        body = load_tables(c, body)
         assert "0 of 1 customer names in Ordre are in the accounts." in body["step"]["props"]["text"]
 
 

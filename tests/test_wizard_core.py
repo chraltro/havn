@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -17,7 +19,7 @@ from havn.engine.wizard import flows, jobs, llm, sessions, warehouse
 from havn.engine.wizard.copy import COPY
 from havn.engine.wizard.flows import Answer, Ctx, Flow, Go, State
 from havn.engine.wizard.runtime import Runtime
-from havn.engine.wizard.steps import StepError, action, check_step, make_step
+from havn.engine.wizard.steps import MAX_COMPOSE_CHILDREN, StepError, action, check_step, make_step
 
 SECRET = "tok-very-secret-4471"
 _release = threading.Event()
@@ -205,7 +207,7 @@ class TestEngine:
         with pytest.raises(StepError):
             make_step("x", "form", "F", props={"fields": [{"name": "p", "type": "secret", "value": "v"}]})
         with pytest.raises(StepError):
-            make_step("x", "compose", "C", props={"children": [{"kind": "text"}] * 13})
+            make_step("x", "compose", "C", props={"children": [{"kind": "text"}] * (MAX_COMPOSE_CHILDREN + 1)})
 
     def test_failing_job_goes_to_problem_with_a_scrubbed_message(self, tmp_path):
         rt = LocalRuntime(tmp_path)
@@ -264,6 +266,54 @@ class TestEngine:
         assert e.value.message == COPY["needs_admin"]["en"]
         with pytest.raises(flows.Forbidden):
             flows.create(rt, "toy", {"username": "v", "role": "viewer"}, "nb")
+
+    def test_sessions_started_together_right_after_a_start_all_begin(self, tmp_path, monkeypatch):
+        """The first one reads the flows from disk. The others must not take a flow that is not read yet for one that is not there."""
+        known, reading = dict(flows.FLOWS), threading.Event()
+
+        def slow(name):
+            reading.set()
+            time.sleep(0.05)
+            flows.FLOWS.update(known)
+
+        monkeypatch.setattr(flows, "_builtin_loaded", False)
+        monkeypatch.setattr("importlib.import_module", slow)
+        flows.FLOWS.clear()
+        try:
+            with ThreadPoolExecutor(6) as pool:
+                first = pool.submit(flows.create, LocalRuntime(tmp_path), "toy", ADMIN, "en")
+                assert reading.wait(5)
+                rest = [pool.submit(flows.create, LocalRuntime(tmp_path), "toy", ADMIN, "en") for _ in range(5)]
+                assert {f.result(10).state for f in (first, *rest)} == {"ask"}
+        finally:
+            flows.FLOWS.update(known)
+
+    def test_a_job_started_during_the_scan_is_not_one_a_restart_cut_off(self, tmp_path, monkeypatch):
+        rt = LocalRuntime(tmp_path)
+        cut_off = flows.create(rt, "toy", ADMIN, "en")
+        _answer(rt, cut_off, name="A", mode="slow")
+        scanning, go_on, marked = threading.Event(), threading.Event(), []
+        every = sessions.all_sessions
+
+        def slowly(project_dir):
+            scanning.set()
+            go_on.wait(5)
+            return every(project_dir)
+
+        sessions.forget_scan()
+        monkeypatch.setattr(sessions, "all_sessions", slowly)
+        with ThreadPoolExecutor(2) as pool:
+            first = pool.submit(sessions.interrupted_once, tmp_path, lambda s: marked.append(s.id), lambda s: None)
+            assert scanning.wait(5)
+            # The second request waits, so nothing it starts is there to be found.
+            second = pool.submit(sessions.interrupted_once, tmp_path, lambda s: marked.append(s.id), lambda s: None)
+            time.sleep(0.05)
+            assert not second.done()
+            go_on.set()
+            first.result(5), second.result(5)
+        assert marked == [cut_off.id]
+        _release.set()
+        jobs.wait(cut_off.id)
 
     def test_prune_keeps_open_sessions(self, tmp_path):
         rt = LocalRuntime(tmp_path)

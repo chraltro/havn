@@ -53,6 +53,8 @@ def flat(rows):
 
 @pytest.mark.parametrize("sql", [
     "SELECT * FROM silver.customers",
+    "SELECT * FROM silver.customers LIMIT 100 OFFSET 0",
+    "SELECT * FROM silver.customers ORDER BY id LIMIT 2 OFFSET 1",
     "SELECT c.* FROM silver.customers c",
     "SELECT * FROM SILVER.\"Customers\"",
     "SELECT * FROM w.silver.customers",

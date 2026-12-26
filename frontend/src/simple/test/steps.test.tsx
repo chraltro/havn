@@ -48,9 +48,9 @@ describe("the keyboard", () => {
 });
 
 describe("the registry", () => {
-  it("has the server's ten components", () => {
+  it("has the server's eleven components", () => {
     expect(Object.keys(STEPS).sort()).toEqual(
-      ["choice", "column_review", "compose", "form", "message", "plan_review", "progress", "result", "schedule", "table_preview"],
+      ["choice", "column_review", "compose", "form", "message", "plan_review", "progress", "report_setup", "result", "schedule", "table_preview"],
     );
   });
 });
@@ -119,6 +119,31 @@ describe("choice", () => {
     await user.click(screen.getByRole("checkbox", { name: "Kunder" }));
     await user.click(button("Fortsett"));
     expect(send).toHaveBeenCalledWith("continue", { selected: ["b"] }, null);
+  });
+
+  it("ticks all or none of many, and says what a table left out costs", async () => {
+    const options = "abcdef".split("").map((id) => ({ id, label: `Tabell ${id}`, without: `Uten ${id} mangler noe.` }));
+    const { user, send } = open(makeStep("choice", { options, multiple: true, selected: ["a"] }));
+    expect(screen.getByText("1 av 6 valgt")).toBeInTheDocument();
+    expect(screen.queryByText("Uten a mangler noe.")).toBeNull();
+    expect(screen.getByText("Uten b mangler noe.")).toBeInTheDocument();
+    await user.click(button("Velg alle"));
+    expect(screen.queryByText(/mangler noe/)).toBeNull();
+    await user.click(button("Fortsett"));
+    expect(send).toHaveBeenCalledWith("continue", { selected: "abcdef".split("") }, null);
+    await user.click(button("Velg ingen"));
+    expect(screen.getByText("0 av 6 valgt")).toBeInTheDocument();
+  });
+
+  it("sends the choice that goes with the sheets", async () => {
+    const options = [{ id: "Jan", label: "Jan" }, { id: "Feb", label: "Feb" }];
+    const toggle = { name: "together", label: "Slå sammen", value: true };
+    const { user, send } = open(makeStep("choice", { options, multiple: true, selected: ["Jan", "Feb"], toggle }));
+    await user.click(button("Fortsett"));
+    expect(send).toHaveBeenCalledWith("continue", { selected: ["Jan", "Feb"], together: true }, null);
+    await user.click(screen.getByRole("checkbox", { name: "Slå sammen" }));
+    await user.click(button("Fortsett"));
+    expect(send).toHaveBeenLastCalledWith("continue", { selected: ["Jan", "Feb"], together: false }, null);
   });
 });
 
@@ -197,6 +222,15 @@ describe("column_review", () => {
     expect(decisions["landing.demo_customer"]).toMatchObject({ city: false, email: true, name: false, id: true });
     for (const t of step.props.tables)
       expect(Object.keys(decisions[`${t.schema}.${t.name}`])).toEqual(t.columns.map((c: any) => c.name));
+  });
+
+  it("offers no choice for a column an engineer has masked", () => {
+    const step = recorded("column_review");
+    const col = step.props.tables.flatMap((t: any) => t.columns).find((c: any) => c.name === "email");
+    Object.assign(col, { visible: false, fixed: true, reason: "maskert av en ingeniør" });
+    open(step);
+    expect(screen.queryByRole("button", { name: /^Gjør synlig email/ })).toBeNull();
+    expect(screen.getByText(/maskert av en ingeniør/)).toBeInTheDocument();
   });
 
   it("leads to the visible ones", async () => {
@@ -448,9 +482,34 @@ describe("result", () => {
     const { user, send } = open(recorded("result"));
     await user.click(button("Dette stemmer"));
     expect(send).toHaveBeenLastCalledWith("confirm", {}, null);
-    await user.click(button("Noe er feil"));
-    await user.type(screen.getByLabelText("Noe er feil"), "Mangler kreditnotaer{Enter}");
+    await user.click(button("Endre noe"));
+    await user.type(screen.getByLabelText("Endre noe"), "Mangler kreditnotaer{Enter}");
     expect(send).toHaveBeenLastCalledWith("wrong", {}, "Mangler kreditnotaer");
+  });
+});
+
+describe("a changed answer", () => {
+  it("replaces the saved one, or is kept beside it, or gives way to the one before", async () => {
+    const step = recorded("result");
+    step.actions = [
+      { id: "replace", label: "Erstatt svaret", kind: "primary" },
+      { id: "confirm", label: "Behold begge", kind: "secondary" },
+      { id: "wrong", label: "Endre noe", kind: "secondary" },
+      { id: "previous", label: "Vis det forrige", kind: "quiet" },
+    ];
+    const { user, send } = open(step);
+    for (const [name, id] of [["Erstatt svaret", "replace"], ["Behold begge", "confirm"], ["Vis det forrige", "previous"]]) {
+      await user.click(button(name));
+      expect(send.mock.lastCall![0]).toBe(id);
+    }
+  });
+
+  it("asks with the question itself over the field when there is nothing to pick from", () => {
+    const step = recorded("goal");
+    step.title = "Hva vil du endre?";
+    step.props.options = [];
+    open(step);
+    expect(screen.getByLabelText("Hva vil du endre?")).toBeInTheDocument();
   });
 });
 

@@ -24,7 +24,7 @@ export default function GitReviewsPanel({ showConfirm }) {
   }, []);
   return (
     <div style={styles.container}>
-      <div style={styles.tabBar}>
+      <div className="havn-tabs" style={styles.tabBar}>
         {[
           { id: "status", label: "Status" },
           { id: "reviews", label: "Reviews" },

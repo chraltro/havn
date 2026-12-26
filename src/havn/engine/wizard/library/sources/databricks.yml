@@ -1,0 +1,16 @@
+connector: databricks
+label: {nb: Databricks, en: Databricks}
+description:
+  nb: Tabeller fra Databricks.
+  en: Tables from Databricks.
+aliases: [databricks]
+many: true
+requires: {module: databricks.sql, package: databricks-sql-connector}
+default_tables: []
+guide: null
+fields:
+  - {name: host, label: {nb: Adressen til Databricks, en: Databricks address}, required: true}
+  - {name: http_path, label: {nb: HTTP-sti til SQL-warehouse, en: HTTP path of the SQL warehouse}, required: true}
+  - {name: access_token, label: {nb: Tilgangsnøkkel, en: Access token}, required: true}
+  - {name: catalog, label: {nb: Katalog, en: Catalog}}
+  - {name: schema, label: {nb: Skjema, en: Schema}}

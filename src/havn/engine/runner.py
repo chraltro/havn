@@ -396,12 +396,22 @@ def _project_dir_of(script_path: Path) -> Path | None:
 
 
 def governed_viewer(conn, run_as, project_dir: Path | None):
-    """The Viewer to govern a run for, or None for the in-process path."""
+    """The Viewer to govern a run for, or None for the in-process path.
+
+    An administrator's own run is not governed for a mask made in the simple
+    view, also on a server without accounts, where such a mask exempts nobody:
+    a source loads the same after one of its columns is hidden from the
+    language model. A run an agent starts is.
+    """
     if run_as is None:
         return None
+    from dataclasses import replace
+
     from havn.engine.governance import is_governed, viewer_from_user
 
     viewer = viewer_from_user(run_as)
+    if viewer.is_admin and not viewer.agent:
+        viewer = replace(viewer, simple_view=True)
     return viewer if is_governed(conn, viewer, project_dir) else None
 
 

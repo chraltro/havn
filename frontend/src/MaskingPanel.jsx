@@ -3,6 +3,7 @@ import { api } from './api';
 import { useAuth } from './AuthContext';
 import { schemaCompare } from './schemaOrder';
 import { sortData, useSortable } from './sorting';
+import WideTable from './WideTable';
 
 const ROLES = ['admin', 'editor', 'viewer'];
 
@@ -253,7 +254,7 @@ function PolicyFormRow({ initial, methods, onSave, onCancel, saving, colSpan }) 
             )}
 
             {/* Config fields + roles on one row */}
-            <div style={s.formFieldRow}>
+            <div className="havn-stack" style={s.formFieldRow}>
               {selectedMethod?.config?.length > 0 && selectedMethod.config.map(field => (
                 <div key={field.key} style={s.formField}>
                   <label style={s.label}>{field.label}</label>
@@ -510,7 +511,7 @@ export default function MaskingPanel({ showConfirm }) {
             {canManage && <button style={{ ...s.btnPrimary, marginTop: 12 }} onClick={handleOpenNew}>+ Add policy</button>}
           </div>
         ) : (
-          <table style={s.table}>
+          <WideTable style={s.table}>
             <thead>
               <tr>
                 <SortTh label="Schema.Table" sortKey="target" current={sort.sortKey} dir={sort.sortDir} onToggle={sort.toggle} style={s.th} />
@@ -560,6 +561,11 @@ export default function MaskingPanel({ showConfirm }) {
                     </td>
                     <td style={s.td}>
                       <code style={s.code}>{p.column_name}</code>
+                      {p.origin === 'simple_view' && (
+                        <div style={{ fontSize: 12, color: 'var(--havn-text-secondary)', marginTop: 4 }}>
+                          Set in the simple view
+                        </div>
+                      )}
                     </td>
                     <td style={s.td}>
                       <MethodBadge method={p.method} methods={methods} />
@@ -588,7 +594,7 @@ export default function MaskingPanel({ showConfirm }) {
                 );
               })}
             </tbody>
-          </table>
+          </WideTable>
         )}
       </div>
     </div>

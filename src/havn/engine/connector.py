@@ -129,6 +129,8 @@ class DiscoveredResource:
     name: str
     schema: str = ""
     description: str = ""
+    #: How many rows it has, when the system tells without being asked for them all.
+    rows: int | None = None
 
 
 class BaseConnector:

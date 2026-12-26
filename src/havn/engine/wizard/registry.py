@@ -281,7 +281,7 @@ def _texts(plan: dict) -> list[str]:
     labels = [c.get("label") for c in plan.get("controls") or []]
     labels += [ln.get(k) for ln in plan.get("links") or [] for k in ("rows", "finds")]
     return strings([plan.get(k) for k in ("title", "summary", "steps", "assumptions")] + labels
-                   + [(plan.get("answer") or {}).get(k) for k in ("labels", "caveat")]
+                   + [(plan.get("answer") or {}).get(k) for k in ("labels", "caveat", "scope")]
                    + [comparison.get("name")] + [p.get("label") for p in comparison.get("parts") or []]
                    + [(comparison.get("by") or {}).get("label")])
 
@@ -313,6 +313,15 @@ def with_models_it_reads(plan: dict, models: list, project_dir: Path) -> dict:
     return {**plan, "files": added + files} if added else plan
 
 
+def _without_look(plan: dict) -> dict:
+    """``plan`` without how its chart is to look: a colour can be for a customer, by name."""
+    answer = plan.get("answer") or {}
+    chart = answer.get("chart")
+    if not isinstance(chart, dict) or "look" not in chart:
+        return plan
+    return {**plan, "answer": {**answer, "chart": {k: v for k, v in chart.items() if k != "look"}}}
+
+
 def write_candidate(project_dir: Path, plan: dict, *, goal: str, locale: str, session_id: str,
                     columns: dict[str, set[str]]) -> Path:
     """A playbook candidate from a plan the model built and the user confirmed.
@@ -336,7 +345,7 @@ def write_candidate(project_dir: Path, plan: dict, *, goal: str, locale: str, se
         "examples": {locale: [scrub_text(goal or "", [])[:MAX_REQUEST_TEXT]]},
         "review": review_items(plan),
         # That a zero is right was said about this workspace's data.
-        "plan": {k: v for k, v in plan.items() if k != "accepts_zero"},
+        "plan": _without_look({k: v for k, v in plan.items() if k != "accepts_zero"}),
     }
     folder = candidates_dir(project_dir)
     folder.mkdir(parents=True, exist_ok=True)

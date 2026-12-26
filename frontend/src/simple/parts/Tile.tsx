@@ -5,22 +5,30 @@ import SavedChart from "../../charts/SavedChart";
 import TimeChart from "../../charts/TimeChart";
 import { number, periodText, spanText, TAG, valueText } from "../../charts/format";
 import { useCopy } from "../context";
-import type { Tile as TileData, TileChange } from "../dashboards";
-import { cell, isNumeric, when, whole } from "../format";
+import type { Form, Tile as TileData, TileChange } from "../dashboards";
+import { cell, isNumeric, lastMonth, when, whole } from "../format";
+import { ofOne } from "../chartLook";
 import { columnLabel } from "../strings";
-import { checksLine, trustLine } from "../summary";
-import type { Locale, Table } from "../types";
+import { besideFigure, checksLine, figureOf, trustLine, unfinishedText } from "../summary";
+import type { Locale, Picture as PictureData, Table } from "../types";
 import Link from "./Link";
 import Mark from "./Mark";
+import Picture, { useLeftOut } from "./Picture";
 import { openTile } from "./openTile";
 import TileCaveat from "./TileCaveat";
 
-/** A table tile is a glance; the answer's own page has the rest. */
-const ROWS = 8;
+/** How many rows there is room for on a big screen and on the front page. The server has cut the list for a dashboard. */
 const ROWS_LARGE = 5;
-const BARS = 6;
 const BARS_LARGE = 4;
 const BARS_PLAIN = 3;
+
+/** `items` where there is room for `most`, as `few` in engine/dashboards/forms.py: never one or two left out, nor half a week. */
+function few<T>(items: T[], most: number | null, order?: PictureData["order"], ends?: [number, number] | null): { items: T[]; ends?: [number, number] | null } {
+  if (most === null || items.length <= most + 2 || (order === "own" && items.length <= 12)) return { items, ends };
+  if (!ends) return { items: items.slice(0, most) };
+  const last = Math.floor(most / 2);
+  return { items: [...items.slice(0, most - last), ...items.slice(-last)], ends: [most - last, last] };
+}
 
 function changeText(locale: Locale, t: ReturnType<typeof useCopy>["t"], c: TileChange, tile: TileData): string {
   const sign = { signDisplay: "exceptZero", maximumFractionDigits: 1 } as const;
@@ -45,15 +53,10 @@ function changeText(locale: Locale, t: ReturnType<typeof useCopy>["t"], c: TileC
   return t("tile.change_until", { change: amount, month: lastMonth(locale, c.now[1]!), period: then });
 }
 
-function lastMonth(locale: Locale, end: string): string {
-  const d = new Date(Date.parse(`${end.slice(0, 10)}T00:00:00Z`) - 86_400_000);
-  return new Intl.DateTimeFormat(TAG[locale], { month: "long", timeZone: "UTC" }).format(d);
-}
-
 function SmallTable({ table, label, large }: { table: Table; label: string; large?: number }) {
   const { locale, t } = useCopy();
   if (!table.rows.length) return <p className="sv-small">{t("table.empty")}</p>;
-  const most = large ? ROWS_LARGE : ROWS;
+  const shown = few(table.rows, large ? ROWS_LARGE : null).items;
   return (
     <>
       <div className="sv-table-scroll" role="region" aria-label={label} tabIndex={0}>
@@ -69,7 +72,7 @@ function SmallTable({ table, label, large }: { table: Table; label: string; larg
             </tr>
           </thead>
           <tbody>
-            {table.rows.slice(0, most).map((row, i) => (
+            {shown.map((row, i) => (
               <tr key={i}>
                 {table.columns.map((c, j) => (
                   <td key={c.name} className={isNumeric(c.type) ? "sv-num" : undefined}>
@@ -81,9 +84,9 @@ function SmallTable({ table, label, large }: { table: Table; label: string; larg
           </tbody>
         </table>
       </div>
-      {table.row_count > most && (
+      {table.row_count > shown.length && (
         <p className="sv-small sv-tile-note">
-          {t("table.shown", { shown: most, total: whole(locale, table.row_count) })}
+          {t("table.shown", { shown: shown.length, total: whole(locale, table.row_count) })}
         </p>
       )}
     </>
@@ -124,7 +127,16 @@ export function TrustLine({ tile }: { tile: TileData }) {
   );
 }
 
+/** What the server may have drawn a form as when its numbers cannot be drawn that way. */
+const PICTURED: Partial<Record<Form, (Form | string)[]>> = { bars: ["pie"], column: ["stacked"], stacked: ["stacked100"] };
+
 const PROBLEM = { failed: "tile.failed", hidden: "tile.hidden", deleted: "tile.deleted" } as const;
+
+/** The stretch of time the figure is of. A year still running is named by the months it holds. */
+const datesOf = (locale: Locale, tile: TileData): string | null | undefined =>
+  tile.in_period || tile.grain === "year"
+    ? tile.from && tile.to && spanText(locale, tile.from, tile.to)
+    : tile.mark && periodText(locale, tile.mark, tile.grain);
 
 /** What the tile shows: its figure, its chart, or why there is none. */
 export function TileBody({ tile, large = 0, said, plain, href }: { tile: TileData; large?: number; said?: string | null; plain?: boolean; href?: string | null }) {
@@ -142,51 +154,80 @@ export function TileBody({ tile, large = 0, said, plain, href }: { tile: TileDat
     );
   if (tile.source === "sql") return <SqlBody tile={tile} large={large} />;
 
-  const at = tile.in_period
-    ? tile.from && tile.to && spanText(locale, tile.from, tile.to)
-    : tile.mark && periodText(locale, tile.mark, tile.grain);
-  const has = tile.value !== null && tile.value !== undefined;
+  const at = datesOf(locale, tile);
+  const figure = tile.value === null || tile.value === undefined ? null : figureOf(locale, tile.value, tile.of);
+  const has = figure !== null;
+  const beside = has ? besideFigure(locale, tile.of, valueText(locale, tile.value!, tile.unit), tile.share) : "";
   const text = large ? 20 * large : 12.5;
-  const bars = (tile.bars ?? []).slice(0, large ? BARS_LARGE : plain ? BARS_PLAIN : BARS);
+  const most = large ? BARS_LARGE : plain ? BARS_PLAIN : null;
+  // Another number of rows was just chosen: what is here of them shows at once.
+  const asked = tile.rows && !tile.bar_ends ? (tile.bars ?? []).slice(0, tile.rows) : (tile.bars ?? []);
+  const { items: bars, ends } = few(asked, most, tile.bar_order, tile.bar_ends);
+  const left = useLeftOut({ names: tile.bar_count ?? null, shown: bars.length, order: tile.bar_order ?? "desc", ends });
+  const marked = tile.mark && tile.in_period && tile.from && tile.to ? { start: tile.from.slice(0, 10), end: tile.to.slice(0, 10) } : null;
+  // Another form was just chosen, and its numbers are on their way.
+  const picture = tile.picture && (tile.picture.form === form || PICTURED[tile.picture.form]?.includes(form)) ? tile.picture : null;
+  const drawn = picture?.form === "bars" ? few(picture.rows, most, picture.order, picture.ends) : null;
+  const own = ofOne(tile.look, tile.metric);
+  const height = large ? 120 * large : plain ? 130 : 200;
   return (
     <>
       {has && (
         <p className="sv-tile-figure">
-          {valueText(locale, tile.value!, tile.unit)}
-          {at && at !== said && <small>{at}</small>}
+          {valueText(locale, figure.value, tile.unit)}
+          {(figure.said || (at && at !== said)) && <small>{[figure.said, at !== said && at].filter(Boolean).join(", ")}</small>}
         </p>
       )}
+      {beside && <p className="sv-tile-change">{beside}</p>}
       {has && tile.change && <p className="sv-tile-change">{changeText(locale, t, tile.change, tile)}</p>}
+      {has && form !== "table" && !!tile.also?.length && (
+        <p className="sv-tile-change">
+          {tile.also.map((a) => t("figure.also_alone", { label: a.label, value: valueText(locale, a.value, a.unit) })).join(" ")}
+        </p>
+      )}
       <TileCaveat text={tile.caveat} href={href} />
-      {(form === "line" || form === "column") && !!tile.points?.length && (
+      {picture && (
+        <Picture
+          picture={drawn ? { ...picture, rows: drawn.items, shown: drawn.items.length, ends: drawn.ends } : picture}
+          name={name}
+          look={tile.look}
+          marked={picture.split ? null : marked}
+          height={height}
+          fill={picture.form !== "bars"}
+          text={text}
+        />
+      )}
+      {!picture && (form === "line" || form === "column") && !!tile.points?.length && (
         <TimeChart
           points={tile.points}
           form={form === "line" ? "line" : "columns"}
           grain={tile.grain}
           unit={tile.unit}
-          marked={tile.mark && tile.in_period && tile.from && tile.to ? { start: tile.from.slice(0, 10), end: tile.to.slice(0, 10) } : null}
+          marked={marked}
           name={name}
+          config={own}
           locale={locale}
-          height={large ? 120 * large : plain ? 130 : 200}
+          height={height}
           fill
           text={text}
         />
       )}
-      {form === "bars" && bars.length > 0 && (
+      {!picture && form === "bars" && bars.length > 0 && (
         <Bars
           rows={bars}
           // Eight times "dager" says no more than once in the figure above.
           unit={tile.unit === "%" ? "%" : null}
           name={name}
+          color={Array.isArray(own?.palette) ? own.palette[0] : undefined}
+          colors={tile.look?.seriesColors}
+          lines={tile.look?.referenceLines}
           locale={locale}
-          note={
-            (tile.bar_count ?? 0) > bars.length
-              ? t("tile.top", { shown: bars.length, total: whole(locale, tile.bar_count!) })
-              : undefined
-          }
+          note={left}
         />
       )}
       {!(plain && has) && form === "table" && tile.table && <SmallTable table={tile.table} label={name} large={large} />}
+      {tile.covers && <p className="sv-tile-note">{tile.covers}</p>}
+      {tile.unfinished && !tile.covers && !["figure", "bars", "pie"].includes(form) && <p className="sv-tile-note">{unfinishedText(locale, tile.unfinished, tile.grain)}</p>}
     </>
   );
 }
@@ -233,9 +274,14 @@ function SqlBody({ tile, large }: { tile: TileData; large: number }) {
 
 /** Says so when the period above does not decide what this tile shows. */
 export function PeriodNote({ tile }: { tile: TileData }) {
-  const { t } = useCopy();
+  const { locale, t } = useCopy();
   if (tile.in_period || tile.form === "text" || (tile.problem && tile.problem !== "empty")) return null;
-  return <p className="sv-tile-note">{t(tile.timed || tile.source === "sql" ? "period.not_affected" : "period.no_time")}</p>;
+  const at = !tile.problem && datesOf(locale, tile);
+  return (
+    <p className="sv-tile-apart">
+      {at ? t("period.shows", { period: at }) : t(tile.timed || tile.source === "sql" ? "period.not_affected" : "period.no_time")}
+    </p>
+  );
 }
 
 interface Props {
@@ -246,7 +292,7 @@ interface Props {
   said?: string | null;
   /** Where a click leads; nowhere without it. */
   href?: string | null;
-  /** The front page: a smaller chart, no table beside a figure, and nothing that only means something beside a period control. */
+  /** The front page: a smaller chart, and no table beside a figure. */
   plain?: boolean;
   children?: ReactNode;
 }
@@ -257,11 +303,11 @@ export default function Tile({ tile, large, said, href, plain, children }: Props
     <article className={`sv-tile${href ? " sv-tile-open" : ""}`} onClick={openTile(href)}>
       <h2>{href ? <Link href={href}>{tile.title}</Link> : tile.title}</h2>
       {children}
+      <PeriodNote tile={tile} />
       <div className="sv-tile-body">
         <TileBody tile={tile} large={large} said={said} plain={plain} href={href} />
       </div>
       <div className="sv-tile-foot">
-        {!plain && <PeriodNote tile={tile} />}
         <TrustLine tile={tile} />
       </div>
     </article>

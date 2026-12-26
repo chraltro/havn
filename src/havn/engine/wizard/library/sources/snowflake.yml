@@ -1,0 +1,18 @@
+connector: snowflake
+label: {nb: Snowflake, en: Snowflake}
+description:
+  nb: Tabeller fra et datavarehus i Snowflake.
+  en: Tables from a data warehouse in Snowflake.
+aliases: [snowflake]
+many: true
+requires: {module: snowflake.connector, package: snowflake-connector-python}
+default_tables: []
+guide: null
+fields:
+  - {name: account, label: {nb: Konto, en: Account}, required: true, help: {nb: Første del av adressen til Snowflake., en: The first part of the address of your Snowflake.}}
+  - {name: user, label: {nb: Brukernavn, en: Username}, required: true}
+  - {name: password, label: {nb: Passord, en: Password}, required: true}
+  - {name: warehouse, label: {nb: Warehouse, en: Warehouse}, required: true}
+  - {name: database, label: {nb: Navnet på databasen, en: Database name}, required: true}
+  - {name: schema, label: {nb: Skjema, en: Schema}}
+  - {name: role, label: {nb: Rolle, en: Role}}

@@ -3,6 +3,7 @@ import { useDashboard } from "./DashboardContext";
 import { api } from "./api";
 import WidgetContent, { isStill } from "./WidgetContent";
 import { surface } from "./charts/style";
+import { describedBy, hasQuery } from "./widgetSource";
 
 function exportWidgetCSV(widget, data) {
   if (!data?.columns || !data?.rows) return;
@@ -38,7 +39,7 @@ function timeAgo(dateStr) {
 // ---------------------------------------------------------------------------
 
 export default function DashboardWidget({
-  widget,
+  widget: saved,
   onEdit,
   onDuplicate,
   onDelete,
@@ -47,6 +48,7 @@ export default function DashboardWidget({
   style,
 }) {
   const { editMode, widgetData, refreshWidget, setCrossFilter, updateWidget, dashboard, showToast, readOnly } = useDashboard();
+  const widget = describedBy(saved, widgetData[saved.id]?.tile, !!widgetData[saved.id]?.error);
   const [showMenu, setShowMenu] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleValue, setTitleValue] = useState(widget.title || "");
@@ -82,7 +84,7 @@ export default function DashboardWidget({
 
   // Refresh on mount if no data
   useEffect(() => {
-    if (widget.sql_query && !data) {
+    if (hasQuery(widget) && !data) {
       refreshWidget(widget.id);
     }
   }, [widget.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -163,9 +165,9 @@ export default function DashboardWidget({
             <span
               style={st.title}
               onDoubleClick={editMode ? () => { setTitleValue(widget.title || ""); setEditingTitle(true); } : undefined}
-              title={widget.title || widget.widget_type}
+              title={widget.title || data?.tile?.title || widget.widget_type}
             >
-              {widget.title || widget.widget_type}
+              {widget.title || data?.tile?.title || widget.widget_type}
             </span>
           )}
           {widget.config?.locked && <span title="Locked" style={{ fontSize: 12, opacity: 0.5, marginLeft: 4 }}>&#x1F512;</span>}
@@ -194,7 +196,7 @@ export default function DashboardWidget({
           )}
           {showMenu && (
             <div ref={menuRef} style={st.menu}>
-              <button style={st.menuItem} onClick={() => { setShowMenu(false); onEdit?.(widget); }}
+              <button style={st.menuItem} onClick={() => { setShowMenu(false); onEdit?.(saved); }}
                 onMouseEnter={(e) => e.currentTarget.style.background = "var(--havn-bg-secondary, rgba(128,128,128,0.1))"}
                 onMouseLeave={(e) => e.currentTarget.style.background = "none"}>
                 Edit
@@ -204,12 +206,12 @@ export default function DashboardWidget({
                 onMouseLeave={(e) => e.currentTarget.style.background = "none"}>
                 Refresh
               </button>
-              <button style={st.menuItem} onClick={() => { setShowMenu(false); onDuplicate?.(widget); }}
+              <button style={st.menuItem} onClick={() => { setShowMenu(false); onDuplicate?.(saved); }}
                 onMouseEnter={(e) => e.currentTarget.style.background = "var(--havn-bg-secondary, rgba(128,128,128,0.1))"}
                 onMouseLeave={(e) => e.currentTarget.style.background = "none"}>
                 Duplicate
               </button>
-              <button style={st.menuItem} onClick={() => { setShowMenu(false); updateWidget(widget.id, { config: { ...widget.config, locked: !widget.config?.locked } }); }}
+              <button style={st.menuItem} onClick={() => { setShowMenu(false); updateWidget(widget.id, { config: { ...saved.config, locked: !saved.config?.locked } }); }}
                 onMouseEnter={(e) => e.currentTarget.style.background = "var(--havn-bg-secondary, rgba(128,128,128,0.1))"}
                 onMouseLeave={(e) => e.currentTarget.style.background = "none"}>
                 {widget.config?.locked ? "Unlock" : "Lock"}
@@ -221,7 +223,7 @@ export default function DashboardWidget({
                   Export CSV
                 </button>
               )}
-              <button style={{ ...st.menuItem, color: "var(--havn-red)" }} onClick={() => { setShowMenu(false); onDelete?.(widget); }}>
+              <button style={{ ...st.menuItem, color: "var(--havn-red)" }} onClick={() => { setShowMenu(false); onDelete?.(saved); }}>
                 Delete
               </button>
             </div>
@@ -260,7 +262,7 @@ export default function DashboardWidget({
 
         {!isLoading && !hasError && !hasData && isStill(widget) && <WidgetContent widget={widget} />}
 
-        {!isLoading && !hasError && !hasData && !isStill(widget) && !widget.sql_query && (
+        {!isLoading && !hasError && !hasData && !isStill(widget) && !hasQuery(widget) && (
           <div style={st.center}>
             {editMode ? (
               <>
@@ -310,7 +312,7 @@ export default function DashboardWidget({
       {isWidgetFullscreen && (
         <div style={st.widgetFullscreenOverlay}>
           <div style={st.widgetFullscreenHeader}>
-            <span style={{ fontSize: 16, fontWeight: 600, color: "var(--havn-text)" }}>{widget.title || widget.widget_type}</span>
+            <span style={{ fontSize: 16, fontWeight: 600, color: "var(--havn-text)" }}>{widget.title || data?.tile?.title || widget.widget_type}</span>
             <button
               style={st.widgetFullscreenClose}
               onClick={() => setIsWidgetFullscreen(false)}

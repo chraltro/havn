@@ -178,12 +178,12 @@ export default function DashboardListPanel({ onOpenDashboard, showConfirm }) {
   }
 
   if (loading) {
-    return <div style={st.container}><div style={st.center}>Loading dashboards...</div></div>;
+    return <div className="havn-page" style={st.container}><div style={st.center}>Loading dashboards...</div></div>;
   }
 
   if (loadError) {
     return (
-      <div style={st.container}>
+      <div className="havn-page" style={st.container}>
         <div style={st.empty} role="alert">
           <div style={{ fontSize: 16, fontWeight: 500, color: "var(--havn-text)" }}>
             Couldn't load dashboards
@@ -200,9 +200,9 @@ export default function DashboardListPanel({ onOpenDashboard, showConfirm }) {
   }
 
   return (
-    <div style={st.container}>
+    <div className="havn-page" style={st.container}>
       {/* Header */}
-      <div style={st.header}>
+      <div className="havn-dash-head" style={st.header}>
         <h2 style={st.heading}>Dashboards</h2>
         <input
           style={st.searchInput}

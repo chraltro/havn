@@ -4,6 +4,28 @@ description:
   nb: Oppdiktet regnskap for et norsk handelsfirma, med kunder, fakturaer og hovedbok. Fint for å prøve uten å koble til noe ekte.
   en: Invented books for a Norwegian trading company, with customers, invoices and the general ledger. Good for trying things out without connecting anything real.
 default_tables: [demo_customer, demo_invoice, demo_ledger_account, demo_ledger_posting]
+# What each table is called on the table step. One that is not listed is not offered.
+tables:
+  demo_customer:
+    label: {nb: Kunder, en: Customers}
+    description:
+      nb: "Én rad per kunde, med navn, organisasjonsnummer og kontaktopplysninger."
+      en: "One row per customer, with name, organisation number and contact details."
+  demo_invoice:
+    label: {nb: Fakturaer, en: Invoices}
+    description:
+      nb: "Fakturaer og kreditnotaer med dato, forfall, beløp og hva som gjenstår å betale."
+      en: "Invoices and credit notes with date, due date, amount and what is left to pay."
+  demo_ledger_account:
+    label: {nb: Kontoplan, en: Chart of accounts}
+    description:
+      nb: "Kontoene i hovedboken, med nummer og navn."
+      en: "The accounts of the general ledger, with number and name."
+  demo_ledger_posting:
+    label: {nb: Hovedbok, en: General ledger}
+    description:
+      nb: "Hver postering i hovedboken: salg, innkjøp, lønn, mva, kostnader og bank."
+      en: "Every posting in the general ledger: sales, purchases, payroll, VAT, costs and bank."
 guide: null
 provides: accounting.v1
 pack:

@@ -5,14 +5,15 @@ import { when } from "../format";
 import ActionBar from "../parts/ActionBar";
 import AddToDashboard from "../parts/AddToDashboard";
 import Button from "../parts/Button";
-import Heading from "../parts/Heading";
+import AnswerTitle from "../parts/AnswerTitle";
+import { useWriting } from "../parts/Explanation";
+import FollowUp from "../parts/FollowUp";
 import LoadState from "../parts/LoadState";
 import ResultView from "../parts/ResultView";
 import { navigate } from "../route";
 import type { Answer as AnswerData, DrillParams } from "../types";
 import { useLoad } from "./useLoad";
-
-export const REFRESH_POLL_MS = 2000;
+import { useProgress } from "./useProgress";
 
 export default function Answer({ slug }: { slug: string }) {
   const { locale, t } = useCopy();
@@ -21,6 +22,7 @@ export default function Answer({ slug }: { slug: string }) {
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState<ReactNode>(null);
   const deleteLink = useRef<HTMLButtonElement>(null);
+  const text = useWriting(slug, reload);
   const loadDrill = useCallback((params: DrillParams) => simple.drill(slug, params, locale), [slug, locale]);
   const running = !!data?.refresh.running;
   const runFailed = !!data?.refresh.failed;
@@ -38,21 +40,23 @@ export default function Answer({ slug }: { slug: string }) {
     }
   }, [slug, locale, setData]);
 
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(reload, REFRESH_POLL_MS);
-    return () => clearInterval(timer);
-  }, [running, reload]);
+  useProgress(running, () => simple.progress(slug), reload);
 
-  // The run ended. New numbers need new checks.
+  // The run ended. New numbers need new checks, and a text about the old ones is written again.
   const wasRunning = useRef(false);
+  const hadText = useRef(false);
+  const { start: write } = text;
   useEffect(() => {
+    if (data?.explanation) hadText.current = true;
     if (wasRunning.current && !running && data) {
       if (runFailed) setNote(t("answer.refresh_failed"));
-      else check();
+      else {
+        check();
+        if (hadText.current && data.can.explain) write();
+      }
     }
     wasRunning.current = running;
-  }, [running, data, runFailed, check, t]);
+  }, [running, data, runFailed, check, write, t]);
 
   // An answer updated since its last check shows a number nothing vouches for yet.
   const stale = !!data?.stale;
@@ -95,15 +99,29 @@ export default function Answer({ slug }: { slug: string }) {
     }
   };
 
+  const rename = async (title: string) => {
+    const named = (to: string) => setData((now) => now && { ...now, answer: { ...now.answer, title: to } });
+    const before = data.answer.title;
+    setNote(null);
+    named(title);
+    try {
+      await simple.rename(slug, title, locale);
+    } catch {
+      named(before);
+      setNote(t("answer.rename_failed"));
+    }
+  };
+
   const { answer, can } = data;
   const off = busy !== null || running;
   return (
     <div className="sv-page">
-      <Heading name={answer.title} />
+      <AnswerTitle title={answer.title} rename={can.rename ? rename : undefined} />
       <article className="sv-panel">
         <ResultView
           title={answer.title}
           headline={data.headline}
+          explained={{ text: data.explanation, writing: text.writing, onWrite: can.explain && !running ? write : undefined }}
           caveat={answer.caveat}
           table={data.table}
           chart={data.chart}
@@ -142,6 +160,7 @@ export default function Answer({ slug }: { slug: string }) {
           loadDrill={loadDrill}
         />
       </article>
+      {can.ask && <FollowUp slug={slug} disabled={busy === "delete"} />}
       {asking ? (
         <ActionBar note={note ?? undefined} left={<span role="alert">{t("answer.delete_ask")}</span>}>
           <Button key="keep" autoFocus disabled={busy !== null} onClick={() => setAsking(false)}>
@@ -153,7 +172,7 @@ export default function Answer({ slug }: { slug: string }) {
         </ActionBar>
       ) : (
         <ActionBar
-          note={note ?? undefined}
+          note={note ?? (text.failed ? t("explain.failed") : undefined)}
           left={<span role="status">{running && t("answer.refreshing")}</span>}
         >
           <AddToDashboard slug={slug} disabled={off} say={setNote} />

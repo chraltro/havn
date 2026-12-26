@@ -51,3 +51,54 @@ export function pathToTab(pathname) {
     || SECTIONS.flatMap((s) => s.tabs).find((t) => tabSlug(t) === parts[1]);
   return tab || SECTION_DEFAULT[section.id];
 }
+
+// What each page is for, in the words the agent sidebar gets. A tab added above
+// needs a line here (navigation.test.jsx).
+const ABOUT = {
+  Overview: "pipeline health, recent runs and what needs attention",
+  Editor: "the project's files: SQL models, scripts, notebooks",
+  Orchestration: "jobs and their schedules",
+  Git: "commits, branches and reviews",
+  Query: "run SQL against the warehouse",
+  Ask: "ask a question in plain words, answered from the defined metrics",
+  Tables: "browse tables and views, their columns, a sample and a profile",
+  DAG: "how the models depend on each other",
+  Dashboards: "charts and tiles",
+  Reports: "scheduled reports",
+  "Data Sources": "connections to other systems and what they load",
+  Quality: "assertions, contracts, freshness, profiles and anomalies",
+  Performance: "slow models and advice",
+  Live: "models that keep themselves up to date",
+  "Unit Tests": "model tests with fixed rows in and out",
+  Sentinel: "changes in the shape of the sources",
+  Diff: "what a transform would change",
+  Runs: "the log of what has been run",
+  Ship: "changes under review: what they touch, how the data moves, and whether they may go in",
+  Settings: "project, users, environments and secrets",
+  Masking: "columns whose values are hidden, and from whom",
+  Governance: "row policies and classified columns",
+  Wiki: "havn's documentation",
+  Docs: "documentation made from this project's models",
+};
+
+/** The menu as the agent sidebar tells it to the agent, so that it names what the user can see. */
+export function navigationForAgent() {
+  return SECTIONS.map((s) => ({
+    name: s.label,
+    about: ABOUT[s.id] || "",
+    tabs: s.tabs.map((t) => ({ name: t, about: ABOUT[t] || "" })),
+  }));
+}
+
+/** What the user has open, sent with each message to the agent. */
+export function placeForAgent({ activeTab, activeFile, dirty, selectedTable }) {
+  const section = SECTIONS.find((s) => s.id === TAB_TO_SECTION[activeTab]);
+  const place = { tab: section && !section.tabs.length ? section.label : activeTab, section: section?.label };
+  // A file stays open behind the other tabs, but only the editor shows it.
+  if (activeTab === "Editor" && activeFile) {
+    place.file = activeFile;
+    if (dirty) place.unsaved = true;
+  }
+  if (activeTab === "Tables" && selectedTable) place.table = selectedTable;
+  return place;
+}

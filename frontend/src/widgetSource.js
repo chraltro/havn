@@ -1,0 +1,52 @@
+/*
+ * A widget shows the rows of its own SQL, or a saved answer or a metric that
+ * `source_ref` names. The server runs both; only the first has `sql_query`.
+ */
+
+/** True for a widget that shows a saved answer or a metric instead of its own SQL. */
+export const isLinked = (widget) => !!widget?.source && widget.source !== "sql";
+
+/** True when the server has something to run for the widget. Notes keep their text in `sql_query`. */
+export const hasQuery = (widget) =>
+  !["text", "image", "divider"].includes(widget?.widget_type) && (isLinked(widget) || !!widget?.sql_query);
+
+// The chart types drawn for each form of an answer, the usual one first, as in engine/dashboards/forms.py.
+const CHARTS = {
+  line: ["line", "area", "sparkline"],
+  lines: ["line", "area"],
+  column: ["bar", "waterfall"],
+  combo: ["combo"],
+  stacked: ["stacked", "stacked_area"],
+  grouped: ["grouped"],
+  stacked100: ["stacked100"],
+  bars: ["hbar", "bar", "line", "area", "waterfall", "treemap", "funnel"],
+  pie: ["pie", "donut"],
+};
+
+function storedAs(widget, form) {
+  if (form === "figure") return ["kpi", null];
+  if (form === "table") return ["table", null];
+  if (!CHARTS[form]) return [widget.widget_type, widget.chart_type];
+  return ["chart", CHARTS[form].includes(widget.chart_type) ? widget.chart_type : CHARTS[form][0]];
+}
+
+/** The widget with what the server says about its answer: title, form, column names and unit. */
+export function describedBy(widget, tile, failed = false) {
+  if (!isLinked(widget)) return widget;
+  // Its name comes with its figures.
+  if (!tile) return widget.title ? widget : { ...widget, title: failed ? widget.source_ref || "" : "…" };
+  const [widgetType, chartType] = storedAs(widget, tile.form);
+  const config = widget.config || {};
+  const names = { previous_period: "previous period", ...tile.labels, ...config._visual?.columnDisplayNames };
+  return {
+    ...widget,
+    title: widget.title || tile.title || widget.source_ref || "",
+    widget_type: widgetType,
+    chart_type: chartType,
+    config: {
+      ...(tile.unit ? { suffix: ` ${tile.unit}` } : {}),
+      ...config,
+      _visual: { ...config._visual, columnDisplayNames: names },
+    },
+  };
+}

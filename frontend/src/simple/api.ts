@@ -7,6 +7,7 @@ import type {
   DrillParams,
   Home,
   Locale,
+  May,
   Payload,
   Report,
   ReportChoices,
@@ -14,6 +15,7 @@ import type {
   ReportList,
   ReportText,
   ReviewTable,
+  Settings,
   SourceTable,
 } from "./types";
 
@@ -32,9 +34,9 @@ const drillQuery = (params: DrillParams, locale: Locale) =>
   ]);
 
 export const simple = {
-  /** `source` is the connection the session is about, for one that changes or removes it. */
-  create: (kind: string, locale: Locale, source?: string) =>
-    request<Payload>("/wizard/sessions", { ...body({ kind, locale, source }), accept: [403] }),
+  /** What the session is about, for one that changes or removes something: a connection, a dashboard or a saved answer. */
+  create: (kind: string, locale: Locale, about: { source?: string; dashboard?: string; answer?: string } = {}) =>
+    request<Payload>("/wizard/sessions", { ...body({ kind, locale, ...about }), accept: [403] }),
   // The wizard does its own waiting and retrying, so a dropped poll shows at once.
   session: (id: string) => request<Payload>(at(id), { retryable: false, accept: [404] }),
   answer: (id: string, data: { step_id: string; action: string; values?: unknown; text?: string | null }) =>
@@ -60,7 +62,10 @@ export const simple = {
   check: (slug: string, locale: Locale) =>
     request<{ checked_at: string; checks: Check[]; against?: string[] }>(`${answerAt(slug)}/check?${lang(locale)}`, { method: "POST" }),
   refresh: (slug: string) => request(`${answerAt(slug)}/refresh`, { method: "POST", accept: [409] }),
+  progress: (slug: string) => request<Answer["refresh"]>(`${answerAt(slug)}/refresh`),
   remove: (slug: string) => request(answerAt(slug), { method: "DELETE" }),
+  rename: (slug: string, title: string, locale: Locale) =>
+    request<{ title: string }>(`${answerAt(slug)}?${lang(locale)}`, { ...body({ title }), method: "PATCH" }),
   drill: (slug: string, params: DrillParams, locale: Locale) =>
     request<Drill>(`${answerAt(slug)}/drill?${drillQuery(params, locale)}`, { accept: [403] }),
 
@@ -76,6 +81,12 @@ export const simple = {
       body: JSON.stringify({ decisions }),
       accept: [400],
     }),
+
+  settings: () => request<Settings>("/simple/settings"),
+  changePassword: (passwords: { current: string; new: string }, locale: Locale) =>
+    request<{ status: string }>(`/simple/password?${lang(locale)}`, { ...body(passwords), method: "PUT", accept: [400] }),
+  invite: (person: { username: string; name: string; may: May; simple_only: boolean }, locale: Locale) =>
+    request<{ username: string; password: string }>(`/simple/people?${lang(locale)}`, { ...body(person), accept: [400, 403] }),
 
   reports: () => request<ReportList>("/simple/reports"),
   reportChoices: (locale: Locale) => request<ReportChoices>(`/simple/reports/new?${lang(locale)}`, { accept: [403] }),

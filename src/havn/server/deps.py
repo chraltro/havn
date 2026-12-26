@@ -912,17 +912,33 @@ def invalidate_token_cache(token: str | None = None) -> None:
             _token_cache.pop(token, None)
 
 
+#: Who everyone is on a server without sign-in.
+LOCAL_ADMIN = {"username": "local", "role": "admin", "display_name": "Local User"}
+
+
 def _get_user(request: Request) -> dict | None:
-    """Extract and validate user from auth header. Returns None if auth disabled."""
+    """The user a request is from, or None. The local admin when sign-in is off."""
+    from havn.engine.governance.viewer import AGENT_HEADER
+    from havn.server import agent_access
+
+    credential = agent_access.bearer(request)
+    if credential:
+        # Also with sign-in off: the credential takes away, whoever sends it.
+        if not agent_access.may_open(request.method, request.scope["path"]):
+            return None
+        return agent_access.user_for(credential)
+
+    agent = {"agent": True} if request.headers.get(AGENT_HEADER) else {}
     if not _get_auth_enabled():
-        return {"username": "local", "role": "admin", "display_name": "Local User"}
+        return {**LOCAL_ADMIN, **agent}
 
     auth_header = request.headers.get("authorization", "")
     if not auth_header.startswith("Bearer "):
         return None
 
     token = auth_header[7:]
-    return _cached_validate_token(token)
+    user = _cached_validate_token(token)
+    return {**user, **agent} if user and agent else user
 
 
 def _require_user(request: Request) -> dict:
@@ -940,7 +956,7 @@ def _authenticate_websocket(websocket) -> dict | None:
     or a default admin dict if auth is disabled. Returns None if invalid.
     """
     if not _get_auth_enabled():
-        return {"username": "local", "role": "admin", "display_name": "Local User"}
+        return dict(LOCAL_ADMIN)
 
     token = websocket.query_params.get("token", "")
     if not token:
@@ -976,6 +992,9 @@ def _require_permission(request: Request, permission: str) -> dict:
     user = _require_user(request)
     from havn.engine.auth import has_permission
 
+    if user.get("agent_session") and permission != "read":
+        # Whatever the person may do: an agent proposes, and they do it.
+        raise HTTPException(403, "The assistant can only read here")
     if not has_permission(user["role"], permission):
         # Audit the permission denial
         try:
@@ -999,6 +1018,15 @@ def _require_permission(request: Request, permission: str) -> dict:
             pass  # don't break auth flow on audit failure
         raise HTTPException(403, f"Permission denied: {permission}")
     return user
+
+
+def _require_simple_permission(request: Request, permission: str) -> dict:
+    """:func:`_require_permission` for the simple view's own routes, and for nothing else.
+
+    The user it returns reads without the masks made in the simple view: they
+    say what a language model may see, and its pages show people the values.
+    """
+    return {**_require_permission(request, permission), "simple_view": True}
 
 
 # ---------------------------------------------------------------------------
@@ -1036,7 +1064,7 @@ def _governed_relation(user: dict, conn, schema: str, table: str) -> bool:
     try:
         vp = viewer_policies(conn, user, _get_project_dir())
     except Exception:
-        return user.get("role") != "admin"
+        return user.get("role") != "admin" or bool(user.get("agent"))
     key = (schema.lower(), table.lower())
     if key in vp.rows or key in vp.masked or key in vp.opaque:
         return True

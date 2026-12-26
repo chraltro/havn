@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
+import { hasQuery } from "./widgetSource";
 import { useAuth } from "./AuthContext";
 import FocusTrap from "./FocusTrap";
+import WideTable from "./WideTable";
 
 /*
  * Scheduled reports: deliver a dashboard (or one widget) by email and Slack
@@ -303,7 +305,7 @@ function DeliveryHistory({ reportId }) {
   if (rows.length === 0) return <div style={st.history}><span style={st.muted}>No deliveries yet.</span></div>;
   return (
     <div style={st.history}>
-      <table style={st.table}>
+      <WideTable style={st.table}>
         <thead>
           <tr><th style={st.th}>When</th><th style={st.th}>Trigger</th><th style={st.th}>Result</th><th style={st.th}>Channels</th></tr>
         </thead>
@@ -325,7 +327,7 @@ function DeliveryHistory({ reportId }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </WideTable>
     </div>
   );
 }
@@ -347,7 +349,7 @@ function ReportEditor({ report, initial, caps, onClose, onSaved }) {
 
   const set = (patch) => setD(prev => ({ ...prev, ...patch }));
   const queryWidgets = useMemo(
-    () => (full?.widgets || []).filter(w => w.sql_query && !["text", "image", "divider"].includes(w.widget_type)),
+    () => (full?.widgets || []).filter(hasQuery),
     [full],
   );
 
@@ -455,7 +457,7 @@ function ReportEditor({ report, initial, caps, onClose, onSaved }) {
             <div style={st.condRow}>
               <select style={{ ...st.input, flex: 2, minWidth: 140 }} value={d.condition?.widget_id || ""} onChange={e => set({ condition: e.target.value ? { op: "gt", value: "", ...(d.condition || {}), widget_id: e.target.value } : null })} disabled={!full}>
                 <option value="">Always send</option>
-                {queryWidgets.map(w => <option key={w.id} value={w.id}>{w.title || w.widget_type}</option>)}
+                {queryWidgets.map(w => <option key={w.id} value={w.id}>{w.title || w.source_ref || w.widget_type}</option>)}
               </select>
               {d.condition?.widget_id && (
                 <>

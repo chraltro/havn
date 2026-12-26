@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { api } from "./api";
 import { clickable } from "./a11y";
+import WideTable from "./WideTable";
 
 const PAGE_SIZE = 50;
 
@@ -245,7 +246,7 @@ export default function HistoryPanel({ onOpenFile }) {
     <div style={styles.container}>
       {/* Header */}
       <div style={styles.header}>
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+        <div className="havn-run-filters" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
           <div style={styles.viewToggle}>
             <button
               onClick={() => switchView("grouped")}
@@ -319,7 +320,7 @@ export default function HistoryPanel({ onOpenFile }) {
       {!isLoading && viewMode === "grouped" && filteredRuns.length > 0 && (
         <div style={styles.listWrap}>
           {/* Sort header */}
-          <div style={styles.sortHeader}>
+          <div className="havn-run-sort" style={styles.sortHeader}>
             {[
               { key: "run_type", label: "Type", flex: "0 0 80px" },
               { key: "target", label: "Target", flex: "1 1 auto" },
@@ -355,7 +356,7 @@ export default function HistoryPanel({ onOpenFile }) {
               <div key={run.pipeline_run_id}>
                 {/* Pipeline run row */}
                 <div
-                  style={styles.runRow}
+                  className="havn-run-row" style={styles.runRow}
                   onClick={() => toggleExpand(run.pipeline_run_id)}
                   {...clickable(() => toggleExpand(run.pipeline_run_id))}
                   aria-expanded={isExpanded}
@@ -417,7 +418,7 @@ export default function HistoryPanel({ onOpenFile }) {
                       }
 
                       return (
-                        <div key={row.run_id || idx} style={styles.detailRow}>
+                        <div key={row.run_id || idx} className="havn-run-detail" style={styles.detailRow}>
                           <span style={styles.treeLine}>{isLast ? "\u2514" : "\u251C"}</span>
                           <span
                             style={styles.detailTarget}
@@ -504,7 +505,7 @@ export default function HistoryPanel({ onOpenFile }) {
           )}
           {filteredFlat.length > 0 && (
             <>
-              <table style={styles.table}>
+              <WideTable style={styles.table}>
                 <thead>
                   <tr>
                     {[
@@ -583,7 +584,7 @@ export default function HistoryPanel({ onOpenFile }) {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </WideTable>
               {hasMoreFlat && (
                 <div style={{ textAlign: "center", padding: "12px" }}>
                   <button

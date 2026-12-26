@@ -1,32 +1,59 @@
 """How a widget is drawn, and which forms suit what it holds.
 
-A *form* is what a person chooses between: a figure, a line, columns, bars
-per name, or a table. It is stored as the ``widget_type`` and ``chart_type``
-every widget has, so the two front ends mean the same thing by it.
+A *form* is what a person chooses between: a figure, a line, columns, a split
+shown as stacks or lines, bars per name, a pie, or a table. It is stored as the
+``widget_type`` and ``chart_type`` every widget has, so the two front ends mean
+the same thing by it. What a chart of an answer is drawn from is worked out in
+:mod:`.pictures`.
 """
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
-FORMS = ("figure", "line", "column", "bars", "table")
+#: Lengths of time a tile can show its numbers in, shortest first.
+STEPS = ("day", "week", "month", "quarter", "year")
+
+#: Forms that show one series per name: ``lines`` is a line for each, and ``line`` one for all of them together.
+SPLITS = ("stacked", "grouped", "stacked100", "lines")
+#: Forms whose pieces are read as parts of a sum.
+SUMS = ("stacked", "stacked100", "pie")
+FORMS = ("figure", "line", "column", "combo", *SPLITS, "bars", "pie", "table")
 SIZES = ("small", "wide")
 
 #: Grid columns of a dashboard, and what a small and a wide tile take of them.
 GRID_COLUMNS = 24
 WIDTH = {"small": 8, "wide": 16}
-HEIGHT = {"figure": 4, "line": 5, "column": 5, "bars": 5, "table": 5}
+HEIGHT = {"figure": 4, **{f: 5 for f in FORMS if f != "figure"}}
 
-_STORED = {"figure": ("kpi", None), "line": ("chart", "line"), "column": ("chart", "bar"),
-           "bars": ("chart", "hbar"), "table": ("table", None)}
-_LINES = {"line", "area", "stacked_area", "sparkline"}
-_COLUMNS = {"bar", "grouped", "stacked", "stacked100", "combo", "waterfall"}
-_BARS = {"hbar", "pie", "donut", "treemap", "funnel"}
+_STORED = {"figure": ("kpi", None), "line": ("chart", "line"), "column": ("chart", "bar"), "combo": ("chart", "combo"),
+           "stacked": ("chart", "stacked"), "grouped": ("chart", "grouped"), "stacked100": ("chart", "stacked100"),
+           "lines": ("chart", "line"), "bars": ("chart", "hbar"), "pie": ("chart", "pie"), "table": ("table", None)}
+_LINES = {"line", "area", "sparkline"}
+_COLUMNS = {"bar", "waterfall"}
+_BARS = {"hbar", "treemap", "funnel"}
+_SAME = {"stacked": "stacked", "stacked_area": "stacked", "grouped": "grouped", "stacked100": "stacked100",
+         "combo": "combo", "pie": "pie", "donut": "pie"}
+
+#: Rows of a table or bars on a tile, at most.
+MAX_ROWS = 500
+
+#: Leaving out this many names or fewer saves no room worth the question of which they are.
+SPARE = 2
+#: Names in an order of their own, such as weekdays, months or hours, that are always all shown.
+OWN_ORDER = 31
 
 
 def stored_as(form: str) -> tuple[str, str | None]:
-    """``(widget_type, chart_type)`` for ``form``."""
+    """``(widget_type, chart_type)`` for ``form``. ``lines`` is also told apart in the widget's settings: :func:`with_form`."""
     return _STORED[form]
+
+
+def with_form(config: dict, form: str) -> dict:
+    """``config`` of a widget shown as ``form``."""
+    kept = {k: v for k, v in config.items() if k != "split"}
+    return {**kept, "split": True} if form == "lines" else kept
 
 
 def form_of(widget: dict, *, timed: bool) -> str | None:
@@ -40,42 +67,195 @@ def form_of(widget: dict, *, timed: bool) -> str | None:
         return "figure"
     if kind == "chart":
         if chart in _LINES:
-            return "line" if timed else "bars"
+            if not timed:
+                return "bars"
+            return "lines" if (widget.get("config") or {}).get("split") else "line"
         if chart in _COLUMNS:
             return "column" if timed else "bars"
-        return "bars" if chart in _BARS else "table"
+        return "bars" if chart in _BARS else _SAME.get(str(chart), "table")
     return "table" if kind == "table" else None
 
 
-def forms_for(shape: dict) -> list[str]:
-    """The forms an answer can take, from its ``spec``."""
+# ---------------------------------------------------------------------------
+# What an answer holds
+# ---------------------------------------------------------------------------
+
+
+def _chart(shape: dict) -> dict:
+    chart = shape.get("chart")
+    return chart if isinstance(chart, dict) else {}
+
+
+def _names(value: Any) -> list[str]:
+    return [str(v) for v in (value if isinstance(value, list) else [value]) if v]
+
+
+def metrics_of(shape: dict) -> list[str]:
+    """The answer's metrics, the ones its chart is of first."""
+    named = [str(m) for m in (shape.get("spec") or {}).get("metrics") or []]
+    first = [m for m in _names(_chart(shape).get("y")) if m in named]
+    return [*dict.fromkeys(first), *(m for m in named if m not in first)]
+
+
+def axes_of(shape: dict) -> tuple[str | None, str | None]:
+    """``(along, split)``: what stands along the axis of the answer's chart and what makes its series,
+    each the length of time or a dimension. The chart's own words decide where they fit the answer."""
+    spec, chart = shape.get("spec") or {}, _chart(shape)
+    dims, grain = [str(d) for d in spec.get("dimensions") or []], spec.get("grain")
+    x, series = chart.get("x"), chart.get("series")
+    if grain and not (x in dims and series == grain):
+        return grain, series if series in dims else next((d for d in dims if d != x), dims[0] if dims else None)
+    if grain:
+        return x, grain
+    along = x if x in dims else next((d for d in dims if d != series), None)
+    return along, series if series in dims and series != along else next((d for d in dims if d != along), None)
+
+
+def names_of(shape: dict) -> str | None:
+    """The dimension of a chart with one bar or slice per name."""
+    dims = [str(d) for d in (shape.get("spec") or {}).get("dimensions") or []]
+    chart = _chart(shape)
+    return next((chart[k] for k in ("x", "series") if chart.get(k) in dims), dims[0] if dims else None)
+
+
+def adds_up(shape: dict, metrics: dict | None = None, name: str | None = None) -> bool:
+    """Whether the answer's number for a whole is the sum of its parts. Only then can parts be stacked or make a pie.
+
+    A share, an average or a count of different things is not. ``metrics`` are
+    the definitions; without them only a number in percent is known to be none.
+    """
+    from havn.engine.wizard import parts
+
+    name = name or next(iter(metrics_of(shape)), "")
+    if name == next(iter((shape.get("spec") or {}).get("metrics") or []), None):
+        unit = shape.get("unit")
+        if any("%" in str(u) for u in (unit.values() if isinstance(unit, dict) else [unit])):
+            return False
+    metric = (metrics or {}).get(name)
+    return metric is None or parts.is_sum(metric.measure)
+
+
+def forms_for(shape: dict, metrics: dict | None = None) -> list[str]:
+    """The forms an answer can take, from its ``spec``; with the metrics' definitions, only those that are true of them."""
     spec = shape.get("spec") or {}
+    dims, several = spec.get("dimensions") or [], len(spec.get("metrics") or []) > 1
     forms = ["figure"]
     if spec.get("grain"):
         forms += ["column", "line"]
-    if spec.get("dimensions"):
-        forms.append("bars")
+        if several and not dims:
+            forms += ["combo", "stacked"]
+    if dims and (spec.get("grain") or len(dims) > 1):
+        forms += SPLITS if spec.get("grain") else SPLITS[:3]
+    if dims:
+        forms += ["bars", "pie"]
+    if any(f in SUMS for f in forms) and not all(
+            adds_up(shape, metrics, m) for m in (metrics_of(shape)[:1] if dims else metrics_of(shape))):
+        forms = [f for f in forms if f not in SUMS]
     return [*forms, "table"]
 
 
-def default_form(shape: dict) -> str:
-    """Per customer or product: bars. Over time: what the answer's own chart is. A single number: a figure."""
-    spec = shape.get("spec") or {}
-    kind = str((shape.get("chart") or {}).get("type") or "")
-    if spec.get("dimensions"):
-        return "bars"
-    if spec.get("grain"):
-        return "line" if kind == "line" else "column"
+def default_form(shape: dict, metrics: dict | None = None) -> str:
+    """The form that shows the question: what the answer's own chart is, as far as its numbers can be drawn that way."""
+    spec, chart = shape.get("spec") or {}, _chart(shape)
+    dims, grain, kind = spec.get("dimensions") or [], spec.get("grain"), str(chart.get("type") or "")
+    can = forms_for(shape, metrics)
+    if kind in ("table", "pie", "combo") and kind in can:
+        return kind
+    if dims:
+        # One number per name: the chart has names along its axis and nothing that splits them.
+        if not chart or (chart.get("x") in dims and not chart.get("series")) or not (grain or len(dims) > 1):
+            return "bars"
+        wanted = {"line": "lines", "bar": "stacked"}.get(kind, kind)
+        return next((f for f in (wanted, "lines", "grouped") if f in can), "bars")
+    if grain:
+        return kind if kind in ("line", "stacked") and kind in can else "column"
     return "figure"
 
 
 def default_size(form: str) -> str:
-    return "wide" if form in ("line", "column") else "small"
+    return "small" if form in ("figure", "bars", "pie", "table") else "wide"
 
 
-def fit_form(shape: dict, form: Any) -> str:
+def fit_form(shape: dict, form: Any, metrics: dict | None = None) -> str:
     """``form`` when the data can take it, else the one havn would pick."""
-    return str(form) if form in forms_for(shape) else default_form(shape)
+    return str(form) if form in forms_for(shape, metrics) else default_form(shape, metrics)
+
+
+def _count(value: Any) -> int | None:
+    return min(value, MAX_ROWS) if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
+
+
+def _asked_last(shape: dict) -> int | None:
+    """How many the question named from the other end as well ("the 3 largest and the 3 smallest")."""
+    return _count(_chart(shape).get("bottom"))
+
+
+#: Forms someone asks for by name, and does not get another one instead of without being told.
+NAMED = ("pie", "stacked100", "stacked", "combo")
+
+
+def why_not(shape: dict, form: str, metrics: dict | None = None) -> str | None:
+    """Why an answer cannot be drawn as ``form``, as the last part of a text's id; None when it can."""
+    if form in forms_for(shape, metrics):
+        return None
+    spec = shape.get("spec") or {}
+    if form in SUMS and not adds_up(shape, metrics):
+        return "share"
+    if form == "combo" or (form == "stacked" and not spec.get("dimensions")):
+        return "time" if not spec.get("grain") else "one"
+    return "whole"
+
+
+def asked_rows(shape: dict) -> int | None:
+    """How many rows the question named ("the 20 largest"), from both ends together; None when it named no number."""
+    from havn.engine.wizard.answers import RESULT_ROW_CAP
+
+    spec, top, last = shape.get("spec") or {}, _chart(shape).get("top"), _asked_last(shape)
+    if not top and not last and not spec.get("grain") and spec.get("dimensions"):
+        top = spec.get("limit") if (spec.get("limit") or RESULT_ROW_CAP) < RESULT_ROW_CAP else None
+    top = _count(top)
+    return min((top or last) + last, MAX_ROWS) if last else top
+
+
+def ends(shape: dict, total: int, order: str, most: int, rows: int | None = None) -> tuple[int, int]:
+    """``(from the start, from the end)``: how many of ``total`` names in ``order`` are shown.
+
+    ``rows`` is a number someone chose here, and goes before the question's. Where nobody named one it is ``most``,
+    but a list in an order of its own is whole, and so is one that would lose only a name or two.
+    """
+    asked, last = rows or asked_rows(shape), _asked_last(shape)
+    if asked is None:
+        whole = total <= most + SPARE or (order == "own" and total <= OWN_ORDER)
+        return (total if whole else most), 0
+    if asked >= total:
+        return total, 0
+    if not last:
+        return asked, 0
+    # Someone who chose another number of rows here still gets some from each end.
+    last = min(last, asked // 2) if rows else min(last, asked - 1)
+    return asked - last, last
+
+
+def cut(items: list, shown: tuple[int, int]) -> list:
+    """``items`` with only the ends :func:`ends` says."""
+    first, last = shown
+    return [*items[:first], *(items[-last:] if last else [])]
+
+
+def few(items: list, most: int, order: str | None = None, both: Any = None) -> list:
+    """``items`` where there is room for ``most``: whole where that is a name or two more, or a year of months, and
+    with both ends where both were asked for."""
+    if len(items) <= most + SPARE or (order == "own" and len(items) <= 12):
+        return list(items)
+    return cut(items, (most - most // 2, most // 2) if both else (most, 0))
+
+
+def rows_of(widget: dict, shape: dict) -> int | None:
+    """How many rows a widget shows of its answer: what someone chose, else what the question named."""
+    chosen = (widget.get("config") or {}).get("rows")
+    if isinstance(chosen, int) and not isinstance(chosen, bool) and chosen > 0:
+        return min(chosen, MAX_ROWS)
+    return asked_rows(shape)
 
 
 def size_of(position: dict | None) -> str:
@@ -83,3 +263,40 @@ def size_of(position: dict | None) -> str:
         return "wide" if float((position or {}).get("w") or 0) > GRID_COLUMNS / 2 else "small"
     except (TypeError, ValueError):
         return "small"
+
+
+def steps_for(shape: dict) -> list[str]:
+    """What an answer with a time in it can be shown per: its own length of time and every longer one.
+
+    A shorter one is not there: rows per month hold nothing about a week.
+    """
+    grain = (shape.get("spec") or {}).get("grain")
+    return list(STEPS[STEPS.index(grain):]) if grain in STEPS else []
+
+
+def fit_step(shape: dict, step: Any) -> str | None:
+    """``step`` when the data can be shown per it, else the answer's own; None without a time."""
+    steps = steps_for(shape)
+    return str(step) if step in steps else steps[0] if steps else None
+
+
+#: How a title says which length of time it is per.
+_PER = {
+    "nb": {"day": "dag", "week": "uke", "month": "måned", "quarter": "kvartal", "year": "år"},
+    "en": {"day": "day", "week": "week", "month": "month", "quarter": "quarter", "year": "year"},
+}
+
+
+def title_per(title: str, own: str | None, step: str | None, locale: str) -> str:
+    """``title`` with "per month" as "per year" when a tile shows its answer per year."""
+    words = _PER.get(locale, _PER["en"])
+    if not own or not step or own == step or own not in words:
+        return title
+    return re.sub(rf"\b(per|og|and) {words[own]}\b", lambda m: f"{m[1]} {words[step]}", title)
+
+
+def title_rows(title: str, asked: int | None, rows: int | None) -> str:
+    """``title`` with "the 20 largest" as "the 5 largest" when a tile shows five of them."""
+    if not asked or not rows or asked == rows:
+        return title
+    return re.sub(rf"(?<![\d.,]){asked}(?![\d.,%])", str(rows), title, count=1)

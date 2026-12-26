@@ -1065,8 +1065,9 @@ def _backup_via_server(
 
     from rich.markup import escape
 
-    from havn.cli.query import _pid_alive, _server_error_message
+    from havn.cli.query import _pid_alive
     from havn.engine.backup import BackupError, move_backup
+    from havn.engine.server_client import error_message
     from havn.textio import read_project_text
 
     def fail(message: str) -> typer.Exit:
@@ -1110,7 +1111,7 @@ def _backup_via_server(
             entry = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         try:
-            detail = _server_error_message(e.read().decode("utf-8"))
+            detail = error_message(e.read().decode("utf-8"), 0)
         except Exception:
             detail = str(e)
         if e.code in (401, 403):

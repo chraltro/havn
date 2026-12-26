@@ -31,10 +31,13 @@ export type ChartType = (typeof CHART_TYPES)[number]["id"];
 
 /** What a saved widget may say about how its chart looks. Every key is optional and may be null. */
 export interface ChartConfig {
-  palette?: string | null;
+  /** One of PALETTES, or colours of its own in the order of the series. */
+  palette?: string | string[] | null;
   seriesColors?: Record<string, string> | null;
   bgColor?: string | null;
   showGridlines?: boolean | null;
+  /** The key to the colours of several series. It is there unless this is false. */
+  showLegend?: boolean | null;
   gridlineStyle?: string | null;
   gridlineColor?: string | null;
   numberFormat?: string | null;

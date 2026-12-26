@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useCopy } from "../context";
+import { choosePeriod } from "../dashboards";
 import { PENDING_AFTER_MS } from "../motion";
 import Button from "../parts/Button";
 import Delayed from "../parts/Delayed";
@@ -49,6 +50,11 @@ export default function Wizard({ id }: { id: string }) {
 
   // A conversation with nothing left to say leads on by itself.
   const forward = w.view?.step.props?.forward as string | undefined;
+  const period = w.view?.step.props?.period as { dashboard: string; id: string } | undefined;
+  useEffect(() => {
+    if (period) choosePeriod(period.dashboard, period.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [period?.dashboard, period?.id]);
   useEffect(() => {
     if (forward) navigate(forward, { replace: true });
   }, [forward]);

@@ -1,0 +1,26 @@
+connector: postgres
+label: {nb: PostgreSQL-database, en: PostgreSQL database}
+description:
+  nb: Tabeller fra en database. Den som drifter databasen, vet adressen og innloggingen.
+  en: Tables from a database. Whoever runs the database knows its address and login.
+aliases: [postgres, postgresql, postgre, supabase, neon, timescale]
+many: true
+default_tables: []
+guide:
+  title: {nb: Dette trenger du, en: What you need}
+  steps:
+    - text:
+        nb: Be om en bruker som bare kan lese. havn endrer aldri noe i databasen.
+        en: Ask for a user that can only read. havn never changes anything in the database.
+    - text:
+        nb: Databasen må slippe inn serveren som havn kjører på.
+        en: The database has to let in the server that havn runs on.
+fields:
+  - {name: host, label: {nb: Adressen til databasen, en: Database address}, required: true, prefill: false}
+  - {name: port, label: {nb: Port, en: Port}}
+  - {name: database, label: {nb: Navnet på databasen, en: Database name}, required: true}
+  - {name: user, label: {nb: Brukernavn, en: Username}, required: true, prefill: false}
+  - {name: password, label: {nb: Passord, en: Password}, required: true}
+  - name: schema
+    label: {nb: Skjema, en: Schema}
+    help: {nb: La det stå hvis du ikke har fått beskjed om noe annet., en: Leave it as it is unless you were told otherwise.}

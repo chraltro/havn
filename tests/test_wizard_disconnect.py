@@ -13,7 +13,7 @@ from tests.test_wizard_new_question import connect_sample, relations, step_to
 from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
     answer,
     client_for,
-    decisions_of,
+    load_tables,
     project,
     provider,
     query,
@@ -41,14 +41,17 @@ def start(c, kind: str, **more) -> dict:
 def ready_answer(c, playbook: str = "revenue_per_month") -> str:
     body = step_to(c, start(c, "new_question"), "continue", {"selected": [playbook]}, expect="plan_review")
     body = step_to(c, body, "build", expect="result")
-    body = step_to(c, body, "confirm", expect="schedule")
-    step_to(c, body, "save", {"selected": "daily"}, expect="question_done")
+    body = step_to(c, body, "confirm")
+    if body["step"]["state"] == "schedule":  # Only for the first answer from a source.
+        step_to(c, body, "save", {"selected": "daily"}, expect="question_done")
     return c.get("/api/simple/home").json()["answers"][0]["slug"]
 
 
 def connect_tripletex(c, body: dict) -> dict:
-    body = step_to(c, body, "test", {"fields": {"api_token": API_TOKEN, "start_date": "2025-01-01"}}, expect="column_review")
-    return step_to(c, body, "save", {"decisions": decisions_of(body["step"])}, expect="source_done")
+    body = step_to(c, body, "test", {"fields": {"api_token": API_TOKEN, "start_date": "2025-01-01"}}, expect="choose_tables")
+    done = load_tables(c, body)
+    assert done["step"]["state"] == "source_done", done["step"]
+    return done
 
 
 def disconnect(c, name: str) -> dict:
@@ -61,26 +64,78 @@ def visibility_rows() -> set[tuple[str, str]]:
     return set(query("SELECT DISTINCT schema_name, table_name FROM _havn.ai_column_visibility"))
 
 
+def to_switch(c) -> dict:
+    """From the sample company to the step that says what happens to its answers with the real books."""
+    body = step_to(c, start(c, "new_source"), "continue", {"selected": ["tripletex"]}, expect="slot_taken")
+    # Before a token is asked for, it says what this does.
+    assert "Sample company" in body["step"]["props"]["text"]
+    assert [a["id"] for a in body["step"]["actions"] if a["kind"] == "primary"] == ["continue"]
+    body = step_to(c, body, "continue", expect="credentials")
+    body = step_to(c, body, "test", {"fields": {"api_token": API_TOKEN, "start_date": "2025-01-01"}}, expect="choose_tables")
+    return load_tables(c, body)
+
+
+def files_of(project) -> dict:  # noqa: F811
+    return {p.relative_to(project).as_posix(): p.read_bytes() for d in ("transform", "metrics", "ingest", "orchestration", ".havn/wizard/answers")
+            for p in (project / d).rglob("*") if p.is_file()} | {
+        n: (project / n).read_bytes() for n in ("project.yml", ".havn/wizard/connections.json", ".havn/wizard/providers.json")}
+
+
 def test_the_sample_company_makes_way_for_the_real_books(project, provider, fake):  # noqa: F811
     with client_for(project) as c:
         connect_sample(c)
-        ready_answer(c)
-        body = step_to(c, start(c, "new_source"), "continue", {"selected": ["tripletex"]}, expect="slot_taken")
-        step = body["step"]
-        # Before a token is asked for, and with what goes away named.
-        assert not fake.calls and "Sample company" in step["props"]["text"]
-        assert step["props"]["groups"] == [{"title": "These answers go away", "items": ["Revenue per month"]}]
-        assert [a["id"] for a in step["actions"] if a["kind"] == "primary"] == ["clear"]
-        assert step_to(c, body, "back", expect="choose_source") and relations("landing") == DEMO_TABLES
+        slug = ready_answer(c)
+        ready_answer(c, "outstanding_per_customer")
+        ready_answer(c, "bank_balance_per_month")  # needs the opening balance, which Tripletex does not mark
+        before, sample = files_of(project), query("SELECT * FROM gold.revenue_by_month ORDER BY ALL")
 
-        body = step_to(c, start(c, "new_source"), "continue", {"selected": ["tripletex"]}, expect="slot_taken")
-        body = step_to(c, body, "clear", expect="credentials")
-        assert relations("landing") == relations("bronze") == relations("gold") == set()
-        assert not visibility_rows() and not answers.list_answers(project)
-        connect_tripletex(c, body)
+        body = to_switch(c)
+        assert body["step"]["state"] == "switch", body["step"]
+        named = {g["title"]: g["items"] for g in body["step"]["props"]["groups"]}
+        assert sum(len(v) for v in named.values()) == 3 and "Revenue per month" in json.dumps(named)
+        assert next(v for k, v in named.items() if "cannot be calculated" in k) == ["Bank balance per month"], named
+        assert files_of(project) == before and relations("landing") == DEMO_TABLES, "nothing has changed before the answer"
+        step_to(c, body, "keep", expect="cancelled")
+        assert files_of(project) == before and API_TOKEN not in (project / ".env").read_text()
+
+        done = step_to(c, to_switch(c), "switch", expect="source_done")
+        assert "Prøveselskapet" in done["step"]["props"]["text"]
+        home = c.get("/api/simple/home?locale=en").json()
+        assert [s["connector"] for s in home["sources"]] == ["tripletex"]
+        assert not relations("landing") & DEMO_TABLES
         assert "landing.tripletex_customer" in (project / "transform/bronze/acc_customer.sql").read_text()
-        assert [s["connector"] for s in c.get("/api/simple/home").json()["sources"]] == ["tripletex"]
+        assert slug in [a["slug"] for a in home["answers"]]
+        now = query("SELECT * FROM gold.revenue_by_month ORDER BY ALL")
+        assert now and now != sample
+        kept = next(a for a in answers.list_answers(project) if a["slug"] == slug)
+        assert all(s.startswith("landing.tripletex_") for s in kept["sources"]), kept["sources"]
+        (job,) = (project / "orchestration").glob("*.yml")
+        assert job.name == "simple-tripletex.yml"
+        assert yaml.safe_load(job.read_text())["targets"][0] == "ingest/connector_tripletex.py"
+        assert not (project / "ingest/connector_demo_accounting.py").exists()
+
+
+@pytest.mark.parametrize("when", ["build", "commit"])
+def test_a_switch_that_fails_leaves_the_old_books(project, provider, fake, monkeypatch, when):  # noqa: F811
+    from havn.engine.wizard.flows import new_source
+
+    with client_for(project) as c:
+        connect_sample(c)
         ready_answer(c)
+        before, rows = files_of(project), query("SELECT * FROM gold.revenue_by_month ORDER BY ALL")
+        body = to_switch(c)
+
+        def fail(*args, **kwargs):
+            raise RuntimeError("the disk is full")
+
+        monkeypatch.setattr(new_source, "_build" if when == "build" else "_only_on_request", fail)
+        body = settle(c, answer(c, body, "switch").json())
+        assert body["step"]["state"] == "problem", body["step"]
+        now = files_of(project)
+        assert {k for k in before.keys() | now.keys() if before.get(k) != now.get(k)} == set()
+        assert relations("landing") == DEMO_TABLES
+        assert query("SELECT * FROM gold.revenue_by_month ORDER BY ALL") == rows
+        assert query("SELECT count(*) FROM bronze.acc_customer") == [(40,)]
 
 
 def test_a_real_system_is_not_removed_in_passing(project, provider, fake):  # noqa: F811

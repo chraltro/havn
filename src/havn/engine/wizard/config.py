@@ -14,9 +14,10 @@
         router_timeout: 60
         builder_timeout: 300
         builder_max_tokens: 12000
-        max_repair_rounds: 1
+        max_repair_rounds: 2
         sample_rows: 5
         monthly_token_cap: 0    # 0 = no cap
+        share_results: true     # results may be sent: figures of an answer, what the model looks up, lists of values
 
 Read from ``config._raw`` with a default for every absent key, so a project
 without these sections loads and the simple view is simply off.
@@ -47,9 +48,10 @@ class WizardConfig:
     router_timeout: float = 60.0
     builder_timeout: float = 300.0
     builder_max_tokens: int = 12000
-    max_repair_rounds: int = 1
+    max_repair_rounds: int = 2
     sample_rows: int = 5
     monthly_token_cap: int = 0
+    share_results: bool = True
 
     def public(self) -> dict:
         """What ``GET /api/simple/config`` may say: three keys, nothing else."""
@@ -104,6 +106,7 @@ def parse_wizard_config(raw: dict | None) -> WizardConfig:
         max_repair_rounds=_num(wz, "max_repair_rounds", base.max_repair_rounds, int),
         sample_rows=_num(wz, "sample_rows", base.sample_rows, int),
         monthly_token_cap=_num(wz, "monthly_token_cap", base.monthly_token_cap, int),
+        share_results=_bool(wz.get("share_results"), base.share_results),
     )
 
 
@@ -112,25 +115,62 @@ def load_wizard_config(config: Any) -> WizardConfig:
     return parse_wizard_config(getattr(config, "_raw", None) or {})
 
 
+def wizard_ai_config(config: Any, tier: str, wizard: WizardConfig):
+    """The project's ``ai:`` settings with the wizard's model and limits for ``tier``.
+
+    A project that names no provider gets Claude Code. ``havn ask`` picks the
+    Anthropic API when it finds a key, and another CLI when Claude Code is not
+    installed; here the default models are Claude's, and which account pays is
+    for project.yml to say, so neither happens.
+    """
+    from havn.engine.ai.config import AGENT_CLIS, parse_ai_config
+
+    raw = dict((getattr(config, "_raw", None) or {}).get("ai") or {})
+    named = str(raw.get("provider") or "").strip().lower()
+    if not named and not raw.get("base_url") and not raw.get("api_key_env"):
+        named = raw["provider"] = "agent"
+    if named == "agent" and not raw.get("agent"):
+        raw["agent"] = "claude"
+    ai = parse_ai_config(raw)
+    models = raw.get("wizard") or {}
+    model = wizard.router_model if tier == "router" else wizard.builder_model
+    if ai.provider == "agent" and ai.agent in AGENT_CLIS and ai.agent != "claude":
+        # The wizard's default models are Claude's, which another vendor's CLI refuses.
+        model = str(models.get(f"{tier}_model") or raw.get("model") or "")
+    if tier == "router":
+        return dataclasses.replace(ai, model=model, timeout=wizard.router_timeout)
+    return dataclasses.replace(ai, model=model, timeout=wizard.builder_timeout, max_tokens=wizard.builder_max_tokens)
+
+
+def provider_name(config: Any) -> dict:
+    """Which language model service the simple view uses, for an administrator to read."""
+    ai = wizard_ai_config(config, "router", load_wizard_config(config))
+    if ai.provider != "agent":
+        from urllib.parse import urlparse
+
+        return {"provider": ai.provider, "name": urlparse(ai.base_url).hostname or ai.provider, "ready": bool(ai.api_key) or ai.is_local}
+    import shutil
+
+    names = {"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI"}
+    return {"provider": "agent", "name": names[ai.agent], "ready": shutil.which(ai.agent) is not None}
+
+
 def provider_for(tier: str, config: Any, wizard: WizardConfig | None = None):
     """The language model provider for ``tier`` (``router`` or ``builder``).
 
-    The project's ``ai:`` settings decide the provider (with ``provider:
-    agent`` this is Claude Code); the wizard settings decide model, timeout
-    and, for the builder, the output budget.
+    The project's ``ai:`` settings decide the provider, Claude Code when they
+    name none; the wizard settings decide model, timeout and, for the builder,
+    the output budget.
     """
-    from havn.engine.ai.config import load_ai_config
     from havn.engine.ai.providers import provider_from_config
 
     if tier not in TIERS:
         raise WizardConfigError(f"unknown tier {tier!r}")
     wizard = wizard or load_wizard_config(config)
-    ai = load_ai_config(config=config)
-    if tier == "router":
-        ai = dataclasses.replace(ai, model=wizard.router_model, timeout=wizard.router_timeout)
-    else:
-        ai = dataclasses.replace(
-            ai, model=wizard.builder_model, timeout=wizard.builder_timeout,
-            max_tokens=wizard.builder_max_tokens,
-        )
-    return provider_from_config(ai)
+    return provider_from_config(wizard_ai_config(config, tier, wizard))
+
+
+def model_name(config: Any) -> str | None:
+    """"Claude" when that is what the project uses; another model is called the language model."""
+    ai = wizard_ai_config(config, "builder", load_wizard_config(config))
+    return "Claude" if ai.provider == "anthropic" or (ai.provider == "agent" and ai.agent == "claude") else None

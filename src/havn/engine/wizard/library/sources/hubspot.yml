@@ -1,0 +1,52 @@
+connector: hubspot
+label: {nb: HubSpot, en: HubSpot}
+description:
+  nb: Kontakter, firmaer og avtaler fra HubSpot.
+  en: Contacts, companies and deals from HubSpot.
+aliases: [hubspot, hub spot]
+default_tables: [hubspot_companies, hubspot_deals]
+config: {objects: "contacts,companies,deals,tickets,products,line_items"}
+# What each table is called on the table step. One that is not listed is not offered.
+tables:
+  hubspot_contacts:
+    label: {nb: Kontakter, en: Contacts}
+    description:
+      nb: "Personene i CRM-et, med kontaktopplysninger."
+      en: "The people in the CRM, with contact details."
+  hubspot_companies:
+    label: {nb: Selskaper, en: Companies}
+    description:
+      nb: "Selskapene dere følger opp."
+      en: "The companies you follow up."
+  hubspot_deals:
+    label: {nb: Salgsmuligheter, en: Deals}
+    description:
+      nb: "Salgsmuligheter med beløp, fase og dato."
+      en: "Deals with amount, stage and date."
+  hubspot_tickets:
+    label: {nb: Henvendelser, en: Tickets}
+    description:
+      nb: "Henvendelser til kundeservice."
+      en: "Requests to customer service."
+  hubspot_products:
+    label: {nb: Varer, en: Products}
+    description:
+      nb: "Varene som kan legges på en salgsmulighet."
+      en: "The products that can be put on a deal."
+  hubspot_line_items:
+    label: {nb: Varelinjer, en: Line items}
+    description:
+      nb: "Hva hver salgsmulighet består av."
+      en: "What each deal is made up of."
+guide:
+  title: {nb: Dette trenger du, en: What you need}
+  steps:
+    - text:
+        nb: En tilgangsnøkkel fra en privat app i HubSpot, med lesetilgang til kontakter og til det du vil hente. En superadministrator i HubSpot kan lage den.
+        en: An access token from a private app in HubSpot that can read contacts and whatever you want to load. A super admin in HubSpot can create it.
+fields:
+  - {name: api_key, label: {nb: Tilgangsnøkkel, en: Access token}, required: true}
+errors:
+  refused:
+    nb: HubSpot godtok ikke nøkkelen, eller den mangler lesetilgang til kontakter eller til noe av det du valgte.
+    en: HubSpot did not accept the token, or it cannot read contacts or something you chose.

@@ -45,7 +45,7 @@ export function DetailPanel({ modelName, runId, runs, snapshotsByRun, onClose, o
   }
 
   return (
-    <div style={ds.panel}>
+    <div className="havn-dag-detail" style={ds.panel}>
       <div style={ds.panelHeader}>
         <span style={ds.panelTitle}>{modelName}</span>
         <button onClick={onClose} style={ds.closeBtn} aria-label="Close snapshot panel" title="Close">{"\u00D7"}</button>

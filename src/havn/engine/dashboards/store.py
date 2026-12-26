@@ -9,17 +9,22 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+import time
+from collections.abc import Callable
+from typing import Any, TypeVar
 
 import duckdb
 
 from havn.engine.dashboards.forms import (
     GRID_COLUMNS,
     HEIGHT,
+    MAX_ROWS,
     WIDTH,
     default_size,
     fit_form,
+    steps_for,
     stored_as,
+    with_form,
 )
 from havn.engine.dashboards.queries import load_dashboard
 
@@ -31,6 +36,10 @@ MAX_TITLE = 80
 #: More than this on one page is a report, and slow to open.
 MAX_ANSWER_TILES = 24
 
+#: How often a write is tried when someone else is writing to the same dashboard, and the wait between.
+ATTEMPTS, PAUSE_S = 5, 0.1
+
+_T = TypeVar("_T")
 _REF_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,119}")
 _WIDGET_COLUMNS = ("widget_type", "chart_type", "title", "sql_query", "config", "position", "filters",
                    "cache_ttl", "sort_order", "source", "source_ref")
@@ -161,6 +170,42 @@ def update_settings(conn: duckdb.DuckDBPyConnection, dashboard_id: str, changes:
                  [json.dumps({k: v for k, v in settings.items() if v is not None}), dashboard_id])
 
 
+def all_or_nothing(conn: duckdb.DuckDBPyConnection, write: Callable[[], _T]) -> _T:
+    """Run ``write`` in one transaction. Tried again when someone else was writing to the same rows at that moment."""
+    for left in reversed(range(ATTEMPTS)):
+        conn.execute("BEGIN TRANSACTION")
+        try:
+            result = write()
+            conn.execute("COMMIT")
+            return result
+        except BaseException as e:
+            try:
+                conn.execute("ROLLBACK")
+            except duckdb.Error:
+                pass  # a commit that failed has ended the transaction
+            if not (isinstance(e, duckdb.TransactionException) and left):
+                raise
+            time.sleep(PAUSE_S)
+    raise AssertionError("unreachable")
+
+
+def show_on_front(conn: duckdb.DuckDBPyConnection, dashboard_id: str) -> None:
+    """Make it the one the simple view's front page shows. The last one chosen is, so no other has to be changed."""
+    from datetime import datetime, timezone
+
+    update_settings(conn, dashboard_id, {"front": datetime.now(timezone.utc).isoformat()})
+
+
+def front_of(dashboards: list[dict], answers: set[str]) -> dict | None:
+    """The one the front page shows: the last one chosen for it, else the first one made with an answer on it.
+
+    ``dashboards`` in the order they were made, ``answers`` the slugs of the saved ones.
+    """
+    fit = [d for d in dashboards if d["widgets"] and (
+        d["settings"].get("front") or any(source_of(w) == "answer" and w["source_ref"] in answers for w in d["widgets"]))]
+    return max(fit, key=lambda d: str(d["settings"].get("front") or ""), default=None)
+
+
 # ---------------------------------------------------------------------------
 # Titles and the grid
 # ---------------------------------------------------------------------------
@@ -243,26 +288,48 @@ def save_order(conn: duckdb.DuckDBPyConnection, dashboard_id: str, widgets: list
         update_widget(conn, dashboard_id, w["id"], {"position": places[w["id"]], "sort_order": i})
 
 
-def reorder(conn: duckdb.DuckDBPyConnection, d: dict, order: list[str]) -> None:
-    """Put the widgets in ``order``. One the caller did not name stays after the one it stood behind."""
+def placed(was: list[str], order: list[str]) -> list[str]:
+    """``was`` in ``order``. One that ``order`` does not name stays after the one it stood behind."""
     place = {widget_id: i for i, widget_id in enumerate(order)}
     keys, last = {}, -1
-    was = in_reading_order(d)
-    for n, w in enumerate(was):
-        last = place.get(w["id"], last)
-        keys[w["id"]] = (last, w["id"] not in place, n)
-    now = sorted(was, key=lambda w: keys[w["id"]])
-    if [w["id"] for w in now] != [w["id"] for w in was]:
-        save_order(conn, d["id"], now)
+    for n, widget_id in enumerate(was):
+        last = place.get(widget_id, last)
+        keys[widget_id] = (last, widget_id not in place, n)
+    return sorted(was, key=keys.__getitem__)
 
 
-def answer_widget(answer: dict, form: Any = None, size: Any = None, title: str = "") -> dict:
-    """A widget that shows a saved answer. ``title`` only when it is to differ from the answer's own."""
+def reorder(conn: duckdb.DuckDBPyConnection, d: dict, order: list[str]) -> None:
+    """Put the widgets in ``order``, as :func:`placed` reads it."""
+    was = {w["id"]: w for w in in_reading_order(d)}
+    now = placed(list(was), order)
+    if now != list(was):
+        save_order(conn, d["id"], [was[i] for i in now])
+
+
+def with_step(config: dict, answer: dict, step: Any) -> dict:
+    """``config`` with the length of time a tile shows ``answer`` per; without one when it is the answer's own."""
+    kept = {k: v for k, v in config.items() if k != "step"}
+    return {**kept, "step": step} if step in steps_for(answer)[1:] else kept
+
+
+def with_rows(config: dict, rows: int) -> dict:
+    """``config`` with the number of rows a tile shows; 0 leaves it to the question and the tile's size."""
+    kept = {k: v for k, v in config.items() if k != "rows"}
+    return {**kept, "rows": min(rows, MAX_ROWS)} if rows > 0 else kept
+
+
+def answer_widget(answer: dict, form: Any = None, size: Any = None, title: str = "", step: Any = None,
+                  rows: Any = None, settings: dict | None = None) -> dict:
+    """A widget that shows a saved answer. ``title``, ``step`` and ``rows`` only when they are to differ from the
+    answer's own, and ``settings`` (:mod:`.look`) for what its chart is to look like besides what the answer asks for."""
+    from havn.engine.dashboards import look
+
     form = fit_form(answer, form)
+    config = with_rows(with_step(look.merged(look.of_answer(answer, form), settings or {}), answer, step), rows or 0)
     size = size if size in WIDTH else default_size(form)
     widget_type, chart_type = stored_as(form)
     return {"widget_type": widget_type, "chart_type": chart_type, "title": title, "source": "answer",
-            "source_ref": answer["slug"], "config": {},
+            "source_ref": answer["slug"], "config": with_form(config, form),
             "position": {"x": 1, "y": 1, "w": WIDTH[size], "h": HEIGHT[form]}}
 
 
@@ -278,11 +345,11 @@ def create_from_answers(conn: duckdb.DuckDBPyConnection, title: Any, widgets: li
 
 
 def add_answer(conn: duckdb.DuckDBPyConnection, d: dict, answer: dict, *, form: Any = None, size: Any = None,
-               title: str = "", at: int | None = None) -> str:
+               title: str = "", at: int | None = None, step: Any = None, rows: Any = None, settings: dict | None = None) -> str:
     """Put ``answer`` on the dashboard, last or at position ``at``; returns the widget's id."""
     if sum(source_of(w) == "answer" for w in d["widgets"]) >= MAX_ANSWER_TILES:
         raise DashboardError(f"a dashboard holds at most {MAX_ANSWER_TILES} answers")
-    widget = answer_widget(answer, form, size, title)
+    widget = answer_widget(answer, form, size, title, step, rows, settings)
     widget["position"] = place_after(d, widget["position"]["w"], widget["position"]["h"])
     widget["sort_order"] = max((w.get("sort_order") or 0 for w in d["widgets"]), default=-1) + 1
     widget["id"], _ = insert_widget(conn, d["id"], widget)

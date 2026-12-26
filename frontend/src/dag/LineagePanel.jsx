@@ -6,7 +6,7 @@ export function LineagePanel({
   setHighlightedColumn,
 }) {
   return (
-    <div style={styles.lineagePanel}>
+    <div className="havn-dag-detail" style={styles.lineagePanel}>
       <div style={styles.lineagePanelHeader}>
         <span style={styles.lineagePanelTitle}>{selectedNode}</span>
         <div style={{ display: "flex", gap: 4 }}>

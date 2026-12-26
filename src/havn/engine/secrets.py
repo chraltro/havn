@@ -24,8 +24,18 @@ def load_env(project_dir: Path) -> dict[str, str]:
     loaded: dict[str, str] = {}
     if not env_path.exists():
         return loaded
+    try:
+        text = read_project_text(env_path)
+    except PermissionError:
+        from havn.engine.governance.viewer import run_by_agent
 
-    for line in read_project_text(env_path).splitlines():
+        # A command of the sidebar's agent: the file is kept from it, and what
+        # it runs (query, tables, ls) needs none of it.
+        if run_by_agent():
+            return loaded
+        raise
+
+    for line in text.splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
             continue

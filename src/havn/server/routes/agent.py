@@ -4,15 +4,27 @@ from __future__ import annotations
 
 from havn.textio import read_project_text
 
+import asyncio
 import json
 import logging
 import re
+import shutil
+import tempfile
 from pathlib import Path
 
 from fastapi import APIRouter, Request
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from havn import wiki
+from havn.engine.agents.launch import (
+    Launch,
+    agent_env,
+    can_confine,
+    drop_empty_dirs,
+    file_rules,
+    make_project_dirs,
+)
+from havn.server import agent_access
 from havn.server.deps import (
     WS_SESSION_ENDED,
     _authenticate_websocket,
@@ -27,9 +39,48 @@ log = logging.getLogger(__name__)
 _active_sessions: dict[int, dict] = {}
 
 
-def _build_system_prompt(project_path: str, port: int = 3000) -> str:
+def _one_line(value: object, limit: int = 200) -> str:
+    """Text from the browser for the prompt: one line of bounded length, or ""."""
+    return " ".join(value.split())[:limit] if isinstance(value, str) else ""
+
+
+def _navigation_lines(navigation: object) -> list[str]:
+    """The sections and tabs the browser says it shows (frontend/src/navigation.js), one line per section.
+
+    The interface tells what it looks like, so this cannot name a menu that is gone.
+    """
+    lines = []
+    for section in navigation[:20] if isinstance(navigation, list) else []:
+        if not isinstance(section, dict) or not _one_line(section.get("name")):
+            continue
+        tabs = []
+        for tab in section["tabs"][:30] if isinstance(section.get("tabs"), list) else []:
+            if isinstance(tab, dict) and _one_line(tab.get("name")):
+                about = _one_line(tab.get("about"))
+                tabs.append(f"{_one_line(tab['name'])} ({about})" if about else _one_line(tab["name"]))
+        about = _one_line(section.get("about"))
+        lines.append(f"- **{_one_line(section['name'])}**: " + (", ".join(tabs) or about or "a single page"))
+    return lines
+
+
+def _where_the_user_is(context: object) -> str:
+    """What the user has open, put in front of their message, or ""."""
+    if not isinstance(context, dict):
+        return ""
+    tab, section = _one_line(context.get("tab")), _one_line(context.get("section"))
+    file, table = _one_line(context.get("file"), 500), _one_line(context.get("table"))
+    parts = []
+    if tab:
+        parts.append(f"tab {tab}" + (f" (under {section})" if section and section != tab else ""))
+    if file:
+        parts.append(f"file {file}" + (" with changes not yet saved" if context.get("unsaved") is True else ""))
+    if table:
+        parts.append(f"table {table}")
+    return f"[Open in havn right now: {'; '.join(parts)}]" if parts else ""
+
+
+def _build_system_prompt(project_path: str, navigation: object = None) -> str:
     """Build a context-rich system prompt so the agent understands havn conventions."""
-    base_url = f"http://localhost:{port}"
     parts = [
         "You are an assistant embedded in the havn data platform web UI.",
         "You are shown in the Agent sidebar panel within the havn web interface.",
@@ -41,37 +92,55 @@ def _build_system_prompt(project_path: str, port: int = 3000) -> str:
         "ingest/export scripts. All data lives in a single warehouse.duckdb file.",
         "",
         "# The web UI you are embedded in",
-        "The user is interacting with you from the havn web UI (started via `havn serve`).",
-        "The UI has four main sections, each with sub-tabs:",
+        "The user is talking to you from the havn web UI. A message may start with a line in",
+        "square brackets that says which tab, file or table they have open: \"this model\" or",
+        "\"this table\" means that one.",
+    ]
+    lines = _navigation_lines(navigation)
+    if lines:
+        parts += ["The menu has these sections, each with its tabs. Use these names, and no others,",
+                  "when you tell the user where something is:", "", *lines]
+    parts += [
         "",
-        "- **Develop**: Editor (Monaco code editor for SQL/Python files), Notebooks (.dpnb), DAG (dependency graph of all SQL models)",
-        "- **Explore**: Query (interactive SQL runner with autocomplete), Tables (browse warehouse tables/views/columns), Data Sources (manage connectors)",
-        "- **Observe**: Quality (data quality checks and profiling), Sentinel (monitoring), Diff (preview transform changes), History (pipeline run log)",
-        "- **Configure**: Masking (column-level data masking), Wiki (built-in documentation), Docs (auto-generated schema docs), Settings (project settings)",
+        "# Reading data",
+        "You can read every table, model, metric, lineage and run in this workspace, as the",
+        "person you are talking to. These commands work in every mode, from the folder you",
+        "start in, and need no password or token from you:",
+        "- `havn tables [schema]` - list tables and views",
+        "- `havn query \"SELECT ...\"` - read-only SQL (`--json`, `--csv`, `-n 20`)",
+        "- `havn metrics` and `havn metrics query <name> --by <column> --grain month` - the defined metrics",
+        "- `havn history` - what has been run, and what failed",
+        "- `havn api <address>` - what the running server answers, as JSON:",
+        "  - `havn api /api/models` - every model, with its file and what it depends on",
+        "  - `havn api /api/dag` - the whole dependency graph",
+        "  - `havn api /api/lineage/<schema.model>` - where each column comes from",
+        "  - `havn api /api/impact/<schema.model>` - everything downstream of a model",
+        "  - `havn api /api/tables/<schema>/<table>` - columns and types",
+        "  - `havn api /api/wiki/search/<word>` and `havn api /api/wiki/<slug>` - havn's documentation",
+        "For which models use a column, search transform/ for its name and check the lineage.",
+        "Before you change a column or a model, check what is downstream and change that too.",
+        "Give the command alone, not inside `cd ... &&`, a loop or a script.",
         "",
-        "The user can navigate to any of these tabs. When they ask about features, refer to",
-        "the correct tab/section. For example:",
-        '- "How do I see the DAG?" -> Click the DAG tab under Develop',
-        '- "How do I run a query?" -> Use the Query tab under Explore',
-        '- "Where are my tables?" -> Tables tab under Explore',
-        '- "How do I check data quality?" -> Quality tab under Observe',
+        "# Masked columns",
+        "Some columns are masked, and you never see their values, whoever you work for: they",
+        "come back as *** or empty, a query that filters or sorts on one may be refused, and rows",
+        "a policy hides from the user are hidden from you. The warehouse file, its copies, .env",
+        "and the .havn folder are closed to you. Do not look for a way around it, do not write",
+        "code that would show a masked value when the user runs it, and never remove or change a",
+        "masking policy. If a task needs the values, say which column is masked: an administrator",
+        "decides that on the Masking page. Exempting a role there shows the values to people with",
+        "that role, never to you; you see them only once the column has no mask.",
         "",
-        "Other UI features:",
-        "- The Run button (top bar) executes pipelines. The dropdown arrow has options: Transform, Lint, Contracts, Full Refresh.",
-        "- The file tree (left sidebar) shows project files. Click a file to open it in the Editor.",
-        "- The output panel (bottom) shows execution logs, errors, and results.",
-        "- The Overview tab shows project health, recent runs, and quick actions.",
-        "",
-        "# Key CLI commands (also available from the UI)",
-        "- `havn serve` - start web UI",
+        "# What the user runs, not you",
+        "Your access is read-only. NEVER try to run a pipeline or a transform, or anything else",
+        "that changes data: `havn transform`, `havn jobs run`, `havn run`, `havn serve`. They would",
+        "fail, since the server holds the warehouse. TELL THE USER to run it: the Run button at the",
+        "top, or the command itself in a terminal. Commands worth telling them about:",
         "- `havn transform` - build SQL models (change detection skips unchanged)",
         "- `havn transform --force` - rebuild all models",
         "- `havn jobs run <name>` - run a job (ingest -> transform -> export)",
-        "- `havn query \"SELECT ...\"` - ad-hoc SQL",
-        "- `havn tables` - list warehouse tables",
         "- `havn lint` / `havn lint --fix` - lint SQL files",
         "- `havn diff` - preview what would change",
-        "- `havn history` - show run log",
         "- `havn connect <type>` - set up a data connector",
         "- `havn run <script>` - run a single ingest/export script",
         "",
@@ -101,66 +170,21 @@ def _build_system_prompt(project_path: str, port: int = 3000) -> str:
         "# Connectors",
         "havn has 20+ built-in connectors: PostgreSQL, MySQL, SQLite, Stripe, Shopify,",
         "HubSpot, Google Sheets, S3/GCS, REST APIs, CSV, Parquet, webhooks, and more.",
-        "Set them up via `havn connect <type>` or the Data Sources tab in the UI.",
         "",
         "CRITICAL SECURITY CONSTRAINT:",
         f"You MUST NEVER read, write, search, or access any files outside of {project_path}.",
         "- ALL file operations must target paths within the project root.",
         "- ALL Bash commands must operate within the project root.",
         "- If a user asks to access files outside the project, refuse and explain why.",
+        "- Never print your environment variables: they hold your own sign-in.",
         "",
-        "CRITICAL EXECUTION CONSTRAINT:",
-        "NEVER run pipeline, transform, lint, or any data-modifying commands yourself.",
-        "This includes: `havn transform`, `havn jobs run`, `havn lint --fix`, `havn run`,",
-        "`havn query` with INSERT/UPDATE/DELETE, or any curl POST to /api/transform,",
-        "/api/stream, /api/lint, /api/run endpoints.",
-        "These operations use the shared DuckDB connection and will cause file locking",
-        "conflicts with the running server. They can also make irreversible changes to",
-        "the warehouse that the user cannot undo.",
-        "Instead, TELL THE USER to run these operations from the UI (Run button, etc.).",
-        "You may only READ data: `havn query \"SELECT ...\"`, `havn tables`, `havn diff`,",
-        "curl GET endpoints, etc.",
-        "",
-        "# Searching the wiki for answers",
-        "When you don't know the answer to a question about havn features, SEARCH THE WIKI.",
-        "Use curl to query the local API (the server you are running inside):",
-        "",
-        f"  curl -s {base_url}/api/wiki/search/<keyword>",
-        "",
-        "This returns matching excerpts from wiki pages. To read the full page:",
-        "",
-        f"  curl -s {base_url}/api/wiki/<slug>",
-        "",
-        "Available wiki slugs: " + ", ".join(p["slug"] for p in wiki.list_pages()) + ".",
-        "",
-        "ALWAYS search the wiki before saying you don't know about a feature.",
-        "",
-        "# Querying the project DAG and lineage",
-        "When you need to understand model dependencies (e.g., before renaming a column,",
-        "changing a schema, or understanding downstream impact), query the local API:",
-        "",
-        f"  curl -s {base_url}/api/dag",
-        "",
-        "This returns the full DAG with nodes and edges. Each node has:",
-        "  { id, schema, name, type, materialized, depends_on, file_path }",
-        "Each edge has: { from, to }",
-        "",
-        "For column-level lineage of a specific model:",
-        "",
-        f"  curl -s {base_url}/api/lineage/<schema.model>",
-        "",
-        "For downstream impact analysis:",
-        "",
-        f"  curl -s {base_url}/api/impact/<schema.model>",
-        "",
-        "IMPORTANT: When changing column names, table schemas, or model structure,",
-        "ALWAYS check downstream dependencies first using the DAG or impact API.",
-        "Fix ALL affected downstream models before reporting the change as complete.",
+        "# havn's documentation",
+        "When you don't know the answer to a question about havn features, SEARCH THE WIKI first",
+        "(`havn api /api/wiki/search/<word>`, then `havn api /api/wiki/<slug>` for the page).",
+        "Pages: " + ", ".join(p["slug"] for p in wiki.list_pages()) + ".",
         "",
         "When editing files:",
         "- Follow existing naming conventions in the project",
-        "- For SQL models: use -- config and -- depends_on headers",
-        "- For Python scripts: the `db` connection is pre-injected",
         "- Always explain what you changed and why",
     ]
 
@@ -180,7 +204,7 @@ def _build_system_prompt(project_path: str, port: int = 3000) -> str:
             "",
             "# havn documentation reference",
             "Below is the havn wiki index. Use this to answer questions about havn features.",
-            "The wiki is also available to the user in the Wiki tab under Settings.",
+            "The user can read the same pages in the Wiki tab.",
             "",
             wiki_index,
         ])
@@ -197,6 +221,12 @@ def list_agents(request: Request) -> list[dict]:
     return list_available_agents()
 
 
+async def _refuse(websocket: WebSocket, reason: str) -> None:
+    """Close with a reason the browser can show; it gets none for a socket that was never accepted."""
+    await websocket.accept()
+    await websocket.close(code=4003, reason=reason)
+
+
 def register_agent_websocket(app) -> None:
     """Register the agent WebSocket endpoint on the FastAPI app."""
     try:
@@ -207,12 +237,13 @@ def register_agent_websocket(app) -> None:
 
             Protocol:
               Client sends:
-                { "type": "start", "agent": "claude", "project_path": "/path" }
-                { "type": "message", "message": "Add a customer table" }
+                { "type": "start", "agent": "claude", "navigation": [{"name", "tabs": [{"name", "about"}]}] }
+                { "type": "message", "message": "Add a customer table",
+                  "context": { "tab", "section", "file", "table" } }
                 { "type": "stop" }
 
               Server sends:
-                { "type": "ready", "agent": "claude" }
+                { "type": "ready", "agent": "claude", "mode": "review", "confined": true }
                 { "type": "chunk", "chunk_type": "text"|"tool_use"|"diff", "content": "..." }
                 { "type": "done" }
                 { "type": "error", "message": "..." }
@@ -232,23 +263,27 @@ def register_agent_websocket(app) -> None:
             # mutating surface does.
             from havn.engine.auth import has_permission
             if not has_permission(ws_user.get("role", ""), "write"):
-                await websocket.close(code=4003, reason="Permission denied")
+                await _refuse(websocket, "Your role can read, and the agent is for those who may change files")
                 return
             from havn.engine.wizard.access import is_simple_only
             if is_simple_only(ws_user):
-                await websocket.close(code=4003, reason="This account can only use the simple view")
+                await _refuse(websocket, "This account can only use the simple view")
                 return
-            # A coding agent has a shell as the server's OS user, which no
-            # masking or row policy can follow; refuse it to users they apply to.
+            # What the agent reads through havn is masked and filtered for this
+            # user, and on Linux its shell cannot open the warehouse file. But
+            # what it writes (a macro, a git hook) the server may run later,
+            # outside those limits, so users under a policy are still refused.
+            # A mask made in the simple view does not take the sidebar from an
+            # administrator, who can remove it.
             try:
                 from havn.server.deps import _get_read_pool, _is_governed
 
                 with _get_read_pool().connection() as cur:
-                    governed = _is_governed(ws_user, cur)
+                    governed = _is_governed({**ws_user, "simple_view": ws_user.get("role") == "admin"}, cur)
             except Exception:
                 governed = ws_user.get("role") != "admin"
             if governed:
-                await websocket.close(code=4003, reason="Not available: masking or row policies apply to you")
+                await _refuse(websocket, "Not available: masking or row policies apply to you")
                 return
 
             await websocket.accept()
@@ -345,6 +380,7 @@ async def _handle_start(
     if previous.get("workspace") is not None:
         previous["workspace"].close()
         previous["workspace"] = None
+    _drop_temp_dir(previous)
 
     adapter = get_adapter(agent_name)
     if adapter is None:
@@ -363,9 +399,6 @@ async def _handle_start(
         )
         return
 
-    # Extract port from WebSocket scope for API URL in system prompt
-    server = websocket.scope.get("server")
-    port = server[1] if server and len(server) > 1 else 3000
     permission_mode = data.get("mode", "auto")
     if permission_mode not in _MODES:
         permission_mode = "auto"
@@ -381,7 +414,8 @@ async def _handle_start(
         workspace = AgentWorkspace(project_dir)
         workspace.sync()
         agent_path = str(workspace.root)
-    system_prompt = _build_system_prompt(agent_path, port=port)
+    navigation = data.get("navigation")
+    system_prompt = _build_system_prompt(agent_path, navigation)
     if workspace is not None:
         system_prompt += "\n\n" + _REVIEW_PROMPT
 
@@ -402,8 +436,14 @@ async def _handle_start(
             "workspace": workspace,
             "changeset_id": None,
             "user": previous.get("user") or {},
+            "navigation": navigation,
+            # The agent's own temporary folder. It exists before the agent
+            # starts, so its file rules can name it.
+            "temp_dir": tempfile.mkdtemp(prefix="havn-agent-tmp-"),
         }
-        await websocket.send_json({"type": "ready", "agent": agent_name, "mode": permission_mode})
+        await websocket.send_json({
+            "type": "ready", "agent": agent_name, "mode": permission_mode, "confined": can_confine(),
+        })
     except Exception as exc:
         log.exception("Failed to start agent session")
         if workspace is not None:
@@ -445,11 +485,17 @@ async def _handle_message(websocket: WebSocket, ws_id: int, data: dict) -> None:
     session["streaming"] = True
     workspace = session.get("workspace")
     if workspace is not None:
-        import asyncio
-
         await asyncio.to_thread(_sync_workspace, session)
+    where = _where_the_user_is(data.get("context"))
+    credential = agent_access.issue(websocket.query_params.get("token", ""), session.get("user") or {})
+    made_dirs: list[Path] = []
     try:
-        async for chunk in adapter.send_message(message):
+        adapter.launch, made_dirs = await asyncio.to_thread(
+            _prepare_launch, session, _server_url(websocket), credential)
+        async for chunk in adapter.send_message(f"{where}\n\n{message}" if where else message):
+            # The agent is told not to print its sign-in. If it does, it stops here.
+            if credential in json.dumps(chunk, default=str):
+                chunk = json.loads(json.dumps(chunk, default=str).replace(credential, "***"))
             chunk_type = chunk.get("type", "text")
             content = chunk.get("content", "")
 
@@ -486,7 +532,43 @@ async def _handle_message(websocket: WebSocket, ws_id: int, data: dict) -> None:
         except Exception:
             pass  # client already gone
     finally:
+        agent_access.revoke(credential)
+        drop_empty_dirs(made_dirs)
         session["streaming"] = False
+
+
+def _server_url(websocket: WebSocket) -> str:
+    """This server's own address: the one the browser's socket came in on, seen from this machine."""
+    from havn.engine.server_client import base_url
+
+    host, port = (tuple(websocket.scope.get("server") or ()) + (None, None))[:2]
+    return base_url(host or "127.0.0.1", port or 3000)
+
+
+def _prepare_launch(session: dict, url: str, credential: str):
+    """``(launch, folders made for it)`` for one answer: environment, credential and file rules."""
+    import havn.server.app as server_app
+    from havn.server.deps import _get_config
+
+    project_dir = Path(server_app.PROJECT_DIR)
+    temp_dir = Path(session["temp_dir"])
+    env = agent_env(project_dir, url=url, token=credential, temp_dir=temp_dir)
+    if not can_confine():
+        return Launch(env=env), []
+    writes_project = session.get("mode") == "auto"
+    made = make_project_dirs(project_dir) if writes_project else []
+    workspace = session.get("workspace")
+    rules = file_rules(
+        project_dir, _get_config(), writes_project=writes_project,
+        open_dirs=[temp_dir] + ([Path(workspace.root)] if workspace is not None else []),
+    )
+    return Launch(env=env, rules=rules), made
+
+
+def _drop_temp_dir(session: dict) -> None:
+    folder = session.pop("temp_dir", None)
+    if folder:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 async def _handle_set_mode(websocket: WebSocket, ws_id: int, data: dict) -> None:
@@ -509,7 +591,8 @@ async def _handle_set_mode(websocket: WebSocket, ws_id: int, data: dict) -> None
         if (old == "review") != (mode == "review"):
             await _handle_start(
                 websocket, ws_id,
-                {"agent": session.get("agent", "claude"), "mode": mode, "model": session.get("model", "")},
+                {"agent": session.get("agent", "claude"), "mode": mode, "model": session.get("model", ""),
+                 "navigation": session.get("navigation")},
                 server_app.PROJECT_DIR,
             )
             await websocket.send_json({"type": "mode_changed", "mode": mode, "restarted": True})
@@ -554,6 +637,7 @@ async def _handle_stop(websocket: WebSocket, ws_id: int) -> None:
     if session and session.get("workspace") is not None:
         session["workspace"].close()
         session["workspace"] = None
+    _drop_temp_dir(session or {})
     await websocket.send_json({"type": "stopped"})
 
 
@@ -567,6 +651,7 @@ async def _cleanup_session(ws_id: int) -> None:
             pass
     if session and session.get("workspace") is not None:
         session["workspace"].close()
+    _drop_temp_dir(session or {})
 
 
 # ---------------------------------------------------------------------------
@@ -584,9 +669,10 @@ into a change set and verifies it: parse and DAG checks, the bind pass, the
 unit tests of affected models, contracts, assertions, and a data diff of
 every affected model built into a scratch database. The user sees the report
 and decides whether to apply it. Files outside those folders are not carried
-over. The warehouse and .env are not in this copy; read data through the
-havn API (curl the server) as usual. If the user tells you a check failed,
-fix it in this copy: your previous edits are still here."""
+over. The warehouse and .env are not in this copy; the havn commands that read
+data work here as usual, and the project itself is closed for writing. If the
+user tells you a check failed, fix it in this copy: your previous edits are
+still here."""
 
 
 async def _send_jsonable(websocket: WebSocket, payload: dict) -> None:
@@ -623,8 +709,6 @@ def _sync_workspace(session: dict) -> None:
 
 async def _collect_change_set(websocket: WebSocket, session: dict, message: str) -> None:
     """Turn what the agent changed in its workspace into a verified change set."""
-    import asyncio
-
     import havn.server.app as server_app
     from havn.engine.changesets import ChangeSetError, create_change_set, revise_change_set
 
@@ -660,8 +744,6 @@ async def _collect_change_set(websocket: WebSocket, session: dict, message: str)
 
 
 async def _verify_and_notify(websocket: WebSocket, cs_id: str, role: str) -> None:
-    import asyncio
-
     import havn.server.app as server_app
 
     try:

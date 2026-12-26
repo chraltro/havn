@@ -1,0 +1,49 @@
+connector: rest_api
+label: {nb: Adresse på nett (API eller fil), en: Web address (API or file)}
+description:
+  nb: Data fra et annet system gjennom adressen til API-et, eller en CSV-fil som ligger på nett. havn finner selv ut hvordan svaret skal leses.
+  en: Data from another system through the address of its API, or a CSV file on the web. havn works out how to read the answer by itself.
+aliases: [api, rest, rest api, rest_api, url, nettadresse, web address, endpoint, endepunkt, json]
+many: true
+one_table: true
+default_tables: []
+guide:
+  title: {nb: Dette trenger du, en: What you need}
+  steps:
+    - text:
+        nb: Adressen som gir det du vil ha, for eksempel alle ordrene. Leverandøren av systemet har den i dokumentasjonen for API-et.
+        en: The address that gives what you want, such as all the orders. The supplier of the system has it in the documentation of its API.
+    - text:
+        nb: En API-nøkkel med lesetilgang, hvis systemet krever innlogging. Du lager den som regel i innstillingene i systemet.
+        en: An API key that can read, if the system requires a login. You usually create it in the settings of the system.
+    - text:
+        nb: Én adresse gir én tabell. Koble til en gang til for hver tabell du trenger.
+        en: One address gives one table. Connect again for each table you need.
+fields:
+  - {name: url, label: {nb: Adressen til dataene, en: The address of the data}, required: true}
+  - {name: auth_header, label: {nb: API-nøkkel, en: API key}, help: {nb: La feltet stå tomt hvis adressen er åpen for alle., en: Leave it empty if the address is open to everyone.}}
+  - name: key_header
+    label: {nb: Hvor nøkkelen skal stå, en: Where the key goes}
+    help:
+      nb: De fleste systemer bruker Authorization. Står det noe annet i dokumentasjonen, for eksempel X-Api-Key, skriver du det her.
+      en: Most systems use Authorization. If the documentation says something else, such as X-Api-Key, write that here.
+errors:
+  key_missing:
+    nb: Adressen krever innlogging. Fyll ut API-nøkkelen.
+    en: The address requires a login. Fill in the API key.
+  refused:
+    nb: Systemet godtok ikke nøkkelen. Sjekk at hele nøkkelen ble med, at den ikke er utløpt, og hvor den skal stå.
+    en: The system did not accept the key. Check that you copied all of it, that it has not expired, and where it goes.
+    match: [HTTP Error 401, HTTP Error 403]
+  not_data:
+    nb: Adressen svarer med en nettside og ikke med data. Bruk adressen til API-et, ikke den du ser i nettleseren.
+    en: The address answers with a web page and not with data. Use the address of the API, not the one you see in the browser.
+  no_rows:
+    nb: Adressen svarer, men uten noen rader. Sjekk om den trenger en periode eller et annet valg.
+    en: The address answers without any rows. Check whether it needs a period or another choice.
+  bad_request:
+    nb: Systemet forsto ikke adressen. Den mangler kanskje en periode eller et annet valg som står i dokumentasjonen.
+    en: The system did not understand the address. It may lack a period or another choice described in the documentation.
+  too_large:
+    nb: Svaret er større enn 200 MB. Be om mindre om gangen, for eksempel med en periode i adressen.
+    en: The answer is larger than 200 MB. Ask for less at a time, for example with a period in the address.

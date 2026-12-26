@@ -1,0 +1,35 @@
+connector: google_sheets
+label: {nb: Google Regneark, en: Google Sheets}
+description:
+  nb: Ett ark fra et regneark som er delt med alle som har lenken. Det hentes på nytt når dataene oppdateres.
+  en: One sheet from a spreadsheet that is shared with everyone who has the link. It is read again at every update.
+aliases: [google sheets, google sheet, google regneark, google-regneark, google ark, gsheets]
+many: true
+one_table: true
+default_tables: []
+guide:
+  title: {nb: Slik gjør du, en: What to do}
+  steps:
+    - text:
+        nb: Åpne regnearket og velg Del. Gi tilgang til alle som har lenken, som lesere. Da kan også andre som får lenken, lese det.
+        en: Open the spreadsheet and choose Share. Give access to everyone who has the link, as viewers. Others who get the link can then read it too.
+    - text:
+        nb: Klikk på arket du vil hente, og kopier adressen fra nettleseren.
+        en: Click the sheet you want, and copy the address from the browser.
+    - text:
+        nb: Vil du ikke dele det, kan du laste det ned som Excel-fil og laste opp filen her.
+        en: If you do not want to share it, download it as an Excel file and upload the file here.
+fields:
+  - name: spreadsheet_id
+    label: {nb: Lenken til arket, en: The link to the sheet}
+    pattern: ^https://docs\.google\.com/spreadsheets/d/|^[A-Za-z0-9_-]{20,}$
+    placeholder: https://docs.google.com/spreadsheets/d/...
+    required: true
+errors:
+  not_shared:
+    nb: Regnearket er ikke delt. Velg Del i Google Regneark, og gi tilgang til alle som har lenken.
+    en: The spreadsheet is not shared. Choose Share in Google Sheets, and give access to everyone who has the link.
+    match: [is not shared with everyone]
+  not_found:
+    nb: Google fant ikke regnearket. Kopier adressen fra nettleseren en gang til.
+    en: Google did not find the spreadsheet. Copy the address from the browser once more.

@@ -44,7 +44,9 @@
 .hv-in { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .hv-fill .hv-in { flex: 1; min-height: 0; }
 .hv-in .hv-plot { min-width: 0; }
-.hv-keys { display: flex; flex-wrap: wrap; gap: 3px 14px; max-height: 4.2em; margin: 0; padding: 0; overflow: auto; list-style: none; font-size: 12.5px; line-height: 1.4; }
+.hv-keys { display: flex; flex-wrap: wrap; gap: 3px 14px; max-height: 4.7em; margin: 0; padding: 0; overflow: auto; list-style: none; font-size: 12.5px; line-height: 1.4; }
+/* A pie's legend holds its numbers, so all of it is always there. */
+.hv-beside .hv-keys { max-height: none; }
 .hv-keys li { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .hv-key { flex: none; width: 10px; height: 10px; border-radius: 2px; }
 .hv-key-line { height: 3px; border-radius: 2px; }
@@ -128,16 +130,26 @@
   line-height: 1.35;
 }
 .hv-bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hv-bars-two li { grid-template-columns: minmax(0, 1fr) auto minmax(52px, auto); }
+.hv-bar-aside { font-variant-numeric: tabular-nums; text-align: right; color: var(--hv-ink); }
+.hv-bars .hv-bars-of { margin: 0 0 6px; font-size: 13.5px; color: var(--hv-ink); }
 .hv-bar-value { font-variant-numeric: tabular-nums; }
 .hv-bar-track { position: relative; grid-column: 1 / -1; height: var(--hv-bar, 6px); }
 .hv-bar-track > span { position: absolute; top: 0; height: 100%; min-width: 1px; background: var(--havn-accent); border-radius: 0 3px 3px 0; }
 .hv-bar-track > .hv-bar-below { border-radius: 3px 0 0 3px; opacity: 0.55; }
+.hv-bar-track > .hv-bar-line { top: -4px; width: 2px; height: calc(100% + 8px); min-width: 0; margin-left: -1px; background: var(--hv-ink); border-radius: 0; }
+.hv-bars .hv-bar-lines { margin-top: 6px; max-height: none; }
+.hv-bar-lines .hv-bar-line { flex: none; width: 2px; height: 14px; background: var(--hv-ink); }
 .hv-bars figcaption { margin-top: 6px; }
 .hv-bars { container-type: inline-size; }
 @container (min-width: 520px) {
-  .hv-bars li { grid-template-columns: minmax(0, 210px) 1fr auto; align-items: center; gap: 16px; min-height: 30px; padding: 0; }
+  /* One grid for all the rows: tracks of different length could not be compared. */
+  .hv-bars ol { display: grid; grid-template-columns: minmax(0, 210px) 1fr auto; column-gap: 16px; }
+  .hv-bars-two ol { grid-template-columns: minmax(0, 210px) 1fr auto auto; }
+  .hv-bars li { grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 30px; padding: 0; }
   .hv-bars .hv-bar-track { grid-column: 2; grid-row: 1; height: calc(var(--hv-bar, 6px) * 2); }
-  .hv-bars .hv-bar-value { grid-column: 3; }
+  .hv-bars .hv-bar-value { grid-column: 3; text-align: right; }
+  .hv-bars .hv-bar-aside { grid-column: 4; }
 }
 
 .hv-sr {

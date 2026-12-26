@@ -34,6 +34,14 @@ class ProviderError(RuntimeError):
     """The model could not be reached, refused, or returned no usable JSON."""
 
 
+class AgentNotSignedIn(ProviderError):
+    """The agent CLI is installed, and nobody has signed in to it on this machine."""
+
+
+class AgentMissing(AIConfigError):
+    """The agent CLI the settings name is not on PATH."""
+
+
 class LLMProvider:
     """Base class. Subclasses implement :meth:`complete_json`."""
 
@@ -267,6 +275,9 @@ def provider_from_config(config: AIConfig) -> LLMProvider:
     raise AIConfigError(f"unknown ai.provider {config.provider!r}")
 
 
+_NOT_SIGNED_IN = re.compile(r"/login|not (?:logged|signed) in|log ?in again|invalid (?:api key|authentication)|authentication_error", re.IGNORECASE)
+
+
 class AgentCLIProvider(LLMProvider):
     """Ask through the agent CLI the sidebar uses (Claude Code, Codex, Gemini CLI).
 
@@ -281,14 +292,12 @@ class AgentCLIProvider(LLMProvider):
     def __init__(self, config: AIConfig) -> None:
         import shutil
 
-        from havn.engine.ai.config import AIConfigError
-
         self.agent = config.agent or "claude"
         self.model = config.model or self.agent
         self._model_flag = config.model
         self.timeout = config.timeout
         if not shutil.which(self.agent):
-            raise AIConfigError(
+            raise AgentMissing(
                 f"ai.agent: the {self.agent} CLI is not on PATH (it is the same CLI the agent sidebar uses)"
             )
 
@@ -318,6 +327,14 @@ class AgentCLIProvider(LLMProvider):
             cmd += ["-m", self._model_flag]
         return cmd, None
 
+    def _environment(self) -> dict[str, str]:
+        """The server's environment without the Anthropic key.
+
+        Claude Code bills a key it finds instead of using its own sign-in, and
+        a key in ``.env`` is there for ``provider: anthropic``.
+        """
+        return {k: v for k, v in os.environ.items() if self.agent != "claude" or k != "ANTHROPIC_API_KEY"}
+
     def complete_json(self, *, system, messages, schema=None) -> dict:
         import subprocess
         import tempfile
@@ -338,6 +355,7 @@ class AgentCLIProvider(LLMProvider):
                 proc = subprocess.run(
                     resolve_cli_command(cmd), input=prompt, capture_output=True, text=True,
                     encoding="utf-8", errors="replace", cwd=workdir, timeout=self.timeout,
+                    env=self._environment(),
                 )
             except subprocess.TimeoutExpired:
                 raise ProviderError(f"the {self.agent} CLI did not answer within {self.timeout:.0f}s") from None
@@ -347,6 +365,8 @@ class AgentCLIProvider(LLMProvider):
             if out_file and os.path.exists(out_file):
                 with open(out_file, encoding="utf-8", errors="replace") as f:
                     text = f.read()
+        if proc.returncode != 0 and _NOT_SIGNED_IN.search(f"{text}\n{proc.stderr or ''}"):
+            raise AgentNotSignedIn(f"the {self.agent} CLI is not signed in on this machine")
         if proc.returncode != 0 and not text.strip():
             detail = (proc.stderr or "").strip().splitlines()[-1:] or ["no output"]
             raise ProviderError(f"the {self.agent} CLI failed: {detail[0][:300]}")

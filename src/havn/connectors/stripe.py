@@ -11,7 +11,7 @@ from havn.engine.connector import (
     register_connector,
     validate_identifier,
 )
-from havn.engine.connector_script import from_env
+from havn.engine.connector_script import from_env, named_resources
 
 STRIPE_RESOURCES = [
     ("charges", "/v1/charges", "Payment charges"),
@@ -35,7 +35,7 @@ class StripeConnector(BaseConnector):
     default_schedule = "0 */6 * * *"
 
     params = [
-        ParamSpec("api_key", "Stripe secret API key (sk_...)", secret=True, pattern=r"^sk_", example="sk_live_xxx"),
+        ParamSpec("api_key", "Stripe secret or restricted API key (sk_... or rk_...)", secret=True, pattern=r"^(sk_|rk_)", example="sk_live_xxx"),
         ParamSpec(
             "resources",
             "Comma-separated resources to sync (default: all)",
@@ -95,6 +95,8 @@ class StripeConnector(BaseConnector):
             selected = [r.strip() for r in resources_str.split(",")]
         else:
             selected = [r[0] for r in STRIPE_RESOURCES]
+
+        selected = named_resources("stripe_", tables) or selected
 
         # Build resource map for the script
         resource_entries = []

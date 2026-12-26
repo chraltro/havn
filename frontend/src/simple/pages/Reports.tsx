@@ -47,6 +47,7 @@ export default function Reports() {
     reload();
   };
   const { edit } = data.can;
+  const canMake = edit && (data.has_answers || !!data.can.describe);
   return (
     <div className="sv-page">
       <Heading name={t("reports.title")} />
@@ -58,7 +59,7 @@ export default function Reports() {
           ))}
         </ul>
       ) : (
-        <p>{t(!edit ? "reports.none_ready" : data.has_answers ? "reports.none" : "reports.need_answer")}</p>
+        <p>{t(!edit ? "reports.none_ready" : canMake ? "reports.none" : "reports.need_answer")}</p>
       )}
       {data.schedules.length > 0 && (
         <section className="sv-section">
@@ -81,10 +82,10 @@ export default function Reports() {
         </section>
       )}
       <ActionBar note={problem ?? undefined}>
-        <ButtonLink kind={edit && data.has_answers ? "secondary" : "primary"} href="/simple">
+        <ButtonLink kind={canMake ? "secondary" : "primary"} href="/simple">
           {t("action.home")}
         </ButtonLink>
-        {edit && data.has_answers && (
+        {canMake && (
           <ButtonLink kind="primary" href="/simple/reports/new">
             {t("reports.new")}
           </ButtonLink>

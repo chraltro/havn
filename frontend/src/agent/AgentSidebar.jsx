@@ -5,11 +5,14 @@ import { useAgentConnections } from "./useAgentConnections";
 import { MessageLog } from "./MessageLog";
 import { AgentInput } from "./AgentInput";
 
-export default function AgentSidebar({ isOpen, onToggle, onFileChanged, onOpenFile, onSelectTable, pendingPrompt, onPromptConsumed, onListeningChange, showConfirm }) {
+export default function AgentSidebar({ isOpen, onToggle, onFileChanged, onOpenFile, onSelectTable, pendingPrompt, onPromptConsumed, onListeningChange, showConfirm, place }) {
   const [selectedAgent, setSelectedAgent] = useState("claude");
   const [input, setInput] = useState("");
   const messagesEndRef = useRef(null);
   const textareaRef = useRef(null);
+  // Read when a message is sent: the prompt listener below outlives a tab change.
+  const placeRef = useRef(place);
+  placeRef.current = place;
   const { availableAgents, agentStates, socketsRef, onFileChangedRef, updateAgent } = useAgentConnections({ isOpen, onFileChanged });
 
   // Current agent shorthand
@@ -29,7 +32,7 @@ export default function AgentSidebar({ isOpen, onToggle, onFileChanged, onOpenFi
       messages: [...s.messages, { role: "user", content: input, ts: timestamp() }],
       isStreaming: true,
     }));
-    ws.send(JSON.stringify({ type: "message", message: input }));
+    ws.send(JSON.stringify({ type: "message", message: input, context: placeRef.current }));
     setInput("");
     setTimeout(() => textareaRef.current?.focus(), 0);
   };
@@ -58,7 +61,7 @@ export default function AgentSidebar({ isOpen, onToggle, onFileChanged, onOpenFi
         messages: [...st.messages, { role: "user", content: prompt, ts: timestamp() }],
         isStreaming: true,
       }));
-      ws.send(JSON.stringify({ type: "message", message: prompt }));
+      ws.send(JSON.stringify({ type: "message", message: prompt, context: placeRef.current }));
     };
     window.addEventListener("havn-agent-send", handler);
     return () => window.removeEventListener("havn-agent-send", handler);
@@ -95,7 +98,7 @@ export default function AgentSidebar({ isOpen, onToggle, onFileChanged, onOpenFi
       messages: [...st.messages, { role: "user", content: pendingPrompt.prompt, ts: timestamp() }],
       isStreaming: true,
     }));
-    ws.send(JSON.stringify({ type: "message", message: pendingPrompt.prompt }));
+    ws.send(JSON.stringify({ type: "message", message: pendingPrompt.prompt, context: placeRef.current }));
     onPromptConsumed?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingPrompt, isOpen]);
@@ -164,7 +167,7 @@ export default function AgentSidebar({ isOpen, onToggle, onFileChanged, onOpenFi
               background: isConnected ? "var(--havn-green)" : "var(--havn-text-dim)",
             }}
           />
-          {isConnected ? "Connected" : "Connecting\u2026"}
+          {isConnected ? "Connected" : cur.refused ? "Not available" : "Connecting\u2026"}
         </span>
         <div style={{ display: "flex", gap: "2px", alignItems: "center", marginLeft: "auto" }}>
           {messages.length > 0 && (
@@ -213,7 +216,7 @@ export default function AgentSidebar({ isOpen, onToggle, onFileChanged, onOpenFi
         selectedAgent={selectedAgent} input={input} setInput={setInput} textareaRef={textareaRef}
         sendMessage={sendMessage} toggleMode={toggleMode} changeModel={changeModel}
         isConnected={isConnected} isStreaming={isStreaming} permissionMode={permissionMode}
-        selectedModel={selectedModel}
+        selectedModel={selectedModel} refused={cur.refused}
       />
     </div>
   );

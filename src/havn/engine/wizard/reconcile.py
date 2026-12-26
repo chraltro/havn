@@ -276,8 +276,12 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | 
         if sides[0] is None or sides[0] != sides[1]:
             checks.append(_link_check(conn, i, link, sources))
     for extra in spec.metrics[1:]:
-        checks.append(_extra_check(conn, columns, rows, spec, extra, metrics, drill, controls, owner, agreed, seed,
-                                   {lo: named[lo].get(extra.lower(), extra) for lo in LOCALES}))
+        label = {lo: named[lo].get(extra.lower(), extra) for lo in LOCALES}
+        found = _extra_check(conn, columns, rows, spec, extra, metrics, drill, controls, owner, agreed, seed, label)
+        shown = [r[at[extra.lower()]] for r in rows] if extra.lower() in at else []
+        if found["status"] != "fail" and _is_nothing(conn, metrics[extra], shown):
+            found = _check(found["id"], label, "warn", _t("check.zero_everywhere"))
+        checks.append(found)
     return checks
 
 
@@ -288,15 +292,15 @@ def _comparison_check(conn, answer: dict, metrics: dict) -> dict:
 
     label = _t("check.comparison")
     try:
-        rows = conn.execute(compare.sql(answer, metrics)).fetchall()
+        found = compare.read(answer, metrics, lambda sql: conn.execute(sql).fetchall())
         by = answer["comparison"].get("by")
-        by_group = conn.execute(compare.sql(answer, metrics, by=True)).fetchall() if by else None
     except Exception as e:  # noqa: BLE001
         return _check("comparison", label, "fail", scrub_text(f"{type(e).__name__}: {e}", []))
-    found = compare.result(answer, rows, by_group)
     if found["missing"]:
         return _check("comparison", label, "fail", _t("check.comparison_missing"),
                       "the answer has no number for answer.comparison.period or for the period it is compared with")
+    if found["uneven"]:
+        return _check("comparison", label, "warn", _t("check.comparison_uneven"))
     if not found["parts"] or (by and not found["groups"]):
         return _check("comparison", label, "fail", _t("check.comparison_differs"),
                       "scale * numerators / denominators over answer.comparison.parts does not give the metric in both periods, "
@@ -371,6 +375,11 @@ def _speaks_for(control: dict, spec, metrics: dict) -> str:
     return spec.metrics[0]
 
 
+def _is_nothing(conn, metric, shown: list) -> bool:
+    """Whether a number is 0 on every row and over all the data."""
+    return bool(shown) and all(_is_zero(_dec(v)) for v in shown) and _is_zero(_total(conn, metric))
+
+
 def _slack(measure: str) -> Decimal:
     """How far a number shown may be from the exact one: half of its last decimal when the metric rounds."""
     from sqlglot import exp
@@ -416,7 +425,8 @@ def _extra_check(conn, columns, rows, spec, extra: str, metrics: dict, drill: di
     how = next((a for a in drill.get("also") or [] if str(a.get("metric")).lower() == extra.lower()), None)
     if how is None:
         return _check(cid, label, "warn", _t("check.extra_whole", value=value, what=what))
-    each = _drill_check(conn, columns, rows, spec, extra, {**drill, "denominator_column": None, "scale": None, **how}, seed,
+    each = _drill_check(conn, columns, rows, spec, extra, {**drill, "denominator_column": None, "scale": None,
+                                                     **{k: v for k, v in how.items() if v is not None}}, seed,
                         label, set(), slack=slack)
     if each["status"] != "pass":
         return {**each, "id": cid}

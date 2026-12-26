@@ -156,6 +156,22 @@ def test_quarter_and_year_so_far(shop):
     assert [(c["kind"], c["value"]) for c in y["changes"]] == [("year_ago", 11 * 110)]
 
 
+def test_a_balance_is_not_added_up_over_the_months(shop):
+    from havn.engine.dashboards.tiles import Reader
+    from havn.engine.dashboards.windows import Range
+
+    answer(shop[0], "due", "revenue", dims=("customer",), balance=True)
+    y = one(shop, "due", "ytd:2026-11")
+    assert y["value"] == 110 + 100, "what stands at the end of November, not eleven months of it"
+    assert [(c["kind"], c["value"]) for c in y["changes"]] == [("year_ago", 110)]
+    assert sorted(row[-1] for row in y["table"]["rows"]) == [60, 150]
+    assert one(shop, "due", "quarter:2026-07")["value"] == 110
+
+    reader = Reader(shop[1], answers.load_answer(shop[0], "due"), load_metrics(shop[0])[0], ADMIN)
+    assert reader.total(Range(dt.date(2026, 1, 1), dt.date(2026, 12, 1))) == 210
+    assert reader.parts(Range(dt.date(2026, 7, 1), dt.date(2026, 10, 1))) == [("A", 100), ("B", 10)]
+
+
 def test_an_average_is_computed_again_over_the_period(shop):
     project, conn = shop
     conn.execute("INSERT INTO gold.sales VALUES (DATE '2026-09-09', 'A', 1000)")
@@ -178,6 +194,25 @@ def test_the_table_is_cut_and_says_how_many_rows_there_are(shop):
     answer(project, "by", "revenue", dims=("customer",))
     table = one(shop, "by", "month:2026-11")["table"]
     assert len(table["rows"]) == meeting.TABLE_ROWS and table["row_count"] == 22
+
+
+def test_a_number_the_question_named_is_the_length_of_the_table(shop):
+    project, conn = shop
+    conn.execute("INSERT INTO gold.sales SELECT DATE '2026-11-02', 'C' || i, i FROM range(20) t(i)")
+    answer(project, "by", "revenue", dims=("customer",), chart={"type": "bar", "x": "customer", "y": "revenue", "top": 15})
+    table = one(shop, "by", "month:2026-11")["table"]
+    assert len(table["rows"]) == 15 and table["row_count"] == 22
+
+
+def test_several_numbers_and_splits_are_drawn(shop):
+    project, _ = shop
+    answer(project, "both", "revenue", spec={"metrics": ["revenue", "average"]})
+    p = one(shop, "both", "month:2026-11")["picture"]
+    assert [s["name"] for s in p["series"]] == ["revenue", "average"] and p["rows"][-1][1] == 210
+    answer(project, "by", "revenue", dims=("customer",),
+           chart={"type": "stacked", "x": "month", "y": "revenue", "series": "customer"})
+    p = one(shop, "by", "month:2026-11")["picture"]
+    assert (p["form"], [s["name"] for s in p["series"]]) == ("stacked", ["A", "B"]) and p["rows"][-1][1:] == [150, 60]
 
 
 def test_an_answer_without_time_is_as_of_a_date(shop):

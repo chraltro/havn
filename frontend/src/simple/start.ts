@@ -10,11 +10,15 @@ export interface Known {
   /** Sent at once: a question in their own words, or the id of a ready one. */
   ask?: { text: string } | { ready: string };
   source?: string;
+  /** The dashboard to change. */
+  dashboard?: string;
+  /** The saved answer to go on from. */
+  answer?: string;
 }
 
 /** Start a conversation and open it, with what is known already. */
-export async function start(kind: string, locale: Locale, { text, ask, source }: Known = {}) {
-  let payload = await simple.create(kind, locale, source);
+export async function start(kind: string, locale: Locale, { text, ask, ...about }: Known = {}) {
+  let payload = await simple.create(kind, locale, about);
   if (ask) {
     const ready = "ready" in ask;
     payload = await simple.answer(payload.session.id, {

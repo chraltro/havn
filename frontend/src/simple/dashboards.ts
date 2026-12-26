@@ -1,11 +1,14 @@
 import { request } from "../api";
+import type { ChartConfig } from "../charts/types";
 import { safeGetItem, safeSetItem } from "../safeStorage";
-import type { Check, Locale, Table } from "./types";
+import type { Check, FigureOf, Locale, Picture, Table, Unfinished } from "./types";
 
 /* Dashboards as the server gives them, and the calls that change them. */
 
-export type Form = "figure" | "line" | "column" | "bars" | "table";
+export type Form = "figure" | "line" | "column" | "combo" | "stacked" | "grouped" | "stacked100" | "lines" | "bars" | "pie" | "table";
 export type Size = "small" | "wide";
+/** The length of time one point or bar stands for. */
+export type Grain = "day" | "week" | "month" | "quarter" | "year";
 
 export interface DashboardCard {
   id: string;
@@ -17,6 +20,15 @@ export interface DashboardCard {
   contents: string[];
 }
 
+/** The jobs that load what is on a dashboard, how many of those running have ended, and the sources that did not get there last. */
+export interface Refresh {
+  jobs: number;
+  running: boolean;
+  done: number;
+  total: number;
+  failed: string[];
+}
+
 export interface DashboardList {
   dashboards: DashboardCard[];
   /** The one the front page shows. */
@@ -26,7 +38,7 @@ export interface DashboardList {
 }
 
 export interface TileChange {
-  kind: "last12" | "this_year" | "last_year" | "month" | "before" | "custom";
+  kind: "last12" | "this_year" | "last_year" | "year" | "quarter" | "month" | "before" | "custom";
   difference: number;
   previous: number;
   /** Null when the number before was zero or below. */
@@ -55,6 +67,9 @@ export interface Tile {
   named: boolean;
   form: Form | "chart" | "text";
   forms: Form[];
+  /** How long each point is, and what it can be; none for an answer without a time. */
+  step?: Grain | null;
+  steps?: Grain[];
   title: string;
   text?: string;
   chart_type?: string | null;
@@ -65,6 +80,8 @@ export interface Tile {
   unit?: string | null;
   /** How the number differs from what was asked. */
   caveat?: string | null;
+  /** Which of the periods shown the data has only a part of. */
+  covers?: string | null;
   /** The answer has a time in it. */
   timed: boolean;
   /** The dashboard's period decides what this tile shows. */
@@ -78,6 +95,19 @@ export interface Tile {
   grain?: string | null;
   bars?: [string | null, number | null][];
   bar_count?: number;
+  bar_order?: Picture["order"];
+  bar_ends?: [number, number] | null;
+  /** What the figure is of when it stands above a list, and whether it is all or nothing of a whole. */
+  of?: FigureOf | null;
+  share?: "all" | "none" | null;
+  unfinished?: Unfinished | null;
+  /** How many rows or bars the question or someone on this page asked for. */
+  rows?: number | null;
+  /** The answer's other numbers over the same dates. */
+  also?: { label: string; value: number; unit: string | null }[];
+  /** What `form` is drawn from when it takes more than `points` and `bars`. */
+  picture?: Picture | null;
+  look?: ChartConfig | null;
   table?: Table | null;
   problem: null | "empty" | "hidden" | "failed" | "deleted";
   trust: Trust | null;
@@ -92,6 +122,9 @@ export interface Period {
   last: string | null;
   /** Newest first, as "2026-11". */
   months: string[];
+  /** The same, as "2026-Q3" and "2026". */
+  quarters: string[];
+  years: string[];
 }
 
 export interface Dashboard {
@@ -101,7 +134,10 @@ export interface Dashboard {
   suggestions: string[];
   period: Period;
   tiles: Tile[];
-  can: { change: boolean; ask: boolean };
+  /** The front page shows this one. */
+  front: boolean;
+  refresh: Refresh;
+  can: { change: boolean; ask: boolean; refresh: boolean };
 }
 
 const send = (method: string, data?: unknown) => ({
@@ -118,12 +154,14 @@ export const dashboards = {
     request<Dashboard>(`${at(id)}?${new URLSearchParams({ ...(period ? { period } : {}), locale })}`, { accept: [403, 404] }),
   create: (title: string, answer: string | null, locale: Locale) =>
     request<DashboardCard>(`/simple/dashboards?locale=${locale}`, send("POST", { title, answer })),
-  change: (id: string, data: { title?: string; order?: string[]; drop_suggestion?: number }, locale: Locale) =>
+  change: (id: string, data: { title?: string; order?: string[]; drop_suggestion?: string; front?: boolean }, locale: Locale) =>
     request<DashboardCard>(`${at(id)}?locale=${locale}`, send("PATCH", data)),
   remove: (id: string) => request(at(id), send("DELETE")),
-  add: (id: string, tile: { answer: string; form?: string; size?: Size; title?: string; at?: number }, locale: Locale) =>
+  progress: (id: string) => request<Refresh>(`${at(id)}/refresh`),
+  refresh: (id: string) => request(`${at(id)}/refresh`, { method: "POST", accept: [409] }),
+  add: (id: string, tile: { answer: string; form?: string; step?: Grain | null; size?: Size; title?: string; at?: number }, locale: Locale) =>
     request<DashboardCard & { added: string }>(`${at(id)}/tiles?locale=${locale}`, send("POST", tile)),
-  changeTile: (id: string, tile: string, data: { form?: Form; size?: Size; title?: string }, locale: Locale) =>
+  changeTile: (id: string, tile: string, data: { form?: Form; step?: Grain; size?: Size; rows?: number; title?: string }, locale: Locale) =>
     request<DashboardCard>(`${tileAt(id, tile)}?locale=${locale}`, send("PATCH", data)),
   removeTile: (id: string, tile: string, locale: Locale) =>
     request<DashboardCard>(`${tileAt(id, tile)}?locale=${locale}`, send("DELETE")),

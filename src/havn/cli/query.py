@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from havn.textio import read_project_text
-
 from pathlib import Path
 from typing import Annotated, Optional
 
@@ -36,16 +34,16 @@ def query(
         console.print("[red]Empty query. Provide a SQL statement to execute.[/red]")
         raise typer.Exit(1)
 
-    if not _warehouse_exists(config, project_dir):
-        console.print("[yellow]No warehouse database found. Run a pipeline first.[/yellow]")
-        raise typer.Exit(1)
-
     # If a havn server is running against this project, the warehouse file
     # is locked by that process (DuckDB acquires a process-level lock). Route
     # the query through the server's HTTP API so users don't have to stop
     # the server to drop into the CLI.
     if _try_route_via_server(project_dir, sql, csv, json_output, limit):
         return
+
+    if not _warehouse_exists(config, project_dir):
+        console.print("[yellow]No warehouse database found. Run a pipeline first.[/yellow]")
+        raise typer.Exit(1)
 
     try:
         conn = open_warehouse(config, project_dir, read_only=True)
@@ -59,7 +57,17 @@ def query(
             )
             raise typer.Exit(1)
         raise
+    from havn.engine.governance.viewer import run_by_agent
+
     try:
+        if run_by_agent():
+            from havn.engine.governed_query import QueryIdentity, run_governed_query
+
+            data = run_governed_query(
+                conn, sql, QueryIdentity(username="agent", role="editor", source="cli", attributes={}, agent=True),
+                limit=limit or 50_000, project_dir=project_dir)
+            _print_rows(data["columns"], data["rows"], csv, json_output)
+            return
         result = conn.execute(sql)
         if result.description is None:
             console.print("[yellow]Query executed successfully (no results returned).[/yellow]")
@@ -128,22 +136,6 @@ def _print_rows(columns: list, rows: list, csv: bool, json_output: bool, via: st
     console.print(f"[dim]{escape(footer)}[/dim]")
 
 
-def _server_error_message(body: str) -> str:
-    """The message inside a server error body, not the raw JSON around it."""
-    import json as json_mod
-
-    try:
-        data = json_mod.loads(body)
-    except ValueError:
-        return body
-    if isinstance(data, dict):
-        for key in ("detail", "message", "error"):
-            value = data.get(key)
-            if isinstance(value, str) and value:
-                return value
-    return body
-
-
 def _json_safe(v):
     """Convert DuckDB values to JSON-safe types."""
     import datetime
@@ -198,54 +190,46 @@ def _pid_alive(pid: int) -> bool:
             return False
 
 
-def _fetch_via_server(project_dir: Path, sql: str, limit: int = 0) -> tuple[list, list, str, bool] | None:
-    """Try to run ``sql`` against a running ``havn serve`` for this project.
+def _ask_server(project_dir: Path, method: str, path: str, body: dict | None = None,
+                *, what: str = "Query error") -> tuple[object, str] | None:
+    """``(JSON answer, server label)`` from a running ``havn serve`` for this project.
 
-    Returns ``(columns, rows, server_label, truncated)`` on success, ``None`` if
-    no server is running (caller should fall back to direct file open). Raises
-    ``typer.Exit`` on a server-side query error so the caller doesn't try
-    to retry via the direct path.
+    None when no server is running, and the caller opens the file itself. An
+    error answer is printed and ends the command, so nothing is tried a second
+    time around the server.
 
-    Stale-lockfile recovery: if ``.havn/serve.json`` references a dead PID,
-    the lockfile is removed and ``None`` is returned. Same if the HTTP
-    connection itself refuses.
+    Stale-lockfile recovery: if ``.havn/serve.json`` references a dead PID, or
+    the address does not answer, the lockfile is removed.
     """
     import json as _json
+    import urllib.error
+    import urllib.request
+
+    from rich.markup import escape
+
+    from havn.engine import server_client
+
     info_path = project_dir / ".havn" / "serve.json"
-    if not info_path.exists():
-        return None
-    try:
-        info = _json.loads(read_project_text(info_path))
-        host = info.get("host", "127.0.0.1")
-        port = int(info.get("port", 3000))
-        pid = info.get("pid")
-    except Exception:
-        return None
+    base = server_client.find(project_dir)
 
-    if pid is not None and not _pid_alive(int(pid)):
-        try:
-            info_path.unlink()
-        except Exception:
-            pass
-        return None
+    def no_server() -> None:
+        if server_client.agent_server():
+            # The warehouse is that server's, and this may be a copy of the project.
+            _err_console().print(f"[red]{escape(what)}:[/red] the havn server did not answer")
+            raise typer.Exit(1)
+        info_path.unlink(missing_ok=True)
 
+    if base is None:
+        if info_path.exists():
+            no_server()
+        return None
+    req = urllib.request.Request(
+        base + path, data=_json.dumps(body).encode("utf-8") if body is not None else None,
+        headers=server_client.headers(), method=method,
+    )
     try:
-        import urllib.request
-        import urllib.error
-        payload: dict = {"sql": sql}
-        if limit > 0:
-            # The server stops at the limit; without it, -n 10 still moved up
-            # to 50,000 rows over HTTP to print ten.
-            payload["limit"] = limit
-        body = _json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(
-            f"http://{host}:{port}/api/query",
-            data=body,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            data = _json.loads(resp.read().decode("utf-8"))
+        with server_client.open_request(req, 60) as resp:
+            return _json.loads(resp.read().decode("utf-8")), base.removeprefix("http://")
     # HTTPError must come FIRST: it subclasses URLError (and so OSError), so the
     # broad clause below would otherwise swallow every server-side error --
     # deleting a perfectly valid serve.json lockfile and falling back to opening
@@ -256,24 +240,25 @@ def _fetch_via_server(project_dir: Path, sql: str, limit: int = 0) -> tuple[list
             err_body = e.read().decode("utf-8")
         except Exception:
             err_body = str(e)
-        from rich.markup import escape
-
-        _err_console().print(f"[red]Query error:[/red] {escape(_server_error_message(err_body))}")
+        _err_console().print(f"[red]{escape(what)}:[/red] {escape(server_client.error_message(err_body, e.code))}")
         raise typer.Exit(1)
     except (urllib.error.URLError, ConnectionError, OSError):
-        # Server genuinely unreachable -> the lockfile is stale, drop it.
-        try:
-            info_path.unlink()
-        except Exception:
-            pass
+        no_server()
         return None
 
-    return (
-        data.get("columns", []),
-        data.get("rows", []),
-        f"{host}:{port}",
-        bool(data.get("truncated", False)),
-    )
+
+def _fetch_via_server(project_dir: Path, sql: str, limit: int = 0) -> tuple[list, list, str, bool] | None:
+    """Run ``sql`` on a running ``havn serve``: ``(columns, rows, server_label, truncated)``, or None without one."""
+    payload: dict = {"sql": sql}
+    if limit > 0:
+        # The server stops at the limit; without it, -n 10 still moved up
+        # to 50,000 rows over HTTP to print ten.
+        payload["limit"] = limit
+    answer = _ask_server(project_dir, "POST", "/api/query", payload)
+    if answer is None:
+        return None
+    data, label = answer
+    return data.get("columns", []), data.get("rows", []), label, bool(data.get("truncated", False))
 
 
 def _try_route_via_server(project_dir: Path, sql: str, csv: bool, json_output: bool, limit: int) -> bool:
@@ -416,12 +401,15 @@ def history(
     rows: list = []
     hidden = 0
     server_label: str | None = None
-    fetched = _fetch_via_server(project_dir, sql)
-    if fetched is not None:
-        _columns, rows, server_label, _truncated = fetched
-        if not show_all:
-            counted = _fetch_via_server(project_dir, hidden_sql)
-            hidden = counted[1][0][0] if counted is not None and counted[1] else 0
+    # Not as SQL: the run log is in havn's own schema, which a query reaches
+    # only as an administrator, while everybody may see the history.
+    answer = _ask_server(
+        project_dir, "GET", f"/api/history?limit={int(limit)}&skipped={'true' if show_all else 'false'}",
+        what="Could not read the history")
+    if answer is not None:
+        runs, server_label = answer
+        rows = [[r.get(c) for c in ("run_type", "target", "status", "started_at", "duration_ms", "rows_affected",
+                                    "error")] for r in runs]
     else:
         if not _warehouse_exists(config, project_dir):
             console.print("[yellow]No warehouse database found.[/yellow]")
@@ -438,12 +426,12 @@ def history(
         finally:
             conn.close()
 
-    note = (
-        f"{hidden} skipped {'row' if hidden == 1 else 'rows'} hidden; --all shows them"
-        if hidden else ""
-    )
+    if server_label and not show_all:
+        note = "Skipped rows are hidden; --all shows them"
+    else:
+        note = f"{hidden} skipped {'row' if hidden == 1 else 'rows'} hidden; --all shows them" if hidden else ""
     if not rows:
-        console.print("[yellow]No run history yet.[/yellow]" if not hidden
+        console.print("[yellow]No run history yet.[/yellow]" if not note
                       else "[yellow]No runs besides skipped ones.[/yellow]")
         if note:
             console.print(f"[dim]{note}[/dim]")
@@ -492,3 +480,25 @@ def history(
         console.print(f"[dim]{note}[/dim]")
     if server_label:
         console.print(f"[dim](via server at {server_label})[/dim]")
+
+
+@app.command("api")
+def api_read(
+    path: Annotated[str, typer.Argument(help="Address on the server, for example /api/dag")],
+    project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
+) -> None:
+    """Print what the running server answers on an address (GET), as JSON.
+
+    Signs in with HAVN_TOKEN when the server has sign-in on.
+    """
+    import json as json_mod
+
+    project_dir = _resolve_project(project_dir)
+    if not path.startswith("/"):
+        # Never a full address: the token goes with the request.
+        raise typer.BadParameter("give an address on the server that starts with /, for example /api/dag")
+    answer = _ask_server(project_dir, "GET", path, what=path)
+    if answer is None:
+        _err_console().print("[yellow]No havn server is running for this project. Start one with havn serve.[/yellow]")
+        raise typer.Exit(1)
+    typer.echo(json_mod.dumps(answer[0], indent=1, ensure_ascii=False))

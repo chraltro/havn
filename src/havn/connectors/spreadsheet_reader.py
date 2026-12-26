@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from xml.parsers import expat
 
 MAX_BYTES = 20 * 1024 * 1024
@@ -53,6 +53,8 @@ class Sheet:
     sheet: str | None = None
     #: Which mark a number without other evidence has before its decimals.
     decimal: str = ","
+    #: How many lines of totals were left out when sheets were put together.
+    totals: int = 0
 
 
 # ---------------------------------------------------------------------------
@@ -70,6 +72,37 @@ def read_sheet(path: str | Path, sheet: str | None = None) -> Sheet:
     if data[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
         raise SheetError("old_excel", "an .xls file, or an Excel file with a password")
     return _read_csv(data)
+
+
+def read_sheets(path: str | Path) -> list[Sheet]:
+    """Every sheet of the file that has something in it."""
+    path = Path(path)
+    if path.stat().st_size > MAX_BYTES:
+        raise SheetError("too_big", f"the file is larger than {MAX_BYTES // 1024 // 1024} MB")
+    data = path.read_bytes()
+    if data[:4] != b"PK\x03\x04":
+        return [read_sheet(path)]
+    names, cells = _open_xlsx(data)
+    found = []
+    for name in names:
+        rows, numbers = cells(name)
+        if rows:
+            found.append(Sheet(rows, numbers, sheets=names, sheet=name))
+    if not found:
+        raise SheetError("empty", "the sheet is empty")
+    return found
+
+
+def joined(sheets: list[Sheet], headers: list[int]) -> Sheet:
+    """Sheets with the same headers as one: a header row and the rows of each, without their lines of totals."""
+    head = next(r for n, r in zip(sheets[0].numbers, sheets[0].rows) if n == headers[0])
+    rows, totals = [head], 0
+    for sheet, header in zip(sheets, headers):
+        found, left_out = body(sheet, header)
+        rows += found
+        totals += left_out
+    return Sheet(rows, list(range(1, len(rows) + 1)), sheets=sheets[0].sheets, sheet=sheets[0].sheet, decimal=sheets[0].decimal,
+                 totals=totals)
 
 
 def _decode(data: bytes) -> str:
@@ -211,6 +244,18 @@ def _attr(attrs: dict, name: str) -> str | None:
 
 
 def _read_xlsx(data: bytes, wanted: str | None) -> Sheet:
+    names, cells = _open_xlsx(data)
+    if wanted is not None and wanted not in names:
+        raise SheetError("no_such_sheet", "the file has no sheet with that name")
+    for name in names if wanted is None else [wanted]:
+        rows, numbers = cells(name)
+        if rows:
+            return Sheet(rows, numbers, sheets=names, sheet=name)
+    raise SheetError("empty", "the sheet is empty")
+
+
+def _open_xlsx(data: bytes) -> tuple[list[str], Callable[[str], tuple[list, list[int]]]]:
+    """The names of the visible sheets, and what reads the cells of one of them."""
     parts = _Parts(data)
     if "xl/workbook.xml" not in parts.names:
         raise SheetError("not_a_table", "a zip file that is not an .xlsx file")
@@ -240,18 +285,7 @@ def _read_xlsx(data: bytes, wanted: str | None) -> Sheet:
     strings = _shared_strings(parts)
     formats = _formats(parts)
     epoch = datetime(1904, 1, 1) if book["1904"] else datetime(1899, 12, 30)
-    names = [n for n, _ in pages]
-    if wanted is not None and wanted not in names:
-        raise SheetError("no_such_sheet", "the file has no sheet with that name")
-    for name, target in pages:
-        if wanted is not None and name != wanted:
-            continue
-        rows, numbers = _cells(parts, target, strings, formats, epoch)
-        if rows or wanted is not None:
-            break
-    if not rows:
-        raise SheetError("empty", "the sheet is empty")
-    return Sheet(rows, numbers, sheets=names, sheet=name)
+    return [n for n, _ in pages], lambda name: _cells(parts, dict(pages)[name], strings, formats, epoch)
 
 
 def _shared_strings(parts: _Parts) -> list[str]:

@@ -12,6 +12,7 @@ import hmac
 import logging
 import os
 import secrets
+import time
 from datetime import timedelta
 
 import duckdb
@@ -27,6 +28,9 @@ TOKEN_LIFETIME = timedelta(days=30)
 # applied at login, so users created under the older 4-character rule can still
 # sign in.
 MIN_PASSWORD_LENGTH = 8
+
+# Two logins of one user write the same row, and DuckDB refuses the later one.
+LOGIN_ATTEMPTS = 6
 
 
 def _hash_token(token: str) -> str:
@@ -252,7 +256,30 @@ def authenticate(conn: duckdb.DuckDBPyConnection, username: str, password: str) 
     return token
 
 
+def is_password_of(conn: duckdb.DuckDBPyConnection, username: str, password: str) -> bool:
+    """Whether ``password`` is the user's. Issues no token and changes nothing."""
+    row = conn.execute(
+        "SELECT password_hash, password_salt, password_iterations FROM _havn.users WHERE username = ?", [username]
+    ).fetchone()
+    return row is not None and _verify_password(
+        password, row[0], row[1], row[2] if row[2] is not None else LEGACY_PBKDF2_ITERATIONS)
+
+
 def _issue_token(
+    conn: duckdb.DuckDBPyConnection, username: str, current_hashes: list[str]
+) -> str | None:
+    """:func:`_try_issue_token`, again when another login of the same user wrote the row first."""
+    for attempt in range(LOGIN_ATTEMPTS):
+        try:
+            return _try_issue_token(conn, username, current_hashes)
+        except duckdb.TransactionException:
+            if attempt + 1 == LOGIN_ATTEMPTS:
+                raise
+            time.sleep(0.02 * 2**attempt * (1 + secrets.randbelow(100) / 100))
+    raise AssertionError("the last attempt returns or raises")
+
+
+def _try_issue_token(
     conn: duckdb.DuckDBPyConnection, username: str, current_hashes: list[str]
 ) -> str | None:
     """Insert a session token if the user's stored hash is one of ``current_hashes``.

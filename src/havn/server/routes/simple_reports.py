@@ -15,7 +15,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from havn.server.deps import DbConn, DbConnReadOnly, _get_config, _get_project_dir, _require_permission
+from havn.server.deps import DbConn, DbConnReadOnly, _get_config, _get_project_dir
+from havn.server.deps import _require_simple_permission as _require_permission
 from havn.server.routes.simple import _has, _locale, _metrics, _require_enabled
 
 logger = logging.getLogger("havn.server.simple")
@@ -38,6 +39,8 @@ class ReportChange(BaseModel):
     answers: list[str] | None = Field(default=None, min_length=1)
     summary: str | None = Field(default=None, max_length=SUMMARY_MAX)
     comments: dict[str, str] | None = None
+    #: The figures on the page while the words were written, as the report gave them: ``{slug: digest}``.
+    figures: dict[str, str] | None = None
 
 
 class Prepare(BaseModel):
@@ -162,7 +165,7 @@ def _sharing() -> dict:
 def _shown(conn, report: dict, user: dict, locale: str) -> dict:
     """The report as ``user`` gets it: frozen when it is ready, else read now."""
     from havn.engine import meeting_store as store
-    from havn.engine.wizard import meeting
+    from havn.engine.wizard import meeting, meeting_text
 
     project_dir = _get_project_dir()
     can_edit = _has(user, "write")
@@ -175,12 +178,19 @@ def _shown(conn, report: dict, user: dict, locale: str) -> dict:
     else:
         shown = report["content"]
         hidden = meeting.withheld(conn, project_dir, report, user)
+    texts = meeting_text.shown(conn, project_dir, report, shown, _metrics(), user) if draft else {}
+    figures = meeting_text.digests(shown) if draft else {}
     schedule = store.get_schedule(conn, report["schedule_id"]) if report["schedule_id"] else None
     return {
         **{k: shown.get(k) for k in ("title", "company", "period", "summary", "locale", "refresh_failed")},
+        # A summary written from a section this reader does not get goes with it.
+        **({"summary": ""} if hidden & set(shown.get("summary_from") or []) else {}),
         "id": report["id"],
         "state": store.DRAFT if draft else store.READY,
-        "sections": [meeting.public_section(s, hide=s["slug"] in hidden) for s in shown["sections"]],
+        "sections": [{**meeting.public_section(s, hide=s["slug"] in hidden), **texts.get(s["slug"], {})}
+                     for s in shown["sections"]],
+        "summary_text": texts.get(meeting_text.SUMMARY),
+        "figures": figures,
         "digest": meeting.digest(shown) if draft else None,
         "prepared_at": report["prepared_at"],
         "prepared_by": report["prepared_by"],
@@ -188,8 +198,22 @@ def _shown(conn, report: dict, user: dict, locale: str) -> dict:
         "schedule": _schedule(conn, schedule) if schedule and can_edit else None,
         "links": store.list_links(conn, report["id"]) if can_edit else [],
         "sharing": _sharing(),
-        "can": {"edit": can_edit, "schedule": _has(user, "write", "execute")},
+        "can": {"edit": can_edit, "schedule": _has(user, "write", "execute"),
+                "draft": draft and meeting_text.available(_get_config())},
     }
+
+
+def check_can_draft(about: str) -> None:
+    """404 unless ``about`` is a report that is a draft, or a box of one."""
+    from havn.engine import meeting_store as store
+    from havn.engine.wizard.meeting_text import SUMMARY
+    from havn.server.wizard_runtime import ServerRuntime
+
+    report_id, _, box = about.partition("/")
+    with ServerRuntime().read_cursor() as conn:
+        report = _report_or_404(conn, report_id)
+    if report["state"] != store.DRAFT or box not in ("", SUMMARY, *report["answers"]):
+        raise HTTPException(404, "Report not found")
 
 
 def _schedule(conn, schedule: dict) -> dict:
@@ -217,14 +241,29 @@ def list_reports(request: Request, conn: DbConnReadOnly) -> dict:
         "reports": [_card(r) for r in store.list_reports(conn) if edit or r["prepared_at"]],
         "schedules": [_schedule(conn, s) for s in store.list_schedules(conn)] if edit else [],
         "has_answers": bool(answers.list_answers(_get_project_dir())),
-        "can": {"edit": edit, "schedule": _has(user, "write", "execute")},
+        "can": {"edit": edit, "schedule": _has(user, "write", "execute"), "describe": _can_describe(conn, user)},
     }
 
 
+def _can_describe(conn, user: dict) -> bool:
+    """Whether ``user`` can have a report suggested from a sentence: the right to build, a model, and data."""
+    from havn.engine.ai.config import AIConfigError
+    from havn.engine.wizard import warehouse
+    from havn.engine.wizard.config import provider_for
+
+    if not _has(user, "write", "execute"):
+        return False
+    try:
+        provider_for("builder", _get_config())
+    except (AIConfigError, ValueError):
+        return False
+    return bool(warehouse.source_columns(conn))
+
+
 @router.get("/api/simple/reports/new")
-def new_report_choices(request: Request) -> dict:
+def new_report_choices(request: Request, conn: DbConnReadOnly) -> dict:
     """What the form for a new report starts from."""
-    _editor(request)
+    user = _editor(request)
     from havn.engine.wizard import meeting, periods
 
     today = meeting.workspace_today(_get_config())
@@ -235,6 +274,7 @@ def new_report_choices(request: Request) -> dict:
         "period": periods.last_closed("month", today).id,
         "periods": [p.to_dict() for p in periods.period_choices(today)],
         "answers": meeting.offered_answers(_get_project_dir(), locale),
+        "can_describe": _can_describe(conn, user),
     }
 
 
@@ -263,6 +303,7 @@ def change_report(report_id: str, body: ReportChange, request: Request, conn: Db
     """Change a draft. ``comments`` holds the ones that changed; the others stay."""
     _editor(request)
     from havn.engine import meeting_store as store
+    from havn.engine.wizard import meeting_text
 
     report = _report_or_404(conn, report_id)
     changes: dict[str, Any] = {}
@@ -287,15 +328,21 @@ def change_report(report_id: str, body: ReportChange, request: Request, conn: Db
         raise HTTPException(400, f"A comment can be at most {COMMENT_MAX} characters")
     if not store.update_draft(conn, report_id, comments=comments or None, **changes):
         raise HTTPException(409, "The report has been prepared, and cannot be changed until it is opened again")
+    saved = {**comments, **({meeting_text.SUMMARY: changes["summary"]} if "summary" in changes else {})}
+    if saved and report["drafts"]:
+        store.change_drafts(conn, report_id, lambda d: meeting_text.taken_over(d, saved, body.figures))
     return {"saved": True}
 
 
 @router.post("/api/simple/reports/{report_id}/prepare")
 def prepare_report(report_id: str, body: Prepare, request: Request, conn: DbConn) -> dict:
-    """Freeze the figures and the words. 409 when the figures are not the ones the person saw."""
+    """Freeze the figures and the words. 409 when the figures are not the ones the person saw.
+
+    A draft by the language model that nobody took over is not part of the words, and is dropped.
+    """
     user = _editor(request)
     from havn.engine import meeting_store as store
-    from havn.engine.wizard import meeting
+    from havn.engine.wizard import meeting, meeting_text
 
     report = _report_or_404(conn, report_id)
     if report["state"] != store.DRAFT:
@@ -304,6 +351,9 @@ def prepare_report(report_id: str, body: Prepare, request: Request, conn: DbConn
     shown = meeting.content(conn, _get_project_dir(), report, _metrics(), user, locale)
     if meeting.digest(shown) != body.digest:
         raise HTTPException(409, "The figures have changed since you opened the report")
+    if report["drafts"]:
+        store.change_drafts(conn, report_id, meeting_text.only_taken_over)
+    shown = meeting_text.to_freeze(conn, _get_project_dir(), shown, report["drafts"], _metrics(), user)
     if not store.freeze(conn, report_id, shown, str(user.get("username") or "local")):
         raise HTTPException(409, "The report has already been prepared")
     _audit(conn, request, user, "meeting_report_prepare", report_id, meeting.report_period(report).id)
@@ -366,7 +416,7 @@ def schedule_report(report_id: str, body: NewSchedule, request: Request, conn: D
         made = meeting_schedule.create(
             conn, _get_project_dir(), _get_config(), title=report["title"], company=report["company"],
             period_kind=report["period_kind"], chosen=report["answers"], day=body.day, hour=body.hour,
-            user=str(user.get("username") or "local"))
+            user=str(user.get("username") or "local"), locale=_locale(request))
     except ValueError as e:
         raise HTTPException(400, str(e))
     store.set_schedule(conn, report_id, made["id"])
@@ -458,10 +508,13 @@ def shared_report(key: str, request: Request, response: Response, conn: DbConnRe
         logger.debug("Failed to record a report view", exc_info=True)
     finally:
         cur.close()
+    from havn.engine.semantic import load_metrics
+
     shown = report["content"]
+    metrics, _ = load_metrics(_get_project_dir())
     return {
-        **{k: shown.get(k) for k in ("title", "company", "period", "summary", "locale", "refresh_failed")},
-        "sections": [meeting.public_section(s) for s in shown["sections"]],
+        **{k: shown.get(k) for k in ("title", "company", "period", "locale", "refresh_failed")},
+        **meeting.for_link(conn, _get_project_dir(), shown, metrics),
         "prepared_at": report["prepared_at"],
         "expires_at": link["expires_at"],
     }

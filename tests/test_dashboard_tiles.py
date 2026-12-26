@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import os
 
 import duckdb
@@ -23,13 +24,16 @@ SELECT DATE '2025-01-01' + INTERVAL (m) MONTH AS month, c AS customer, CAST(100 
        CAST((100 * n + m) * (CASE WHEN c = 'Bo' THEN 0.9 ELSE 0.5 END) AS DECIMAL(18, 2)) AS cost
 FROM range(23) t(m), (VALUES (1, 'Al'), (2, 'Bo'), (3, 'Cy')) k(n, c);
 CREATE TABLE gold.debt AS SELECT * FROM (VALUES ('Al', 10.0), ('Bo', -4.0)) t(customer, owed);
+CREATE TABLE gold.yearly AS SELECT * FROM (VALUES (DATE '2024-01-01', 5.0), (DATE '2025-01-01', 7.0), (DATE '2026-01-01', 6.0)) t(year, amount);
 CREATE TABLE gold.budget AS SELECT DATE '2025-01-01' + INTERVAL (3 * q) MONTH AS quarter_start, 10 + q AS amount FROM range(8) t(q);
 """
 METRICS = """
 metrics:
   - {name: revenue, model: gold.sales, measure: SUM(revenue), dimensions: [customer], time_dimension: month}
+  - {name: cost, model: gold.sales, measure: SUM(cost), dimensions: [customer], time_dimension: month}
   - {name: margin, model: gold.sales, measure: "100.0 * SUM(revenue - cost) / SUM(revenue)", dimensions: [customer], time_dimension: month}
   - {name: owed, model: gold.debt, measure: SUM(owed), dimensions: [customer]}
+  - {name: yearly, model: gold.yearly, measure: SUM(amount), time_dimension: year}
   - {name: budget, model: gold.budget, measure: SUM(amount), time_dimension: quarter_start}
 """
 
@@ -47,7 +51,12 @@ ANSWERS = [
     answer_file("owed", "Owed", {"metrics": ["owed"], "dimensions": ["customer"]}, "gold.debt"),
     answer_file("broken", "Broken", {"metrics": ["gone"], "grain": "month"}),
     answer_file("per-year", "Per year", {"metrics": ["revenue"], "grain": "year"}),
+    answer_file("yearly-rows", "Yearly rows", {"metrics": ["yearly"], "grain": "year"}, "gold.yearly"),
     answer_file("budget", "Budget", {"metrics": ["budget"], "grain": "quarter"}, "gold.budget"),
+    answer_file("both", "Revenue and cost", {"metrics": ["revenue", "cost", "margin"], "grain": "month"},
+                units={"margin": "%"}),
+    answer_file("split", "Revenue split", {"metrics": ["revenue"], "dimensions": ["customer"], "grain": "month"},
+                chart={"type": "stacked", "x": "month", "y": "revenue", "series": "customer"}),
 ]
 CHECKS = [{"id": "answer_runs", "label": "It runs", "status": "pass"},
           {"id": "control_ledger", "label": "The ledger", "status": "pass"}]
@@ -151,6 +160,10 @@ def test_weeks_and_quarters_are_not_cut():
     R = windows.Range
     assert windows.on_buckets(R(D(2026, 1, 1), D(2026, 2, 1)), "week") == R(D(2026, 1, 5), D(2026, 2, 2))
     assert windows.on_buckets(R(D(2025, 12, 1), D(2026, 12, 1)), "quarter") == R(D(2025, 10, 1), D(2026, 10, 1))
+    # What is shown holds the quarter that is running, and is four quarters all the same.
+    assert windows.shown_in(R(D(2025, 12, 1), D(2026, 12, 1)), "quarter") == R(D(2026, 1, 1), D(2027, 1, 1))
+    assert windows.shown_in(R(D(2025, 10, 1), D(2026, 10, 1)), "quarter") == R(D(2025, 10, 1), D(2026, 10, 1))
+    assert windows.shown_in(R(D(2026, 1, 1), D(2026, 12, 1)), "quarter") == R(D(2026, 1, 1), D(2027, 1, 1))
     assert not windows.applies("month", "quarter") and not windows.applies("last12", "year") and windows.applies("all", "year")
 
 
@@ -162,19 +175,53 @@ def test_weeks_and_quarters_are_not_cut():
 @pytest.mark.parametrize("spec,want,default", [
     ({"metrics": ["m"]}, ["figure", "table"], "figure"),
     ({"metrics": ["m"], "grain": "month"}, ["figure", "column", "line", "table"], "column"),
-    ({"metrics": ["m"], "dimensions": ["d"]}, ["figure", "bars", "table"], "bars"),
-    ({"metrics": ["m"], "dimensions": ["d"], "grain": "month"}, ["figure", "column", "line", "bars", "table"], "bars"),
+    ({"metrics": ["m", "n"], "grain": "month"}, ["figure", "column", "line", "combo", "stacked", "table"], "column"),
+    ({"metrics": ["m"], "dimensions": ["d"]}, ["figure", "bars", "pie", "table"], "bars"),
+    ({"metrics": ["m"], "dimensions": ["d"], "grain": "month"},
+     ["figure", "column", "line", "stacked", "grouped", "stacked100", "lines", "bars", "pie", "table"], "bars"),
 ])
 def test_the_data_decides_the_forms(spec, want, default):
     assert forms.forms_for({"spec": spec}) == want
     assert forms.default_form({"spec": spec}) == default
-    assert forms.fit_form({"spec": spec}, "pie") == default
+    assert forms.fit_form({"spec": spec}, "map") == default
+
+
+@pytest.mark.parametrize("chart,want", [
+    ({"type": "bar", "x": "month", "y": "m", "series": "d"}, "stacked"),
+    ({"type": "line", "x": "month", "y": "m", "series": "d"}, "lines"),
+    ({"type": "grouped", "x": "month", "y": "m", "series": "d"}, "grouped"),
+    ({"type": "stacked100", "x": "month", "y": "m", "series": "d"}, "stacked100"),
+    ({"type": "bar", "x": "d", "y": "m", "series": "month"}, "stacked"),
+    # One bar per name: the split over time is for the drill and the table.
+    ({"type": "bar", "x": "d", "y": "m", "series": None}, "bars"),
+    ({"type": "pie", "x": "d", "y": "m"}, "pie"), ({"type": "table"}, "table"),
+])
+def test_the_chart_the_question_asked_for_is_the_form(chart, want):
+    shape = {"spec": {"metrics": ["m"], "dimensions": ["d"], "grain": "month"}, "chart": chart}
+    assert forms.default_form(shape) == want
+    # A share cannot be stacked: a line for each instead, or bars where the axis has names.
+    in_percent = forms.default_form({**shape, "unit": "%"})
+    assert in_percent == {"stacked": "lines", "stacked100": "lines", "pie": "bars"}.get(want, want)
+
+
+@pytest.mark.parametrize("shape,want", [
+    ({"chart": {"top": 20}}, 20), ({"chart": {"top": 9999}}, forms.MAX_ROWS), ({"chart": {"top": None}}, None),
+    ({"spec": {"metrics": ["m"], "dimensions": ["d"], "limit": 20}}, 20),
+    ({"spec": {"metrics": ["m"], "dimensions": ["d"], "limit": 5000}}, None),
+    # Rows of names and months together are no number of names.
+    ({"spec": {"metrics": ["m"], "dimensions": ["d"], "grain": "month", "limit": 24}}, None),
+])
+def test_the_number_of_rows_the_question_named(shape, want):
+    assert forms.asked_rows(shape) == want
+    assert forms.rows_of({"config": {"rows": 7}}, shape) == 7
 
 
 def test_every_form_comes_back_from_how_it_is_stored():
     for form in forms.FORMS:
         kind, chart = forms.stored_as(form)
-        assert forms.form_of({"widget_type": kind, "chart_type": chart}, timed=form != "bars") == form
+        stored = {"widget_type": kind, "chart_type": chart, "config": forms.with_form({"split": True, "step": "year"}, form)}
+        assert forms.form_of(stored, timed=form != "bars") == form
+        assert stored["config"]["step"] == "year"
 
 
 def box(i, w=8, h=5, x=1, y=1, page=None):
@@ -260,6 +307,8 @@ def test_changes_that_do_not_fit_are_refused(c):
 def test_figures_are_the_metric_over_the_period(c):
     d = made(c, "revenue", "margin", "per-customer", "owed")
     got = seen(c, d)
+    assert got["period"].pop("years") == ["2026", "2025"]
+    assert got["period"].pop("quarters")[:5] == ["2026-Q4", "2026-Q3", "2026-Q2", "2026-Q1", "2025-Q4"]
     assert got["period"] | {"months": len(got["period"]["months"])} == {
         "id": "last12", "kind": "last12", "start": "2025-12-01", "end": "2026-12-01", "first": "2025-01-01",
         "last": "2026-11-01", "months": 23}
@@ -300,6 +349,42 @@ def test_each_period_has_its_own_comparison(c):
     assert tile("last_year")["value"] == revenue(0, 11)
 
 
+def test_years_quarters_and_own_dates(c):
+    d = made(c, "revenue", "budget", "per-customer")
+
+    def tiles(period):
+        return seen(c, d, period)["tiles"]
+
+    year = tiles("2025")[0]
+    assert year["value"] == revenue(0, 11) and (year["from"], year["to"]) == ("2025-01-01", "2026-01-01")
+    quarter, budget, per = tiles("2026-Q2")
+    assert quarter["value"] == revenue(15, 17) and len(quarter["points"]) == 3
+    assert (quarter["change"]["kind"], quarter["change"]["previous"]) == ("quarter", revenue(12, 14))
+    assert budget["value"] == 15.0 and sum(b[1] for b in per["bars"]) == quarter["value"]
+    # The running quarter is held against the same number of whole months of the one before.
+    assert tiles("2026-Q4")[0]["change"]["previous"] == revenue(18, 19)
+    # Dates in the middle of a month, over rows per month: whole months, and the tile says which.
+    own, budget, _ = tiles("2026-02-10_2026-04-20")
+    assert own["value"] == revenue(13, 15) and (own["from"], own["to"]) == ("2026-02-01", "2026-05-01")
+    assert own["change"]["previous"] == revenue(1, 3)
+    assert budget["value"] == 14.0 + 15.0
+    assert seen(c, d, "2026-Q2")["period"]["kind"] == "quarter"
+    assert {t["problem"] for t in tiles("2019")} == {"empty"}
+
+
+def test_own_dates_are_exact_where_a_row_has_a_day(shop):
+    from havn.engine.dashboards import tiles
+    from havn.engine.semantic import load_metrics
+
+    conn = duckdb.connect()
+    conn.execute("CREATE SCHEMA gold; CREATE TABLE gold.sales AS SELECT DATE '2026-01-01' + INTERVAL (i) DAY AS month, "
+                 "'Al' AS customer, 1 AS revenue, 0 AS cost FROM range(100) t(i)")
+    reader = tiles.Reader(conn, ANSWERS[0], load_metrics(shop["project"])[0], {"username": "x", "role": "admin"})
+    got = tiles._timed(reader, reader.series("month"), windows.resolve("2026-01-15_2026-02-03", TODAY, D(2026, 4, 1)))
+    assert got["value"] == 20 and [v for _, v in got["points"]] == [17, 3]
+    assert (got["from"], got["to"]) == (D(2026, 1, 15), D(2026, 2, 4))
+
+
 def test_a_period_finer_than_the_answer(c):
     d = made(c, "per-year", "budget")
     year, budget = seen(c, d, "2026-03")["tiles"]
@@ -307,8 +392,129 @@ def test_a_period_finer_than_the_answer(c):
     assert year["in_period"] and year["value"] == revenue(14, 14) and year["grain"] == "month"
     # A row per quarter holds nothing about March alone.
     assert not budget["in_period"] and budget["value"] == 17.0 and budget["from"] == "2026-10-01"
-    # Twelve months of quarters are the four whole ones that fit.
-    assert seen(c, d)["tiles"][1]["value"] == 14 + 15 + 16 + 13
+    # Twelve months of quarters are four of them, with the one that is running.
+    assert seen(c, d)["tiles"][1]["value"] == 14 + 15 + 16 + 17
+
+
+def stepped(c, slug: str, step: str) -> tuple[str, str]:
+    d = made(c, slug)
+    tile = seen(c, d)["tiles"][0]["id"]
+    ok(c.patch(f"/api/simple/dashboards/{d}/tiles/{tile}", json={"step": step}))
+    return d, tile
+
+
+def test_a_monthly_answer_shown_per_year(c):
+    d, tile = stepped(c, "margin", "year")
+    got = seen(c, d, "all")["tiles"][0]
+    assert (got["step"], got["steps"], got["grain"], got["in_period"]) == ("year", ["month", "quarter", "year"], "year", True)
+
+    def margin(first, last):
+        cost = sum((100 * n + m) * (0.9 if n == 2 else 0.5) for m in range(first, last + 1) for n in (1, 2, 3))
+        return pytest.approx(100 * (1 - cost / revenue(first, last)))
+
+    # A share over a year is the share of the sums. The year so far is held against the same months of the last one.
+    assert got["points"] == [["2025-01-01", margin(0, 11)], ["2026-01-01", margin(12, 22)]]
+    assert got["value"] == margin(12, 22) and (got["from"], got["to"], got["mark"]) == ("2026-01-01", "2026-12-01", "2026-01-01")
+    assert got["change"]["previous"] == margin(0, 10) and got["change"]["then"] == ["2025-01-01", "2025-12-01"]
+    # Twelve months are not years: the tile keeps what it shows and says that the period does not reach it.
+    last12 = seen(c, d)["tiles"][0]
+    assert last12["points"] == got["points"] and last12["value"] == got["value"] and not last12["in_period"]
+    last = seen(c, d, "last_year")["tiles"][0]
+    assert last["points"] == got["points"][:1] and last["value"] == margin(0, 11) and last["change"] is None
+    # One month can still be looked into.
+    month = seen(c, d, "2026-03")["tiles"][0]
+    assert month["grain"] == "month" and month["value"] == margin(14, 14)
+    ok(c.patch(f"/api/simple/dashboards/{d}/tiles/{tile}", json={"form": "table"}))
+    assert [r[0][:10] for r in seen(c, d, "all")["tiles"][0]["table"]["rows"]] == ["2026-01-01", "2025-01-01"]
+    ok(c.patch(f"/api/simple/dashboards/{d}/tiles/{tile}", json={"step": "month"}))
+    assert seen(c, d)["tiles"][0]["grain"] == "month"
+
+
+def test_other_lengths_of_time(c):
+    d, tile = stepped(c, "revenue", "quarter")
+    got = seen(c, d)["tiles"][0]
+    # Four quarters, and the last of them is the one that is running: the newest months are not left out.
+    assert got["grain"] == "quarter" and got["points"][-1] == ["2026-10-01", revenue(21, 22)]
+    assert len(got["points"]) == 4 and got["value"] == revenue(12, 22)
+    # It says how far that one has come, and holds the same months of the two years against each other.
+    assert got["unfinished"] == {"at": "2026-10-01", "until": "2026-12-01"} and (got["from"], got["to"]) == ("2026-01-01", "2026-12-01")
+    assert (got["change"]["previous"], got["change"]["then"]) == (revenue(0, 10), ["2025-01-01", "2025-12-01"])
+    assert seen(c, d, "2026-Q2")["tiles"][0]["unfinished"] is None
+    assert seen(c, d, "all")["tiles"][0]["points"][-1] == ["2026-10-01", revenue(21, 22)]
+    # An answer that is per year already is not shown per month because the period is twelve of them.
+    d = made(c, "per-year")
+    got = seen(c, d)
+    assert got["tiles"][0]["points"] == [["2025-01-01", revenue(0, 11)], ["2026-01-01", revenue(12, 22)]]
+    assert got["tiles"][0]["value"] == revenue(12, 22) and got["period"]["last"] == "2026-11-01"
+    for slug, step in (("revenue", "day"), ("per-year", "month"), ("owed", "year")):
+        d = made(c, slug)
+        tile = seen(c, d)["tiles"][0]
+        assert c.patch(f"/api/simple/dashboards/{d}/tiles/{tile['id']}", json={"step": step}).status_code == 400
+    assert tile["steps"] == [] and tile["step"] is None
+
+
+def test_a_running_year_is_not_held_against_a_whole_one(c):
+    got = seen(c, made(c, "yearly-rows"), "all")["tiles"][0]
+    assert got["value"] == 6.0 and got["change"] is None and len(got["points"]) == 3
+
+
+def test_a_split_adds_up_to_the_figure_above_it(c):
+    d, tile = stepped(c, "per-customer", "year")
+    got = seen(c, d, "all")["tiles"][0]
+    assert got["value"] == revenue(12, 22) == sum(b[1] for b in got["bars"])
+    # As a table every year has its own rows, newest first.
+    ok(c.patch(f"/api/simple/dashboards/{d}/tiles/{tile}", json={"form": "table"}))
+    rows = seen(c, d, "all")["tiles"][0]["table"]["rows"]
+    assert [r[0][:4] for r in rows] == ["2026"] * 3 + ["2025"] * 3
+    assert sum(r[-1] for r in rows[:3]) == revenue(12, 22) and sum(r[-1] for r in rows[3:]) == revenue(0, 11)
+
+
+def test_a_tile_holds_every_number_of_its_answer(c):
+    d = made(c, "both")
+    (t,) = seen(c, d)["tiles"]
+    assert t["form"] == "column" and "bars" not in t["forms"]
+    # A percentage cannot be stacked on an amount.
+    assert "stacked" not in t["forms"]
+    assert [(a["metric"], a["unit"]) for a in t["also"]] == [("cost", None), ("margin", "%")]
+    p = t["picture"]
+    assert [(s["name"], s["panel"]) for s in p["series"]] == [("revenue", 0), ("cost", 0), ("margin", 1)]
+    # The figures are the drawn months added up; a percentage is worked out again.
+    income, cost = (sum(r[i] for r in p["rows"]) for i in (1, 2))
+    assert t["value"] == income == revenue(11, 22) and t["also"][0]["value"] == cost
+    assert t["also"][1]["value"] == pytest.approx(100 * (income - cost) / income)
+
+
+def test_a_split_over_time_adds_up_to_the_figure(c):
+    d = made(c, "split")
+    (t,) = seen(c, d)["tiles"]
+    assert t["form"] == "stacked" and t["picture"]["split"] == "customer"
+    assert sum(sum(r[1:]) for r in t["picture"]["rows"]) == t["value"] == revenue(11, 22)
+    one = f"/api/simple/dashboards/{d}/tiles/{t['id']}"
+    for form in ("lines", "grouped", "stacked100", "pie", "bars"):
+        ok(c.patch(one, json={"form": form}))
+        assert seen(c, d)["tiles"][0]["form"] == form
+
+
+def test_the_number_of_rows_is_chosen_and_kept(c):
+    d = made(c, "per-customer")
+    (t,) = seen(c, d)["tiles"]
+    assert t["rows"] is None and t["bar_order"] == "desc" and t["bar_count"] == 3
+    one = f"/api/simple/dashboards/{d}/tiles/{t['id']}"
+    ok(c.patch(one, json={"rows": 2}))
+    t = seen(c, d)["tiles"][0]
+    assert t["rows"] == 2 and t["bar_count"] == 3
+    ok(c.patch(one, json={"form": "table"}))
+    assert seen(c, d)["tiles"][0]["rows"] == 2
+    ok(c.patch(one, json={"rows": 0}))
+    assert seen(c, d)["tiles"][0]["rows"] is None
+    ok(c.patch(one, json={"rows": 9999}))
+    assert seen(c, d)["tiles"][0]["rows"] == forms.MAX_ROWS
+
+
+def test_a_title_follows_the_length_of_time():
+    assert forms.title_per("Bruttofortjeneste per varegruppe og måned", "month", "year", "nb") == "Bruttofortjeneste per varegruppe og år"
+    assert forms.title_per("Omsetning per kunde per måned", "month", "quarter", "nb") == "Omsetning per kunde per kvartal"
+    assert forms.title_per("Revenue per month", "month", "month", "en") == "Revenue per month"
 
 
 def test_a_table_tile_and_a_locale(c):
@@ -381,6 +587,14 @@ def test_the_simple_view_shows_what_engineers_made(c):
     assert [w["widget_type"] for w in order] == ["table", "text", "divider", "chart", "kpi"]
 
 
+def test_the_editor_is_told_which_columns_share_an_axis(c):
+    d = made(c, "per-customer")
+    w = widget(c, d, widget_type="chart", chart_type="stacked", source="answer", source_ref="per-customer")
+    got = ok(c.post(f"/api/dashboards/{d}/widgets/{w['id']}/query", json={}))
+    assert [s["name"] for s in got["tile"]["series"]] == got["columns"][1:] and len(got["columns"]) > 2
+    assert {s["panel"] for s in got["tile"]["series"]} == {0}
+
+
 def test_the_editor_adds_and_filters_an_answer(c):
     d = made(c, "per-customer")
     ok(c.put(f"/api/dashboards/{d}", json={"filters": [
@@ -442,7 +656,7 @@ def test_reading_and_changing_need_their_permission(c, shop):
     at = f"/api/simple/dashboards/{d}"
     for who in ("vi", "lo"):
         me = h(shop, who)
-        assert seen(c, d, headers=me)["can"] == {"change": False, "ask": False}
+        assert seen(c, d, headers=me)["can"] == {"change": False, "ask": False, "refresh": False}
         assert not ok(c.get("/api/simple/dashboards", headers=me))["can"]["change"]
         for r in (c.post("/api/simple/dashboards", json={"title": "x"}, headers=me),
                   c.patch(at, json={"title": "x"}, headers=me), c.delete(at, headers=me),
@@ -450,7 +664,7 @@ def test_reading_and_changing_need_their_permission(c, shop):
                   c.patch(f"{at}/tiles/{tile}", json={"size": "small"}, headers=me),
                   c.delete(f"{at}/tiles/{tile}", headers=me)):
             assert r.status_code == 403
-    assert seen(c, d, headers=h(shop, "ed"))["can"] == {"change": True, "ask": True}
+    assert seen(c, d, headers=h(shop, "ed"))["can"] == {"change": True, "ask": True, "refresh": True}
     c.headers.pop("Authorization")
     assert c.get(at).status_code == 401 and c.get("/api/simple/dashboards").status_code == 401
 
@@ -500,6 +714,19 @@ def test_row_policies_and_masks_reach_every_view(c, shop, policies):
     assert all(set(k) <= {"id", "label", "status"} for k in tiles[0]["trust"]["checks"])
     assert seen(c, d)["tiles"][0]["value"] == revenue(11, 22)
 
+    # A split hides the names it is split by, and a second number is no way round a mask.
+    e = made(c, "split", "both")
+    p = seen(c, e, headers=vi)["tiles"][0]["picture"]
+    assert {s["name"] for s in p["series"]} == {"***"} and sum(sum(r[1:]) for r in p["rows"]) == some
+    cur = policies().cursor()
+    create_policy(cur, schema_name="gold", table_name="sales", column_name="cost", method="redact", exempted_roles=["admin"])
+    cur.close()
+    both = seen(c, e, headers=vi)["tiles"][1]
+    cost = 2.0 * sum(r[1] for r in both["picture"]["rows"]) if both.get("picture") else None
+    shown = json.dumps(both)
+    assert not any(isinstance(a["value"], (int, float)) for a in both.get("also") or []), shown
+    assert cost is None or all(not isinstance(v, (int, float)) for r in both["picture"]["rows"] for v in r[2:]), shown
+
     batch = ok(c.post(f"/api/dashboards/{d}/query-batch", json={}, headers=vi))["results"]
     assert sum(r[1] for r in batch[w["revenue"]]["rows"]) == some
     c.headers.pop("Authorization")
@@ -545,3 +772,80 @@ def test_a_report_holds_the_answers(c):
     assert data["widgets"][1]["rows"][0] == ["Cy", revenue(11, 22, [3])]
     out = reports.render_report(conn, report, data, _get_config())
     assert "Revenue per customer" in out.html and "Cy" in out.text
+
+
+# ---------------------------------------------------------------------------
+# The front page and updating
+# ---------------------------------------------------------------------------
+
+
+def test_one_dashboard_is_chosen_for_the_front_page(c, shop):
+    first = next(d["id"] for d in ok(c.get("/api/simple/dashboards"))["dashboards"] if d["answers"])
+    assert ok(c.get("/api/simple/dashboards"))["front"] == first
+    a, b = made(c, "revenue", title="A"), made(c, "margin", title="B")
+    assert c.patch(f"/api/simple/dashboards/{a}", json={"front": True}, headers=h(shop, "vi")).status_code == 403
+    for chosen in (a, b, a):
+        ok(c.patch(f"/api/simple/dashboards/{chosen}", json={"front": True}, headers=h(shop, "ed")))
+        # It is the workspace's, not one person's.
+        for who in ("admin", "vi", "lo"):
+            assert ok(c.get("/api/simple/dashboards", headers=h(shop, who)))["front"] == chosen
+    assert seen(c, a)["front"] is True and seen(c, b)["front"] is False
+    ok(c.delete(f"/api/simple/dashboards/{a}"))
+    assert ok(c.get("/api/simple/dashboards"))["front"] == b
+    ok(c.delete(f"/api/simple/dashboards/{b}"))
+    assert ok(c.get("/api/simple/dashboards"))["front"] == first
+
+
+JOB = """name: {name}
+targets:
+  - ingest/{name}.py
+"""
+
+
+def test_updating_runs_each_job_once_and_says_what_failed(c, shop):
+    from tests.test_simple_api import settled
+
+    project = shop["project"]
+    (project / "orchestration").mkdir(exist_ok=True)
+    (project / "ingest").mkdir(exist_ok=True)
+    for name, body in (("load_a", "raise RuntimeError('no contact')\n"), ("load_b", "db.execute('SELECT 1')\n")):
+        (project / f"ingest/{name}.py").write_text(body)
+        (project / f"orchestration/{name}.yml").write_text(JOB.format(name=name))
+    before = {slug: answers.load_answer(project, slug) for slug in ("revenue", "margin", "owed")}
+    try:
+        for slug, job in (("revenue", "load_a"), ("margin", "load_b"), ("owed", "load_b")):
+            answers._write(answers._path(project, slug), {**before[slug], "job": job})
+        d = made(c, "revenue", "margin", "owed", "per-year")
+        at = f"/api/simple/dashboards/{d}"
+        assert seen(c, d)["refresh"] == {"jobs": 2, "running": False, "done": 0, "total": 0, "failed": []}
+        assert c.post(at + "/refresh", headers=h(shop, "vi")).status_code == 403
+        ok(c.post(at + "/refresh"))
+        settled()
+        ran = ok(c.post("/api/query", json={"sql": "SELECT job_name FROM _havn.job_runs ORDER BY started_at"}))["rows"]
+        assert ran == [["load_a"], ["load_b"]]
+        after = seen(c, d)["refresh"]
+        assert ok(c.get(at + "/refresh", headers=h(shop, "vi"))) == after
+        assert after["running"] is False and after["failed"] == ["load_a"]
+        # Nothing on it has a job: there is nothing to update.
+        assert c.post(f"/api/simple/dashboards/{made(c, 'per-year')}/refresh").status_code == 409
+    finally:
+        for slug, a in before.items():
+            answers._write(answers._path(project, slug), a)
+
+
+def test_how_far_an_update_has_come(c, shop, monkeypatch):
+    from havn.server.routes import pipeline, simple_dashboards
+
+    monkeypatch.setitem(pipeline._pipeline_state, "running", True)
+    monkeypatch.setitem(pipeline._pipeline_state, "operation_label", "Job: one, two, three")
+    monkeypatch.setitem(pipeline._pipeline_state, "started_at", dt.datetime(2026, 12, 1, 12).timestamp())
+    conn = duckdb.connect()
+    conn.execute("CREATE SCHEMA _havn; CREATE TABLE _havn.job_runs (job_name VARCHAR, status VARCHAR, started_at TIMESTAMP)")
+    conn.execute("INSERT INTO _havn.job_runs VALUES ('two', 'success', '2026-12-01 11:00'), "
+                 "('one', 'failed', '2026-12-01 12:01'), ('two', 'running', '2026-12-01 12:02')")
+    assert simple_dashboards._refresh(conn, ["one", "two", "three", "other"], "en") == {
+        "jobs": 4, "running": True, "done": 1, "total": 3, "failed": []}
+    # A job someone started by itself, with a comma in its name.
+    monkeypatch.setitem(pipeline._pipeline_state, "operation_label", "Job: a, b")
+    assert simple_dashboards._refresh(conn, ["a, b"], "en")["running"] is True
+    assert simple_dashboards._refresh(conn, ["c"], "en")["running"] is False

@@ -70,6 +70,8 @@ The MCP server has the same trust level as your local CLI:
   (`range`, `unnest`, `json_each`, the catalog listings, your project's table
   macros), and no functions that read files, call out over HTTP or change
   DuckDB's settings.
+- Masked columns are masked for every role, also for an administrator. The
+  operator can opt out by setting `HAVN_MCP_ROLE=admin`.
 - Reads use a read-only DuckDB connection, so a validator bypass could not
   write to the warehouse. DuckDB's read-only mode does not stop functions
   that write files elsewhere (log or profiling output), which is why the

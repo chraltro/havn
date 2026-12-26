@@ -1,6 +1,31 @@
-import { periodText } from "../../charts/format";
+import { useId, useState } from "react";
+import { periodText, spanText, type Locale } from "../../charts/format";
 import { useCopy } from "../context";
 import { PERIODS, type Period } from "../dashboards";
+import Button from "./Button";
+
+const DAY = 86_400_000;
+const OWN = "own";
+/** "2026-01-15_2026-03-31", both included. */
+const DATES = /^(\d{4}-\d\d-\d\d)_(\d{4}-\d\d-\d\d)$/;
+
+const dayAfter = (day: string) => new Date(Date.parse(day) + DAY).toISOString().slice(0, 10);
+const dayBefore = (day: string) => new Date(Date.parse(day.slice(0, 10)) - DAY).toISOString().slice(0, 10);
+
+/** A year, a quarter, a month or two dates in words. */
+function dated(locale: Locale, id: string): string {
+  const own = DATES.exec(id);
+  if (own) return spanText(locale, own[1], dayAfter(own[2]));
+  const quarter = /^(\d{4})-Q(\d)$/.exec(id);
+  if (quarter) return periodText(locale, `${quarter[1]}-${String(Number(quarter[2]) * 3 - 2).padStart(2, "0")}-01`, "quarter");
+  return id.length === 4 ? id : periodText(locale, `${id}-01`, "month");
+}
+
+/** What a period is called, from its id. */
+export function usePeriodName(): (id: string) => string {
+  const { locale, t } = useCopy();
+  return (id) => ((PERIODS as readonly string[]).includes(id) ? t(`period.${id as (typeof PERIODS)[number]}`) : dated(locale, id));
+}
 
 interface Props {
   period: Period;
@@ -9,37 +34,90 @@ interface Props {
   onPick: (id: string) => void;
 }
 
-/** One period for every tile. */
+/** Two dates of the reader's own. They start as what is shown now. */
+function OwnDates({ period, chosen, onPick }: Props) {
+  const { t } = useCopy();
+  const id = useId();
+  const own = DATES.exec(chosen);
+  const [from, setFrom] = useState(own?.[1] ?? (period.start ?? period.first ?? "").slice(0, 10));
+  const [to, setTo] = useState(own?.[2] ?? (period.end ? dayBefore(period.end) : (period.last ?? "").slice(0, 10)));
+  const wrong = !!from && !!to && to < from;
+  return (
+    <form
+      className="sv-own-dates"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (from && to && !wrong) onPick(`${from}_${to}`);
+      }}
+    >
+      <label>
+        {t("period.from")}
+        <input type="date" required value={from} onChange={(e) => setFrom(e.target.value)} />
+      </label>
+      <label>
+        {t("period.to")}
+        <input type="date" required value={to} aria-invalid={wrong || undefined} aria-describedby={wrong ? id : undefined} onChange={(e) => setTo(e.target.value)} />
+      </label>
+      <Button small type="submit" disabled={!from || !to || wrong}>
+        {t("period.show")}
+      </Button>
+      {wrong && (
+        <p id={id} className="sv-small" role="alert">
+          {t("period.wrong")}
+        </p>
+      )}
+    </form>
+  );
+}
+
+/** One period for every tile: the usual ones at hand, and any year, quarter, month or dates behind one choice. */
 export default function PeriodPicker({ period, chosen, onPick }: Props) {
-  const { locale, t } = useCopy();
-  const month = (PERIODS as readonly string[]).includes(chosen) ? "" : chosen;
-  // A month from an earlier visit may have left the data since.
-  const months = month && !period.months.includes(month) ? [month, ...period.months] : period.months;
+  const { t } = useCopy();
+  const name = usePeriodName();
+  const usual = (PERIODS as readonly string[]).includes(chosen);
+  const own = DATES.test(chosen);
+  const [open, setOpen] = useState(own);
+  const groups = [
+    { label: t("period.years"), ids: period.years },
+    { label: t("period.quarters"), ids: period.quarters },
+    { label: t("period.months"), ids: period.months },
+  ].filter((g) => g.ids.length);
+  // A period from an earlier visit may have left the data since.
+  const gone = !usual && !own && !groups.some((g) => g.ids.includes(chosen));
+  const pick = (id: string) => {
+    setOpen(id === OWN);
+    if (id !== OWN) onPick(id);
+  };
   return (
     <div className="sv-periods" role="group" aria-label={t("period.label")}>
       {PERIODS.map((id) => (
-        <button key={id} type="button" className="sv-btn sv-btn-row" aria-pressed={chosen === id} onClick={() => onPick(id)}>
+        <button key={id} type="button" className="sv-btn sv-btn-row" aria-pressed={!open && chosen === id} onClick={() => pick(id)}>
           {t(`period.${id}`)}
         </button>
       ))}
-      {months.length > 0 && (
-        <select
-          className="sv-btn sv-btn-row"
-          aria-label={t("period.one_month")}
-          data-on={month ? "" : undefined}
-          value={month}
-          onChange={(e) => e.target.value && onPick(e.target.value)}
-        >
-          <option value="" disabled hidden>
-            {t("period.one_month")}
-          </option>
-          {months.map((m) => (
-            <option key={m} value={m}>
-              {periodText(locale, m, "month")}
-            </option>
-          ))}
-        </select>
-      )}
+      <select
+        className="sv-btn sv-btn-row"
+        aria-label={t("period.other")}
+        data-on={open || !usual ? "" : undefined}
+        value={open ? OWN : usual ? "" : chosen}
+        onChange={(e) => e.target.value && pick(e.target.value)}
+      >
+        <option value="" disabled hidden>
+          {t("period.other")}
+        </option>
+        {gone && <option value={chosen}>{name(chosen)}</option>}
+        <option value={OWN}>{t("period.own")}</option>
+        {groups.map((g) => (
+          <optgroup key={g.label} label={g.label}>
+            {g.ids.map((id) => (
+              <option key={id} value={id}>
+                {name(id)}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+      {open && <OwnDates key={period.id} period={period} chosen={chosen} onPick={onPick} />}
     </div>
   );
 }

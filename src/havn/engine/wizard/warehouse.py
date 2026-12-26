@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import uuid
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
@@ -70,6 +71,14 @@ def columns_in(conn, schemas: tuple[str, ...]) -> dict[tuple[str, str], list[str
     return out
 
 
+def relations(conn) -> set[str]:
+    """``schema.table`` of every table and view that holds the workspace's data: not havn's own, not the catalog."""
+    return {f"{schema}.{table}" for schema, table in conn.execute(
+        "SELECT lower(table_schema), lower(table_name) FROM information_schema.tables "
+        "WHERE table_catalog = current_database() AND lower(table_schema) NOT IN ('_havn', 'information_schema', 'pg_catalog')"
+    ).fetchall()}
+
+
 def row_count(conn, schema: str, table: str) -> int:
     return int(conn.execute(f"SELECT count(*) FROM {_q(schema)}.{_q(table)}").fetchall()[0][0])
 
@@ -113,6 +122,63 @@ def drop_relation(conn, schema: str, table: str) -> bool:
         return False
     conn.execute(f"DROP {'VIEW' if kind == 'view' else 'TABLE'} IF EXISTS {_q(schema)}.{_q(table)}")
     return True
+
+
+@contextmanager
+def _attached(conn, path, mode: str = "READ_ONLY"):
+    alias = f"_havn_file_{uuid.uuid4().hex[:8]}"
+    conn.execute(f"ATTACH '{str(path).replace(chr(39), chr(39) * 2)}' AS {alias} ({mode})")
+    try:
+        yield alias
+    finally:
+        conn.execute(f"DETACH {alias}")
+
+
+def copy_out(conn, path, names: list[str]) -> list[str]:
+    """Copy the ``schema.table`` in ``names`` that are there into the database file ``path``, as tables.
+
+    Returns the names that were copied. A view that can no longer be read is left out.
+    """
+    there = [n for n in names if table_exists(conn, *n.split(".", 1))]
+    done = []
+    with _attached(conn, path, "READ_WRITE") as alias:
+        for name in there:
+            schema, table = name.split(".", 1)
+            conn.execute(f"CREATE SCHEMA IF NOT EXISTS {alias}.{_q(schema)}")
+            try:
+                conn.execute(f"CREATE OR REPLACE TABLE {alias}.{_q(schema)}.{_q(table)} AS SELECT * FROM {_q(schema)}.{_q(table)}")
+            except duckdb.Error:
+                if relation_kind(conn, schema, table) != "view":
+                    raise
+                continue
+            done.append(name)
+    return done
+
+
+def copy_in(conn, path, names: list[str]) -> None:
+    """Replace the ``schema.table`` in ``names`` with those of the database file ``path``: all of them or none."""
+    if not names:
+        return
+    views = [n for n in names if relation_kind(conn, *n.split(".", 1)) == "view"]
+    with _attached(conn, path) as alias:
+        conn.execute("BEGIN")
+        try:
+            for name in names:
+                schema, table = name.split(".", 1)
+                conn.execute(f"CREATE SCHEMA IF NOT EXISTS {_q(schema)}")
+                if name in views:
+                    conn.execute(f"DROP VIEW {_q(schema)}.{_q(table)}")
+                conn.execute(f"CREATE OR REPLACE TABLE {_q(schema)}.{_q(table)} AS SELECT * FROM {alias}.{_q(schema)}.{_q(table)}")
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+
+
+def start_over(conn, model: str) -> None:
+    """Drop what an incremental or snapshot model holds, so that its next build starts from nothing."""
+    drop_relation(conn, *model.split(".", 1))
+    conn.execute("DELETE FROM _havn.batch_state WHERE model_path = ?", [model.lower()])
 
 
 @dataclass
@@ -201,6 +267,16 @@ def last_sync(conn, script: str) -> tuple[Any, Any, str | None]:
             [script, name]).fetchall()[0]
     except duckdb.Error:  # no run log yet
         return None, None, None
+
+
+def last_error(conn, script: str) -> str:
+    """What the script's last run failed with. Empty when it did not."""
+    name = script.rsplit("/", 1)[-1]
+    try:
+        row = conn.execute("SELECT arg_max(coalesce(error, ''), started_at) FROM _havn.run_log WHERE target IN (?, ?)", [script, name]).fetchone()
+    except duckdb.Error:  # no run log yet
+        return ""
+    return str(row[0] or "") if row else ""
 
 
 # ---------------------------------------------------------------------------

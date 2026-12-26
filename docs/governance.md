@@ -55,13 +55,16 @@ The rewriter resolves every relation the way DuckDB does (quoting, case,
 `catalog.schema.table`, unqualified names), inlines every view whose body
 reads a protected table, and replaces each protected table reference with
 `(SELECT * FROM t WHERE <filter>) AS t`. Aliases, CTEs, subqueries, joins,
-UNION, LATERAL and correlated subqueries all read the filtered rows. Then
-DuckDB plans the rewritten query (`EXPLAIN`) and the plan's table scans are
+UNION, LATERAL and correlated subqueries all read the filtered rows. Masked
+columns are handled the same way: the table becomes
+`(SELECT * REPLACE (<mask> AS email) FROM t) AS t`, so no way of naming a
+column gets behind the mask. The tables DuckDB's own parser finds in the
+result are compared with the ones that were replaced. Then DuckDB plans the rewritten query (`EXPLAIN`) and the plan's table scans are
 checked against what the rewrite accounts for; an extra scan of a governed
 table (a path the rewriter did not see) refuses the query.
 
 Refused for governed viewers: `_havn.*` (non-admins), SQL macros whose body
-reads a governed table, `pragma_storage_info`, dynamic `PIVOT` over governed
+reads a governed table, `pragma_storage_info`, `stats()`, dynamic `PIVOT` over governed
 data, views or models whose lineage could not be traced while they read
 masked columns, and anything that does not parse while naming governed data.
 
@@ -76,6 +79,17 @@ table holds is what its model said when it was built). At query time:
 - A column derived from a masked column (directly or through expressions)
   inherits the source policy's masking method and exemptions. Several masked
   sources: the strongest method, the intersection of exemptions.
+- DuckDB's own parser is asked which columns the query names. When one of them
+  is not in the lineage, or a part of the query brings in something its text does
+  not show (`query_table()`, a star that cannot be expanded), the lineage counts
+  as untraced. An untraced table that reads a masked column is refused to the
+  policy's subjects, and so is everything made from it. `@declassify *` opens a SQL
+  model, also one that reads an untraced table.
+- A Python model has no column lineage. It counts as reading every table it
+  names in `ref`, in SQL or anywhere else in its file and helpers, and cannot be
+  opened itself. A SQL table built from it can.
+- A record from an older havn is worked out again from the model's file. When the
+  file was changed after the build, the table is refused until it is built.
 - A column can be classified without a policy: `@pii email, phone` in the model.
   The classification propagates the same way, for reporting.
 - `@declassify col: <reason>` stops inheritance at that column (`@declassify *`
@@ -164,7 +178,10 @@ can run Python.
 - Lines a script prints are visible in run history and the pipeline event
   stream to readers, as before.
 - Other closed paths: raw warehouse export (`/v1/export/duckdb`) and the AI
-  agent sidebar are refused to governed users; `/v1/sql` results are visible
+  agent sidebar are refused to governed users (an administrator keeps the
+  sidebar when only a mask set in the simple view applies; what it reads through
+  havn is masked, and [Ask](ask.md#what-the-agent-can-see) says why the others
+  are still refused); `/v1/sql` results are visible
   only to the user who ran them; diff samples, assertion details and
   collaboration history from other users are withheld from governed users.
 

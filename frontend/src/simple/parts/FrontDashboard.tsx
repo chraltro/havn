@@ -1,13 +1,15 @@
-import { useEffect } from "react";
+import { useState } from "react";
 import { useCopy } from "../context";
-import { chosenPeriod, dashboards, PERIODS, type Dashboard } from "../dashboards";
-import { measured, period, when } from "../format";
+import { chosenPeriod, choosePeriod, dashboards, type Dashboard } from "../dashboards";
+import { covered, measured, when } from "../format";
 import { useLoad } from "../pages/useLoad";
 import { useStaleChecks } from "../pages/useStaleChecks";
-import { checksLine, trustLine } from "../summary";
-import type { AnswerCard } from "../types";
+import { useProgress } from "../pages/useProgress";
+import { checksLine, figureOf, trustLine } from "../summary";
+import type { AnswerCard, Headline } from "../types";
 import Link from "./Link";
 import Mark from "./Mark";
+import PeriodPicker from "./PeriodPicker";
 import TileGrid from "./TileGrid";
 
 type Front = { dashboard: Dashboard | null; build: boolean };
@@ -35,6 +37,20 @@ function CheckLine({ answer, checking }: { answer: AnswerCard; checking: boolean
   );
 }
 
+/** An answer's number in a line of its own, with what it is of. */
+function SmallFigure({ headline: h }: { headline: Headline }) {
+  const { locale, t } = useCopy();
+  const shown = h.value === null ? null : figureOf(locale, h.value, h.of);
+  if (!shown) return null;
+  const said = [shown.said, h.period && t("figure.in", { period: covered(locale, h.period, h.grain, h.span) })].filter(Boolean).join(" ");
+  return (
+    <span className="sv-num">
+      {measured(locale, shown.value, h.unit)}
+      {said && <span className="sv-small"> {said}</span>}
+    </span>
+  );
+}
+
 interface Props {
   dashboard: Dashboard;
   answers: AnswerCard[];
@@ -46,15 +62,16 @@ interface Props {
 export default function FrontDashboard({ dashboard, answers, checking, reload }: Props) {
   const { locale, t } = useCopy();
   useStaleChecks(dashboard.tiles, reload);
-  const updating = dashboard.tiles.some((x) => x.trust?.refresh.running);
-  useEffect(() => {
-    if (!updating) return;
-    const timer = setInterval(reload, 5000);
-    return () => clearInterval(timer);
-  }, [updating, reload]);
+  useProgress(dashboard.refresh.running, () => dashboards.progress(dashboard.id), reload);
   const href = `/simple/d/${encodeURIComponent(dashboard.id)}`;
-  const id = dashboard.period.id;
-  const shown = (PERIODS as readonly string[]).includes(id) ? t(`period.${id as (typeof PERIODS)[number]}`) : period(locale, `${id}-01`, "month");
+  const [chosen, setChosen] = useState<string | null>(null);
+  // The same choice as on the dashboard's own page.
+  const pick = async (next: string) => {
+    choosePeriod(dashboard.id, next);
+    setChosen(next);
+    await reload();
+    setChosen(null);
+  };
   const others = answers.filter((a) => !dashboard.tiles.some((x) => x.answer === a.slug));
   return (
     <div className="sv-front">
@@ -62,9 +79,11 @@ export default function FrontDashboard({ dashboard, answers, checking, reload }:
         <h2 className="sv-front-title">
           <Link href={href}>{dashboard.title}</Link>
         </h2>
-        <span className="sv-small">{shown}</span>
+        <PeriodPicker period={dashboard.period} chosen={chosen ?? dashboard.period.id} onPick={pick} />
       </div>
-      <TileGrid tiles={dashboard.tiles} links plain />
+      <div aria-busy={!!chosen} data-waiting={chosen ? "" : undefined}>
+        <TileGrid tiles={dashboard.tiles} links plain />
+      </div>
       {others.length > 0 && (
         <section className="sv-section">
           <h2>{t("home.others")}</h2>
@@ -72,14 +91,7 @@ export default function FrontDashboard({ dashboard, answers, checking, reload }:
             {others.map((a) => (
               <li key={a.slug}>
                 <Link href={`/simple/a/${encodeURIComponent(a.slug)}`}>{a.title}</Link>
-                {a.headline && a.headline.value !== null && (
-                  <span className="sv-num">
-                    {measured(locale, a.headline.value, a.headline.unit)}
-                    {a.headline.period && (
-                      <span className="sv-small"> {t("figure.in", { period: period(locale, a.headline.period, a.headline.grain) })}</span>
-                    )}
-                  </span>
-                )}
+                {a.headline && <SmallFigure headline={a.headline} />}
                 {a.preview && <CheckLine answer={a} checking={checking.includes(a.slug)} />}
               </li>
             ))}

@@ -3,7 +3,8 @@
 A schedule is an ordinary job in ``orchestration/``: it loads the sources,
 builds the answers' models, and names the schedule under ``after:``. When the
 job has ended, however it ended, :func:`after_job` makes a draft for the
-period that has just closed. The job file holds ids and times only; what the
+period that has just closed, with texts drafted by the language model when
+there is one. The job file holds ids and times only; what the
 report contains is in ``_havn.meeting_schedules``.
 """
 
@@ -30,7 +31,7 @@ def cron(period_kind: str, day: int, hour: int) -> str:
 
 
 def create(conn, project_dir: Path, config, *, title: str, company: str, period_kind: str, chosen: list[str], day: int,
-           hour: int, user: str) -> dict:
+           hour: int, user: str, locale: str | None = None) -> dict:
     """Write the job and the schedule it belongs to. Raises ValueError when there is nothing to build."""
     from havn.engine.orchestration import delete_job, save_job
     from havn.engine.wizard.flows.new_question import DEFAULT_TIMEZONE, workspace_timezone
@@ -48,7 +49,7 @@ def create(conn, project_dir: Path, config, *, title: str, company: str, period_
     save_job(project_dir, job)
     try:
         return store.create_schedule(conn, sid, title=title, company=company, period_kind=period_kind, answers=chosen,
-                                     day=day, hour=hour, job=name, created_by=user)
+                                     day=day, hour=hour, job=name, created_by=user, locale=locale)
     except Exception:
         delete_job(project_dir, name)
         raise
@@ -114,7 +115,8 @@ def after_job(conn, project_dir: Path, schedule_id: str, result) -> None:
     if schedule is None:
         logger.warning("Job %s drafts a report for a schedule that is gone", result.job_name)
         return
-    p = periods.last_closed(schedule["period_kind"], meeting.workspace_today(load_project(project_dir)))
+    config = load_project(project_dir)
+    p = periods.last_closed(schedule["period_kind"], meeting.workspace_today(config))
     metrics, _ = load_metrics(project_dir)
     for slug in schedule["answers"]:
         try:
@@ -123,8 +125,45 @@ def after_job(conn, project_dir: Path, schedule_id: str, result) -> None:
             logger.warning("Answer %s was not checked for the report", slug, exc_info=True)
     made = store.find_scheduled(conn, schedule_id, p.kind, p.start)
     if made is None or made["period_end"] != p.end:
-        store.create_report(conn, title=schedule["title"], company=schedule["company"], period_kind=p.kind,
+        made = store.create_report(conn, title=schedule["title"], company=schedule["company"], period_kind=p.kind,
                             period_start=p.start, period_end=p.end, answers=schedule["answers"],
                             created_by=schedule["created_by"], schedule_id=schedule_id, refresh_status=result.status)
     elif made["prepared_at"] is None:
         store.set_refresh(conn, made["id"], result.status)
+    else:
+        return
+    # After a load that failed the figures are not the ones the report is to have.
+    if result.status == "success":
+        _draft_texts(conn, project_dir, config, store.get_report(conn, made["id"]), schedule, metrics)
+
+
+def _draft_texts(conn, project_dir: Path, config, report: dict, schedule: dict, metrics: dict) -> None:
+    """Have the texts drafted as whoever made the schedule sees the figures. The report stands without them."""
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from havn.engine.wizard import meeting_text
+    from havn.engine.wizard.config import load_wizard_config, provider_for
+
+    user = _user(conn, schedule["created_by"])
+    if user is None or not meeting_text.available(config):
+        return
+    locale = schedule["locale"] or load_wizard_config(config).locale
+    try:
+        meeting_text.write(report, metrics, user, config=config, project_dir=project_dir, locale=locale,
+                           read=lambda: nullcontext(conn), write_to=lambda: nullcontext(conn),
+                           provider=lambda tier: provider_for(tier, config),
+                           session=SimpleNamespace(user=user["username"], id=None, locale=locale))
+    except Exception as e:  # noqa: BLE001
+        # The type only: a message can quote a value.
+        logger.warning("No texts were drafted for the report: %s", type(e).__name__)
+
+
+def _user(conn, username: str) -> dict | None:
+    """The account a schedule reads as; None when it is gone, or may not write any more."""
+    from havn.engine.auth import has_any_users, has_permission, list_users
+
+    if not has_any_users(conn):
+        return {"username": username, "role": "admin"}
+    found = next((u for u in list_users(conn) if u["username"] == username), None)
+    return found if found and has_permission(found["role"], "write") else None

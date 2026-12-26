@@ -1,11 +1,12 @@
 """The one function that calls a language model for the simple view.
 
-Five purposes and no others. Each call checks the monthly cap, sends one
+Nine purposes and no others. Each call checks the monthly cap, sends one
 JSON payload as one user message, records one row in ``_havn.ai_calls``
 (tokens as the provider reports them, or estimated at four characters a
 token), and returns the model's object after checking it against its JSON
 schema. Whatever goes into ``payload`` was built by the flow from names,
-the user's own text and :func:`havn.engine.ai.gate.table_context`.
+the user's own text, the project's model and metric files,
+:func:`havn.engine.ai.gate.table_context` and :func:`havn.engine.ai.gate.result_rows`.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 from havn.engine.ai.metering import billed_tokens
 from havn.engine.ai.providers import LLMProvider
@@ -23,7 +24,8 @@ from havn.engine.wizard.flows import WizardProblem
 
 logger = logging.getLogger("havn.wizard.llm")
 
-PURPOSES = ("route_source", "route_question", "build_plan", "repair_plan", "plan_dashboard")
+PURPOSES = ("route_source", "route_question", "build_plan", "repair_plan", "plan_dashboard", "explain_answer",
+            "plan_report", "draft_report", "check_text")
 
 
 class CapReached(WizardProblem):
@@ -95,16 +97,14 @@ def _is_type(value: Any, ty: str) -> bool:
 
 
 def columns_sent(payload: Any) -> list[str]:
-    """``table.column`` for every visible column whose samples are in ``payload``."""
+    """``table.column`` for every visible column whose samples or values are in ``payload``."""
     out: list[str] = []
 
     def walk(node: Any) -> None:
         if isinstance(node, dict):
             if "table" in node and "columns" in node and "sample_rows" in node:
-                if node.get("sample_rows"):
-                    for c in node["columns"]:
-                        if c.get("visible"):
-                            out.append(f"{node['table']}.{c['name']}")
+                out.extend(f"{node['table']}.{c['name']}" for c in node["columns"]
+                           if c.get("visible") and (node["sample_rows"] or c.get("values")))
                 return
             for v in node.values():
                 walk(v)
@@ -114,6 +114,17 @@ def columns_sent(payload: Any) -> list[str]:
 
     walk(payload)
     return out
+
+
+def _setup_problem(e: Exception, locale: str) -> str | None:
+    """What to say when the model cannot be reached because the server is not set up for it."""
+    from havn.engine.ai.providers import AgentMissing, AgentNotSignedIn
+
+    if isinstance(e, AgentMissing):
+        return t("model_not_installed", locale)
+    if isinstance(e, AgentNotSignedIn):
+        return t("model_not_signed_in", locale)
+    return None
 
 
 def call(
@@ -127,12 +138,14 @@ def call(
     tier: str,
     provider: Callable[[str], LLMProvider],
     cap: int = 0,
+    columns: Iterable[str] = (),
 ) -> dict:
     """Ask the model for one object. Raises CapReached or a WizardProblem.
 
     ``conn`` is a cursor on the server's shared write path: the cap is read
     and the call is recorded through it. ``provider`` builds the provider for
-    ``tier``.
+    ``tier``. ``columns`` are those a result in ``payload`` came from; the ones
+    with sample rows are found in it.
     """
     if purpose not in PURPOSES:
         raise ValueError(f"unknown model call purpose {purpose!r}")
@@ -142,7 +155,7 @@ def call(
 
     message = json.dumps(payload, ensure_ascii=False, default=str, sort_keys=True)
     sha = hashlib.sha256((system + "\n" + message).encode("utf-8")).hexdigest()
-    sent = columns_sent(payload)
+    sent = [*columns_sent(payload), *columns]
     row: dict[str, Any] = {
         "username": getattr(session, "user", None),
         "session_id": getattr(session, "id", None),
@@ -154,6 +167,7 @@ def call(
     }
     result: dict | None = None
     error: str | None = None
+    told: str | None = None
     prov: LLMProvider | None = None
     try:
         prov = provider(tier)
@@ -167,6 +181,7 @@ def call(
         from havn.engine.ai.gate import scrub_text
 
         error = scrub_text(str(e), [])
+        told = _setup_problem(e, locale)
     # Also set when the call failed after the model had answered (an answer
     # cut off at max_tokens, a refusal): those tokens were billed.
     row.update(billed_tokens(prov, len(system) + len(message), result))
@@ -177,7 +192,7 @@ def call(
     except Exception:
         logger.exception("Could not record a language model call")
     if error is not None:
-        raise WizardProblem(t("model_failed_because", locale, error=error))
+        raise WizardProblem(told or t("model_failed_because", locale, error=error))
     problems = validate_json(result, schema)
     if problems:
         raise InvalidModelOutput(t("model_failed", locale), problems)

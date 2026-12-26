@@ -34,7 +34,7 @@ describe("charts saved before", () => {
       const svg = screen.getByRole("img");
       expect(container.innerHTML).not.toMatch(/NaN|Infinity|undefined|\[object/);
       expect(svg).toHaveAccessibleName();
-      expect(container.querySelectorAll("table.hv-sr tbody tr").length).toBeGreaterThan(0);
+      expect(container.querySelectorAll(".hv-sr tbody tr").length).toBeGreaterThan(0);
       if (result.rows.length) expect(container.querySelectorAll(MARKS).length).toBeGreaterThan(0);
       cleanup();
     }

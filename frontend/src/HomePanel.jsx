@@ -103,7 +103,7 @@ export default function HomePanel({
 
   if (error && !data) {
     return (
-      <div style={s.page}>
+      <div className="havn-page" style={s.page}>
         <div style={s.errorBox}>
           Could not load pipeline health: {error}
           <button style={{ ...s.btn, marginLeft: 12 }} onClick={load}>Retry</button>
@@ -111,7 +111,7 @@ export default function HomePanel({
       </div>
     );
   }
-  if (!data) return <div style={s.page}><div style={s.dim}>Loading…</div></div>;
+  if (!data) return <div className="havn-page" style={s.page}><div style={s.dim}>Loading…</div></div>;
   if (!data.has_data) return firstRun;
 
   const t = data.tiles;
@@ -120,7 +120,7 @@ export default function HomePanel({
   const size = fmtBytes(t.warehouse.size_bytes);
 
   return (
-    <div style={s.page}>
+    <div className="havn-page" style={s.page}>
       {data.is_sample && (
         <div style={s.banner}>
           <span>You're running the sample earthquake project.</span>
@@ -144,7 +144,7 @@ export default function HomePanel({
       </div>
 
       {/* Tiles */}
-      <section style={s.tiles} aria-label="Health summary">
+      <section className="havn-two-col" style={s.tiles} aria-label="Health summary">
         <Tile
           label="Models"
           value={t.models.total}
@@ -197,7 +197,7 @@ export default function HomePanel({
         />
       </section>
 
-      <div style={s.grid2}>
+      <div className="havn-one-col" style={s.grid2}>
         <Attention items={data.attention} total={data.attention_total || data.attention.length}
                    onOpenFile={onOpenFile} onQuery={onQuery} onNavigate={onNavigate}
                    onRestoreDeploy={restoreDeploy} restoring={restoring} restoreError={restoreError} />

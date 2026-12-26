@@ -2,6 +2,7 @@
  "dashboard": {
   "id": "fe9b39cb-d340-4712-bafa-f63b24bca93e",
   "title": "Oversikt",
+  "front": true,
   "suggestions": [],
   "period": {
    "id": "last12",
@@ -35,6 +36,18 @@
     "2025-02",
     "2025-01",
     "2024-12"
+   ],
+   "quarters": [
+    "2026-Q4",
+    "2026-Q3",
+    "2026-Q2",
+    "2026-Q1",
+    "2025-Q4"
+   ],
+   "years": [
+    "2026",
+    "2025",
+    "2024"
    ]
   },
   "tiles": [
@@ -509,9 +522,17 @@
     }
    }
   ],
+  "refresh": {
+   "jobs": 1,
+   "running": false,
+   "done": 0,
+   "total": 0,
+   "failed": []
+  },
   "can": {
    "change": true,
-   "ask": true
+   "ask": true,
+   "refresh": true
   }
  },
  "list": {

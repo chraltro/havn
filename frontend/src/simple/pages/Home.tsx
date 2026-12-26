@@ -21,7 +21,10 @@ const OPEN = {
   new_source: "home.open_new_source",
   new_question: "home.open_new_question",
   new_dashboard: "home.open_new_dashboard",
+  new_report: "home.open_new_report",
   remove_source: "home.open_remove_source",
+  source_tables: "home.open_source_tables",
+  load_source: "home.open_load_source",
 } as const;
 
 export default function Home() {
@@ -63,7 +66,7 @@ export default function Home() {
   };
 
   const open = data.open_sessions.filter((s) => !isUnused(s)).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
-  const empty = !data.sources.length && !data.answers.length;
+  const empty = !data.sources.length && !data.answers.length && !data.has_data;
   const canAsk = data.can_ask && !empty;
   const alert = problem && (
     <p className="sv-line sv-error" role="alert">
@@ -154,7 +157,7 @@ export default function Home() {
               {t("action.connect")}
             </button>
           )}
-          {canAsk && front?.build && !front.dashboard && (
+          {canAsk && front?.build && (
             <button type="button" className="sv-textlink" disabled={starting} onClick={() => start("new_dashboard")}>
               {t("dash.make")}
             </button>

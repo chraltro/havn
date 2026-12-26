@@ -308,7 +308,7 @@ export default function GitPanel({ showConfirm }) {
                         {!b.is_current && (
                           <button
                             onClick={(e) => { e.stopPropagation(); handleDeleteBranch(b.name); }}
-                            style={st.dropdownDeleteBtn}
+                            className="havn-icon-btn" style={st.dropdownDeleteBtn}
                             title="Delete branch"
                             aria-label={`Delete branch ${b.name}`}
                           >{"\u00D7"}</button>
@@ -376,7 +376,7 @@ export default function GitPanel({ showConfirm }) {
                   onMouseEnter={(e) => e.currentTarget.style.background = "var(--havn-btn-bg)"}
                   onMouseLeave={(e) => e.currentTarget.style.background = "none"}
                 >
-                  <button onClick={() => handleUnstage([f.path])} style={st.stageBtn} title="Unstage" aria-label={`Unstage ${f.path}`}>
+                  <button onClick={() => handleUnstage([f.path])} className="havn-icon-btn" style={st.stageBtn} title="Unstage" aria-label={`Unstage ${f.path}`}>
                     {"\u2212"}
                   </button>
                   <span
@@ -418,7 +418,7 @@ export default function GitPanel({ showConfirm }) {
                   onMouseEnter={(e) => e.currentTarget.style.background = "var(--havn-btn-bg)"}
                   onMouseLeave={(e) => e.currentTarget.style.background = "none"}
                 >
-                  <button onClick={() => handleStage([f.path])} style={{ ...st.stageBtn, color: "var(--havn-green)" }} title="Stage" aria-label={`Stage ${f.path}`}>
+                  <button onClick={() => handleStage([f.path])} className="havn-icon-btn" style={{ ...st.stageBtn, color: "var(--havn-green)" }} title="Stage" aria-label={`Stage ${f.path}`}>
                     +
                   </button>
                   <span
@@ -437,7 +437,7 @@ export default function GitPanel({ showConfirm }) {
                   {f.status !== "U" && (
                     <button
                       onClick={() => handleDiscard([f.path])}
-                      style={st.discardBtn}
+                      className="havn-icon-btn" style={st.discardBtn}
                       title="Discard changes"
                       aria-label={`Discard changes to ${f.path}`}
                       onMouseEnter={(e) => e.currentTarget.style.color = "var(--havn-red)"}

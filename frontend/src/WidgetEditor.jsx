@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { api } from "./api";
 import { useDashboard } from "./DashboardContext";
+import { describedBy, isLinked } from "./widgetSource";
 import { analyzeColumns, detectBestChart, pivotByColor } from "./charts/columns";
-import { DARK, LIGHT, surface } from "./charts/style";
+import { DARK, LIGHT, ownColor, plainColor, surface } from "./charts/style";
 import { CHART_TYPES } from "./charts/types";
 import WidgetContent from "./WidgetContent";
 import FocusTrap from "./FocusTrap";
@@ -179,8 +180,9 @@ function buildSQL(config) {
 // ---------------------------------------------------------------------------
 
 export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
-  const { updateWidget, addWidget, refreshWidget } = useDashboard();
+  const { updateWidget, addWidget, refreshWidget, widgetData } = useDashboard();
   const isNew = !widget?.id;
+  const linked = isLinked(widget);
 
   // Restore visual state from config if available
   const savedVisual = widget?.config?._visual || null;
@@ -390,6 +392,8 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
     autoTitle();
     const finalSQL = getFinalSQL();
     // Save visual builder state in config so it can be restored on edit
+    // Without a table or SQL of its own, a linked widget keeps showing what it names.
+    const keepsLink = linked && !finalSQL?.trim() && !["text", "image", "divider"].includes(widgetType);
     const configWithVisual = {
       ...widgetConfig,
       ...(mode === "visual" && selectedTable ? {
@@ -409,8 +413,8 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
     const data = {
       widget_type: widgetType,
       chart_type: widgetType === "chart" ? chartType : null,
-      title: title || (selectedTable ? selectedTable.name : "Widget"),
-      sql_query: finalSQL,
+      title: title || (keepsLink ? "" : selectedTable ? selectedTable.name : "Widget"),
+      ...(keepsLink ? {} : { sql_query: finalSQL, ...(linked ? { source: "sql" } : {}) }),
       config: configWithVisual,
       cache_ttl: cacheTtl,
     };
@@ -545,6 +549,10 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
     return groups;
   }, []);
 
+  // What a linked widget shows now, until the draft has a query of its own.
+  const shown = linked && !selectedTable && !sqlQuery.trim() ? widgetData?.[widget.id] : null;
+  const linkedData = shown?.columns?.length ? shown : null;
+
   return (
     <FocusTrap
       labelledBy="havn-widget-editor-title"
@@ -578,9 +586,15 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
           <button style={st.closeBtn} onClick={requestClose} aria-label="Close">×</button>
         </div>
 
-        <div style={st.body}>
+        <div className="havn-widget-body" style={st.body}>
           {/* Left: Config */}
-          <div style={st.configPane}>
+          <div className="havn-widget-config" style={st.configPane}>
+            {linked && (
+              <p role="note" style={st.linkedNote}>
+                This widget shows the saved {widget.source} {widget.source_ref}. Choose a table or write SQL to show
+                something else in its place.
+              </p>
+            )}
             {mode === "visual" ? (
               <VisualBuilder
                 groupedTables={groupedTables}
@@ -660,7 +674,7 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
           </div>
 
           {/* Right: Live Preview */}
-          <div style={st.previewPane}>
+          <div className="havn-widget-preview" style={st.previewPane}>
             <div style={st.previewHeader}>
               <span style={st.previewLabel}>Preview</span>
               {mode === "visual" && selectedTable && selectedColumns.length > 0 && (
@@ -672,14 +686,14 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
             <PreviewArea
               previewing={previewing}
               previewError={previewError}
-              previewData={previewData}
+              previewData={linkedData || previewData}
               widgetType={widgetType}
               chartType={chartType}
-              widgetConfig={widgetConfig}
+              widgetConfig={linkedData ? describedBy({ ...widget, config: widgetConfig }, linkedData.tile).config : widgetConfig}
               title={title}
               mode={mode}
-              hasTable={!!selectedTable}
-              hasColumns={selectedColumns.length > 0}
+              hasTable={!!selectedTable || !!linkedData}
+              hasColumns={selectedColumns.length > 0 || !!linkedData}
             />
           </div>
         </div>
@@ -1199,9 +1213,10 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
         <div style={{ padding: "4px 16px 10px" }}>
           <select
             style={{ ...st.select, margin: 0, width: "100%" }}
-            value={widgetConfig.palette || "default"}
+            value={Array.isArray(widgetConfig.palette) ? "own" : widgetConfig.palette || "default"}
             onChange={(e) => upd({ palette: e.target.value })}
           >
+            {Array.isArray(widgetConfig.palette) && <option value="own">Own colors</option>}
             <option value="default">Default</option>
             <option value="colorblind">Colorblind</option>
             <option value="categorical">Categorical</option>
@@ -1228,7 +1243,7 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
                     <span style={{ fontSize: 12, color: "var(--havn-text)", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={col}>{col}</span>
                     <input
                       type="color"
-                      value={(widgetConfig.seriesColors || {})[col] || palette[i % palette.length]}
+                      value={plainColor(ownColor(widgetConfig, col)) || palette[i % palette.length]}
                       style={{ width: 32, height: 28, border: "1px solid var(--havn-border)", borderRadius: 4, padding: 1, cursor: "pointer", background: "none" }}
                       onChange={(e) => {
                         const updated = { ...(widgetConfig.seriesColors || {}), [col]: e.target.value };
@@ -1436,7 +1451,7 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
               />
               <input
                 type="color"
-                value={rl.color || "#ef4444"}
+                value={plainColor(rl.color) || "#ef4444"}
                 style={{ width: 28, height: 28, border: "1px solid var(--havn-border)", borderRadius: 4, padding: 1, cursor: "pointer", background: "none" }}
                 onChange={(e) => {
                   const updated = [...refLines];
@@ -2046,6 +2061,7 @@ const st = {
 
   // Save bar
   saveBar: { display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center", padding: "10px 16px", borderTop: "1px solid var(--havn-border)", flexShrink: 0 },
+  linkedNote: { margin: 0, padding: "10px 16px", fontSize: 13, lineHeight: 1.45, color: "var(--havn-text-secondary)", borderBottom: "1px solid var(--havn-border)" },
   saveError: { flex: 1, minWidth: 0, fontSize: 12, color: "var(--havn-red)" },
   cancelBtn: { background: "none", border: "1px solid var(--havn-border)", color: "var(--havn-text-secondary)", borderRadius: 6, padding: "8px 18px", cursor: "pointer", fontSize: 13 },
   saveBtn: { background: "var(--havn-accent)", color: "var(--havn-on-accent)", border: "none", borderRadius: 6, padding: "8px 18px", cursor: "pointer", fontSize: 13, fontWeight: 600 },

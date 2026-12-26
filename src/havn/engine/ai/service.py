@@ -18,7 +18,7 @@ from typing import Iterator
 
 import yaml
 
-from havn.textio import read_project_text
+from havn.engine import server_client
 
 logger = logging.getLogger("havn.ai")
 
@@ -32,49 +32,27 @@ class ServerAskError(RuntimeError):
     """A running ``havn serve`` answered with an error."""
 
 
-def serve_address(project_dir: Path) -> tuple[str, int] | None:
-    """(host, port) of a live ``havn serve`` for this project, if any."""
-    info_path = Path(project_dir) / ".havn" / "serve.json"
-    if not info_path.exists():
-        return None
-    try:
-        info = json.loads(read_project_text(info_path))
-        host = info.get("host", "127.0.0.1")
-        port = int(info.get("port", 3000))
-        pid = info.get("pid")
-    except Exception:
-        return None
-    if pid is not None:
-        from havn.cli.query import _pid_alive
-
-        if not _pid_alive(int(pid)):
-            return None
-    return host, port
-
-
 def call_server(project_dir: Path, method: str, path: str, body: dict | None = None,
                 timeout: float = 600) -> dict | None:
     """JSON request to a running ``havn serve``; None when none is reachable."""
-    address = serve_address(project_dir)
-    if address is None:
+    base = server_client.find(project_dir)
+    if base is None:
         return None
-    host, port = address
-    data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(
-        f"http://{host}:{port}{path}",
-        data=data,
-        headers={"Content-Type": "application/json"},
+        base + path,
+        data=json.dumps(body).encode("utf-8") if body is not None else None,
+        headers=server_client.headers(),
         method=method,
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with server_client.open_request(req, timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         try:
-            detail = json.loads(e.read().decode("utf-8")).get("detail")
+            detail = server_client.error_message(e.read().decode("utf-8"), e.code)
         except Exception:
             detail = str(e)
-        raise ServerAskError(f"havn serve at {host}:{port}: {detail}") from None
+        raise ServerAskError(f"havn serve at {base.removeprefix('http://')}: {detail}") from None
     except (urllib.error.URLError, ConnectionError, OSError):
         return None
 

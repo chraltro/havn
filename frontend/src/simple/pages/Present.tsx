@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { spanText } from "../../charts/format";
 import { COLOR_THEMES } from "../../themes";
 import { useCopy } from "../context";
-import { chosenPeriod, dashboards, PERIODS, type Dashboard as DashboardData, type Tile as TileData } from "../dashboards";
+import { chosenPeriod, dashboards, type Dashboard as DashboardData, type Tile as TileData } from "../dashboards";
 import Button from "../parts/Button";
 import Heading from "../parts/Heading";
 import LoadState from "../parts/LoadState";
+import { usePeriodName } from "../parts/PeriodPicker";
 import Tile from "../parts/Tile";
 import { spans } from "../parts/TileGrid";
 import { navigate } from "../route";
@@ -72,6 +73,7 @@ const isDark = () => getComputedStyle(document.documentElement).colorScheme.incl
 /** A dashboard for a projector or a screen on the wall: the tiles, larger, and nothing to press in sight. */
 export default function Present({ id }: { id: string }) {
   const { locale, t } = useCopy();
+  const periodName = usePeriodName();
   const { data, failure, reload } = useLoad<DashboardData>(() => dashboards.get(id, chosenPeriod(id), locale), [id, locale]);
   const [at, setAt] = useState(0);
   // Null follows the theme the reader has.
@@ -132,7 +134,7 @@ export default function Present({ id }: { id: string }) {
   if (!data) return <LoadState failure={failure} retry={reload} />;
 
   const { period } = data;
-  const named = (PERIODS as readonly string[]).includes(period.id) ? t(`period.${period.id as (typeof PERIODS)[number]}`) : null;
+  const named = periodName(period.id);
   const span = period.start && period.end ? spanText(locale, period.start, period.end) : null;
   const colours = dark === null ? undefined : COLOR_THEMES[dark ? "havn-dark" : "havn-light"].vars;
   // On a phone the tiles stand under each other as on the page itself.
@@ -147,7 +149,7 @@ export default function Present({ id }: { id: string }) {
       {(list ? pages : pages.slice(shown, shown + 1)).map((rows, n) => (
         <div key={list ? n : shown} className="sv-present-screen" style={{ gridTemplateRows: list ? undefined : `repeat(${rows.length}, minmax(0, 1fr))` }}>
           {rows.flat().map(([tile, span3]) => (
-            <div key={tile.id} data-tile={tile.id} style={{ gridColumn: list ? undefined : `span ${span3}` }}>
+            <div key={tile.id} data-tile={tile.id} data-wide={!list && span3 > 1 ? "" : undefined} style={{ gridColumn: list ? undefined : `span ${span3}` }}>
               <Tile tile={tile} large={unit} said={span} />
             </div>
           ))}

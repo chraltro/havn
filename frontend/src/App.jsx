@@ -5,7 +5,7 @@ import OutputPanel from "./OutputPanel";
 import OverviewPanel from "./OverviewPanel";
 import HomePanel from "./HomePanel";
 import NavRail from "./NavRail";
-import { SECTIONS, TAB_TO_SECTION, SECTION_DEFAULT } from "./navigation";
+import { SECTIONS, TAB_TO_SECTION, SECTION_DEFAULT, placeForAgent } from "./navigation";
 import RunSummary from "./RunSummary";
 import LoginPage from "./LoginPage";
 import ResizeHandle from "./ResizeHandle";
@@ -23,6 +23,8 @@ import { isModelFile } from "./modelFiles";
 import { preloadAll, whenIdle, PanelFallback } from "./lazyLoad";
 import { preloadSection, NewModelDialog, preloadTab, Editor, ShipPanel, DashboardsPage, NotebookPanel, ModelWorkbench, QueryPanel, TablesPanel, ReportsPanel, DataSourcesPanel, DAGPanel, GitReviewsPanel, OrchestrationPanel, SentinelPanel, DiffPanel, DocsPanel, QualityPanel, UnitTestsPanel, PerformancePanel, LivePanel, AskPanel, MaskingPanel, GovernancePanel, WikiPanel, HistoryPanel, ResourcePanel, SettingsPanel, AgentSidebar, ModelNotebookView } from "./shell/pages";
 import { styles } from "./shell/styles";
+import "./shell/phone.css";
+import usePhone from "./usePhone";
 import { useConfirm } from "./shell/useConfirm";
 import { useTabNavigation } from "./shell/useTabNavigation";
 import { useOnboarding } from "./shell/useOnboarding";
@@ -93,6 +95,18 @@ function AppContent() {
       return next;
     });
   }, []);
+  const phone = usePhone();
+  const subTabsRef = useRef(null);
+  // The row of tabs is wider than a phone, so the open one may be out of sight.
+  useEffect(() => {
+    if (phone) subTabsRef.current?.querySelector('[data-havn-active="true"]')?.scrollIntoView?.({ block: "nearest", inline: "center" });
+  }, [phone, activeTab]);
+  // On a phone the output is one line over the bottom bar until it is opened,
+  // and the choice made on a desktop is left alone.
+  const [phoneOutputOpen, setPhoneOutputOpen] = useState(false);
+  const outputIsCollapsed = phone ? !phoneOutputOpen : outputCollapsed;
+  // The file sidebar opens over the page on a phone.
+  const [filesOpen, setFilesOpen] = useState(false);
   const [agentWidth, onAgentResize, onAgentResizeStart] = useResizable("havn_agent_width", 340, 240, 600);
 
   // Editor navigation
@@ -210,17 +224,28 @@ function AppContent() {
     />
   );
 
+  const showFiles = phone && filesOpen;
+  // Files and the agent cover the page on a phone, so going somewhere closes them.
+  const goTo = (tab) => {
+    setFilesOpen(false);
+    if (phone) setAgentSidebarOpen(false);
+    navigateToTab(tab);
+  };
+
   const fullWidthPage = activeSection === "Overview" || activeSection === "Ship";
 
   return (
-    <div style={styles.frame}>
+    <div style={styles.frame} className="havn-frame">
     <NavRail
       sections={SECTIONS}
       activeSection={activeSection}
-      onNavigate={(id) => navigateToTab(SECTION_DEFAULT[id])}
+      onNavigate={(id) => goTo(SECTION_DEFAULT[id])}
       onPreload={preloadSection}
       agentOpen={agentSidebarOpen}
-      onToggleAgent={() => setAgentSidebarOpen((v) => !v)}
+      onToggleAgent={() => { setFilesOpen(false); setAgentSidebarOpen((v) => !v); }}
+      onOpenFiles={() => { setAgentSidebarOpen(false); setFilesOpen(true); }}
+      currentUser={currentUser}
+      onLogout={handleLogout}
       badges={{ Observe: attentionCount }}
     />
     <div style={styles.container} className="havn-shell">
@@ -236,14 +261,16 @@ function AppContent() {
 
       <div style={styles.main}>
         {/* Sidebar */}
-        {!fullWidthPage && (
+        {(!fullWidthPage || showFiles) && (
         <Sidebar
           tables={tables} files={files} loadErrors={loadErrors} refreshAll={refreshAll}
           sidebarFilter={sidebarFilter} setSidebarFilter={setSidebarFilter} activeTab={activeTab}
           selectedTable={selectedTable} sidebarWidth={sidebarWidth}
-          setShowNewDialog={setShowNewDialog} activeFile={activeFile} openFile={openFile}
+          setShowNewDialog={setShowNewDialog} activeFile={activeFile}
+          openFile={(path, opts) => { setFilesOpen(false); openFile(path, opts); }}
           createFile={createFile} deleteFile={deleteFile} moveFile={moveFile}
-          handleSelectTable={handleSelectTable}
+          handleSelectTable={(schema, name) => { setFilesOpen(false); handleSelectTable(schema, name); }}
+          open={showFiles} onClose={() => setFilesOpen(false)}
         />
         )}
 
@@ -261,7 +288,7 @@ function AppContent() {
         <div style={styles.content} role="main">
           {/* Sub-tab bar (shown when section has multiple tabs) */}
           {subTabs.length > 0 && (
-            <div style={styles.subTabBar} data-havn-hint="tab-bar" data-havn-guide="sub-tab-bar">
+            <div ref={subTabsRef} className="havn-subtabs" style={styles.subTabBar} data-havn-hint="tab-bar" data-havn-guide="sub-tab-bar">
               {subTabs.map((tab) => (
                 <button
                   key={tab}
@@ -275,6 +302,9 @@ function AppContent() {
                   {tab === "Editor" && dirty ? tab + " *" : tab}
                 </button>
               ))}
+              {phone && activeTab === "Editor" && (
+                <button type="button" className="havn-open-files" style={styles.btn} onClick={() => setFilesOpen(true)}>Files</button>
+              )}
               {/* Editor file actions inline */}
               {activeFile && activeTab === "Editor" && !activeFile.endsWith(".dpnb") && (
                 <EditorFileActions
@@ -398,7 +428,7 @@ function AppContent() {
               )
             )}
             {activeTab === "Query" && <ErrorBoundary name="Query"><QueryPanel addOutput={addOutput} onOpenModel={async (key) => { openFile(await resolveModelPath(key)); }} /></ErrorBoundary>}
-            {activeTab === "Tables" && <ErrorBoundary name="Tables"><TablesPanel selectedTable={selectedTable} onQueryTable={queryTable} tables={tables} onSelectTable={handleSelectTable} /></ErrorBoundary>}
+            {activeTab === "Tables" && <ErrorBoundary name="Tables"><TablesPanel selectedTable={selectedTable} onQueryTable={queryTable} tables={tables} onSelectTable={handleSelectTable} onShowAll={() => setSelectedTable(null)} /></ErrorBoundary>}
             {activeTab === "Reports" && <ErrorBoundary name="Reports"><ReportsPanel showConfirm={showConfirm} /></ErrorBoundary>}
             {activeTab === "Data Sources" &&<ErrorBoundary name="Data Sources"><DataSourcesPanel addOutput={addOutput} showConfirm={showConfirm} onDataChanged={refreshAll} /></ErrorBoundary>}
 
@@ -434,19 +464,19 @@ function AppContent() {
           )}
 
           {/* Output */}
-          {!outputCollapsed && <ResizeHandle
+          {!phone && !outputCollapsed && <ResizeHandle
             direction="vertical"
             onResize={(delta) => onOutputResize(-delta)}
             onResizeStart={onOutputResizeStart}
           />}
-          <div data-havn-guide="output" style={{ flexShrink: 0 }}>
+          {(!phone || running || output.length > 0) && <div data-havn-guide="output" style={{ flexShrink: 0 }}>
             {running && progress > 0 && (
               <div style={{ height: 3, background: "var(--havn-bg-secondary)", width: "100%" }}>
                 <div style={{ height: 3, background: "var(--havn-accent)", width: `${Math.round(progress * 100)}%`, transition: "width 0.3s ease" }} />
               </div>
             )}
-            <OutputPanel output={output} onClear={clearOutput} height={outputCollapsed ? 28 : outputHeight} onOpenFile={openFileAtLine} running={running} progress={progress} collapsed={outputCollapsed} onToggleCollapse={toggleOutputCollapsed} />
-          </div>
+            <OutputPanel output={output} onClear={clearOutput} height={phone ? null : outputCollapsed ? 28 : outputHeight} onOpenFile={openFileAtLine} running={running} progress={progress} collapsed={outputIsCollapsed} onToggleCollapse={phone ? () => setPhoneOutputOpen((v) => !v) : toggleOutputCollapsed} />
+          </div>}
         </div>
 
         {/* Agent sidebar */}
@@ -457,7 +487,7 @@ function AppContent() {
               onResize={(d) => onAgentResize(-d)}
               onResizeStart={onAgentResizeStart}
             />
-            <div style={{ ...styles.agentPanel, width: agentWidth }} aria-label="Agent">
+            <div className="havn-agent" style={{ ...styles.agentPanel, width: agentWidth }} aria-label="Agent">
               <ErrorBoundary name="Agent Sidebar">
                 <Suspense fallback={<PanelFallback />}>
                 <AgentSidebar
@@ -465,8 +495,9 @@ function AppContent() {
                   isOpen={agentSidebarOpen}
                   onToggle={() => setAgentSidebarOpen(false)}
                   onFileChanged={() => { reloadActiveFile(); refreshAll(); }}
-                  onOpenFile={openFile}
-                  onSelectTable={handleSelectTable}
+                  onOpenFile={(path, opts) => { if (phone) setAgentSidebarOpen(false); openFile(path, opts); }}
+                  onSelectTable={(schema, name) => { if (phone) setAgentSidebarOpen(false); handleSelectTable(schema, name); }}
+                  place={placeForAgent({ activeTab, activeFile, dirty, selectedTable })}
                   pendingPrompt={agentPrompts.pendingPrompt}
                   onPromptConsumed={agentPrompts.onPromptConsumed}
                   onListeningChange={agentPrompts.onListeningChange}

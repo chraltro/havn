@@ -24,19 +24,23 @@ def owners(project_dir: Path) -> dict[str, str]:
 
 
 def source_tables(conn, project_dir: Path) -> list[dict]:
-    """``{"schema", "name", "source", "columns", "undecided"}`` for every landing and bronze table.
+    """``{"schema", "name", "source", "columns", "undecided"}`` for every landing and bronze table,
+    and for any other with columns to decide on.
 
-    ``undecided`` counts the columns nobody has chosen for. The language model
-    is not shown those, which is worth telling someone.
+    ``undecided`` counts the columns nobody has chosen for and that do not
+    follow the columns they are made of. The language model is not shown
+    those, which is worth telling someone.
     """
-    from havn.engine.ai.gate import decided_columns
+    from havn.engine.ai.gate import undecided_columns
     from havn.engine.wizard import warehouse
 
-    owner, decided = owners(project_dir), decided_columns(conn)
+    owner, undecided = owners(project_dir), undecided_columns(conn, project_dir)
     out = []
-    for (schema, table), columns in warehouse.columns_in(conn, SCHEMAS).items():
+    others = {relation.split(".", 1)[0] for relation in undecided} - set(SCHEMAS)
+    for (schema, table), columns in warehouse.columns_in(conn, (*SCHEMAS, *sorted(others))).items():
         key = f"{schema}.{table}".lower()
-        chosen = decided.get(key, set())
+        if schema.lower() in others and key not in undecided:
+            continue
         out.append({"schema": schema, "name": table, "source": owner.get(key), "columns": len(columns),
-                    "undecided": sum(c.lower() not in chosen for c in columns)})
+                    "undecided": len(undecided.get(key, ()))})
     return out

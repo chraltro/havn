@@ -19,15 +19,19 @@ from havn.server.deps import (
     DbConnReadOnly,
     _get_config,
     _get_project_dir,
-    _require_permission,
 )
+from havn.server.deps import _require_simple_permission as _require_permission
 from havn.server.routes.simple import (
     _answer_or_404,
     _has,
     _job_failed,
     _job_running,
+    _jobs,
     _locale,
+    _metrics,
     _require_enabled,
+    _run_jobs,
+    _running_jobs,
     _stamp,
 )
 
@@ -45,14 +49,17 @@ class DashboardChange(BaseModel):
     title: str | None = Field(default=None, max_length=200)
     #: Tile ids in the order they are to stand.
     order: list[str] | None = Field(default=None, max_length=500)
-    #: The suggested question, by position, that is not to be shown any more.
-    drop_suggestion: int | None = None
+    #: The suggested question that is not to be shown any more, as it is written.
+    drop_suggestion: str | None = Field(default=None, max_length=2000)
+    #: Show this one on the front page, in place of the one that is there.
+    front: bool = False
 
 
 class NewTile(BaseModel):
     answer: str
     form: str | None = None
     size: str | None = None
+    step: str | None = None
     title: str = Field(default="", max_length=200)
     #: Position; last when it is left out.
     at: int | None = Field(default=None, ge=0)
@@ -61,6 +68,10 @@ class NewTile(BaseModel):
 class TileChange(BaseModel):
     form: str | None = None
     size: str | None = None
+    #: What the numbers are shown per: day, week, month, quarter or year.
+    step: str | None = None
+    #: How many rows or bars it shows; 0 leaves it to the question and the size.
+    rows: int | None = Field(default=None, ge=0)
     #: An empty title gives the tile its answer's own back.
     title: str | None = Field(default=None, max_length=200)
 
@@ -70,23 +81,12 @@ def _user(request: Request, permission: str) -> dict:
     return _require_permission(request, permission)
 
 
-def _open_to(d: dict, user: dict) -> bool:
-    """Whether ``user`` sees ``d`` here. Someone locked to the simple view gets the dashboards that hold an
-    answer or were made here, and not what engineers keep for themselves."""
-    from havn.engine.dashboards.store import source_of
-    from havn.engine.wizard.access import is_simple_only
-
-    if d["is_template"]:
-        return False
-    return not is_simple_only(user) or bool(d["settings"].get("simple")) or any(
-        source_of(w) == "answer" for w in d["widgets"])
-
-
 def _dashboard(conn, dashboard_id: str, user: dict) -> dict:
     from havn.engine.dashboards.store import load_dashboard
+    from havn.engine.wizard.access import may_open_dashboard
 
     d = load_dashboard(conn, dashboard_id)
-    if d is None or not _open_to(d, user):
+    if d is None or not may_open_dashboard(d, user):
         raise HTTPException(404, "Dashboard not found")
     return d
 
@@ -138,13 +138,13 @@ def list_dashboards(request: Request, conn: DbConnReadOnly) -> dict:
     """Names only: the dashboards, and the answers that can be put on one."""
     user = _user(request, "read")
     from havn.engine.dashboards import store
+    from havn.engine.wizard.access import may_open_dashboard
 
     titles = _titles(_locale(request))
-    found = [_summary(d, titles) for d in store.list_dashboards(conn) if _open_to(d, user)]
+    found = [d for d in store.list_dashboards(conn) if may_open_dashboard(d, user)]
     return {
-        "dashboards": found,
-        # The front page shows the first one made that has an answer on it.
-        "front": next((d["id"] for d in found if any(a in titles for a in d["answers"])), None),
+        "dashboards": [_summary(d, titles) for d in found],
+        "front": _front(conn, user, titles),
         "answers": [{"slug": slug, "title": title} for slug, title in titles.items()],
         "can": {"change": _has(user, "write"), "build": _has(user, "write", "execute")},
     }
@@ -189,8 +189,93 @@ def get_dashboard(dashboard_id: str, request: Request, conn: DbConnReadOnly) -> 
         tile["caveat"] = caveat(a, _locale(request)) if a else None
         tile["trust"]["refresh"] = {"running": _job_running(a), "failed": _job_failed(conn, a)}
     ideas = d["settings"].get("suggestions")
-    return {"id": d["id"], "title": d["name"], "suggestions": [str(s) for s in ideas] if isinstance(ideas, list) else [],
-            **shown, "can": {"change": _has(user, "write"), "ask": _has(user, "write", "execute")}}
+    return {"id": d["id"], "title": d["name"], "front": _front(conn, user, _titles(_locale(request))) == d["id"],
+            "suggestions": [str(s) for s in ideas] if isinstance(ideas, list) else [],
+            **shown, "refresh": _refresh(conn, _jobs_behind(d), _locale(request)),
+            "can": {"change": _has(user, "write"), "ask": _has(user, "write", "execute"),
+                    "refresh": _has(user, "execute")}}
+
+
+def _front(conn, user: dict, titles: dict[str, str]) -> str | None:
+    """The id of the dashboard ``user`` gets on the front page."""
+    from havn.engine.dashboards import store
+    from havn.engine.wizard.access import may_open_dashboard
+
+    seen = [d for d in store.list_dashboards(conn) if may_open_dashboard(d, user)]
+    return (store.front_of(seen, set(titles)) or {}).get("id")
+
+
+def _jobs_behind(d: dict) -> list[str]:
+    """Each job that loads and builds something on the dashboard, once, in reading order."""
+    from havn.engine.dashboards.store import in_reading_order, source_of
+    from havn.engine.wizard import answers
+
+    names: dict[str, None] = {}
+    for w in in_reading_order(d):
+        if source_of(w) != "answer":
+            continue
+        try:
+            names.update(dict.fromkeys(_jobs(answers.load_answer(_get_project_dir(), w["source_ref"]))))
+        except KeyError:
+            continue
+    return list(names)
+
+
+def _refresh(conn, names: list[str], locale: str) -> dict:
+    """How far an update of ``names`` has come, and the sources whose last one did not finish."""
+    running = [name for name in _running_jobs() if name in names]
+    return {"jobs": len(names), "running": bool(running), "done": _ended(conn, running), "total": len(running),
+            "failed": [] if running else _failed_sources(conn, names, locale)}
+
+
+def _ended(conn, running: list[str]) -> int:
+    """How many of the jobs of the operation going on now have ended: they run in order, and one that began a new
+    run after the operation started and is not running has."""
+    from datetime import datetime
+
+    from havn.server.routes.pipeline import _pipeline_state
+
+    if len(running) < 2:
+        return 0
+    began = datetime.fromtimestamp(_pipeline_state["started_at"] or 0)
+    try:
+        return conn.execute(
+            f"SELECT count(DISTINCT job_name) FROM _havn.job_runs WHERE job_name IN ({', '.join('?' for _ in running)}) "
+            "AND started_at >= CAST(? AS TIMESTAMP) AND status <> 'running'", [*running, began]).fetchone()[0]
+    except Exception:  # noqa: BLE001 - no job has run yet
+        return 0
+
+
+def _failed_sources(conn, names: list[str], locale: str) -> list[str]:
+    from havn.engine.wizard.flows.new_source import connections, source_label
+
+    known = connections(_get_project_dir())
+    out = []
+    for name in names:
+        if _job_failed(conn, {"job": name}):
+            source = name.removeprefix("simple-")
+            out.append(source_label(source, known[source], locale) if source in known else name)
+    return out
+
+
+@router.get("/api/simple/dashboards/{dashboard_id}/refresh")
+def refresh_state(dashboard_id: str, request: Request, conn: DbConnReadOnly) -> dict:
+    """How far the update has come, without reading the numbers."""
+    d = _dashboard(conn, dashboard_id, _user(request, "read"))
+    return _refresh(conn, _jobs_behind(d), _locale(request))
+
+
+@router.post("/api/simple/dashboards/{dashboard_id}/refresh")
+def refresh_dashboard(dashboard_id: str, request: Request, conn: DbConn) -> dict:
+    """Load the sources behind the tiles again and build what is made from them: every job once, as one operation."""
+    user = _user(request, "execute")
+    from havn.engine.orchestration import _find_job
+
+    # A tile whose job someone has deleted keeps its age, and does not stop the others.
+    names = [n for n in _jobs_behind(_dashboard(conn, dashboard_id, user)) if _find_job(_get_project_dir(), n)]
+    if not names:
+        raise HTTPException(409, "No tile on this dashboard has a job")
+    return _run_jobs(names, user, all_of_them=True)
 
 
 @router.patch("/api/simple/dashboards/{dashboard_id}")
@@ -198,6 +283,12 @@ def change_dashboard(dashboard_id: str, body: DashboardChange, request: Request,
     user = _user(request, "write")
     from havn.engine.dashboards import store
 
+    if body.front:
+        # Where it is shown is not what is on it: the guard on published ones is about their contents.
+        _dashboard(conn, dashboard_id, user)
+        store.show_on_front(conn, dashboard_id)
+        if body.model_dump(exclude_defaults=True) == {"front": True}:
+            return _summary(store.load_dashboard(conn, dashboard_id), _titles(_locale(request)))
     d = _for_change(conn, dashboard_id, user)
     if body.title is not None:
         try:
@@ -209,7 +300,7 @@ def change_dashboard(dashboard_id: str, body: DashboardChange, request: Request,
     ideas = d["settings"].get("suggestions")
     if body.drop_suggestion is not None and isinstance(ideas, list):
         store.update_settings(conn, dashboard_id,
-                              {"suggestions": [s for i, s in enumerate(ideas) if i != body.drop_suggestion]})
+                              {"suggestions": [s for s in ideas if s != body.drop_suggestion]})
     return _changed(conn, dashboard_id, user, _locale(request))
 
 
@@ -231,7 +322,8 @@ def add_tile(dashboard_id: str, body: NewTile, request: Request, conn: DbConn) -
 
     d, answer = _for_change(conn, dashboard_id, user), _answer_or_404(body.answer)
     try:
-        added = store.add_answer(conn, d, answer, form=body.form, size=body.size, title=body.title.strip(), at=body.at)
+        added = store.add_answer(conn, d, answer, form=body.form, size=body.size, title=body.title.strip(), at=body.at,
+                                 step=body.step)
     except store.DashboardError as e:
         raise HTTPException(400, str(e))
     return {**_changed(conn, dashboard_id, user, _locale(request)), "added": added}
@@ -239,17 +331,29 @@ def add_tile(dashboard_id: str, body: NewTile, request: Request, conn: DbConn) -
 
 @router.patch("/api/simple/dashboards/{dashboard_id}/tiles/{tile_id}")
 def change_tile(dashboard_id: str, tile_id: str, body: TileChange, request: Request, conn: DbConn) -> dict:
-    """Form, size and name. The form of a widget with SQL of its own is changed where the SQL is."""
+    """Form, length of time, number of rows, size and name. The form of a widget with SQL of its own is changed where the SQL is."""
     user = _user(request, "write")
     from havn.engine.dashboards import forms, store
 
     d = _for_change(conn, dashboard_id, user)
     w = _tile(d, tile_id)
     changes: dict = {}
+    config = w.get("config") or {}
     if body.form is not None:
-        if store.source_of(w) != "answer" or body.form not in forms.forms_for(_answer_or_404(w["source_ref"])):
+        if store.source_of(w) != "answer" or body.form not in forms.forms_for(
+                _answer_or_404(w["source_ref"]), _metrics()):
             raise HTTPException(400, "This tile cannot be shown that way")
         changes["widget_type"], changes["chart_type"] = forms.stored_as(body.form)
+        config = forms.with_form(config, body.form)
+    if body.step is not None:
+        answer = _answer_or_404(w["source_ref"]) if store.source_of(w) == "answer" else {}
+        if body.step not in forms.steps_for(answer):
+            raise HTTPException(400, "This tile cannot be shown per that length of time")
+        config = store.with_step(config, answer, body.step)
+    if body.rows is not None:
+        config = store.with_rows(config, body.rows)
+    if config != (w.get("config") or {}):
+        changes["config"] = config
     if body.title is not None:
         changes["title"] = " ".join(body.title.split())[:store.MAX_TITLE]
     if changes:

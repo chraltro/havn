@@ -582,6 +582,27 @@ def test_validate_token_with_expiry_reports_the_time_left():
     conn.close()
 
 
+def test_one_user_can_log_in_from_several_places_at_once(tmp_path):
+    db = duckdb.connect(str(tmp_path / "w.duckdb"))
+    create_user(db, "kari", "a-long-password", "admin")
+    start, got = threading.Barrier(6), []
+
+    def go():
+        cur = db.cursor()
+        start.wait()
+        try:
+            got.append(authenticate(cur, "kari", "a-long-password"))
+        except Exception as e:  # noqa: BLE001 - counted below
+            got.append(e)
+
+    threads = [threading.Thread(target=go) for _ in range(6)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len({t for t in got if isinstance(t, str)}) == 6, got
+
+
 # --- Legacy rehash vs a concurrent password change ----------------------------
 
 

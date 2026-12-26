@@ -10,6 +10,10 @@ import sys
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from havn.engine.agents.launch import Launch
 
 
 def _resolve_npm_wrapper(cmd_path: str) -> list[str] | None:
@@ -61,6 +65,7 @@ async def spawn_cli(
     cmd: list[str],
     cwd: str | None = None,
     stdin: int | None = None,
+    launch: "Launch | None" = None,
 ) -> asyncio.subprocess.Process:
     """Spawn a CLI subprocess safely on all platforms.
 
@@ -72,14 +77,25 @@ async def spawn_cli(
     Pass `stdin=asyncio.subprocess.PIPE` if you need to write to the child's
     stdin (e.g. to feed a long prompt that would otherwise overflow the
     Windows ~32 KB CreateProcess argv limit).
+
+    `launch` says what environment the command gets and which files it may
+    open (see launch.py); without one it only knows that it is an agent.
     """
+    from havn.engine.governance.viewer import AGENT_ENV
+
+    env = launch.env if launch is not None else {**os.environ, AGENT_ENV: "1"}
+    if shutil.which(cmd[0], path=env.get("PATH")) is None:
+        raise FileNotFoundError(cmd[0])
     cmd = resolve_cli_command(cmd)
+    if launch is not None:
+        cmd = launch.command(cmd)
     return await asyncio.create_subprocess_exec(
         *cmd,
         stdin=stdin,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
         cwd=cwd,
+        env=env,
     )
 
 
@@ -92,6 +108,12 @@ class AgentAdapter(ABC):
 
     name: str = "base"
     display_name: str = "Base Agent"
+    #: Set before each message: the environment and file rules it runs with.
+    launch: "Launch | None" = None
+
+    @property
+    def confined(self) -> bool:
+        return self.launch is not None and self.launch.confined
 
     @abstractmethod
     async def start_session(

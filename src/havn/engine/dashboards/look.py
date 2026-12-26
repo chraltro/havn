@@ -1,0 +1,477 @@
+"""How a chart looks where someone has said it: colours, numbers at the marks, grid, lines at a value, the axes.
+
+A model says it in a small set of words (:data:`SCHEMA`), and an answer file
+keeps those words under ``chart.look``. A widget keeps the settings of the
+shared chart engine in its ``config``, so the simple view, the engineer view
+and reports draw the same thing from it. :func:`read` turns words into
+settings, :func:`told` settings into words.
+
+A colour with a name is one of the simple view's own, which can be read on a
+light and a dark page. One given as a hex value is used as it is, except on a
+page where it cannot be seen: there the nearest one that can takes its place,
+and :func:`said` tells so.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from typing import Any
+
+from havn.engine.dashboards import numbered
+from havn.engine.dashboards.forms import SPLITS, default_form, metrics_of
+from havn.engine.wizard.copy import t
+
+logger = logging.getLogger("havn.engine.dashboards")
+
+#: Colours by name, as the variables both views have in light and in dark (frontend/src/charts/charts.css). Grey is
+#: written out: its variable stands for what is left over, which has one place in the key to the colours.
+COLOURS = {"teal": "var(--hv-1)", "orange": "var(--hv-2)", "blue": "var(--hv-3)", "yellow": "var(--hv-4)",
+           "pink": "var(--hv-5)", "green": "var(--hv-6)", "purple": "var(--hv-7)", "red": "var(--hv-8)",
+           "grey": "light-dark(#7b8088, #8b9098)", "black": "var(--havn-text)"}
+#: What the variables are on paper and in an e-mail.
+ON_PAPER = {"var(--hv-1)": "#17907a", "var(--hv-2)": "#d95a1a", "var(--hv-3)": "#257de0", "var(--hv-4)": "#a97a00",
+            "var(--hv-5)": "#d8528f", "var(--hv-6)": "#4d8b12", "var(--hv-7)": "#7a4fd8", "var(--hv-8)": "#c93a3a",
+            "var(--havn-text)": "#0b0e14"}
+
+#: The page a chart stands on, light and dark.
+PAGES = ("#ffffff", "#0c1014")
+#: Contrast to the page below which a mark is not seen, and what one gets that takes its place.
+UNSEEN, SEEN = 1.4, 3.0
+
+MAX_COLOURS, MAX_LINES, MAX_TEXT = 20, 5, 80
+
+#: Words of a look, each with the setting it stands for.
+SETTINGS = {"colors": "seriesColors", "palette": "palette", "values": "showDataLabels", "grid": "showGridlines",
+            "legend": "showLegend", "lines": "referenceLines", "x_title": "xAxisLabel", "y_title": "yAxisLabel",
+            "min": "yMin", "max": "yMax", "one_chart": "oneChart"}
+#: Among the colours by name: those given before are taken back.
+ALL = "*"
+_WORDS = {v: k for k, v in SETTINGS.items()}
+
+#: What each form has no place for. A figure and a table have no chart at all.
+_NOT_IN = {"pie": ("grid", "lines", "x_title", "y_title", "min", "max"),
+           "bars": ("palette", "legend", "x_title", "y_title", "min", "max")}
+
+_BY_ITSELF: dict[str, dict] = {"pie": {"grid": False}, "bars": {"grid": False, "values": True}}
+
+_COLOUR = {"type": "string", "maxLength": 20}
+_NUMBER, _TEXT, _CHOICE = ({"type": [kind, "null"]} for kind in ("number", "string", "boolean"))
+SCHEMA = {
+    "type": ["object", "null"], "additionalProperties": False,
+    "properties": {
+        "colors": {"type": ["array", "null"], "items": {
+            "type": "object", "required": ["color"], "additionalProperties": False,
+            "properties": {"of": {"type": ["string", "null"], "maxLength": 200}, "color": _COLOUR}}},
+        "palette": {"type": ["array", "null"], "items": _COLOUR},
+        "values": _CHOICE, "grid": _CHOICE, "legend": _CHOICE,
+        "lines": {"type": ["array", "null"], "items": {
+            "type": "object", "required": ["value"], "additionalProperties": False,
+            "properties": {"value": {"type": "number"}, "label": {**_TEXT, "maxLength": 200},
+                           "color": {"type": ["string", "null"], "maxLength": 20}}}},
+        "x_title": {**_TEXT, "maxLength": 200}, "y_title": {**_TEXT, "maxLength": 200},
+        "min": _NUMBER, "max": _NUMBER, "one_chart": _CHOICE,
+        "auto": {"type": ["array", "null"], "items": {"type": "string", "enum": list(SETTINGS)}},
+    },
+}
+
+
+# ---------------------------------------------------------------------------
+# Colours
+# ---------------------------------------------------------------------------
+
+
+def _rgb(hexed: str) -> tuple[int, int, int]:
+    return int(hexed[1:3], 16), int(hexed[3:5], 16), int(hexed[5:7], 16)
+
+
+def _light(hexed: str) -> float:
+    r, g, b = (c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in (v / 255 for v in _rgb(hexed)))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(one: str, other: str) -> float:
+    high, low = sorted((_light(one), _light(other)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def _on(page: str, hexed: str) -> str:
+    """``hexed`` where it can be seen on ``page``, else the same colour as far from the page as it takes."""
+    if contrast(hexed, page) >= UNSEEN:
+        return hexed
+    away = _rgb("#000000" if _light(page) > 0.5 else "#ffffff")
+    for share in range(5, 101, 5):
+        mixed = "#" + "".join(f"{round(c + (a - c) * share / 100):02x}" for c, a in zip(_rgb(hexed), away))
+        if contrast(mixed, page) >= SEEN:
+            break
+    return mixed
+
+
+def colour(word: Any) -> str | None:
+    """The setting for a colour given by name or as a hex value; None for anything else."""
+    text = str(word or "").strip().lower()
+    if text in COLOURS or text == "gray":
+        return COLOURS["grey" if text == "gray" else text]
+    if re.fullmatch(r"#[0-9a-f]{3}", text):
+        text = "#" + "".join(c * 2 for c in text[1:])
+    if not re.fullmatch(r"#[0-9a-f]{6}", text):
+        return None
+    on = [_on(page, text) for page in PAGES]
+    return text if on == [text, text] else f"light-dark({on[0]}, {on[1]})"
+
+
+def _given(setting: Any) -> str:
+    """The word a colour was given as; the setting itself for one the engineer view has set."""
+    for name, value in COLOURS.items():
+        if value == setting:
+            return name
+    pair = re.findall(r"#[0-9a-f]{6}", str(setting))
+    return next((c for c in pair if colour(c) == setting), str(setting))
+
+
+def on_paper(setting: Any) -> str | None:
+    """The one hex value of a colour setting where there are no variables and no dark page."""
+    text = str(setting or "")
+    found = re.search(r"#[0-9a-fA-F]{6}", text)
+    return ON_PAPER.get(text) or (found[0] if found else None)
+
+
+# ---------------------------------------------------------------------------
+# From words to settings, and back
+# ---------------------------------------------------------------------------
+
+
+def _names(shape: dict) -> dict[str, str]:
+    """Every word an answer has for its numbers, lower case, with the metric it is for."""
+    from havn.engine.wizard.plan import column_labels
+
+    metrics = metrics_of(shape)
+    out = {word: m for m in metrics for word in (m.lower(), m.lower().replace("_", " "))}
+    for locale in ("nb", "en"):
+        labels = column_labels(shape, locale)
+        for m in metrics:
+            if labels.get(m.lower()):
+                out.setdefault(labels[m.lower()].lower(), m)
+    return out
+
+
+#: The same number a year apart, however it is put: a colour for "Resultat i fjor" is for "Resultat året før" too.
+_BEFORE = re.compile(r"\b(i fjor|fjoråret|fjorårets|(det )?året før|året i forveien|(i )?forrige år|(the )?(last|previous|prior|prev) year|(the )?year before)\b")
+_NOW = re.compile(r"\b(hittil i år|så langt i år|i år|(so far )?this year|current year|year to date)\b")
+
+
+def _which(text: str) -> tuple[str, str | None]:
+    """``(the number itself, "before" or "now" for the year it is of)`` in what someone calls it."""
+    text = " ".join(text.lower().replace("_", " ").split())
+    for year, words in (("before", _BEFORE), ("now", _NOW)):
+        if words.search(text):
+            return " ".join(words.sub(" ", text).split()), year
+    return text, None
+
+
+def _metric_called(name: str, shape: dict) -> str | None:
+    """The one of the answer's numbers that ``name`` stands for, though the answer calls it something else.
+
+    A colour can be asked for before the number is made, by a name that it then does not get.
+    """
+    asked, year = _which(name)
+    if year is None:
+        return None
+    called: dict[str, list] = {}
+    for word, metric in _names(shape).items():
+        called.setdefault(metric, []).append(_which(word))
+    # A number that says nothing of the year is this year's, when there is one from the year before beside it.
+    years = {m: "before" if any(y == "before" for _, y in words) else "now" for m, words in called.items()}
+    alike = [m for m in called if years[m] == year] if "before" in years.values() else []
+    same = [m for m in alike if any(what == asked for what, _ in called[m])]
+    return next(iter(same if len(same) == 1 else alike), None) if len(same) == 1 or len(alike) == 1 else None
+
+
+def has_year_before(shape: dict) -> bool:
+    """Whether the answer holds a year against the one before it: one of its numbers is last year's, and one is not."""
+    years = {metric: False for metric in metrics_of(shape)}
+    for word, metric in _names(shape).items():
+        years[metric] |= _which(word)[1] == "before"
+    return len(set(years.values())) == 2
+
+
+def _line(text: Any) -> str:
+    return " ".join(str(text or "").split())[:MAX_TEXT]
+
+
+def _number(value: Any) -> Any:
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def read(raw: Any, shape: dict) -> tuple[dict, list[str]]:
+    """``(settings, colours nobody could read)`` for what was said of the look of the answer ``shape``.
+
+    A setting that is None goes back to what havn chooses. A colour is of one of
+    the answer's numbers, or of a name in the data as it was written.
+    """
+    if not isinstance(raw, dict):
+        return {}, []
+    out: dict[str, Any] = {SETTINGS[k]: None for k in raw.get("auto") or [] if k in SETTINGS}
+    unread: list[str] = []
+
+    def colour_of(word: Any) -> str | None:
+        found = colour(word)
+        if found is None and word:
+            unread.append(str(word)[:MAX_TEXT])
+        return found
+
+    known, colours = _names(shape), {}
+    for c in (raw.get("colors") or [])[:MAX_COLOURS]:
+        found = colour_of(c.get("color"))
+        of = _line(c.get("of"))
+        # With one number and no names in the chart, whatever it was called is that number.
+        whole = not of or (len(metrics_of(shape)) == 1 and not (shape.get("spec") or {}).get("dimensions"))
+        own = next(iter(metrics_of(shape)), None) if whole else (
+            known.get(of.lower()) or _metric_called(of, shape) or of)
+        if found and own:
+            colours[own] = found
+        elif found:
+            # A chart whose numbers have no name here: its first colour is the whole of it.
+            out["palette"] = [found]
+    if colours:
+        # The usual colours again, but for these.
+        out["seriesColors"] = {ALL: None, **colours} if "seriesColors" in out else colours
+    if palette := [p for p in map(colour_of, (raw.get("palette") or [])[:MAX_COLOURS]) if p]:
+        out["palette"] = palette
+    out.update({SETTINGS[k]: raw[k] for k in ("values", "grid", "legend", "one_chart") if isinstance(raw.get(k), bool)})
+    lines = [{"value": line["value"], "label": _line(line.get("label")), "style": "dashed",
+              **({"color": found} if (found := colour_of(line.get("color"))) else {})}
+             for line in (raw.get("lines") or [])[:MAX_LINES] if _number(line.get("value")) is not None]
+    if lines:
+        out["referenceLines"] = lines
+    out.update({SETTINGS[k]: _line(raw[k]) for k in ("x_title", "y_title") if _line(raw.get(k))})
+    limits = {SETTINGS[k]: raw[k] for k in ("min", "max") if _number(raw.get(k)) is not None}
+    if len(limits) < 2 or limits["yMin"] < limits["yMax"]:
+        out.update(limits)
+    return out, unread
+
+
+def merged(config: dict, settings: dict) -> dict:
+    """``config`` with ``settings`` on top: a colour for one name leaves the others' alone, None takes away."""
+    out = dict(config)
+    for key, value in settings.items():
+        if value is None:
+            out.pop(key, None)
+        elif key == "seriesColors":
+            was = {} if ALL in value else out.get(key) or {}
+            out[key] = {n: c for n, c in {**was, **value}.items() if n != ALL}
+            if not out[key]:
+                del out[key]
+        else:
+            out[key] = value
+    return out
+
+
+def news(settings: dict, config: dict) -> dict:
+    """The part of ``settings`` that ``config`` does not have already."""
+    out = {k: v for k, v in settings.items() if (k in config if v is None else config.get(k) != v)}
+    if out.get("seriesColors"):
+        was = config.get("seriesColors") or {}
+        gone = ALL in out["seriesColors"] and bool(set(was) - set(out["seriesColors"]))
+        out["seriesColors"] = {n: c for n, c in out["seriesColors"].items() if (gone if n == ALL else gone or was.get(n) != c)}
+    return {k: v for k, v in out.items() if v != {}}
+
+
+def of_config(config: dict | None) -> dict:
+    """The part of a widget's ``config`` that is its look."""
+    return {k: v for k, v in (config or {}).items() if k in _WORDS and v is not None}
+
+
+def _splits(form: str | None, shape: dict) -> bool:
+    """Whether ``form`` gives each name in the data a colour of its own."""
+    return form == "pie" or (form in SPLITS and bool((shape.get("spec") or {}).get("dimensions")))
+
+
+def spread(settings: dict, form: str | None, shape: dict) -> dict:
+    """``settings`` with one colour for a whole chart put where ``form`` finds it.
+
+    A chart of one number keeps it with the number. One with a colour per name takes it as the only colour of its
+    palette, which is drawn as shades of it: the same one on every name would leave nothing to tell them apart by.
+    """
+    metrics, own, palette = metrics_of(shape), settings.get("seriesColors") or {}, settings.get("palette")
+    out = dict(settings)
+    if _splits(form, shape):
+        whole = [c for n, c in own.items() if n in metrics and c]
+        if whole:
+            out["seriesColors"] = {n: c for n, c in own.items() if n not in metrics}
+            if not any(n != ALL for n in out["seriesColors"]):
+                del out["seriesColors"]
+            out["palette"] = palette or whole[:1]
+    elif isinstance(palette, list) and len(palette) == 1 and len(metrics) == 1:
+        del out["palette"]
+        out["seriesColors"] = {**own, metrics[0]: palette[0]}
+    return out
+
+
+def of_answer(answer: dict, form: str | None = None) -> dict:
+    """The settings an answer's own chart was asked for with, for a chart shown as ``form`` or as the answer has it."""
+    chart = answer.get("chart")
+    settings = read(chart.get("look") if isinstance(chart, dict) else None, answer)[0]
+    return of_config(merged({}, spread(settings, form or default_form(answer), answer))) if settings else {}
+
+
+def told(config: dict | None, metrics: list[str] | None = None) -> dict | None:
+    """The look of a widget in the words of a plan.
+
+    For a model, ``metrics`` are the answer's numbers: any other name with a
+    colour is a value from the data, and stays here. So do the texts of a
+    widget that shows no answer (no ``metrics``, an empty list).
+    """
+    out: dict[str, Any] = {}
+    for key, value in of_config(config).items():
+        word = _WORDS[key]
+        if metrics == [] and word in ("lines", "x_title", "y_title"):
+            continue
+        if word == "colors":
+            value = [{"of": name, "color": _given(c)} for name, c in value.items() if metrics is None or name in metrics] or None
+        elif word == "palette":
+            value = [_given(c) for c in value] if isinstance(value, list) else None
+        elif word == "lines":
+            value = [{"value": line.get("value"), "label": line.get("label"),
+                      "color": _given(line["color"]) if line.get("color") else None} for line in value]
+        if value is not None:
+            out[word] = value
+    return out or None
+
+
+# ---------------------------------------------------------------------------
+# What cannot be done, and what is
+# ---------------------------------------------------------------------------
+
+
+def misplaced(settings: dict, form: str | None, shape: dict) -> list[str]:
+    """The words of ``settings`` that ``form`` has no place for."""
+    asked = [_WORDS[k] for k, v in settings.items() if v is not None]
+    if form in ("figure", "table"):
+        return asked
+    several = len(metrics_of(shape)) > 1
+    out = [w for w in asked if w in _NOT_IN.get(str(form), ()) and not (w == "palette" and several)]
+    if "values" in asked and form == "bars" and not settings["showDataLabels"]:
+        # Its numbers are how long the bars are: there is no axis to read them against.
+        out.append("values")
+    if settings.get("oneChart") and form == "bars" and several:
+        # The other numbers stand beside the bars: lying bars have one scale.
+        out.append("one_chart")
+    return out
+
+
+def absent(reader, settings: dict) -> list[str]:
+    """The names someone gave a colour that are neither a number of ``reader``'s answer nor a name in its data."""
+    asked = [n for n in settings.get("seriesColors") or {} if n not in (ALL, *metrics_of(reader.answer))]
+    if not asked:
+        return []
+    from havn.engine.dashboards.pictures import READ
+
+    # The pieces that are put together have a name of their own, and a year can be one too.
+    held = {"andre", "other"}
+    try:
+        for dim in reader.spec.get("dimensions") or []:
+            got = [row[0] for row in reader.rows(reader.sql(dimensions=[dim], grain=None, order_by=[]), limit=READ)["rows"]]
+            shown = numbered.names(got, dim in (reader.answer.get("numbered") or []))
+            held |= {str(name).strip().lower() for v in got for name in (v, shown.get(v, v))}
+    except Exception:  # noqa: BLE001 - the chart itself says why it cannot be read
+        logger.warning("Names in a chart could not be looked up", exc_info=True)
+        return []
+    return [n for n in asked if n.lower() not in held and not (reader.grain and re.fullmatch(r"\d{4}", n))]
+
+
+def without(settings: dict, words: list[str] = (), names: list[str] = ()) -> dict:
+    """``settings`` less the ``words`` that have no place and the colours of ``names`` that are not there."""
+    out = {k: v for k, v in settings.items() if v is None or _WORDS[k] not in words}
+    if names and out.get("seriesColors"):
+        out["seriesColors"] = {n: c for n, c in out["seriesColors"].items() if n not in names}
+        if not out["seriesColors"]:
+            del out["seriesColors"]
+    return out
+
+
+def _colour_word(setting: str, locale: str) -> str:
+    given = _given(setting)
+    return t(f"colour.{given}", locale) if given in COLOURS else given
+
+
+def _amount(value: Any, locale: str) -> str:
+    text = f"{value:,.2f}".removesuffix(".00")
+    return text.replace(",", "\u00a0").replace(".", ",") if locale == "nb" else text
+
+
+def said(settings: dict, shape: dict, locale: str) -> list[str]:
+    """``settings`` in plain words, one short sentence each."""
+    from havn.engine.wizard.plan import column_labels
+
+    labels, metrics, out = column_labels(shape, locale), metrics_of(shape), []
+    for key, value in settings.items():
+        word = _WORDS[key]
+        if value is None:
+            out.append(t(f"look.auto_{word}", locale))
+        elif word == "colors":
+            if ALL in value:
+                out.append(t("look.auto_colors", locale))
+                value = {n: c for n, c in value.items() if n != ALL}
+            whole = len(metrics) == 1 and list(value) == metrics
+            out += [t("look.color", locale, color=_colour_word(c, locale)) if whole else
+                    t("look.color_of", locale, name=labels.get(n.lower()) or n, color=_colour_word(c, locale))
+                    for n, c in value.items()]
+        elif word == "palette" and len(value) == 1:
+            out.append(t("look.shades", locale, color=_colour_word(value[0], locale)))
+        elif word == "palette":
+            out.append(t("look.palette", locale, colors=", ".join(_colour_word(c, locale) for c in value)))
+        elif word in ("values", "grid", "legend", "one_chart"):
+            out.append(t(f"look.{word}_{'on' if value else 'off'}", locale))
+        elif word == "lines":
+            out += [t("look.line_named" if line["label"] else "look.line", locale, value=_amount(line["value"], locale),
+                      label=line["label"]) + (f" ({_colour_word(line['color'], locale)})" if line.get("color") else "")
+                    for line in value]
+        else:
+            out.append(t(f"look.{word}", locale, value=_amount(value, locale) if word in ("min", "max") else value))
+    return out + unseen(settings, locale)
+
+
+def unseen(settings: dict, locale: str) -> list[str]:
+    """One sentence for each colour that has another in its place on a light or a dark page."""
+    used = [*(c for c in (settings.get("seriesColors") or {}).values() if c), *(settings.get("palette") or []),
+            *(line["color"] for line in settings.get("referenceLines") or [] if line.get("color"))]
+    out = []
+    for c in dict.fromkeys(c for c in used if str(c).startswith("light-dark(") and c not in COLOURS.values()):
+        given, (light, dark) = _given(c), re.findall(r"#[0-9a-f]{6}", c)
+        for page, stands in (("light", light), ("dark", dark)):
+            if stands != given:
+                out.append(t(f"look.unseen_{page}", locale, color=given, instead=stands))
+    return out
+
+
+def settle(raw: Any, shape: dict, form: str | None, title: str, locale: str, reader=None) -> tuple[dict, list[str]]:
+    """``(settings, why some of it is not done)`` for what was said of a chart shown as ``form``.
+
+    With a ``reader`` of the answer, the names that got a colour are looked up in the data.
+    """
+    settings, unread = read(raw, shape)
+    settings = spread(settings, form, shape)
+    if settings.get("oneChart") and form in ("line", "column", *SPLITS) and (len(metrics_of(shape)) < 2 or _splits(form, shape)):
+        # It is one chart already.
+        del settings["oneChart"]
+    # What a form does by itself is nothing to say or to keep.
+    settings = {k: v for k, v in settings.items() if v is None or v is not _BY_ITSELF.get(str(form), {}).get(_WORDS[k])}
+    words = misplaced(settings, form, shape)
+    if reader:
+        names = absent(reader, settings)
+    else:
+        # An answer with no names in it has only its numbers to give a colour.
+        own = (ALL, *metrics_of(shape)) if metrics_of(shape) and not (shape.get("spec") or {}).get("dimensions") else None
+        names = [n for n in settings.get("seriesColors") or {} if own and n not in own and not re.fullmatch(r"\d{4}", n)]
+    return without(settings, words, names), refused(words, names, unread, title, form, locale)
+
+
+def refused(words: list[str], names: list[str], unread: list[str], title: str, form: str | None, locale: str) -> list[str]:
+    """Why some of what was asked for a chart is not done, one sentence each."""
+    out = []
+    if words:
+        out.append(t("look.no_place", locale, title=title, form=t(f"form.{form}", locale).lower(),
+                     what=", ".join(t(f"look.word_{w}", locale) for w in dict.fromkeys(words))))
+    out += [t("look.no_name", locale, name=n, title=title) for n in names]
+    return out + [t("look.no_color", locale, color=c) for c in dict.fromkeys(unread)]

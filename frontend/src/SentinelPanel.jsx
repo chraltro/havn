@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { api } from "./api";
 import { clickable } from "./a11y";
+import WideTable from "./WideTable";
 
 const SEVERITY_COLORS = {
   breaking: "var(--havn-red)",
@@ -134,7 +135,7 @@ export default function SentinelPanel() {
     <div style={st.container}>
       {/* Header */}
       <div style={st.header}>
-        <div style={st.tabs} role="tablist">
+        <div className="havn-tabs" style={st.tabs} role="tablist">
           {["check", "diffs", "history"].map(t => (
             <button
               key={t}
@@ -182,7 +183,7 @@ export default function SentinelPanel() {
               </div>
 
               {/* Changes table */}
-              <table style={st.table}>
+              <WideTable style={st.table}>
                 <thead>
                   <tr>
                     <th style={st.th}>Change</th>
@@ -216,7 +217,7 @@ export default function SentinelPanel() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </WideTable>
 
               {/* Impacts */}
               {diff.impacts && diff.impacts.length > 0 && (
@@ -261,9 +262,9 @@ export default function SentinelPanel() {
         <div style={st.body}>
           {loading && <div style={st.dim}>Loading...</div>}
 
-          <div style={st.splitView}>
+          <div className="havn-stack" style={st.splitView}>
             {/* Diff list */}
-            <div style={st.leftPane}>
+            <div className="havn-stack-top" style={st.leftPane}>
               {diffs.length === 0 && !loading && (
                 <div style={st.dim}>No schema diffs recorded. Run a check first.</div>
               )}
@@ -326,9 +327,9 @@ export default function SentinelPanel() {
       {/* History view */}
       {view === "history" && (
         <div style={st.body}>
-          <div style={st.splitView}>
+          <div className="havn-stack" style={st.splitView}>
             {/* Source list */}
-            <div style={st.leftPane}>
+            <div className="havn-stack-top" style={st.leftPane}>
               <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Sources</div>
               {sources.map((s, i) => (
                 <div

@@ -52,14 +52,14 @@ def test_tables_exist_after_ensure(conn):
 
 
 def test_undecided_column_is_hidden(conn):
-    vis = gate.get_visibility(conn, "landing", "people")
-    assert vis == {}
-    assert gate.is_visible(vis, "city") is False
+    assert gate.get_visibility(conn, "landing", "people") == {}
+    assert gate.hidden_columns(conn, "landing", "people")["city"] == "undecided"
     gate.set_visibility(conn, "landing", "people", {"city": True, "email": False}, "kari")
-    vis = gate.get_visibility(conn, "landing", "people")
-    assert gate.is_visible(vis, "city") is True
-    assert gate.is_visible(vis, "email") is False
-    assert gate.is_visible(vis, "id") is False  # never decided
+    assert gate.get_visibility(conn, "landing", "people") == {"city": True, "email": False}
+    hidden = gate.hidden_columns(conn, "landing", "people")
+    assert "city" not in hidden
+    assert hidden["email"] == "chosen"
+    assert hidden["id"] == "undecided"
 
 
 def test_set_visibility_upserts_and_audits(conn):
@@ -154,8 +154,8 @@ def test_masking_applies_to_role_ai(conn):
     )
     gate.set_visibility(conn, "landing", "people", {"city": True}, "kari")
     ctx = gate.table_context(conn, "landing", "people", 5)
-    assert ctx["sample_rows"]
-    assert all(r["city"] == "***" for r in ctx["sample_rows"])
+    assert ctx["sample_rows"] == []
+    assert next(c for c in ctx["columns"] if c["name"] == "city")["visible"] is False
 
 
 # --- detectors -------------------------------------------------------------
@@ -249,6 +249,28 @@ def test_value_national_id_detector(conn):
     conn.execute("INSERT INTO landing.c VALUES (?, '12345678904'), ('12345678903', '12345678905')", [valid])
     r = _reasons(conn, "landing", "c")
     assert r["x"] == "value_national_id" and r["y"] is None
+
+
+def test_pay_absence_and_health_of_employees_are_suggested_hidden(conn):
+    conn.execute('CREATE TABLE landing.ansatte (Ansattnr VARCHAR, "Årslønn" INTEGER, Timesats DOUBLE, Avdeling VARCHAR, "Startdato" DATE)')
+    conn.execute('CREATE TABLE landing.fravaer (Ansattnr VARCHAR, "Type" VARCHAR, "Fraværsdager" INTEGER, Dager INTEGER, Uke INTEGER)')
+    conn.execute("CREATE TABLE landing.timer (employee_id INTEGER, kind VARCHAR, hours DOUBLE, art VARCHAR)")
+    conn.execute("INSERT INTO landing.timer VALUES (1, 'work', 7.5, 'Ordinær'), (1, 'work', 0, 'Sykt barn')")
+    assert _reasons(conn, "landing", "ansatte") == {
+        "Ansattnr": None, "Årslønn": "name_pay", "Timesats": "name_pay", "Avdeling": None, "Startdato": None}
+    assert _reasons(conn, "landing", "fravaer") == {
+        "Ansattnr": None, "Type": "name_health", "Fraværsdager": "name_health", "Dager": "name_health", "Uke": None}
+    assert _reasons(conn, "landing", "timer") == {"employee_id": None, "kind": None, "hours": None, "art": "value_health"}
+
+
+def test_what_only_sounds_like_pay_or_health_stays_visible(conn):
+    conn.execute('CREATE TABLE landing.nokkeltall ("Lønnsomhet" DOUBLE, Timesats DOUBLE, health_score DOUBLE, "type" VARCHAR, '
+                 'payment DOUBLE, "Sykkeltype" VARCHAR)')
+    conn.execute("INSERT INTO landing.nokkeltall VALUES (1, 2, 3, 'Helsekost', 4, 'Terreng')")
+    assert set(_reasons(conn, "landing", "nokkeltall").values()) == {None}
+    # Pay is pay wherever it stands.
+    conn.execute("CREATE TABLE landing.budsjett (salary DOUBLE, timelonn DOUBLE)")
+    assert set(_reasons(conn, "landing", "budsjett").values()) == {"name_pay"}
 
 
 def test_free_text_detector(conn):

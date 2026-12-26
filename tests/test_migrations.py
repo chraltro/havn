@@ -339,7 +339,8 @@ def test_v0_5_warehouse_gains_the_meeting_report_tables(tmp_path, monkeypatch):
     ensure_meta_table(conn)
     have = _columns(conn)
     for table in _0004_meeting_reports.TABLES:
-        assert have[table.name] == [column_name(c) for c in table.columns]
+        later = {"meeting_reports": ["drafts"], "meeting_schedules": ["locale"]}.get(table.name, [])
+        assert have[table.name] == [column_name(c) for c in table.columns] + later
     assert conn.execute("SELECT username FROM _havn.users").fetchall() == [("u",)]
     assert migration_status(conn).up_to_date
     conn.close()

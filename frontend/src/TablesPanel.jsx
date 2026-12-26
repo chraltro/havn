@@ -3,6 +3,7 @@ import { api } from "./api";
 import SortableTable from "./SortableTable";
 import { useHintTriggerFn } from "./HintSystem";
 import LoadError from "./LoadError";
+import usePhone from "./usePhone";
 
 // Split a qualified name into [schema, table] on the LAST dot, so
 // catalog-qualified names (e.g. DuckLake "__ducklake.foo.orders") keep the
@@ -13,7 +14,8 @@ function splitTableName(qualified) {
   return [qualified.slice(0, lastDot), qualified.slice(lastDot + 1)];
 }
 
-export default function TablesPanel({ selectedTable, onQueryTable, tables, onSelectTable }) {
+export default function TablesPanel({ selectedTable, onQueryTable, tables, onSelectTable, onShowAll }) {
+  const phone = usePhone();
   const [columns, setColumns] = useState([]);
   const [preview, setPreview] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -290,7 +292,8 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
   }
 
   return (
-    <div style={st.container}>
+    <div className="havn-table-page" style={st.container}>
+      {phone && onShowAll && <button className="havn-back" type="button" onClick={onShowAll}>All tables</button>}
       <div style={st.tableHeader}>
         <div style={st.nameGroup}>
           <span style={st.schemaLabel}>{splitTableName(selectedTable)[0]}</span>
@@ -301,7 +304,7 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
           <span style={st.metaBadge}>{columns.length} col{columns.length !== 1 ? "s" : ""}</span>
           {rowCount != null && <span style={st.metaBadge}>{formatCount(rowCount)}</span>}
         </div>
-        <div style={st.headerActions}>
+        <div className="havn-table-actions" style={st.headerActions}>
           {onQueryTable && (
             <button onClick={handleQueryTable} style={st.actionBtnPrimary}>Query this table</button>
           )}
@@ -337,7 +340,7 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
       )}
       <div style={st.columnsSection}>
         <div style={st.sectionLabel}>Columns</div>
-        <div style={st.columnsBar} data-havn-hint="columns-bar">
+        <div className="havn-table-columns" style={st.columnsBar} data-havn-hint="columns-bar">
           {columns.map((c) => {
             const maskKey = selectedTable ? `${selectedTable}.${c.name}` : '';
             const maskMethod = maskingPolicies[maskKey];

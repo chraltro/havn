@@ -1,4 +1,5 @@
 connector: tripletex
+aliases: [tripletex]
 label: {nb: Tripletex, en: Tripletex}
 description:
   nb: Kunder, fakturaer og hovedbok fra selskapet ditt i Tripletex.
@@ -6,6 +7,28 @@ description:
 default_tables: [tripletex_customer, tripletex_invoice, tripletex_ledger_account, tripletex_ledger_posting]
 # The Norwegian names are those of Tripletex's help centre, the English ones
 # those of its developer documentation. The two pages are linked below.
+# What each table is called on the table step. One that is not listed is not offered.
+tables:
+  tripletex_customer:
+    label: {nb: Kunder, en: Customers}
+    description:
+      nb: "Én rad per kunde, med navn, organisasjonsnummer og kontaktopplysninger."
+      en: "One row per customer, with name, organisation number and contact details."
+  tripletex_invoice:
+    label: {nb: Fakturaer, en: Invoices}
+    description:
+      nb: "Fakturaer og kreditnotaer med dato, forfall, beløp og hva som gjenstår å betale."
+      en: "Invoices and credit notes with date, due date, amount and what is left to pay."
+  tripletex_ledger_account:
+    label: {nb: Kontoplan, en: Chart of accounts}
+    description:
+      nb: "Kontoene i hovedboken, med nummer og navn."
+      en: "The accounts of the general ledger, with number and name."
+  tripletex_ledger_posting:
+    label: {nb: Hovedbok, en: General ledger}
+    description:
+      nb: "Hver postering i hovedboken: salg, innkjøp, lønn, mva, kostnader og bank."
+      en: "Every posting in the general ledger: sales, purchases, payroll, VAT, costs and bank."
 guide:
   title:
     nb: Slik lager du en API-nøkkel
@@ -42,18 +65,23 @@ errors:
   token_refused:
     nb: Tripletex godtok ikke nøkkelen. Sjekk at hele nøkkelen ble med, og at den ikke er slettet i Tripletex.
     en: Tripletex did not accept the token. Check that you copied all of it, and that it has not been deleted in Tripletex.
+    match: [Tripletex did not accept the token, without a session token]
   not_all_vouchers:
     nb: Brukeren bak nøkkelen ser ikke alle bilag i Tripletex, og da blir summene for lave. Lag nøkkelen med en bruker som har tilgang til alle bilag, også lønn.
     en: The user behind the token cannot see every voucher in Tripletex, so the totals would be too low. Create the token with a user who can see all vouchers, payroll included.
+    match: [cannot see every voucher]
   forbidden:
     nb: Brukeren bak nøkkelen mangler tilgang til kunder, fakturaer eller hovedbok i Tripletex.
     en: The user behind the token lacks access to customers, invoices or the general ledger in Tripletex.
+    match: [Tripletex answered HTTP 403, Tripletex left out]
   busy:
     nb: Tripletex har for mange forespørsler akkurat nå. Vent et minutt og prøv igjen.
     en: Tripletex has too many requests right now. Wait a minute and try again.
+    match: [Tripletex asks to wait]
   unreachable:
     nb: havn fikk ikke kontakt med Tripletex. Prøv igjen om litt.
     en: havn could not reach Tripletex. Try again in a while.
+    match: [Could not reach Tripletex]
   bad_date:
     nb: Skriv datoen som ÅÅÅÅ-MM-DD, for eksempel 2024-01-31.
     en: Write the date as YYYY-MM-DD, such as 2024-01-31.

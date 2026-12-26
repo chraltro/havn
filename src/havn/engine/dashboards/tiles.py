@@ -24,7 +24,26 @@ from pathlib import Path
 from typing import Any
 
 from havn.engine.dashboards import store
-from havn.engine.dashboards.forms import default_form, fit_form, form_of, forms_for, size_of
+from havn.engine.dashboards import look, numbered, pictures
+from havn.engine.dashboards.forms import (
+    SPLITS,
+    STEPS,
+    asked_rows,
+    cut,
+    default_form,
+    ends,
+    fit_form,
+    fit_step,
+    form_of,
+    forms_for,
+    metrics_of,
+    names_of,
+    rows_of,
+    size_of,
+    steps_for,
+    title_per,
+    title_rows,
+)
 from havn.engine.dashboards.windows import (
     DEFAULT_PERIOD,
     Range,
@@ -32,8 +51,11 @@ from havn.engine.dashboards.windows import (
     applies,
     on_buckets,
     resolve,
+    shown_in,
     valid_period,
+    widened,
     workspace_today,
+    year_window,
 )
 from havn.engine.dashboards.queries import (
     WIDGET_ROW_CAP,
@@ -48,12 +70,13 @@ from havn.engine.dashboards.queries import (
 )
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity
 from havn.engine.sharing import strip_sql
-from havn.engine.wizard import answers
+from havn.engine.wizard import answers, coverage
 from havn.engine.wizard.periods import MONTHS_IN, add_months, aligned
 
 logger = logging.getLogger("havn.engine.dashboards")
 
-#: Rows of a table and bars of a bar chart on a tile; the answer page has the rest.
+#: Rows of a table and bars of a bar chart on a tile, unless the question or the tile names a number. A few more, or
+#: a list in an order of its own, are shown whole: :func:`.forms.ends`.
 TILE_ROWS = 8
 #: More points than this are read in a longer step.
 MAX_POINTS = 62
@@ -80,7 +103,7 @@ def _metric_spec(widget: dict, metric) -> dict:
     if isinstance(asked, dict):
         dims = [d for d in asked.get("dimensions") or [] if d in metric.dimensions]
         grain = asked.get("grain") if metric.time_dimension else None
-        return {"metrics": [metric.name], "dimensions": dims, "grain": grain if grain in _STEPS else None}
+        return {"metrics": [metric.name], "dimensions": dims, "grain": grain if grain in STEPS else None}
     if metric.time_dimension:
         return {"metrics": [metric.name], "dimensions": [], "grain": "month"}
     return {"metrics": [metric.name], "dimensions": metric.dimensions[:1], "grain": None}
@@ -139,12 +162,16 @@ def _number(value: Any) -> Any:
 class Reader:
     """One answer, read as ``user`` in any range of dates."""
 
-    def __init__(self, conn, answer: dict, metrics: dict, user: dict, filters: list | None = None) -> None:
+    def __init__(self, conn, answer: dict, metrics: dict, user: dict, filters: list | None = None,
+                 locale: str = "en", cover: coverage.Coverage | None = None) -> None:
         self.conn, self.answer, self.metrics, self.user = conn, answer, metrics, user
         self.filters = filters or []
         self.spec = answer.get("spec") or {}
         self.metric = str((self.spec.get("metrics") or [""])[0])
         self.grain: str | None = self.spec.get("grain")
+        self.units = pictures.units_of(answer, metrics, locale)
+        #: Which days the data behind the numbers has. Nothing is compared with a period outside them.
+        self.cover = cover
 
     def sql(self, r: Range | None = None, **changes: Any) -> str:
         """The answer's spec with ``changes``, in the part of ``r`` its own dates allow."""
@@ -156,6 +183,10 @@ class Reader:
             setattr(spec, name, value)
         spec.filters = [*spec.filters, *self.filters]
         r = r or Range()
+        if spec.grain is None and self.answer.get("balance") and self.grain:
+            # What is owed at the end of each month is not added up: the last month in the range is the number.
+            days = [d for d, _ in self.series(self.grain, r)]
+            r = Range(max([d for d in (r.start, *days[-1:]) if d], default=None), r.end)
         spec.start = max((str(x) for x in (spec.start, r.start) if x), default=None)
         spec.end = min((str(x) for x in (spec.end, r.end) if x), default=None)
         if spec.start and spec.end and spec.start >= spec.end:
@@ -163,12 +194,12 @@ class Reader:
             spec.start = spec.end
         return compile_spec(spec, self.metrics)
 
-    def rows(self, sql: str) -> dict:
-        return answers.read_rows(self.conn, sql, self.user)
+    def rows(self, sql: str, limit: int = answers.RESULT_ROW_CAP) -> dict:
+        return answers.read_rows(self.conn, sql, self.user, limit=limit)
 
-    def total(self, r: Range | None = None) -> Any:
-        """The answer's first number with every split taken away; None when there is nothing in ``r``."""
-        rows = self.rows(self.sql(r, metrics=[self.metric], dimensions=[], grain=None, order_by=[]))["rows"]
+    def total(self, r: Range | None = None, metric: str | None = None) -> Any:
+        """The answer's first number, or ``metric``, with every split taken away; None when there is nothing in ``r``."""
+        rows = self.rows(self.sql(r, metrics=[metric or self.metric], dimensions=[], grain=None, order_by=[]))["rows"]
         return _number(rows[0][-1]) if rows else None
 
     def series(self, grain: str, r: Range | None = None) -> list[tuple[_dt.date, Any]]:
@@ -177,6 +208,10 @@ class Reader:
 
         sql = self.sql(r, metrics=[self.metric], dimensions=[], grain=grain, order_by=[OrderTerm(grain, "desc")])
         return [(_day(row[0]), _number(row[-1])) for row in reversed(self.rows(sql)["rows"]) if row[0] is not None]
+
+    def covers(self, r: Range) -> bool:
+        """Whether the data has all of ``r``, as far as is known."""
+        return self.cover is None or r.start is None or r.end is None or self.cover.whole(r.start, r.end)
 
     def finest(self) -> str:
         """The longest stretch of time one row of the answer's model covers, at most the answer's own.
@@ -188,32 +223,43 @@ class Reader:
         days = [d for d, _ in self.series("day")] if candidates else []
         return next((u for u in candidates if days and all(aligned(d, u) for d in days)), "month")
 
+    def rows_per(self) -> str:
+        """The longest stretch of time one row of the answer's model covers; ``day`` when it holds dates of every kind."""
+        days = [d for d, _ in self.series("day")]
+        return next((u for u in ("year", "quarter", "month") if days and all(aligned(d, u) for d in days)), "day")
+
     def parts(self, r: Range | None = None) -> list[tuple[Any, Any]]:
         """The first number per value of the first dimension, in the answer's own order or largest first."""
         from havn.engine.ai.spec import OrderTerm
 
         dim = str(self.spec["dimensions"][0])
         got = self.rows(self.sql(r, metrics=[self.metric], dimensions=[dim], grain=None,
-                                 order_by=self._order({dim, self.metric}) or [OrderTerm(self.metric)]))
+                                 order_by=self.ordering({dim, self.metric}) or [OrderTerm(self.metric)]))
         return [(row[0], _number(row[-1])) for row in got["rows"] if row[-1] is not None]
 
-    def table(self, r: Range | None, project_dir: Path, locale: str) -> dict:
-        """The first rows: per period when time is the answer's only split, else added up over ``r``."""
+    def table(self, r: Range | None, project_dir: Path, locale: str, step: str | None = None, rows: int | None = None) -> dict:
+        """The first rows: per period when time is the answer's only split or ``step`` says so, else added up over ``r``."""
         from havn.engine.ai.spec import OrderTerm
         from havn.engine.wizard.flows.new_question import table_payload
         from havn.engine.wizard.plan import column_labels
 
         dims = list(self.spec.get("dimensions") or [])
-        grain = None if dims else self.grain
+        grain = step or (None if dims else self.grain)
         named = {*dims, *(self.spec.get("metrics") or []), *([grain] if grain else [])}
-        order = self._order(named) or [OrderTerm(grain or self.metric)]
+        order = self.ordering(named) or [OrderTerm(grain or self.metric)]
+        if grain and dims and order[0].field != grain:
+            order = [OrderTerm(grain), *(o for o in order if o.field != grain)]
         sql = self.sql(r, grain=grain, order_by=order)
         got = self.rows(sql)
         got["masked"] = answers.masked_columns(self.conn, project_dir, sql, got["columns"], self.user)
-        got["rows"] = got["rows"][:TILE_ROWS]
-        return table_payload(got, column_labels(self.answer, locale))
+        own = "own" if order[0].field in (*dims, grain) else "desc"
+        payload = table_payload(got, column_labels(self.answer, locale), self.answer.get("numbered"))
+        # Whether a name has a number for the sorting takes all of them to see.
+        payload["rows"] = cut(payload["rows"], ends(self.answer if not grain else {}, len(payload["rows"]), own, TILE_ROWS, rows))
+        return payload
 
-    def _order(self, named: set[str]) -> list:
+    def ordering(self, named: set[str]) -> list:
+        """The answer's own order, as far as it is by one of ``named``."""
         from havn.engine.ai.spec import QuerySpec
 
         return [o for o in QuerySpec.from_dict(self.spec).order_by if o.field in named]
@@ -222,9 +268,6 @@ class Reader:
 # ---------------------------------------------------------------------------
 # Figures in a period
 # ---------------------------------------------------------------------------
-
-
-_STEPS = ("day", "week", "month", "quarter", "year")
 
 
 def _next(day: _dt.date, grain: str) -> _dt.date:
@@ -257,50 +300,172 @@ def _change(kind: str, now: Any, before: Any, r_now: Range, r_then: Range) -> di
             "now": [r_now.start, r_now.end], "then": [r_then.start, r_then.end]}
 
 
-def _timed(reader: Reader, history: list[tuple[_dt.date, Any]], period: Window) -> dict:
-    """Figure, change and points of an answer with a time in it, in ``period``."""
+def _newest(reader: Reader, history: list[tuple[_dt.date, Any]], grain: str, today: _dt.date) -> dict:
+    """The newest number, as on the answer's own page.
+
+    A year or a quarter that is still running is not held against a whole one: that would look like a fall.
+    """
+    at, value = history[-1]
+    # The range goes with the figure, so that a split under it adds up to it.
+    out: dict[str, Any] = {"in_period": False, "value": value, "grain": grain, "mark": at, "range": Range(at, _next(at, grain)),
+                           "from": at, "to": _next(at, grain), "points": history[-FREE_POINTS:]}
+    if len(history) > 1 and not (grain in ("quarter", "year") and out["to"] > today):
+        was, before = history[-2]
+        # Part of a month against a whole one would look like a fall.
+        if grain == "day" or (reader.covers(Range(was, _next(was, grain))) and reader.covers(out["range"])):
+            out["change"] = _change("before", value, before, Range(at), Range(was, at))
+    return out
+
+
+def _per_year(reader: Reader, history: list[tuple[_dt.date, Any]], period: Window, today: _dt.date) -> dict:
+    """One year as the figure, and every year up to it beside each other.
+
+    A year that is still running is held against the same months of the year
+    before, which takes rows shorter than a year behind the answer.
+    """
+    grain = reader.finest() if reader.grain in ("quarter", "year") else str(reader.grain)
+    years = history if reader.grain == "year" else reader.series("year")
+    if grain == "year" and period.kind not in ("this_year", "last_year", "year"):
+        return {**_newest(reader, years, "year", today), "in_period": period.kind == "all"}
+    rows = history if grain == reader.grain else reader.series(grain)
+    days = [d for d, _ in rows]
+    last = _next(max([d for d in days if d <= today] or days), grain) - _dt.timedelta(days=1)
+    year = (period.range.start.year if period.range.start and period.kind != "last12" else last.year)
+    out = _in_range(reader, rows, year_window(year, today, last), grain)
+    if out["points"]:
+        out.update(points=[p for p in years if p[0].year <= year], mark=_dt.date(year, 1, 1), grain="year")
+    return {**out, "in_period": period.kind != "last12"}
+
+
+def _timed(reader: Reader, history: list[tuple[_dt.date, Any]], period: Window, step: str | None = None,
+           today: _dt.date | None = None) -> dict:
+    """Figure, change and points of an answer with a time in it, in ``period`` and per ``step``."""
     grain = str(reader.grain)
+    step, today = step or grain, today or _dt.date.today()
+    if period.kind == "custom":
+        return _own_dates(reader, period, step)
+    if step == "year" and period.kind not in ("month", "quarter"):
+        return _per_year(reader, history, period, today)
+    if step != grain and applies(period.kind, step):
+        grain, history = step, reader.series(step)
     if not applies(period.kind, grain) and applies(period.kind, finer := reader.finest()):
         # Per year, from rows per month: a month of it can be read.
         grain, history = finer, reader.series(finer)
-    if not applies(period.kind, grain):
-        # The newest number, as on the answer's own page.
-        at, value = history[-1]
-        out: dict[str, Any] = {"in_period": False, "value": value, "grain": grain, "mark": at,
-                               "from": at, "to": _next(at, grain), "points": history[-FREE_POINTS:]}
-        if len(history) > 1:
-            was, before = history[-2]
-            out["change"] = _change("before", value, before, Range(at), Range(was, at))
-        return out
-    r = on_buckets(period.range, grain)
+    return _in_range(reader, history, period, grain) if applies(period.kind, grain) else _newest(reader, history, grain, today)
+
+
+def _in_range(reader: Reader, history: list[tuple[_dt.date, Any]], period: Window, grain: str) -> dict:
+    """What ``history``, the numbers per ``grain``, says in ``period``."""
+    r = shown_in(period.range, grain)
     inside = _inside(history, r)
-    out = {"in_period": True, "range": r, "value": reader.total(r) if inside else None, "grain": grain, "mark": None,
-           "from": inside[0][0] if inside else r.start, "to": _next(inside[-1][0], grain) if inside else r.end}
+    out: dict[str, Any] = {
+        "in_period": True, "range": r, "value": reader.total(r) if inside else None, "grain": grain, "mark": None,
+        "from": inside[0][0] if inside else r.start, "to": _next(inside[-1][0], grain) if inside else r.end}
     if period.now and period.then and inside:
-        now, then = on_buckets(period.now, grain), on_buckets(period.then, grain)
-        if then.start and history[0][0] <= then.start:
+        now, then, kind = period.now, period.then, period.kind
+        if r.start != period.range.start:
+            # Four quarters are held against the same months of the year before, as far as this one has come.
+            now, kind = Range(r.start, now.end), "this_year"
+            then = Range(add_months(now.start, -12), add_months(now.end, -12))
+        unit, first = grain, history[0][0]
+        if grain == "quarter" and (unit := reader.finest()) == "month":
+            # A quarter the data begins or ends in the middle of still has whole months to hold against each other.
+            first = reader.series("month")[0][0]
+        now, then = on_buckets(now, unit), on_buckets(then, unit)
+        # One row per year holds the whole of it, and cannot be held against a part of one.
+        comparable = now.start < now.end and (unit != "year" or aligned(now.end, "year"))
+        if then.start and first <= then.start and comparable and reader.covers(then):
             value = out["value"] if now == r else reader.total(now)
-            out["change"] = _change(period.kind, value, reader.total(then), now, then)
+            out["change"] = _change(kind, value, reader.total(then), now, then)
     if period.kind == "month" and grain == "month" and inside:
         # One column alone shows nothing, so the year before it stands beside it.
         out["points"] = _inside(history, Range(add_months(period.range.start, -11), period.range.end))
         out["mark"] = inside[-1][0]
     else:
         out["points"] = inside
-    for longer in _COARSER.get(grain, ()):
+    return _readable(reader, out, r)
+
+
+def unfinished(reader: Reader, at: _dt.date | None, grain: str | None, today: _dt.date) -> dict | None:
+    """``{"at", "until"}`` when the period that begins at ``at`` is still running: it holds the months before
+    ``until``, or None there when nothing shorter is known. A running period is no fall from a whole one."""
+    if at is None or grain not in MONTHS_IN or grain == "week" or _next(at, grain) <= today:
+        return None
+    until = None
+    if grain in ("quarter", "year") and (unit := reader.finest() if reader.grain in ("quarter", "year") else "month") != grain:
+        months = [d for d, _ in reader.series(unit, Range(at, _next(at, grain)))]
+        until = _next(months[-1], unit) if months else None
+        until = None if until == _next(at, grain) else until
+    return {"at": at, "until": until}
+
+
+def _readable(reader: Reader, out: dict, r: Range) -> dict:
+    """``out`` with its points in a longer step when there are more than can be read."""
+    for longer in _COARSER.get(out["grain"], ()):
         if len(out["points"]) <= MAX_POINTS:
             break
         out["points"], out["grain"] = reader.series(longer, r), longer
     return out
 
 
-def _figures(reader: Reader, form: str, history: list | None, period: Window, project_dir: Path, locale: str) -> dict:
+def _own_dates(reader: Reader, period: Window, grain: str) -> dict:
+    """What the answer says between two dates someone chose.
+
+    Rows with a day each are read for exactly those dates. A row per month
+    cannot be cut, so the dates are then moved out to whole months, and
+    ``from`` and ``to`` say which.
+    """
+    unit = reader.rows_per()
+
+    def whole(r: Range) -> Range:
+        return r if unit == "day" else widened(r, unit)
+
+    r = whole(period.range)
+    points = reader.series(grain, r)
+    out: dict[str, Any] = {
+        "in_period": True, "range": r, "value": reader.total(r) if points else None, "grain": grain, "mark": None,
+        "points": points, "from": r.start or (points[0][0] if points else None),
+        "to": r.end or (_next(points[-1][0], grain) if points else None)}
+    if period.now and period.then and points:
+        then = whole(period.then)
+        first = reader.series(unit)
+        if then.start and first and first[0][0] <= then.start and reader.covers(then):
+            out["change"] = _change("custom", out["value"], reader.total(then), r, then)
+    return _readable(reader, out, r)
+
+
+def _span(out: dict) -> Range | None:
+    """The dates the points of a tile cover, which are more than the figure's when a year stands beside a month."""
+    points = out["points"]
+    return Range(points[0][0], _next(points[-1][0], str(out["grain"]))) if points else None
+
+
+def _beside(reader: Reader, r: Range | None) -> list[dict]:
+    """The answer's other numbers over the same dates as its figure."""
+    out = []
+    for name in (reader.spec.get("metrics") or [])[1:]:
+        try:
+            value = reader.total(r, name)
+        except Unreadable:
+            continue
+        if value is not None:
+            out.append({"metric": name, "value": value, "unit": pictures.shown_unit(reader, name)})
+    return out
+
+
+def _figures(reader: Reader, form: str, history: list | None, period: Window, project_dir: Path, locale: str,
+             step: str | None = None, today: _dt.date | None = None, rows: int | None = None, together: bool = False) -> dict:
     out: dict[str, Any] = {}
     r: Range | None = None
     if history is not None:
         if not history:
             return {"problem": "empty"}
-        out = _timed(reader, history, period)
+        out = _timed(reader, history, period, step, today)
+        newest = out["points"][-1][0] if out["points"] else None
+        out["unfinished"] = unfinished(reader, newest, out["grain"], today or _dt.date.today())
+        if (until := (out["unfinished"] or {}).get("until")) and out.get("to") == _next(newest, str(out["grain"])):
+            # The figure is of the months there are, not of the ones to come.
+            out["to"] = until
         r = out.pop("range", None)
         if r is not None and out["value"] is None and not out["points"]:
             return {**out, "problem": "empty"}
@@ -309,23 +474,70 @@ def _figures(reader: Reader, form: str, history: list | None, period: Window, pr
     # Points and bars come along whatever the form is, so that switching shows at once.
     out["points"] = _filled(out.pop("points", []), str(out.get("grain")))
     if reader.spec.get("dimensions"):
-        parts = reader.parts(r)
-        out.update(bars=parts[:TILE_ROWS], bar_count=len(parts))
+        parts, dim = reader.parts(r), str(reader.spec["dimensions"][0])
+        order = pictures.order_of(reader, dim)[0]
+        shown_as = numbered.names([k for k, _ in parts], dim in (reader.answer.get("numbered") or []))
+        shown = ends(reader.answer, len(parts), order, TILE_ROWS, rows)
+        out.update(bars=[(shown_as.get(k, k), v) for k, v in cut(parts, shown)], bar_count=len(parts), bar_order=order,
+                   bar_ends=list(shown) if shown[1] else None)
+    out["also"] = _beside(reader, r)
+    out["share"] = pictures.all_or_none(out["value"], reader.answer)
+    if form in ("pie", "combo", *SPLITS) or (len(metrics_of(reader.answer)) > 1 and form in ("line", "column", "bars")) or (
+            form == "bars" and pictures.sorted_by(reader, names_of(reader.answer))):
+        # Along time a chart covers what its points do; per name it is what the figure is of.
+        timed = pictures.along_time(reader, form)
+        out["picture"] = pictures.picture(reader, form, _span(out) if timed else r, str(out["grain"]) if timed else reader.grain, rows, together)
     if form == "table":
-        out["table"] = reader.table(r, project_dir, locale)
+        # Year by year is every year, not the rows of the one the figure is for.
+        yearly = out.get("grain") == "year"
+        split = bool(reader.spec.get("dimensions"))
+        shown = str(out["grain"]) if yearly or (step and step != reader.grain and not split) else None
+        out["table"] = reader.table(None if yearly else r, project_dir, locale, shown, rows)
     if form != "table" and out["value"] is None:
         out["problem"] = "empty"
+    yearly = form == "table" and out.get("grain") == "year"
+    if form in answers.LISTS and reader.spec.get("dimensions") and out["value"] is not None and not yearly:
+        several = len(reader.spec["dimensions"]) > 1
+        listed = out.get("picture") or {"form": form, "rows": out["bars"], "names": out["bar_count"], "shown": len(out["bars"]),
+                                        "order": out["bar_order"], "ends": out["bar_ends"],
+                                        "series": [{"metric": reader.metric}]}
+        out["of"] = pictures.figure_of(reader.answer, reader.metrics, None if several else out["bar_count"], None if form == "table" else listed, rows)
+    out["covers"] = _covers(reader, form, out, locale)
     return out
 
 
-def _plain(value: Any) -> Any:
-    from havn.engine.wizard.flows.new_question import _json_value
+def _covers(reader: Reader, form: str, out: dict, locale: str) -> str | None:
+    """Which of the periods on the tile the data only has a part of. Takes what is compared with such a one off it."""
+    grain = out.get("grain")
+    if reader.cover is None or not grain or not reader.grain:
+        return None
+    shown = [d for d, _ in out["points"]]
+    if not (form in ("line", "column", "table") or pictures.along_time(reader, form)):
+        # Of one figure, or names beside each other, the dates are the figure's own.
+        shown = [d for d in shown if out["from"] <= d < out["to"]] if out.get("from") and out.get("to") else []
+        shown = shown[:1] + shown[-1:]
+    held = coverage.held_back(reader, reader.cover, str(grain), reader.spec.get("metrics") or [])
+    left_out: set[_dt.date] = set()
+    drawn, table = out.get("picture"), out.get("table")
+    if drawn and drawn["grain"] and not drawn.get("split"):
+        left_out |= coverage.blank(drawn["rows"], [drawn["x"], *(s["metric"] for s in drawn["series"])], 0, held)
+    if table:
+        names = [c["name"] for c in table["columns"]]
+        at = next((i for i, n in enumerate(names) if n.lower() == str(grain)), None)
+        if at is not None:
+            left_out |= coverage.blank(table["rows"], names, at, held)
+    # The figure is of one period when the numbers beside it are too.
+    if held and out.get("from") and out.get("to") == _next(out["from"], str(grain)):
+        gone = {n for n, days in held.items() if out["from"] in days}
+        left_out |= {out["from"]} if any(a["metric"] in gone for a in out["also"]) else set()
+        out["also"] = [a for a in out["also"] if a["metric"] not in gone]
+    return coverage.note(reader.cover, shown, str(grain), locale, left_out)
 
-    if isinstance(value, dict):
-        return {k: _plain(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_plain(v) for v in value]
-    return _json_value(value)
+
+def _plain(value: Any) -> Any:
+    from havn.engine.wizard.flows.new_question import _plain as plain
+
+    return plain(value)
 
 
 def _locale(config) -> str:
@@ -401,7 +613,8 @@ class DashboardRun:
                  parameters: dict | None = None, period: str | None = None, locale: str | None = None) -> None:
         self.conn, self.dashboard, self.identity, self.config = conn, dashboard, identity, config
         self.project_dir = Path(config.project_dir)
-        self.user = {"username": identity.username, "role": identity.role, "attributes": identity.attributes}
+        self.user = {"username": identity.username, "role": identity.role, "attributes": identity.attributes,
+                     "simple_view": identity.simple_view, "agent": identity.agent}
         self.filters, self.parameters = filters or {}, parameters or {}
         self.filter_types = declared_filter_types(dashboard.get("filters"))
         saved = (dashboard.get("settings") or {}).get("period")
@@ -413,6 +626,8 @@ class DashboardRun:
         self._history: dict[str, tuple[list | None, str | None]] = {}
         self._trust: dict[str, dict] = {}
         self._period: Window | None = None
+        self._days: list[_dt.date] | None = None
+        self._covers: dict[tuple[str, str], coverage.Coverage | None] = {}
 
     # -- what the widgets refer to ---------------------------------------
 
@@ -470,7 +685,11 @@ class DashboardRun:
         return out, dates, missed
 
     def _reader(self, answer: dict) -> Reader:
-        return Reader(self.conn, answer, self.metrics, self.user, self._filters_for(answer)[0])
+        metric = self.metrics.get(str(((answer.get("spec") or {}).get("metrics") or [""])[0]))
+        key = (str(metric.model), str(metric.time_dimension)) if metric else ("", "")
+        if key not in self._covers:
+            self._covers[key] = coverage.of(self.conn, metric, self.user, self.project_dir)
+        return Reader(self.conn, answer, self.metrics, self.user, self._filters_for(answer)[0], self.locale, self._covers[key])
 
     def history(self, widget: dict) -> tuple[list | None, str | None]:
         """The answer's first number per period of its own, all of them; None when it has no time in it."""
@@ -489,7 +708,18 @@ class DashboardRun:
 
     @property
     def days(self) -> list[_dt.date]:
-        return [d for w in self.referring() for d, _ in self.history(w)[0] or []]
+        if self._days is None:
+            self._days = [d for w in self.referring() for d in self._days_of(w)]
+        return self._days
+
+    def _days_of(self, widget: dict) -> list[_dt.date]:
+        """When the answer has numbers. A row per year or quarter says only that it began, so the rows
+        behind it are asked for the last day there is something in."""
+        history, answer = self.history(widget)[0] or [], self.source(widget) or {}
+        if not history or (answer.get("spec") or {}).get("grain") not in ("quarter", "year"):
+            return [d for d, _ in history]
+        days, _ = _guarded(self._name(widget), lambda: self._reader(answer).series("day"))
+        return [d for d, _ in days or history]
 
     @property
     def period(self) -> Window:
@@ -523,23 +753,32 @@ class DashboardRun:
         answer = self.source(widget)
         if answer is None:
             return {"title": widget.get("title") or str(widget.get("source_ref") or ""), "form": None, "forms": [],
-                    "problem": "deleted", "timed": False, "in_period": False, "value": None, "change": None}
+                    "step": None, "steps": [], "problem": "deleted", "timed": False, "in_period": False, "value": None,
+                    "change": None}
         spec = answer.get("spec") or {}
-        form = fit_form(answer, form_of(widget, timed=bool(spec.get("grain"))))
+        form = fit_form(answer, form_of(widget, timed=bool(spec.get("grain"))), self.metrics)
+        shown_rows = rows_of(widget, answer)
+        step = fit_step(answer, (widget.get("config") or {}).get("step"))
         _, dates, missed = self._filters_for(answer)
         period = Window("custom", dates) if dates else self.period
         rows, problem = self.history(widget)
         got: dict = {}
         if problem is None:
             read, problem = _guarded(self._name(widget), lambda: _figures(
-                self._reader(answer), form, rows, period, self.project_dir, self.locale))
+                self._reader(answer), form, rows, period, self.project_dir, self.locale, step, self.today, shown_rows,
+                bool((widget.get("config") or {}).get("oneChart"))))
             got = read or {}
+            pictures.label(got.get("picture"), answer, self.locale)
+            for other in got.get("also") or []:
+                other["label"] = pictures.metric_label(other["metric"], answer, self.locale)
         metric = str((spec.get("metrics") or [""])[0])
-        return {"title": widget.get("title") or pick(answer.get("title"), self.locale) or "", "form": form,
-                "forms": forms_for(answer), "metric": metric,
+        title = title_per(pick(answer.get("title"), self.locale) or "", spec.get("grain"), step, self.locale)
+        title = title_rows(title, asked_rows(answer), shown_rows)
+        return {"title": widget.get("title") or title, "form": form, "forms": forms_for(answer, self.metrics), "rows": shown_rows,
+                "step": step, "steps": steps_for(answer), "metric": metric,
                 "label": column_labels(answer, self.locale).get(metric.lower()), "unit": unit(answer, self.locale),
                 "timed": bool(spec.get("grain")), "in_period": False, "value": None, "change": None,
-                "unfiltered": missed, "problem": problem, **got}
+                "unfiltered": missed, "problem": problem, "look": look.of_config(widget.get("config")) or None, **got}
 
     # -- columns and rows, for the editor, published pages and reports ----
 
@@ -565,10 +804,15 @@ class DashboardRun:
         })
 
     def _columns(self, widget: dict, got: dict) -> tuple[list[str], list[str], list]:
-        metric = got["metric"]
+        metric, drawn = got["metric"], got.get("picture")
+        if drawn and got["form"] != "table":
+            names = pictures.column_names(drawn, self.locale)
+            return names, ["DATE" if drawn["grain"] else "VARCHAR", *["DOUBLE"] * (len(names) - 1)], pictures.named_rows(drawn, self.locale)
         if got["form"] == "table":
             table = got.get("table") or {"columns": [], "rows": []}
-            return [c["name"] for c in table["columns"]], [c["type"] for c in table["columns"]], table["rows"]
+            columns = table["columns"]
+            return [c["name"] for c in columns], [c["type"] for c in columns], [
+                [numbered.plain(v) if c.get("numbered") else v for v, c in zip(row, columns)] for row in table["rows"]]
         if got["form"] == "bars":
             dim = str((self.source(widget) or {})["spec"]["dimensions"][0])
             return [dim, metric], ["VARCHAR", "DOUBLE"], list(got.get("bars") or [])
@@ -584,13 +828,19 @@ class DashboardRun:
     def _about(self, widget: dict, got: dict) -> dict:
         t = self.trust(widget)
         labels = {got["metric"]: got["label"]} if got.get("label") else {}
+        labels.update({s["name"]: s["label"] for s in (got.get("picture") or {}).get("series") or [] if s.get("label")})
         for c in (got.get("table") or {}).get("columns") or []:
             if c.get("label"):
                 labels[c["name"]] = c["label"]
-        return {"form": got["form"], "forms": got["forms"], "title": got["title"], "unit": got["unit"],
+        drawn = got.get("picture") if got["form"] != "table" else None
+        # Which columns can be read against one axis, for a page that only has the rows.
+        series = [{"name": n, "unit": s["unit"], "panel": s["panel"], "mark": s["mark"], "rest": s["rest"],
+                   **({"axis": s["axis"]} if s.get("axis") else {})}
+                  for n, s in zip(pictures.column_names(drawn, self.locale)[1:], drawn["series"])] if drawn else None
+        return {"form": got["form"], "forms": got["forms"], "series": series, "title": got["title"], "unit": got["unit"],
                 "labels": labels, "grain": got.get("grain"), "from": got.get("from"), "to": got.get("to"),
                 "in_period": got["in_period"], "period": self.period.id, "change": got.get("change"),
-                "unfiltered": got["unfiltered"], "checked": checked(t), "checked_at": t["checked_at"],
+                "unfiltered": got["unfiltered"], "covers": got.get("covers"), "checked": checked(t), "checked_at": t["checked_at"],
                 "updated_at": t["updated_at"]}
 
     def fingerprint(self, widget: dict) -> str:
@@ -600,7 +850,8 @@ class DashboardRun:
         answer = self.source(widget)
         used = {m: self.metrics[m].to_dict() for m in ((answer or {}).get("spec") or {}).get("metrics") or []
                 if m in self.metrics}
-        text = json.dumps([answer, used, form_of(widget, timed=True), form_of(widget, timed=False), self.period_id,
+        text = json.dumps([answer, used, form_of(widget, timed=True), form_of(widget, timed=False),
+                           (widget.get("config") or {}).get("step"), rows_of(widget, answer or {}), bool((widget.get("config") or {}).get("oneChart")), self.period_id,
                            self.today, self.locale, widget.get("title")], sort_keys=True, default=str)
         return hashlib.sha256(text.encode()).hexdigest()
 
@@ -616,9 +867,12 @@ class DashboardRun:
             months.append(at.strftime("%Y-%m"))
             at = add_months(at, -1)
         shown = self.period
+        years = list(dict.fromkeys(m[:4] for m in months))
+        quarters = list(dict.fromkeys(f"{m[:4]}-Q{(int(m[5:]) + 2) // 3}" for m in months))
         tiles = [t for w in store.in_reading_order(self.dashboard) if (t := self.tile(w)) is not None]
         return {"period": _plain({"id": shown.id, "kind": shown.kind, "start": shown.range.start, "end": shown.range.end,
-                                  "first": first, "last": newest, "months": months}), "tiles": tiles}
+                                  "first": first, "last": newest, "months": months, "quarters": quarters,
+                                  "years": years}), "tiles": tiles}
 
     def tile(self, widget: dict) -> dict | None:
         source = store.source_of(widget)
@@ -660,5 +914,5 @@ def new_widget_for(run: DashboardRun, source: str, ref: str, form: str | None = 
     answer = run.source(probe)
     if source == "sql" or answer is None:
         raise store.DashboardError(f"there is no {source} called {ref}")
-    widget = store.answer_widget({**answer, "slug": ref_}, form or default_form(answer))
+    widget = store.answer_widget({**answer, "slug": ref_}, form or default_form(answer, run.metrics))
     return {**widget, "source": source}

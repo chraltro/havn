@@ -4,6 +4,7 @@ import { useAuth } from "./AuthContext";
 import { clickable } from "./a11y";
 import LoadError from "./LoadError";
 import { timeAgoSeconds } from "./timeAgo";
+import WideTable from "./WideTable";
 
 /* ------------------------------------------------------------------ */
 /* Formatters                                                          */
@@ -125,7 +126,7 @@ export default function ReviewsPanel({ showConfirm }) {
   return (
     <div style={s.container}>
       <div style={s.header}>
-        <div style={s.cards}>
+        <div className="havn-two-col" style={s.cards}>
           <div style={s.card}>
             <div style={s.cardLabel}>Open</div>
             <div style={{ ...s.cardValue, color: "var(--havn-green)" }}>{counts.open}</div>
@@ -197,7 +198,7 @@ export default function ReviewsPanel({ showConfirm }) {
             Commit and push .havn/prs/ to share with your team.
           </div>
         )}
-        <div style={s.tabs} role="tablist" aria-label="Pull request status">
+        <div className="havn-tabs" style={s.tabs} role="tablist" aria-label="Pull request status">
           {LIST_SUB_TABS.map((t) => (
             <button
               key={t}
@@ -253,7 +254,7 @@ export default function ReviewsPanel({ showConfirm }) {
             </div>
           </div>
         ) : (
-          <table style={s.table}>
+          <WideTable style={s.table}>
             <thead>
               <tr>
                 <th style={s.th}>ID</th>
@@ -306,7 +307,7 @@ export default function ReviewsPanel({ showConfirm }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </WideTable>
         )}
       </div>
     </div>
@@ -369,7 +370,7 @@ function CreatePrRow({ onCancel, onCreated, onError }) {
   return (
     <div style={s.createCard}>
       <div style={s.createTitle}>New pull request</div>
-      <div style={s.formGrid}>
+      <div className="havn-one-col" style={s.formGrid}>
         <label style={s.label}>
           Title
           <input style={s.input} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Short, descriptive title" />
@@ -645,7 +646,7 @@ function PrDetail({ prId, onBack, showConfirm }) {
             )}
           </div>
         </div>
-        <div style={s.tabs} role="tablist" aria-label="Pull request details">
+        <div className="havn-tabs" style={s.tabs} role="tablist" aria-label="Pull request details">
           {DETAIL_TABS.map((t) => (
             <button key={t} type="button" role="tab" aria-selected={tab === t} style={tab === t ? { ...s.tab, ...s.tabActive } : s.tab} onClick={() => setTab(t)}>
               {t}
@@ -714,7 +715,7 @@ function ChangesTab({ files, error, onRetry }) {
   return (
     <div>
       <div style={s.sectionTitle}>Files changed ({files.length})</div>
-      <table style={s.table}>
+      <WideTable style={s.table}>
         <thead>
           <tr><th style={s.th}>Path</th></tr>
         </thead>
@@ -725,7 +726,7 @@ function ChangesTab({ files, error, onRetry }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </WideTable>
     </div>
   );
 }
@@ -778,7 +779,7 @@ function DataImpactTab({ build, onBuild, building }) {
       {entries.length === 0 ? (
         <div style={s.emptyState}>No tables in the warehouse.</div>
       ) : (
-        <table style={s.table}>
+        <WideTable style={s.table}>
           <thead>
             <tr>
               <th style={s.th}>Table</th>
@@ -825,7 +826,7 @@ function DataImpactTab({ build, onBuild, building }) {
                 );
               })}
           </tbody>
-        </table>
+        </WideTable>
       )}
     </div>
   );

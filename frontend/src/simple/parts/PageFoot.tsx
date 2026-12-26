@@ -11,6 +11,9 @@ export default function PageFoot({ children }: { children?: ReactNode }) {
     <footer className="sv-foot">
       {children}
       <p className="sv-foot-links sv-foot-last">
+        <Link className="sv-textlink" href="/simple/settings">
+          {t("settings.title")}
+        </Link>
         <LookLink />
         {engineer && (
           <Link className="sv-textlink" href="/">

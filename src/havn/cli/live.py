@@ -48,21 +48,11 @@ _STATUS_STYLE = {
 # ---------------------------------------------------------------------------
 
 
-def _server(project_dir: Path) -> tuple[str, int] | None:
-    """(host, port) of a live ``havn serve`` for this project, or None."""
-    from havn.cli.query import _pid_alive
+def _server(project_dir: Path) -> str | None:
+    """The address of a live ``havn serve`` for this project, or None."""
+    from havn.engine import server_client
 
-    info_path = project_dir / ".havn" / "serve.json"
-    if not info_path.exists():
-        return None
-    try:
-        info = json.loads(read_project_text(info_path))
-    except Exception:
-        return None
-    pid = info.get("pid")
-    if pid is not None and not _pid_alive(int(pid)):
-        return None
-    return info.get("host", "127.0.0.1"), int(info.get("port", 3000))
+    return server_client.find(project_dir)
 
 
 def _foreground_runner_pid(project_dir: Path) -> int | None:
@@ -78,25 +68,26 @@ def _foreground_runner_pid(project_dir: Path) -> int | None:
     return pid if _pid_alive(pid) else None
 
 
-def _http(server: tuple[str, int], method: str, path: str) -> dict:
+def _http(server: str, method: str, path: str) -> dict:
     import urllib.error
     import urllib.request
 
-    host, port = server
-    req = urllib.request.Request(f"http://{host}:{port}{path}", method=method,
+    from havn.engine import server_client
+
+    req = urllib.request.Request(server + path, method=method, headers=server_client.headers(),
                                  data=b"" if method == "POST" else None)
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with server_client.open_request(req, 30) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         try:
-            detail = json.loads(e.read().decode("utf-8")).get("detail")
+            detail = server_client.error_message(e.read().decode("utf-8"), e.code)
         except Exception:
             detail = str(e)
         console.print(f"[red]{detail}[/red]")
         raise typer.Exit(1)
     except (urllib.error.URLError, OSError) as e:
-        console.print(f"[red]Could not reach the havn server at {host}:{port}: {e}[/red]")
+        console.print(f"[red]Could not reach the havn server at {server.removeprefix('http://')}: {e}[/red]")
         raise typer.Exit(1)
 
 

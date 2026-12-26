@@ -1,0 +1,21 @@
+connector: s3_gcs
+label: {nb: Filer i Amazon S3, en: Files in Amazon S3}
+description:
+  nb: CSV-, Parquet- eller JSON-filer i en S3-bøtte. Alle filene leses som én tabell.
+  en: CSV, Parquet or JSON files in an S3 bucket. The files are read as one table.
+aliases: [s3, aws s3, amazon s3]
+many: true
+one_table: true
+default_tables: []
+guide: null
+fields:
+  - name: path
+    label: {nb: Adressen til filene, en: The address of the files}
+    help:
+      nb: For eksempel s3://firma/salg/2026.csv, eller s3://firma/salg/*.parquet for alle filene i en mappe.
+      en: Such as s3://company/sales/2026.csv, or s3://company/sales/*.parquet for every file in a folder.
+    pattern: ^s3://[^/]+/.+
+    required: true
+  - {name: aws_access_key_id, label: {nb: Tilgangsnøkkel (access key ID), en: Access key ID}, help: {nb: La feltet stå tomt hvis filene er åpne for alle., en: Leave it empty if the files are open to everyone.}}
+  - {name: aws_secret_access_key, label: {nb: Hemmelig nøkkel (secret access key), en: Secret access key}}
+  - {name: aws_region, label: {nb: Region, en: Region}}
