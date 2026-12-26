@@ -4,6 +4,8 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-26
+
 ### Added
 
 - **Exports in the simple view.** Describe what you want out ("every customer
