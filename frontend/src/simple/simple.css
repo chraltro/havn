@@ -256,6 +256,13 @@ h1 + .sv-lead, h1 + .sv-rows { margin-top: var(--sv-4); }
 .sv-foot-last { flex-basis: 100%; }
 .sv-first .sv-foot-last { justify-content: center; }
 .sv-foot-links { display: flex; flex-wrap: wrap; gap: var(--sv-2) var(--sv-6); font-size: 14px; color: var(--sv-soft); }
+.sv-foot-groups { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: var(--sv-6) var(--sv-9); margin-top: var(--sv-4); }
+.sv-foot-label { margin: 0 0 var(--sv-2); font-weight: 500; color: var(--havn-text); }
+.sv-foot-list { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sv-2); margin: 0; padding: 0; list-style: none; }
+@media (max-width: 560px) {
+  .sv-foot-groups { flex-direction: column; gap: var(--sv-4); }
+  .sv-foot-list { flex-direction: row; flex-wrap: wrap; gap: var(--sv-2) var(--sv-6); }
+}
 
 /* ── What opens ── */
 

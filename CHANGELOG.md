@@ -4,6 +4,13 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **The links at the foot of the simple view's front page stand in groups.**
+  Nine links in one row are now three short lists: "Make new", "Share and
+  export" and "Setup". A group with nothing in it for the person signed in is
+  left out.
+
 ## [0.8.0] - 2026-12-26
 
 ### Added

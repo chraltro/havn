@@ -151,38 +151,49 @@ export default function Home() {
           ))}
         </ul>
       )}
-      <PageFoot>
+      <PageFoot
+        groups={[
+          {
+            label: "foot.make",
+            links: [
+              data.can_connect && (
+                <button key="source" type="button" className="sv-textlink" disabled={starting} onClick={() => start("new_source")}>
+                  {t("action.connect")}
+                </button>
+              ),
+              canAsk && front?.build && (
+                <button key="dashboard" type="button" className="sv-textlink" disabled={starting} onClick={() => start("new_dashboard")}>
+                  {t("dash.make")}
+                </button>
+              ),
+              canAsk && data.answers.length > 0 && (
+                <Link key="figure" className="sv-textlink" href="/simple/figure">
+                  {t("figure.make")}
+                </Link>
+              ),
+            ],
+          },
+          {
+            label: "foot.out",
+            links: [
+              data.answers.length > 0 && (
+                <Link key="reports" className="sv-textlink" href="/simple/reports">
+                  {t("reports.title")}
+                </Link>
+              ),
+              data.sources.length > 0 && (
+                <Link key="exports" className="sv-textlink" href="/simple/exports">
+                  {t("exports.title")}
+                </Link>
+              ),
+              <Link key="connect" className="sv-textlink" href="/simple/connect">
+                {t("connect.link")}
+              </Link>,
+            ],
+          },
+        ]}
+      >
         {data.sources.length > 0 && <SourcesLine sources={data.sources} />}
-        <p className="sv-foot-links">
-          {data.can_connect && (
-            <button type="button" className="sv-textlink" disabled={starting} onClick={() => start("new_source")}>
-              {t("action.connect")}
-            </button>
-          )}
-          {canAsk && front?.build && (
-            <button type="button" className="sv-textlink" disabled={starting} onClick={() => start("new_dashboard")}>
-              {t("dash.make")}
-            </button>
-          )}
-          {canAsk && data.answers.length > 0 && (
-            <Link className="sv-textlink" href="/simple/figure">
-              {t("figure.make")}
-            </Link>
-          )}
-          {data.answers.length > 0 && (
-            <Link className="sv-textlink" href="/simple/reports">
-              {t("reports.title")}
-            </Link>
-          )}
-          {data.sources.length > 0 && (
-            <Link className="sv-textlink" href="/simple/exports">
-              {t("exports.title")}
-            </Link>
-          )}
-          <Link className="sv-textlink" href="/simple/connect">
-            {t("connect.link")}
-          </Link>
-        </p>
       </PageFoot>
     </div>
   );

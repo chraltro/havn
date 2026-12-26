@@ -136,6 +136,25 @@ describe("the first page", () => {
     expect(screen.getByRole("link", { name: "Møterapporter" })).toHaveAttribute("href", "/simple/reports");
   });
 
+  it("groups the links at the foot under what they are for", async () => {
+    await visit("/simple", home());
+    const more = await screen.findByRole("navigation", { name: "Mer i havn" });
+    const names = (group: string) =>
+      within(within(more).getByRole("list", { name: group }))
+        .getAllByRole("listitem")
+        .map((item) => item.textContent);
+    expect(names("Del og eksporter")).toEqual(["Møterapporter", "Eksporter", "Power\u00a0BI, Excel og Tableau"]);
+    expect(names("Oppsett").slice(0, 2)).toEqual(["Innstillinger", "Mørk"]);
+    expect(within(more).getAllByRole("list")).toHaveLength(3);
+  });
+
+  it("leaves out a group that has nothing in it", async () => {
+    await visit("/simple", home({ can_connect: false, can_ask: false }));
+    const more = await screen.findByRole("navigation", { name: "Mer i havn" });
+    expect(within(more).queryByRole("list", { name: "Lag nytt" })).toBeNull();
+    expect(within(more).getByRole("list", { name: "Del og eksporter" })).toBeInTheDocument();
+  });
+
   it("says on the card how the number differs from the question", async () => {
     const answers = structuredClone(fixtures.home.answers);
     answers[0].caveat = "Dette er driftsmarginen.";

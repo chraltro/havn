@@ -4,6 +4,10 @@ import type { Locale } from "./types";
 export const STRINGS = {
   "nav.home": { nb: "Forsiden", en: "First page" },
   "nav.engineer": { nb: "Ingeniørvisning", en: "Engineer view" },
+  "foot.more": { nb: "Mer i havn", en: "More in havn" },
+  "foot.make": { nb: "Lag nytt", en: "Make new" },
+  "foot.out": { nb: "Del og eksporter", en: "Share and export" },
+  "foot.setup": { nb: "Oppsett", en: "Setup" },
   "action.connect": { nb: "Koble til en datakilde", en: "Connect a data source" },
   "action.ask": { nb: "Still et nytt spørsmål", en: "Ask a new question" },
   "action.home": { nb: "Til forsiden", en: "Go to the first page" },
