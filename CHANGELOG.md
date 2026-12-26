@@ -6,6 +6,25 @@ All notable changes to havn are documented in this file.
 
 ### Added
 
+- **Exports in the simple view.** Describe what you want out ("every customer
+  with this year's revenue as an Excel file", "a PDF for the board") and the
+  language model writes the export. You see what it makes before anything is
+  saved or sent: each file with its first rows, and a PDF, picture or web page
+  as it looks. Change it in words, save it, run it now or on a schedule, and
+  look at or download the files of the last run. The export is an ordinary
+  script in `export/` and opens in the engineer view.
+- **Preview of an export script.** The editor has **Preview** for a script in
+  `export/`: its files with their first rows, PDFs, pictures and web pages as
+  they look, and what it printed. Nothing is written, sent or changed: the
+  script runs in a process of its own without network, its files go to a
+  scratch folder, and what it does to the warehouse is rolled back. Also
+  `POST /api/exports/preview`.
+- **`out`, `preview` and `havn.files` for export scripts.** `out` is the folder
+  `output/<script name>/`, `preview` says whether the run is a preview, and
+  `havn.files` has `write_xlsx`, `write_csv` and `write_pdf`, written with the
+  standard library alone.
+- **`# @havn: isolate=true`** runs a script in a separate process that does not
+  have the server's own secrets.
 - **The numbers of an answer can be downloaded.** "Download the numbers" under
   the table of an answer in the simple view saves it as a CSV file that Excel
   opens, without a column the reader may not see.

@@ -20,6 +20,9 @@ COPY --from=frontend /build/frontend/dist /app/frontend/dist
 
 RUN pip install --no-cache-dir .
 
+# pdftoppm draws the pages of a PDF an export made, so that a phone can show them.
+RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils && rm -rf /var/lib/apt/lists/*
+
 RUN useradd -m -s /bin/bash havn && chown havn:havn /app
 USER havn
 

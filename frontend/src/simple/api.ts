@@ -1,4 +1,4 @@
-import { request, StatusError } from "../api";
+import { api, request, StatusError } from "../api";
 import type {
   Answer,
   ByHand,
@@ -6,6 +6,9 @@ import type {
   Decisions,
   Drill,
   DrillParams,
+  ExportList,
+  ExportPage,
+  ExportPreview,
   Home,
   Locale,
   May,
@@ -28,6 +31,22 @@ const body = (data: unknown) => ({ method: "POST", body: JSON.stringify(data) })
 const at = (id: string) => `/wizard/sessions/${encodeURIComponent(id)}`;
 const answerAt = (slug: string) => `/simple/answers/${encodeURIComponent(slug)}`;
 const reportAt = (id: string) => `/simple/reports/${encodeURIComponent(id)}`;
+const exportAt = (name: string) => `/simple/exports/${encodeURIComponent(name)}`;
+
+async function fetched(path: string): Promise<Blob> {
+  const token = api.getToken();
+  const res = await fetch(`/api${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      detail = (await res.json()).detail || detail;
+    } catch {
+      /* not JSON */
+    }
+    throw new Error(detail);
+  }
+  return res.blob();
+}
 const lang = (locale: Locale) => `locale=${locale}`;
 /** A query string has no null: `null=customer_name` says the row's own cell is empty. */
 const drillQuery = (params: DrillParams, locale: Locale) =>
@@ -122,5 +141,23 @@ export const simple = {
     request<{ link: ReportLink; path: string; url: string | null }>(`${reportAt(id)}/links`, { ...body({ days }), accept: [403] }),
   revokeLink: (id: string, link: string) => request(`${reportAt(id)}/links/${encodeURIComponent(link)}`, { method: "DELETE" }),
   scheduleReport: (id: string, day: number, hour: number) => request(`${reportAt(id)}/schedule`, body({ day, hour })),
+  exports: () => request<ExportList>("/simple/exports"),
+  exportPage: (name: string) => request<ExportPage>(exportAt(name), { accept: [404] }),
+  previewExport: (name: string, locale: Locale) =>
+    request<ExportPreview>(`${exportAt(name)}/preview?${lang(locale)}`, { ...body({}), timeoutMs: 150_000, accept: [403, 404] }),
+  runExport: (name: string) => request<{ status: string }>(`${exportAt(name)}/run`, { ...body({}), accept: [403, 404, 409] }),
+  scheduleExport: (name: string, selected: string) =>
+    request<ExportPage["schedule"]>(`${exportAt(name)}/schedule`, { method: "PUT", body: JSON.stringify({ selected }), accept: [400, 403] }),
+  deleteExport: (name: string) => request(exportAt(name), { method: "DELETE", accept: [403, 404, 409] }),
+  /** The file itself, fetched as the signed-in user: a plain link would not say who is asking. */
+  exportFile: (name: string, file: string) => fetched(`${exportAt(name)}/files/${file.split("/").map(encodeURIComponent).join("/")}`),
+  /** Pictures of the first pages of a PDF the last run made: one loader for each the server could draw. */
+  exportFilePages: async (name: string, file: string) => {
+    const at = `${exportAt(name)}/pages/${file.split("/").map(encodeURIComponent).join("/")}`;
+    const { pages } = await request<{ pages: number }>(at);
+    return Array.from({ length: pages }, (_, i) => () => fetched(`${at}?page=${i + 1}`));
+  },
+  /** A PDF, picture or web page a preview made. */
+  keptFile: (token: string, file: string) => fetched(`/simple/exports/previews/${encodeURIComponent(token)}/${encodeURIComponent(file)}`),
   deleteSchedule: (id: string) => request(`/simple/report-schedules/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };

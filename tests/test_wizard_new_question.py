@@ -36,6 +36,7 @@ PURPOSE_BY_SYSTEM = {
     prompts.PLAN_REPORT: "plan_report",
     meeting_text.SYSTEM: "draft_report",
     text_check.SYSTEM: "check_text",
+    prompts.WRITE_EXPORT: "write_export",
 }
 
 

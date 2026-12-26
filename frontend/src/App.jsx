@@ -32,7 +32,7 @@ import { useRunStatus } from "./shell/useRunStatus";
 import { usePalette } from "./shell/usePalette";
 import { useShortcuts } from "./shell/useShortcuts";
 import { useEditorBuffer } from "./shell/useEditorBuffer";
-import { useEditorPreview } from "./shell/useEditorPreview";
+import { isExportScript, useEditorPreview } from "./shell/useEditorPreview";
 import { useOpenFile } from "./shell/useOpenFile";
 import { useSaveAndRun } from "./shell/useSaveAndRun";
 import { useFileActions } from "./shell/useFileActions";
@@ -151,7 +151,7 @@ function AppContent() {
 
   const {
     preview, setPreview, previewError, setPreviewError, previewRunning, previewLabel, previewSql,
-    previewCurrentFile,
+    previewCurrentFile, previewExport,
   } = useEditorPreview({ addOutput, activeFile, fileContent });
 
   const {
@@ -171,6 +171,18 @@ function AppContent() {
     runContracts, showConfirm, setHintTrigger, activeFile, activeFileRef, fileContent,
     setFileContent, dirty, setDirty, dirtyRef, fileHashRef, fileContentRef, refreshFileHash,
   });
+
+  // A link from elsewhere (the simple view's "open in the engineer view") names the file to open.
+  const openFromLink = useRef(openFile);
+  openFromLink.current = openFile;
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const file = url.searchParams.get("file");
+    if (!file) return;
+    url.searchParams.delete("file");
+    history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+    openFromLink.current(file);
+  }, []);
 
   const { deleteConfirm, createFile, deleteFile, moveFile, resolveDeleteConfirm } = useFileActions({ loadFiles, addOutput, activeFile, setActiveFile, setFileContent, setDirty, openFile });
 
@@ -217,7 +229,7 @@ function AppContent() {
       onMount={(editor) => { editorRef.current = editor; setEditorInstance(editor); }}
       goToLine={goToLine}
       onFormat={activeFile?.endsWith(".sql") ? formatCurrentFile : undefined}
-      onPreview={activeFile?.endsWith(".sql") || isPythonModel ? previewCurrentFile : undefined}
+      onPreview={activeFile?.endsWith(".sql") || isPythonModel ? previewCurrentFile : isExportScript(activeFile) ? previewExport : undefined}
       onStatus={setBindStatus}
       onOpenModel={(path, line, col) => openFileAtLine(path, line || 1, col || 1)}
       onPreviewCte={(sql, name) => previewSql(sql, name ? `CTE ${name}` : "CTE")}
@@ -312,6 +324,7 @@ function AppContent() {
                   setGoToLine={setGoToLine} runOnSave={runOnSave} setRunOnSave={setRunOnSave}
                   saveFile={saveFile} runCurrentFile={runCurrentFile}
                   isTransformFile={isTransformFile} bindStatusText={bindStatusText}
+                  previewExport={isExportScript(activeFile) ? previewExport : undefined} previewRunning={previewRunning}
                 />
               )}
             </div>

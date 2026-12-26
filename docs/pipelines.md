@@ -237,6 +237,91 @@ def run(db):
   job, a script also never runs past what is left of `timeout_minutes`.
 - A notebook used as a pipeline step stops at the first cell that fails.
 
+## Export Scripts
+
+A script in `export/` takes data out of the warehouse: into a file, or to
+another system. It gets three names besides `db`:
+
+- `out` is the folder `output/<script name>/` in the project. Write the files
+  there. The folder is made when the script uses the name.
+- `preview` is `True` when the script runs as a preview and `False` in a real
+  run. Send to another system only when it is `False`, and print what would
+  have been sent when it is `True`.
+- `havn.files` writes the usual files with the standard library alone:
+
+```python
+# export/revenue.py
+"""Revenue per customer
+
+One Excel file and one PDF for the board.
+"""
+from havn.files import write_csv, write_pdf, write_xlsx
+
+rows = db.execute("SELECT customer, revenue FROM gold.revenue ORDER BY 2 DESC").fetchall()
+write_xlsx(out / "revenue.xlsx", ["Customer", "Revenue"], rows)
+write_pdf(out / "revenue.pdf", "Revenue per customer", ["Customer", "Revenue"], rows)
+write_csv(out / "revenue.csv", ["Customer", "Revenue"], rows)   # semicolons, decimal comma
+print(f"{len(rows)} customers")
+```
+
+`write_xlsx` also takes `{sheet name: (columns, rows)}` for several sheets.
+`write_csv` writes what Excel opens in Norway; `delimiter=","` with
+`decimal="."` is the file other programs expect. `write_pdf` writes an A4 page
+with the title over one table, numbers to the right, the column names on every
+page and page numbers. It turns the page on its side when the table is wide.
+It writes the letters of Western European languages, and one table per file.
+For anything else (a chart, a letter, another layout) import a library you
+have installed, or write HTML or SVG.
+
+The first lines of the docstring are the export's name and description in the
+simple view.
+
+### Preview
+
+**Preview** in the editor (or `Ctrl+Shift+Enter` in an export script) shows what the
+script would produce, without producing it. It also runs the text in the
+editor that is not saved yet. A table file (`.xlsx`, `.csv`, `.tsv`,
+`.parquet`) is shown with its first 20 rows and its number of rows. A PDF, a
+picture (`.png`, `.jpg`, `.gif`, `.webp`, `.svg`) and a web page (`.html`) are
+shown as they look. Text files are shown as text. What the script printed is
+in the output panel.
+
+A preview runs in a process of its own, as the user who asked:
+
+- Every file it writes inside the project lands in a scratch folder that is
+  deleted afterwards. It cannot remove or rename a file in the project.
+- What it does to the warehouse is rolled back. `ATTACH` is refused, and
+  `COPY ... TO` writes into the scratch folder.
+- It has no network. A script that sends something sees `preview` and prints
+  what it would send.
+- It runs without the server's own secrets. The secrets in the project's
+  `.env` are there, and masked in what it prints.
+- It is stopped after 120 seconds.
+
+Two things a preview cannot do. A library that writes files without Python's
+`open` (pyarrow and polars do) writes where the script says, so use `out`,
+which points into the scratch folder during a preview. A script that has to
+read from the network before it can write anything stops in the preview.
+
+A PDF, picture or web page from a preview is kept for a day under
+`.havn/export-previews/`, for the user who made the preview and nobody else.
+A PDF is shown as pictures of its first three pages when `pdftoppm`
+(poppler-utils) is installed, which the Docker image has. Without it the
+browser's own PDF viewer is used, and most phones have none. A web page is
+shown in a frame where no script runs.
+
+`POST /api/exports/preview` with `{"script_path": "export/revenue.py"}` (and
+`"source"` for text that is not saved) returns the same: `ok`, `error`,
+`output`, `notes` and `files`.
+
+### A process of its own
+
+`# @havn: isolate=true` in the first lines makes every run of the script
+happen in a separate process that does not have the server's own secrets, such
+as the token of the language model. An export made in the simple view has the
+line. Without it a script runs inside the server, as before, unless masking or
+a row policy applies to the user.
+
 ## Running Individual Steps
 
 You can run steps independently without a stream:

@@ -23,6 +23,7 @@ const OPEN = {
   new_question: "home.open_new_question",
   new_dashboard: "home.open_new_dashboard",
   new_report: "home.open_new_report",
+  new_export: "home.open_new_export",
   remove_source: "home.open_remove_source",
   source_tables: "home.open_source_tables",
   load_source: "home.open_load_source",
@@ -171,6 +172,11 @@ export default function Home() {
           {data.answers.length > 0 && (
             <Link className="sv-textlink" href="/simple/reports">
               {t("reports.title")}
+            </Link>
+          )}
+          {data.sources.length > 0 && (
+            <Link className="sv-textlink" href="/simple/exports">
+              {t("exports.title")}
             </Link>
           )}
         </p>

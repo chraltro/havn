@@ -21,7 +21,7 @@ COMPONENTS = (
 ACTION_KINDS = ("primary", "secondary", "quiet")
 FIELD_TYPES = ("text", "secret", "number", "select", "url", "file")
 TASK_STATUSES = ("waiting", "running", "done", "failed")
-COMPOSE_KINDS = ("text", "note", "field", "table")
+COMPOSE_KINDS = ("text", "note", "field", "table", "code", "view")
 MAX_COMPOSE_CHILDREN = 30
 MAX_TEXT = 2000
 

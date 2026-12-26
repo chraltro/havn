@@ -10,13 +10,14 @@ const FIRST_STATES: Record<string, string[]> = {
   new_question: ["goal", "follow_up"],
   new_dashboard: ["pick"],
   new_report: ["describe"],
+  new_export: ["describe", "change"],
   remove_source: ["confirm"],
   source_tables: ["choose_tables", "choose_sheets"],
 };
 
 export const isUnused = (s: Home["open_sessions"][number]) => !!FIRST_STATES[s.kind]?.includes(s.state);
 
-type Kind = "new_source" | "new_question" | "new_dashboard" | "remove_source" | "source_tables" | "load_source";
+type Kind = "new_source" | "new_question" | "new_dashboard" | "new_export" | "remove_source" | "source_tables" | "load_source";
 
 /** Start a session and go to it, clearing away the ones nobody got anywhere with. */
 export function useStart(home: Home | null) {

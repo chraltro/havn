@@ -55,8 +55,44 @@ export function useEditorPreview({ addOutput, activeFile, fileContent }) {
     }
   }
 
+  /** Run the export script in the editor as a preview and show the files it would write. */
+  async function previewExport() {
+    if (!isExportScript(activeFile)) return;
+    setPreviewRunning(true);
+    setPreviewError(null);
+    setPreviewLabel("Export preview");
+    try {
+      const data = await api.previewExport(activeFile, fileContent);
+      for (const note of data.notes || []) addOutput("info", note);
+      if (data.output) addOutput(data.ok ? "info" : "error", data.output);
+      if (!data.ok && !data.files.length) {
+        setPreview(null);
+        setPreviewError(data.error || "The script failed");
+        return;
+      }
+      setPreview({ ...shownFile(data.files[0]), files: data.files, stopped: data.ok ? null : data.error });
+      if (!data.files.length) addOutput("warn", "The script wrote no file in the preview.");
+    } catch (e) {
+      setPreviewError(e.message);
+      setPreview(null);
+    } finally {
+      setPreviewRunning(false);
+    }
+  }
+
   return {
     preview, setPreview, previewError, setPreviewError, previewRunning, previewLabel, previewSql,
-    previewCurrentFile,
+    previewCurrentFile, previewExport,
   };
+}
+
+export const isExportScript = (path) => !!path && path.startsWith("export/") && path.endsWith(".py");
+
+/** One file of an export preview in the shape the preview pane's table takes. */
+export function shownFile(file) {
+  if (!file) return { columns: [], rows: [] };
+  if (file.view) return { columns: [], rows: [], view: file.view, name: file.name, pages: file.page_count };
+  if (file.columns) return { columns: file.columns, rows: file.rows, of: file.row_count };
+  if (typeof file.text === "string") return { columns: [file.name], rows: file.text.split("\n").slice(0, 200).map((line) => [line]) };
+  return { columns: [file.name], rows: [[`${file.size} bytes${file.unreadable ? `, not shown: ${file.unreadable}` : ""}`]] };
 }

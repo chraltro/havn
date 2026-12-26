@@ -607,6 +607,10 @@ column it does not follow the period chosen here, and the tile says so.
 | Read a prepared meeting report | `read` |
 | Write, prepare, share or delete a meeting report | `write` |
 | Have a meeting report drafted on a schedule | `write`, `execute` |
+| See the exports and when they last ran | `read` |
+| Preview or run an export | `execute` |
+| Look at or download the files of the last run | `execute`, and no mask or row policy applies to you |
+| Make, change, schedule or remove an export | `write`, `execute` |
 | Connect or disconnect a source | `write`, `execute`, `manage_secrets`, `manage_users` |
 | Change what the language model may see | `manage_users` |
 
@@ -917,6 +921,45 @@ Reports, comments and link hashes are in the warehouse (`_havn.meeting_reports`,
 `_havn.meeting_report_links`, `_havn.meeting_schedules`), not in project files,
 because they hold the company's figures. They are in `havn backup`.
 
+## Exports
+
+An export takes data out: an Excel file, a PDF, a CSV file, a picture, a web
+page, or a delivery to another system. Open **Exports** from the front page.
+
+**Describe it.** Write what you want out and in which form, for example
+"every customer with this year's revenue as an Excel file, sorted by revenue"
+or "a PDF for the board with revenue per customer". The language model writes
+the export from the names of your tables and columns.
+
+**Look at what it makes.** Before anything is saved you see the result: each
+file with its name, its number of rows and its first 20 rows, a PDF, picture
+or web page as it looks, and what would have been sent elsewhere. Nothing is
+saved or sent at this point. "Change" takes what you want different, in words,
+and shows the result again. An export that stops in the preview goes back to
+the language model with the error, twice at most.
+
+**Save it.** "Save and run now" stores the export and runs it once. If it
+needs a key for another system, you are asked for it in a form; it goes
+straight to the project's secrets. Then choose how often it runs: every
+morning, every Monday, the first of each month, or only when you ask. A
+schedule needs `havn serve --schedule`.
+
+Each export has a page with when it last ran, the files of the last run to
+look at or download, how often it runs, **Preview**, **Run now**, **Change the
+export** and **Remove the export**.
+
+What you never see here is code. The export is a Python script in `export/`,
+written as in [Export Scripts](pipelines.md#export-scripts), and the schedule
+is a job in `orchestration/` named `export-...`. **Open in the engineer view**
+opens the script in the editor, where it is changed by hand and previewed with
+the same button. A script someone wrote there shows up here like any other.
+
+This is the one place where the language model writes Python that havn runs.
+It never runs inside the server: every preview and every run of such a script
+happens in a separate process without the server's own secrets, and it is
+previewed, with no network and nothing saved, before it can be stored. The
+script is written to `export/` with an entry in the audit log.
+
 ## The language model
 
 The ready questions need no language model, and get a text about their numbers
@@ -1075,6 +1118,13 @@ width of its tiles. SQL and text from the engineer view are left out. A describe
 report sends what a described dashboard does, with today's date and the periods it
 can be about. Each new number is then
 planned as a question is, and sends what a question sends.
+
+A described export sends the text, today's date, the names of the tables with
+where they were loaded from and the names of their columns, the names of the
+stored keys, and which libraries are installed. A change to an export also
+sends its script. When the script stops in the preview, the error and what it
+printed are sent back with the values of hidden columns and of `.env` taken
+out. No rows of a file it made are sent.
 
 **For a column marked visible:** its type, share of empty values, number of
 distinct values, up to `sample_rows` example values with text cut to 80

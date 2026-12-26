@@ -767,6 +767,29 @@ function getTimeoutForPath(path: string): number {
   return REQUEST_TIMEOUT_MS;
 }
 
+export interface ExportPreviewFile {
+  name: string;
+  size: number;
+  kind: string;
+  columns?: string[];
+  rows?: unknown[][];
+  row_count?: number;
+  text?: string;
+  unreadable?: string;
+  page_count?: number | null;
+  /** A file that is looked at: how, and where the preview keeps it. */
+  view?: { kind: "pdf" | "image" | "page"; token: string; file: string; pages?: string[] };
+}
+
+export interface ExportPreviewResult {
+  ok: boolean;
+  error: string | null;
+  output: string;
+  files: ExportPreviewFile[];
+  notes: string[];
+  duration_ms: number;
+}
+
 export async function request<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
   const { retryable, accept, timeoutMs: ownTimeout, ...fetchOptions } = options;
   const headers: Record<string, string> = {
@@ -1405,6 +1428,19 @@ export const api = {
       "/models/preview-python",
       { method: "POST", body: JSON.stringify({ path, content, limit }) },
     ),
+
+  /** What an export script would write, without writing it: the editor's text is what runs. */
+  previewExport: (path: string, source: string) =>
+    request<ExportPreviewResult>("/exports/preview", { method: "POST", body: JSON.stringify({ script_path: path, source }), timeoutMs: 150_000 }),
+
+  /** A PDF, picture or web page an export preview made, as the signed-in user. */
+  exportKeptFile: async (token: string, file: string) => {
+    const headers: Record<string, string> = {};
+    if (authToken) headers["Authorization"] = `Bearer ${authToken}`;
+    const res = await fetch(`${BASE}/exports/previews/${encodeURIComponent(token)}/${encodeURIComponent(file)}`, { headers });
+    if (!res.ok) throw new Error(await parseErrorResponse(res, "/exports/previews"));
+    return res.blob();
+  },
 
   // Create model
   createModel: (

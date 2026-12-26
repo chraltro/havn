@@ -15,6 +15,8 @@ export type Route =
   /** Without an id it is a new report. */
   | { page: "report_setup"; id: string | null }
   | { page: "report"; id: string }
+  | { page: "exports" }
+  | { page: "export"; name: string }
   | { page: "missing" };
 
 function decode(part: string): string | null {
@@ -46,7 +48,9 @@ export function matchRoute(pathname: string, search = ""): Route {
     if (id && parts.length === 3 && parts[2] === "edit") return { page: "report_setup", id };
     return { page: "missing" };
   }
+  if (parts.length === 1 && parts[0] === "exports") return { page: "exports" };
   const value = parts.length === 2 ? decode(parts[1]) : null;
+  if (value && parts[0] === "exports") return { page: "export", name: value };
   if (value && parts[0] === "new") return { page: "wizard", id: value };
   if (value && parts[0] === "d") return { page: "dashboard", id: value };
   if (value && parts[0] === "a") return { page: "answer", slug: value };

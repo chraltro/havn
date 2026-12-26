@@ -4,7 +4,7 @@ import { styles } from "./styles";
 /** The open file's name, diagnostics, save and run, at the end of the tab bar. */
 export function EditorFileActions({
   running, bindStatus, activeFile, dirty, setGoToLine, runOnSave, setRunOnSave, saveFile,
-  runCurrentFile, isTransformFile, bindStatusText,
+  runCurrentFile, isTransformFile, bindStatusText, previewExport, previewRunning,
 }) {
   return (
     <div className="havn-file-actions" style={styles.fileActions} data-havn-hint="editor-toolbar">
@@ -50,6 +50,14 @@ export function EditorFileActions({
         />
         Run on save
       </label>
+      {previewExport && (
+        <button
+          onClick={previewExport} disabled={previewRunning} style={styles.btn}
+          title="Show the files this export would write, without writing them, sending anything or changing the warehouse"
+        >
+          {previewRunning ? "Previewing\u2026" : "Preview"}
+        </button>
+      )}
       {!isTransformFile && (
         <button onClick={runCurrentFile} disabled={running} style={styles.btnPrimary} title={running ? "A run is already in progress" : "Run this file"}>
           Run

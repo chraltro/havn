@@ -1,35 +1,20 @@
-import DataTable from "../parts/DataTable";
+import { useCopy } from "../context";
 import Field, { type FieldSpec } from "../parts/Field";
-import Mark from "../parts/Mark";
+import Shown from "../parts/Shown";
 import StepShell, { type StepProps } from "./StepShell";
 import { useFields } from "./useFields";
 
-const NOTE = { success: "pass", warn: "warn", problem: "fail" } as Record<string, "pass" | "warn" | "fail">;
-
 export default function ComposeStep(p: StepProps) {
+  const { t } = useCopy();
   const children: any[] = p.step.props.children;
   const fields: FieldSpec[] = children.filter((c) => c.kind === "field");
   const { values, set, answer } = useFields(p.step.id, fields, p.fieldErrors);
+  // A step that can be changed in words asks for the words before it sends them.
+  const change = p.step.free_text.enabled && p.step.actions.some((a) => a.id === "change" && !a.href);
   return (
-    <StepShell {...p} answer={answer}>
-      {children.map((c, i) => {
-        if (c.kind === "text") return <p key={i}>{c.value}</p>;
-        if (c.kind === "note")
-          return (
-            <p key={i} className="sv-line">
-              {NOTE[c.tone] && <Mark tone={NOTE[c.tone]} />}
-              <span>{c.value}</span>
-            </p>
-          );
-        if (c.kind === "table") {
-          const columns = c.columns.map((x: any) => (typeof x === "string" ? { name: x } : x));
-          return (
-            <div key={i} className="sv-wide">
-              <DataTable table={{ columns, rows: c.rows, row_count: c.rows.length, truncated: false }} label={p.step.title} />
-            </div>
-          );
-        }
-        return (
+    <StepShell {...p} answer={answer} asks={change ? { action: "change", back: t("change.back_preview") } : undefined}>
+      {children.map((c, i) =>
+        c.kind === "field" ? (
           <Field
             key={c.name}
             field={c}
@@ -38,8 +23,10 @@ export default function ComposeStep(p: StepProps) {
             error={p.fieldErrors[c.name]}
             disabled={p.sending}
           />
-        );
-      })}
+        ) : (
+          <Shown key={i} child={c} label={p.step.title} />
+        ),
+      )}
     </StepShell>
   );
 }

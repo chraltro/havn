@@ -756,9 +756,93 @@ def _run_cell(source: str, namespace: dict) -> dict:
     return {"outputs": outputs}
 
 
-def _run_script(path: str, source: str, db: GovernedDB) -> dict:
+_NETWORK_EVENTS = ("socket.connect", "socket.sendto", "socket.sendmsg", "socket.getaddrinfo",
+                   "socket.gethostbyname", "socket.gethostbyaddr")
+_CHANGES_FILES = ("os.remove", "os.rename", "os.rmdir", "os.truncate", "shutil.rmtree", "shutil.move")
+
+
+def _begin_preview(project: str, scratch: str) -> None:
+    """From here on this process changes nothing outside ``scratch``.
+
+    No new connection is opened (the one to the server is open already and stays). A file opened
+    for writing in the project is opened at the same place under ``scratch`` instead, and read
+    from there afterwards. What cannot be moved that way (a file removed or renamed, one opened
+    below Python's ``open``) is refused.
+    """
+    import io
+
+    project = os.path.realpath(project)
+    scratch = os.path.realpath(scratch)
+
+    def inside(path, root) -> str | None:
+        """``path`` relative to ``root`` when it is in it."""
+        try:
+            full = os.path.realpath(os.fsdecode(path))
+        except (TypeError, ValueError):
+            return None
+        if full == root or full.startswith(root + os.sep):
+            return os.path.relpath(full, root)
+        return None
+
+    def moved(path) -> str | None:
+        """Where a file of the project is during the preview, or None for a file that is not the project's."""
+        if isinstance(path, int) or inside(path, scratch) is not None:
+            return None
+        rel = inside(path, project)
+        return os.path.join(scratch, rel) if rel not in (None, ".") else None
+
+    real_open = builtins.open
+
+    def opened(file, mode="r", *args, **kwargs):
+        target = moved(file) if isinstance(file, (str, bytes, os.PathLike)) else None
+        if target is not None:
+            if any(c in str(mode) for c in "wax+"):
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                if any(c in str(mode) for c in "a+") and "w" not in str(mode) and not os.path.exists(target):
+                    try:
+                        with real_open(file, "rb") as src, real_open(target, "wb") as dst:
+                            dst.write(src.read())
+                    except OSError:
+                        pass
+                file = target
+            elif os.path.exists(target):
+                file = target
+        return real_open(file, mode, *args, **kwargs)
+
+    builtins.open = io.open = opened
+    writes = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
+
+    def hook(event, args):
+        if event in _NETWORK_EVENTS:
+            raise PermissionError(
+                "The network is closed while an export is previewed. Send only when preview is false, "
+                "and print what would be sent."
+            )
+        if event == "open" and args and len(args) > 2:
+            mode, flags = args[1], args[2]
+            writing = any(c in mode for c in "wax+") if isinstance(mode, str) else bool((flags or 0) & writes)
+            if writing and moved(args[0]) is not None:
+                raise PermissionError("A preview changes no file of the project. Write files under out.")
+        elif event in _CHANGES_FILES:
+            if any(moved(a) is not None for a in args[:2] if isinstance(a, (str, bytes, os.PathLike))):
+                raise PermissionError("A preview changes no file of the project. Write files under out.")
+
+    sys.addaudithook(hook)
+
+
+def _run_script(path: str, source: str, db: GovernedDB, out: str | None = None, preview: bool | None = None,
+                scratch: str | None = None, project: str | None = None) -> dict:
     namespace = {"db": db, "__file__": path, "__name__": os.path.splitext(os.path.basename(path))[0],
                  "__builtins__": builtins}
+    if out:
+        import pathlib
+
+        os.makedirs(out, exist_ok=True)
+        namespace["out"] = pathlib.Path(out)
+    if preview is not None:
+        namespace["preview"] = bool(preview)
+    if scratch:
+        _begin_preview(project or os.getcwd(), scratch)
     try:
         import pandas as pd
 
@@ -820,7 +904,8 @@ def main() -> int:
             return 0
         op = msg.get("op")
         if op == "run_script":
-            result = _run_script(msg["path"], msg["source"], db)
+            result = _run_script(msg["path"], msg["source"], db, msg.get("out"), msg.get("preview"),
+                                 msg.get("scratch"), msg.get("project"))
             sys.stdout.flush()
             sys.stderr.flush()
             channel.send({"op": "done", **result})

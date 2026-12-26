@@ -11,6 +11,8 @@ import Notice from "./parts/Notice";
 import Answer from "./pages/Answer";
 import Dashboard from "./pages/Dashboard";
 import Dashboards from "./pages/Dashboards";
+import Export from "./pages/Export";
+import Exports from "./pages/Exports";
 import Figure from "./pages/Figure";
 import Home from "./pages/Home";
 import Present from "./pages/Present";
@@ -50,6 +52,10 @@ function Page() {
       return <Reports />;
     case "report":
       return <Report key={route.id} id={route.id} />;
+    case "exports":
+      return <Exports />;
+    case "export":
+      return <Export key={route.name} name={route.name} />;
     case "report_setup":
       return <ReportSetup key={route.id} id={route.id} />;
     default:

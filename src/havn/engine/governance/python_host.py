@@ -38,6 +38,13 @@ CHILD_SCRIPT = Path(__file__).with_name("python_child.py")
 # Imported in the child before the guards go up, so that libraries which
 # touch ctypes or spawn a helper at import time still load.
 _PRELOAD = ("numpy", "pandas", "pyarrow", "pyarrow.ipc")
+#: What the server signs in with, and what signs in to it. A script that is kept apart from the
+#: server does its work without them; the project's own secrets in .env are for scripts and stay.
+_SERVER_SECRETS = (
+    "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "GEMINI_API_KEY",
+    "GOOGLE_API_KEY", "HAVN_SETUP_CODE", "HAVN_TOKEN", "HAVN_AGENT_TOKEN", "HAVN_WEBHOOK_SECRET",
+    "HAVN_METRICS_TOKEN", "HAVN_FLIGHT_TOKEN",
+)
 _START_TIMEOUT = 60.0
 _POLL = 0.1
 
@@ -150,8 +157,10 @@ class GovernedProcess:
         cwd: Path | None,
         warehouse: Path | None,
         name: str = "governed",
+        own_secrets: bool = True,
     ) -> None:
         self.session = session
+        self.own_secrets = own_secrets
         self.cwd = cwd
         self.warehouse = warehouse
         self.name = name
@@ -177,6 +186,9 @@ class GovernedProcess:
         # path tricks; it gets the same interpreter and site-packages.
         env.pop("HAVN_GOVERNED_CHILD", None)
         env["HAVN_GOVERNED_CHILD"] = "1"
+        if not self.own_secrets:
+            for key in _SERVER_SECRETS:
+                env.pop(key, None)
         env["PYTHONIOENCODING"] = "utf-8"
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
         self.proc = subprocess.Popen(
@@ -468,20 +480,39 @@ def run_governed_script(
     project_dir: Path | None,
     timeout: float,
     idle_timeout: float,
+    out_dir: Path | None = None,
+    preview: bool | None = None,
+    scratch: Path | None = None,
+    own_secrets: bool = True,
 ) -> ScriptOutcome:
-    """Run a .py script in a governed child process for ``viewer``."""
+    """Run a .py script in a governed child process for ``viewer``.
+
+    ``out_dir`` is the folder the script is given as ``out`` and ``preview`` what it is told about
+    the run. With ``scratch`` the run is a preview and changes nothing: what it does to the warehouse
+    is rolled back, a file it writes in the project is written under ``scratch``, and the child opens
+    no connection. What the session noted on the way (a file that would go elsewhere) is in
+    ``extra["notes"]``. Without ``own_secrets`` the child starts without what the server itself
+    signs in with.
+    """
     settings = governance_settings(project_dir)
     _refuse_if_configured(settings)
     session, warehouse = open_session(conn, viewer, project_dir)
+    if scratch is not None:
+        session.begin_preview(scratch)
     process = GovernedProcess(session, cwd=project_dir or script_path.parent, warehouse=warehouse,
-                              name=script_path.name)
+                              name=script_path.name, own_secrets=own_secrets)
     start = time.monotonic()
+    notes = session.preview_notes
     try:
         process.start()
         warning = check_isolation_policy(process, settings)
         try:
             done = process.run(
-                {"op": "run_script", "path": str(script_path), "source": source},
+                {"op": "run_script", "path": str(script_path), "source": source,
+                 **({"out": str(out_dir)} if out_dir is not None else {}),
+                 **({"preview": bool(preview)} if preview is not None else {}),
+                 **({"scratch": str(scratch), "project": str(project_dir or script_path.parent)}
+                    if scratch is not None else {})},
                 timeout=timeout, idle_timeout=idle_timeout,
             )
         except GovernedTimeout as t:
@@ -489,22 +520,22 @@ def run_governed_script(
             out, err = process.output()
             return ScriptOutcome(status="timeout", log_output=(warning or "") + out + err,
                                  reason=t.reason, elapsed=time.monotonic() - start,
-                                 isolated=process.isolated)
+                                 isolated=process.isolated, extra={"notes": notes})
         except GovernedPythonError as e:
             process.kill()
             out, err = process.output()
             return ScriptOutcome(status="error", log_output=(warning or "") + out + err, error=str(e),
-                                 elapsed=time.monotonic() - start, isolated=process.isolated)
+                                 elapsed=time.monotonic() - start, isolated=process.isolated, extra={"notes": notes})
         process.shutdown()
         out, err = process.output()
         log = (warning or "") + out + err
         if done.get("ok"):
             return ScriptOutcome(status="success", log_output=log, elapsed=time.monotonic() - start,
-                                 isolated=process.isolated)
+                                 isolated=process.isolated, extra={"notes": notes})
         tb = done.get("traceback") or ""
         return ScriptOutcome(status="error", log_output=log + ("\n" + tb if tb else ""),
                              error=done.get("error") or "script failed",
-                             elapsed=time.monotonic() - start, isolated=process.isolated)
+                             elapsed=time.monotonic() - start, isolated=process.isolated, extra={"notes": notes})
     finally:
         process.kill()
         session.close()

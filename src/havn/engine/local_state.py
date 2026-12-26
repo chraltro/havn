@@ -27,6 +27,8 @@ IGNORED = (
     "branches/", "pr-build/", "deploy/", "ci-base/",
     "snapshots/", "metadata/",
     "wizard/files/", "wizard/uploads/", "wizard/sessions/", "wizard/checks/", "wizard/removed/",
+    # Files kept from an export preview, and pictures of PDF pages.
+    "export-previews/",
     # Agent change sets and `havn ask --continue` history.
     "changesets/", "ask/",
     # Lock and pid files.

@@ -174,7 +174,7 @@ def _load_builtin_flows() -> None:
         if _builtin_loaded:
             return
         for name in ("new_source", "new_question", "new_dashboard", "remove_source", "load_source", "explain_answer", "draft_report",
-                     "new_report"):
+                     "new_report", "new_export"):
             try:
                 importlib.import_module(f"havn.engine.wizard.flows.{name}")
             except ModuleNotFoundError as e:

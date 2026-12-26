@@ -114,6 +114,16 @@ def create_session(body: CreateRequest, request: Request):
         from havn.server.routes.simple_reports import check_can_draft
 
         check_can_draft(body.source or "")
+    elif flow.kind == "new_export":
+        if body.source is not None:
+            from havn.engine import exports
+
+            try:
+                known = exports.script_path(rt.project_dir, body.source).is_file()
+            except KeyError:
+                known = False
+            if not known:
+                raise HTTPException(404, "Export not found")
     elif body.source is not None or flow.kind in ("remove_source", "source_tables", "load_source"):
         from havn.engine.wizard.flows.new_source import connections
 

@@ -31,6 +31,12 @@ class RunScriptRequest(BaseModel):
     force: bool = False
 
 
+class PreviewExportRequest(BaseModel):
+    script_path: str = Field(..., min_length=1, max_length=500)
+    #: The script as it stands in the editor, when that is not what is saved.
+    source: str | None = Field(default=None, max_length=200_000)
+
+
 class PipelineStartRequest(BaseModel):
     steps: list[str] = Field(default=["ingest", "transform", "export"])
     force: bool = False
@@ -105,6 +111,42 @@ def run_script_endpoint(
     if result.get("log_output"):
         result["log_output"] = mask_output(result["log_output"], _get_project_dir())
     return result
+
+
+@router.post("/api/exports/preview")
+def preview_export_endpoint(request: Request, req: PreviewExportRequest, conn: DbConn) -> dict:
+    """What an export script would produce, without producing it.
+
+    The script runs for the requesting user in a process of its own that opens no connection. Its
+    files are kept in a scratch folder and returned with their first rows, and what it does to the
+    warehouse is rolled back.
+    """
+    user = _require_permission(request, "execute")
+    from havn.engine import exports
+
+    project_dir = _get_project_dir().resolve()
+    script_path = (project_dir / req.script_path).resolve()
+    if not script_path.is_relative_to(project_dir / "export") or script_path.suffix != ".py":
+        raise HTTPException(400, "Only a Python script in export/ can be previewed")
+    if req.source is None and not script_path.exists():
+        raise HTTPException(404, f"Script not found: {req.script_path}")
+    try:
+        return exports.preview(conn, script_path, req.source, run_as=user, project_dir=project_dir)
+    except exports.ExportError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@router.get("/api/exports/previews/{token}/{file}")
+def kept_preview_file(token: str, file: str, request: Request):
+    """A PDF, picture or web page a preview made, for the person who made the preview."""
+    user = _require_permission(request, "execute")
+    from havn.engine import exports
+    from havn.server.routes.simple_exports import shown
+
+    try:
+        return shown(exports.kept_file(_get_project_dir(), token, file, str(user.get("username") or "local")))
+    except KeyError:
+        raise HTTPException(404, "The preview is no longer kept") from None
 
 
 # --- Pipeline state (module-level, independent of SSE connections) ---

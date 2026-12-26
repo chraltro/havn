@@ -166,6 +166,10 @@ class GovernedSession:
         self.project_dir = project_dir
         self.cwd = cwd
         self.protected = protected_paths(project_dir, warehouse)
+        #: Set while a script is run as a preview: where its files go instead of into the project.
+        self.preview_dir: Path | None = None
+        #: What a preview would have done elsewhere, in words for the person looking at it.
+        self.preview_notes: list[str] = []
         self.registered: dict[str, Any] = {}
         self.attached: set[str] = set()
         self.requests = 0
@@ -200,6 +204,11 @@ class GovernedSession:
             pass
 
     def close(self) -> None:
+        if self.preview_dir is not None:
+            try:
+                self.cursor.execute("ROLLBACK")
+            except Exception:
+                pass
         try:
             self.cursor.close()
         except Exception:
@@ -258,6 +267,10 @@ class GovernedSession:
                 "INSERT, UPDATE, DELETE, MERGE and COPY inside a CTE or subquery are not "
                 "available in governed sessions. Run the write as its own statement."
             )
+        if self.preview_dir is not None:
+            text = self._for_preview(kind, text)
+            if text is None:
+                return StatementResult()
         if kind in (st.SELECT, st.EXPLAIN):
             try:
                 refuse_nested_writes(text)
@@ -289,6 +302,54 @@ class GovernedSession:
         if kind in (st.INSERT, st.UPDATE, st.DELETE, st.CREATE, st.COPY, st.DROP, st.ALTER, st.MERGE_INTO):
             return self._write(text, params, registered)
         raise GovernanceError(f"{kind.name} statements are not available in governed sessions.")
+
+    def begin_preview(self, scratch: Path) -> None:
+        """Everything from here on is undone by :meth:`close`, and files go under ``scratch``."""
+        self.preview_dir = Path(scratch).resolve()
+        self.cursor.execute("BEGIN TRANSACTION")
+
+    def _for_preview(self, kind, text: str) -> str | None:
+        """``text`` as a preview runs it, or None for a statement it leaves out.
+
+        The preview's own transaction is the only one, another database is not opened, and a file is
+        written under the preview's folder: at the place it has in the project, or by its name when
+        it would go somewhere else, which is noted.
+        """
+        st = duckdb.StatementType
+        if kind == st.TRANSACTION:
+            return None
+        if kind == st.ATTACH:
+            raise GovernanceError("A preview does not open another database. Do this when preview is false.")
+        if kind != st.COPY:
+            return text
+        try:
+            tree = sqlglot.parse_one(text, read="duckdb")
+        except sqlglot.errors.SqlglotError:
+            tree = None
+        files = tree.args.get("files") if isinstance(tree, exp.Copy) and not tree.args.get("kind") else None
+        if not files:
+            return text
+        root, project = self.preview_dir, (self.cwd or Path.cwd()).resolve()
+        for f in files:
+            if not isinstance(f, exp.Literal):
+                raise GovernanceError("In a preview, COPY ... TO needs the file name as text.")
+            named = f.name
+            target = Path(named) if "://" not in named else None
+            if target is not None and not target.is_absolute():
+                target = project / target
+            if target is not None and target.resolve().is_relative_to(root):
+                continue
+            if target is not None and target.resolve().is_relative_to(project):
+                moved = root / target.resolve().relative_to(project)
+            else:
+                moved = root / (Path(named.split("?")[0]).name or "file")
+                self.preview_notes.append(f"{moved.name} would be written to {named}")
+            moved.parent.mkdir(parents=True, exist_ok=True)
+            written = f.sql(dialect="duckdb")
+            if written not in text:
+                raise GovernanceError("In a preview, COPY ... TO needs the file name as plain text.")
+            text = text.replace(written, exp.Literal.string(str(moved)).sql(dialect="duckdb"), 1)
+        return text
 
     def _run(self, sql: str, params: Any) -> StatementResult:
         cur = self.cursor

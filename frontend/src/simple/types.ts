@@ -521,3 +521,57 @@ export interface ReportText {
   summary?: string;
   comments?: Record<string, string>;
 }
+
+export interface ExportFile {
+  name: string;
+  size: number;
+  made_at: string;
+}
+
+export interface ExportRun {
+  status: string;
+  at: string;
+  duration_ms: number | null;
+  error: string | null;
+}
+
+export type ExportSchedule = "daily" | "weekly" | "monthly" | "manual";
+
+export interface ExportMay {
+  make: boolean;
+  run: boolean;
+  /** The files hold what the last run could see, so they are for someone no mask applies to. */
+  fetch: boolean;
+  engineer: boolean;
+}
+
+export interface ExportCard {
+  name: string;
+  /** Where the script is in the project. */
+  path: string;
+  title: string;
+  description: string;
+  last_run: ExportRun | null;
+  files: ExportFile[];
+  /** Whether its files go in the folder havn gives it; one that decides for itself has none listed. */
+  uses_out: boolean;
+  running: boolean;
+  /** Null for a schedule set some other way, in the engineer view. */
+  schedule: ExportSchedule | null;
+}
+
+export interface ExportList {
+  exports: ExportCard[];
+  can: ExportMay;
+}
+
+export interface ExportPage extends Omit<ExportCard, "schedule"> {
+  schedule: { selected: ExportSchedule | null; cron: string | null; timezone: string; options: ExportSchedule[] };
+  can: ExportMay;
+}
+
+export interface ExportPreview {
+  ok: boolean;
+  error: string | null;
+  children: import("./parts/Shown").ShownChild[];
+}

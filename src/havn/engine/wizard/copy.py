@@ -1075,6 +1075,91 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "En annen kjøring holdt warehouse opptatt i over fem minutter.",
         "en": "Another run kept the warehouse busy for more than five minutes.",
     },
+    # --- new_export -----------------------------------------------------------
+    "export.describe": {"nb": "Hva skal eksporteres?", "en": "What should be exported?"},
+    "export.describe_body": {
+        "nb": "Skriv hvilke data du vil ha ut, og hvor de skal: en Excel-fil, en PDF, en CSV-fil eller et annet system. "
+              "Du får se hva som blir laget før noe lagres eller sendes.",
+        "en": "Say which data you want out and where it goes: an Excel file, a PDF, a CSV file or another system. "
+              "You see what would be made before anything is saved or sent.",
+    },
+    "export.describe_placeholder": {
+        "nb": "Alle kunder med omsetning i år, som Excel-fil, sortert etter omsetning",
+        "en": "Every customer with this year's revenue, as an Excel file, sorted by revenue",
+    },
+    "export.nothing": {
+        "nb": "Det er ingen data å eksportere ennå. Koble til en datakilde først.",
+        "en": "There is no data to export yet. Connect a data source first.",
+    },
+    "export.all": {"nb": "Se eksportene", "en": "See the exports"},
+    "export.write": {"nb": "Lag eksporten", "en": "Make the export"},
+    "export.rewrite": {"nb": "Endre eksporten", "en": "Change the export"},
+    "export.say_what": {"nb": "Skriv hva som skal eksporteres.", "en": "Say what should be exported."},
+    "export.say_change": {"nb": "Skriv hva som skal endres.", "en": "Say what should change."},
+    "export.change_title": {"nb": "Hva skal endres i {title}?", "en": "What should change in {title}?"},
+    "export.change_placeholder": {
+        "nb": "Ta med e-postadresse, og bare kunder fra i år",
+        "en": "Include the e-mail address, and only this year's customers",
+    },
+    "export.writing": {"nb": "Lager eksporten", "en": "Making the export"},
+    "task.write_export": {"nb": "Setter opp eksporten", "en": "Setting up the export"},
+    "task.try_export": {"nb": "Prøver det uten å lagre eller sende noe", "en": "Trying it without saving or sending anything"},
+    "task.save_export": {"nb": "Lagrer eksporten", "en": "Saving the export"},
+    "task.run_export": {"nb": "Kjører eksporten", "en": "Running the export"},
+    "export.no_model": {
+        "nb": "Claude svarte ikke, så eksporten ble ikke skrevet. Prøv igjen om litt.",
+        "en": "Claude did not answer, so the export was not written. Try again in a moment.",
+    },
+    "export.would_not_run": {
+        "nb": "Eksporten stoppet i forhåndsvisningen tre ganger, og er ikke lagret. Siste feil: {error}",
+        "en": "The export stopped in the preview three times, and is not saved. Last error: {error}",
+    },
+    "export.untitled": {"nb": "Eksport", "en": "Export"},
+    "export.preview_lead": {"nb": "Dette blir laget:", "en": "This is what would be made:"},
+    "export.no_files": {
+        "nb": "Eksporten laget ingen fil i forhåndsvisningen.",
+        "en": "The export made no file in the preview.",
+    },
+    "export.rows": {"nb": "{n} rader.", "en": "{n} rows."},
+    "export.first": {"nb": "De første {n} vises.", "en": "The first {n} are shown."},
+    "export.sheet": {"nb": "Arket {name} har {n} rader.", "en": "The sheet {name} has {n} rows."},
+    "export.other_file": {"nb": "{name} ({size}) kan ikke vises her.", "en": "{name} ({size}) cannot be shown here."},
+    "export.pdf": {"nb": "PDF, {n} sider.", "en": "PDF, {n} pages."},
+    "export.pdf_one": {"nb": "PDF, 1 side.", "en": "PDF, 1 page."},
+    "export.pdf_plain": {"nb": "PDF, {size}.", "en": "PDF, {size}."},
+    "export.first_pages": {"nb": "De {n} første sidene vises.", "en": "The first {n} pages are shown."},
+    "export.picture": {"nb": "Bilde, {size}.", "en": "Picture, {size}."},
+    "export.web_page": {"nb": "Nettside, {size}.", "en": "Web page, {size}."},
+    "export.needs_key": {
+        "nb": "Trenger {label}. Du blir spurt om den når du lagrer.",
+        "en": "Needs {label}. You are asked for it when you save.",
+    },
+    "export.nothing_done": {
+        "nb": "Ingenting er lagret eller sendt ennå. Dette er en forhåndsvisning.",
+        "en": "Nothing is saved or sent yet. This is a preview.",
+    },
+    "export.save_run": {"nb": "Lagre og kjør nå", "en": "Save and run now"},
+    "export.change": {"nb": "Endre", "en": "Change"},
+    "export.keys": {"nb": "Nøkler eksporten trenger", "en": "Keys the export needs"},
+    "export.keys_body": {
+        "nb": "De lagres i arbeidsområdets hemmeligheter. Claude får aldri se dem.",
+        "en": "They are stored with the workspace's secrets. Claude never sees them.",
+    },
+    "export.not_saved": {"nb": "Eksporten kunne ikke lagres: {message}", "en": "The export could not be saved: {message}"},
+    "export.schedule": {"nb": "Hvor ofte skal eksporten kjøres?", "en": "How often should the export run?"},
+    "export.daily": {"nb": "Hver morgen kl. 07", "en": "Every morning at 07:00"},
+    "export.weekly": {"nb": "Hver mandag kl. 07", "en": "Every Monday at 07:00"},
+    "export.monthly": {"nb": "Den første i hver måned kl. 07", "en": "On the first of every month at 07:00"},
+    "export.first_failed": {
+        "nb": "Eksporten er lagret, men den første kjøringen stoppet: {error}",
+        "en": "The export is saved, but its first run stopped: {error}",
+    },
+    "export.done": {"nb": "Eksporten er lagret og har kjørt.", "en": "The export is saved and has run."},
+    "export.done_failed": {
+        "nb": "Eksporten er lagret, men den første kjøringen stoppet. Åpne den for å kjøre på nytt eller endre den.",
+        "en": "The export is saved, but its first run stopped. Open it to run it again or change it.",
+    },
+    "export.open": {"nb": "Åpne eksporten", "en": "Open the export"},
 }
 
 

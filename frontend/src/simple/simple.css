@@ -493,6 +493,7 @@ label.sv-option .sv-option-text { grid-column: 2; }
   .sv-ask-ready::-webkit-scrollbar { display: none; }
   .sv-front .sv-dash-head { display: block; margin-bottom: var(--sv-3); }
 }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .sv *, .sv-btn { transition-duration: 0s; animation: none; }
@@ -824,3 +825,18 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 @media (pointer: coarse) {
   .sv select, .sv .sv-btn-row:is(select), .sv .sv-own-dates input { font-size: 16px; }
 }
+
+/* What an export made or would make: each file by its name, with its first rows under it. */
+.sv-made { margin-top: var(--sv-6); }
+.sv-made-name { font-size: 16.5px; font-weight: 600; overflow-wrap: anywhere; }
+.sv-made > .sv-small { margin: var(--sv-1) 0 var(--sv-2); }
+.sv-made-text {
+  margin-top: var(--sv-2); padding: var(--sv-3); max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  border: 1px solid var(--havn-border); border-radius: var(--havn-radius);
+}
+.sv-made + .sv-line { margin-top: var(--sv-6); }
+.sv-often { margin-top: var(--sv-3); max-width: 28rem; }
+.sv-open li.sv-open-shown { flex-wrap: wrap; }
+.sv-open-view { flex: 0 0 100%; margin-top: var(--sv-2); }
+.sv-made > [data-fileview], .sv-made > img, .sv-made > iframe { margin-top: var(--sv-2); }

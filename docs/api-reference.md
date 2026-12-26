@@ -139,6 +139,8 @@ Only one of these runs at a time in a project. Starting another gives 409, or `"
 |---|---|---|---|
 | POST | `/api/run` | execute | Run one script and wait. Body: `script_path`, `force?` |
 | POST | `/api/run/start` | execute | Run one script in the background |
+| POST | `/api/exports/preview` | execute | What an [export script](pipelines.md#export-scripts) would produce, without producing it. Body: `script_path`, `source?` |
+| GET | `/api/exports/previews/{token}/{file}` | execute | A PDF, picture or web page from a preview, for the user who made it |
 | POST | `/api/pipeline/start` | execute | Run ingest, transform and export in the background. Body: `steps?`, `force?` |
 | GET | `/api/streams` | read | The [streams](pipelines.md) in `project.yml` |
 | POST | `/api/stream/{stream_name}/start` | execute | Start a stream in the background. `?force=true` |

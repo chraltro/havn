@@ -12,6 +12,7 @@ import ast
 import importlib.util
 import io
 import logging
+import re
 import threading
 import traceback
 from collections.abc import Callable
@@ -395,6 +396,25 @@ def _project_dir_of(script_path: Path) -> Path | None:
     return None
 
 
+def output_dir(script_path: Path, project_dir: Path | None) -> Path:
+    """The folder an export script is given as ``out``: ``output/<script name>`` in the project."""
+    out = (project_dir or script_path.parent.parent) / "output" / script_path.stem
+    out.mkdir(parents=True, exist_ok=True)
+    return out
+
+
+def apart_viewer(run_as):
+    """Who a script that asks to be kept apart (``# @havn: isolate=true``) reads as when nothing governs
+    the run: the person who started it, or the pipeline, seeing what the simple view's own pages show."""
+    from dataclasses import replace
+
+    from havn.engine.governance import Viewer, viewer_from_user
+
+    if run_as is None:
+        return Viewer(username="pipeline", role="admin", simple_view=True)
+    return replace(viewer_from_user(run_as), simple_view=True)
+
+
 def governed_viewer(conn, run_as, project_dir: Path | None):
     """The Viewer to govern a run for, or None for the in-process path.
 
@@ -491,12 +511,18 @@ def _run_script_body(
 
     project_dir = _project_dir_of(script_path)
     viewer = governed_viewer(conn, run_as, project_dir)
+    # Only a script that uses the folder gets one made for it.
+    uses_out = script_type == "export" and re.search(r"\bout\b", _source_cache or "") is not None
+    out = output_dir(script_path, project_dir) if uses_out else None
+    apart = pragmas.get("isolate", "").lower() in ("true", "1", "yes")
+    if viewer is None and apart:
+        viewer = apart_viewer(run_as)
     if viewer is not None and script_path.suffix != ".dpnb":
         return _run_governed_py(
             conn, script_path, _source_cache or read_project_text(script_path), viewer,
             script_type=script_type, timeout=timeout, idle_timeout=idle_timeout,
             use_circuit_breaker=use_circuit_breaker, pipeline_run_id=pipeline_run_id,
-            project_dir=project_dir,
+            project_dir=project_dir, out=out, own_secrets=not apart,
         )
 
     # Dispatch .dpnb notebooks. They run under the same hard/idle timeout
@@ -584,6 +610,10 @@ def _run_script_body(
                 "__name__": script_path.stem,
                 "__builtins__": __builtins__,
             }
+            if script_type == "export":
+                namespace["preview"] = False
+                if out is not None:
+                    namespace["out"] = out
             try:
                 import pandas as pd
                 namespace["pd"] = pd
@@ -694,6 +724,8 @@ def _run_governed_py(
     use_circuit_breaker: bool,
     pipeline_run_id: str | None,
     project_dir: Path | None,
+    out: Path | None = None,
+    own_secrets: bool = True,
 ) -> dict:
     """A .py script for a governed user: a child process with a governed ``db``."""
     from havn.engine.governance.python_host import GovernedPythonError, run_governed_script
@@ -705,6 +737,7 @@ def _run_governed_py(
         outcome = run_governed_script(
             conn, script_path, source, viewer, project_dir=project_dir,
             timeout=timeout, idle_timeout=idle_timeout,
+            out_dir=out, preview=False if script_type == "export" else None, own_secrets=own_secrets,
         )
     except GovernedPythonError as e:
         msg = str(e)
