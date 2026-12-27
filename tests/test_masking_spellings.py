@@ -375,6 +375,24 @@ def test_rowid_is_refused_in_words_of_its_own(masked, filtered, still):
     assert run(masked, "SELECT rowid FROM landing.people", ADMIN)[0]["row_count"] == 3
 
 
+def test_the_pages_the_api_cuts_are_masked_and_filtered_like_the_whole(masked, filtered, still):
+    """limit and offset given beside the statement, as /api/query and the grid give them."""
+    for sql in ("SELECT * FROM landing.people", "SELECT * FROM landing.people ORDER BY id DESC",
+                "SELECT id, name FROM landing.people ORDER BY id"):
+        path, db = masked
+        seen = []
+        for offset in range(3):
+            got = g.run_governed_query(db, sql, VIEWER, limit=1, offset=offset, project_dir=path)
+            assert len(got["rows"]) == 1 and not leaks(json.dumps(got["rows"], default=str)), (sql, offset)
+            seen.append(got["rows"][0][0])
+        assert sorted(seen) == [1, 2, 3], sql
+    path, db = filtered
+    whole = g.run_governed_query(db, "SELECT id FROM landing.people ORDER BY id", VIEWER, project_dir=path)["rows"]
+    paged = [g.run_governed_query(db, "SELECT id FROM landing.people ORDER BY id", VIEWER, limit=1, offset=i,
+                                  project_dir=path)["rows"] for i in range(len(whole) + 1)]
+    assert [r for page in paged for r in page] == whole and paged[-1] == []
+
+
 @pytest.mark.parametrize("sql", [
     "SELECT information_schema.tables.table_name FROM information_schema.tables",
     "SELECT t.table_name FROM information_schema.tables AS t",
