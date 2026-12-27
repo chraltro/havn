@@ -35,12 +35,14 @@ export function SimpleDashboardLink({ id, style, className, onClick }) {
       style={style}
       href={simpleDashboardPath(id)}
       title="Open this dashboard in the simple view"
+      aria-label="Show in simple view"
       onClick={(e) => {
         rememberView("simple");
         onClick?.(e);
       }}
     >
-      Show in simple view
+      <span className="havn-wide-only">Show in simple view</span>
+      <span className="havn-phone-only">Simple view</span>
     </a>
   );
 }

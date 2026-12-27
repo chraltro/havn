@@ -17,12 +17,14 @@ import Mark from "./Mark";
 import Picture, { useLeftOut } from "./Picture";
 import { openTile } from "./openTile";
 import TileCaveat from "./TileCaveat";
+import { useNarrow } from "../motion";
 
 /** How many rows there is room for on a big screen and on the front page. The server has cut the list for a dashboard. */
 const ROWS_LARGE = 5;
-const ROWS_PLAIN = 3;
 const BARS_LARGE = 4;
-const BARS_PLAIN = 3;
+/** The front page: three on a phone, where it should fit in one look, and what fills the tile beside a chart on a wide screen. */
+const PLAIN_NARROW = 3;
+const PLAIN_WIDE = 6;
 
 /** `items` where there is room for `most`, as `few` in engine/dashboards/forms.py: never one or two left out, nor half a week. */
 function few<T>(items: T[], most: number | null, order?: PictureData["order"], ends?: [number, number] | null): { items: T[]; ends?: [number, number] | null } {
@@ -157,7 +159,8 @@ export function TileBody({ tile, large = 0, said, plain, href }: { tile: TileDat
   const { locale, t } = useCopy();
   const { form, problem } = tile;
   const name = tile.title;
-  const most = large ? BARS_LARGE : plain ? BARS_PLAIN : null;
+  const brief = useNarrow() ? PLAIN_NARROW : PLAIN_WIDE;
+  const most = large ? BARS_LARGE : plain ? brief : null;
   // Another number of rows was just chosen: what is here of them shows at once.
   const asked = tile.rows && !tile.bar_ends ? (tile.bars ?? []).slice(0, tile.rows) : (tile.bars ?? []);
   const { items: bars, ends } = few(asked, most, tile.bar_order, tile.bar_ends);
@@ -247,7 +250,7 @@ export function TileBody({ tile, large = 0, said, plain, href }: { tile: TileDat
         />
       )}
       {form === "table" && tile.table && (
-        <SmallTable table={tile.table} label={name} most={large ? ROWS_LARGE : plain ? ROWS_PLAIN : null} />
+        <SmallTable table={tile.table} label={name} most={large ? ROWS_LARGE : plain ? brief : null} />
       )}
       {tile.left_out && <p className="sv-tile-note">{tile.left_out}</p>}
       {tile.covers && <p className="sv-tile-note">{tile.covers}</p>}

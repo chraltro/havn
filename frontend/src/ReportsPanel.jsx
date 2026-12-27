@@ -59,7 +59,7 @@ const STATUS = {
 };
 
 function fmtWhen(iso) {
-  if (!iso) return "—";
+  if (!iso) return "–";
   const d = new Date(iso);
   return isNaN(d) ? iso : d.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }

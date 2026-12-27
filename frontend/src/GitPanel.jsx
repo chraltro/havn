@@ -492,7 +492,7 @@ export default function GitPanel({ showConfirm }) {
           <div style={st.commitFooter}>
             <span style={st.commitHint}>
               {stagedFiles.length} file{stagedFiles.length !== 1 ? "s" : ""} staged
-              {commitMsg.trim() ? <span style={st.kbdHint}>{"\u2318"}/{"\u2303"}+Enter to commit</span> : " \u2014 enter a message to commit"}
+              {commitMsg.trim() ? <span style={st.kbdHint}>{"\u2318"}/{"\u2303"}+Enter to commit</span> : ", enter a message to commit"}
             </span>
             <button
               onClick={handleCommit}

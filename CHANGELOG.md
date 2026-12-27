@@ -4,6 +4,68 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Typing in the code editor no longer loses or reorders letters.** In the
+  file editor, the model notebook and notebook cells, text typed quickly, or
+  on a slow machine, could come out with letters missing or in the wrong
+  order: the page handed the editor back text that was one keystroke old.
+  The editor now keeps what it was typed itself.
+- **A run stopped by the check before the build says what stopped it.** The
+  check's findings were sent to the browser and dropped there, so the output
+  ended with "Pipeline failed" and nothing else. They are now in the output,
+  and the card after a failed run names what failed and why, for a model, a
+  script or a check, with the line where one is known. Pressing the name
+  opens the file there.
+- **Such a run is in the history.** Nothing is built when the check fails,
+  and nothing was recorded either: Runs and Home showed the scripts before it
+  as a successful run. The model is now recorded as failed with the reason
+  and the line, a model below it as held back, and Home's Open goes to that
+  line.
+- **Opening a file at a line lands on the line.** A jump that came from
+  another page arrived before the editor was there and was lost, and on a
+  phone the bars around the editor settled afterwards and pushed the line
+  out of view.
+- **The preview of a model shows its rows on a phone.** The result was laid
+  out below the editor at a height of nothing, so only the column headers
+  showed. While a preview is open it now has the pane, and closing it brings
+  the code back. A query's result is scrolled into view when it arrives.
+- **An account limited to the simple view is sent there** when it opens an
+  address of the engineer view, where it used to get an empty shell. The
+  server refused its requests before and still does.
+- **A project that started as the sample and has files of its own is no
+  longer called the sample.** Home showed "You're running the sample
+  earthquake project" with Start fresh, which deletes the warehouse and every
+  model and script, on a project holding a connected data source. The banner
+  now shows only while the project holds nothing but the sample, the server
+  refuses to clear it otherwise, and `havn clear` names the files of your own
+  it would delete before it asks.
+- **A finished run from before the page was opened shows no success card.**
+  A failed one still does.
+- **Two job descriptions in a new project are valid YAML again.**
+- A view no longer shows "0 rows" in the editor's status line. A stored theme
+  name that no theme has falls back to the default instead of dressing the
+  page and the editor differently. Secondary text and the accent, green, red
+  and yellow of every theme meet 4.5:1 contrast on the page background.
+
+### Changed
+
+- **An answer in the simple view says which table holds its numbers**, for
+  Excel, Power BI and Tableau, with a link to the page that shows how to
+  connect. An account that may open the engineer view also gets a link to the
+  model behind it.
+- **The rows behind a number open in a wider panel** on a laptop, so all
+  columns of an invoice list show without scrolling sideways.
+- **The front page of the simple view shows six rows of a list or table**
+  beside a chart on a wide screen, and three on a phone as before.
+- **Unfinished work on the simple front page says what it was about**, and a
+  meeting report's suggestion carries the company name.
+- **A step in the simple view that needs a choice says so** when Continue is
+  pressed without one, instead of doing nothing.
+- The graph opens at a size where model names can be read, on a phone and on
+  a very wide graph. Em dashes are gone from the engineer view's labels and
+  placeholders.
+
 ## [0.8.4] - 2026-12-27
 
 ### Changed

@@ -126,6 +126,7 @@ export default function Home() {
             <li key={s.id}>
               <span>
                 {t(OPEN[s.kind as keyof typeof OPEN] ?? OPEN.new_question)}
+                {s.about ? `: ${s.about}` : ""}
                 <span className="sv-small"> {when(locale, s.updated_at)}</span>
               </span>
               {i === 0 && open.length > 1 && (

@@ -6,7 +6,7 @@ import WideTable from './WideTable';
 
 const ROLES = ['admin', 'editor', 'viewer'];
 const csv = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
-const list = (a) => (a && a.length ? a.join(', ') : '—');
+const list = (a) => (a && a.length ? a.join(', ') : '–');
 
 function emptyPolicy() {
   return {
@@ -392,7 +392,7 @@ export default function GovernancePanel({ showConfirm }) {
   return (
     <div style={s.container}>
       <div style={s.header}>
-        <span style={s.headerTitle}>Governance</span>
+        <span className="havn-wide-only" style={s.headerTitle}>Governance</span>
         <div className="havn-tabs" style={s.tabs} role="tablist">
           {VIEWS.map((v) => (
             <button key={v} role="tab" aria-selected={view === v} onClick={() => setView(v)}

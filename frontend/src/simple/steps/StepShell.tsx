@@ -33,6 +33,8 @@ interface ShellProps extends StepProps {
   answer?: () => { values?: unknown; text?: string | null };
   /** The primary action has nothing to send yet. */
   notReady?: boolean;
+  /** The primary action was pressed while it had nothing to send. */
+  onNotReady?: () => void;
   /** An action that needs a sentence from the user first, and the words for the way back from it. */
   asks?: { action: string; back: string };
   /** What the step shows stands on the page itself, not in a panel. */
@@ -41,7 +43,7 @@ interface ShellProps extends StepProps {
 
 /** What every step shares: title, place in the flow, error, form and the actions in the bar. */
 export default function StepShell(props: ShellProps) {
-  const { step, sending, send, children, left, note, after, answer, notReady, asks, flat } = props;
+  const { step, sending, send, children, left, note, after, answer, notReady, onNotReady, asks, flat } = props;
   const { t } = useCopy();
   const leaving = useContext(LeavingContext);
   const [asking, setAsking] = useState(false);
@@ -80,6 +82,7 @@ export default function StepShell(props: ShellProps) {
       if (text.trim()) send(ask.id, () => ({ text: now.current.text.trim() }));
     } else if (notReady) {
       form.current?.querySelector<HTMLElement>("input[type=text], textarea")?.focus();
+      onNotReady?.();
     } else if (primary) {
       send(primary.id, () => now.current.answer?.() ?? {});
     }

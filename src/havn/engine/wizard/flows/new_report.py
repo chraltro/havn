@@ -182,8 +182,17 @@ def _period_note(ctx: Ctx) -> str | None:
     return ctx.t(f"report.{ctx.data['period_note']}", asked=ctx.data.get("period_asked"), period=period)
 
 
+def report_company(project_dir, fallback: str) -> str:
+    """Whose report it is: the company the connected books belong to when they all name one, else ``fallback``."""
+    from havn.engine.wizard.flows.new_source import connections
+
+    names = {" ".join(str((entry.get("company") or {}).get("name") or "").split()) for entry in connections(project_dir).values()}
+    names.discard("")
+    return names.pop() if len(names) == 1 else fallback
+
+
 def _company(ctx: Ctx) -> str:
-    return getattr(ctx.rt.config(), "name", None) or ctx.rt.project_dir.name
+    return report_company(ctx.rt.project_dir, getattr(ctx.rt.config(), "name", None) or ctx.rt.project_dir.name)
 
 
 def _setup_handle(ctx: Ctx, answer: Answer) -> Go:

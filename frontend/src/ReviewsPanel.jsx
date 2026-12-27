@@ -124,7 +124,7 @@ export default function ReviewsPanel({ showConfirm }) {
   }
 
   return (
-    <div style={s.container}>
+    <div className="havn-phone-page" style={s.container}>
       <div style={s.header}>
         <div className="havn-two-col" style={s.cards}>
           <div style={s.card}>

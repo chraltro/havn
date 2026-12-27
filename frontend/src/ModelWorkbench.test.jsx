@@ -8,7 +8,7 @@ vi.mock("./api", () => ({
   api: { getModelWorkbench: (...args) => getModelWorkbench(...args) },
 }));
 
-const { default: ModelWorkbench, findAssertionLine, insertColDoc, buildStatus } = await import("./ModelWorkbench");
+const { default: ModelWorkbench, findAssertionLine, insertColDoc, buildStatus, directiveLines } = await import("./ModelWorkbench");
 
 const SQL = [
   "@config materialized=table, schema=silver",
@@ -80,6 +80,17 @@ function renderWorkbench(props = {}) {
   return { ...utils, handlers };
 }
 
+describe("directiveLines", () => {
+  it("finds the lines that are not SQL, with where the name ends", () => {
+    const sql = "@config materialized=view\n@description Rows from the source in one shape\n\nSELECT 1 AS a -- @not this\n  @assert a > 0\n";
+    expect(directiveLines(sql)).toEqual([
+      { line: 1, start: 1, nameEnd: 8, end: 26 },
+      { line: 2, start: 1, nameEnd: 13, end: 47 },
+      { line: 5, start: 3, nameEnd: 10, end: 16 },
+    ]);
+  });
+});
+
 describe("workbench helpers", () => {
   it("finds the directive line for an assertion, ignoring a severity suffix", () => {
     expect(findAssertionLine(SQL, "no_nulls(customer_id)")).toBe(2);
@@ -98,6 +109,9 @@ describe("workbench helpers", () => {
 
   it("describes the build state", () => {
     expect(buildStatus(DATA, true).text).toBe("Unsaved changes · 2 downstream models depend on this");
+    const built = { ...DATA, checks: [], state: { built: true, last_run_at: new Date().toISOString(), row_count: 0 } };
+    expect(buildStatus({ ...built, materialized: "view" }, false).text).not.toMatch(/rows/);
+    expect(buildStatus({ ...built, materialized: "table" }, false).text).toMatch(/0 rows$/);
     expect(buildStatus({ ...DATA, state: { built: false } }, false).text).toMatch(/^Not built yet/);
     expect(buildStatus({ ...DATA, state: { ...DATA.state, changed_since_build: true } }, false).tone).toBe("warn");
     expect(buildStatus(DATA, false)).toMatchObject({ tone: "warn" });

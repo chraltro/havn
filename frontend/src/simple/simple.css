@@ -448,7 +448,7 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-sheet {
   position: absolute;
   inset: 0 0 0 auto;
-  width: min(760px, 100%);
+  width: min(980px, 100%);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--sv-6) var(--sv-side) var(--sv-9);
@@ -472,6 +472,8 @@ label.sv-option .sv-option-text { grid-column: 2; }
   .sv-table { font-size: 13px; }
   .sv-table th, .sv-table td { padding-right: var(--sv-3); }
   .sv-table th { white-space: normal; }
+  /* A long name in the first column takes a second line before it pushes the other columns off the screen. */
+  .sv-table td:first-child:not(.sv-num) { white-space: normal; min-width: 7em; padding-block: 6px; }
   /* The number is what the table is read for, so it stays on screen when the rest scrolls. */
   .sv-table .sv-kept { position: sticky; right: 0; padding-left: var(--sv-2); background: var(--sv-surface); }
   .sv-bar-in { padding-top: 12px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
@@ -883,4 +885,13 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 @media (max-width: 560px) {
   .sv-connect-rows:not(.sv-connect-details) > li { flex-wrap: wrap; }
   .sv-connect-rows:not(.sv-connect-details) > li > span { flex-basis: 100%; }
+}
+
+/* On a phone a finger needs more than a line of text to hit: the links in the page's bar and at its top get
+   the height of a row, and a long button beside a field goes under it so the field can be read. */
+@media (max-width: 560px) {
+  .sv-top a { padding-block: 10px; }
+  .sv-bar-left .sv-textlink { padding-block: 6px; }
+  .sv-ask-row { flex-wrap: wrap; }
+  .sv-ask-row input { flex: 1 1 220px; }
 }

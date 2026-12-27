@@ -38,6 +38,10 @@ export default function SortableTable({
   // takes the header away with the rows.
   fill = false,
   maxHeight = DEFAULT_MAX_HEIGHT,
+  // What the rows are (a label, a count) and an action on them, shown in the
+  // toolbar's own row so a caller needs no second header row above it.
+  toolbarLead,
+  toolbarTail,
 }) {
   /* ─── state ─── */
   const [sortCols, setSortCols] = useState([]);
@@ -797,7 +801,7 @@ export default function SortableTable({
         selectedRows={selectedRows} showColumnMenu={showColumnMenu}
         setShowColumnMenu={setShowColumnMenu} columnMenuRef={columnMenuRef}
         columnMenuBtnRef={columnMenuBtnRef} handleExportSelected={handleExportSelected}
-        showSelectCol={showSelectCol}
+        showSelectCol={showSelectCol} lead={toolbarLead} tail={toolbarTail}
       />
       {useVirtual ? renderVirtualBody() : renderRegularBody()}
       {renderContextMenu()}

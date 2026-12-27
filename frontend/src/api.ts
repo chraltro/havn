@@ -460,7 +460,17 @@ export interface RunSummary {
   totalRows: number;
   duration: number;
   errors: number;
+  /** What went wrong, in the order it was reported: a model or script by name, or no name for the run itself. */
+  failures?: RunFailure[];
   pipelineRunId?: string | null;
+}
+
+export interface RunFailure {
+  name: string;
+  error: string;
+  line?: number;
+  /** The file to open for it, when the name alone does not say. */
+  file?: string;
 }
 
 export interface PipelineRun {

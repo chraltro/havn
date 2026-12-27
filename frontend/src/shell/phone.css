@@ -1,8 +1,11 @@
 /*
  * The engineer view on a phone. Same width as PHONE_QUERY in usePhone.js.
- * Nothing in this file applies above it. The components carry their styles
+ * Nothing in this file applies above it, except that what is only for a
+ * phone is hidden there. The components carry their styles
  * inline, which is why the rules here need !important.
  */
+.havn-phone-only { display: none; }
+
 @media (max-width: 760px) {
   /* 100vh is the height without the browser's address bar, so the bottom bar
      would sit under the fold until the page is scrolled. */
@@ -18,9 +21,13 @@
   .havn-frame input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(.monaco-editor *),
   .havn-frame select,
   [role="dialog"] button { min-height: 40px; }
+  /* A finger needs the width too: an icon or a single letter is no target. */
+  .havn-frame button:not(.monaco-editor *, [data-run-index], .havn-tight),
+  [role="dialog"] button:not(.havn-tight) { min-width: 40px; }
 
   .havn-icon-btn { min-width: 40px !important; }
   .havn-wide-only { display: none !important; }
+  .havn-phone-only { display: inline !important; }
 
   /* Header */
   .havn-header { padding: 0 10px !important; gap: 8px !important; min-height: 54px !important; }
@@ -34,6 +41,11 @@
     color: var(--havn-text); font-size: 13px; font-weight: 500; white-space: nowrap; text-decoration: none;
   }
   .havn-simple-link svg { width: 16px; height: 16px; }
+
+  /* A page whose list would be left a sliver under its own header: the
+     whole page scrolls instead. */
+  .havn-phone-page { display: block !important; overflow-y: auto !important; }
+  .havn-phone-page > * { overflow: visible !important; height: auto !important; }
 
   /* Tab rows scroll sideways when they do not fit. */
   .havn-subtabs, .havn-tabs { overflow-x: auto; scrollbar-width: none; flex-shrink: 0; min-width: 0; }
@@ -155,8 +167,8 @@
   .havn-dag-search { flex: 1 1 0; min-width: 0; }
   .havn-dag-selector { flex: 1 0 100%; order: 2; flex-wrap: wrap; }
   .havn-dag-search input, .havn-dag-selector input { flex: 1; min-width: 0; width: 100% !important; min-height: 40px; }
-  .havn-dag-selector input { flex: 1 0 100%; }
-  .havn-dag-selector button { flex: 1; }
+  .havn-dag-selector input { flex: 1 1 120px; }
+  .havn-dag-selector button { flex: 0 0 auto; }
   .havn-dag-zoom button { width: 40px !important; }
   .havn-dag-main { flex-direction: column; }
   .havn-dag-detail {
@@ -164,18 +176,22 @@
     border-left: none !important; border-top: 1px solid var(--havn-border);
   }
 
-  /* Model workbench: the inspector goes under the editor. */
+  /* Model workbench: the code or the inspector, one at a time. */
   .havn-wb-lineage { overflow-x: auto; }
   .havn-wb-lineage > :first-child { flex: none !important; order: 2; margin-left: 12px; overflow: visible !important; }
   .havn-wb-split { flex-direction: column !important; }
   .havn-wb-editor { min-height: 160px; }
-  .havn-wb-inspector { width: auto !important; height: 45%; border-left: none !important; border-top: 1px solid var(--havn-border); }
-  .havn-wb-actions > button { flex: 1 1 40%; }
+  .havn-wb-inspecting .havn-wb-editor { display: none !important; }
+  .havn-wb-inspector { width: auto !important; flex: 1 1 auto !important; border-left: none !important; }
+  .havn-wb-actions { gap: 6px !important; padding: 6px 8px !important; }
+  .havn-wb-actions > span { flex: 1 0 100% !important; }
+  .havn-wb-actions > button { flex: 1 1 auto; padding: 0 8px !important; }
 
   /* Dashboards */
   .havn-dash-head { flex-wrap: wrap; gap: 10px; }
   .havn-dash-toolbar { flex-wrap: wrap !important; height: auto !important; gap: 8px; }
-  .havn-dash-tools { flex-wrap: wrap; }
+  .havn-dash-tools { flex: 1 1 100% !important; min-width: 0; flex-wrap: wrap; }
+  .havn-dash-tools select { flex: 1 1 150px; min-width: 150px; }
   /* A link among buttons is as tall as they are. */
   .havn-tool-link { min-height: 40px; }
 
@@ -191,8 +207,18 @@
 
   .havn-dag-zone { width: 40px !important; }
 
-  .havn-run-summary { margin: 6px 8px !important; padding: 8px 12px !important; }
-  .havn-run-summary > * { margin-bottom: 4px !important; }
+  /* Run result: two short rows, since it sits over every page until dismissed. */
+  .havn-run-summary {
+    margin: 4px 8px !important; padding: 4px 10px 6px !important;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px;
+  }
+  .havn-run-summary > * { margin-bottom: 0 !important; }
+  .havn-run-summary-head { display: contents !important; }
+  .havn-run-summary-actions { margin-left: auto; order: 1; }
+  .havn-run-summary-actions > button:not(:last-child) { display: none; }
+  .havn-run-summary-dismiss { order: 2; }
+  .havn-run-summary-stats { order: 3; flex: 1 0 100%; gap: 2px 14px !important; }
+  .havn-run-summary-failures { order: 4; flex: 1 0 100%; }
 
   /* Runs: two lines a run, sorted by time. */
   .havn-run-filters { flex-wrap: wrap; }

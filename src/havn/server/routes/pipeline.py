@@ -1004,7 +1004,9 @@ def get_pipeline_runs(request: Request, conn: DbConn, limit: int = 50) -> list[d
         """
         SELECT
             pipeline_run_id,
-            MIN(run_type) AS run_type,
+            -- A run of more than one kind of step is a pipeline run: MIN() over
+            -- the names called it "export", the first in the alphabet.
+            CASE WHEN COUNT(DISTINCT run_type) > 1 THEN 'pipeline' ELSE MIN(run_type) END AS run_type,
             -- The first thing the run built, not MIN(target): that is just
             -- the alphabetically first model, so every whole-DAG run was
             -- labelled "bronze.accounts" or similar.

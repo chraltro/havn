@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useActiveHint } from "./HintSystem";
+import { PHONE_QUERY } from "./usePhone";
 
 /**
  * Contextual hint card — renders the currently active hint near its target element.
@@ -20,11 +21,22 @@ export default function Hint({ onNavigate, page }) {
       return;
     }
 
-    const target = activeHint.target
+    let target = activeHint.target
       ? document.querySelector(activeHint.target)
       : null;
+    // A target with nothing in it (a result card that has gone away) is no place
+    // to point at: the card would sit over whatever is next to it.
+    if (target && target.getBoundingClientRect().height === 0) target = null;
 
     if (!target && !activeHint.action) {
+      setPos(null);
+      setVisible(false);
+      return;
+    }
+
+    // A phone has no free corner: wherever the card goes it covers the
+    // controls of the page for as long as it shows.
+    if (window.matchMedia?.(PHONE_QUERY)?.matches) {
       setPos(null);
       setVisible(false);
       return;

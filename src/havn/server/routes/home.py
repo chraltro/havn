@@ -12,6 +12,7 @@ import duckdb
 
 import logging
 import os
+import re
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -29,8 +30,12 @@ from havn.server.deps import (
     _require_permission,
     ensure_meta_table,
 )
+from havn.templates import files_beside_the_sample
 
 logger = logging.getLogger("havn.server")
+
+# The line a failed build named, as in "pre-build validation (line 26): ...".
+_NAMED_LINE = re.compile(r"\(line (\d+)\)")
 
 router = APIRouter()
 
@@ -77,7 +82,7 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
 
     result: dict[str, Any] = {
         "project_name": config.name,
-        "is_sample": config.sample,
+        "is_sample": config.sample and not files_beside_the_sample(project_dir),
         "has_data": False,
         "tiles": {
             "models": {"total": len(models), "changed": 0, "never_built": 0, "up_to_date": 0},
@@ -194,8 +199,10 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
         model = by_name.get(target)
         if model is not None:
             failing_models.add(target)
+        at_line = _NAMED_LINE.search((error or "").splitlines()[0]) if error else None
         attention.append({
             "kind": "build",
+            "line": int(at_line.group(1)) if at_line else None,
             "severity": "error",
             "title": f"{'Build' if run_type == 'transform' else (run_type or 'Run').capitalize()} failed: {target}",
             "subject": target,

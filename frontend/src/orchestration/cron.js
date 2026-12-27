@@ -162,7 +162,7 @@ function nextRuns(expr, count = 5, maxMinutes = 60 * 24 * 400) {
 // common cases; falls back to the raw expression for anything it can't
 // summarize.
 export function describeCron(expr) {
-  if (!expr || !expr.trim()) return "No schedule \u2014 on-demand only";
+  if (!expr || !expr.trim()) return "No schedule, runs on demand only";
   // Interval schedules route to their own describer
   if (isIntervalSchedule(expr)) {
     const desc = describeInterval(expr);

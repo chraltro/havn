@@ -39,6 +39,7 @@ events. Nothing here imports from ``havn.server``.
 from __future__ import annotations
 
 import logging
+import re
 import queue
 import threading
 import time
@@ -64,6 +65,8 @@ from havn.engine.pipeline_plan import (
 from havn.engine.write_queue import cursor_for
 
 logger = logging.getLogger("havn.pipeline")
+
+_FOLLOWS_A_FAILED_PARENT = re.compile(r"upstream (\S+) failed to bind")
 
 
 EventSink = Callable[[str, dict], None]
@@ -205,6 +208,7 @@ class _Run:
         self.sleep = sleep
         self.max_workers: int = max(1, int(max_workers))
         self.tally = _Tally()
+        self._gate_errors: dict[str, tuple[str, int | None]] = {}
         self.result = RunResult(run_id=run_id)
         self.started = time.perf_counter()
         self.numbers: dict[str, int] = {}
@@ -420,6 +424,7 @@ class _Run:
             if not run_prebuild_gate(self.conn, models, self._emit_validation,
                                      project_dir=self.project_dir):
                 tally.gate_failed = tally.has_error = True
+                self._log_gate_failures(main)
                 if step is not None:
                     step.ok, step.error, step.results = False, "pre-build validation failed", {}
                     self.emit("step_end", index=phase.index, action=phase.action, ok=False,
@@ -638,6 +643,7 @@ class _Run:
                 if live and not run_prebuild_gate(self.conn, live, self._emit_validation,
                                                   project_dir=self.project_dir):
                     tally.gate_failed = True
+                    self._log_gate_failures(main)
             return not tally.gate_failed
 
         def submit_ready() -> None:
@@ -755,7 +761,37 @@ class _Run:
         return failures, step_error
 
     def _emit_validation(self, event: str, data: dict) -> None:
+        if data.get("severity") == "error" and data.get("model"):
+            # The first finding says what is wrong; a later one may add where.
+            message, line = self._gate_errors.get(data["model"], (str(data.get("message") or ""), None))
+            self._gate_errors[data["model"]] = (message, line if line is not None else data.get("line"))
         self.emit(event, **data)
+
+    def _log_gate_failures(self, main: Any) -> None:
+        """Write what the pre-build check refused to the run history.
+
+        Nothing is built when the check fails, so without this the run leaves
+        no trace of why it stopped: Runs and Home showed the scripts before it
+        and nothing else.
+        """
+        from havn.engine.database import log_run
+
+        found, self._gate_errors = self._gate_errors, {}
+        for name, (message, line) in found.items():
+            # A model that only failed because one above it did is held back,
+            # as it would have been had the build got that far.
+            above = _FOLLOWS_A_FAILED_PARENT.search(message)
+            try:
+                if above:
+                    log_run(main, "transform", name, "skipped", 0, 0,
+                            error=f"upstream blocked: {above.group(1)} failed pre-build validation",
+                            pipeline_run_id=self.run_id)
+                    continue
+                log_run(main, "transform", name, "error", 0, 0,
+                        error=f"pre-build validation{f' (line {line})' if line is not None else ''}: {message}",
+                        pipeline_run_id=self.run_id)
+            except Exception:
+                logger.debug("Could not record the validation failure of %s", name, exc_info=True)
 
     @staticmethod
     def _step_results(phase: _Phase, outcomes: dict[str, dict]):

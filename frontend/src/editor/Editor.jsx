@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import "./providers";
 import MonacoEditor from "@monaco-editor/react";
+import { useTypedText } from "./useTypedText";
 import { useTheme } from "../ThemeProvider";
 import { api } from "../api";
 import { packageOfPath } from "../FileTree";
@@ -10,10 +11,15 @@ import { getModelsCache, seedColumnsFromBind, getCtes } from "./caches";
 import { defineHavnThemes } from "./monacoThemes";
 import { renameTargetAt, qualifierBefore, extractTableRefs, cteLocalNames, pickActiveCte } from "./references";
 import { styles } from "./styles";
+import usePhone from "../usePhone";
 import { ColumnReferencesPanel } from "./ColumnReferencesPanel";
 import { BlockerDialog, TargetDialog } from "./RenameDialogs";
 
+const JUMP_SETTLE_MS = 1500;
+const shownJumps = new WeakSet();
+
 export default function Editor({ content, language, onChange, activeFile, dirty, onReloadFile, onMount, goToLine, onFormat, onPreview, onOpenModel, onPreviewCte, onStatus }) {
+  const phone = usePhone();
   const { themeId } = useTheme();
   const monacoTheme = `havn-${themeId}`;
   const editorRef = useRef(null);
@@ -30,6 +36,7 @@ export default function Editor({ content, language, onChange, activeFile, dirty,
   onStatusRef.current = onStatus;
   const contentRef = useRef(content);
   contentRef.current = content;
+  const [editorText, reportText] = useTypedText(content, activeFile, onChange);
   const activeFileRef = useRef(activeFile);
   activeFileRef.current = activeFile;
 
@@ -329,13 +336,24 @@ export default function Editor({ content, language, onChange, activeFile, dirty,
     if (cte) onPreviewCteRef.current(cte.preview_sql, cte.name);
   }
 
+  // A jump to a line is asked for once but may arrive before the editor is on
+  // the page (the jump came from another tab), and the bars around the editor
+  // settle after the file opens, which on a phone halves it and leaves the line
+  // out of view. So the jump waits for the editor and holds the line until the
+  // layout has come to rest.
   useEffect(() => {
-    if (!goToLine || !editorRef.current) return;
+    const editor = editorRef.current;
+    if (!goToLine || !editor || shownJumps.has(goToLine)) return;
+    shownJumps.add(goToLine);
     const { line, col } = goToLine;
-    editorRef.current.revealLineInCenter(line);
-    editorRef.current.setPosition({ lineNumber: line, column: col || 1 });
-    editorRef.current.focus();
-  }, [goToLine]);
+    const show = () => editor.revealLineInCenter(line);
+    show();
+    editor.setPosition({ lineNumber: line, column: col || 1 });
+    editor.focus();
+    const layout = editor.onDidLayoutChange?.(show);
+    const settled = setTimeout(() => layout?.dispose(), JUMP_SETTLE_MS);
+    return () => { clearTimeout(settled); layout?.dispose(); };
+  }, [goToLine, monacoReady]);
 
   if (!activeFile) {
     return (
@@ -361,7 +379,7 @@ export default function Editor({ content, language, onChange, activeFile, dirty,
 
   // Adjust Monaco options based on file size for performance
   const contentLen = (content || "").length;
-  const disableMinimap = contentLen > 500_000;    // > 500KB
+  const disableMinimap = phone || contentLen > 500_000;    // a phone has no width to spare; > 500KB is slow
   const disableFolding = contentLen > 1_000_000;  // > 1MB
 
   // Installed package files are still editable -- sometimes you need a quick
@@ -375,8 +393,9 @@ export default function Editor({ content, language, onChange, activeFile, dirty,
       height="100%"
       language={language}
       path={modelUriFor(activeFile)}
-      value={content}
-      onChange={(val) => onChange(val || "")}
+      value={editorText}
+      defaultValue={content}
+      onChange={reportText}
       theme={monacoTheme}
       beforeMount={handleBeforeMount}
       onMount={(editor, monaco) => handleEditorMount(editor, monaco)}
@@ -386,6 +405,7 @@ export default function Editor({ content, language, onChange, activeFile, dirty,
         hover: { above: false },
         fontSize: 13,
         lineNumbers: "on",
+        lineNumbersMinChars: phone ? 2 : 5,
         renderLineHighlight: "all",
         scrollBeyondLastLine: false,
         wordWrap: "on",
@@ -398,7 +418,7 @@ export default function Editor({ content, language, onChange, activeFile, dirty,
         fontFamily: "var(--havn-font-mono)",
         quickSuggestions: true,
         suggestOnTriggerCharacters: true,
-        folding: !disableFolding,
+        folding: !phone && !disableFolding,
       }}
     />
   );

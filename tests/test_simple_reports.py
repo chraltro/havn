@@ -59,6 +59,19 @@ def share(c, who: dict, rid: str, days: int = 30) -> tuple[dict, str]:
     return r.json()["link"], r.json()["path"].removeprefix("/r/")
 
 
+def test_a_new_report_is_in_the_name_of_the_company_the_books_belong_to(c, team):
+    folder = team["project"] / ".havn" / "wizard"
+    folder.mkdir(parents=True, exist_ok=True)
+    known = json.loads((folder / "connections.json").read_text()) if (folder / "connections.json").exists() else {}
+    books = {"connector": "tripletex", "company": {"id": "1", "name": "Nordlys  Arbeidsklær AS", "org_number": "915273846"}}
+    (folder / "connections.json").write_text(json.dumps({**known, "books": books}))
+    assert c.get("/api/simple/reports/new", headers=h(team, "ed")).json()["company"] == "Nordlys Arbeidsklær AS"
+    # Two companies connected: neither is the obvious one, so the workspace's name stands.
+    other = {"connector": "fiken", "company": {"id": "2", "name": "Fjell Data AS"}}
+    (folder / "connections.json").write_text(json.dumps({**known, "books": books, "other": other}))
+    assert c.get("/api/simple/reports/new", headers=h(team, "ed")).json()["company"] == "shop"
+
+
 def test_a_new_report_starts_from_the_last_closed_month(c, team):
     from havn.engine.wizard import meeting, periods
 

@@ -308,7 +308,7 @@ export interface Home {
   /** Ready questions that have no saved answer yet, as a person asks them. */
   ready?: { id: string; text: string }[];
   answers: AnswerCard[];
-  open_sessions: { id: string; kind: string; state: string; updated_at: string }[];
+  open_sessions: { id: string; kind: string; state: string; updated_at: string; about?: string | null }[];
   /** Drafts a schedule made that nobody has prepared yet. */
   review?: (ReportCard & { refresh_failed: boolean })[];
 }
@@ -332,6 +332,8 @@ export interface Answer {
     assumptions: string[];
     /** The tables it is read from. */
     sources?: string[];
+    /** The table the answer is in outside this view, and the file an engineer changes it in. */
+    outside?: { table: string; file: string | null } | null;
   };
   headline: Headline | null;
   explanation?: Explanation | null;

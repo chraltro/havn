@@ -331,9 +331,14 @@ describe("one tile", () => {
       form: "table", value: 2529544, of: null, picture: null, points: [],
       table: { columns: [{ name: "kunde", type: "VARCHAR", label: "Kunde" }, { name: "utestaende", type: "DOUBLE", label: "Utestående" }], rows, row_count: 20, truncated: false },
     } as Partial<TileData>);
-    const { container } = show(<Tile tile={owed} plain />);
-    expect(container.querySelectorAll("tbody tr")).toHaveLength(3);
-    expect(plain(container.textContent)).toContain("Viser 3 av 20 rader.");
+    const wide = show(<Tile tile={owed} plain />);
+    expect(wide.container.querySelectorAll("tbody tr")).toHaveLength(6);
+    expect(plain(wide.container.textContent)).toContain("Viser 6 av 20 rader.");
+    cleanup();
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), addEventListener: () => {}, removeEventListener: () => {} }));
+    const phone = show(<Tile tile={owed} plain />);
+    expect(phone.container.querySelectorAll("tbody tr")).toHaveLength(3);
+    expect(plain(phone.container.textContent)).toContain("Viser 3 av 20 rader.");
   });
 
   it("says why it has no number", () => {

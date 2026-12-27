@@ -63,7 +63,7 @@ describe("SettingsPanel", () => {
     const nightly = (await screen.findByText("nightly")).closest("tr");
     expect(nightly.textContent).toContain(new Date("2026-03-03T06:00:01Z").toLocaleString());
     expect(nightly.textContent).toContain("failed");
-    expect(screen.getByText("often").closest("tr").textContent).toContain("——");
+    expect(screen.getByText("often").closest("tr").textContent).toContain("––");
   });
 
   it("asks before overwriting a secret that already exists", async () => {

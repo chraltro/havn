@@ -131,6 +131,21 @@ def test_home_after_build(client, project):
     assert data["layers"][-1]["models"][0]["status"] == "failing"
 
 
+def test_home_opens_a_failed_build_at_the_line_it_named(client, project):
+    from havn.engine.database import ensure_meta_table, log_run
+
+    conn = duckdb.connect(str(project / "warehouse.duckdb"))
+    ensure_meta_table(conn)
+    log_run(conn, "transform", "gold.report", "error",
+            error="pre-build validation (line 3): Column 'nope' not found in table 'bronze.orders'")
+    log_run(conn, "transform", "bronze.orders", "error", error="Binder Error: something else")
+    conn.close()
+    builds = {a["subject"]: a for a in client.get("/api/home").json()["attention"] if a["kind"] == "build"}
+    assert builds["gold.report"]["line"] == 3
+    assert builds["gold.report"]["path"] == "transform/gold/report.sql"
+    assert builds["bronze.orders"]["line"] is None
+
+
 def test_home_marks_edited_models_changed(client, project):
     client.post("/api/transform", json={"force": True})
     f = project / "transform" / "gold" / "report.sql"

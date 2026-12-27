@@ -206,11 +206,17 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
             **kept,
             "ready": _ready_questions(conn, locale) if _has(user, "write", "execute") else [],
             "open_sessions": [
-                {"id": s.id, "kind": s.kind, "state": s.state, "updated_at": s.updated_at}
+                {"id": s.id, "kind": s.kind, "state": s.state, "updated_at": s.updated_at, "about": _about(s)}
                 for s in sessions.list_open(project_dir, str(user.get("username"))) if s.kind not in ("explain_answer", "draft_report")
             ],
             "review": drafts_to_review(conn, user),
         }
+
+
+def _about(session) -> str | None:
+    """The user's own words for what an unfinished piece of work is about, so two of a kind can be told apart."""
+    words = " ".join(str(session.data.get("goal") or session.data.get("title") or "").split())
+    return (words if len(words) <= 80 else words[:79].rstrip() + "…") or None
 
 
 def _home(conn, user: dict, locale: str) -> dict:
@@ -371,6 +377,7 @@ def _answer_page(conn, a: dict, user: dict, locale: str) -> dict:
             "steps": list(pick(a.get("steps"), locale) or []),
             "assumptions": list(pick(a.get("assumptions"), locale) or []),
             "sources": list(a.get("sources") or []),
+            "outside": _outside(a, metrics, user),
             "origin": a.get("origin"),
             "created_at": a.get("created_at"),
         },
@@ -395,6 +402,25 @@ def _answer_page(conn, a: dict, user: dict, locale: str) -> dict:
                 "ask": _has(user, "write", "execute"),
                 "explain": text is None and head is not None and _has(user, "write", "execute") and _can_explain(conn, a, user)},
     }
+
+
+def _outside(a: dict, metrics: dict, user: dict) -> dict | None:
+    """Where the answer is found outside this view: its table in Excel, Power BI and Tableau, and the file an engineer changes."""
+    from havn.engine.transform.discovery import discover_all_models
+    from havn.engine.wizard.access import is_simple_only
+
+    names = (a.get("spec") or {}).get("metrics") or []
+    metric = metrics.get(names[0]) if names else None
+    table = getattr(metric, "model", None) or next(iter(reversed(a.get("models") or [])), None)
+    if not table:
+        return None
+    file = None
+    if _has(user, "write") and not is_simple_only(user):
+        project_dir = _get_project_dir()
+        model = next((m for m in discover_all_models(project_dir, _get_config()) if m.full_name.lower() == str(table).lower()), None)
+        if model is not None and model.path.is_relative_to(project_dir):
+            file = model.path.relative_to(project_dir).as_posix()
+    return {"table": str(table), "file": file}
 
 
 def _can_explain(conn, a: dict, user: dict) -> bool:

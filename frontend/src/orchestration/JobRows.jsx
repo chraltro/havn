@@ -9,7 +9,7 @@ import { parseSelector, buildSelector } from "./targetSelectors";
 /* History sparkline: last 10 runs as colored dots --------------------- */
 function Sparkline({ runs }) {
   if (!runs || runs.length === 0) {
-    return <span style={{ color: "var(--havn-text-dim)", fontSize: 11 }}>—</span>;
+    return <span style={{ color: "var(--havn-text-dim)", fontSize: 11 }}>–</span>;
   }
   const dots = runs.slice(-10);
   const maxMs = Math.max(...dots.map((r) => r.duration_ms || 0), 1);
@@ -137,7 +137,7 @@ export function JobTableRow({ job, onRun, onEdit, onClone, onDelete, onToggle, o
               {formatAbsolute(job.next_run)}
             </div>
           </div>
-        ) : <span style={{ color: "var(--havn-text-dim)", fontSize: 11 }}>—</span>}
+        ) : <span style={{ color: "var(--havn-text-dim)", fontSize: 11 }}>–</span>}
       </td>
       <td style={{ ...s.td, textAlign: "right" }}>
         <div style={{ display: "flex", gap: 4, justifyContent: "flex-end" }}>

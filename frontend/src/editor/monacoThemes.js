@@ -38,8 +38,8 @@ function buildMonacoTheme(themeEntry) {
       { token: "number", foreground: normHex(v["--havn-purple"]).slice(1) },
       { token: "number.sql", foreground: normHex(v["--havn-purple"]).slice(1) },
       // Comments
-      { token: "comment", foreground: normHex(v["--havn-text-dim"]).slice(1), fontStyle: "italic" },
-      { token: "comment.sql", foreground: normHex(v["--havn-text-dim"]).slice(1), fontStyle: "italic" },
+      { token: "comment", foreground: normHex(v["--havn-text-dim"]).slice(1) },
+      { token: "comment.sql", foreground: normHex(v["--havn-text-dim"]).slice(1) },
       // Identifiers / default
       { token: "identifier", foreground: normHex(v["--havn-text"]).slice(1) },
       { token: "identifier.sql", foreground: normHex(v["--havn-text"]).slice(1) },
@@ -54,7 +54,7 @@ function buildMonacoTheme(themeEntry) {
       // Python-specific tokens
       { token: "keyword.python", foreground: normHex(v["--havn-accent"]).slice(1), fontStyle: "bold" },
       { token: "string.python", foreground: normHex(v["--havn-green"]).slice(1) },
-      { token: "comment.python", foreground: normHex(v["--havn-text-dim"]).slice(1), fontStyle: "italic" },
+      { token: "comment.python", foreground: normHex(v["--havn-text-dim"]).slice(1) },
       { token: "number.python", foreground: normHex(v["--havn-purple"]).slice(1) },
       { token: "identifier.python", foreground: normHex(v["--havn-text"]).slice(1) },
       { token: "delimiter.python", foreground: normHex(v["--havn-text-secondary"]).slice(1) },
@@ -63,7 +63,7 @@ function buildMonacoTheme(themeEntry) {
       { token: "type.yaml", foreground: normHex(v["--havn-accent"]).slice(1) },
       { token: "string.yaml", foreground: normHex(v["--havn-green"]).slice(1) },
       { token: "number.yaml", foreground: normHex(v["--havn-purple"]).slice(1) },
-      { token: "comment.yaml", foreground: normHex(v["--havn-text-dim"]).slice(1), fontStyle: "italic" },
+      { token: "comment.yaml", foreground: normHex(v["--havn-text-dim"]).slice(1) },
     ],
     colors: {
       "editor.background": normHex(v["--havn-bg-tertiary"]),

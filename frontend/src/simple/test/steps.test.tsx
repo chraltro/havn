@@ -105,6 +105,7 @@ describe("choice", () => {
     await user.click(button("Fortsett"));
     expect(send).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox")).toHaveFocus();
+    expect(screen.getByRole("alert")).toHaveTextContent("Velg et av valgene over, eller skriv ditt eget her.");
     await user.type(screen.getByLabelText("Med egne ord"), " Fiken {Enter}");
     expect(send).toHaveBeenCalledExactlyOnceWith("continue", { selected: [] }, "Fiken");
   });

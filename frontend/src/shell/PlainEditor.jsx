@@ -4,6 +4,7 @@ import { SortableTable } from "./pages";
 import { shownFile } from "./useEditorPreview";
 import ExportFileView from "../ExportFileView";
 import { api } from "../api";
+import usePhone from "../usePhone";
 
 const VIEW_WORDS = { loading: "Loading the file\u2026", failed: "The file is no longer kept. Run the preview again.", open: "Open the PDF in a tab of its own" };
 
@@ -27,15 +28,19 @@ export function PlainEditor({
   previewHeight, onPreviewResize, onPreviewResizeStart, preview, setPreview, previewError,
   setPreviewError, previewRunning, editorElement,
 }) {
+  // A phone has room for the code or for what the preview made, not both:
+  // while a preview is open it has the pane, and closing it brings the code back.
+  const phone = usePhone();
+  const previewing = Boolean(preview || previewError || previewRunning);
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-      <div style={{ flex: 1, overflow: "hidden", minHeight: 0 }}>
+      <div style={{ flex: 1, overflow: "hidden", minHeight: 0, display: phone && previewing ? "none" : undefined }}>
         {editorElement}
       </div>
-      {(preview || previewError || previewRunning) && (
+      {previewing && (
         <>
-          <ResizeHandle direction="vertical" label="Resize preview" onResize={(d) => onPreviewResize(-d)} onResizeStart={onPreviewResizeStart} />
-          <div style={{ height: previewHeight, flexShrink: 0, borderTop: "1px solid var(--havn-border)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+          {!phone && <ResizeHandle direction="vertical" label="Resize preview" onResize={(d) => onPreviewResize(-d)} onResizeStart={onPreviewResizeStart} />}
+          <div style={{ ...(phone ? { flex: 1, minHeight: 0 } : { height: previewHeight, flexShrink: 0 }), borderTop: "1px solid var(--havn-border)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
             <div style={{ padding: "4px 12px", fontSize: "11px", color: "var(--havn-text-secondary)", borderBottom: "1px solid var(--havn-border)", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0 }}>
               <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", minWidth: 0 }}>
                 {!previewRunning && !previewError && (preview.files || []).map((f) => (
@@ -51,7 +56,7 @@ export function PlainEditor({
                   {previewRunning ? "Running\u2026" : previewError ? "Error" : summary(preview)}
                 </span>
               </span>
-              <button onClick={() => { setPreview(null); setPreviewError(null); }} style={{ background: "none", border: "none", color: "var(--havn-text-dim)", cursor: "pointer", fontSize: "14px", lineHeight: 1 }} aria-label="Close preview">{"\u00D7"}</button>
+              <button onClick={() => { setPreview(null); setPreviewError(null); }} style={{ background: "none", border: "none", color: phone ? "var(--havn-accent)" : "var(--havn-text-secondary)", cursor: "pointer", fontSize: phone ? "12px" : "14px", lineHeight: 1, whiteSpace: "nowrap", flexShrink: 0 }} aria-label="Close preview">{phone ? "Show code" : "\u00D7"}</button>
             </div>
             {/* The table (fill mode) is the only scroller here, so its
                 header stays pinned; an error message scrolls itself. */}

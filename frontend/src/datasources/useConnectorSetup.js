@@ -93,7 +93,7 @@ export function useConnectorSetup({ addOutput, onDataChanged, setView, setHintTr
         selectedResources.length > 0 ? selectedResources : null,
         connTargetSchema, schedule || null,
       );
-      addOutput("info", `Connector "${result.connection_name}" set up — ${result.tables.length} tables, script: ${result.script_path}`);
+      addOutput("info", `Connector "${result.connection_name}" set up: ${result.tables.length} tables, script: ${result.script_path}`);
       setHintTrigger("firstConnectorDone", true);
       onDataChanged?.();
       await loadData();

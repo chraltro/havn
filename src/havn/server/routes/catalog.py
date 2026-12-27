@@ -22,6 +22,7 @@ from havn.server.deps import (
     _set_active_env,
     invalidate_config_cache,
 )
+from havn.templates import files_beside_the_sample, name_a_few
 
 router = APIRouter()
 
@@ -355,7 +356,7 @@ def get_overview(request: Request, conn: DbConnReadOnlyOptional) -> dict:
 
     config = _get_config()
     result["project_name"] = config.name
-    result["is_sample"] = config.sample
+    result["is_sample"] = config.sample and not files_beside_the_sample(_get_project_dir())
     result["streams"] = {
         name: {"description": s.description, "schedule": s.schedule}
         for name, s in config.streams.items()
@@ -493,6 +494,14 @@ def clear_sample_project(request: Request) -> dict:
     from havn.server.deps import invalidate_config_cache, reset_shared_conn
 
     project_dir = _get_project_dir()
+    own = files_beside_the_sample(project_dir)
+    if own:
+        raise HTTPException(
+            409,
+            f"This project has files of its own next to the sample ({name_a_few(own)}). "
+            "Starting fresh would delete them, so it is refused here. "
+            "Delete the sample files you no longer want from the file list.",
+        )
 
     # Close shared DB connection before deleting the file
     reset_shared_conn()

@@ -4,10 +4,11 @@ import { S } from "./styles";
 export function TableToolbar({
   columns, hiddenCols, setHiddenCols, wrapText, setWrapText, showFilters, setShowFilters,
   selectedRows, showColumnMenu, setShowColumnMenu, columnMenuRef, columnMenuBtnRef,
-  handleExportSelected, showSelectCol,
+  handleExportSelected, showSelectCol, lead, tail,
 }) {
   return (
     <div style={S.toolbar}>
+      {lead && <div style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{lead}</div>}
       <button
         style={S.toolbarBtn}
         onClick={() => setShowFilters((v) => !v)}
@@ -27,7 +28,7 @@ export function TableToolbar({
           Export Selected ({selectedRows.size})
         </button>
       )}
-      <div style={{ marginLeft: "auto", position: "relative" }}>
+      <div style={{ marginLeft: lead ? 0 : "auto", position: "relative" }}>
         <button
           ref={columnMenuBtnRef}
           style={S.toolbarBtn}
@@ -60,6 +61,7 @@ export function TableToolbar({
           </div>
         )}
       </div>
+      {tail}
     </div>
   );
 }

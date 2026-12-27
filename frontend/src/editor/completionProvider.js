@@ -68,7 +68,7 @@ export function registerCompletion(monaco) {
                   label: c.name,
                   kind: monaco.languages.CompletionItemKind.Field,
                   insertText: c.name,
-                  detail: `${aliasRef.schema}.${aliasRef.table} — ${c.type}`,
+                  detail: `${c.type} in ${aliasRef.schema}.${aliasRef.table}`,
                   range: {
                     startLineNumber: position.lineNumber,
                     startColumn: position.column - partial.length,
@@ -145,7 +145,7 @@ export function registerCompletion(monaco) {
               label: col.name,
               kind: monaco.languages.CompletionItemKind.Field,
               insertText: col.name,
-              detail: `${col.type} — ${col.source}`,
+              detail: `${col.type} from ${col.source}`,
               range: {
                 startLineNumber: position.lineNumber,
                 startColumn: position.column - partial.length,

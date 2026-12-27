@@ -58,6 +58,10 @@ def env(tmp_path):
     c.execute("INSERT INTO _havn.run_log (run_id, pipeline_run_id, run_type, target, status, started_at, duration_ms, "
               "rows_affected) VALUES (uuid()::VARCHAR, 'run-0', 'ingest', 'ingest/load.py', 'success', "
               "now() - INTERVAL 3 HOUR, 10, 15)")
+    for kind, target in (("ingest", "ingest/load.py"), ("transform", "gold.plain"), ("export", "export/send.py")):
+        c.execute("INSERT INTO _havn.run_log (run_id, pipeline_run_id, run_type, target, status, started_at, "
+                  "duration_ms) VALUES (uuid()::VARCHAR, 'run-whole', ?, ?, 'success', now() - INTERVAL 8 HOUR, 10)",
+                  [kind, target])
     for model, rows in (("gold.v_people", 3), ("gold.plain", 7)):
         c.execute("INSERT INTO _havn.assertion_results (id, model_path, expression, passed, detail, checked_at, severity) "
                   "VALUES (uuid()::VARCHAR, ?, ?, false, ?, now(), 'error')",
@@ -123,6 +127,12 @@ def test_sums_leave_the_filtered_tables_out(env):
     assert by(whole["schemas"], "name")["landing"]["total_rows"] == 8
     assert by(seen["schemas"], "name")["gold"]["total_rows"] == 7
     assert seen["total_rows"] == 12 and whole["total_rows"] == 18
+
+
+def test_a_run_of_several_kinds_of_step_is_a_pipeline_run(env):
+    runs = by(read(env, "admin", "/api/history/runs"), "pipeline_run_id")
+    assert runs["run-whole"]["run_type"] == "pipeline"
+    assert runs["run-2"]["run_type"] == "transform" and runs["run-0"]["run_type"] == "ingest"
 
 
 def test_run_history_keeps_the_rows_of_a_filtered_table_back(env):

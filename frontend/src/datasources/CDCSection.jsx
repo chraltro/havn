@@ -58,17 +58,17 @@ export function CDCSection({ addOutput }) {
         <tbody>
           {cdcStatus.map((c, i) => (
             <tr key={i}>
-              <td style={tdStyle}>{c.connector || c.name || '—'}</td>
-              <td style={tdStyle}>{c.table || c.table_name || '—'}</td>
+              <td style={tdStyle}>{c.connector || c.name || '–'}</td>
+              <td style={tdStyle}>{c.table || c.table_name || '–'}</td>
               <td style={tdStyle}>
                 <span style={{
                   padding: '2px 8px', borderRadius: 4, fontSize: 11,
                   background: 'var(--havn-bg-tertiary)', color: 'var(--havn-accent)'
-                }}>{c.cdc_mode || c.mode || '—'}</span>
+                }}>{c.cdc_mode || c.mode || '–'}</span>
               </td>
-              <td style={tdStyle}><code style={{ fontSize: 12 }}>{c.watermark || c.high_watermark || '—'}</code></td>
-              <td style={tdStyle}>{c.last_sync || c.synced_at || '—'}</td>
-              <td style={tdStyle}>{c.rows_synced != null ? c.rows_synced.toLocaleString() : '—'}</td>
+              <td style={tdStyle}><code style={{ fontSize: 12 }}>{c.watermark || c.high_watermark || '–'}</code></td>
+              <td style={tdStyle}>{c.last_sync || c.synced_at || '–'}</td>
+              <td style={tdStyle}>{c.rows_synced != null ? c.rows_synced.toLocaleString() : '–'}</td>
               <td style={tdStyle}>
                 {confirmReset === (c.connector || c.name) ? (
                   <span style={{ display: 'flex', gap: 4 }}>

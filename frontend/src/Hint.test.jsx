@@ -10,10 +10,15 @@ function Trigger({ name }) {
   return null;
 }
 
-const show = (name, target) => render(
+// jsdom lays nothing out, so the target is given the size it would have on a page.
+const sized = (height) => (el) => {
+  if (el) el.getBoundingClientRect = () => ({ top: 100, left: 100, right: 300, bottom: 100 + height, width: 200, height });
+};
+
+const show = (name, target, height = 40) => render(
   <HintProvider>
     <Trigger name={name} />
-    {target && <div data-havn-hint={target} data-testid="target">target</div>}
+    {target && <div ref={sized(height)} data-havn-hint={target} data-testid="target">target</div>}
     <Hint onNavigate={() => {}} />
   </HintProvider>,
 );
@@ -24,6 +29,21 @@ describe("Hint", () => {
   it("shows a hint next to its target", () => {
     show("dagOpened", "dag-canvas");
     expect(screen.getByRole("status")).toHaveTextContent("double-click it to open its file");
+  });
+
+  it("does not point at a target that has nothing in it", () => {
+    show("dagOpened", "dag-canvas", 0);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("stays away on a phone, where it would cover the controls of the page", () => {
+    vi.stubGlobal("matchMedia", (query) => ({ matches: query.includes("max-width"), addEventListener: () => {}, removeEventListener: () => {} }));
+    try {
+      show("dagOpened", "dag-canvas");
+      expect(screen.queryByRole("status")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("hides an explanation of something that is not on the page", () => {

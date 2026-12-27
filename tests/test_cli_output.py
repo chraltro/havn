@@ -546,6 +546,16 @@ def test_init_accepts_ordinary_names(workdir, name):
     assert f"cd {name}\n" in result.output.replace("\r", "")
 
 
+def test_every_yaml_file_a_new_project_is_given_can_be_read(workdir):
+    import yaml
+
+    assert run("init", "shop").exit_code == 0
+    files = sorted((workdir / "shop").rglob("*.yml"))
+    assert files
+    for path in files:
+        yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
 def test_init_without_a_name_still_creates_my_project(workdir):
     result = run("init", "--empty")
 

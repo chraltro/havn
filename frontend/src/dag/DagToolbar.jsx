@@ -102,7 +102,7 @@ export function DagToolbar({
           style={{
             ...styles.rewindBtn,
             background: rewindMode ? "var(--havn-accent, #3ECFB4)" : "transparent",
-            color: rewindMode ? "var(--havn-bg, #0B0E14)" : "var(--havn-text-secondary)",
+            color: rewindMode ? "var(--havn-on-accent)" : "var(--havn-text-secondary)",
           }}
         >
           Rewind

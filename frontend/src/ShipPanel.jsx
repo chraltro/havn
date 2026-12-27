@@ -510,7 +510,7 @@ function Sparkline({ series, name }) {
                 fill="transparent" onMouseEnter={() => setHover(i)} />
         ))}
       </svg>
-      <div style={s.sparkLegend}><span>- - base</span><span style={{ color: "var(--havn-accent)" }}>— branch</span></div>
+      <div style={s.sparkLegend}><span>- - base</span><span style={{ color: "var(--havn-accent)" }}>─ branch</span></div>
       {cur && (
         <div style={s.sparkTip} role="status">
           <div style={{ color: "var(--havn-text-dim)" }}>{String(cur.bucket).slice(0, 7)}</div>

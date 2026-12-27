@@ -4,7 +4,7 @@ import { useAuth } from "../AuthContext";
 import LoginPage from "../LoginPage";
 import { BarContext, EngineerContext, LocaleContext, useCopy } from "./context";
 import { useLanguage } from "./language";
-import { rememberView, simpleConfig, type SimpleConfig } from "./entry";
+import { lockedToSimple, rememberView, simpleConfig, type SimpleConfig } from "./entry";
 import Heading from "./parts/Heading";
 import Link from "./parts/Link";
 import Notice from "./parts/Notice";
@@ -95,7 +95,7 @@ function useMayEngineer(): boolean {
     (known ? Promise.resolve(known) : api.getMe()).then(
       (me) => {
         if (stopped) return;
-        const locked = /^(true|1)$/i.test(String(me.attributes?.simple_only));
+        const locked = lockedToSimple(me);
         setOpen(!locked);
         // "/" must not send them to a view where every request is refused.
         if (locked) rememberView("simple");

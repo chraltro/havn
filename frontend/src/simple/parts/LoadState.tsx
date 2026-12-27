@@ -15,7 +15,11 @@ export default function LoadState({ failure, retry }: { failure: Failure | null;
       </Delayed>
     );
   if (failure.kind === "missing") return <Notice title={t("state.missing_title")}>{t("state.missing_text")}</Notice>;
-  if (failure.kind === "refused") return <Notice title={t("state.refused_title")}>{failure.message}</Notice>;
+  if (failure.kind === "refused") {
+    // The server's own words for a missing permission name the permission, which says nothing to the reader.
+    const plain = /^Permission denied\b/i.test(failure.message) ? t("state.refused_text") : failure.message;
+    return <Notice title={t("state.refused_title")}>{plain}</Notice>;
+  }
   return (
     <Notice title={t("state.load_failed_title")} retry={retry}>
       {t("state.load_failed")}

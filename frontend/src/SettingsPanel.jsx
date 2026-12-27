@@ -120,7 +120,7 @@ function SchedulerSection() {
   };
 
   const formatCron = (cron) => {
-    if (!cron) return '—';
+    if (!cron) return '–';
     const parts = cron.split(' ');
     if (parts.length !== 5) return cron;
     const [min, hour, dom, mon, dow] = parts;
@@ -133,7 +133,7 @@ function SchedulerSection() {
   const getLastRun = (streamName) => {
     // Newest first. A job can have the stream's name, and a missed or skipped run never started.
     const last = history.find(h => h.kind === 'stream' && h.name === streamName && h.started_at);
-    if (!last) return { status: '—', time: '—' };
+    if (!last) return { status: '–', time: '–' };
     return { status: last.status, time: new Date(last.started_at).toLocaleString() };
   };
 
@@ -174,7 +174,7 @@ function SchedulerSection() {
               return (
                 <tr key={s.name}>
                   <td style={sec.td}>{s.name}</td>
-                  <td style={sec.td}>{s.description || '—'}</td>
+                  <td style={sec.td}>{s.description || '–'}</td>
                   <td style={sec.td}><code style={sec.code}>{formatCron(s.schedule)}</code></td>
                   <td style={sec.td}>{last.time}</td>
                   <td style={sec.td}>
@@ -516,18 +516,18 @@ function AlertsSection() {
           <tbody>
             {history.map((a, i) => (
               <tr key={i}>
-                <td style={sec.td}>{a.type || a.alert_type || '—'}</td>
-                <td style={sec.td}>{a.channel || '—'}</td>
-                <td style={sec.td} title={a.target || a.webhook_url || ''}>{(a.target || a.webhook_url || '—').slice(0, 30)}</td>
-                <td style={sec.td} title={a.message || ''}>{(a.message || '—').slice(0, 50)}</td>
+                <td style={sec.td}>{a.type || a.alert_type || '–'}</td>
+                <td style={sec.td}>{a.channel || '–'}</td>
+                <td style={sec.td} title={a.target || a.webhook_url || ''}>{(a.target || a.webhook_url || '–').slice(0, 30)}</td>
+                <td style={sec.td} title={a.message || ''}>{(a.message || '–').slice(0, 50)}</td>
                 <td style={sec.td}>
                   <span style={{
                     padding: '2px 8px', borderRadius: 'var(--havn-radius)', fontSize: 11, fontWeight: 500,
                     background: a.status === 'sent' || a.status === 'success' ? 'color-mix(in srgb, var(--havn-green) 15%, transparent)' : 'color-mix(in srgb, var(--havn-red) 15%, transparent)',
                     color: a.status === 'sent' || a.status === 'success' ? 'var(--havn-green)' : 'var(--havn-red)'
-                  }}>{a.status || '—'}</span>
+                  }}>{a.status || '–'}</span>
                 </td>
-                <td style={sec.td}>{a.sent_at || a.created_at || '—'}</td>
+                <td style={sec.td}>{a.sent_at || a.created_at || '–'}</td>
               </tr>
             ))}
           </tbody>

@@ -135,6 +135,19 @@ def test_home(world):
         assert not editor["can_connect"] and editor["can_ask"]
 
 
+def test_unfinished_work_is_listed_with_what_it_was_about(world):
+    from havn.engine.wizard import sessions
+
+    asked = "How   have sales\ndeveloped month by month?"
+    for sid, data in (("ws_" + "a" * 12, {"goal": asked}), ("ws_" + "b" * 12, {"goal": "x" * 200}), ("ws_" + "c" * 12, {})):
+        sessions.save(world["project"], sessions.Session(id=sid, kind="new_question", user="ed", locale="en", data=data))
+    with serve(world["project"]) as c:
+        about = {s["id"]: s["about"] for s in c.get("/api/simple/home", headers=h(world, "ed")).json()["open_sessions"]}
+    assert about["ws_" + "a" * 12] == "How have sales developed month by month?"
+    assert len(about["ws_" + "b" * 12]) == 80 and about["ws_" + "b" * 12].endswith("…")
+    assert about["ws_" + "c" * 12] is None
+
+
 def test_a_ready_question_whose_file_name_is_taken_is_not_offered(world):
     from havn.engine.wizard import library
 
@@ -172,6 +185,27 @@ def test_answer_and_check(world):
         assert r.status_code == 200, r.text
         assert {ch["id"] for ch in r.json()["checks"]} == {"answer_runs", "drill_sums_match", "control_ledger_revenue"}
         assert (world["project"] / f".havn/wizard/checks/{SLUG}.json").is_file()
+
+
+def test_answer_says_where_it_is_found_outside_the_simple_view(world):
+    """The table to open in Excel, Power BI or Tableau for everyone; the file to change for those who may."""
+    with serve(world["project"]) as c:
+        seen = {who: c.get(f"/api/simple/answers/{SLUG}", headers=h(world, who)).json()["answer"]["outside"]
+                for who in ("admin", "ed", "vi")}
+        assert seen["vi"] == {"table": "gold.revenue_by_customer_month", "file": None}
+        assert seen["admin"] == seen["ed"]
+        assert seen["admin"]["table"] == "gold.revenue_by_customer_month"
+        file = seen["admin"]["file"]
+        assert file and file.endswith(".sql") and "\\" not in file
+        assert (world["project"] / file).is_file()
+
+        set_to = c.put("/api/users/ed/attributes", json={"attributes": {"simple_only": "true"}}, headers=h(world, "admin"))
+        assert set_to.status_code == 200, set_to.text
+        try:
+            locked = c.get(f"/api/simple/answers/{SLUG}", headers=h(world, "ed")).json()["answer"]["outside"]
+            assert locked == {"table": "gold.revenue_by_customer_month", "file": None}
+        finally:
+            c.put("/api/users/ed/attributes", json={"attributes": {}}, headers=h(world, "admin"))
 
 
 def _first_row(c, world) -> dict:

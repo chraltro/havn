@@ -106,6 +106,7 @@ export default function Export({ name }: { name: string }) {
 
       <section className="sv-section">
         <h2>{t("exports.files")}</h2>
+        {data.files.length > 0 && !can.fetch && <p className="sv-small">{t("exports.files_withheld")}</p>}
         {data.files.length > 0 ? (
           <ul className="sv-rows sv-open">
             {data.files.map((f) => {

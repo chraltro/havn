@@ -897,9 +897,9 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
               </div>
 
               <div style={{ marginTop: 16, fontSize: 12, color: "var(--havn-text-secondary)" }}>
-                <div>Created by: {dashboard?.created_by || "—"}</div>
-                <div>Created: {dashboard?.created_at || "—"}</div>
-                <div>Updated: {dashboard?.updated_at || "—"}</div>
+                <div>Created by: {dashboard?.created_by || "–"}</div>
+                <div>Created: {dashboard?.created_at || "–"}</div>
+                <div>Updated: {dashboard?.updated_at || "–"}</div>
                 <div>Widgets: {widgets.length}</div>
               </div>
             </div>
@@ -982,7 +982,7 @@ function AddWidgetMenu({ onAdd }) {
     { id: "table", label: "Data Table", desc: "Rows and columns", icon: "≡" },
     { id: "text", label: "Text Note", desc: "Markdown content", icon: "¶" },
     { id: "image", label: "Image", desc: "Embed an image", icon: "🖼" },
-    { id: "divider", label: "Divider", desc: "Horizontal separator", icon: "—" },
+    { id: "divider", label: "Divider", desc: "Horizontal separator", icon: "–" },
   ];
 
   return (

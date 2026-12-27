@@ -63,7 +63,9 @@ class NewSchedule(BaseModel):
 
 
 def _company() -> str:
-    return getattr(_get_config(), "name", None) or _get_project_dir().name
+    from havn.engine.wizard.flows.new_report import report_company
+
+    return report_company(_get_project_dir(), getattr(_get_config(), "name", None) or _get_project_dir().name)
 
 
 def _report_or_404(conn, report_id: str) -> dict:

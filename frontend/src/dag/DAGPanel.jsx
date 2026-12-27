@@ -15,6 +15,9 @@ import { ZoomControls } from "./ZoomControls";
 import { LineagePanel } from "./LineagePanel";
 import useTouchPan from "./useTouchPan";
 
+/** Below this zoom the model names on the nodes can no longer be read. */
+const READABLE_SCALE = 0.7;
+
 // ---------------------------------------------------------------------------
 // Main DAG Panel
 // ---------------------------------------------------------------------------
@@ -115,16 +118,30 @@ export default function DAGPanel({ onOpenFile, showConfirm }) {
     setOffsetY((ch - dagH * clampedScale) / 2);
   }, [layout]);
 
+  // The first view: the whole graph while its names can still be read,
+  // otherwise its start at a size that can (a phone, or a very wide graph).
+  const openView = useCallback(() => {
+    const container = canvasRef.current?.parentElement;
+    if (!layout || !container) return;
+    const cw = container.clientWidth;
+    const ch = container.clientHeight;
+    const fit = Math.min((cw - 80) / layout.width, (ch - 80) / layout.height);
+    if (fit >= READABLE_SCALE) return fitToView();
+    setScale(READABLE_SCALE);
+    setOffsetX(16);
+    setOffsetY(Math.max(16, (ch - layout.height * READABLE_SCALE) / 2));
+  }, [layout, fitToView]);
+
   // Auto fit-to-view on initial render and DAG data changes
   useEffect(() => {
     if (layout && needsFit.current) {
       // Small delay to ensure container has been laid out
       requestAnimationFrame(() => {
-        fitToView();
+        openView();
         needsFit.current = false;
       });
     }
-  }, [layout, fitToView]);
+  }, [layout, openView]);
 
   // Mark that we need to re-fit only on first load (not mode toggles)
   useEffect(() => {

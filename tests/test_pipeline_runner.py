@@ -371,6 +371,55 @@ def test_transform_run_fails_on_error_assertion(tmp_path, run_events):
     assert events[-1]["data"]["status"] == "failed"
 
 
+def test_run_stopped_by_the_check_before_the_build_is_in_the_history(tmp_path, run_events):
+    """Nothing is built, so the history is the only place the reason can be read later."""
+    project = _project(tmp_path, files={
+        "transform/bronze/orders.sql": (
+            "@config materialized=table, schema=bronze\n\n"
+            "SELECT order_id, amont FROM landing.orders\n"
+        ),
+    })
+    run_events(project, "_run_selective_pipeline_thread", ["ingest"], False, project, USER)
+    events = run_events(project, "_run_selective_pipeline_thread", ["transform"], False, project, USER)
+    found = [e["data"] for e in events if e["event"] == "validation" and e["data"]["severity"] == "error"]
+    assert found and found[0]["model"] == "bronze.orders"
+    assert events[-1]["data"]["status"] == "failed"
+    run_id = events[-1]["data"]["pipeline_run_id"]
+    rows = _query(
+        project,
+        "SELECT run_type, target, status, error FROM _havn.run_log WHERE pipeline_run_id = ?",
+        [run_id],
+    )
+    assert len(rows) == 1
+    run_type, target, status, error = rows[0]
+    assert (run_type, target, status) == ("transform", "bronze.orders", "error")
+    assert error.startswith("pre-build validation (line 3): ") and "amont" in error
+
+
+def test_model_below_one_the_check_refused_is_held_back_in_the_history(tmp_path, run_events):
+    project = _project(tmp_path, files={
+        "transform/bronze/orders.sql": (
+            "@config materialized=table, schema=bronze\n\n"
+            "SELECT order_id, amont FROM landing.orders\n"
+        ),
+        "transform/silver/orders.sql": (
+            "@config materialized=table, schema=silver\n\n"
+            "SELECT order_id FROM bronze.orders\n"
+        ),
+    })
+    run_events(project, "_run_selective_pipeline_thread", ["ingest"], False, project, USER)
+    events = run_events(project, "_run_selective_pipeline_thread", ["transform"], False, project, USER)
+    rows = dict(
+        (target, (status, error)) for target, status, error in _query(
+            project,
+            "SELECT target, status, error FROM _havn.run_log WHERE pipeline_run_id = ?",
+            [events[-1]["data"]["pipeline_run_id"]],
+        )
+    )
+    assert rows["bronze.orders"][0] == "error"
+    assert rows["silver.orders"] == ("skipped", "upstream blocked: bronze.orders failed pre-build validation")
+
+
 def test_transform_run_event_contract(tmp_path, run_events):
     """Same start / model_end / complete shapes as before, now with live progress."""
     project = _project(tmp_path)

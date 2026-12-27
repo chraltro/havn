@@ -409,8 +409,8 @@ function ModelDetail({ model, onBack, onState, busy }) {
   return (
     <div style={st.col}>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        <button style={st.ghostBtn} onClick={onBack}>&larr; All models</button>
-        <h2 style={st.h2}>{model}</h2>
+        <button style={{ ...st.ghostBtn, whiteSpace: "nowrap", flexShrink: 0 }} onClick={onBack}>&larr; All models</button>
+        <h2 style={{ ...st.h2, minWidth: 0, overflowWrap: "anywhere" }}>{model}</h2>
         {last && <span style={st.dim}>{last.materialized}</span>}
       </div>
       {data.history.length === 0 ? (

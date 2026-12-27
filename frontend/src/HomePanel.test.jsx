@@ -81,6 +81,19 @@ describe("HomePanel", () => {
     expect(h.onNavigate).toHaveBeenCalledWith("Quality");
   });
 
+  it("opens a failed build at the line it named", async () => {
+    const BUILD = {
+      kind: "build", severity: "error", title: "Build failed: silver.overdue", subject: "silver.overdue",
+      detail: "pre-build validation (line 26): Column 'due_dat' not found", at: null,
+      path: "transform/silver/overdue.sql", line: 26, sql: null,
+    };
+    getHome.mockResolvedValueOnce({ ...HOME, attention: [BUILD], attention_total: 1 });
+    const h = renderHome();
+    await screen.findByText("Build failed: silver.overdue");
+    fireEvent.click(screen.getByText("Open"));
+    expect(h.onOpenFile).toHaveBeenCalledWith("transform/silver/overdue.sql", 26);
+  });
+
   it("opens a model from its layer chip", async () => {
     const h = renderHome();
     await screen.findByText("Pipeline health");

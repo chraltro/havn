@@ -6,6 +6,7 @@ import ResizeHandle from "./ResizeHandle";
 import useResizable from "./useResizable";
 import SortableTable from "./SortableTable";
 import { safeGetItem, safeSetItem } from "./safeStorage";
+import usePhone from "./usePhone";
 
 /*
  * The editor workbench for a single model, SQL or Python: lineage above the code, an
@@ -109,7 +110,8 @@ export function buildStatus(data, dirty) {
   const st = data.state || {};
   if (!st.built) return { tone: "dim", text: `Not built yet${blast}` };
   if (st.changed_since_build) return { tone: "warn", text: `Changed since last build${blast}` };
-  const rows = st.row_count != null ? ` · ${Number(st.row_count).toLocaleString()} rows` : "";
+  // A view holds no rows of its own, so the count kept for it is always 0.
+  const rows = st.row_count != null && data.materialized !== "view" ? ` · ${Number(st.row_count).toLocaleString()} rows` : "";
   const failing = (data.checks || []).filter((c) => c.passed === false);
   if (failing.length) {
     const hard = failing.some((c) => c.severity !== "warn");
@@ -139,7 +141,40 @@ const DECORATION_CSS = `
 .havn-assert-warn-line { background: color-mix(in srgb, var(--havn-yellow) 12%, transparent); }
 .havn-assert-fail-after { color: var(--havn-red); opacity: .9; }
 .havn-assert-warn-after { color: var(--havn-yellow); opacity: .9; }
+.monaco-editor .havn-directive { color: var(--havn-text-secondary) !important; font-weight: normal !important; }
+.monaco-editor .havn-directive-name { color: var(--havn-purple) !important; font-weight: normal !important; }
 `;
+
+/** The @config, @description, @col and @assert lines of a SQL model: where each starts and how long its name is. */
+export function directiveLines(content) {
+  const found = [];
+  (content || "").split("\n").forEach((text, i) => {
+    const name = /^\s*@[A-Za-z_]+/.exec(text);
+    if (name) found.push({ line: i + 1, start: text.indexOf("@") + 1, nameEnd: name[0].length + 1, end: text.length + 1 });
+  });
+  return found;
+}
+
+// The SQL colouring reads a directive line as SQL and picks keywords out of a
+// sentence ("from", "in", "for"). These lines are shown as what they are.
+function useDirectiveDecorations(editor, content, on) {
+  const collectionRef = useRef(null);
+  useEffect(() => {
+    if (!editor || typeof editor.createDecorationsCollection !== "function") return;
+    if (!editor.getModel?.() && editor.getModel) return;
+    const decos = on ? directiveLines(content).flatMap((d) => [
+      { range: { startLineNumber: d.line, startColumn: d.nameEnd, endLineNumber: d.line, endColumn: d.end }, options: { inlineClassName: "havn-directive" } },
+      { range: { startLineNumber: d.line, startColumn: d.start, endLineNumber: d.line, endColumn: d.nameEnd }, options: { inlineClassName: "havn-directive-name" } },
+    ]) : [];
+    try {
+      if (collectionRef.current) collectionRef.current.set(decos);
+      else collectionRef.current = editor.createDecorationsCollection(decos);
+    } catch {
+      collectionRef.current = null;
+    }
+  }, [editor, content, on]);
+  useEffect(() => () => { collectionRef.current = null; }, [editor]);
+}
 
 function useAssertionDecorations(editor, content, checks) {
   const collectionRef = useRef(null);
@@ -219,7 +254,12 @@ export default function ModelWorkbench({
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [tab, setTab] = useState("preview");
-  const [inspectorOpen, setInspectorOpen] = useState(() => safeGetItem(INSPECTOR_KEY) !== "0");
+  // A phone has room for the code or for the inspector, not both: it shows
+  // the code until a preview runs or the inspector is asked for.
+  const phone = usePhone();
+  const [wideOpen, setWideOpen] = useState(() => safeGetItem(INSPECTOR_KEY) !== "0");
+  const [phoneOpen, setPhoneOpen] = useState(false);
+  const inspectorOpen = phone ? phoneOpen : wideOpen;
   const [width, onResize, onResizeStart] = useResizable("havn_workbench_inspector_width", 440, 280, 900);
 
   // Drop responses for a file the user has already switched away from.
@@ -254,12 +294,14 @@ export default function ModelWorkbench({
   useEffect(() => {
     if (previewRunning) {
       setTab("preview");
-      setInspectorOpen(true);
+      setWideOpen(true);
+      setPhoneOpen(true);
     }
   }, [previewRunning]);
 
   const toggleInspector = () => {
-    setInspectorOpen((v) => {
+    if (phone) return setPhoneOpen((v) => !v);
+    setWideOpen((v) => {
       safeSetItem(INSPECTOR_KEY, v ? "0" : "1");
       return !v;
     });
@@ -267,6 +309,7 @@ export default function ModelWorkbench({
 
   const checks = data?.checks || [];
   useAssertionDecorations(editor, content, checks);
+  useDirectiveDecorations(editor, content, language !== "python");
 
   const failedCount = checks.filter((c) => c.passed === false).length;
   const status = buildStatus(data, dirty);
@@ -275,6 +318,7 @@ export default function ModelWorkbench({
 
   function goToLine(line) {
     if (!editor || !line) return;
+    setPhoneOpen(false);
     editor.revealLineInCenter(line);
     editor.setPosition({ lineNumber: line, column: 1 });
     editor.focus();
@@ -283,6 +327,7 @@ export default function ModelWorkbench({
   function addColDoc(name) {
     const { text, line } = insertColDoc(content, name);
     onEditContent?.(text);
+    setPhoneOpen(false);
     // Let the editor pick up the new value before moving the cursor.
     setTimeout(() => {
       if (!editor) return;
@@ -322,17 +367,17 @@ export default function ModelWorkbench({
         <span style={{ display: "flex", gap: 12, flexShrink: 0, paddingLeft: 8 }}>
           <button style={s.link} onClick={onOpenDag}>Open DAG</button>
           <button style={s.link} onClick={toggleInspector} aria-expanded={inspectorOpen} aria-controls="havn-workbench-inspector">
-            {inspectorOpen ? "Hide inspector" : "Show inspector"}
+            {inspectorOpen ? (phone ? "Show code" : "Hide inspector") : "Show inspector"}
           </button>
         </span>
       </div>
 
       {/* Editor + inspector */}
-      <div className="havn-wb-split" style={s.split}>
+      <div className={`havn-wb-split${phone && inspectorOpen ? " havn-wb-inspecting" : ""}`} style={s.split}>
         <div className="havn-wb-editor" style={s.editorPane}>{children}</div>
         {inspectorOpen && (
           <>
-            <ResizeHandle direction="horizontal" onResize={(d) => onResize(-d)} onResizeStart={onResizeStart} />
+            {!phone && <ResizeHandle direction="horizontal" onResize={(d) => onResize(-d)} onResizeStart={onResizeStart} />}
             <section id="havn-workbench-inspector" className="havn-wb-inspector" style={{ ...s.inspector, width }} aria-label="Model inspector">
               <div className="havn-tabs" role="tablist" style={s.tabs}>
                 {TABS.map((t) => (
@@ -390,7 +435,7 @@ export default function ModelWorkbench({
         {can("execute") && (
           <button style={s.btn} onClick={() => onBuild(data?.model)} disabled={running}
                   title={running ? "A run is already in progress" : "Save and build only this model"}>
-            Build model
+            {phone ? "Build" : "Build model"}
           </button>
         )}
         {can("execute") && (
@@ -445,17 +490,23 @@ function PreviewTab({ preview, error, running, label, onPreview, onClear, langua
     );
   }
   const n = preview.rows.length;
+  const meta = `${n.toLocaleString()} row${n === 1 ? "" : "s"}${preview.truncated ? " (limited)" : ""} · ${preview.columns.length} col${preview.columns.length === 1 ? "" : "s"}`;
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
-      <PreviewHeader
-        label={label}
-        meta={`${n.toLocaleString()} row${n === 1 ? "" : "s"}${preview.truncated ? " (limited)" : ""} · ${preview.columns.length} col${preview.columns.length === 1 ? "" : "s"}`}
-        onClear={onClear}
-      />
       {/* The table (fill mode) is the one scroller, so its header stays
-          pinned; a scrolling wrapper here defeated that. */}
+          pinned; a scrolling wrapper here defeated that. What was previewed
+          and Clear share the table's own toolbar row: a phone has no height
+          for a second header. */}
       <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-        <SortableTable fill columns={preview.columns} rows={preview.rows} />
+        <SortableTable
+          fill columns={preview.columns} rows={preview.rows} columnTypes={preview.column_types}
+          toolbarLead={(
+            <span title={`${label || "Preview"} · ${meta}`}>
+              <b className="havn-wide-only" style={{ fontWeight: 500, color: "var(--havn-text)" }}>{label || "Preview"} · </b>{meta}
+            </span>
+          )}
+          toolbarTail={<button onClick={onClear} style={s.link} aria-label="Clear preview">Clear</button>}
+        />
       </div>
     </div>
   );

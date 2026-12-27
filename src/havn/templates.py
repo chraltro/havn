@@ -7,14 +7,15 @@ Separated from config.py to keep configuration logic focused.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 
 # ---------------------------------------------------------------------------
-# .sqlfluff — opt-out of the rules that fire on idiomatic havn SQL by default
+# .sqlfluff: opt-out of the rules that fire on idiomatic havn SQL by default
 # ---------------------------------------------------------------------------
 
 SQLFLUFF_TEMPLATE = """\
-# havn default sqlfluff config — relaxed rule set tuned to idiomatic
+# havn default sqlfluff config: relaxed rule set tuned to idiomatic
 # warehouse SQL. Tighten or relax as your team prefers.
 
 [sqlfluff]
@@ -23,13 +24,13 @@ templater = raw
 max_line_length = 120
 
 # Rules excluded by default:
-#   RF03 — flags unqualified column refs in single-table SELECTs; defensible
+#   RF03: flags unqualified column refs in single-table SELECTs; defensible
 #          style choice in idiomatic dim/fact SQL. Re-enable for stricter
 #          codebases.
-#   AM05 — implicit join type. False-positives on idiomatic LEFT JOIN.
-#   ST06 — column ordering in CREATE TABLE; irrelevant here (every model
+#   AM05: implicit join type. False-positives on idiomatic LEFT JOIN.
+#   ST06: column ordering in CREATE TABLE; irrelevant here (every model
 #          is a SELECT).
-#   LT05 — line length, already covered by max_line_length above.
+#   LT05: line length, already covered by max_line_length above.
 exclude_rules = RF03, AM05, ST06, LT05
 
 [sqlfluff:rules:capitalisation.keywords]
@@ -46,7 +47,7 @@ extended_capitalisation_policy = lower
 
 PROJECT_YML_TEMPLATE = """\
 name: "{name}"
-description: "Earthquake analytics pipeline — a havn sample project"
+description: "Earthquake analytics pipeline: a havn sample project"
 sample: true
 
 database:
@@ -79,6 +80,51 @@ connections: {{}}
 lint:
   dialect: duckdb
 """
+
+# What `havn init` writes into the folders that clearing the sample empties.
+SAMPLE_FILES = frozenset({
+    "ingest/earthquakes.dpnb",
+    "transform/bronze/earthquakes.sql",
+    "transform/silver/earthquake_events.sql",
+    "transform/silver/earthquake_daily.sql",
+    "transform/gold/earthquake_summary.sql",
+    "transform/gold/top_earthquakes.sql",
+    "transform/gold/region_risk.sql",
+    "transform/gold/magnitude_frequency.py",
+    "export/earthquake_report.py",
+    "macros/geo.py",
+    "seeds/magnitude_scale.csv",
+    "contracts/quality.yml",
+    "notebooks/explore.dpnb",
+})
+SAMPLE_CLEARED_DIRS = ("ingest", "transform", "export", "macros", "seeds", "contracts", "notebooks")
+
+
+def files_beside_the_sample(project_dir: Path) -> list[str]:
+    """The user's own files in the folders that clearing the sample empties.
+
+    A project that starts as the sample and then gets a data source of its own
+    is no longer the sample: clearing it would delete that work with it.
+    """
+    own: list[str] = []
+    for folder in SAMPLE_CLEARED_DIRS:
+        root = project_dir / folder
+        if not root.is_dir():
+            continue
+        for path in sorted(root.rglob("*")):
+            rel = path.relative_to(project_dir)
+            if not path.is_file() or "__pycache__" in rel.parts or path.name.startswith("."):
+                continue
+            if rel.as_posix() not in SAMPLE_FILES:
+                own.append(rel.as_posix())
+    return own
+
+
+def name_a_few(files: list[str], shown: int = 3) -> str:
+    """`a, b, c and 4 more`, for a message that has to stay one line."""
+    head = ", ".join(files[:shown])
+    return head if len(files) <= shown else f"{head} and {len(files) - shown} more"
+
 
 PROJECT_YML_EMPTY_TEMPLATE = """\
 name: "{name}"
@@ -127,10 +173,10 @@ lint:
 """
 
 # ---------------------------------------------------------------------------
-# Ingest notebook — fetches USGS earthquake data, falls back to sample data
+# Ingest notebook: fetches USGS earthquake data, falls back to sample data
 # ---------------------------------------------------------------------------
 
-# Build the ingest cell source — this is the core data loading logic
+# Build the ingest cell source: this is the core data loading logic
 _INGEST_FETCH_SOURCE = """\
 import json
 from pathlib import Path
@@ -264,7 +310,7 @@ SAMPLE_INGEST_NOTEBOOK = json.dumps({
 }, indent=2) + "\n"
 
 # ---------------------------------------------------------------------------
-# SQL transform models — bronze / silver / gold with assertions & docs
+# SQL transform models: bronze / silver / gold with assertions & docs
 # ---------------------------------------------------------------------------
 
 SAMPLE_BRONZE_SQL = """\
@@ -533,7 +579,7 @@ def magnitude_frequency(ref):
 '''
 
 # ---------------------------------------------------------------------------
-# Python SQL macro — reusable functions callable directly in SQL
+# Python SQL macro: reusable functions callable directly in SQL
 # ---------------------------------------------------------------------------
 
 SAMPLE_MACRO_GEO = '''\
@@ -635,7 +681,7 @@ for table, filename in tables:
 '''
 
 # ---------------------------------------------------------------------------
-# Seed data — magnitude scale lookup table
+# Seed data: magnitude scale lookup table
 # ---------------------------------------------------------------------------
 
 SAMPLE_SEED_CSV = """\
@@ -649,12 +695,12 @@ Great,8.0,10.0,Great earthquake,critical,Can totally destroy communities near ep
 """
 
 # ---------------------------------------------------------------------------
-# Contracts — data quality rules
+# Contracts: data quality rules
 # ---------------------------------------------------------------------------
 
 SAMPLE_FULL_REFRESH_JOB = """\
 name: full-refresh
-description: Full pipeline — rebuild every gold model and export the results
+description: Full pipeline that rebuilds every gold model and exports the results
 targets:
   - gold.*
   - export/earthquake_report.py
@@ -675,7 +721,7 @@ timeout_minutes: 60
 
 SAMPLE_INCREMENTAL_JOB = """\
 name: incremental
-description: Quick refresh — only rebuild changed gold models and their upstream
+description: Quick refresh that rebuilds only the changed gold models and their upstream
 targets:
   - gold.*
 resolve: upstream
@@ -719,7 +765,7 @@ contracts:
 """
 
 # ---------------------------------------------------------------------------
-# Unit test — fixed input rows in, expected rows out, no warehouse involved
+# Unit test: fixed input rows in, expected rows out, no warehouse involved
 # ---------------------------------------------------------------------------
 
 SAMPLE_UNIT_TEST_YML = """\
@@ -763,7 +809,7 @@ tests:
 """
 
 # ---------------------------------------------------------------------------
-# Interactive notebook — explore the data after a pipeline run
+# Interactive notebook: explore the data after a pipeline run
 # ---------------------------------------------------------------------------
 
 SAMPLE_EXPLORE_NOTEBOOK = json.dumps({
@@ -864,7 +910,7 @@ SAMPLE_EXPLORE_NOTEBOOK = json.dumps({
 }, indent=2) + "\n"
 
 # ---------------------------------------------------------------------------
-# CLAUDE.md — agent instructions
+# CLAUDE.md: agent instructions
 # ---------------------------------------------------------------------------
 
 CURSORRULES_TEMPLATE = """\
@@ -873,7 +919,7 @@ You are working on a havn data platform project. havn uses DuckDB + plain SQL tr
 # SQL models go in transform/ with @decorator config:
 # @config materialized=table, schema=silver
 # @depends_on bronze.customers
-# Folder name = default schema. No Jinja — plain SQL only.
+# Folder name = default schema. No Jinja: plain SQL only.
 # Materializations: view (default), table, incremental, ephemeral, snapshot.
 # Incremental: @config materialized=incremental, schema=silver, unique_key=id, incremental_strategy=delete+insert
 # Strategies: delete+insert (default), merge, append, microbatch. A table is rebuilt in full
@@ -887,34 +933,34 @@ You are working on a havn data platform project. havn uses DuckDB + plain SQL tr
 # Then call directly in SQL: SELECT my_func(col) FROM table
 
 # Python scripts go in ingest/ or export/:
-# A DuckDB connection is available as `db` — just write top-level code.
+# A DuckDB connection is available as `db`: just write top-level code.
 # Legacy `def run(db)` scripts are also supported.
 
 # Key commands:
-# havn transform        — build SQL models (incremental change detection)
-# havn run <script>     — run an ingest or export script
-# havn jobs run <name>  — run a job from orchestration/ (full-refresh or incremental)
-# havn seed             — load seeds/*.csv (not part of the starter jobs)
-# havn query "<sql>"    — run ad-hoc SQL queries
-# havn macros           — list Python SQL macros
-# havn tables           — list warehouse tables
-# havn diff             — diff changed models
-# havn lint             — lint SQL (SQLFluff, DuckDB dialect)
-# havn serve            — start web UI on :3000
+# havn transform        build SQL models (incremental change detection)
+# havn run <script>     run an ingest or export script
+# havn jobs run <name>  run a job from orchestration/ (full-refresh or incremental)
+# havn seed             load seeds/*.csv (not part of the starter jobs)
+# havn query "<sql>"    run ad-hoc SQL queries
+# havn macros           list Python SQL macros
+# havn tables           list warehouse tables
+# havn diff             diff changed models
+# havn lint             lint SQL (SQLFluff, DuckDB dialect)
+# havn serve            start web UI on :3000
 
 # Code patterns:
 # - from __future__ import annotations in all Python files
 # - DuckDB connections: always try/finally with conn.close()
-# - Tests: pytest tests/ — uses real temp DuckDB, no mocks
+# - Tests: pytest tests/ (real temp DuckDB, no mocks)
 
 # Don't:
-# - Add Jinja/templating to SQL — use Python macros for reusable logic
+# - Add Jinja/templating to SQL: use Python macros for reusable logic
 # - Mock DuckDB in tests
 # - Modify _havn schema from user-facing code
 """
 
 COPILOT_INSTRUCTIONS_TEMPLATE = """\
-## havn — Self-Hosted Data Platform
+## havn: Self-Hosted Data Platform
 
 havn uses DuckDB + plain SQL transforms + Python ingest/export. All data in a single `warehouse.duckdb` file. Data in safe waters.
 
@@ -926,7 +972,7 @@ havn uses DuckDB + plain SQL transforms + Python ingest/export. All data in a si
 SELECT * FROM bronze.customers WHERE active = true
 ```
 
-Folder name = default schema. No Jinja — plain SQL only. Use Python macros for reusable logic.
+Folder name = default schema. No Jinja: plain SQL only. Use Python macros for reusable logic.
 
 ### Materializations and incremental models:
 
@@ -949,7 +995,7 @@ Then call directly in SQL: `SELECT my_func(col) FROM table`
 ### Python scripts go in `ingest/` or `export/`:
 
 ```python
-# A DuckDB connection is available as `db` — just write top-level code
+# A DuckDB connection is available as `db`: just write top-level code
 db.execute("CREATE OR REPLACE TABLE landing.x AS SELECT * FROM ...")
 ```
 
@@ -958,16 +1004,16 @@ db.execute("CREATE OR REPLACE TABLE landing.x AS SELECT * FROM ...")
 ### Code patterns:
 - `from __future__ import annotations` in all Python files
 - DuckDB connections: always `try/finally` with `conn.close()`
-- Tests: `pytest tests/` — uses real temp DuckDB, no mocks
+- Tests: `pytest tests/` (real temp DuckDB, no mocks)
 
 ### Don't:
-- Add Jinja/templating to SQL — use Python macros instead
+- Add Jinja/templating to SQL: use Python macros instead
 - Mock DuckDB in tests
 - Modify `_havn` schema from user-facing code
 """
 
 CLAUDE_MD_TEMPLATE = """\
-# CLAUDE.md — Agent Instructions for {name}
+# CLAUDE.md: Agent Instructions for {name}
 
 This is a havn data platform project. havn uses DuckDB for analytics, plain SQL for transforms, and Python for ingest/export.
 
@@ -1007,7 +1053,7 @@ transform/
   silver/         Business logic, joins, enrichment
   gold/           Consumption-ready models
 export/           Python scripts that export data out
-macros/           Python SQL macros — functions callable directly in SQL queries
+macros/           Python SQL macros: functions callable directly in SQL queries
 seeds/            CSV reference data (loaded with havn seed)
 contracts/        YAML data quality rules (evaluated with havn contracts)
 tests/unit/       Model unit tests: fixture rows in, expected rows out (havn test)
@@ -1042,7 +1088,7 @@ GROUP BY 1, 2
 - `@col name: desc` documents individual columns
 - `@assert` defines data quality checks (row_count, unique, no_nulls, accepted_values)
 - Folder name = default schema (e.g., transform/bronze/ -> schema=bronze)
-- No Jinja, no templating — plain SQL only (use Python macros for reusable logic)
+- No Jinja, no templating: plain SQL only (use Python macros for reusable logic)
 
 ### Incremental Models
 
@@ -1083,7 +1129,7 @@ SELECT event_id, classify_magnitude(magnitude) AS magnitude_class FROM bronze.ea
 ## Python Script Convention
 
 ```python
-# A DuckDB connection is available as `db` — just write top-level code
+# A DuckDB connection is available as `db`: just write top-level code
 db.execute("CREATE SCHEMA IF NOT EXISTS landing")
 db.execute("CREATE OR REPLACE TABLE landing.data AS SELECT * FROM ...")
 ```
@@ -1137,12 +1183,12 @@ contracts:
 
 ## Schemas
 
-- `landing` — raw data from ingest scripts
-- `bronze` — cleaned, deduplicated
-- `silver` — business logic, joins
-- `gold` — consumption-ready
-- `seeds` — reference data from CSV files
-- `_havn` — metadata (do not modify directly)
+- `landing`: raw data from ingest scripts
+- `bronze`: cleaned, deduplicated
+- `silver`: business logic, joins
+- `gold`: consumption-ready
+- `seeds`: reference data from CSV files
+- `_havn`: metadata (do not modify directly)
 
 ## Things You Can Ask Your AI Assistant
 

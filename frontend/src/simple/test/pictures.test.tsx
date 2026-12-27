@@ -14,7 +14,14 @@ import { show } from "./helpers";
 import recorded from "./dashboard.json";
 
 const plain = (s: string | null | undefined) => (s ?? "").replace(/[\u00a0\u202f]/g, " ");
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+/** A screen as narrow as a phone, where the front page shows fewer rows. */
+const onPhone = () =>
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), addEventListener: () => {}, removeEventListener: () => {} }));
 
 const series = (name: string | null, over: object = {}) => ({ name, metric: "income", unit: null, panel: 0, mark: "column" as const, rest: false, ...over });
 const both: PictureData = {
@@ -186,11 +193,19 @@ describe("a tile", () => {
     // What the server sent is what there is room for; the front page has less, and never leaves out one or two.
     rerender(<Tile tile={{ ...asked, bars: bars.slice(0, 8), rows: null }} />);
     expect(screen.getByText("De 8 minste av 40")).toBeInTheDocument();
-    rerender(<Tile plain tile={{ ...asked, bars: bars.slice(0, 8), rows: null }} />);
-    expect(screen.getByText("De 3 minste av 40")).toBeInTheDocument();
+    rerender(<Tile plain tile={{ ...asked, bars: bars.slice(0, 12), rows: null }} />);
+    expect(screen.getByText("De 6 minste av 40")).toBeInTheDocument();
     rerender(<Tile plain tile={{ ...asked, bars: bars.slice(0, 5), bar_count: 5, rows: null }} />);
     expect(screen.getByText("Kunde 5")).toBeInTheDocument();
     expect(screen.queryByText(/av 5/)).not.toBeInTheDocument();
+  });
+
+  it("shows three on the front page of a phone, where six would not fit in one look", () => {
+    onPhone();
+    const bars = Array.from({ length: 8 }, (_, i) => [`Kunde ${i + 1}`, i + 1] as [string, number]);
+    show(<Tile plain tile={tile({ form: "bars", points: undefined, bars, bar_count: 40, bar_order: "asc" })} />);
+    expect(screen.getByText("De 3 minste av 40")).toBeInTheDocument();
+    expect(screen.queryByText("Kunde 4")).not.toBeInTheDocument();
   });
 
   it("says why a pie was drawn as bars", () => {
@@ -216,9 +231,11 @@ describe("a tile", () => {
   it("shows both ends where both were asked for", () => {
     const bars = [["Stor", 9], ["Nest", 8], ["Tredje", 7], ["C", 3], ["B", 2], ["Liten", 1]] as [string, number][];
     const asked = tile({ form: "bars", points: undefined, bars, bar_count: 38, bar_order: "desc", bar_ends: [3, 3], rows: 6 });
-    const { rerender } = show(<Tile tile={asked} />);
+    show(<Tile tile={asked} />);
     expect(screen.getByText("De 3 største og de 3 minste av 38")).toBeInTheDocument();
-    rerender(<Tile plain tile={asked} />);
+    cleanup();
+    onPhone();
+    show(<Tile plain tile={asked} />);
     expect(screen.getByText("De 2 største og den minste av 38")).toBeInTheDocument();
     expect(screen.getByText("Stor")).toBeInTheDocument();
     expect(screen.getByText("Liten")).toBeInTheDocument();

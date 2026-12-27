@@ -33,6 +33,9 @@ export default function ChoiceStep(p: StepProps) {
   const [on, setOn] = useState(!!extra?.value);
   const free = step.free_text.enabled;
   const typed = text.trim();
+  // Pressing the primary action with nothing chosen or typed says what it waits for.
+  const [nudged, setNudged] = useState(false);
+  const nudge = nudged && !typed && !(multiple && selected.length) ? t(options.length ? "choice.pick_or_type" : "choice.type_first") : undefined;
   const toggle = (o: string) => setSelected((now) => (now.includes(o) ? now.filter((x) => x !== o) : [...now, o]));
 
   // Where pressing an option is the only answer, the button that sends has nothing to send.
@@ -43,6 +46,7 @@ export default function ChoiceStep(p: StepProps) {
       {...p}
       step={{ ...step, actions }}
       notReady={multiple ? !selected.length && !typed : !typed}
+      onNotReady={() => setNudged(true)}
       answer={() => ({ values: { selected: multiple ? selected : [], ...(extra && { [extra.name]: on }) }, text: typed || null })}
     >
       {multiple && options.length > MANY && (
@@ -116,7 +120,7 @@ export default function ChoiceStep(p: StepProps) {
           field={{ name: "text", label: options.length ? t("choice.other") : step.title, placeholder: step.free_text.placeholder ?? undefined }}
           value={text}
           onChange={setText}
-          error={fieldErrors.text ?? fieldErrors.selected}
+          error={fieldErrors.text ?? fieldErrors.selected ?? nudge}
           disabled={sending}
         />
       )}

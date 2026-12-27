@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import "./editor/monacoSetup";
 import MonacoEditor from "@monaco-editor/react";
+import { useTypedText } from "./editor/useTypedText";
 import { api } from "./api";
 import { ensureSqlLanguageSupport } from "./editor/sqlLanguageSupport";
 
@@ -15,6 +16,7 @@ export default function ModelNotebookView({ modelName, onClose, onSaved, showCon
   const [data, setData] = useState(null);
   const [sql, setSql] = useState("");
   const [dirty, setDirty] = useState(false);
+  const [sqlText, reportSql] = useTypedText(sql, modelName, (text) => { setSql(text); setDirty(true); });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [showLineage, setShowLineage] = useState(false);
@@ -129,8 +131,9 @@ export default function ModelNotebookView({ modelName, onClose, onSaved, showCon
             <div style={{ height: Math.max(200, (sql || "").split("\n").length * 19 + 20), border: "1px solid var(--havn-border, #333)", borderRadius: 4, overflow: "hidden" }}>
               <MonacoEditor
                 language={isPython ? "python" : "sql"}
-                value={sql}
-                onChange={(val) => { setSql(val || ""); setDirty(true); }}
+                value={sqlText}
+                defaultValue={sql}
+                onChange={reportSql}
                 onMount={(editor, monaco) => {
                   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
                     saveShortcutRef.current?.();

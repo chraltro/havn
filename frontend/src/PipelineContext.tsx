@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useCallback, useRef, useEffect } from "react";
-import { api, type OutputEntry, type RunSummary } from "./api";
+import { api, type OutputEntry, type RunFailure, type RunSummary } from "./api";
 
 interface PipelineState {
   running: boolean;
@@ -38,7 +38,7 @@ interface EventProcessor {
  * Process SSE events from the pipeline event stream.
  * Shared between runStream and reconnect-on-mount.
  */
-function createEventProcessor(
+export function createEventProcessor(
   addOutput: (type: OutputEntry["type"], message: string, serverTs?: number) => void,
   setProgress: React.Dispatch<React.SetStateAction<number>>,
   setRunning: React.Dispatch<React.SetStateAction<boolean>>,
@@ -49,6 +49,7 @@ function createEventProcessor(
   resolve?: () => void,
 ) {
   const models: { name: string; result: string }[] = [];
+  const failures: RunFailure[] = [];
   let totalRows = 0;
   let hasError = false;
   let totalItems = 0;
@@ -146,7 +147,29 @@ function createEventProcessor(
         if (!isSkip) {
           models.push({ name: mName, result: status });
         }
-        if (status === "error" || status === "assertion_failed") hasError = true;
+        if (status === "error" || status === "assertion_failed") {
+          hasError = true;
+          const script = action === "ingest" || action === "export";
+          failures.push({
+            name: displayName,
+            error: (err || "").replace(/[\x00]/g, ".").replace(/\.+/g, ".") || (status === "assertion_failed" ? "an assertion failed" : "failed"),
+            ...(script ? { file: displayName } : {}),
+          });
+        }
+        break;
+      }
+      case "validation": {
+        // What the check before a build found. An error here stops the run before anything is built.
+        const model = (data.model as string) || "";
+        const message = (data.message as string) || "";
+        const line = data.line as number | undefined;
+        const failed = data.severity === "error";
+        const where = model ? `${model}${line != null ? `:${line}` : ""}: ` : "";
+        addOutput(failed ? "error" : "warn", `${where}${message}`, serverTs);
+        if (failed) {
+          hasError = true;
+          failures.push({ name: model, error: message, ...(line != null ? { line } : {}) });
+        }
         break;
       }
       case "lint_violation": {
@@ -239,14 +262,20 @@ function createEventProcessor(
           const scriptPath = data.script_path as string || "";
           const scriptErr = data.error as string;
           const rowsAff = data.rows_affected as number || 0;
-          if (scriptErr) addOutput("error", scriptErr, serverTs);
+          if (scriptErr) {
+            addOutput("error", scriptErr, serverTs);
+            failures.push({ name: scriptPath, error: scriptErr, file: scriptPath });
+          }
           const details = [rowsAff ? `${rowsAff.toLocaleString()} rows` : "", `${durS}s`].filter(Boolean).join(", ");
           const verb = scriptPath.includes("ingest") ? "Ingested" : scriptPath.includes("export") ? "Exported" : "Ran";
           const name = scriptPath.split("/").pop() || scriptPath;
           addOutput(level as OutputEntry["type"], `${verb} ${name}: ${details}`, serverTs);
         } else {
           const genericErr = data.error as string | undefined;
-          if (genericErr) addOutput("error", genericErr, serverTs);
+          if (genericErr) {
+            addOutput("error", genericErr, serverTs);
+            failures.push({ name: "", error: genericErr });
+          }
           const preposition = isCancelled ? "after" : "in";
           const opLabel = op === "transform" ? "Transform" : "Pipeline";
           addOutput(level as OutputEntry["type"], `${opLabel} ${pipelineStatus} ${preposition} ${durS}s`, serverTs);
@@ -266,6 +295,7 @@ function createEventProcessor(
           totalRows,
           duration: Math.round(durS * 1000),
           errors: models.filter((m) => m.result === "error").length,
+          failures,
           pipelineRunId: pipelineRunId || null,
         };
         setRunSummary(summary);
@@ -304,8 +334,11 @@ export function PipelineProvider({ children, onTablesChanged, onPipelineComplete
   });
   const [runSummary, setRunSummary] = useState<RunSummary | null>(() => {
     try {
+      // A reload brings back a failure, which stays until dismissed. A
+      // success was already seen, and its card would cover the page again.
       const saved = sessionStorage.getItem('havn_run_summary');
-      return saved ? JSON.parse(saved) : null;
+      const summary = saved ? JSON.parse(saved) : null;
+      return summary && summary.status !== "success" ? summary : null;
     } catch { return null; }
   });
   const [progress, setProgress] = useState(0);
@@ -393,14 +426,20 @@ export function PipelineProvider({ children, onTablesChanged, onPipelineComplete
       sessionStorage.removeItem('havn_pipeline_output');
       sessionStorage.removeItem('havn_run_summary');
 
+      // A run that ended before this page opened leaves its output, and its card only if it failed:
+      // the card for a run that went well is news once, not at every visit after it.
+      const overBefore = !data.running;
+      const keepFailure: typeof setRunSummary = (next) =>
+        setRunSummary(typeof next !== "function" && next && next.status === "success" ? null : next);
+
       // No "Reconnecting" message -- seamless replay
       const processor = createEventProcessor(
         addOutput,
         setProgress,
         setRunning,
-        setRunSummary,
+        overBefore ? keepFailure : setRunSummary,
         onTablesChanged,
-        onPipelineComplete,
+        overBefore ? undefined : onPipelineComplete,
       );
 
       // Connect from event 0 -- replay the entire buffer

@@ -30,14 +30,14 @@ function emptyPolicy(authEnabled) {
 }
 
 function formatConfig(method, config) {
-  if (!config || Object.keys(config).length === 0) return '\u2014';
+  if (!config || Object.keys(config).length === 0) return '–';
   const parts = [];
   for (const [key, val] of Object.entries(config)) {
     if (val === '' || val === null || val === undefined) continue;
     const label = key.replace(/_/g, ' ');
     parts.push(`${label}: ${val}`);
   }
-  return parts.length > 0 ? parts.join(', ') : '\u2014';
+  return parts.length > 0 ? parts.join(', ') : '–';
 }
 
 function SortTh({ label, sortKey, current, dir, onToggle, style }) {
@@ -577,11 +577,11 @@ export default function MaskingPanel({ showConfirm }) {
                     </td>
                     <td style={s.td}>
                       {(p.exempted_roles || []).map(r => <RoleBadge key={r} role={r} />)}
-                      {(!p.exempted_roles || p.exempted_roles.length === 0) && <span style={{ color: 'var(--havn-text-dim)', fontSize: 12 }}>{'\u2014'}</span>}
+                      {(!p.exempted_roles || p.exempted_roles.length === 0) && <span style={{ color: 'var(--havn-text-dim)', fontSize: 12 }}>{'–'}</span>}
                     </td>
                     <td style={s.td}>
                       <span style={{ fontSize: 12, color: 'var(--havn-text-secondary)' }}>
-                        {p.created_at ? p.created_at.slice(0, 16).replace('T', ' ') : '\u2014'}
+                        {p.created_at ? p.created_at.slice(0, 16).replace('T', ' ') : '–'}
                       </span>
                     </td>
                     <td style={{ ...s.td, textAlign: 'right' }}>

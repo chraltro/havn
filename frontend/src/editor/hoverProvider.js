@@ -68,11 +68,11 @@ export function registerHover(monaco) {
       if (!info || !info.columns || info.columns.length === 0) {
         return {
           range: hoverRange,
-          contents: [{ value: [...typePrefix, `*${schema}.${table}* — table not found in warehouse`].join("\n") }],
+          contents: [{ value: [...typePrefix, `**${schema}.${table}**: table not found in warehouse`].join("\n") }],
         };
       }
 
-      const lines = [...typePrefix, `**${schema}.${table}** — ${info.columns.length} columns`, ""];
+      const lines = [...typePrefix, `**${schema}.${table}**, ${info.columns.length} columns`, ""];
       for (const col of info.columns) {
         lines.push(`- \`${col.name}\` *${col.type}*`);
       }

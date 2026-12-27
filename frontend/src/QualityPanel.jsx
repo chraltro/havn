@@ -317,29 +317,29 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
         <div className="havn-cards" style={s.cards}>
           <div style={s.card}>
             <div style={s.cardLabel}>Models</div>
-            <div style={s.cardValue}>{loadErrors.freshness !== undefined ? '\u2014' : totalModels}</div>
+            <div style={s.cardValue}>{loadErrors.freshness !== undefined ? '–' : totalModels}</div>
           </div>
           <div style={{ ...s.card, ...(staleModels > 0 && loadErrors.freshness === undefined ? s.cardAlert : {}) }}>
             <div style={s.cardLabel}>Stale</div>
-            <div style={{ ...s.cardValue, color: staleModels > 0 ? 'var(--havn-red)' : 'var(--havn-text-dim)' }}>{loadErrors.freshness !== undefined ? '\u2014' : staleModels}</div>
+            <div style={{ ...s.cardValue, color: staleModels > 0 ? 'var(--havn-red)' : 'var(--havn-text-dim)' }}>{loadErrors.freshness !== undefined ? '–' : staleModels}</div>
           </div>
           <div style={s.card}>
             <div style={s.cardLabel}>Assertions</div>
             <div style={{ ...s.cardValue, color: assertionRate == null ? 'var(--havn-text-dim)' : assertionRate === 100 ? 'var(--havn-green)' : assertionRate >= 80 ? 'var(--havn-yellow)' : 'var(--havn-red)' }}>
-              {assertionRate != null ? `${assertionRate}%` : '\u2014'}
+              {assertionRate != null ? `${assertionRate}%` : '–'}
             </div>
             {assertionRate != null && <div style={s.cardDetail}>{passedAssertions}/{assertions.length} passed</div>}
           </div>
           <div style={s.card}>
             <div style={s.cardLabel}>Contracts</div>
             <div style={{ ...s.cardValue, color: contractRate == null ? 'var(--havn-text-dim)' : contractRate === 100 ? 'var(--havn-green)' : contractRate >= 80 ? 'var(--havn-yellow)' : 'var(--havn-red)' }}>
-              {contractRate != null ? `${contractRate}%` : '\u2014'}
+              {contractRate != null ? `${contractRate}%` : '–'}
             </div>
             {contractRate != null && <div style={s.cardDetail}>{passedContracts}/{contractHistory.length} passed</div>}
           </div>
           <div style={s.card}>
             <div style={s.cardLabel}>Anomalies</div>
-            <div style={{ ...s.cardValue, color: anomalyCount > 0 ? 'var(--havn-yellow)' : 'var(--havn-text-dim)' }}>{loadErrors.anomalies !== undefined ? '\u2014' : anomalyCount}</div>
+            <div style={{ ...s.cardValue, color: anomalyCount > 0 ? 'var(--havn-yellow)' : 'var(--havn-text-dim)' }}>{loadErrors.anomalies !== undefined ? '–' : anomalyCount}</div>
           </div>
         </div>
         <div className="havn-tabs" style={s.tabs} role="tablist" aria-label="Quality views">
@@ -385,9 +385,9 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                     filteredFreshness.map((m, i) => (
                       <tr key={i}>
                         <td style={s.td}>{m.model}</td>
-                        <td style={s.td}>{m.last_run_at ? m.last_run_at.replace(/\.\d+$/, '') : '\u2014'}</td>
-                        <td style={s.td}>{m.hours_since_run != null ? m.hours_since_run.toFixed(1) : '\u2014'}</td>
-                        <td style={s.td}>{m.row_count != null ? m.row_count.toLocaleString() : '\u2014'}</td>
+                        <td style={s.td}>{m.last_run_at ? m.last_run_at.replace(/\.\d+$/, '') : '–'}</td>
+                        <td style={s.td}>{m.hours_since_run != null ? m.hours_since_run.toFixed(1) : '–'}</td>
+                        <td style={s.td}>{m.row_count != null ? m.row_count.toLocaleString() : '–'}</td>
                         <td style={s.td}><span style={s.badge(!m.is_stale)}>{m.is_stale ? 'STALE' : 'FRESH'}</span></td>
                       </tr>
                     ))}
@@ -429,9 +429,9 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                                 </button>
                               ) : p.model}
                             </td>
-                            <td style={s.td}>{p.row_count != null ? p.row_count.toLocaleString() : '\u2014'}</td>
-                            <td style={s.td}>{p.column_count || '\u2014'}</td>
-                            <td style={s.td}>{p.profiled_at || '\u2014'}</td>
+                            <td style={s.td}>{p.row_count != null ? p.row_count.toLocaleString() : '–'}</td>
+                            <td style={s.td}>{p.column_count || '–'}</td>
+                            <td style={s.td}>{p.profiled_at || '–'}</td>
                           </tr>
                           {expandedProfile === i && (
                             <tr>
@@ -442,8 +442,8 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                                       {cols.map((col, ci) => (
                                         <tr key={`${i}-${ci}`} style={{ background: 'var(--havn-bg-tertiary)' }}>
                                           <td style={{ ...s.td, paddingLeft: 32, fontFamily: 'monospace', fontSize: 12 }}>{col.name}</td>
-                                          <td style={s.td}>{col.null_pct != null ? `${col.null_pct.toFixed(1)}% null` : '\u2014'}</td>
-                                          <td style={s.td}>{col.distinct != null ? `${col.distinct.toLocaleString()} distinct` : '\u2014'}</td>
+                                          <td style={s.td}>{col.null_pct != null ? `${col.null_pct.toFixed(1)}% null` : '–'}</td>
+                                          <td style={s.td}>{col.distinct != null ? `${col.distinct.toLocaleString()} distinct` : '–'}</td>
                                           <td style={s.td}></td>
                                         </tr>
                                       ))}
@@ -508,7 +508,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                                 <span style={{ fontSize: 12, color: 'var(--havn-red)' }}>{g.failed} of {g.passed + g.failed} failed</span>
                               )}
                             </td>
-                            <td style={s.td}>{g.latest || '\u2014'}</td>
+                            <td style={s.td}>{g.latest || '–'}</td>
                           </tr>
                           {isExpanded && (
                             <tr>
@@ -522,7 +522,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                                             <span style={s.badge(a.passed)}>{a.passed ? 'PASS' : 'FAIL'}</span>
                                           </td>
                                           <td style={{ ...s.td, fontFamily: 'var(--havn-font-mono)', fontSize: 12 }}>{a.expression}</td>
-                                          <td style={{ ...s.td, fontSize: 12, color: a.passed ? 'var(--havn-text-dim)' : 'var(--havn-red)' }}>{a.detail || '\u2014'}</td>
+                                          <td style={{ ...s.td, fontSize: 12, color: a.passed ? 'var(--havn-text-dim)' : 'var(--havn-red)' }}>{a.detail || '–'}</td>
                                         </tr>
                                       ))}
                                     </tbody>
@@ -617,7 +617,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                                   </span>
                                 )}
                               </td>
-                              <td style={s.td}>{c.checked_at || '\u2014'}</td>
+                              <td style={s.td}>{c.checked_at || '–'}</td>
                             </tr>
                             {isExpanded && hasDetail && (
                               <tr>
@@ -631,7 +631,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                                               <span style={s.badge(d.passed)}>{d.passed ? 'PASS' : 'FAIL'}</span>
                                             </td>
                                             <td style={{ ...s.td, fontFamily: 'var(--havn-font-mono)', fontSize: 12 }}>{d.expression}</td>
-                                            <td style={{ ...s.td, fontSize: 12, color: d.passed ? 'var(--havn-text-dim)' : 'var(--havn-red)' }}>{d.detail || '\u2014'}</td>
+                                            <td style={{ ...s.td, fontSize: 12, color: d.passed ? 'var(--havn-text-dim)' : 'var(--havn-red)' }}>{d.detail || '–'}</td>
                                           </tr>
                                         ))}
                                       </tbody>
@@ -714,12 +714,12 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                                               <span style={s.badge(d.passed)}>{d.passed ? 'PASS' : 'FAIL'}</span>
                                             </td>
                                             <td style={{ ...s.td, fontFamily: 'var(--havn-font-mono)', fontSize: 12 }}>{d.expression}</td>
-                                            <td style={{ ...s.td, fontSize: 12, color: d.passed ? 'var(--havn-text-dim)' : 'var(--havn-red)' }}>{d.detail || '\u2014'}</td>
+                                            <td style={{ ...s.td, fontSize: 12, color: d.passed ? 'var(--havn-text-dim)' : 'var(--havn-red)' }}>{d.detail || '–'}</td>
                                           </tr>
                                         )) : rules.map((rule, ri) => (
                                           <tr key={ri}>
                                             <td style={{ ...s.td, paddingLeft: 32, width: 60 }}>
-                                              <span style={{ padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 500, background: 'var(--havn-bg)', color: 'var(--havn-text-dim)', whiteSpace: 'nowrap' }}>{'\u2014'}</span>
+                                              <span style={{ padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 500, background: 'var(--havn-bg)', color: 'var(--havn-text-dim)', whiteSpace: 'nowrap' }}>{'–'}</span>
                                             </td>
                                             <td style={{ ...s.td, fontFamily: 'var(--havn-font-mono)', fontSize: 12 }} colSpan={2}>{rule}</td>
                                           </tr>
@@ -732,7 +732,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                                             <td style={{ ...s.td, fontFamily: 'var(--havn-font-mono)', fontSize: 12 }}>
                                               {col.name} {col.type}{col.nullable === false ? ' NOT NULL' : ''}
                                             </td>
-                                            <td style={{ ...s.td, fontSize: 12, color: 'var(--havn-text-dim)' }}>{col.description || '—'}</td>
+                                            <td style={{ ...s.td, fontSize: 12, color: 'var(--havn-text-dim)' }}>{col.description || '–'}</td>
                                           </tr>
                                         ))}
                                         {(c.errors || []).map((err, ei) => (
@@ -812,7 +812,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                                   {a.direction === 'increase' ? '\u25B2' : '\u25BC'}
                                 </span>
                               </td>
-                              <td style={s.td}>{a.detected_at || '\u2014'}</td>
+                              <td style={s.td}>{a.detected_at || '–'}</td>
                             </tr>
                             {isExpanded && (
                               <tr>
@@ -843,7 +843,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
 
 // Helper: format number compactly
 function _fmtNum(v) {
-  if (v == null) return '\u2014';
+  if (v == null) return '–';
   if (Math.abs(v) >= 1000000) return (v / 1000000).toFixed(1) + 'M';
   if (Math.abs(v) >= 1000) return (v / 1000).toFixed(1) + 'K';
   if (Number.isInteger(v)) return v.toLocaleString();

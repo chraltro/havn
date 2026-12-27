@@ -68,7 +68,7 @@ export default function DiffPanel({ api, addOutput }) {
   };
 
   const schemaLabel = (sc) => {
-    if (!sc || !sc.length) return "\u2014";
+    if (!sc || !sc.length) return "–";
     const adds = sc.filter((s) => s.change_type === "added").length;
     const removes = sc.filter((s) => s.change_type === "removed").length;
     const changes = sc.filter((s) => s.change_type === "type_changed").length;
@@ -173,7 +173,7 @@ export default function DiffPanel({ api, addOutput }) {
       <p style={{ color: "var(--havn-text-secondary)", fontSize: 13, marginBottom: 0, padding: "8px 12px" }}>
         {mode === "changed" && "Compare changed model SQL output against currently materialized tables."}
         {mode === "single" && "Diff a single model to see what would change."}
-        {mode === "full" && "Full database scan \u2014 compare every model against its materialized table."}
+        {mode === "full" && "Compare every model against the table it last built."}
       </p>
 
       {results && (

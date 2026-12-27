@@ -81,7 +81,7 @@ export const simple = {
 
   home: (locale: Locale) => request<Home>(`/simple/home?${lang(locale)}`),
   /** The numbers a figure can be put together from by hand. */
-  numbers: (locale: Locale) => request<{ numbers: NumberChoice[] }>(`/simple/numbers?${lang(locale)}`),
+  numbers: (locale: Locale) => request<{ numbers: NumberChoice[] }>(`/simple/numbers?${lang(locale)}`, { accept: [403] }),
   previewNumber: (choice: ByHand, locale: Locale) =>
     request<NumberPreview>(`/simple/numbers/preview?${lang(locale)}`, { ...body(choice), accept: [400, 403] }),
   saveNumber: (choice: ByHand & { title: string }, locale: Locale) =>

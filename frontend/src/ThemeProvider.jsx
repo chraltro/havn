@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
-import { DEFAULT_COLOR_THEME, DEFAULT_FONT_THEME, getComposedTheme } from "./themes";
+import { COLOR_THEMES, DEFAULT_COLOR_THEME, DEFAULT_FONT_THEME, getComposedTheme } from "./themes";
 
 const ThemeContext = createContext({
   colorThemeId: DEFAULT_COLOR_THEME,
@@ -29,7 +29,9 @@ export default function ThemeProvider({ children }) {
     // Migrate from old single-theme storage
     const legacy = localStorage.getItem("havn_theme");
     const saved = localStorage.getItem("havn_color_theme");
-    return saved || legacy || DEFAULT_COLOR_THEME;
+    // A name no theme has (an old or hand-edited value) would dress the page
+    // and the editor differently.
+    return [saved, legacy].find((id) => id && COLOR_THEMES[id]) || DEFAULT_COLOR_THEME;
   });
 
   const [fontThemeId, setFontThemeId] = useState(() => {

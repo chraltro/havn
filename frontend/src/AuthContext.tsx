@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { api, type AuthStatus, type UserInfo } from "./api";
+import { isSimplePath, lockedToSimple, rememberView } from "./simple/entry";
 
 interface AuthState {
   authChecked: boolean;
@@ -28,6 +29,17 @@ const AuthContext = createContext<AuthState | null>(null);
 
 type Asked = { status: Promise<AuthStatus>; me: Promise<UserInfo> | null };
 let asked: Asked | null = null;
+
+/**
+ * Send an account that is locked to the simple view there, from any other address.
+ * The server refuses it everything else, so the engineer view would be an empty screen.
+ */
+function leavesForSimple(user: UserInfo): boolean {
+  if (!lockedToSimple(user) || isSimplePath(window.location.pathname)) return false;
+  rememberView("simple");
+  window.location.replace("/simple");
+  return true;
+}
 
 function ask(): Asked {
   const me = api.getToken() ? api.getMe() : null;
@@ -72,6 +84,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (who) {
         try {
           const me = await who;
+          // Nothing is drawn first: the page stays as it is until the simple view has loaded.
+          if (leavesForSimple(me)) return;
           setCurrentUser(me);
           setAuthChecked(true);
           return;
@@ -100,6 +114,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setNeedsSetup(false);
     setCurrentUser({ username: result.username, role: result.role || "admin" });
   }, []);
+
+  // Signing in does not say whether the account is locked to the simple view, so it is asked once.
+  const signedInAs = currentUser?.username;
+  const lockKnown = !!currentUser?.attributes;
+  useEffect(() => {
+    if (!authEnabled || !signedInAs || lockKnown || isSimplePath(window.location.pathname)) return undefined;
+    let stopped = false;
+    api.getMe().then(
+      (me) => {
+        if (!stopped) leavesForSimple(me);
+      },
+      () => {},
+    );
+    return () => {
+      stopped = true;
+    };
+  }, [authEnabled, signedInAs, lockKnown]);
 
   const handleLogout = useCallback(() => {
     api.setToken(null);

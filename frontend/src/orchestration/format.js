@@ -1,8 +1,8 @@
-const EM_DASH = "\u2014";
+const NO_VALUE = "–";
 export const MID_DOT = "\u00B7";
 
 export function formatDuration(ms) {
-  if (ms == null) return EM_DASH;
+  if (ms == null) return NO_VALUE;
   if (ms < 1000) return `${ms}ms`;
   if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`;
   const min = Math.floor(ms / 60000);

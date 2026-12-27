@@ -46,6 +46,8 @@ import { AppDialogs } from "./shell/AppDialogs";
 /* Main app content                                                    */
 /* ------------------------------------------------------------------ */
 
+const OPEN_FILE_KEY = "havn_open_file";
+
 function AppContent() {
   const { currentUser, handleLogout } = useAuth();
   const { tables, files, streams, loadErrors, loadFiles, refreshAll } = useWarehouse();
@@ -183,14 +185,26 @@ function AppContent() {
   // A link from elsewhere (the simple view's "open in the engineer view") names the file to open.
   const openFromLink = useRef(openFile);
   openFromLink.current = openFile;
+  const tabAtLoad = useRef(activeTab);
   useEffect(() => {
     const url = new URL(window.location.href);
     const file = url.searchParams.get("file");
-    if (!file) return;
-    url.searchParams.delete("file");
-    history.replaceState(history.state, "", url.pathname + url.search + url.hash);
-    openFromLink.current(file);
+    if (file) {
+      url.searchParams.delete("file");
+      history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+      openFromLink.current(file);
+      return;
+    }
+    // A reload of the editor comes back to the file that was open, if it is still there.
+    const last = sessionStorage.getItem(OPEN_FILE_KEY);
+    if (last && tabAtLoad.current === "Editor") {
+      api.readFile(last).then(() => openFromLink.current(last), () => sessionStorage.removeItem(OPEN_FILE_KEY));
+    }
   }, []);
+  useEffect(() => {
+    if (activeFile) sessionStorage.setItem(OPEN_FILE_KEY, activeFile);
+    else sessionStorage.removeItem(OPEN_FILE_KEY);
+  }, [activeFile]);
 
   const { deleteConfirm, createFile, deleteFile, moveFile, resolveDeleteConfirm } = useFileActions({ loadFiles, addOutput, activeFile, setActiveFile, setFileContent, setDirty, openFile });
 
@@ -351,7 +365,7 @@ function AppContent() {
                   running={running}
                   refreshKey={tables}
                   onNavigate={navigateToTab}
-                  onOpenFile={openFile}
+                  onOpenFile={(path, line) => (line ? openFileAtLine(path, line, 1) : openFile(path))}
                   onRunPipeline={() => runPipeline()}
                   onQuery={(sql) => {
                     navigateToTab("Query");
@@ -480,6 +494,7 @@ function AppContent() {
                 summary={runSummary}
                 onNavigate={navigateToTab}
                 onDismiss={() => setRunSummary(null)}
+                onOpenFailure={(f) => openFileAtLine(f.file || f.name, f.line || 1, 1)}
               />
             </div>
           )}

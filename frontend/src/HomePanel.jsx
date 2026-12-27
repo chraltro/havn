@@ -273,7 +273,7 @@ function Attention({ items, total, onOpenFile, onQuery, onNavigate, onRestoreDep
                   )}
                   {a.kind === "anomaly" && <button style={s.btnSm} onClick={() => onNavigate("Quality")}>Quality</button>}
                   {a.kind === "build" && !a.path && <button style={s.btnSm} onClick={() => onNavigate("Runs")}>Runs</button>}
-                  {a.path && <button style={bad ? s.btnSmPrimary : s.btnSm} onClick={() => onOpenFile(a.path)}>Open</button>}
+                  {a.path && <button style={bad ? s.btnSmPrimary : s.btnSm} onClick={() => (a.line ? onOpenFile(a.path, a.line) : onOpenFile(a.path))}>Open</button>}
                 </div>
               </li>
             );

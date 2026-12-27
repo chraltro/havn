@@ -1364,7 +1364,11 @@ def clear(
         console.print("[red]This is not a sample project (no sample: true in project.yml).[/red]")
         raise typer.Exit(1)
 
-    confirm = typer.confirm("This will delete all sample files and the warehouse database. Continue?")
+    from havn.templates import files_beside_the_sample, name_a_few
+
+    own = files_beside_the_sample(project_dir)
+    mine = f", {len(own)} file{'s' if len(own) != 1 else ''} of your own ({name_a_few(own)})" if own else ""
+    confirm = typer.confirm(f"This will delete all sample files{mine} and the warehouse database. Continue?")
     if not confirm:
         raise typer.Abort()
 

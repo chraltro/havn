@@ -34,6 +34,11 @@ export function rememberView(view: "simple" | "engineer") {
   safeSetItem(VIEW_KEY, view);
 }
 
+/** Whether the account is locked to the simple view. "true" typed as text counts, as it does on the server. */
+export function lockedToSimple(user: { attributes?: Record<string, unknown> } | null | undefined): boolean {
+  return /^(true|1)$/i.test(String(user?.attributes?.simple_only).trim());
+}
+
 // The engineer view must not wait on this answer for long: a server that is
 // slow or down has its own screens for that.
 const CONFIG_WAIT_MS = 1500;

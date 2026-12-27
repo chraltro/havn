@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import "./editor/monacoSetup";
 import MonacoEditor from "@monaco-editor/react";
+import { useTypedText } from "./editor/useTypedText";
 import { api } from "./api";
 import { drafts } from "./notebookDrafts";
 import { ensureSqlLanguageSupport } from "./editor/sqlLanguageSupport";
@@ -13,6 +14,8 @@ function CodeArea({ value, onChange, onKeyDown, minLines = 3, language = "plaint
   const lineCount = (value || "").split("\n").length;
   const editorLines = Math.max(minLines || MIN_CELL_LINES, Math.min(lineCount + 1, MAX_CELL_LINES));
   const [height, setHeight] = useState(editorLines * LINE_HEIGHT + 8);
+  // A cell's editor is told of its text in the shape a textarea would give.
+  const [cellText, reportCell] = useTypedText(value, null, (text) => { if (onChange) onChange({ target: { value: text } }); });
 
   // SQL completion and hover come with the Editor chunk; fetch it if the
   // idle preload has not yet.
@@ -50,13 +53,9 @@ function CodeArea({ value, onChange, onKeyDown, minLines = 3, language = "plaint
       <MonacoEditor
         height={height}
         language={language}
-        value={value}
-        onChange={(val) => {
-          if (onChange) {
-            // Mimic textarea onChange event shape
-            onChange({ target: { value: val || "" } });
-          }
-        }}
+        value={cellText}
+        defaultValue={value}
+        onChange={reportCell}
         onMount={handleMount}
         theme="vs-dark"
         options={{

@@ -68,6 +68,16 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
   const [paramValues, setParamValues] = useState(getSavedParams);
   const setHintTrigger = useHintTriggerFn();
   const [sidebarWidth, onSidebarResize, onSidebarResizeStart] = useResizable("havn_query_sidebar_width", 200, 120, 400);
+  // On a phone the result sits below the editor and the buttons, out of
+  // sight: when a run or a plan comes back, the page moves down to it.
+  const resultTabsRef = useRef(null);
+  const shownResult = useRef({ runSeq, explainResult });
+  useEffect(() => {
+    const before = shownResult.current;
+    shownResult.current = { runSeq, explainResult };
+    const fresh = before.runSeq !== runSeq || (explainResult && before.explainResult !== explainResult);
+    if (phone && fresh) resultTabsRef.current?.scrollIntoView?.({ block: "start" });
+  }, [phone, runSeq, explainResult]);
   const [editorHeight, onEditorResize, onEditorResizeStart, resetEditorHeight] = useResizable("havn_query_editor_height", 300, EDITOR_MIN_HEIGHT, 600);
   // The stored editor height is capped by the space actually available, so the
   // results (and the resize handle under the editor) can never be pushed off
@@ -683,7 +693,7 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
 
           {/* Result tabs */}
           {(results || explainResult) && (
-            <div style={{ display: "flex", gap: 0, borderBottom: "1px solid var(--havn-border)", padding: "0 12px" }}>
+            <div ref={resultTabsRef} style={{ display: "flex", gap: 0, borderBottom: "1px solid var(--havn-border)", padding: "0 12px" }}>
               {results && (
                 <button onClick={() => setViewMode("table")} style={{ padding: "6px 14px", fontSize: 12, fontWeight: 500, cursor: "pointer", background: "none", border: "none", borderBottom: viewMode === "table" ? "2px solid var(--havn-accent)" : "2px solid transparent", color: viewMode === "table" ? "var(--havn-accent)" : "var(--havn-text-secondary)" }}>
                   Table ({results.rows.length})
