@@ -4,6 +4,8 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-27
+
 ### Changed
 
 - **The links at the foot of the simple view's front page stand in groups.**
