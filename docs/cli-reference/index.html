@@ -5217,7 +5217,7 @@ havn<span class="w"> </span>run<span class="w"> </span>export/daily_report.py
 <tr>
 <td><code>--skip-check</code></td>
 <td>false</td>
-<td>Accepted, no effect: <code>havn transform</code> runs no check before the build</td>
+<td>No effect, and the command says so: <code>havn transform</code> runs no check before the build. Kept so that scripts which pass it still run; <code>havn check</code> is the check</td>
 </tr>
 <tr>
 <td><code>--event-time-start</code></td>
@@ -6418,7 +6418,7 @@ havn<span class="w"> </span>secrets<span class="w"> </span>delete<span class="w"
 </code></pre></div>
 <h3 id="havn-users">havn users<a class="headerlink" href="#havn-users" title="Permanent link">&para;</a></h3>
 <p>Manage platform users for <code>havn serve --auth</code>. See <a href="../auth/">Auth</a>.</p>
-<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>users<span class="w"> </span>list<span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
+<div class="highlight"><pre><span></span><code>havn<span class="w"> </span>users<span class="w"> </span>list<span class="w"> </span><span class="o">[</span>--json<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
 havn<span class="w"> </span>users<span class="w"> </span>create<span class="w"> </span>USERNAME<span class="w"> </span>PASSWORD<span class="w"> </span><span class="o">[</span>--role<span class="w"> </span>admin<span class="p">|</span>editor<span class="p">|</span>viewer<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
 havn<span class="w"> </span>users<span class="w"> </span>create<span class="w"> </span>USERNAME<span class="w"> </span>--password-stdin<span class="w"> </span><span class="o">[</span>--attribute<span class="w"> </span><span class="nv">KEY</span><span class="o">=</span>VALUE<span class="o">]</span>...<span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
 havn<span class="w"> </span>users<span class="w"> </span>delete<span class="w"> </span>USERNAME<span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
@@ -6427,6 +6427,7 @@ havn<span class="w"> </span>users<span class="w"> </span>delete<span class="w"> 
 <ul>
 <li><code>--password-stdin</code> reads the password from standard input. A password given as an argument ends up in the shell history and is visible to other users of the machine while the command runs.</li>
 <li><code>--attribute, -a</code> sets a user attribute and can be repeated: <code>-a simple_only=true -a region=nord</code>. The value is stored as text.</li>
+<li><code>havn users list --json</code> prints one JSON list with <code>username</code>, <code>role</code>, <code>display_name</code>, <code>created_at</code>, <code>last_login</code> and <code>attributes</code> for each user, and <code>[]</code> when there are none. A script that creates an account can read it back this way.</li>
 </ul>
 <h2 id="server">Server<a class="headerlink" href="#server" title="Permanent link">&para;</a></h2>
 <h3 id="havn-serve">havn serve<a class="headerlink" href="#havn-serve" title="Permanent link">&para;</a></h3>

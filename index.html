@@ -488,7 +488,7 @@ footer a { color: var(--muted); }
     </ol>
     <p style="margin-top:1.25rem">
       With Docker instead:
-      <code>docker run -v "$(pwd)":/project -p 3000:3000 ghcr.io/chraltro/havn</code>
+      <code>docker run -e HAVN_AUTH=1 -v "$(pwd)":/project -p 3000:3000 ghcr.io/chraltro/havn</code>
     </p>
   </div>
 </section>

@@ -2777,7 +2777,7 @@ extraction is what decides build order, and it handles every construct below.</p
 <tr>
 <td><code>incremental</code>, <code>delete+insert</code></td>
 <td>Supported</td>
-<td>Default strategy. Needs <code>unique_key</code>: without one the rows are appended and nothing is replaced, and havn does not warn.</td>
+<td>Default strategy. Needs <code>unique_key</code>. Without one the model is built only when a <code>watermark</code>, an <code>incremental_filter</code> or a query that reads its own table bounds what is added; otherwise the build is refused, because every run would add every row again.</td>
 </tr>
 <tr>
 <td><code>incremental</code>, <code>merge</code></td>
