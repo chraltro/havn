@@ -31,6 +31,9 @@ All notable changes to havn are documented in this file.
   the middle. It used to be squeezed until it could not be read.
 - On a phone, a long dashboard name on the simple front page keeps its line
   and the period goes under it.
+- A table on the simple front page shows its first three rows and says how
+  many there are. It showed only the total, which left an empty box beside a
+  taller tile.
 
 ### Added
 

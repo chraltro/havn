@@ -325,6 +325,17 @@ describe("one tile", () => {
     expect(text({ source: "metric", trust: null })).toContain("Ikke kontrollert.");
   });
 
+  it("shows the first rows of a table on the front page, and says how many there are", () => {
+    const rows = Array.from({ length: 20 }, (_, i) => [`Kunde ${i + 1}`, 1000 - i]);
+    const owed = tile({
+      form: "table", value: 2529544, of: null, picture: null, points: [],
+      table: { columns: [{ name: "kunde", type: "VARCHAR", label: "Kunde" }, { name: "utestaende", type: "DOUBLE", label: "Utestående" }], rows, row_count: 20, truncated: false },
+    } as Partial<TileData>);
+    const { container } = show(<Tile tile={owed} plain />);
+    expect(container.querySelectorAll("tbody tr")).toHaveLength(3);
+    expect(plain(container.textContent)).toContain("Viser 3 av 20 rader.");
+  });
+
   it("says why it has no number", () => {
     for (const [problem, words] of Object.entries({
       empty: "Ingen tall i denne perioden.",

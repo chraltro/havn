@@ -502,7 +502,7 @@ label.sv-option .sv-option-text { grid-column: 2; }
   /* The dashboard's name and its period share one line when both fit; a long name keeps its line and the
      period goes under it. Two dates of the reader's own take a line to themselves. */
   .sv-front .sv-dash-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sv-2) var(--sv-3); margin-bottom: var(--sv-3); }
-  .sv-front .sv-dash-head > .sv-front-title { flex: 0 1 auto; max-width: 100%; }
+  .sv-front .sv-dash-head > .sv-front-top { flex: 0 1 auto; min-width: 0; max-width: 100%; }
   .sv-front .sv-periods-one { display: contents; }
   .sv-front .sv-periods-one .sv-own-dates { flex: 1 0 100%; margin-top: 0; }
   .sv-periods-one .sv-own-dates { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }

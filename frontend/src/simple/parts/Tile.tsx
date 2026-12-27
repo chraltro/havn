@@ -20,6 +20,7 @@ import TileCaveat from "./TileCaveat";
 
 /** How many rows there is room for on a big screen and on the front page. The server has cut the list for a dashboard. */
 const ROWS_LARGE = 5;
+const ROWS_PLAIN = 3;
 const BARS_LARGE = 4;
 const BARS_PLAIN = 3;
 
@@ -54,10 +55,10 @@ function changeText(locale: Locale, t: ReturnType<typeof useCopy>["t"], c: TileC
   return t("tile.change_until", { change: amount, month: lastMonth(locale, c.now[1]!), period: then });
 }
 
-function SmallTable({ table, label, large }: { table: Table; label: string; large?: number }) {
+function SmallTable({ table, label, most }: { table: Table; label: string; most: number | null }) {
   const { locale, t } = useCopy();
   if (!table.rows.length) return <p className="sv-small">{t("table.empty")}</p>;
-  const shown = few(table.rows, large ? ROWS_LARGE : null).items;
+  const shown = few(table.rows, most).items;
   return (
     <>
       <div className="sv-table-scroll" role="region" aria-label={label} tabIndex={0}>
@@ -245,7 +246,9 @@ export function TileBody({ tile, large = 0, said, plain, href }: { tile: TileDat
           note={left}
         />
       )}
-      {!(plain && has) && form === "table" && tile.table && <SmallTable table={tile.table} label={name} large={large} />}
+      {form === "table" && tile.table && (
+        <SmallTable table={tile.table} label={name} most={large ? ROWS_LARGE : plain ? ROWS_PLAIN : null} />
+      )}
       {tile.left_out && <p className="sv-tile-note">{tile.left_out}</p>}
       {tile.covers && <p className="sv-tile-note">{tile.covers}</p>}
       {tile.unfinished && !tile.covers && !["figure", "bars", "pie"].includes(form) && <p className="sv-tile-note">{unfinishedText(locale, tile.unfinished, tile.grain)}</p>}
@@ -288,7 +291,7 @@ function SqlBody({ tile, large }: { tile: TileData; large: number }) {
   return (
     <SmallTable
       label={tile.title}
-      large={large}
+      most={large ? ROWS_LARGE : null}
       table={{
         columns: result.columns.map((name, i) => ({ name, type: result.column_types?.[i], label: names[name] })),
         rows: result.rows,
@@ -319,7 +322,7 @@ interface Props {
   said?: string | null;
   /** Where a click leads; nowhere without it. */
   href?: string | null;
-  /** The front page: a smaller chart, and no table beside a figure. */
+  /** The front page: a smaller chart, and the first rows of a table. */
   plain?: boolean;
   children?: ReactNode;
 }
