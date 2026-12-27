@@ -4,6 +4,8 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-27
+
 ### Security
 
 - **On Linux a governed Python process seals itself, and the kernel keeps the
