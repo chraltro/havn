@@ -2601,8 +2601,20 @@ code or configuration. Those hold values as they were written.</p>
 <p>Somebody a policy filters gets no query plan for that table: Explain, Profile
 and <code>EXPLAIN</code> are refused, because DuckDB plans from what it knows of the whole
 table. <code>duckdb_tables()</code> and <code>pg_class</code> leave the table's row count empty for
-them. The number of rows a model built is still shown on the Tables, Quality
-and DAG pages, to everybody who can open them.</p>
+them, and so do the pages of the app: the number of rows a model built, the
+rows of a run and the totals on the first page are counted over every row,
+so they are empty for a reader a row policy filters on that table. A sum
+over several tables leaves the filtered ones out, and the rows of a whole
+run, or of a script that loads several tables, are empty for that reader.</p>
+<p>The stored profile of a table (nulls and distinct values of each column, on
+the Quality page) was measured over every value. It is shown only to readers
+no mask and no row policy applies to on that table, and an anomaly found in
+it is listed for the others without its figures. The same goes for what a
+failed check or a failed build noted about such a table ("got 3 rows", or the
+values that were not expected): the others see that it failed and when, and
+a line that says the details are kept back. The size of a Pipeline Rewind
+snapshot and the count in the generated documentation follow the row count.
+What a script printed is shown as before.</p>
 <h3 id="how-it-is-enforced">How it is enforced<a class="headerlink" href="#how-it-is-enforced" title="Permanent link">&para;</a></h3>
 <p>The rewriter resolves every relation the way DuckDB does (quoting, case,
 <code>catalog.schema.table</code>, unqualified names), inlines every view whose body
@@ -2673,13 +2685,37 @@ Arrow frames, never pickle) and is executed there for that user:</p>
 <li>refused: macros, functions and secrets, PRAGMA/CALL, USE, SET VARIABLE and
   most settings (credentials for remote readers are allowed), prepared
   statements, EXPORT/IMPORT DATABASE, ATTACH except postgres/mysql/sqlite,
-  INSTALL/LOAD from a path, and any path naming the warehouse, its WAL,
-  <code>.havn/</code> (Pipeline Rewind snapshots) or <code>_backups/</code>.</li>
+  INSTALL/LOAD from a path, and any path naming the warehouse, its WAL, the
+  folder it spills to, <code>.havn/</code> (Pipeline Rewind snapshots), <code>_backups/</code> or
+  <code>.env</code>.</li>
 </ul>
 <p>Inside the child an audit hook blocks <code>import duckdb</code>, ctypes calls, process
-creation, and opening the warehouse, WAL, snapshots or backups through Python
-file APIs. The hard timeout, idle timeout, stdout capture and circuit breaker
-apply as for in-process scripts; a timed-out child is killed (no orphans).</p>
+creation, and opening the warehouse, WAL, snapshots, backups or <code>.env</code> through
+Python file APIs. The hard timeout, idle timeout, stdout capture and circuit
+breaker apply as for in-process scripts; a timed-out child is killed (no
+orphans).</p>
+<p>The child starts without what the server itself signs in with: the token of
+the language model (<code>CLAUDE_CODE_OAUTH_TOKEN</code>, <code>ANTHROPIC_API_KEY</code> and the
+keys of the other providers), <code>HAVN_SETUP_CODE</code> and havn's own tokens
+(<code>HAVN_TOKEN</code>, <code>HAVN_AGENT_TOKEN</code>, <code>HAVN_WEBHOOK_SECRET</code>, <code>HAVN_METRICS_TOKEN</code>,
+<code>HAVN_FLIGHT_TOKEN</code>). The other variables from <code>.env</code> are there, so a script
+that needs a key of its own reads it under another name. It cannot read the
+environment of the server from <code>/proc</code> either.</p>
+<p>On Linux (kernel 5.13 or later, with Landlock switched on) the child seals
+itself before any of the user's code runs. From then on the kernel refuses it
+every read of the warehouse, its WAL, the folder DuckDB spills to
+(<code>&lt;warehouse&gt;.tmp/</code>), <code>.havn/</code>, <code>_backups/</code> and <code>.env</code>, whatever code asks:
+Python, a native library, a hard link or a renamed copy.
+It also refuses reading the memory of the server and <code>/proc/&lt;pid&gt;</code> of any
+other process, and from kernel 6.12 signals to other processes. The seal has
+one cost. A file the script makes directly in the folder that holds the
+warehouse, in a new folder there, or in the place of a file that was there
+(a save by writing a new file and renaming it), can be written and not read
+back in the same run; the error says so. Folders that were there when the run
+started (<code>output/</code>, <code>data/</code>, the temporary folder) work as before, so a script
+that keeps its files in a folder of its own is not affected after its first
+run. A notebook kernel is sealed when it starts: if a file at the top of the
+project is replaced while it runs, restart the kernel to read the new one.</p>
 <p>Notebook code cells run in a per-user, per-notebook governed kernel (idle
 kernels stop after 30 minutes); SQL and ingest cells run governed on the
 server. A governed user's notebook outputs are not saved into the <code>.dpnb</code>
@@ -2698,15 +2734,37 @@ warns about personal data without a masking policy. Any other value for <code>py
 can run Python.</p>
 <h3 id="residual-risk-read-this">Residual risk (read this)<a class="headerlink" href="#residual-risk-read-this" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong>Windows</strong>: the server holds the warehouse file and its WAL with an
-  exclusive lock; the child cannot open either at the OS level (checked at
-  startup). <strong>Linux/macOS</strong>: the child runs as the same OS user and could read
-  the file with native code; the audit hook stops Python-level access only.
-  The run log says so; <code>isolation: strict</code> refuses governed Python there.</li>
-<li>Native code in already-loaded extensions (e.g. <code>pyarrow.parquet.read_table</code>
-  on a Pipeline Rewind snapshot file in <code>.havn/</code>, or a backup copy) is not
-  seen by the audit hook on any OS. Keep snapshots and backups out of reach
-  of governed users if that matters, or set <code>governance.python: refuse</code>.</li>
+<li><strong>Linux</strong> with Landlock: the kernel keeps the warehouse, WAL, snapshots,
+  backups and <code>.env</code> from the child (above). <code>isolation: strict</code> lets
+  governed Python run there. <strong>Windows</strong>: the server holds the warehouse file
+  and its WAL with an exclusive lock; the child cannot open either at the OS
+  level (checked at startup). <strong>macOS, and Linux without Landlock</strong> (a kernel
+  before 5.13, or a container runtime that filters the Landlock system
+  calls): the child runs as the same OS user and could read the file with
+  native code; the audit hook stops Python-level access only. The run log
+  says so; <code>isolation: strict</code> refuses governed Python there.</li>
+<li>Without the seal, native code in already-loaded extensions (e.g.
+  <code>pyarrow.parquet.read_table</code> on a Pipeline Rewind snapshot file in
+  <code>.havn/</code>, or a backup copy) is not seen by the audit hook. On Windows and
+  macOS keep snapshots and backups out of reach of governed users if that
+  matters, or set <code>governance.python: refuse</code>.</li>
+<li>The seal is on reading. A governed child can still write where the OS user
+  of the server can; the audit hook refuses writes to the protected paths
+  from Python, and the kernel does not.</li>
+<li>The network is outside all of this. A script, a connector or a live source
+  makes its requests from the machine the server runs on, and reaches what
+  that machine reaches: other services on the same host or private network,
+  and a cloud provider's metadata address. Every such request needs the
+  <code>write</code> or <code>execute</code> permission, so a viewer cannot cause one, and an
+  address filter inside the server would not hold against someone who may run
+  Python on it. Where editors are not trusted with the network around the
+  server, restrict it there: run havn in a container or on a host whose
+  outgoing traffic to private ranges (10.0.0.0/8, 172.16.0.0/12,
+  192.168.0.0/16, 100.64.0.0/10) and to 169.254.0.0/16 is refused.</li>
+<li>An editor no mask or row policy applies to runs Python inside the server
+  process, with everything the server has. Roles separate people who work in
+  one warehouse; they are not a wall between tenants. Give each tenant a
+  server and a container of its own.</li>
 <li>Python files in <code>macros/</code> run inside the server process. An editor who can
   write them can run code as the server.</li>
 <li>Model authors (editors) are trusted with what their models compute:
@@ -2764,9 +2822,13 @@ havn leaves them at DuckDB's defaults.</p>
   (reading files, calling out over the network). The gate checks the SQL
   body of a table macro, not the Python behind its UDF. Only put functions
   in <code>macros/</code> that are safe for every reader to call.</li>
-<li><code>duckdb_columns()</code> and <code>information_schema</code> list the names and types of
-  <code>_havn</code> columns to every reader (no rows). The schema is the same in every
-  havn install.</li>
+<li>The lists DuckDB keeps of itself (<code>SHOW ALL TABLES</code>, <code>DESCRIBE</code>,
+  <code>duckdb_tables()</code>, <code>duckdb_columns()</code>, <code>information_schema</code>, <code>pg_catalog</code>,
+  <code>sqlite_master</code>) leave <code>_havn</code> out for everybody but admins. A statement
+  sqlglot cannot parse is passed on as it is when it names no governed
+  table, so an unusual spelling of a listing can still name <code>_havn</code> tables
+  and columns. They are the same in every havn install, and no row of them
+  is read that way.</li>
 </ul>
 
 

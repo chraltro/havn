@@ -2857,7 +2857,7 @@
 <ul>
 <li>A masked column comes back masked. Filtering, sorting or joining on it is refused, so its value cannot be worked out by asking.</li>
 <li>Row policies are applied to every table the query reads.</li>
-<li><code>_havn</code>, havn's own tables, is for admins and is not in the table list. Nobody else reads a row of it. <code>describe</code> and DuckDB's own catalog functions do name its tables and columns, which are the same in every installation.</li>
+<li><code>_havn</code>, havn's own tables, is for admins. Nobody else reads a row of it, and it is not in the table list, in <code>SHOW ALL TABLES</code> or in DuckDB's own catalog functions for them.</li>
 <li>An account locked to the <a href="../simple-view/">simple view</a> may connect, since the simple view sends its people here. It reads the warehouse as its role allows and never <code>_havn</code>.</li>
 <li>Reading files on the server (<code>read_csv</code>, <code>read_parquet</code> and the like) is refused.</li>
 </ul>
@@ -2888,7 +2888,7 @@
 </tr>
 <tr>
 <td>Idle results</td>
-<td>A result that is only partly read is closed when the tool asks for no more rows for two minutes, and any result after 30 minutes. The time limit of the role is for the start of a query and for each batch of rows after that, so a whole table can be read</td>
+<td>A result that is only partly read is closed when the tool asks for no more rows for two minutes, and any result after 30 minutes. The time limit of the role counts the warehouse's own time over the whole query, every batch of rows added up, and none of the time the tool takes to read them. Reading three million rows of eight columns takes the warehouse about three seconds, so a whole table can be read; raise the role's limit for tables of hundreds of millions of rows. A query whose tool has hung up is stopped within a second</td>
 </tr>
 <tr>
 <td>What a connection keeps</td>

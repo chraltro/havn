@@ -3322,7 +3322,8 @@ shown in a frame where no script runs.</p>
 happen in a separate process that does not have the server's own secrets, such
 as the token of the language model. An export made in the simple view has the
 line. Without it a script runs inside the server, as before, unless masking or
-a row policy applies to the user.</p>
+a row policy applies to the user: then it runs in such a process too, see
+<a href="../governance/#governed-python">Governed Python</a>.</p>
 <h2 id="running-individual-steps">Running Individual Steps<a class="headerlink" href="#running-individual-steps" title="Permanent link">&para;</a></h2>
 <p>You can run steps independently without a stream:</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>run<span class="w"> </span>ingest/customers.py<span class="w">       </span><span class="c1"># Run a single script</span>
