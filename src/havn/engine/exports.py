@@ -117,7 +117,7 @@ def preview(conn, path: Path, source: str | None = None, *, run_as=None, project
         try:
             outcome = run_governed_script(
                 conn, Path(path), source, viewer, project_dir=project_dir, timeout=timeout, idle_timeout=0,
-                out_dir=out, preview=True, scratch=scratch, own_secrets=False,
+                out_dir=out, preview=True, scratch=scratch,
             )
         except GovernedPythonError as e:
             return {"ok": False, "error": str(e), "output": "", "files": [], "notes": [], "duration_ms": 0}

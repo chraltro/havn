@@ -10,9 +10,13 @@ from pydantic import BaseModel, Field
 from havn.server.deps import (
     DbConn,
     DbConnReadOnly,
-    _get_config,
+    DETAILS_KEPT_BACK,
+    _counts_withheld,
+    _details_withheld,
     _discover_models_cached,
+    _get_config,
     _get_project_dir,
+    _governed_tables,
     _require_permission,
     ensure_meta_table,
 )
@@ -54,7 +58,7 @@ def get_freshness(
     flips a model to stale if any source has fewer than N rows — direct
     fix for the "0 rows ≠ fresh" footgun.
     """
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.transform import check_freshness
 
     ensure_meta_table(conn)
@@ -63,13 +67,23 @@ def get_freshness(
         from havn.server.routes.models import _get_project_dir
 
         transform_dir = _get_project_dir() / "transform"
-    return check_freshness(
+    found = check_freshness(
         conn,
         max_age_hours=max_hours,
         include_sources=include_sources,
         source_min_rows=source_min_rows,
         transform_dir=transform_dir,
     )
+    # Counted over every row, and the newest load time is that of rows this reader may not be shown.
+    withheld = _counts_withheld(user, conn)
+    for entry in found:
+        if withheld(entry.get("model")):
+            entry["row_count"] = None
+        for source in entry.get("sources") or []:
+            if withheld(source.get("table")):
+                source["row_count"] = None
+                source["max_loaded_at"] = None
+    return found
 
 
 # --- Model profiles ---
@@ -78,23 +92,43 @@ def get_freshness(
 @router.get("/api/profiles")
 def get_profiles(request: Request, conn: DbConnReadOnly) -> list[dict]:
     """Get auto-computed profile stats for all models."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     ensure_meta_table(conn)
     rows = conn.execute(
         "SELECT model_path, row_count, column_count, null_percentages, distinct_counts, profiled_at "
         "FROM _havn.model_profiles ORDER BY model_path"
     ).fetchall()
+    shown = _shown_profile(user, conn)
     return [
         {
             "model": r[0],
-            "row_count": r[1],
             "column_count": r[2],
-            "null_percentages": json.loads(r[3]) if r[3] else {},
-            "distinct_counts": json.loads(r[4]) if r[4] else {},
+            **shown(r[0], r[1], r[3], r[4]),
             "profiled_at": str(r[5]) if r[5] else None,
         }
         for r in rows
     ]
+
+
+def _shown_profile(user: dict, conn):
+    """What of a stored profile ``user`` is shown. It was measured over every row and every value.
+
+    So the row count is kept from a reader a row policy filters, and the
+    nulls and distinct values of the columns from a reader a mask or a row
+    policy applies to.
+    """
+    governed = _governed_tables(user, conn)
+    withheld = _counts_withheld(user, conn)
+
+    def shown(model: str, row_count, nulls, distincts) -> dict:
+        open_to_them = not governed(model)
+        return {
+            "row_count": None if withheld(model) else row_count,
+            "null_percentages": json.loads(nulls) if nulls and open_to_them else {},
+            "distinct_counts": json.loads(distincts) if distincts and open_to_them else {},
+        }
+
+    return shown
 
 
 @router.get("/api/profiles/{model_name}")
@@ -102,7 +136,7 @@ def get_profile(
     request: Request, model_name: str, conn: DbConnReadOnly
 ) -> dict:
     """Get profile stats for a specific model."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     ensure_meta_table(conn)
     row = conn.execute(
         "SELECT model_path, row_count, column_count, null_percentages, distinct_counts, profiled_at "
@@ -115,10 +149,8 @@ def get_profile(
         )
     return {
         "model": row[0],
-        "row_count": row[1],
         "column_count": row[2],
-        "null_percentages": json.loads(row[3]) if row[3] else {},
-        "distinct_counts": json.loads(row[4]) if row[4] else {},
+        **_shown_profile(user, conn)(row[0], row[1], row[3], row[4]),
         "profiled_at": str(row[5]) if row[5] else None,
     }
 
@@ -139,19 +171,21 @@ def get_assertions(
     the history passed ``limit`` rows older models dropped out. ``limit``
     still caps the response size.
     """
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     ensure_meta_table(conn)
     from havn.engine.transform.quality import current_assertion_results
 
     models = _discover_models_cached(_get_project_dir() / "transform")
     rows = current_assertion_results(conn, models)
     rows.sort(key=lambda r: r[5] or "", reverse=True)
+    noted = _details_withheld(user, conn)
     return [
         {
             "model": r[0],
             "expression": r[1],
             "passed": r[2],
-            "detail": r[3],
+            # Written from every row: "got 3 rows", or the values that were not expected.
+            "detail": DETAILS_KEPT_BACK if r[3] and noted(r[0]) else r[3],
             "severity": r[4],
             "checked_at": str(r[5]) if r[5] else None,
         }
@@ -164,7 +198,7 @@ def get_model_assertions(
     request: Request, model_name: str, conn: DbConnReadOnly
 ) -> list[dict]:
     """Get assertion results for a specific model."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     ensure_meta_table(conn)
     rows = conn.execute(
         """
@@ -176,12 +210,13 @@ def get_model_assertions(
         """,
         [model_name],
     ).fetchall()
+    kept_back = _details_withheld(user, conn)(model_name)
     return [
         {
             "model": r[0],
             "expression": r[1],
             "passed": r[2],
-            "detail": r[3],
+            "detail": DETAILS_KEPT_BACK if r[3] and kept_back else r[3],
             "checked_at": str(r[4]) if r[4] else None,
         }
         for r in rows
@@ -359,7 +394,7 @@ def get_anomalies(
     model: str | None = None,
 ) -> list[dict]:
     """List recent anomalies, optionally filtered by model."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     ensure_meta_table(conn)
     if model:
         rows = conn.execute(
@@ -384,17 +419,23 @@ def get_anomalies(
             """,
             [limit],
         ).fetchall()
+    return _shown_anomalies(user, conn, rows)
+
+
+def _shown_anomalies(user: dict, conn, rows: list[tuple]) -> list[dict]:
+    """Rows of the anomaly log as ``user`` is shown them."""
+    governed = _governed_tables(user, conn)
     return [
         {
             "model": r[0],
             "metric": r[1],
-            "current_value": r[2],
-            "mean_value": r[3],
-            "stddev_value": r[4],
-            "z_score": r[5],
             "direction": r[6],
-            "message": r[7],
             "detected_at": str(r[8]) if r[8] else None,
+            # Measured over every row and every value, the ones this reader is not shown too.
+            **({"current_value": None, "mean_value": None, "stddev_value": None, "z_score": None,
+                "message": "The figures are kept back: a mask or a row policy applies to what you read of this table."}
+               if governed(r[0]) else
+               {"current_value": r[2], "mean_value": r[3], "stddev_value": r[4], "z_score": r[5], "message": r[7]}),
         }
         for r in rows
     ]
@@ -452,7 +493,7 @@ def get_model_anomalies(
     request: Request, model_name: str, conn: DbConnReadOnly, limit: int = 50
 ) -> list[dict]:
     """Get anomalies for a specific model."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     ensure_meta_table(conn)
     rows = conn.execute(
         """
@@ -465,20 +506,7 @@ def get_model_anomalies(
         """,
         [model_name, limit],
     ).fetchall()
-    return [
-        {
-            "model": r[0],
-            "metric": r[1],
-            "current_value": r[2],
-            "mean_value": r[3],
-            "stddev_value": r[4],
-            "z_score": r[5],
-            "direction": r[6],
-            "message": r[7],
-            "detected_at": str(r[8]) if r[8] else None,
-        }
-        for r in rows
-    ]
+    return _shown_anomalies(user, conn, rows)
 
 
 @router.get("/api/anomalies/{model_name}/history")
@@ -486,7 +514,7 @@ def get_model_profile_history(
     request: Request, model_name: str, conn: DbConnReadOnly, limit: int = 30
 ) -> list[dict]:
     """Get profile history for a model (for sparkline/trend visualization)."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     ensure_meta_table(conn)
     rows = conn.execute(
         """
@@ -498,12 +526,8 @@ def get_model_profile_history(
         """,
         [model_name, limit],
     ).fetchall()
+    shown = _shown_profile(user, conn)
     return [
-        {
-            "row_count": r[0],
-            "null_percentages": json.loads(r[1]) if r[1] else {},
-            "distinct_counts": json.loads(r[2]) if r[2] else {},
-            "profiled_at": str(r[3]) if r[3] else None,
-        }
+        {**shown(model_name, r[0], r[1], r[2]), "profiled_at": str(r[3]) if r[3] else None}
         for r in rows
     ]

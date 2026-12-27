@@ -4,6 +4,64 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Security
+
+- **On Linux a governed Python process seals itself, and the kernel keeps the
+  warehouse from it.** A script or a notebook of somebody a mask or a row
+  policy applies to ran with guards inside Python only, and a native library
+  could read the warehouse file past them. With Landlock (kernel 5.13 or
+  later) the process is now refused every read of the warehouse, its WAL,
+  `.havn/`, `_backups/` and `.env`, and of the server's memory and its entry
+  in `/proc`. `governance.isolation: strict` lets governed Python run on such
+  a kernel. A file such a script makes or replaces directly beside the
+  warehouse can be written and not read back in the same run; folders that
+  were already there work as before.
+- **The folder DuckDB spills to is kept from governed Python and governed
+  SQL.** `<warehouse>.tmp/` holds rows of whatever query did not fit in
+  memory, and it was not among the protected paths.
+- **A path in governed SQL is checked from the folder the server runs in
+  too.** With the server started outside the project folder, a name that was
+  not whole was checked against one folder and read from the other.
+- **A governed Python process starts without what the server signs in with**:
+  the token and keys of the language model, the setup code and havn's own
+  tokens. Before, only a script with `# @havn: isolate=true` did.
+- **The lists DuckDB keeps of itself leave havn's own tables out** for
+  everybody but an administrator: `duckdb_tables()`, `information_schema`,
+  `pg_catalog`, `sqlite_master`, `SHOW ALL TABLES` and the rest no longer
+  name what is in `_havn`.
+- **Stored row counts are not shown to somebody a row policy filters the
+  table for**, and stored column profiles and anomaly figures not to somebody
+  a mask or a row policy applies to. The first page, the graph, the
+  workbench, run history, metrics, freshness, profiles, the generated
+  documentation, the list of snapshots and the simple view's sources showed
+  the totals of the whole table.
+- **What a failed check or a failed build noted about a table is kept from
+  somebody a mask or a row policy applies to there.** The text gives counts
+  and can quote values. They see that it failed, and a line that says the
+  details are kept back.
+- **The list of slow queries is for administrators.** `GET
+  /api/metrics/slow-queries` gave any signed-in user the queries of everybody,
+  with the values typed in them.
+- **Encrypted connections to the PostgreSQL endpoint that never sign in now
+  make room for others.** The oldest waiting connection was told to close on
+  a socket that a TLS handshake had already replaced, so over TLS neither the
+  limit on waiting connections nor the limit on all connections held, and
+  stopping the server left such connections open.
+- **Guesses at a password from many addresses no longer keep the user out of
+  where they work.** The limit over all addresses is not applied to an address
+  the user has signed in from in the last 90 days.
+
+### Fixed
+
+- **The time limit of a role counts the warehouse's own time over the whole
+  query on the PostgreSQL endpoint.** It was applied to each batch of rows, so
+  a long result was never stopped.
+- **A query on the PostgreSQL endpoint stops when its tool has hung up**,
+  within a second, and gives its place back. It ran to the end.
+- **A cancel that arrives before the warehouse has started on the query now
+  stops it.** DuckDB forgot such a cancel, and the query ran to its time
+  limit.
+
 ## [0.8.2] - 2026-12-27
 
 ### Security

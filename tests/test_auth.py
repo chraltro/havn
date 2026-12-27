@@ -304,6 +304,7 @@ def api(tmp_path):
     assert r.status_code == 200, r.text
     with deps._login_attempts_lock:
         deps._login_attempts.clear()
+        deps._login_known.clear()
     yield SimpleNamespace(app=server_app.app, token=r.json()["token"], dir=tmp_path)
     deps.reset_shared_conn()
     deps._clear_config_cache()
@@ -444,6 +445,34 @@ def test_wrong_guesses_from_one_address_do_not_keep_the_user_out_elsewhere(api, 
     assert _login(api.app, "admin", "admin-password", ip="10.6.0.2").status_code == 200
     # The refused attempts were not counted against the username as a whole.
     assert len(deps._login_attempts[deps._login_user_key("admin")]) == limit
+
+
+def test_guesses_from_many_addresses_do_not_keep_the_user_out_of_where_they_work(api):
+    from havn.server import deps
+
+    assert _login(api.app, "admin", "admin-password", ip="10.7.0.1").status_code == 200
+    for i in range(deps._LOGIN_USER_MAX_ALL):
+        assert _login(api.app, "admin", "wrong-password", ip=f"10.8.{i // 200}.{i % 200}").status_code == 401
+    # Somewhere new is refused, with the right password too.
+    assert _login(api.app, "admin", "admin-password", ip="10.9.0.1").status_code == 429
+    # Where the user has signed in before, they still do.
+    assert _login(api.app, "admin", "admin-password", ip="10.7.0.1").status_code == 200
+    # After a restart nothing is remembered, and the audit log says where they have been.
+    with deps._login_attempts_lock:
+        deps._login_known.clear()
+    assert _login(api.app, "admin", "admin-password", ip="10.7.0.1").status_code == 200
+    assert _login(api.app, "admin", "admin-password", ip="10.9.0.2").status_code == 429
+    # A wrong guess from the known address is still counted there.
+    assert _login(api.app, "admin", "wrong-password", ip="10.7.0.1").status_code == 401
+    assert len(deps._login_attempts["login-from:10.7.0.1@" + deps._login_user_key("admin")]) == 1
+
+
+def test_a_user_name_with_an_at_sign_is_remembered_by_its_whole_name(api):
+    from havn.server import deps
+
+    key = deps._login_user_key("kari@example.com")
+    deps._release_rate_limit((key, f"login-from:10.7.0.1@{key}"))
+    assert deps._login_known == {key: ["10.7.0.1"]}
 
 
 def test_successful_logins_do_not_use_up_the_username_limit(api):

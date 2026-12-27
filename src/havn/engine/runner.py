@@ -522,7 +522,7 @@ def _run_script_body(
             conn, script_path, _source_cache or read_project_text(script_path), viewer,
             script_type=script_type, timeout=timeout, idle_timeout=idle_timeout,
             use_circuit_breaker=use_circuit_breaker, pipeline_run_id=pipeline_run_id,
-            project_dir=project_dir, out=out, own_secrets=not apart,
+            project_dir=project_dir, out=out,
         )
 
     # Dispatch .dpnb notebooks. They run under the same hard/idle timeout
@@ -725,7 +725,6 @@ def _run_governed_py(
     pipeline_run_id: str | None,
     project_dir: Path | None,
     out: Path | None = None,
-    own_secrets: bool = True,
 ) -> dict:
     """A .py script for a governed user: a child process with a governed ``db``."""
     from havn.engine.governance.python_host import GovernedPythonError, run_governed_script
@@ -737,7 +736,7 @@ def _run_governed_py(
         outcome = run_governed_script(
             conn, script_path, source, viewer, project_dir=project_dir,
             timeout=timeout, idle_timeout=idle_timeout,
-            out_dir=out, preview=False if script_type == "export" else None, own_secrets=own_secrets,
+            out_dir=out, preview=False if script_type == "export" else None,
         )
     except GovernedPythonError as e:
         msg = str(e)

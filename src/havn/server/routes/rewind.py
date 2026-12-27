@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from havn.server.deps import (
     DbConn,
     DbConnReadOnlyOptional,
+    _counts_withheld,
     _get_config,
     _get_project_dir,
     _governed_relation,
@@ -74,55 +75,47 @@ def get_rewind_runs(request: Request, limit: int = 100) -> list[dict]:
     ]
 
 
+def _shown_snapshots(user: dict, conn, snapshots: list) -> list[dict]:
+    """Snapshots as ``user`` is shown them: how many rows one holds, and how large it is, say how
+    many rows the table had, the ones a row policy filters for this reader too."""
+    withheld = _counts_withheld(user, conn) if conn is not None else (lambda _name=None: user.get("role") != "admin")
+    return [
+        {
+            "run_id": s.run_id,
+            "model_name": s.model_name,
+            "row_count": None if (kept := withheld(s.model_name)) else s.row_count,
+            "col_count": s.col_count,
+            "schema_hash": s.schema_hash,
+            "size_bytes": None if kept else s.size_bytes,
+            "checksum": None if kept else s.checksum,
+            "file_path": s.file_path,
+            "created_at": s.created_at,
+        }
+        for s in snapshots
+    ]
+
+
 @router.get("/api/rewind/snapshots")
-def get_rewind_snapshots(request: Request, limit: int = 5000) -> list[dict]:
+def get_rewind_snapshots(request: Request, limit: int = 5000, conn: DbConnReadOnlyOptional = None) -> list[dict]:
     """Get all snapshot metadata for the DAG time slider.
 
     Returns all snapshots in one batch for fast client-side rendering.
     """
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.snapshots import get_all_snapshots
 
     project_dir = _get_project_dir()
-    snapshots = get_all_snapshots(project_dir, limit=limit)
-    return [
-        {
-            "run_id": s.run_id,
-            "model_name": s.model_name,
-            "row_count": s.row_count,
-            "col_count": s.col_count,
-            "schema_hash": s.schema_hash,
-            "size_bytes": s.size_bytes,
-            "checksum": s.checksum,
-            "file_path": s.file_path,
-            "created_at": s.created_at,
-        }
-        for s in snapshots
-    ]
+    return _shown_snapshots(user, conn, get_all_snapshots(project_dir, limit=limit))
 
 
 @router.get("/api/rewind/snapshots/{run_id}")
-def get_run_snapshots(request: Request, run_id: str) -> list[dict]:
+def get_run_snapshots(request: Request, run_id: str, conn: DbConnReadOnlyOptional = None) -> list[dict]:
     """Get snapshots for a specific run."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.snapshots import get_snapshots_for_run
 
     project_dir = _get_project_dir()
-    snapshots = get_snapshots_for_run(project_dir, run_id)
-    return [
-        {
-            "run_id": s.run_id,
-            "model_name": s.model_name,
-            "row_count": s.row_count,
-            "col_count": s.col_count,
-            "schema_hash": s.schema_hash,
-            "size_bytes": s.size_bytes,
-            "checksum": s.checksum,
-            "file_path": s.file_path,
-            "created_at": s.created_at,
-        }
-        for s in snapshots
-    ]
+    return _shown_snapshots(user, conn, get_snapshots_for_run(project_dir, run_id))
 
 
 @router.get("/api/rewind/sample/{run_id}/{model_name:path}")

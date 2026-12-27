@@ -19,6 +19,9 @@ from fastapi import APIRouter, Request
 from havn.engine.transform.quality import current_assertion_results
 from havn.server.deps import (
     DbConnReadOnlyOptional,
+    DETAILS_KEPT_BACK,
+    _counts_withheld,
+    _details_withheld,
     _discover_models_cached,
     _get_config,
     _get_db_path,
@@ -54,7 +57,7 @@ def _rows(conn, sql: str, params: list | None = None) -> list[tuple]:
 @router.get("/api/home")
 def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
     """Health tiles, attention queue, last-24h runs and layer status."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.backup import list_backups
     from havn.engine.selectors import _changed_models
     from havn.engine.transform import failing_rows_sql
@@ -128,8 +131,9 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
     ))
 
     # --- Model state -------------------------------------------------------
+    withheld = _counts_withheld(user, conn) if conn is not None else (lambda _name=None: False)
     state = {
-        r[0]: {"last_run_at": _ts(r[1]), "row_count": r[2]}
+        r[0]: {"last_run_at": _ts(r[1]), "row_count": None if withheld(r[0]) else r[2]}
         for r in _rows(conn, "SELECT model_path, last_run_at, row_count FROM _havn.model_state")
     }
     try:
@@ -318,6 +322,11 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
 
     attention.sort(key=lambda a: a["at"] or "", reverse=True)
     attention.sort(key=lambda a: (a["severity"] != "error", _KIND_ORDER.get(a["kind"], 9)))
+    noted = _details_withheld(user, conn)
+    for entry in attention:
+        if entry["kind"] in ("assertion", "build", "contract", "anomaly") and noted(entry["subject"]):
+            entry["detail"] = DETAILS_KEPT_BACK
+            entry["sql"] = None
     result["attention"] = attention[:ATTENTION_LIMIT]
     result["attention_total"] = len(attention)
 
@@ -331,7 +340,7 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
             "duration_ms": r[4],
             "model_count": r[5],
             "error_count": r[6],
-            "rows": r[7],
+            "rows": None if withheld() else r[7],
         }
         for r in _rows(
             conn,
@@ -378,7 +387,7 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
         tiles["last_run"] = {
             "pipeline_run_id": r[0], "target": r[1], "started_at": _ts(r[2]),
             "status": r[3], "duration_ms": r[4], "model_count": r[5],
-            "error_count": r[6], "rows": r[7],
+            "error_count": r[6], "rows": None if withheld() else r[7],
         }
 
     # --- Layers ------------------------------------------------------------

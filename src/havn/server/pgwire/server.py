@@ -208,10 +208,12 @@ class PgServer:
                                   settings.max_running, settings.max_running_per_user)
         self._socket: socket.socket | None = None
         self._thread: threading.Thread | None = None
-        self._open: set[socket.socket] = set()
+        # By session and not by socket: a session that has made a TLS handshake reads from
+        # another socket than the one that was accepted.
+        self._open: set[Session] = set()
         self._unsigned: dict[str, int] = {}
         # Connections that have not signed in yet, oldest first.
-        self._waiting: dict[socket.socket, None] = {}
+        self._waiting: dict[Session, None] = {}
         self._open_lock = threading.Lock()
         self._stopping = False
         self.port = settings.port
@@ -242,11 +244,8 @@ class PgServer:
                 self._socket.close()
         with self._open_lock:
             open_now = list(self._open)
-        for sock in open_now:
-            with contextlib.suppress(OSError):
-                sock.shutdown(socket.SHUT_RDWR)
-            with contextlib.suppress(OSError):
-                sock.close()
+        for session in open_now:
+            session.hang_up()
 
     def _plain_allowed(self, client: str) -> bool:
         if self.settings.tls == "off" or is_loopback(client):
@@ -273,45 +272,6 @@ class PgServer:
             # Behind a proxy every connection has the proxy's address, so the count per address says nothing.
             counted = not (self.settings.tls == "proxy" and self._plain_allowed(client))
             dropped = None
-            with self._open_lock:
-                too_many = counted and self._unsigned.get(client, 0) >= self.settings.max_unsigned_per_address
-                full = len(self._open) >= self.settings.max_connections
-                if not too_many and self._waiting and (full or len(self._waiting) >= self.settings.max_unsigned):
-                    # Somebody who opens connections and says nothing must not keep
-                    # the rest out: the one that has waited longest makes room.
-                    dropped = next(iter(self._waiting))
-                    del self._waiting[dropped]
-                    self._open.discard(dropped)
-                    full = len(self._open) >= self.settings.max_connections
-                too_many = too_many or full
-                if not too_many:
-                    self._open.add(sock)
-                    self._waiting[sock] = None
-                    if counted:
-                        self._unsigned[client] = self._unsigned.get(client, 0) + 1
-            if dropped is not None:
-                with contextlib.suppress(OSError):
-                    dropped.shutdown(socket.SHUT_RDWR)
-            if too_many:
-                with contextlib.suppress(OSError):
-                    sock.close()
-                continue
-            state = {"unsigned": counted}
-
-            def signed_in(client=client, state=state, sock=sock) -> None:
-                with self._open_lock:
-                    self._waiting.pop(sock, None)
-                    if state["unsigned"]:
-                        state["unsigned"] = False
-                        left = self._unsigned.get(client, 1) - 1
-                        if left > 0:
-                            self._unsigned[client] = left
-                        else:
-                            self._unsigned.pop(client, None)
-
-            with contextlib.suppress(OSError):
-                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
             session = Session(
                 sock, client, self._backend,
                 tls_context=self._tls_context,
@@ -324,17 +284,55 @@ class PgServer:
                 result_max_seconds=self.settings.result_max_seconds,
                 user_check_interval=self.settings.user_check_interval,
             )
+            with self._open_lock:
+                too_many = counted and self._unsigned.get(client, 0) >= self.settings.max_unsigned_per_address
+                full = len(self._open) >= self.settings.max_connections
+                if not too_many and self._waiting and (full or len(self._waiting) >= self.settings.max_unsigned):
+                    # Somebody who opens connections and says nothing must not keep
+                    # the rest out: the one that has waited longest makes room.
+                    dropped = next(iter(self._waiting))
+                    del self._waiting[dropped]
+                    self._open.discard(dropped)
+                    full = len(self._open) >= self.settings.max_connections
+                too_many = too_many or full
+                if not too_many:
+                    self._open.add(session)
+                    self._waiting[session] = None
+                    if counted:
+                        self._unsigned[client] = self._unsigned.get(client, 0) + 1
+            if dropped is not None:
+                dropped.hang_up()
+            if too_many:
+                with contextlib.suppress(OSError):
+                    sock.close()
+                continue
+            state = {"unsigned": counted}
+
+            def signed_in(client=client, state=state, session=session) -> None:
+                with self._open_lock:
+                    self._waiting.pop(session, None)
+                    if state["unsigned"]:
+                        state["unsigned"] = False
+                        left = self._unsigned.get(client, 1) - 1
+                        if left > 0:
+                            self._unsigned[client] = left
+                        else:
+                            self._unsigned.pop(client, None)
+
+            with contextlib.suppress(OSError):
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
             session.on_signed_in = signed_in
-            threading.Thread(target=self._serve, args=(session, sock, signed_in), daemon=True,
+            threading.Thread(target=self._serve, args=(session, signed_in), daemon=True,
                              name="havn-postgres-client").start()
 
-    def _serve(self, session: Session, sock: socket.socket, done) -> None:
+    def _serve(self, session: Session, done) -> None:
         try:
             session.run()
         finally:
             done()
             with self._open_lock:
-                self._open.discard(sock)
+                self._open.discard(session)
 
 
 #: Where a signed-in user's dict keeps the mark of the password they signed in with.

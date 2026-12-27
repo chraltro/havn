@@ -1072,6 +1072,108 @@ def _governed_relation(user: dict, conn, schema: str, table: str) -> bool:
     return bool(set(cat.closure(key)) & vp.governed_base_tables())
 
 
+def _governed_tables(user: dict, conn):
+    """Says of a table, by its ``schema.name``, whether a mask or a row policy applies to what ``user`` reads of it.
+
+    One look at the policies for a whole list of tables, where ``_governed_relation`` looks once for each.
+    """
+    from havn.engine.governance import viewer_policies
+
+    try:
+        vp = viewer_policies(conn, user, _get_project_dir())
+    except Exception:
+        closed = user.get("role") != "admin" or bool(user.get("agent"))
+        return lambda _name: closed
+    if not vp.subject_to_policies:
+        return lambda _name: False
+    base = vp.governed_base_tables()
+    closure = vp.snapshot.catalog.closure
+
+    def governed(name: str) -> bool:
+        parts = str(name or "").lower().split(".")
+        if len(parts) != 2:
+            return True
+        key = (parts[0], parts[1])
+        return key in vp.rows or key in vp.masked or key in vp.opaque or bool(set(closure(key)) & base)
+
+    return governed
+
+
+_SCRIPT_ENDINGS = frozenset({"py", "sql", "ipynb", "dlt", "yml", "yaml"})
+
+
+def _counts_withheld(user: dict, conn):
+    """Says of a table, by its ``schema.name``, whether how many rows it holds is kept from ``user``.
+
+    It is where a row policy filters what they read of it: the stored count
+    is of every row, the ones they cannot see too. A run over several tables,
+    or a name that is a script and no table, has a sum that is kept back when
+    any table could be: ask for those with the script's name, or with none.
+    """
+    from havn.engine.governance import viewer_policies
+
+    try:
+        vp = viewer_policies(conn, user, _get_project_dir())
+    except Exception:
+        closed = user.get("role") != "admin" or bool(user.get("agent"))
+        return lambda _name=None: closed
+    if not vp.rows:
+        return lambda _name=None: False
+
+    def withheld(name: str | None = None) -> bool:
+        parts = str(name or "").lower().split(".")
+        if len(parts) != 2 or "/" in parts[0] or parts[1] in _SCRIPT_ENDINGS:
+            return True
+        key = (parts[0], parts[1])
+        return key in vp.rows or key in vp.opaque or vp.reaches_rls(key)
+
+    return withheld
+
+
+#: In the place of what a check, an anomaly or a failed build noted about a table.
+DETAILS_KEPT_BACK = "The details are kept back: a mask or a row policy applies to what you read of this table."
+
+
+def _details_withheld(user: dict, conn):
+    """Says of a table, by its ``schema.name``, whether what was noted about it is kept from ``user``.
+
+    The text of a failed check, an anomaly or a failed build is written from
+    every row of the table: it gives counts, and it can quote values. It is
+    kept from somebody a mask or a row policy applies to there. A script is no
+    table, and what a script printed is shown as before.
+    """
+    governed = _governed_tables(user, conn)
+
+    def withheld(name: str | None) -> bool:
+        parts = str(name or "").lower().split(".")
+        if len(parts) != 2 or "/" in parts[0] or parts[1] in _SCRIPT_ENDINGS:
+            return False
+        return governed(str(name))
+
+    return withheld
+
+
+def _without_withheld_counts(user: dict, conn, items: list[dict], *, name: str | None = "target",
+                             counts: tuple[str, ...] = ("rows_affected",),
+                             details: tuple[str, ...] = ("error",)) -> list[dict]:
+    """``items`` without the row counts and the noted details that are kept from ``user``.
+
+    Each is named by ``item[name]``. A detail that is empty stays empty.
+    """
+    withheld = _counts_withheld(user, conn)
+    noted = _details_withheld(user, conn)
+    for item in items:
+        if withheld(item.get(name) if name else None):
+            for count in counts:
+                if count in item:
+                    item[count] = None
+        if name and noted(item.get(name)):
+            for detail in details:
+                if item.get(detail):
+                    item[detail] = DETAILS_KEPT_BACK
+    return items
+
+
 # ---------------------------------------------------------------------------
 # Rate limiting
 # ---------------------------------------------------------------------------
@@ -1089,9 +1191,19 @@ _RATE_LIMIT_MAX_KEYS = 10_000
 # guesses spread over many addresses are still bounded. Only failed attempts
 # use it up (a success hands its slot back), so a user who signs in often is
 # never limited, and one colleague's typos do not lock out another account.
+#
+# The limit over all addresses is for places the user has not signed in from.
+# An address with a sign-in of theirs behind it keeps its own count and is
+# not held up by guesses from elsewhere, so nobody can keep a user out of the
+# place they work from by guessing from many others.
 _LOGIN_USER_WINDOW = 900.0
 _LOGIN_USER_MAX = 10
 _LOGIN_USER_MAX_ALL = 50
+_LOGIN_KNOWN_DAYS = 90
+_LOGIN_KNOWN_PER_USER = 16
+_login_known: dict[str, list[str]] = {}
+#: How the count of one user name from one address is keyed: this, the address, an @ and the name's key.
+_LOGIN_FROM = "login-from:"
 
 # Longest window of any limit above: keys idle for longer are evicted.
 _RATE_LIMIT_SWEEP_WINDOW = max(_RATE_LIMIT_WINDOW, _LOGIN_USER_WINDOW)
@@ -1145,6 +1257,54 @@ def _check_rate_limit(
         raise HTTPException(429, "Too many login attempts. Try again later.")
 
 
+def _signed_in_from(key: str, username: str, address: str | None) -> bool:
+    """Whether this user has signed in from this address before.
+
+    From memory first. After a restart the audit log is asked, and only when
+    the limit over all addresses is used up, which is when the answer matters.
+    """
+    if not address or address == "unknown":
+        return False
+    with _login_attempts_lock:
+        if address in _login_known.get(key, ()):
+            return True
+        now = time.time()
+        used = sum(1 for t in _login_attempts.get(key, ()) if now - t < _LOGIN_USER_WINDOW)
+    if used < _LOGIN_USER_MAX_ALL:
+        return False
+    try:
+        from havn.engine.write_queue import cursor_for
+
+        cur = cursor_for(_get_shared_conn())
+        try:
+            # Sign-ins are few; the name is compared the way the limit's key is made.
+            rows = cur.execute(
+                'SELECT DISTINCT "user" FROM _havn.audit_log '
+                "WHERE action = 'login' AND detail = 'success' AND ip_address = ? "
+                f"AND timestamp > now() - INTERVAL {_LOGIN_KNOWN_DAYS} DAY",
+                [address],
+            ).fetchall()
+        finally:
+            cur.close()
+    except Exception:
+        return False
+    if not any(_login_user_key(str(r[0])) == key for r in rows):
+        return False
+    _remember_sign_in(key, address)
+    return True
+
+
+def _remember_sign_in(key: str, address: str) -> None:
+    with _login_attempts_lock:
+        if len(_login_known) > _RATE_LIMIT_MAX_KEYS:
+            _login_known.clear()
+        places = _login_known.setdefault(key, [])
+        if address in places:
+            places.remove(address)
+        places.append(address)
+        del places[:-_LOGIN_KNOWN_PER_USER]
+
+
 def _check_login_user_limit(username: str, address: str | None = None) -> tuple[str, ...]:
     """Apply the per-username login limits; returns the keys to release on success.
 
@@ -1152,30 +1312,41 @@ def _check_login_user_limit(username: str, address: str | None = None) -> tuple[
     does not say who is behind it) every such attempt counts as one place.
     """
     key = _login_user_key(username)
-    _check_rate_limit(key, max_attempts=_LOGIN_USER_MAX_ALL, window=_LOGIN_USER_WINDOW)
-    here = f"{key}@{address or 'unknown'}"
+    here = f"{_LOGIN_FROM}{address or 'unknown'}@{key}"
+    taken: tuple[str, ...] = ()
+    if not _signed_in_from(key, username, address):
+        _check_rate_limit(key, max_attempts=_LOGIN_USER_MAX_ALL, window=_LOGIN_USER_WINDOW)
+        taken = (key,)
     try:
         _check_rate_limit(here, max_attempts=_LOGIN_USER_MAX, window=_LOGIN_USER_WINDOW)
     except HTTPException:
-        _release_rate_limit(key)
+        _release_rate_limit(taken, signed_in=False)
         raise
-    return key, here
+    return (*taken, here)
 
 
-def _release_rate_limit(key: str | tuple[str, ...]) -> None:
+def _release_rate_limit(key: str | tuple[str, ...], *, signed_in: bool = True) -> None:
     """Hand back one attempt recorded by ``_check_rate_limit``.
 
     The slot is taken before the password is checked, so concurrent guesses
     cannot all slip past the limit while the hash runs; a successful login
-    then returns it.
+    then returns it, and the address it came from is remembered for the user.
     """
+    keys = (key,) if isinstance(key, str) else key
     with _login_attempts_lock:
-        for one in (key,) if isinstance(key, str) else key:
+        for one in keys:
             attempts = _login_attempts.get(one)
             if attempts:
                 attempts.pop()
                 if not attempts:
                     del _login_attempts[one]
+    if signed_in:
+        for one in keys:
+            if one.startswith(_LOGIN_FROM):
+                # The address first: a user name may hold an @, an address never does.
+                address, _, name = one[len(_LOGIN_FROM):].partition("@")
+                if address != "unknown":
+                    _remember_sign_in(name, address)
 
 
 # ---------------------------------------------------------------------------

@@ -15,10 +15,15 @@ Defence in depth inside the process (an audit hook, PEP 578):
 * starting processes and calling into native code through ``ctypes`` raise.
 
 Native file readers (pyarrow, polars, fastparquet) never raise an audit
-event, so their entry points are wrapped to check paths too. What it cannot
-stop is native code reading a path through some other entry point. On Windows the server holds the live warehouse and its WAL
-locked, so those cannot be opened by any other process; the bootstrap checks
-that before running user code and reports the result to the server.
+event, so their entry points are wrapped to check paths too. What that cannot
+stop is native code reading a path through some other entry point, and there
+the operating system has the last word. On Linux the process seals itself
+with Landlock before any user code runs: the kernel then refuses it every
+read of the warehouse, its WAL, ``.havn/``, ``_backups/`` and ``.env``,
+whatever code asks (see ``_seal``). On Windows the server holds the live
+warehouse and its WAL locked, so those cannot be opened by any other process.
+The bootstrap checks before running user code whether the warehouse can be
+opened, and reports the result to the server.
 
 Wire format: every message is one JSON frame, optionally followed by binary
 frames (Arrow IPC streams) the header announces. Nothing is pickled: the
@@ -32,6 +37,7 @@ import builtins
 import io
 import json
 import os
+import re
 import sys
 import traceback
 
@@ -479,7 +485,7 @@ _BLOCKED_EVENT_PREFIXES = (
     "os.startfile", "os.fork", "os.forkpty", "os.link", "os.symlink", "_winapi.CreateProcess",
     "_posixsubprocess", "pty.spawn", "winreg.",
 )
-_PROTECTED_SUFFIXES = (".duckdb", ".duckdb.wal", ".ddb", ".wal")
+_PROTECTED_SUFFIXES = (".duckdb", ".duckdb.wal", ".duckdb.tmp", ".ddb", ".wal")
 
 
 class _ModuleBlocker:
@@ -606,8 +612,26 @@ class _PathReaders:
 _path_readers = _PathReaders()
 
 
+def _reads(args) -> bool:
+    """Whether an ``open`` audit event asks to read: by its mode, or by its flags when it has none."""
+    mode, flags = (list(args) + [None, None])[1:3]
+    if isinstance(mode, str):
+        return "r" in mode or "+" in mode
+    return isinstance(flags, int) and (flags & os.O_ACCMODE) != os.O_WRONLY
+
+
+def _makes(args) -> bool:
+    """Whether an ``open`` audit event may make the file."""
+    mode, flags = (list(args) + [None, None])[1:3]
+    if isinstance(mode, str):
+        return any(letter in mode for letter in "wax")
+    return isinstance(flags, int) and bool(flags & os.O_CREAT)
+
+
 def _install_guards(protected: list[str]) -> None:
     norm_roots = [os.path.normcase(os.path.abspath(p)) for p in protected]
+    # What /proc tells of another process: the environment of the server is there.
+    others = re.compile(rf"/proc/(?!{os.getpid()}(?:/|$))\d+(?:/|$)")
 
     def _is_protected(path) -> bool:
         if isinstance(path, int):
@@ -623,7 +647,7 @@ def _install_guards(protected: list[str]) -> None:
             real = full
         for candidate in (full, real):
             low = candidate.lower()
-            if low.endswith(_PROTECTED_SUFFIXES):
+            if low.endswith(_PROTECTED_SUFFIXES) or others.match(candidate):
                 return True
             for root in norm_roots:
                 if candidate == root or candidate.startswith(root + os.sep):
@@ -634,6 +658,13 @@ def _install_guards(protected: list[str]) -> None:
         if event == "open":
             if args and _is_protected(args[0]):
                 raise PermissionError(f"{args[0]!r} is part of the warehouse and cannot be opened from a governed script")
+            if (args and _let_in and _reads(args) and (os.path.isfile(args[0]) or _makes(args))
+                    and (folder := _made_since(args[0]))):
+                raise PermissionError(
+                    f"{args[0]!r} was made or replaced after this session started, in {folder!r}, which "
+                    "also holds the warehouse. A governed script can write there but not read it back. "
+                    "Write the file to a folder that was already there, such as output/."
+                )
             return
         if event in ("os.rename", "os.replace", "shutil.copyfile", "shutil.copytree", "shutil.move", "os.truncate", "os.remove"):
             if any(_is_protected(a) for a in args[:2] if isinstance(a, (str, bytes, os.PathLike))):
@@ -670,6 +701,147 @@ def _install_guards(protected: list[str]) -> None:
     sys.meta_path.insert(0, _ModuleBlocker)
     sys.meta_path.insert(1, _path_readers)
     sys.addaudithook(hook)
+
+
+#: Folders the seal lets in entry by entry: each name it let in, with the file that was (device
+#: and number; None for a link and for a folder that is itself let in entry by entry). The kernel
+#: goes by the file, so one that is put in the place of another later is not let in.
+#: Empty when there is no seal.
+_let_in: dict[str, dict[str, tuple[int, int] | None]] = {}
+
+
+def _seal(protected: list[str]) -> bool:
+    """Have the kernel refuse this process every read of ``protected``. True when it now does.
+
+    Landlock (Linux 5.13 and later) allows by folder and cannot make an
+    exception inside one, so the allowed set is built from the other side:
+    every folder on the way down to a protected path is let in entry by
+    entry, without the protected ones. What appears in one of those folders
+    afterwards, the WAL of the warehouse for one, is refused too. That has a
+    price: a file this process makes directly in such a folder (the top of the
+    project is one), or puts in the place of one that was there, can be
+    written and not read back. Folders that were there, ``output/`` and the
+    temporary folder among them, are let in whole.
+
+    Only reading is sealed. Landlock also keeps the process from attaching
+    to the server or reading its memory, and refuses links and moves between
+    folders, so a protected file cannot be brought under an open one. What
+    ``/proc`` tells of other processes is refused the same way, entry by
+    entry: the server's environment is there, and what it signs in with is in
+    it. Where the kernel can (Landlock 6), signals to processes outside are
+    refused too.
+    """
+    if not sys.platform.startswith("linux") or not protected:
+        return False
+    try:
+        import ctypes
+        import stat
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        call = libc.syscall
+        call.restype = ctypes.c_long
+    except Exception:
+        return False
+    create_ruleset, add_rule, restrict_self = 444, 445, 446
+    read_file, path_beneath, version, no_new_privs = 1 << 2, 1, 1, 38
+
+    class Ruleset(ctypes.Structure):
+        _fields_ = [("handled_access_fs", ctypes.c_uint64)]
+
+    class ScopedRuleset(ctypes.Structure):
+        _fields_ = [("handled_access_fs", ctypes.c_uint64), ("handled_access_net", ctypes.c_uint64),
+                    ("scoped", ctypes.c_uint64)]
+
+    class Beneath(ctypes.Structure):
+        _pack_ = 1
+        _fields_ = [("allowed_access", ctypes.c_uint64), ("parent_fd", ctypes.c_int32)]
+
+    def number(value):
+        return ctypes.c_long(value)
+
+    abi = call(number(create_ruleset), None, ctypes.c_size_t(0), ctypes.c_uint32(version))
+    if abi < 1:
+        return False  # no Landlock in this kernel, or switched off
+    abstract_sockets, signals = 1 << 0, 1 << 1
+    handled = ScopedRuleset(read_file, 0, abstract_sockets | signals) if abi >= 6 else Ruleset(read_file)
+    ruleset = call(number(create_ruleset), ctypes.byref(handled), ctypes.c_size_t(ctypes.sizeof(handled)),
+                   ctypes.c_uint32(0))
+    if ruleset < 0:
+        return False
+    try:
+        blocked = {os.path.realpath(p) for p in protected}
+        own, processes = str(os.getpid()), "/proc"
+        entry_by_entry: set[str] = {os.sep, processes} if os.path.isdir(processes) else set()
+        for path in blocked:
+            folder = os.path.dirname(path)
+            while folder not in entry_by_entry:
+                entry_by_entry.add(folder)
+                folder = os.path.dirname(folder)
+        let_in: dict[str, dict[str, tuple[int, int] | None]] = {}
+        for folder in entry_by_entry:
+            try:
+                names = os.listdir(folder)
+            except OSError:
+                names = []
+            kept: dict[str, tuple[int, int] | None] = {}
+            for name in names:
+                full = os.path.join(folder, name)
+                if full in entry_by_entry:
+                    kept[name] = None
+                    continue
+                if full in blocked or name.lower().endswith(_PROTECTED_SUFFIXES):
+                    continue
+                if folder == processes and name.isdigit() and name != own:
+                    continue
+                try:
+                    fd = os.open(full, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
+                except OSError:
+                    continue
+                try:
+                    found = os.fstat(fd)
+                    if stat.S_ISLNK(found.st_mode):
+                        kept[name] = None  # read where it points to, by the rules of that place
+                        continue
+                    rule = Beneath(read_file, fd)
+                    if call(number(add_rule), ctypes.c_int(ruleset), ctypes.c_int(path_beneath),
+                            ctypes.byref(rule), ctypes.c_uint32(0)) == 0:
+                        kept[name] = (found.st_dev, found.st_ino)
+                finally:
+                    os.close(fd)
+            let_in[folder] = kept
+        if libc.prctl(no_new_privs, 1, 0, 0, 0) != 0:
+            return False
+        if call(number(restrict_self), ctypes.c_int(ruleset), ctypes.c_uint32(0)) != 0:
+            return False
+        _let_in.update(let_in)
+        return True
+    finally:
+        os.close(ruleset)
+
+
+def _made_since(path) -> str | None:
+    """The folder that keeps ``path`` from being read back: it was made or replaced there after the seal."""
+    if not _let_in or isinstance(path, int):
+        return None
+    try:
+        real = os.path.realpath(os.fsdecode(path))
+    except (TypeError, ValueError, OSError):
+        return None
+    folder, name = os.path.split(real)
+    while folder not in _let_in:
+        if folder == os.path.dirname(folder):
+            return None
+        folder, name = os.path.split(folder)
+    if name not in _let_in[folder]:
+        return folder
+    was = _let_in[folder][name]
+    if was is None:
+        return None
+    try:
+        now = os.stat(os.path.join(folder, name))
+    except OSError:
+        return folder
+    return None if (now.st_dev, now.st_ino) == was else folder
 
 
 def _check_isolation(warehouse: str | None) -> bool:
@@ -876,6 +1048,7 @@ def main() -> int:
     sys.stdin = io.StringIO("")
     if hello.get("cwd"):
         os.chdir(hello["cwd"])
+    sealed = _seal(list(hello.get("protected", [])))
     from multiprocessing.connection import Client
 
     conn = Client((hello["host"], int(hello["port"])), authkey=bytes.fromhex(hello["authkey"]))
@@ -888,7 +1061,7 @@ def main() -> int:
             pass
     _install_guards(list(hello.get("protected", [])))
     del hello
-    channel.send({"op": "hello", "isolated": isolated, "pid": os.getpid()})
+    channel.send({"op": "hello", "isolated": isolated, "sealed": sealed, "pid": os.getpid()})
     db = GovernedDB(channel)
     namespace: dict = {"db": db, "__name__": "__notebook__", "__builtins__": builtins}
     try:

@@ -18,8 +18,10 @@ import json
 import logging
 import os
 import secrets
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
@@ -38,8 +40,8 @@ CHILD_SCRIPT = Path(__file__).with_name("python_child.py")
 # Imported in the child before the guards go up, so that libraries which
 # touch ctypes or spawn a helper at import time still load.
 _PRELOAD = ("numpy", "pandas", "pyarrow", "pyarrow.ipc")
-#: What the server signs in with, and what signs in to it. A script that is kept apart from the
-#: server does its work without them; the project's own secrets in .env are for scripts and stay.
+#: What the server signs in with, and what signs in to it. A process that is kept apart from the
+#: server starts without them; the project's own secrets in .env are for scripts and stay.
 _SERVER_SECRETS = (
     "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "GEMINI_API_KEY",
     "GOOGLE_API_KEY", "HAVN_SETUP_CODE", "HAVN_TOKEN", "HAVN_AGENT_TOKEN", "HAVN_WEBHOOK_SECRET",
@@ -157,10 +159,8 @@ class GovernedProcess:
         cwd: Path | None,
         warehouse: Path | None,
         name: str = "governed",
-        own_secrets: bool = True,
     ) -> None:
         self.session = session
-        self.own_secrets = own_secrets
         self.cwd = cwd
         self.warehouse = warehouse
         self.name = name
@@ -170,8 +170,10 @@ class GovernedProcess:
         self.proc: subprocess.Popen | None = None
         self.wire: _Wire | None = None
         self.isolated: bool | None = None
+        self.sealed = False
         self.busy = False
         self._readers: list[threading.Thread] = []
+        self._tmp: str | None = None
 
     # -- lifecycle -------------------------------------------------------
 
@@ -186,20 +188,31 @@ class GovernedProcess:
         # path tricks; it gets the same interpreter and site-packages.
         env.pop("HAVN_GOVERNED_CHILD", None)
         env["HAVN_GOVERNED_CHILD"] = "1"
-        if not self.own_secrets:
-            for key in _SERVER_SECRETS:
-                env.pop(key, None)
+        for key in _SERVER_SECRETS:
+            env.pop(key, None)
         env["PYTHONIOENCODING"] = "utf-8"
+        # A folder of its own for temporary files, there before the process seals itself: what it
+        # makes later beside the warehouse it cannot read back (see _seal in python_child.py).
+        try:
+            self._tmp = tempfile.mkdtemp(prefix="havn-governed-")
+            env.update({"TMPDIR": self._tmp, "TEMP": self._tmp, "TMP": self._tmp})
+        except OSError:
+            self._tmp = None
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
-        self.proc = subprocess.Popen(
-            [sys.executable, str(CHILD_SCRIPT)],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            cwd=str(self.cwd) if self.cwd else None,
-            env=env,
-            creationflags=creationflags,
-        )
+        try:
+            self.proc = subprocess.Popen(
+                [sys.executable, str(CHILD_SCRIPT)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                cwd=str(self.cwd) if self.cwd else None,
+                env=env,
+                creationflags=creationflags,
+            )
+        except OSError as e:
+            listener.close()
+            self.kill()
+            raise GovernedPythonError(f"Could not start governed Python: {e}") from None
         for stream, buf in ((self.proc.stdout, self.stdout), (self.proc.stderr, self.stderr)):
             t = threading.Thread(target=self._pump, args=(stream, buf), daemon=True,
                                  name=f"havn-governed-io:{self.name}")
@@ -255,6 +268,7 @@ class GovernedProcess:
             raise GovernedPythonError("Governed Python process did not report in")
         hello_reply, _ = self.wire.recv()
         self.isolated = bool(hello_reply.get("isolated"))
+        self.sealed = bool(hello_reply.get("sealed"))
         return hello_reply
 
     def _pump(self, stream, buf: io.StringIO) -> None:
@@ -291,6 +305,9 @@ class GovernedProcess:
                 pass
         for t in self._readers:
             t.join(timeout=1)
+        if self._tmp is not None:
+            shutil.rmtree(self._tmp, ignore_errors=True)
+            self._tmp = None
 
     def shutdown(self) -> None:
         try:
@@ -452,7 +469,8 @@ def check_isolation_policy(process: GovernedProcess, settings: dict) -> str | No
         raise GovernedPythonError(
             "governance.isolation is strict, and on this platform the operating system does "
             "not keep the warehouse file away from a governed Python process (it runs as the "
-            "same OS user). Ask an admin to run this script."
+            "same OS user, and the kernel has no Landlock to seal it with). Ask an admin to "
+            "run this script."
         )
     return (
         "havn: on this platform the governed process could open the warehouse file at the OS "
@@ -483,7 +501,6 @@ def run_governed_script(
     out_dir: Path | None = None,
     preview: bool | None = None,
     scratch: Path | None = None,
-    own_secrets: bool = True,
 ) -> ScriptOutcome:
     """Run a .py script in a governed child process for ``viewer``.
 
@@ -491,8 +508,7 @@ def run_governed_script(
     the run. With ``scratch`` the run is a preview and changes nothing: what it does to the warehouse
     is rolled back, a file it writes in the project is written under ``scratch``, and the child opens
     no connection. What the session noted on the way (a file that would go elsewhere) is in
-    ``extra["notes"]``. Without ``own_secrets`` the child starts without what the server itself
-    signs in with.
+    ``extra["notes"]``.
     """
     settings = governance_settings(project_dir)
     _refuse_if_configured(settings)
@@ -500,7 +516,7 @@ def run_governed_script(
     if scratch is not None:
         session.begin_preview(scratch)
     process = GovernedProcess(session, cwd=project_dir or script_path.parent, warehouse=warehouse,
-                              name=script_path.name, own_secrets=own_secrets)
+                              name=script_path.name)
     start = time.monotonic()
     notes = session.preview_notes
     try:

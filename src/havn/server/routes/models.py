@@ -13,6 +13,9 @@ from havn.server.deps import (
     DbConn,
     DbConnReadOnly,
     DbConnReadOnlyOptional,
+    DETAILS_KEPT_BACK,
+    _counts_withheld,
+    _details_withheld,
     _discover_models_cached,
     _get_config,
     _get_project_dir,
@@ -480,7 +483,7 @@ def get_explain(
 @router.get("/api/docs/markdown")
 def get_docs_markdown(request: Request, conn: DbConnReadOnly) -> dict:
     """Generate markdown documentation."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.docs import generate_docs
 
     config = _get_config()
@@ -489,6 +492,7 @@ def get_docs_markdown(request: Request, conn: DbConnReadOnly) -> dict:
         _get_project_dir() / "transform",
         sources=config.sources,
         exposures=config.exposures,
+        count_withheld=_counts_withheld(user, conn),
     )
     return {"markdown": md}
 
@@ -496,10 +500,10 @@ def get_docs_markdown(request: Request, conn: DbConnReadOnly) -> dict:
 @router.get("/api/docs/structured")
 def get_docs_structured(request: Request, conn: DbConnReadOnly) -> dict:
     """Generate structured documentation for two-pane UI."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.docs import generate_structured_docs
 
-    return generate_structured_docs(conn, _get_project_dir() / "transform")
+    return generate_structured_docs(conn, _get_project_dir() / "transform", _counts_withheld(user, conn))
 
 
 # --- Model notebook view ---
@@ -584,7 +588,7 @@ def get_model_workbench(
     ``path`` is the project-relative file path the editor has open. It is only
     compared against discovered models, never read from disk directly.
     """
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.transform import failing_rows_sql
     from havn.engine.transform.columns import load_model_columns
 
@@ -648,6 +652,8 @@ def get_model_workbench(
 
     if conn is not None:
         ensure_meta_table(conn)
+        counts_withheld = _counts_withheld(user, conn)(target.full_name)
+        details_withheld = _details_withheld(user, conn)(target.full_name)
         row = conn.execute(
             "SELECT content_hash, last_run_at, row_count, run_duration_ms "
             "FROM _havn.model_state WHERE model_path = ?",
@@ -657,7 +663,7 @@ def get_model_workbench(
             state = {
                 "built": True,
                 "last_run_at": str(row[1]) if row[1] else None,
-                "row_count": row[2],
+                "row_count": None if counts_withheld else row[2],
                 "run_duration_ms": row[3],
                 "changed_since_build": row[0] != target.content_hash,
             }
@@ -673,7 +679,7 @@ def get_model_workbench(
         ).fetchall():
             latest[r[0]] = {
                 "passed": r[1],
-                "detail": r[2],
+                "detail": DETAILS_KEPT_BACK if r[2] and details_withheld else r[2],
                 "checked_at": str(r[3]) if r[3] else None,
             }
 
@@ -682,8 +688,8 @@ def get_model_workbench(
                 "status": r[0],
                 "started_at": str(r[1]) if r[1] else None,
                 "duration_ms": r[2],
-                "rows_affected": r[3],
-                "error": r[4],
+                "rows_affected": None if counts_withheld else r[3],
+                "error": DETAILS_KEPT_BACK if r[4] and details_withheld else r[4],
             }
             for r in conn.execute(
                 """

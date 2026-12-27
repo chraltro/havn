@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from havn.server.deps import (
     DbConn,
     DbConnReadOnly,
+    _counts_withheld,
     _get_config,
     _get_project_dir,
 )
@@ -227,9 +228,13 @@ def _home(conn, user: dict, locale: str) -> dict:
     project_dir = _get_project_dir()
     showcase = _wizard_config().showcase
     sources = []
+    withheld = _counts_withheld(user, conn)
     for name, entry in sorted(connections(project_dir).items()):
-        rows = 0
+        rows: int | None = 0
         for table in entry.get("tables") or []:
+            if withheld(f"landing.{table}"):
+                rows = None  # a row policy filters what this reader sees of it
+                break
             if warehouse.table_exists(conn, "landing", table):
                 rows += warehouse.row_count(conn, "landing", table)
         script = str(entry.get("script") or "")
@@ -483,7 +488,7 @@ def _drill_params(a: dict, request: Request) -> dict:
     return {p: given[p] for p in allowed}
 
 
-def _chain(conn, a: dict, locale: str) -> list[dict]:
+def _chain(conn, a: dict, locale: str, user: dict) -> list[dict]:
     """The answer's lineage, labelled for a person: sources by the source's name, models by @description."""
     from havn.engine.ai.catalog import lineage_for
     from havn.engine.transform.discovery import discover_all_models
@@ -505,6 +510,7 @@ def _chain(conn, a: dict, locale: str) -> list[dict]:
         for node in lineage_for(g, models)["nodes"]:
             nodes.setdefault(node["name"], node)
     out = []
+    withheld = _counts_withheld(user, conn)
     for name, node in nodes.items():
         schema, _, table = name.partition(".")
         if node["kind"] == "model":
@@ -512,7 +518,8 @@ def _chain(conn, a: dict, locale: str) -> list[dict]:
             label = (getattr(m, "description", None) or name) if m else name
         else:
             label = table_label.get(name, name)
-        count = warehouse.row_count(conn, schema, table) if warehouse.table_exists(conn, schema, table) else None
+        counted = warehouse.table_exists(conn, schema, table) and not withheld(name)
+        count = warehouse.row_count(conn, schema, table) if counted else None
         out.append({"name": name, "kind": node["kind"], "label": label, "row_count": count,
                     "last_built_at": _stamp(warehouse.last_built(conn, name)) if node["kind"] == "model" else None})
     return out
@@ -544,7 +551,7 @@ def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
     locale = _locale(request)
     out = _table(got, a, locale)
     out["aggregate_value"] = _json(aggregate_value)
-    out["chain"] = _chain(conn, a, locale)
+    out["chain"] = _chain(conn, a, locale, user)
     return out
 
 

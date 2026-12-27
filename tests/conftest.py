@@ -114,6 +114,7 @@ def _reset_server_singletons():
 
     with deps._login_attempts_lock:
         deps._login_attempts.clear()
+        deps._login_known.clear()
 
     if (
         deps._backend is not None

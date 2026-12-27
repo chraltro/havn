@@ -320,7 +320,8 @@ shown in a frame where no script runs.
 happen in a separate process that does not have the server's own secrets, such
 as the token of the language model. An export made in the simple view has the
 line. Without it a script runs inside the server, as before, unless masking or
-a row policy applies to the user.
+a row policy applies to the user: then it runs in such a process too, see
+[Governed Python](governance.md#governed-python).
 
 ## Running Individual Steps
 

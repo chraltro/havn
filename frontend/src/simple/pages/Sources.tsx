@@ -150,7 +150,9 @@ export default function Sources({ source }: { source: string | null }) {
               {s.company && <span>{s.company}</span>}
               {s.test_server && <b>{t("sources.test_server", { source: s.label })}</b>}
               <span className="sv-small">
-                {t("sources.rows", { tables: s.tables.length, rows: whole(locale, s.rows) })}
+                {s.rows == null
+                  ? t("sources.table_count", { tables: s.tables.length })
+                  : t("sources.rows", { tables: s.tables.length, rows: whole(locale, s.rows) })}
               </span>
               {s.problem && <p className="sv-why">{s.problem}</p>}
               {data.can_load && !data.can_connect && (

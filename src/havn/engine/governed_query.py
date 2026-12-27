@@ -493,6 +493,7 @@ class GovernedCursor:
         self._prepared = prepared
         self._identity = identity
         self._timeout_s = timeout_s
+        self._left = float(timeout_s)
         self._timed_out = False
         self.columns: list[str] = []
         self.column_types: list[str] = []
@@ -511,23 +512,34 @@ class GovernedCursor:
         except Exception:
             pass
 
+    def _too_long(self) -> GovernedQueryError:
+        return GovernedQueryError(
+            408, f"Query exceeded {self._timeout_s}s timeout. Try adding filters or a LIMIT clause.")
+
     def _guarded(self, call):
-        """Run one call into DuckDB under the timeout. A slow reader does not count against it."""
-        timer = threading.Timer(self._timeout_s, self._expire)
+        """Run one call into DuckDB under the timeout.
+
+        The timeout is for the warehouse's own time over the whole statement,
+        every batch counted, as it is for a query whose result is held whole.
+        The time a reader takes between batches does not count against it.
+        """
+        if self._left <= 0:
+            raise self._too_long()
+        timer = threading.Timer(self._left, self._expire)
         timer.daemon = True
+        started = time.monotonic()
         timer.start()
         try:
             return call()
         except duckdb.InterruptException as e:
             if self._timed_out:
-                raise GovernedQueryError(
-                    408, f"Query exceeded {self._timeout_s}s timeout. Try adding filters or a LIMIT clause.",
-                ) from e
+                raise self._too_long() from e
             raise GovernedQueryError(408, "Query was cancelled") from e
         except duckdb.Error as e:
             raise GovernedQueryError(400, _own_words(str(e), self._prepared)) from e
         finally:
             timer.cancel()
+            self._left -= time.monotonic() - started
 
     def _open(self, params) -> None:
         result = self._guarded(lambda: self._conn.execute(self._prepared.sql, params))

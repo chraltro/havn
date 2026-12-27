@@ -61,6 +61,7 @@ export default function HomePanel({
   running, refreshKey, onNavigate, onOpenFile, onRunPipeline, onQuery, onClearSample,
   onAttentionCount, firstRun, showConfirm,
 }) {
+  const can = useCan();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
 
@@ -125,7 +126,7 @@ export default function HomePanel({
       {data.is_sample && (
         <div style={s.banner}>
           <span>You're running the sample earthquake project.</span>
-          <button style={s.btn} onClick={onClearSample}>Start fresh</button>
+          {can("write") && <button style={s.btn} onClick={onClearSample}>Start fresh</button>}
         </div>
       )}
 

@@ -14,6 +14,7 @@ from havn.server.deps import (
     _get_config,
     _get_project_dir,
     _require_permission,
+    _without_withheld_counts,
     ensure_meta_table,
 )
 from havn.engine.write_queue import cursor_for
@@ -956,7 +957,7 @@ def list_streams(request: Request) -> dict:
 @router.get("/api/history")
 def get_history(request: Request, conn: DbConn, limit: int = 50, skipped: bool = True) -> list[dict]:
     """Get run history. ``skipped=false`` leaves out models that were found unchanged."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     ensure_meta_table(conn)
     rows = conn.execute(
         """
@@ -968,7 +969,7 @@ def get_history(request: Request, conn: DbConn, limit: int = 50, skipped: bool =
         """,
         [skipped, limit],
     ).fetchall()
-    return [
+    return _without_withheld_counts(user, conn, [
         {
             "run_id": r[0],
             "run_type": r[1],
@@ -980,7 +981,7 @@ def get_history(request: Request, conn: DbConn, limit: int = 50, skipped: bool =
             "error": r[7],
         }
         for r in rows
-    ]
+    ])
 
 
 # --- Pipeline run grouping ---
@@ -997,7 +998,7 @@ def _run_label(first: str | None, targets: list[str] | None) -> str | None:
 @router.get("/api/history/runs")
 def get_pipeline_runs(request: Request, conn: DbConn, limit: int = 50) -> list[dict]:
     """Get pipeline runs grouped by pipeline_run_id."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     ensure_meta_table(conn)
     rows = conn.execute(
         """
@@ -1038,7 +1039,7 @@ def get_pipeline_runs(request: Request, conn: DbConn, limit: int = 50) -> list[d
         [limit],
     ).fetchall()
 
-    return [
+    return _without_withheld_counts(user, conn, [
         {
             "pipeline_run_id": r[0],
             "run_type": r[1],
@@ -1054,13 +1055,13 @@ def get_pipeline_runs(request: Request, conn: DbConn, limit: int = 50) -> list[d
             "total_rows": r[10],
         }
         for r in rows
-    ]
+    ], name=None, counts=("total_rows",))
 
 
 @router.get("/api/history/runs/{pipeline_run_id}")
 def get_pipeline_run_detail(request: Request, pipeline_run_id: str, conn: DbConn) -> list[dict]:
     """Get individual model entries for a pipeline run."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     ensure_meta_table(conn)
     rows = conn.execute(
         """
@@ -1072,7 +1073,7 @@ def get_pipeline_run_detail(request: Request, pipeline_run_id: str, conn: DbConn
         [pipeline_run_id],
     ).fetchall()
 
-    return [
+    return _without_withheld_counts(user, conn, [
         {
             "run_id": r[0],
             "run_type": r[1],
@@ -1084,13 +1085,13 @@ def get_pipeline_run_detail(request: Request, pipeline_run_id: str, conn: DbConn
             "error": r[7],
         }
         for r in rows
-    ]
+    ])
 
 
 @router.get("/api/history/runs/{pipeline_run_id}/comparison")
 def get_run_comparison(request: Request, pipeline_run_id: str, conn: DbConn) -> dict:
     """Compare a pipeline run with the previous run of the same type."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     ensure_meta_table(conn)
 
     # Get current run info
@@ -1183,6 +1184,7 @@ def get_run_comparison(request: Request, pipeline_run_id: str, conn: DbConn) -> 
                 "is_new": False,
             })
 
+    _without_withheld_counts(user, conn, comparisons, counts=("rows_affected", "prev_rows_affected"))
     return {"models": comparisons, "previous_run_id": prev_run_id}
 
 

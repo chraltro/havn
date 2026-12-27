@@ -57,8 +57,21 @@ code or configuration. Those hold values as they were written.
 Somebody a policy filters gets no query plan for that table: Explain, Profile
 and `EXPLAIN` are refused, because DuckDB plans from what it knows of the whole
 table. `duckdb_tables()` and `pg_class` leave the table's row count empty for
-them. The number of rows a model built is still shown on the Tables, Quality
-and DAG pages, to everybody who can open them.
+them, and so do the pages of the app: the number of rows a model built, the
+rows of a run and the totals on the first page are counted over every row,
+so they are empty for a reader a row policy filters on that table. A sum
+over several tables leaves the filtered ones out, and the rows of a whole
+run, or of a script that loads several tables, are empty for that reader.
+
+The stored profile of a table (nulls and distinct values of each column, on
+the Quality page) was measured over every value. It is shown only to readers
+no mask and no row policy applies to on that table, and an anomaly found in
+it is listed for the others without its figures. The same goes for what a
+failed check or a failed build noted about such a table ("got 3 rows", or the
+values that were not expected): the others see that it failed and when, and
+a line that says the details are kept back. The size of a Pipeline Rewind
+snapshot and the count in the generated documentation follow the row count.
+What a script printed is shown as before.
 
 ### How it is enforced
 
@@ -138,13 +151,39 @@ Arrow frames, never pickle) and is executed there for that user:
 - refused: macros, functions and secrets, PRAGMA/CALL, USE, SET VARIABLE and
   most settings (credentials for remote readers are allowed), prepared
   statements, EXPORT/IMPORT DATABASE, ATTACH except postgres/mysql/sqlite,
-  INSTALL/LOAD from a path, and any path naming the warehouse, its WAL,
-  `.havn/` (Pipeline Rewind snapshots) or `_backups/`.
+  INSTALL/LOAD from a path, and any path naming the warehouse, its WAL, the
+  folder it spills to, `.havn/` (Pipeline Rewind snapshots), `_backups/` or
+  `.env`.
 
 Inside the child an audit hook blocks `import duckdb`, ctypes calls, process
-creation, and opening the warehouse, WAL, snapshots or backups through Python
-file APIs. The hard timeout, idle timeout, stdout capture and circuit breaker
-apply as for in-process scripts; a timed-out child is killed (no orphans).
+creation, and opening the warehouse, WAL, snapshots, backups or `.env` through
+Python file APIs. The hard timeout, idle timeout, stdout capture and circuit
+breaker apply as for in-process scripts; a timed-out child is killed (no
+orphans).
+
+The child starts without what the server itself signs in with: the token of
+the language model (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` and the
+keys of the other providers), `HAVN_SETUP_CODE` and havn's own tokens
+(`HAVN_TOKEN`, `HAVN_AGENT_TOKEN`, `HAVN_WEBHOOK_SECRET`, `HAVN_METRICS_TOKEN`,
+`HAVN_FLIGHT_TOKEN`). The other variables from `.env` are there, so a script
+that needs a key of its own reads it under another name. It cannot read the
+environment of the server from `/proc` either.
+
+On Linux (kernel 5.13 or later, with Landlock switched on) the child seals
+itself before any of the user's code runs. From then on the kernel refuses it
+every read of the warehouse, its WAL, the folder DuckDB spills to
+(`<warehouse>.tmp/`), `.havn/`, `_backups/` and `.env`, whatever code asks:
+Python, a native library, a hard link or a renamed copy.
+It also refuses reading the memory of the server and `/proc/<pid>` of any
+other process, and from kernel 6.12 signals to other processes. The seal has
+one cost. A file the script makes directly in the folder that holds the
+warehouse, in a new folder there, or in the place of a file that was there
+(a save by writing a new file and renaming it), can be written and not read
+back in the same run; the error says so. Folders that were there when the run
+started (`output/`, `data/`, the temporary folder) work as before, so a script
+that keeps its files in a folder of its own is not affected after its first
+run. A notebook kernel is sealed when it starts: if a file at the top of the
+project is replaced while it runs, restart the kernel to read the new one.
 
 Notebook code cells run in a per-user, per-notebook governed kernel (idle
 kernels stop after 30 minutes); SQL and ingest cells run governed on the
@@ -169,15 +208,37 @@ can run Python.
 
 ### Residual risk (read this)
 
-- **Windows**: the server holds the warehouse file and its WAL with an
-  exclusive lock; the child cannot open either at the OS level (checked at
-  startup). **Linux/macOS**: the child runs as the same OS user and could read
-  the file with native code; the audit hook stops Python-level access only.
-  The run log says so; `isolation: strict` refuses governed Python there.
-- Native code in already-loaded extensions (e.g. `pyarrow.parquet.read_table`
-  on a Pipeline Rewind snapshot file in `.havn/`, or a backup copy) is not
-  seen by the audit hook on any OS. Keep snapshots and backups out of reach
-  of governed users if that matters, or set `governance.python: refuse`.
+- **Linux** with Landlock: the kernel keeps the warehouse, WAL, snapshots,
+  backups and `.env` from the child (above). `isolation: strict` lets
+  governed Python run there. **Windows**: the server holds the warehouse file
+  and its WAL with an exclusive lock; the child cannot open either at the OS
+  level (checked at startup). **macOS, and Linux without Landlock** (a kernel
+  before 5.13, or a container runtime that filters the Landlock system
+  calls): the child runs as the same OS user and could read the file with
+  native code; the audit hook stops Python-level access only. The run log
+  says so; `isolation: strict` refuses governed Python there.
+- Without the seal, native code in already-loaded extensions (e.g.
+  `pyarrow.parquet.read_table` on a Pipeline Rewind snapshot file in
+  `.havn/`, or a backup copy) is not seen by the audit hook. On Windows and
+  macOS keep snapshots and backups out of reach of governed users if that
+  matters, or set `governance.python: refuse`.
+- The seal is on reading. A governed child can still write where the OS user
+  of the server can; the audit hook refuses writes to the protected paths
+  from Python, and the kernel does not.
+- The network is outside all of this. A script, a connector or a live source
+  makes its requests from the machine the server runs on, and reaches what
+  that machine reaches: other services on the same host or private network,
+  and a cloud provider's metadata address. Every such request needs the
+  `write` or `execute` permission, so a viewer cannot cause one, and an
+  address filter inside the server would not hold against someone who may run
+  Python on it. Where editors are not trusted with the network around the
+  server, restrict it there: run havn in a container or on a host whose
+  outgoing traffic to private ranges (10.0.0.0/8, 172.16.0.0/12,
+  192.168.0.0/16, 100.64.0.0/10) and to 169.254.0.0/16 is refused.
+- An editor no mask or row policy applies to runs Python inside the server
+  process, with everything the server has. Roles separate people who work in
+  one warehouse; they are not a wall between tenants. Give each tenant a
+  server and a container of its own.
 - Python files in `macros/` run inside the server process. An editor who can
   write them can run code as the server.
 - Model authors (editors) are trusted with what their models compute:
@@ -237,6 +298,10 @@ Known gaps operators should be aware of:
   (reading files, calling out over the network). The gate checks the SQL
   body of a table macro, not the Python behind its UDF. Only put functions
   in `macros/` that are safe for every reader to call.
-- `duckdb_columns()` and `information_schema` list the names and types of
-  `_havn` columns to every reader (no rows). The schema is the same in every
-  havn install.
+- The lists DuckDB keeps of itself (`SHOW ALL TABLES`, `DESCRIBE`,
+  `duckdb_tables()`, `duckdb_columns()`, `information_schema`, `pg_catalog`,
+  `sqlite_master`) leave `_havn` out for everybody but admins. A statement
+  sqlglot cannot parse is passed on as it is when it names no governed
+  table, so an unusual spelling of a listing can still name `_havn` tables
+  and columns. They are the same in every havn install, and no row of them
+  is read that way.

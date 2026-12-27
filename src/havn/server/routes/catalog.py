@@ -13,6 +13,9 @@ from havn.server.deps import (
     DbConn,
     DbConnReadOnly,
     DbConnReadOnlyOptional,
+    DETAILS_KEPT_BACK,
+    _counts_withheld,
+    _details_withheld,
     _get_config,
     _get_project_dir,
     _require_permission,
@@ -336,7 +339,9 @@ def switch_environment(request: Request, env_name: str) -> dict:
 @router.get("/api/overview")
 def get_overview(request: Request, conn: DbConnReadOnlyOptional) -> dict:
     """Get an overview of the platform: pipeline health, warehouse stats, recent activity."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
+    withheld = _counts_withheld(user, conn) if conn is not None else (lambda _name=None: False)
+    noted = _details_withheld(user, conn) if conn is not None else (lambda _name=None: False)
 
     result: dict[str, Any] = {
         "recent_runs": [],
@@ -388,8 +393,8 @@ def get_overview(request: Request, conn: DbConnReadOnlyOptional) -> dict:
                     "status": r[3],
                     "started_at": str(r[4]) if r[4] else None,
                     "duration_ms": r[5],
-                    "rows_affected": r[6],
-                    "error": r[7],
+                    "rows_affected": None if withheld(r[2]) else r[6],
+                    "error": DETAILS_KEPT_BACK if r[7] and noted(r[2]) else r[7],
                 }
                 for r in rows
             ]
@@ -432,7 +437,7 @@ def get_overview(request: Request, conn: DbConnReadOnlyOptional) -> dict:
                 ).fetchall()
                 for model_path, rc in cached_rows:
                     parts = model_path.split(".", 1)
-                    if len(parts) == 2 and parts[0] in schema_map:
+                    if len(parts) == 2 and parts[0] in schema_map and not withheld(model_path):
                         schema_map[parts[0]]["total_rows"] += rc
             except Exception:
                 pass

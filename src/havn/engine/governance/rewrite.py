@@ -85,6 +85,24 @@ _ROW_COUNTS = {
 #: Where the database describes its own tables.
 _ABOUT_TYPES = frozenset({"information_schema", "pg_catalog", "sqlite_master", "sqlite_schema"})
 
+#: The columns by which the database's own lists say which schema a row is about: by its
+#: name, by the number of the schema, or by the number of the table.
+_SCHEMA_NAMED = ("schema_name", "table_schema", "schemaname", "nspname", "constraint_schema",
+                 "sequence_schema", "specific_schema", "routine_schema")
+_SCHEMA_NUMBERED = ("relnamespace", "connamespace", "typnamespace", "pronamespace")
+_TABLE_NUMBERED = ("attrelid", "adrelid", "indrelid", "conrelid")
+
+#: SHOW ALL TABLES and its short forms as a SELECT, which can be read through like any other.
+_ALL_TABLES = (
+    'SELECT database_name AS "database", schema_name AS "schema", table_name AS "name", '
+    "list(column_name ORDER BY column_index) AS column_names, "
+    "list(data_type ORDER BY column_index) AS column_types, "
+    "database_name = 'temp' AS \"temporary\" "
+    "FROM duckdb_columns() WHERE NOT internal GROUP BY ALL ORDER BY ALL"
+)
+_LISTINGS = (["show", "all", "tables"], ["describe"], ["desc"], ["show"])
+_columns_of: dict[str, tuple[str, ...]] = {}
+
 _EXPLAIN_RE = re.compile(
     r"^\s*explain(?![A-Za-z0-9_])\s*(?:analy[sz]e(?![A-Za-z0-9_])\s*)?(?:\([^()]*\)\s*)?",
     re.IGNORECASE,
@@ -355,6 +373,104 @@ def hide_row_counts(tree: exp.Expression, vp: ViewerPolicies, catalog: CatalogIn
         _read_through(table, lambda bare, query=query: query.from_(bare, append=False, copy=False))
 
 
+def spell_out_listings(body: str) -> str:
+    """``body`` with SHOW ALL TABLES and its short forms written as the SELECT they stand for.
+
+    On their own or in brackets, which is how DuckDB takes them inside a query. Read word by
+    word as the database reads it, so that a text or a name with such words in it is left alone
+    and a comment between them changes nothing.
+    """
+    try:
+        tokens = duckdb.tokenize(body)
+    except Exception:
+        return body
+    words: list[tuple[int, str]] = []  # where each word or sign starts, and what it is
+    for offset, kind in tokens:
+        if kind == duckdb.token_type.comment:
+            continue
+        if kind == duckdb.token_type.operator:
+            words.append((offset, body[offset]))
+        elif (word := re.match(r"[A-Za-z_]+\b", body[offset:])) and kind != duckdb.token_type.string_const:
+            words.append((offset, word.group(0).lower()))
+        else:
+            words.append((offset, ""))
+    said = [word for _, word in words]
+    while said and said[-1] == ";":
+        said.pop()
+    if said in _LISTINGS:
+        return _ALL_TABLES
+    out, at, k = [], 0, 0
+    while k < len(words):
+        length = next((len(form) for form in _LISTINGS
+                       if said[k:k + len(form) + 2] == ["(", *form, ")"]), 0)
+        if length:
+            out += [body[at:words[k][0] + 1], _ALL_TABLES]
+            at = words[k + length + 1][0]
+            k += length + 1
+        k += 1
+    return "".join(out) + body[at:] if out else body
+
+
+def hide_schemas(tree: exp.Expression, schemas: set[str], catalog: CatalogInfo, conn) -> None:
+    """Leave ``schemas`` out of what the database lists of itself: its tables, columns, schemas and the rest."""
+    hidden = ", ".join(_text(name.lower()) for name in sorted(schemas))
+    if not hidden:
+        return
+    numbers = f"SELECT oid FROM duckdb_schemas() WHERE lower(schema_name) IN ({hidden})"
+    tables = (f"SELECT table_oid FROM duckdb_tables() WHERE lower(schema_name) IN ({hidden}) "
+              f"UNION ALL SELECT view_oid FROM duckdb_views() WHERE lower(schema_name) IN ({hidden})")
+    wrapped: set[tuple[str, str]] = set()
+    for table in list(tree.find_all(exp.Table)):
+        called = not isinstance(table.this, exp.Identifier)
+        name = (function_name(table.this) if called else table.name or "").lower()
+        if called:
+            if not name.startswith("duckdb_") or table.this.expressions:
+                continue
+        elif is_cte_reference(table):
+            continue
+        elif (table.db or "").lower() not in _ABOUT_TYPES and not name.startswith(("duckdb_", "sqlite_", "pg_")):
+            continue
+        elif isinstance(key := catalog.resolve(table), tuple) and catalog.exists(key):
+            continue  # somebody's own table by that name
+        columns = _listed_columns(conn, table)
+        named = [c for c in _SCHEMA_NAMED if c in columns]
+        if named:
+            keep = " AND ".join(f"({c} IS NULL OR lower({c}) NOT IN ({hidden}))" for c in named)
+        elif numbered := [c for c in _SCHEMA_NUMBERED if c in columns]:
+            keep = " AND ".join(f"({c} IS NULL OR {c} NOT IN ({numbers}))" for c in numbered)
+        elif numbered := [c for c in _TABLE_NUMBERED if c in columns]:
+            keep = " AND ".join(f"({c} IS NULL OR {c} NOT IN ({tables}))" for c in numbered)
+        elif "sql" in columns and "tbl_name" in columns:
+            # SQLite's list names no schema: the statement that made the thing does.
+            made_in = "|".join(re.escape(name.lower()) for name in sorted(schemas))
+            keep = f"""("sql" IS NULL OR NOT regexp_matches("sql", '(?i)^CREATE\\s[^(]*?"?({made_in})"?\\.'))"""
+        else:
+            continue
+        if called and table.args.get("alias") is None:
+            table.set("alias", exp.TableAlias(this=exp.to_identifier(name)))  # the name a call goes by
+        query = sqlglot.parse_one(f"SELECT * FROM t WHERE {keep}", read="duckdb")
+        if not called:
+            wrapped.add(((table.db or "").lower(), name))
+        _read_through(table, lambda bare, query=query: query.from_(bare, append=False, copy=False))
+    shorten_columns(tree, wrapped)
+
+
+def _listed_columns(conn, table: exp.Table) -> tuple[str, ...]:
+    """The columns of one of the database's own lists. They are the same for as long as the process runs."""
+    bare = table.copy()
+    bare.set("alias", None)
+    source = bare.sql(dialect="duckdb")
+    if source.lower() not in _columns_of:
+        try:
+            rows = conn.execute(f"DESCRIBE SELECT * FROM {source}").fetchall()
+        except duckdb.Error as e:
+            if isinstance(e, duckdb.CatalogException):
+                return ()  # no such list: the query fails on that by itself
+            _refuse("This query reads a list the database keeps of itself, and it could not be looked at. Try again.")
+        _columns_of[source.lower()] = tuple(str(r[0]).lower() for r in rows)
+    return _columns_of[source.lower()]
+
+
 def _text(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
@@ -605,6 +721,9 @@ def govern_query(
         return GovernedQuery(sql=sql, viewer=v)
     catalog = vp.snapshot.catalog
     prefix, body = split_explain(sql)
+    if vp.blocked_schemas and (spelled := spell_out_listings(body)) != body:
+        body = spelled
+        sql = prefix + body
 
     try:
         tree = sqlglot.parse_one(body, read="duckdb")
@@ -672,6 +791,7 @@ def govern_query(
         final_tree = apply_row_security(final_tree, vp, catalog, targets=targets, skip=registered)
         shorten_columns(final_tree, set(vp.rows) | {k for k in catalog.views if vp.reaches_rls(k)})
         hide_row_counts(final_tree, vp, catalog)
+    hide_schemas(final_tree, vp.blocked_schemas, catalog, conn)
     final_sql = final_tree.sql(dialect="duckdb")
     if vp.masked or vp.rows:
         verify_references(final_sql, final_tree, vp.masked | set(vp.rows) | vp.governed_base_tables())

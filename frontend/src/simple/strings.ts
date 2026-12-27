@@ -229,6 +229,7 @@ export const STRINGS = {
 
   "sources.title": { nb: "Datakilder", en: "Data sources" },
   "sources.rows": { nb: "{tables|tabell|tabeller}, {rows|rad|rader}", en: "{tables|table|tables}, {rows|row|rows}" },
+  "sources.table_count": { nb: "{tables|tabell|tabeller}", en: "{tables|table|tables}" },
   "sources.loaded": { nb: "Hentet {when}", en: "Loaded {when}" },
   "sources.failed": { nb: "Siste henting feilet {when}", en: "The last load failed {when}" },
   "sources.test_server": { nb: "Testserver, ikke {source}", en: "Test server, not {source}" },

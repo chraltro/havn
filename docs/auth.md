@@ -95,9 +95,9 @@ A token works for 30 days. There are no separate tokens for programs: make a use
 ## Protection Against Guessing
 
 - **From one address**: 5 attempts to sign in per 60 seconds.
-- **For one user name**: 10 failed attempts per 15 minutes from one address, and 50 from all addresses together, without regard to upper and lower case. A successful sign-in does not count. The second limit holds when attempts are spread over many addresses. When every client appears to come from the same address (see [Behind a reverse proxy](#behind-a-reverse-proxy)), the first limit is for all of them together.
+- **For one user name**: 10 failed attempts per 15 minutes from one address, and 50 from all addresses together, without regard to upper and lower case. A successful sign-in does not count. The second limit holds when attempts are spread over many addresses, and it is not applied to an address the user has signed in from in the last 90 days. When every client appears to come from the same address (see [Behind a reverse proxy](#behind-a-reverse-proxy)), the first limit is for all of them together.
 
-After that the answer is `429 Too many login attempts. Try again later.` It is the same whether the user exists or not. Somebody who knows a user name keeps that user out for up to 15 minutes only from the address they guess from, or with 50 failed attempts from several addresses. The audit log shows each failed attempt with its address.
+After that the answer is `429 Too many login attempts. Try again later.` It is the same whether the user exists or not. Somebody who knows a user name keeps that user out for up to 15 minutes from the address they guess from. With 50 failed attempts from several addresses they keep the user out of addresses the user has not signed in from before, and the user still gets in from where they usually work. The audit log shows each failed attempt with its address.
 
 Creating the first user is limited to 5 attempts per 60 seconds from one address.
 

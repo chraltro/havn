@@ -139,7 +139,7 @@ export default function OverviewPanel({ onNavigate, onSelectTable, onOpenFile, o
                   Connect your data
                 </button>
               )}
-              {streams && Object.keys(streams).length > 0 && onRunStream && (
+              {can("execute") && streams && Object.keys(streams).length > 0 && onRunStream && (
                 <button
                   onClick={() => {
                     setRunningDemo(true);

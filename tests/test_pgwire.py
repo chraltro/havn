@@ -1174,6 +1174,46 @@ def test_a_long_select_list_is_planned_in_seconds(viewer):
     assert time.time() - started_at < 15
 
 
+def test_an_encrypted_connection_that_says_nothing_makes_room_too(backend, certificate):
+    """After the handshake the session reads from another socket than the one that was accepted."""
+    cert, key = certificate
+    server = started(backend, cert=cert, key=key, max_unsigned=2, max_unsigned_per_address=50, max_connections=20)
+    context = ssl.create_default_context(cafile=str(cert))
+    idle = []
+    try:
+        for _ in range(6):
+            raw = socket.create_connection(("127.0.0.1", server.port), timeout=5)
+            raw.sendall(struct.pack(">ii", 8, 80877103))
+            assert raw.recv(1) == b"S"
+            idle.append(context.wrap_socket(raw, server_hostname="localhost"))
+        deadline = time.time() + 5
+        closed = 0
+        while time.time() < deadline and closed < 4:
+            closed = 0
+            for sock in idle:
+                sock.settimeout(0.05)
+                try:
+                    closed += sock.recv(1) == b""
+                except (TimeoutError, ssl.SSLWantReadError):
+                    pass
+                except (ssl.SSLError, OSError):
+                    closed += 1
+        assert closed == 4  # the four that had waited longest
+        assert len(server._waiting) == 2 and len(server._open) == 2
+        server.stop()
+        for sock in idle[4:]:
+            sock.settimeout(2)
+            try:
+                assert sock.recv(1) == b""
+            except (ssl.SSLError, OSError):
+                pass
+    finally:
+        for sock in idle:
+            with contextlib.suppress(OSError):
+                sock.close()
+        server.stop()
+
+
 def test_a_name_at_sign_in_has_a_length(server):
     with pytest.raises((ServerError, Closed, ConnectionError)) as refused:
         PgClient(server.port, "o" * 200, VIEWER[1])
@@ -1410,3 +1450,49 @@ def test_a_connection_follows_what_becomes_of_its_account(warehouse):
     finally:
         server.stop()
         backend.conn.close()
+
+
+def test_a_query_stops_when_its_client_has_gone(backend):
+    server = started(backend)
+    try:
+        client = PgClient(server.port, *VIEWER)
+        client.send(b"Q", (
+            "select count(*) from landing.tripletex_invoice a, landing.tripletex_invoice b, "
+            "landing.tripletex_invoice c, landing.tripletex_invoice d, landing.tripletex_invoice e, "
+            "landing.tripletex_invoice f where hash(a.id, b.id, c.id, d.id, e.id, f.id) % 1000003 = 5"
+        ).encode() + b"\x00")
+        deadline = time.time() + 5
+        while not server._registry._running and time.time() < deadline:
+            time.sleep(0.02)
+        assert server._registry._running == {"ola": 1}
+        client.sock.close()
+        # Long before the role's time limit of a minute.
+        deadline = time.time() + 10
+        while server._registry._running and time.time() < deadline:
+            time.sleep(0.05)
+        assert server._registry._running == {}
+    finally:
+        server.stop()
+
+
+def test_a_cancel_that_comes_before_the_warehouse_has_started_still_stops_the_query(viewer, monkeypatch):
+    from havn.engine import governed_query
+
+    prepare = governed_query.prepare_governed_sql
+
+    def slow(*args, **kwargs):
+        time.sleep(0.8)
+        return prepare(*args, **kwargs)
+
+    monkeypatch.setattr(governed_query, "prepare_governed_sql", slow)
+    timer = threading.Timer(0.3, viewer.cancel)
+    timer.start()
+    started_at = time.time()
+    try:
+        with pytest.raises(ServerError) as stopped:
+            viewer.query("select count(*) from range(100000000000) t(i) where i % 7 = 3")
+    finally:
+        timer.cancel()
+    assert stopped.value.sqlstate == "57014"
+    assert time.time() - started_at < 10
+    assert viewer.rows("select 1") == [["1"]]

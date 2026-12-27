@@ -13,6 +13,7 @@ import contextlib
 import ipaddress
 import logging
 import secrets
+import select
 import socket
 import ssl
 import struct
@@ -292,6 +293,73 @@ class _TimeLimit:
         self._thread.join()
 
 
+def _hung_up(sock: socket.socket) -> bool:
+    """Whether the other end has closed the connection, without reading from it."""
+    try:
+        if hasattr(select, "poll") and hasattr(select, "POLLRDHUP"):
+            watch = select.poll()
+            watch.register(sock.fileno(), select.POLLRDHUP)
+            return any(event & (select.POLLRDHUP | select.POLLHUP | select.POLLERR | select.POLLNVAL)
+                       for _, event in watch.poll(0))
+        if hasattr(socket, "MSG_DONTWAIT") and type(sock) is socket.socket:
+            return sock.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT) == b""
+    except (BlockingIOError, InterruptedError):
+        return False
+    except (OSError, ValueError):
+        return True
+    return False
+
+
+class _Watch:
+    """Stops the work on a connection when the client asks, or has hung up and waits for nothing.
+
+    It interrupts again until the block is left. One interrupt is lost when it
+    comes before the statement has reached DuckDB, which forgets it at the
+    start of the next statement. And without the look at the socket, a query
+    whose client is gone runs on to its end or its time limit, and holds one
+    of the user's places for running queries until then.
+    """
+
+    EVERY = 0.5
+
+    def __init__(self, sock: socket.socket, target):
+        self._sock = sock
+        self._target = target
+        self._done = threading.Event()
+        self._wake = threading.Event()
+        self._thread = threading.Thread(target=self._watch, daemon=True, name="havn-postgres-watch")
+        self.asked = False
+        self.gone = False
+
+    def stop_work(self) -> None:
+        self.asked = True
+        with contextlib.suppress(Exception):
+            self._target.interrupt()
+        self._wake.set()
+
+    def _watch(self) -> None:
+        while not self.asked:
+            self._wake.wait(self.EVERY)
+            if self._done.is_set():
+                return
+            if not self.asked and _hung_up(self._sock):
+                self.gone = True
+                break
+        while not self._done.wait(0.05):
+            with contextlib.suppress(Exception):
+                self._target.interrupt()
+
+    def __enter__(self) -> "_Watch":
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self._done.set()
+        self._wake.set()
+        # Not before the watcher has stopped: its last interrupt must not land on the next query.
+        self._thread.join()
+
+
 class Session:
     """The life of one connection. ``run()`` returns when it is over."""
 
@@ -302,6 +370,7 @@ class Session:
                  open_result_timeout: float = 120.0, result_max_seconds: float = 1800.0,
                  user_check_interval: float = 1.0):
         self._sock = sock
+        self._hung_up = False
         self._client = client
         self._backend = backend
         self._tls_context = tls_context
@@ -338,7 +407,7 @@ class Session:
         self._prepared: dict[str, Prepared] = {}
         self._portals: dict[str, Portal] = {}
         self._skip = False
-        self._busy = None            # the DuckDB cursor this connection is waiting on, for a cancel request
+        self._busy = None            # the watch over the DuckDB cursor this connection waits on, for a cancel request
         self._lock = threading.Lock()
 
     # -- bytes -------------------------------------------------------------
@@ -407,6 +476,16 @@ class Session:
         self._send(b"T", body)
 
     # -- start -------------------------------------------------------------
+
+    def hang_up(self) -> None:
+        """End the connection from another thread: whatever the session waits for on it ends.
+
+        By the socket the session has now, which after a TLS handshake is not the
+        one it was given: that one is emptied when it is wrapped.
+        """
+        self._hung_up = True
+        with contextlib.suppress(OSError, ValueError):
+            self._sock.shutdown(socket.SHUT_RDWR)
 
     def run(self) -> None:
         try:
@@ -487,9 +566,17 @@ class Session:
                 try:
                     self._sock.settimeout(max(0.1, (self._deadline or 0) - time.monotonic()) if self._deadline
                                           else self._login_timeout)
-                    self._sock = self._tls_context.wrap_socket(self._sock, server_side=True)
+                    # The handshake as a step of its own, so that the socket to hang up on is
+                    # the wrapped one while it lasts too.
+                    self._sock = self._tls_context.wrap_socket(self._sock, server_side=True,
+                                                               do_handshake_on_connect=False)
+                    if self._hung_up:
+                        raise Disconnect("closed to make room")
+                    self._sock.do_handshake()
                 except (OSError, ssl.SSLError) as e:
                     raise Disconnect(str(e)) from e
+                if self._hung_up:
+                    raise Disconnect("closed to make room")
                 self._tls = True
                 continue
             if code == GSSENC_REQUEST:
@@ -779,10 +866,15 @@ class Session:
     @contextlib.contextmanager
     def _cancellable(self, conn):
         """While the block runs, a cancel request from the client interrupts ``conn``."""
-        with self._lock:
-            self._busy = conn
-        try:
+        if conn is None:
             yield
+            return
+        watch = _Watch(self._sock, conn)
+        with self._lock:
+            self._busy = watch
+        try:
+            with watch:
+                yield
         finally:
             with self._lock:
                 self._busy = None
@@ -1117,8 +1209,7 @@ class Session:
         with self._lock:
             busy = self._busy
         if busy is not None:
-            with contextlib.suppress(Exception):
-                busy.interrupt()
+            busy.stop_work()
 
 
 def _format_of(formats: list[int] | None, index: int, oid: int) -> int:

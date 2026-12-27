@@ -210,7 +210,7 @@ def get_orchestration_dag(request: Request) -> dict:
     models they reference. Also includes per-model ``last_status`` from
     ``_havn.model_state`` so the picker can show a health indicator.
     """
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     project_dir = _get_project_dir()
     transform_dir = project_dir / "transform"
     models = _discover_models_cached(transform_dir)
@@ -224,7 +224,7 @@ def get_orchestration_dag(request: Request) -> dict:
     last_state: dict[str, dict] = {}
     try:
         from havn.engine.write_queue import cursor_for
-        from havn.server.deps import _get_backend, _get_shared_conn
+        from havn.server.deps import _counts_withheld, _get_backend, _get_shared_conn
         if _get_backend().exists():
             cur = cursor_for(_get_shared_conn())
             try:
@@ -232,10 +232,11 @@ def get_orchestration_dag(request: Request) -> dict:
                     "SELECT model_path, last_run_at, row_count, run_duration_ms "
                     "FROM _havn.model_state"
                 ).fetchall()
+                withheld = _counts_withheld(user, cur)
                 for r in rows:
                     last_state[r[0]] = {
                         "last_run_at": str(r[1]) if r[1] else None,
-                        "row_count": r[2],
+                        "row_count": None if withheld(r[0]) else r[2],
                         "duration_ms": r[3],
                     }
             except Exception:

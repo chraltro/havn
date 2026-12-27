@@ -20,6 +20,8 @@ def _is_safe_model_name(name: str) -> bool:
 from havn.server.deps import (
     DbConn,
     DbConnReadOnlyOptional,
+    DETAILS_KEPT_BACK,
+    _details_withheld,
     _get_project_dir,
     _is_governed,
     _require_permission,
@@ -378,7 +380,7 @@ def debug_notebook_endpoint(
     request: Request, model_name: str, conn: DbConn
 ) -> dict:
     """Generate a debug notebook for a failed model."""
-    _require_permission(request, "write")
+    user = _require_permission(request, "write")
     if not _is_safe_model_name(model_name):
         raise HTTPException(400, "Invalid model name")
     from havn.engine.notebook import generate_debug_notebook, save_notebook
@@ -408,6 +410,11 @@ def debug_notebook_endpoint(
             assertion_failures = [
                 {"expression": r[0], "detail": r[1]} for r in assertion_rows
             ]
+        if _details_withheld(user, conn)(model_name):
+            # What the failure noted was written from every row of the table.
+            error_message = DETAILS_KEPT_BACK if error_message else None
+            for failure in assertion_failures or []:
+                failure["detail"] = DETAILS_KEPT_BACK if failure["detail"] else failure["detail"]
     except Exception:
         pass
 

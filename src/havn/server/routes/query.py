@@ -140,8 +140,13 @@ def profile_query(request: Request, req: ExplainRequest, conn: DbConnReadOnly) -
 
 @router.get("/api/metrics/slow-queries")
 def get_slow_queries(request: Request, conn: DbConnReadOnly, limit: int = 50) -> list[dict]:
-    """Return recent slow queries from _havn.slow_queries."""
-    _require_permission(request, "read")
+    """Return recent slow queries from _havn.slow_queries.
+
+    For an administrator: the list is of everybody's queries, with the values they typed.
+    """
+    user = _require_permission(request, "read")
+    if user.get("role") != "admin":
+        return []
     try:
         from havn.engine.database import ensure_meta_table
         ensure_meta_table(conn)

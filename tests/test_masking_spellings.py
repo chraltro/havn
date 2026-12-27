@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 
 import duckdb
 import pytest
@@ -288,6 +289,91 @@ def test_a_filtered_table_is_not_counted_where_the_database_lists_it(filtered, s
     assert run(filtered, "SELECT count(*) FROM landing.people", VIEWER)[0]["rows"] == [[1]]
 
 
+def test_no_list_the_database_keeps_of_itself_names_havns_own_tables(masked, still):
+    """Every list there is, so that one a later DuckDB adds is tried too."""
+    _, db = masked
+    lists = [f'{schema}."{view}"' for schema, view in db.execute(
+        "SELECT schema_name, view_name FROM duckdb_views() WHERE internal ORDER BY ALL").fetchall()]
+    lists += [f"{name}()" for (name,) in db.execute(
+        "SELECT DISTINCT function_name FROM duckdb_functions() WHERE function_type = 'table' "
+        "AND function_name LIKE 'duckdb\\_%' ESCAPE '\\' ORDER BY ALL").fetchall()]
+    assert len(lists) > 60
+    own = re.compile("_havn|masking_policies|password_hash")
+    named, refused = 0, set()
+    for source in lists:
+        for who in (VIEWER, EDITOR):
+            got, text = run(masked, f"SELECT * FROM {source}", who)
+            assert got is None or not own.search(text), source
+            if got is None:
+                refused.add(source)
+        got, text = run(masked, f"SELECT * FROM {source}", ADMIN)
+        named += got is not None and own.search(text) is not None
+    assert named > 15  # an admin still sees them
+    # Answered without havn's own, not turned away: the lists a tool asks for.
+    assert not refused & {"duckdb_tables()", "duckdb_columns()", "duckdb_views()", "duckdb_schemas()",
+                          'information_schema."tables"', 'information_schema."columns"', 'pg_catalog."pg_class"',
+                          'pg_catalog."pg_namespace"', 'main."sqlite_master"'}
+    assert len(refused) < len(lists) / 3
+
+
+@pytest.mark.parametrize("sql", [
+    "SHOW ALL TABLES", "show all tables ;", "DESCRIBE", "desc", "SHOW",
+    "SELECT * FROM (SHOW ALL TABLES)", "FROM (DESCRIBE) SELECT *",
+    "WITH listed AS (SHOW ALL TABLES) SELECT * FROM listed",
+    # What a driver or a person adds: a comment after it, before it or in the middle.
+    "SHOW ALL TABLES -- from a tool", "/* a */ SHOW ALL TABLES", "SELECT * FROM (SHOW /* */ ALL TABLES)",
+    "FROM (DESCRIBE -- x\n)", "SELECT * FROM ((desc))",
+])
+def test_the_list_of_all_tables_leaves_havns_own_out(masked, still, sql):
+    _, db = masked
+    seen, _ = run(masked, sql, VIEWER)
+    whole = db.execute("SHOW ALL TABLES").fetchall()
+    assert len(whole) > len(seen["rows"]) >= 2
+    assert [row[:3] for row in seen["rows"]] == [list(row[:3]) for row in whole if row[1] != "_havn"]
+    assert seen["columns"] == ["database", "schema", "name", "column_names", "column_types", "temporary"]
+    assert any(row[1] == "_havn" for row in run(masked, sql, ADMIN)[0]["rows"])
+
+
+@pytest.mark.parametrize("sql, answer", [
+    ("SELECT 'Closed (desc)' AS a", [["Closed (desc)"]]),
+    ("SELECT 'x' AS a WHERE 'it (show) it' LIKE '%(show)%'", [["x"]]),
+    ('SELECT 1 AS "Order (desc)"', [[1]]),
+    ("SELECT 1 AS a -- (show)", [[1]]),
+    ("SELECT 2 /* (describe) */ AS a", [[2]]),
+    ("SELECT $$(SHOW ALL TABLES)$$ AS a", [["(SHOW ALL TABLES)"]]),
+])
+def test_a_text_or_a_name_with_the_words_of_a_listing_in_it_is_left_alone(masked, still, sql, answer):
+    for who in (VIEWER, EDITOR, ADMIN):
+        got, text = run(masked, sql, who)
+        assert got is not None, text
+        assert got["rows"] == answer
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT information_schema.tables.table_name FROM information_schema.tables",
+    "SELECT t.table_name FROM information_schema.tables AS t",
+    "SELECT tables.table_name FROM information_schema.tables WHERE information_schema.tables.table_schema <> 'x'",
+    "SELECT pg_catalog.pg_class.relname FROM pg_catalog.pg_class",
+])
+def test_a_list_can_be_asked_by_its_full_name(masked, still, sql):
+    whole, _ = run(masked, sql, ADMIN)
+    seen, text = run(masked, sql, VIEWER)
+    assert seen is not None, text
+    assert 2 <= len(seen["rows"]) < len(whole["rows"])
+    assert not re.search("masking_policies|password_hash", text)
+
+
+def test_a_table_of_ones_own_named_like_a_list_is_left_alone(masked, still):
+    _, db = masked
+    db.execute("CREATE TABLE main.pg_notes AS SELECT '_havn' AS schema_name, 1 AS n")
+    try:
+        catalog.clear_cache()
+        assert run(masked, "SELECT * FROM pg_notes", VIEWER)[0]["rows"] == [["_havn", 1]]
+    finally:
+        db.execute("DROP TABLE main.pg_notes")
+        catalog.clear_cache()
+
+
 @pytest.mark.parametrize("sql", [
     # Beyond every salary there is: DuckDB plans this as an empty result, and so tells the largest one.
     "EXPLAIN SELECT id FROM landing.people WHERE salary > 770003",
@@ -404,3 +490,23 @@ def test_built_models_are_hidden_from_the_model(built_hidden):
     got = gate.result_rows(db, "SELECT city, n FROM gold.plain ORDER BY city", {"username": "kari", "role": "admin"}, project_dir=path,
                            stand_ins=gate.StandIns())
     assert got.payload(50)["rows"] == [["Bergen", 2], ["Oslo", 1]]
+
+
+def test_the_time_limit_is_for_the_whole_statement_not_for_each_batch(masked, still):
+    path, db = masked
+    cur = db.cursor()
+    try:
+        with g.open_governed_cursor(cur, "SELECT i FROM range(400000000) r(i)", VIEWER, timeout_s=0.4,
+                                    project_dir=path) as rows:
+            slowest, batches = 0.0, 0
+            with pytest.raises(g.GovernedQueryError) as stopped:
+                while batches < 5000:
+                    began = time.monotonic()
+                    rows.fetch(100_000)
+                    slowest = max(slowest, time.monotonic() - began)
+                    batches += 1
+        # No batch alone took the limit: the batches together did.
+        assert stopped.value.status_code == 408 and "0.4s timeout" in str(stopped.value)
+        assert batches > 1 and slowest < 0.4
+    finally:
+        cur.close()

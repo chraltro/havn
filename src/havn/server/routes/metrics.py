@@ -11,6 +11,7 @@ from fastapi import APIRouter, Request
 from havn.server.deps import (
     DbConnReadOnly,
     DbConnReadOnlyOptional,
+    _counts_withheld,
     _get_config,
     _get_db_path,
     _get_project_dir,
@@ -96,7 +97,7 @@ def health_details(request: Request, conn: DbConnReadOnlyOptional) -> dict:
 @router.get("/api/metrics")
 def get_metrics(request: Request, conn: DbConnReadOnly) -> dict:
     """Return aggregate metrics for the platform."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     ensure_meta_table(conn)
 
     # --- Model counts by status from last run ---
@@ -133,11 +134,12 @@ def get_metrics(request: Request, conn: DbConnReadOnly) -> dict:
     # --- Total rows across all tables ---
     total_rows = 0
     try:
-        row = conn.execute(
-            "SELECT COALESCE(SUM(row_count), 0) FROM _havn.model_state"
-        ).fetchone()
-        if row:
-            total_rows = int(row[0])
+        withheld = _counts_withheld(user, conn)
+        total_rows = sum(
+            int(count) for model, count in conn.execute(
+                "SELECT model_path, row_count FROM _havn.model_state WHERE row_count IS NOT NULL"
+            ).fetchall() if not withheld(model)
+        )
     except Exception:
         pass
 
@@ -211,7 +213,7 @@ def get_metrics(request: Request, conn: DbConnReadOnly) -> dict:
 @router.get("/api/metrics/models")
 def get_model_metrics(request: Request, conn: DbConnReadOnly) -> list[dict]:
     """Return per-model stats from _havn.model_state."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     ensure_meta_table(conn)
 
     rows = conn.execute(
@@ -219,6 +221,7 @@ def get_model_metrics(request: Request, conn: DbConnReadOnly) -> list[dict]:
         "row_count, content_hash "
         "FROM _havn.model_state ORDER BY model_path"
     ).fetchall()
+    withheld = _counts_withheld(user, conn)
 
     return [
         {
@@ -226,7 +229,7 @@ def get_model_metrics(request: Request, conn: DbConnReadOnly) -> list[dict]:
             "materialized": r[1],
             "last_run_at": str(r[2]) if r[2] else None,
             "run_duration_ms": r[3],
-            "row_count": r[4],
+            "row_count": None if withheld(r[0]) else r[4],
             "content_hash": r[5],
         }
         for r in rows

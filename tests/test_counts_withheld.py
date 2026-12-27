@@ -1,0 +1,267 @@
+"""How many rows a table holds, kept from a reader a row policy filters.
+
+What the pages show was counted over every row when the table was built. A
+viewer who reads only the rows of one region is not told how many there are
+in all, and the stored profile of a table with a mask or a row policy is not
+shown to them either.
+"""
+
+from __future__ import annotations
+
+import json
+
+import duckdb
+import pytest
+from fastapi.testclient import TestClient
+
+
+@pytest.fixture
+def env(tmp_path):
+    import havn.server.app as server_app
+    from havn.engine.database import ensure_meta_table
+    from havn.engine.masking import create_policy
+    from havn.engine.row_policies import create_row_policy
+    from havn.server import deps
+
+    (tmp_path / "project.yml").write_text("name: t\ndatabase:\n  path: warehouse.duckdb\n")
+    for name, body in (("v_people", "@config materialized=view, schema=gold\n@assert row_count > 5\n\n"
+                                    "SELECT * FROM landing.people\n"),
+                       ("plain", "@config materialized=table, schema=gold\n@assert row_count > 9\n\n"
+                                 "SELECT * FROM landing.plain\n")):
+        (tmp_path / "transform" / "gold").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "transform" / "gold" / f"{name}.sql").write_text(body)
+    c = duckdb.connect(str(tmp_path / "warehouse.duckdb"))
+    ensure_meta_table(c)
+    c.execute("CREATE SCHEMA landing; CREATE SCHEMA gold")
+    c.execute("CREATE TABLE landing.people AS SELECT * FROM (VALUES (1, 'Nord'), (2, 'Sør'), (3, 'Sør')) t(id, region)")
+    c.execute("CREATE TABLE landing.orders AS SELECT i AS id, i * 100 AS amount FROM range(5) r(i)")
+    c.execute("CREATE TABLE landing.plain AS SELECT i AS id FROM range(7) r(i)")
+    c.execute("CREATE VIEW gold.v_people AS SELECT * FROM landing.people")
+    c.execute("CREATE TABLE gold.plain AS SELECT * FROM landing.plain")
+    c.execute("CREATE VIEW gold.late_people AS SELECT * FROM landing.people")
+    c.execute("CREATE TABLE gold.late_plain AS SELECT * FROM landing.plain")
+    create_row_policy(c, schema_name="landing", table_name="people", filter_sql="region = 'Nord'",
+                      applies_to_roles=["viewer"])
+    create_policy(c, schema_name="landing", table_name="orders", column_name="amount", method="null")
+    stats = json.dumps({"id": 0.0})
+    for model, rows in (("landing.people", 3), ("gold.v_people", 3), ("landing.orders", 5), ("gold.plain", 7)):
+        c.execute("INSERT INTO _havn.model_state VALUES (?, 'h', 'u', 'table', now(), 10, ?)", [model, rows])
+        c.execute("INSERT INTO _havn.model_profiles VALUES (?, ?, 2, ?, ?, now())", [model, rows, stats, stats])
+        c.execute("INSERT INTO _havn.profile_history VALUES (uuid()::VARCHAR, ?, ?, 2, ?, ?, now())",
+                  [model, rows, stats, stats])
+        c.execute("INSERT INTO _havn.anomaly_log VALUES (uuid()::VARCHAR, ?, 'row_count', ?, 1.0, 0.5, 4.0, 'up', "
+                  "?, now())", [model, rows, f"{model} grew to {rows} rows"])
+        for run in ("run-1", "run-2"):
+            c.execute("INSERT INTO _havn.run_log (run_id, pipeline_run_id, run_type, target, status, started_at, "
+                      "duration_ms, rows_affected) VALUES (uuid()::VARCHAR, ?, 'transform', ?, 'success', "
+                      "now() - INTERVAL (CASE WHEN ? = 'run-1' THEN 2 ELSE 1 END) HOUR, 10, ?)", [run, model, run, rows])
+    c.execute("INSERT INTO _havn.run_log (run_id, pipeline_run_id, run_type, target, status, started_at, duration_ms, "
+              "rows_affected) VALUES (uuid()::VARCHAR, 'run-0', 'ingest', 'ingest/load.py', 'success', "
+              "now() - INTERVAL 3 HOUR, 10, 15)")
+    for model, rows in (("gold.v_people", 3), ("gold.plain", 7)):
+        c.execute("INSERT INTO _havn.assertion_results (id, model_path, expression, passed, detail, checked_at, severity) "
+                  "VALUES (uuid()::VARCHAR, ?, ?, false, ?, now(), 'error')",
+                  [model, "row_count > 5" if rows == 3 else "row_count > 9", f"got {rows} rows"])
+    for model, rows in (("gold.late_people", 3), ("gold.late_plain", 7)):
+        c.execute("INSERT INTO _havn.run_log (run_id, pipeline_run_id, run_type, target, status, started_at, "
+                  "duration_ms, error) VALUES (uuid()::VARCHAR, 'run-00', 'transform', ?, 'error', "
+                  "now() - INTERVAL 5 HOUR, 10, ?)", [model, f"Conversion Error: could not read the {rows} rows of 'Sør'"])
+    c.execute("INSERT INTO _havn.slow_queries (id, query_text, duration_ms, row_count) VALUES "
+              "(uuid()::VARCHAR, 'SELECT * FROM landing.people WHERE id = 4711', 9000, 3)")
+    c.close()
+
+    deps.reset_shared_conn()
+    deps._clear_config_cache()
+    deps.invalidate_token_cache()
+    with deps._login_attempts_lock:
+        deps._login_attempts.clear()
+    old_dir, old_auth = server_app.PROJECT_DIR, server_app.AUTH_ENABLED
+    server_app.PROJECT_DIR = tmp_path
+    server_app.AUTH_ENABLED = True
+    anon = TestClient(server_app.app)
+    token = anon.post("/api/auth/setup",
+                      json={"username": "admin", "password": "adminpass1", "role": "admin"}).json()["token"]
+    clients = {"admin": TestClient(server_app.app)}
+    clients["admin"].headers["Authorization"] = f"Bearer {token}"
+    made = clients["admin"].post("/api/users", json={"username": "viewer", "password": "viewerpass1", "role": "viewer"})
+    assert made.status_code == 200, made.text
+    token = anon.post("/api/auth/login", json={"username": "viewer", "password": "viewerpass1"}).json()["token"]
+    clients["viewer"] = TestClient(server_app.app)
+    clients["viewer"].headers["Authorization"] = f"Bearer {token}"
+    yield clients
+    deps.reset_shared_conn()
+    deps._clear_config_cache()
+    server_app.PROJECT_DIR, server_app.AUTH_ENABLED = old_dir, old_auth
+
+
+def read(env, who, path):
+    got = env[who].get(path)
+    assert got.status_code == 200, got.text
+    return got.json()
+
+
+def by(items, key):
+    return {item[key]: item for item in items}
+
+
+def test_the_count_of_a_filtered_table_is_shown_to_an_admin_and_not_to_the_viewer(env):
+    seen = by(read(env, "viewer", "/api/metrics/models"), "name")
+    assert {name: m["row_count"] for name, m in seen.items()} == {
+        "landing.people": None, "gold.v_people": None, "landing.orders": 5, "gold.plain": 7}
+    whole = by(read(env, "admin", "/api/metrics/models"), "name")
+    assert whole["landing.people"]["row_count"] == 3 and whole["gold.v_people"]["row_count"] == 3
+    # What the viewer may count for themselves is one row.
+    asked = env["viewer"].post("/api/query", json={"sql": "SELECT count(*) FROM landing.people"})
+    assert asked.json()["rows"] == [[1]]
+
+
+def test_sums_leave_the_filtered_tables_out(env):
+    assert read(env, "viewer", "/api/metrics")["total_rows"] == 12
+    assert read(env, "admin", "/api/metrics")["total_rows"] == 18
+    seen, whole = read(env, "viewer", "/api/overview"), read(env, "admin", "/api/overview")
+    assert by(seen["schemas"], "name")["landing"]["total_rows"] == 5
+    assert by(whole["schemas"], "name")["landing"]["total_rows"] == 8
+    assert by(seen["schemas"], "name")["gold"]["total_rows"] == 7
+    assert seen["total_rows"] == 12 and whole["total_rows"] == 18
+
+
+def test_run_history_keeps_the_rows_of_a_filtered_table_back(env):
+    seen = by(read(env, "viewer", "/api/overview")["recent_runs"], "target")
+    assert seen["landing.people"]["rows_affected"] is None and seen["gold.v_people"]["rows_affected"] is None
+    assert seen["gold.plain"]["rows_affected"] == 7
+    # A script loads several tables, and which is not written down: its sum is kept back too.
+    assert seen["ingest/load.py"]["rows_affected"] is None
+    assert by(read(env, "admin", "/api/overview")["recent_runs"], "target")["ingest/load.py"]["rows_affected"] == 15
+
+    for row in read(env, "viewer", "/api/history"):
+        assert (row["rows_affected"] is None) == (row["target"] not in ("gold.plain", "gold.late_plain", "landing.orders"))
+    assert all(run["total_rows"] is None for run in read(env, "viewer", "/api/history/runs"))
+    assert by(read(env, "admin", "/api/history/runs"), "pipeline_run_id")["run-2"]["total_rows"] == 18
+    detail = by(read(env, "viewer", "/api/history/runs/run-2"), "target")
+    assert detail["landing.people"]["rows_affected"] is None and detail["landing.orders"]["rows_affected"] == 5
+    compared = by(read(env, "viewer", "/api/history/runs/run-2/comparison")["models"], "target")
+    assert compared["landing.people"]["rows_affected"] is None
+    assert compared["landing.people"]["prev_rows_affected"] is None
+    assert compared["gold.plain"]["prev_rows_affected"] == 7
+
+
+def test_the_first_page_and_the_graph(env):
+    home = read(env, "viewer", "/api/home")
+    models = {m["full_name"]: m for layer in home["layers"] for m in layer["models"]}
+    assert models["gold.v_people"]["row_count"] is None and models["gold.plain"]["row_count"] == 7
+    assert home["tiles"]["last_run"]["rows"] is None
+    assert all(run["rows"] is None for run in home["runs"])
+    whole = read(env, "admin", "/api/home")
+    assert whole["tiles"]["last_run"]["rows"] == 18
+    assert {m["full_name"]: m for layer in whole["layers"] for m in layer["models"]}["gold.v_people"]["row_count"] == 3
+
+    graph = {n["id"]: n for n in read(env, "viewer", "/api/dag/orchestration")["nodes"] if n["kind"] == "transform"}
+    assert graph["gold.v_people"]["row_count"] is None and graph["gold.plain"]["row_count"] == 7
+
+    bench = read(env, "viewer", "/api/models/workbench?path=transform/gold/v_people.sql")
+    assert bench["state"]["built"] is True and bench["state"]["row_count"] is None
+    assert [run["rows_affected"] for run in bench["runs"]] == [None, None]
+    assert read(env, "admin", "/api/models/workbench?path=transform/gold/v_people.sql")["state"]["row_count"] == 3
+
+
+def test_a_stored_profile_is_not_shown_of_a_table_with_a_mask_or_a_row_policy(env):
+    seen = by(read(env, "viewer", "/api/profiles"), "model")
+    assert seen["landing.people"] == {**seen["landing.people"], "row_count": None, "null_percentages": {},
+                                      "distinct_counts": {}}
+    # A mask: the count stands, what was measured of the columns does not.
+    assert seen["landing.orders"]["row_count"] == 5 and seen["landing.orders"]["distinct_counts"] == {}
+    assert seen["gold.plain"]["row_count"] == 7 and seen["gold.plain"]["distinct_counts"] == {"id": 0.0}
+    one = read(env, "viewer", "/api/profiles/gold.v_people")
+    assert one["row_count"] is None and one["null_percentages"] == {}
+    history = read(env, "viewer", "/api/anomalies/landing.people/history")
+    assert len(history) == 1 and history[0] == {
+        "row_count": None, "null_percentages": {}, "distinct_counts": {}, "profiled_at": history[0]["profiled_at"]}
+    assert read(env, "admin", "/api/anomalies/landing.people/history")[0]["row_count"] == 3
+    assert read(env, "admin", "/api/profiles/landing.people")["distinct_counts"] == {"id": 0.0}
+
+    found = by(read(env, "viewer", "/api/anomalies"), "model")
+    assert found["landing.people"]["current_value"] is None and "3" not in found["landing.people"]["message"]
+    assert found["landing.orders"]["current_value"] is None
+    assert found["gold.plain"]["current_value"] == 7 and found["gold.plain"]["message"] == "gold.plain grew to 7 rows"
+    assert by(read(env, "admin", "/api/anomalies"), "model")["landing.people"]["current_value"] == 3
+
+
+def test_one_tables_anomalies_are_listed_without_their_figures(env):
+    seen = read(env, "viewer", "/api/anomalies/landing.people")
+    assert len(seen) == 1 and seen[0]["current_value"] is None and seen[0]["z_score"] is None
+    assert "3" not in seen[0]["message"]
+    assert read(env, "viewer", "/api/anomalies/gold.plain")[0]["message"] == "gold.plain grew to 7 rows"
+    assert read(env, "admin", "/api/anomalies/landing.people")[0]["current_value"] == 3
+
+
+def test_what_a_check_or_a_failed_build_noted_is_kept_back(env):
+    from havn.server.deps import DETAILS_KEPT_BACK
+
+    for path in ("/api/assertions", "/api/assertions/gold.v_people"):
+        seen = by(read(env, "viewer", path), "model")
+        assert seen["gold.v_people"]["detail"] == DETAILS_KEPT_BACK and seen["gold.v_people"]["passed"] is False
+        assert by(read(env, "admin", path), "model")["gold.v_people"]["detail"] == "got 3 rows"
+    assert by(read(env, "viewer", "/api/assertions"), "model")["gold.plain"]["detail"] == "got 7 rows"
+
+    checks = read(env, "viewer", "/api/models/workbench?path=transform/gold/v_people.sql")
+    assert "got 3 rows" not in json.dumps(checks)
+    assert "got 3 rows" in json.dumps(read(env, "admin", "/api/models/workbench?path=transform/gold/v_people.sql"))
+    assert "got 7 rows" in json.dumps(read(env, "viewer", "/api/models/workbench?path=transform/gold/plain.sql"))
+
+    for path in ("/api/history?limit=50", "/api/overview"):
+        text = json.dumps(read(env, "viewer", path), ensure_ascii=False)
+        assert "the 3 rows" not in text and "the 7 rows" in text, path
+        assert "the 3 rows" in json.dumps(read(env, "admin", path), ensure_ascii=False), path
+
+
+def test_the_first_page_tells_what_needs_a_look_without_the_figures(env):
+    from havn.server.deps import DETAILS_KEPT_BACK
+
+    seen = read(env, "viewer", "/api/home")["attention"]
+    about = {(a["kind"], a["subject"]): a for a in seen}
+    for kind, subject in (("anomaly", "landing.people"), ("anomaly", "gold.v_people"), ("assertion", "gold.v_people"),
+                          ("build", "gold.late_people"), ("anomaly", "landing.orders")):
+        assert about[kind, subject]["detail"] == DETAILS_KEPT_BACK, (kind, subject)
+        assert about[kind, subject]["sql"] is None
+    assert "7 rows" in about["anomaly", "gold.plain"]["detail"] and "got 7 rows" in about["assertion", "gold.plain"]["detail"]
+    text = json.dumps(seen, ensure_ascii=False)
+    assert "3 rows" not in text and "the 7 rows of 'Sør'" in text
+    whole = json.dumps(read(env, "admin", "/api/home")["attention"], ensure_ascii=False)
+    assert "landing.people grew to 3 rows" in whole and "got 3 rows" in whole
+
+
+def test_freshness_and_the_documentation_leave_the_count_out(env):
+    seen = by(read(env, "viewer", "/api/freshness"), "model")
+    assert seen["landing.people"]["row_count"] is None and seen["gold.v_people"]["row_count"] is None
+    assert seen["gold.plain"]["row_count"] == 7 and seen["landing.orders"]["row_count"] == 5
+    assert by(read(env, "admin", "/api/freshness"), "model")["landing.people"]["row_count"] == 3
+
+    def counts(who):
+        docs = read(env, who, "/api/docs/structured")
+        return {f"{schema['name']}.{table['name']}": table.get("row_count")
+                for schema in docs["schemas"] for table in schema["tables"]}
+
+    assert counts("viewer")["landing.people"] is None and counts("viewer")["gold.plain"] == 7
+    assert counts("admin")["landing.people"] == 3
+    assert "**Row count:** 3" not in read(env, "viewer", "/api/docs/markdown")["markdown"]
+    assert "**Row count:** 7" in read(env, "viewer", "/api/docs/markdown")["markdown"]
+    assert "**Row count:** 3" in read(env, "admin", "/api/docs/markdown")["markdown"]
+
+
+def test_a_snapshot_is_listed_without_its_size(env, monkeypatch):
+    from havn.engine import snapshots
+
+    made = [snapshots.SnapshotInfo("run-1", model, rows, 2, "h", 4096 * rows, "sum", None, "2026-01-01")
+            for model, rows in (("landing.people", 3), ("gold.plain", 7))]
+    monkeypatch.setattr(snapshots, "get_all_snapshots", lambda *_a, **_k: made)
+    monkeypatch.setattr(snapshots, "get_snapshots_for_run", lambda *_a, **_k: made)
+    for path in ("/api/rewind/snapshots", "/api/rewind/snapshots/run-1"):
+        seen = by(read(env, "viewer", path), "model_name")
+        assert seen["landing.people"]["row_count"] is None and seen["landing.people"]["size_bytes"] is None
+        assert seen["gold.plain"]["row_count"] == 7 and seen["gold.plain"]["size_bytes"] == 4096 * 7
+        assert by(read(env, "admin", path), "model_name")["landing.people"]["row_count"] == 3
+
+
+def test_the_slow_queries_of_everybody_are_for_an_administrator(env):
+    assert read(env, "viewer", "/api/metrics/slow-queries") == []
+    assert "4711" in read(env, "admin", "/api/metrics/slow-queries")[0]["query_text"]

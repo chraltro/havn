@@ -6,6 +6,7 @@ Generates markdown docs from DuckDB information_schema + SQL model files.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 
 import duckdb
@@ -18,8 +19,11 @@ def generate_docs(
     transform_dir: Path,
     sources: list | None = None,
     exposures: list | None = None,
+    count_withheld: Callable[[str], bool] = lambda _name: False,
 ) -> str:
     """Generate markdown documentation for the warehouse.
+
+    ``count_withheld`` says of a ``schema.table`` whether its stored row count is left out.
 
     Combines:
     - information_schema for table/column metadata
@@ -100,7 +104,7 @@ def generate_docs(
                 lines.append(f"**Materialized as:** {model.materialized}\n")
 
             # Row count for tables — use cached data, never live COUNT(*)
-            if kind == "TABLE":
+            if kind == "TABLE" and not count_withheld(f"{schema_name}.{table_name}"):
                 try:
                     cached = conn.execute(
                         "SELECT row_count FROM _havn.model_state WHERE model_path = ? AND row_count IS NOT NULL",
@@ -208,9 +212,12 @@ def generate_docs(
 
 
 def generate_structured_docs(
-    conn: duckdb.DuckDBPyConnection, transform_dir: Path
+    conn: duckdb.DuckDBPyConnection, transform_dir: Path,
+    count_withheld: Callable[[str], bool] = lambda _name: False,
 ) -> dict:
     """Generate structured documentation for the warehouse.
+
+    ``count_withheld`` says of a ``schema.table`` whether its stored row count is left out.
 
     Returns a JSON-serializable dict with schema/table metadata
     for a two-pane UI layout.
@@ -256,7 +263,7 @@ def generate_structured_docs(
 
             # Row count — always use cached data, never live COUNT(*)
             row_count = None
-            if kind == "table":
+            if kind == "table" and not count_withheld(f"{schema_name}.{table_name}"):
                 try:
                     cached = conn.execute(
                         "SELECT row_count FROM _havn.model_state WHERE model_path = ? AND row_count IS NOT NULL",

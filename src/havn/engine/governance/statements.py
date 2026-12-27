@@ -50,7 +50,7 @@ _SETTABLE_PREFIXES = (
 )
 _ATTACH_TYPES = frozenset({"postgres", "postgres_scanner", "mysql", "mysql_scanner", "sqlite", "sqlite_scanner"})
 _INTERNAL_WRITABLE = frozenset({"cdc_state"})  # connector watermarks
-_PROTECTED_SUFFIXES = (".duckdb", ".duckdb.wal", ".ddb", ".wal")
+_PROTECTED_SUFFIXES = (".duckdb", ".duckdb.wal", ".duckdb.tmp", ".ddb", ".wal")
 _PROTECTED_SEGMENTS = (".havn", "_backups")
 _BARE_EXTENSION_RE = re.compile(
     r"^\s*(?:force\s+)?(install|load)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:from\s+(core|community|core_nightly))?\s*;?\s*$",
@@ -72,7 +72,9 @@ def protected_paths(project_dir: Path | None, warehouse: Path | None) -> list[Pa
     out: list[Path] = []
     if warehouse is not None:
         w = Path(warehouse)
-        out += [w, Path(str(w) + ".wal")]
+        # Beside the file and its log: where DuckDB puts what does not fit in memory while
+        # it works, which is rows of whatever query that was.
+        out += [w, Path(str(w) + ".wal"), Path(str(w) + ".tmp")]
     if project_dir is not None:
         # .env holds what the server itself signs in with, beside the project's own secrets
         # (which a script has in its environment anyway).
@@ -101,7 +103,9 @@ def check_paths(sql: str, protected: list[Path], cwd: Path | None = None) -> Non
     """Refuse a statement that names the warehouse, its WAL, snapshots or backups."""
     import glob as _glob
 
-    base = Path(cwd or os.getcwd())
+    # A name that is not whole is looked for from the project folder and from where the server
+    # runs: the database reads it from the second, whatever the first is.
+    bases = list(dict.fromkeys([Path(cwd or os.getcwd()), Path(os.getcwd())]))
     prot = [str(p).replace("\\", "/").lower() for p in protected]
     for literal in _string_literals(sql):
         text = literal.strip()
@@ -115,20 +119,21 @@ def check_paths(sql: str, protected: list[Path], cwd: Path | None = None) -> Non
         candidates = [text]
         if any(ch in text for ch in "*?["):
             try:
-                pattern = text if os.path.isabs(text) else str(base / text)
-                candidates += _glob.glob(pattern, recursive=True)[:5000]
+                for start in ([None] if os.path.isabs(text) else bases):
+                    pattern = text if start is None else str(start / text)
+                    candidates += _glob.glob(pattern, recursive=True)[:5000]
             except Exception:
                 pass
         for cand in candidates:
-            try:
-                p = Path(cand)
-                p = p if p.is_absolute() else base / p
-                resolved = str(p.resolve()).replace("\\", "/").lower()
-            except (OSError, ValueError):
-                continue
-            for root in prot:
-                if resolved == root or resolved.startswith(root + "/"):
-                    raise GovernanceError("That path is part of the warehouse and is not available to you.")
+            for start in ([None] if os.path.isabs(cand) else bases):
+                try:
+                    p = Path(cand) if start is None else start / cand
+                    resolved = str(p.resolve()).replace("\\", "/").lower()
+                except (OSError, ValueError):
+                    continue
+                for root in prot:
+                    if resolved == root or resolved.startswith(root + "/"):
+                        raise GovernanceError("That path is part of the warehouse and is not available to you.")
 
 
 _parser_local = threading.local()

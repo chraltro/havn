@@ -96,7 +96,7 @@ What comes back is decided by havn's query layer, the same as for `POST /api/que
 
 - A masked column comes back masked. Filtering, sorting or joining on it is refused, so its value cannot be worked out by asking.
 - Row policies are applied to every table the query reads.
-- `_havn`, havn's own tables, is for admins and is not in the table list. Nobody else reads a row of it. `describe` and DuckDB's own catalog functions do name its tables and columns, which are the same in every installation.
+- `_havn`, havn's own tables, is for admins. Nobody else reads a row of it, and it is not in the table list, in `SHOW ALL TABLES` or in DuckDB's own catalog functions for them.
 - An account locked to the [simple view](simple-view.md) may connect, since the simple view sends its people here. It reads the warehouse as its role allows and never `_havn`.
 - Reading files on the server (`read_csv`, `read_parquet` and the like) is refused.
 
@@ -108,7 +108,7 @@ What comes back is decided by havn's query layer, the same as for `POST /api/que
 | The catalog | `pg_catalog` and `information_schema` describe the warehouse's schemas, tables, views and columns the way a PostgreSQL server would. BI tools read them to fill their table lists. The description is kept beside the warehouse and rebuilt every 20 seconds, so a new table shows up within that time |
 | Session commands | `SET`, `SHOW`, `BEGIN`, `COMMIT`, `ROLLBACK`, `DISCARD` and the rest of what drivers send when they connect are accepted. There are no real transactions: every query reads the warehouse as it is when it runs |
 | Cancel | A tool's cancel request stops the running query |
-| Idle results | A result that is only partly read is closed when the tool asks for no more rows for two minutes, and any result after 30 minutes. The time limit of the role is for the start of a query and for each batch of rows after that, so a whole table can be read |
+| Idle results | A result that is only partly read is closed when the tool asks for no more rows for two minutes, and any result after 30 minutes. The time limit of the role counts the warehouse's own time over the whole query, every batch of rows added up, and none of the time the tool takes to read them. Reading three million rows of eight columns takes the warehouse about three seconds, so a whole table can be read; raise the role's limit for tables of hundreds of millions of rows. A query whose tool has hung up is stopped within a second |
 | What a connection keeps | 512 prepared statements with 8 MB of text in all, and 64 bound statements with 16 MB of parameters in all. Beyond that the answer is `53400` |
 
 Refused, with an error the tool shows:

@@ -259,7 +259,8 @@ export interface Source {
   connector: string;
   label: string;
   tables: string[];
-  rows: number;
+  /** Null for a reader a row policy keeps some of the rows from. */
+  rows: number | null;
   last_sync_at: string | null;
   status: "ok" | "failed" | "never";
   /** Why the last load failed, and what to do about it. */
