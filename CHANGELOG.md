@@ -4,6 +4,8 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.8.5] - 2026-12-27
+
 ### Fixed
 
 - **Typing in the code editor no longer loses or reorders letters.** In the
