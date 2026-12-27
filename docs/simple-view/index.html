@@ -3482,6 +3482,11 @@ Norwegian, and the new admin lands in the simple view.</p>
 <td><code>nb</code></td>
 <td>Language of the steps</td>
 </tr>
+<tr>
+<td><code>simple_view.showcase</code></td>
+<td><code>false</code></td>
+<td>On, for showing havn to others: the sample company and the sample webshop are not offered as sources, and a source read from a stand-in server (<code>HAVN_TRIPLETEX_URL</code>) is not marked "Test server"</td>
+</tr>
 </tbody>
 </table>
 <p>To try it without data of your own, pick the sample company as the source. It
@@ -4523,7 +4528,7 @@ described dashboard, and for a plan that failed a check.</p>
 when the plan is changed or repaired. Every extra round is one more <code>build_plan</code> or
 <code>repair_plan</code> call, counted towards the monthly cap.</p>
 <h3 id="the-text-about-an-answer">The text about an answer<a class="headerlink" href="#the-text-about-an-answer" title="Permanent link">&para;</a></h3>
-<p>When a number has been calculated and checked, the model writes two to four
+<p>When a number has been calculated and checked, the model writes one or two
 sentences that answer the question it was made for. They stand under the number,
 marked with who wrote them and when.</p>
 <p>havn does the arithmetic. It sends a list of figures: the number, the change from
