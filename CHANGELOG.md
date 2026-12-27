@@ -4,6 +4,91 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Security
+
+- **A Pipeline Rewind snapshot is no longer shown to somebody the table is
+  masked or filtered for.** The sample of a snapshot is read from the
+  snapshot's file, which holds the table as it was built, and any signed-in
+  user could ask for it. It is now refused for a model that a mask or a row
+  policy applies to for the person asking, and for a model that is gone.
+- **Files of rows in the project folder are no longer read through the file
+  API by somebody a mask or a row policy applies to.** That is everything
+  under `output/`, where exports are written, and every file that is not
+  code or configuration, such as a seed. A viewer could open an export and
+  read the values it was written with.
+- **The audit log is for administrators.** `GET /api/audit` answered any
+  signed-in user with everybody's sign-ins and addresses and the SQL each
+  person had run.
+- **A query plan is no longer given for a table with a row policy**, to
+  somebody the policy filters. DuckDB plans from what it knows of the whole
+  table: a filter beyond the largest value of a column planned as an empty
+  result, which told that value, and under a policy that looks its rows up in
+  another table the plan counted rows before the policy was applied. This goes
+  for the Explain and Profile buttons and for `EXPLAIN` typed as a query. The
+  query itself runs as before.
+- An error from a query that a mask or a row policy rewrote no longer quotes
+  the rewritten SQL, which showed the policy's filter.
+- `duckdb_tables()` and `pg_class` leave the row count empty for a table that
+  a row policy filters. They counted every row.
+- **Ten wrong passwords no longer keep a user out from everywhere.** Failed
+  sign-ins were counted for the user name alone, so anybody who knew a name
+  could keep its owner out of the web interface, the OData feed and the
+  PostgreSQL endpoint for as long as they kept guessing. They are now counted
+  for the user name from one address (10 in 15 minutes), and for the user
+  name from all addresses with a higher limit (50).
+- A script or notebook run for somebody a mask or a row policy applies to can
+  no longer read the project's `.env`, by SQL or by opening it. The file holds
+  what the server itself signs in with.
+- The audit log keeps a query without its comments and with runs of blanks as
+  one, up to 2,000 characters, and a hash of the whole when it is longer. It
+  kept the first 500 characters as sent, so a long comment in front left an
+  entry that named no table.
+- The OData feed writes its own address into every answer, and took the host
+  from `X-Forwarded-Host` as sent. A value that is no host name is now left
+  out.
+- The PostgreSQL endpoint:
+  - **A small query on the catalog could take hundreds of megabytes of the
+    server's memory.** Only text was counted against the limit on what such a
+    query returns, so 12,000 rows of lists of numbers passed, and a
+    connection kept them for as long as it left the result half read. Every
+    value counts now, results left open count towards the next, and one left
+    unread for two minutes is closed.
+  - **Connections that say nothing no longer keep everybody out.** Behind a
+    proxy, 100 silent connections filled the endpoint for 15 seconds at a
+    time. At most 32 connections wait to sign in; when one more arrives, the
+    one that has waited longest is closed.
+  - A statement with a long list took time that grew with the square of its
+    length to translate: 42 seconds for 28,000 casts, before any time limit
+    applied. It takes 3 seconds.
+  - A connection keeps at most 512 prepared statements (8 MB of text) and 64
+    bound statements (16 MB of parameters). There was no limit.
+  - **A PROXY protocol header is read only when the proxy is said to send
+    one**, with the new `--pg-proxy-protocol` (`server.postgres.proxy_protocol`).
+    It was read from any connection through a trusted proxy, and a proxy that
+    sends none passes the client's first bytes on: a client could write its
+    own header and choose the address in the audit log and in the rate
+    limits. **If your proxy sends the header, turn this on**, or connections
+    through it are refused.
+  - Limits on catalog queries are counted over all database names a client
+    may connect with, and a user or database name at sign-in has at most 128
+    bytes.
+  - An address that sends 30 cancel requests with a wrong key in a minute is
+    not listened to for the rest of it.
+
+### Changed
+
+- **Somebody who may only read is no longer shown what they cannot use.** A
+  viewer saw Run, New dashboard, Import, the agent and the pages for data
+  sources, jobs, reports, masking and shipping, and got "Permission denied"
+  from each. Those buttons and pages are left out for a role without the
+  permission, in the command palette and the keyboard shortcuts too, and
+  Settings shows a viewer only appearance and hints.
+
+### Fixed
+
+- `EXPLAIN SELECT ...` typed in the Query page failed with a syntax error
+  whenever the row cap applied. It gives the plan.
+
 ## [0.8.1] - 2026-12-27
 
 ### Changed

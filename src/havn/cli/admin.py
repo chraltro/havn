@@ -28,6 +28,7 @@ def serve(
     pg_cert: Annotated[Optional[Path], typer.Option("--pg-cert", envvar="HAVN_PG_CERT", help="TLS certificate (PEM, with its chain) for the PostgreSQL endpoint")] = None,
     pg_key: Annotated[Optional[Path], typer.Option("--pg-key", envvar="HAVN_PG_KEY", help="Private key of --pg-cert")] = None,
     pg_tls: Annotated[Optional[str], typer.Option("--pg-tls", envvar="HAVN_PG_TLS", help="required (default): other machines must encrypt; proxy: a trusted proxy in front ends TLS; off: no encryption")] = None,
+    pg_proxy_protocol: Annotated[Optional[bool], typer.Option("--pg-proxy-protocol/--no-pg-proxy-protocol", envvar="HAVN_PG_PROXY_PROTOCOL", help="With --pg-tls proxy: the proxy opens every connection with a PROXY protocol header that names the client")] = None,
     env: Annotated[Optional[str], typer.Option("--env", "-e", help="Environment to use")] = None,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
@@ -143,7 +144,8 @@ def serve(
             f"Pass --port {original_port} to fail fast instead.[/yellow]"
         )
 
-    pg_settings = _postgres_settings(project_dir, host, pg_port, pg_host, pg_cert, pg_key, pg_tls, proxies)
+    pg_settings = _postgres_settings(project_dir, host, pg_port, pg_host, pg_cert, pg_key, pg_tls, proxies,
+                                     pg_proxy_protocol)
     if pg_settings is not None:
         from havn.server import pgwire
 
@@ -232,7 +234,8 @@ def _is_loopback(host: str) -> bool:
         return host == "localhost"
 
 
-def _postgres_settings(project_dir: Path, web_host: str, port, host, cert, key, tls, proxies: list[str]):
+def _postgres_settings(project_dir: Path, web_host: str, port, host, cert, key, tls, proxies: list[str],
+                       proxy_protocol: bool | None = None):
     """The PostgreSQL endpoint as configured: options and environment first, then project.yml. None when off."""
     from havn.config import POSTGRES_TLS_MODES, PostgresEndpointConfig, load_project
     from havn.server.pgwire import PgSettings
@@ -266,6 +269,7 @@ def _postgres_settings(project_dir: Path, web_host: str, port, host, cert, key, 
         key=path(key, configured.key),
         tls=tls,
         trusted_proxies=list(proxies),
+        proxy_protocol=configured.proxy_protocol if proxy_protocol is None else proxy_protocol,
         public_host=configured.public_host,
         public_port=configured.public_port,
     )

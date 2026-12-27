@@ -520,6 +520,10 @@ def settings(database: str, username: str) -> dict[str, str]:
 #: Catalog queries running at once, and for one person.
 MAX_CATALOG_QUERIES = 6
 MAX_CATALOG_QUERIES_PER_USER = 2
+# Counted over every catalog there is: a client picks the database name, and
+# with it which catalog it asks.
+_SLOTS_FREE = threading.Condition()
+_SLOTS_TAKEN: dict[str, int] = {}
 
 
 class Catalog:
@@ -536,6 +540,8 @@ class Catalog:
             "autoinstall_known_extensions": False,
             "autoload_known_extensions": False,
             "allow_community_extensions": False,
+            # No look into the home directory of whoever runs the server, whose path an error would name.
+            "allow_persistent_secrets": False,
             "threads": 2,
             "memory_limit": "256MB",
             # No spilling to disk: with a temp directory DuckDB lets queries read files in it.
@@ -544,8 +550,8 @@ class Catalog:
         self._lock = threading.Lock()
         # Catalog questions are small. A few at a time, and fewer for one person,
         # keeps one that is not from taking the machine or the places of others.
-        self._slots_free = threading.Condition()
-        self._slots_taken: dict[str, int] = {}
+        self._slots_free = _SLOTS_FREE
+        self._slots_taken = _SLOTS_TAKEN
         self._build(relations)
         # After the tables are in: nothing a query sends can change a setting.
         self._conn.execute("SET lock_configuration = true")
@@ -811,19 +817,28 @@ class Catalog:
 class CatalogCache:
     """One catalog per person, rebuilt when it is older than ``ttl`` seconds."""
 
-    def __init__(self, ttl: float = 20.0, size: int = 32):
+    def __init__(self, ttl: float = 20.0, size: int = 8):
         self._ttl = ttl
         self._size = size
         self._lock = threading.Lock()
+        self._building = threading.Lock()
         self._entries: dict[tuple, Catalog] = {}
 
-    def get(self, key: tuple, build) -> Catalog:
-        now = time.monotonic()
+    def _fresh(self, key: tuple) -> Catalog | None:
         with self._lock:
             found = self._entries.get(key)
-            if found is not None and now - found.built_at < self._ttl:
+            return found if found is not None and time.monotonic() - found.built_at < self._ttl else None
+
+    def get(self, key: tuple, build) -> Catalog:
+        found = self._fresh(key)
+        if found is not None:
+            return found
+        # One at a time: a client that names a new database with every connection builds no more than that.
+        with self._building:
+            found = self._fresh(key)
+            if found is not None:
                 return found
-        made = build()
+            made = build()
         with self._lock:
             self._entries[key] = made
             if len(self._entries) > self._size:

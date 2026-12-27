@@ -1082,13 +1082,16 @@ _RATE_LIMIT_WINDOW = 60.0
 _RATE_LIMIT_MAX = 5
 _RATE_LIMIT_MAX_KEYS = 10_000
 
-# Second login limit, keyed on the username being tried rather than the client
-# address: it holds when attempts are spread across many addresses, or when a
-# reverse proxy makes every client look like one address. Only failed attempts
+# Second login limit, keyed on the username being tried. Failed attempts are
+# counted for the username from one address, and for the username over all
+# addresses with a higher limit: somebody guessing from one place is stopped
+# after a few tries without keeping the user out from everywhere else, and
+# guesses spread over many addresses are still bounded. Only failed attempts
 # use it up (a success hands its slot back), so a user who signs in often is
 # never limited, and one colleague's typos do not lock out another account.
 _LOGIN_USER_WINDOW = 900.0
 _LOGIN_USER_MAX = 10
+_LOGIN_USER_MAX_ALL = 50
 
 # Longest window of any limit above: keys idle for longer are evicted.
 _RATE_LIMIT_SWEEP_WINDOW = max(_RATE_LIMIT_WINDOW, _LOGIN_USER_WINDOW)
@@ -1142,14 +1145,24 @@ def _check_rate_limit(
         raise HTTPException(429, "Too many login attempts. Try again later.")
 
 
-def _check_login_user_limit(username: str) -> str:
-    """Apply the per-username login limit; returns the key to release on success."""
+def _check_login_user_limit(username: str, address: str | None = None) -> tuple[str, ...]:
+    """Apply the per-username login limits; returns the keys to release on success.
+
+    ``address`` is where the attempt comes from. Without one (a proxy that
+    does not say who is behind it) every such attempt counts as one place.
+    """
     key = _login_user_key(username)
-    _check_rate_limit(key, max_attempts=_LOGIN_USER_MAX, window=_LOGIN_USER_WINDOW)
-    return key
+    _check_rate_limit(key, max_attempts=_LOGIN_USER_MAX_ALL, window=_LOGIN_USER_WINDOW)
+    here = f"{key}@{address or 'unknown'}"
+    try:
+        _check_rate_limit(here, max_attempts=_LOGIN_USER_MAX, window=_LOGIN_USER_WINDOW)
+    except HTTPException:
+        _release_rate_limit(key)
+        raise
+    return key, here
 
 
-def _release_rate_limit(key: str) -> None:
+def _release_rate_limit(key: str | tuple[str, ...]) -> None:
     """Hand back one attempt recorded by ``_check_rate_limit``.
 
     The slot is taken before the password is checked, so concurrent guesses
@@ -1157,11 +1170,12 @@ def _release_rate_limit(key: str) -> None:
     then returns it.
     """
     with _login_attempts_lock:
-        attempts = _login_attempts.get(key)
-        if attempts:
-            attempts.pop()
-            if not attempts:
-                del _login_attempts[key]
+        for one in (key,) if isinstance(key, str) else key:
+            attempts = _login_attempts.get(one)
+            if attempts:
+                attempts.pop()
+                if not attempts:
+                    del _login_attempts[one]
 
 
 # ---------------------------------------------------------------------------

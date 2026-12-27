@@ -40,10 +40,16 @@ class PgSettings:
     # off: no encryption asked for. For a closed network only.
     tls: str = "required"
     trusted_proxies: list[str] = field(default_factory=list)
+    # With ``proxy``: the proxy opens every connection with a PROXY protocol header
+    # that names the client. Off, no such header is read: where the proxy sends
+    # none, the first bytes are the client's, who could name any address.
+    proxy_protocol: bool = False
     max_connections: int = 100
     max_per_user: int = 20
-    # Connections from one address that have not signed in yet.
+    # Connections from one address that have not signed in yet, and from all
+    # addresses. When the second is reached the one that has waited longest is closed.
     max_unsigned_per_address: int = 10
+    max_unsigned: int = 32
     # Warehouse queries open at once over the endpoint, and for one person. Below
     # the server's own limit for queries, so the web interface keeps a share.
     max_running: int = 6
@@ -96,6 +102,7 @@ class Registry:
         self._max_running_per_user = max_running_per_user
         self._running_wait_s = running_wait_s
         self._running: dict[str, int] = {}
+        self._wrong_cancels: dict[str, list[float]] = {}
         self._running_changed = threading.Condition()
 
     @contextlib.contextmanager
@@ -134,10 +141,32 @@ class Registry:
         with self._lock:
             self._sessions.pop(session.pid, None)
 
-    def cancel(self, pid: int, secret: int) -> None:
+    #: Cancel requests with a wrong key that one address may send in a minute.
+    WRONG_CANCELS_PER_MINUTE = 30
+
+    def cancel(self, pid: int, secret: int, client: str = "") -> None:
+        """Stop the query of session ``pid`` when ``secret`` is its key.
+
+        The key is 31 bits and a request needs no sign-in, so an address that
+        sends wrong ones is no longer listened to for the rest of the minute.
+        """
+        now = time.monotonic()
         with self._lock:
             session = self._sessions.get(pid)
-        if session is not None and session.secret == secret:
+            wrong = [t for t in self._wrong_cancels.get(client, ()) if now - t < 60.0]
+            right = session is not None and session.secret == secret
+            if not right and len(wrong) < self.WRONG_CANCELS_PER_MINUTE:
+                wrong.append(now)
+                if len(wrong) == self.WRONG_CANCELS_PER_MINUTE:
+                    logger.warning("Cancel requests with a wrong key from %s: ignoring it for a minute", client)
+            if len(self._wrong_cancels) > 10_000:
+                self._wrong_cancels.clear()
+            if wrong:
+                self._wrong_cancels[client] = wrong
+            else:
+                self._wrong_cancels.pop(client, None)
+            listened = len(wrong) < self.WRONG_CANCELS_PER_MINUTE
+        if right and listened:
             session.cancel()
 
     def count(self) -> int:
@@ -181,6 +210,8 @@ class PgServer:
         self._thread: threading.Thread | None = None
         self._open: set[socket.socket] = set()
         self._unsigned: dict[str, int] = {}
+        # Connections that have not signed in yet, oldest first.
+        self._waiting: dict[socket.socket, None] = {}
         self._open_lock = threading.Lock()
         self._stopping = False
         self.port = settings.port
@@ -241,21 +272,35 @@ class PgServer:
             client = str(address[0])
             # Behind a proxy every connection has the proxy's address, so the count per address says nothing.
             counted = not (self.settings.tls == "proxy" and self._plain_allowed(client))
+            dropped = None
             with self._open_lock:
-                too_many = len(self._open) >= self.settings.max_connections or (
-                    counted and self._unsigned.get(client, 0) >= self.settings.max_unsigned_per_address)
+                too_many = counted and self._unsigned.get(client, 0) >= self.settings.max_unsigned_per_address
+                full = len(self._open) >= self.settings.max_connections
+                if not too_many and self._waiting and (full or len(self._waiting) >= self.settings.max_unsigned):
+                    # Somebody who opens connections and says nothing must not keep
+                    # the rest out: the one that has waited longest makes room.
+                    dropped = next(iter(self._waiting))
+                    del self._waiting[dropped]
+                    self._open.discard(dropped)
+                    full = len(self._open) >= self.settings.max_connections
+                too_many = too_many or full
                 if not too_many:
                     self._open.add(sock)
+                    self._waiting[sock] = None
                     if counted:
                         self._unsigned[client] = self._unsigned.get(client, 0) + 1
+            if dropped is not None:
+                with contextlib.suppress(OSError):
+                    dropped.shutdown(socket.SHUT_RDWR)
             if too_many:
                 with contextlib.suppress(OSError):
                     sock.close()
                 continue
             state = {"unsigned": counted}
 
-            def signed_in(client=client, state=state) -> None:
+            def signed_in(client=client, state=state, sock=sock) -> None:
                 with self._open_lock:
+                    self._waiting.pop(sock, None)
                     if state["unsigned"]:
                         state["unsigned"] = False
                         left = self._unsigned.get(client, 1) - 1
@@ -273,6 +318,7 @@ class PgServer:
                 allow_plain=self._plain_allowed(client),
                 registry=self._registry,
                 behind_proxy=self.settings.tls == "proxy" and self._plain_allowed(client),
+                proxy_protocol=self.settings.proxy_protocol,
                 login_timeout=self.settings.login_timeout,
                 open_result_timeout=self.settings.open_result_timeout,
                 result_max_seconds=self.settings.result_max_seconds,
@@ -351,7 +397,8 @@ class HavnBackend(Backend):
 
         # An address that many people come from (a proxy that does not say who
         # is behind it) is not limited as one: the first to mistype would lock
-        # the others out. The limit per username still holds.
+        # the others out. The limit per username still holds, and counts all
+        # who come through that proxy as one place.
         address_key = None if shared_address else f"postgres-login:{client}"
         # One sign-in per username at a time: a tool that opens ten connections
         # at once is ten correct passwords, which the limit on attempts for a
@@ -360,7 +407,7 @@ class HavnBackend(Backend):
             try:
                 if address_key:
                     deps._check_rate_limit(address_key, max_attempts=self._FAILURES_PER_ADDRESS)
-                user_key = deps._check_login_user_limit(username)
+                user_key = deps._check_login_user_limit(username, None if shared_address else client)
             except HTTPException as e:
                 raise PgError("53300", "too many sign-in attempts; try again later") from e
             try:

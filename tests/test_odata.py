@@ -515,6 +515,13 @@ def test_the_context_follows_the_address_the_client_used(served):
     assert r.json()["@odata.context"] == "https://havn.example.com/odata/$metadata#silver_big"
 
 
+def test_a_forwarded_host_that_is_no_host_is_not_written_into_the_answer(served):
+    r = served.get("/odata/silver_big?$top=1", headers={
+        **_basic("kari"), "X-Forwarded-Host": 'evil.example/x?"><a'})
+    assert r.status_code == 200
+    assert "evil.example" not in r.text
+
+
 def test_admin_reads_everything(served):
     rows = _rows(served, "kari", "silver_customers")
     assert [r["id"] for r in rows] == [1, 2, 3, 4]

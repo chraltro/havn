@@ -156,6 +156,7 @@ server:
     cert: certs/fullchain.pem        # relative to the project folder
     key: certs/privkey.pem
     tls: required                    # required, proxy or off
+    proxy_protocol: false            # with proxy: the proxy sends a PROXY protocol header
     public_host: data.example.com    # the address people connect to, when it differs
     public_port: 5432
 ```

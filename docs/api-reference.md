@@ -545,7 +545,7 @@ See [Authentication](auth.md).
 | GET | `/api/secrets` | admin | The names in `.env`, with masked values |
 | POST | `/api/secrets` | admin | Save one. Body: `key`, `value` |
 | DELETE | `/api/secrets/{key}` | admin | Delete one |
-| GET | `/api/audit` | read | Who did what. `?limit=100&user=&action=&resource=` |
+| GET | `/api/audit` | manage_users | Who did what. `?limit=100&user=&action=&resource=` |
 
 While setup is needed on a server started with `HAVN_SETUP_CODE`, the answer from `/api/auth/status` also has `"setup_code_required": true`. With `HAVN_SETUP=off`, `needs_setup` is always `false`.
 

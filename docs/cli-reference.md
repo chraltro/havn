@@ -1001,6 +1001,7 @@ Start the web UI server.
 ```bash
 havn serve [--port PORT] [--host HOST] [--auth] [--watch] [--schedule] [--trusted-proxy ADDRESS]...
            [--pg-port PORT] [--pg-host HOST] [--pg-cert FILE] [--pg-key FILE] [--pg-tls MODE]
+           [--pg-proxy-protocol]
            [--env NAME] [--project PATH]
 ```
 
@@ -1016,6 +1017,7 @@ havn serve [--port PORT] [--host HOST] [--auth] [--watch] [--schedule] [--truste
 | `--pg-host` | the `--host` | Address the endpoint listens on. Also `HAVN_PG_HOST` |
 | `--pg-cert`, `--pg-key` | none | Certificate and private key (PEM) for encrypted connections. Also `HAVN_PG_CERT`, `HAVN_PG_KEY` |
 | `--pg-tls` | `required` | `required`, `proxy` or `off`: who may connect without encryption. See [Encryption](bi-tools.md#encryption). Also `HAVN_PG_TLS` |
+| `--pg-proxy-protocol` | off | With `--pg-tls proxy`: the proxy opens every connection with a PROXY protocol header that names the client. Also `HAVN_PG_PROXY_PROTOCOL` |
 | `--env, -e` | none | Environment to use |
 
 A server that listens on another address than this machine's own without

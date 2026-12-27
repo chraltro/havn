@@ -365,7 +365,7 @@ def test_behind_a_proxy_only_the_proxy_may_skip_encryption(backend):
     (b"", None),
 ])
 def test_a_proxy_can_say_who_is_behind_it(backend, header, named):
-    server = started(backend, tls="proxy")
+    server = started(backend, tls="proxy", proxy_protocol=True)
     try:
         backend.logins.clear()
         with PgClient(server.port, *VIEWER, prelude=header) as client:
@@ -380,6 +380,21 @@ def test_a_proxy_can_say_who_is_behind_it(backend, header, named):
 def test_a_proxy_header_counts_only_behind_a_proxy(server):
     with pytest.raises((Closed, ConnectionError, ServerError, OSError)):
         PgClient(server.port, *VIEWER, prelude=b"PROXY TCP4 203.0.113.9 10.0.0.1 5555 5432\r\n")
+
+
+def test_a_client_cannot_name_its_own_address_where_the_proxy_sends_no_header(backend):
+    """A proxy that sends no PROXY header passes the client's first bytes on as they are."""
+    server = started(backend, tls="proxy")
+    try:
+        backend.logins.clear()
+        with pytest.raises((Closed, ConnectionError, ServerError, OSError)):
+            PgClient(server.port, *VIEWER, prelude=b"PROXY TCP4 203.0.113.9 10.0.0.1 5555 5432\r\n")
+        assert backend.logins == []
+        with PgClient(server.port, *VIEWER) as client:
+            assert client.rows("select 1") == [["1"]]
+        assert backend.logins[-1][1:] == ("127.0.0.1", True)
+    finally:
+        server.stop()
 
 
 # ---------------------------------------------------------------------------
@@ -1093,6 +1108,118 @@ def test_a_sign_in_has_one_deadline_however_slowly_its_bytes_come(backend, trick
         server.stop()
 
 
+def test_lists_count_towards_what_a_catalog_query_may_return(viewer):
+    """A list of numbers holds no text, and still takes its place in the server's memory."""
+    sql = "select range(i, i + 1000) as l from range(12000) t(i)"
+    with pytest.raises(ServerError) as refused:
+        viewer.query(sql)
+    assert refused.value.sqlstate == "54000"
+    assert viewer.rows("select range(3) as l") == [["[0, 1, 2]"]]
+
+
+def test_results_left_open_count_towards_what_the_next_may_return(viewer, monkeypatch):
+    from havn.server.pgwire import session as pg_session
+
+    monkeypatch.setattr(pg_session, "CATALOG_MAX_BYTES", 400_000)
+    sql = "select repeat('x', 1000) from range(150)"
+    for portal in ("a", "b"):
+        viewer.parse(sql, name=f"s{portal}")
+        viewer.bind(portal=portal, statement=f"s{portal}")
+        viewer.execute(portal, limit=1)
+    viewer.parse(sql, name="sc")
+    viewer.bind(portal="c", statement="sc")
+    viewer.execute("c", limit=1)
+    viewer.send(b"H")
+    results, errors, _ = viewer.sync()
+    assert len(results) == 2 and [e.sqlstate for e in errors] == ["54000"]
+    # Sync closed the portals, and what they kept with them.
+    assert len(viewer.rows(sql)) == 150
+
+
+def test_a_connection_keeps_only_so_many_portals_and_prepared_statements(viewer, monkeypatch):
+    from havn.server.pgwire import session as pg_session
+
+    monkeypatch.setattr(pg_session, "MAX_PORTALS", 3)
+    monkeypatch.setattr(pg_session, "MAX_PREPARED", 4)
+    viewer.parse("select $1::text", name="s")
+    for i in range(4):
+        viewer.bind([b"x"], portal=f"p{i}", statement="s")
+    _, errors, _ = viewer.sync()
+    assert [e.sqlstate for e in errors] == ["53400"]
+    for i in range(4):
+        viewer.parse("select 1", name=f"more{i}")
+    _, errors, _ = viewer.sync()
+    assert [e.sqlstate for e in errors] == ["53400"]
+    viewer.close_object("S", "more0")
+    viewer.parse("select 2", name="again")
+    _, errors, _ = viewer.sync()
+    assert errors == []
+
+    monkeypatch.setattr(pg_session, "MAX_BOUND_BYTES", 5000)
+    viewer.bind([b"x" * 3000], portal="big1", statement="s")
+    viewer.bind([b"x" * 3000], portal="big2", statement="s")
+    _, errors, _ = viewer.sync()
+    assert [e.sqlstate for e in errors] == ["53400"]
+    assert viewer.rows("select 1") == [["1"]]
+
+
+def test_a_long_select_list_is_planned_in_seconds(viewer):
+    """Translating it took time that grew with the square of its length: 42 seconds for this one."""
+    sql = "select " + ",".join(["1::oid"] * 28000)
+    assert len(sql) < 200_000
+    started_at = time.time()
+    viewer.parse(sql)
+    _, errors, _ = viewer.sync()
+    assert errors == []
+    assert time.time() - started_at < 15
+
+
+def test_a_name_at_sign_in_has_a_length(server):
+    with pytest.raises((ServerError, Closed, ConnectionError)) as refused:
+        PgClient(server.port, "o" * 200, VIEWER[1])
+    assert getattr(refused.value, "sqlstate", "28000") == "28000"
+
+
+def test_silent_connections_do_not_keep_those_who_sign_in_out(backend):
+    server = started(backend, tls="proxy", max_unsigned=5, max_connections=20)
+    idle = [socket.create_connection(("127.0.0.1", server.port), timeout=5) for _ in range(30)]
+    try:
+        time.sleep(0.3)
+        assert len(server._waiting) <= 5
+        with PgClient(server.port, *VIEWER) as client:
+            assert client.rows("select 1") == [["1"]]
+            # Signed in, it is no longer one of those that make room for the next.
+            more = [socket.create_connection(("127.0.0.1", server.port), timeout=5) for _ in range(10)]
+            idle += more
+            time.sleep(0.3)
+            assert client.rows("select 2") == [["2"]]
+    finally:
+        for sock in idle:
+            sock.close()
+        server.stop()
+
+
+def test_wrong_cancel_keys_from_one_address_are_no_longer_listened_to(backend):
+    from havn.server.pgwire.server import Registry
+
+    class Running:
+        secret, cancelled = 7, 0
+
+        def cancel(self):
+            self.cancelled += 1
+
+    registry, running = Registry(10, 10), Running()
+    registry._sessions[1001] = running
+    registry.cancel(1001, 7, "10.0.0.1")
+    assert running.cancelled == 1
+    for guess in range(Registry.WRONG_CANCELS_PER_MINUTE):
+        registry.cancel(1001, 1000 + guess, "10.0.0.9")
+    registry.cancel(1001, 7, "10.0.0.9")
+    assert running.cancelled == 1
+    registry.cancel(1001, 7, "10.0.0.1")
+    assert running.cancelled == 2
+
+
 @pytest.mark.parametrize("sql", ["select $30000000", "select $65536::int", "select 1 where $2000000000 = 1"])
 def test_a_statement_cannot_name_more_parameters_than_a_message_carries(viewer, sql):
     viewer.parse(sql)
@@ -1227,7 +1354,7 @@ def test_a_result_is_closed_after_its_time_however_steadily_it_is_read(backend):
     b"PROXY TCP4 999.1.1.1 10.0.0.1 1234 5432\r\n",
 ])
 def test_a_proxy_header_must_name_an_address(backend, header):
-    server = started(backend, tls="proxy")
+    server = started(backend, tls="proxy", proxy_protocol=True)
     try:
         backend.logins.clear()
         with pytest.raises((Closed, ConnectionError, ServerError, OSError)):

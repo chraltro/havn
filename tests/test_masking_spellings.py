@@ -275,6 +275,45 @@ BUILT = {
 }
 
 
+@pytest.mark.parametrize("sql", [
+    "SELECT table_name, estimated_size FROM duckdb_tables() WHERE table_name = 'people'",
+    "SELECT t.table_name, t.estimated_size FROM system.main.duckdb_tables() AS t WHERE t.table_name = 'people'",
+    "SELECT table_name, estimated_size FROM duckdb_tables WHERE table_name = 'people'",
+    "SELECT relname, reltuples FROM pg_catalog.pg_class WHERE relname = 'people'",
+])
+def test_a_filtered_table_is_not_counted_where_the_database_lists_it(filtered, still, sql):
+    """The listing counts every row, the ones a row policy filters too."""
+    assert run(filtered, sql, VIEWER)[0]["rows"] == [["people", None]]
+    assert run(filtered, sql, ADMIN)[0]["rows"] == [["people", 3]]
+    assert run(filtered, "SELECT count(*) FROM landing.people", VIEWER)[0]["rows"] == [[1]]
+
+
+@pytest.mark.parametrize("sql", [
+    # Beyond every salary there is: DuckDB plans this as an empty result, and so tells the largest one.
+    "EXPLAIN SELECT id FROM landing.people WHERE salary > 770003",
+    "EXPLAIN ANALYZE SELECT id FROM landing.people WHERE salary = 770002",
+    "EXPLAIN (FORMAT JSON) SELECT count(*) FROM landing.v_people",
+])
+def test_no_plan_of_a_filtered_table(filtered, still, sql):
+    got, text = run(filtered, sql, VIEWER)
+    assert got is None and "row policy" in text
+    assert run(filtered, sql, ADMIN)[0] is not None
+    assert run(filtered, sql.split("SELECT")[0] + "SELECT 1 AS x", VIEWER)[0] is not None
+
+
+def test_an_error_does_not_quote_the_row_policy(filtered, still):
+    got, text = run(filtered, "SELECT id FROM landing.people WHERE name::INT = 1", VIEWER)
+    assert got is None and "Conversion Error" in text
+    assert "LINE 1" not in text and "city" not in text and "Oslo" not in text
+    # Somebody the policy does not filter still sees where their query went wrong.
+    assert "LINE 1: SELECT id FROM landing.people WHERE name::INT = 1" in run(
+        filtered, "SELECT id FROM landing.people WHERE name::INT = 1", ADMIN)[1]
+    # A query that does not plan is refused before it runs, in DuckDB's words without the excerpt.
+    got, text = run(filtered, "SELECT * FROM landing.people WHERE nosuchcol = 1", VIEWER)
+    assert got is None and "nosuchcol" in text
+    assert "LINE 1" not in text and "Oslo" not in text and "city =" not in text
+
+
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
     from havn.engine.transform import run_transform

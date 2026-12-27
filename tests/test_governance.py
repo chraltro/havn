@@ -230,10 +230,13 @@ attempts = {
     "pqfile": "import pyarrow.parquet as pq; pq.ParquetFile(SNAP)",
     "dataset": "import pyarrow.dataset as ds; ds.dataset(ROOT).to_table()",
     "pandas": "import pandas as pd; pd.read_parquet(SNAP)",
+    # What the server signs in with is in .env, beside the project's own secrets.
+    "env_open": "print(open(ENV).read())",
+    "env_sql": "print(db.execute(\"SELECT content FROM read_text('\" + ENV + \"')\").fetchall())",
 }
 for name, code in attempts.items():
     try:
-        exec(code, {"db": db, "WH": WH, "SNAP": SNAP, "ROOT": ROOT})
+        exec(code, {"db": db, "WH": WH, "SNAP": SNAP, "ROOT": ROOT, "ENV": ENV})
         print("NOT BLOCKED", name)
     except BaseException as e:
         print("blocked", name, type(e).__name__)
@@ -253,14 +256,17 @@ def test_editor_script_runs_governed(conn, tmp_path):
     (tmp_path / ".havn" / "snapshots").mkdir(parents=True)
     snap = tmp_path / ".havn" / "snapshots" / "customers.parquet"
     conn.execute(f"COPY silver.customers TO '{snap.as_posix()}' (FORMAT parquet)")
+    (tmp_path / ".env").write_text("HAVN_SETUP_CODE=the-setup-code\n")
     script.write_text(
-        f"WH = {str(tmp_path / 'w.duckdb')!r}\nSNAP = {str(snap)!r}\nROOT = {str(tmp_path)!r}\n" + EVIL
+        f"WH = {str(tmp_path / 'w.duckdb')!r}\nSNAP = {str(snap)!r}\nROOT = {str(tmp_path)!r}\n"
+        f"ENV = {str(tmp_path / '.env')!r}\n" + EVIL
     )
     result = run_script(conn, script, "ingest", run_as=NORTH)
     out = result["log_output"]
     assert result["status"] == "success", out
     assert result.get("governed")
     assert "NOT BLOCKED" not in out, out
+    assert "the-setup-code" not in out
     assert SSN_SOUTH not in out and "bob" not in out
     assert "111-11-1111" not in out  # masked even in the user's own rows
     assert conn.execute("SELECT count(*) FROM landing.from_df").fetchone()[0] == 2

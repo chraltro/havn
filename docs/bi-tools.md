@@ -29,6 +29,7 @@ Without `--pg-port` (or `server.postgres.port`) the endpoint is off. The OData f
 | `--pg-cert` | `HAVN_PG_CERT` | `cert` | Certificate file (PEM, with its chain) |
 | `--pg-key` | `HAVN_PG_KEY` | `key` | Private key file (PEM) |
 | `--pg-tls` | `HAVN_PG_TLS` | `tls` | `required` (default), `proxy` or `off`. See [Encryption](#encryption) |
+| `--pg-proxy-protocol` | `HAVN_PG_PROXY_PROTOCOL` | `proxy_protocol` | With `proxy`: the proxy opens every connection with a PROXY protocol header. See [Behind a proxy](#behind-a-proxy) |
 | | | `public_host`, `public_port` | The address people connect to, when it differs from the one havn listens on (behind a proxy or a port mapping). Used in the connection details and the files below |
 
 ## Connect
@@ -86,7 +87,7 @@ Tested with psql 16, the PostgreSQL JDBC driver 42.2 and 42.7 (Tableau, DBeaver)
 
 - With `--auth`, the user name and password are those of a havn user. Any role may connect; the role decides what is masked, which rows are hidden, and the time a query may take (admin 300 s, editor 120 s, viewer 60 s).
 - Without `--auth` there are no users, and everyone who connects is the local admin. The endpoint then listens on this machine only, and refuses to start on another address.
-- A wrong password and an unknown user get the same answer. Failed attempts are limited as in the web interface: 10 per 15 minutes for one user name, and 20 per minute from one address. Each failed attempt is in the audit log with its address.
+- A wrong password and an unknown user get the same answer. Failed attempts are limited as in the web interface: 10 per 15 minutes for one user name from one address, 50 for one user name from all addresses, and 20 per minute from one address. Each failed attempt is in the audit log with its address.
 - A sign-in has 15 seconds from the first byte to the password.
 - The account is looked up again as statements run, about once a second. A user who is removed, or whose password changes, loses the open connection with error `57P01`. A changed role or changed attributes apply from the next statement, and results still open are closed.
 - 100 connections at most, 20 for one user. One user can have 4 warehouse queries open at a time over the endpoint, and all users together 6, so the web interface keeps its share of the server.
@@ -95,7 +96,7 @@ What comes back is decided by havn's query layer, the same as for `POST /api/que
 
 - A masked column comes back masked. Filtering, sorting or joining on it is refused, so its value cannot be worked out by asking.
 - Row policies are applied to every table the query reads.
-- `_havn`, havn's own tables, is for admins and is not in the table list.
+- `_havn`, havn's own tables, is for admins and is not in the table list. Nobody else reads a row of it. `describe` and DuckDB's own catalog functions do name its tables and columns, which are the same in every installation.
 - An account locked to the [simple view](simple-view.md) may connect, since the simple view sends its people here. It reads the warehouse as its role allows and never `_havn`.
 - Reading files on the server (`read_csv`, `read_parquet` and the like) is refused.
 
@@ -107,7 +108,8 @@ What comes back is decided by havn's query layer, the same as for `POST /api/que
 | The catalog | `pg_catalog` and `information_schema` describe the warehouse's schemas, tables, views and columns the way a PostgreSQL server would. BI tools read them to fill their table lists. The description is kept beside the warehouse and rebuilt every 20 seconds, so a new table shows up within that time |
 | Session commands | `SET`, `SHOW`, `BEGIN`, `COMMIT`, `ROLLBACK`, `DISCARD` and the rest of what drivers send when they connect are accepted. There are no real transactions: every query reads the warehouse as it is when it runs |
 | Cancel | A tool's cancel request stops the running query |
-| Idle results | A result that is only partly read is closed when the tool asks for no more rows for two minutes, and any result after 30 minutes |
+| Idle results | A result that is only partly read is closed when the tool asks for no more rows for two minutes, and any result after 30 minutes. The time limit of the role is for the start of a query and for each batch of rows after that, so a whole table can be read |
+| What a connection keeps | 512 prepared statements with 8 MB of text in all, and 64 bound statements with 16 MB of parameters in all. Beyond that the answer is `53400` |
 
 Refused, with an error the tool shows:
 
@@ -167,7 +169,7 @@ A proxy that ends the encryption itself (Traefik, HAProxy, nginx with `stream`) 
 
 1. It has to understand how PostgreSQL starts encryption: the client first asks in plain text, and only then starts TLS. Traefik 3 does this for a TCP router with TLS; HAProxy and nginx pass the connection through and leave the encryption to havn, which then needs the certificate itself (`required` mode).
 2. havn has to trust it: `--pg-tls proxy` together with `--trusted-proxy <the proxy's address or network>`.
-3. To have each person's own address in the rate limits and the audit log, let the proxy send the PROXY protocol header (version 1 or 2). havn reads it from trusted proxies only. Without it, sign-in attempts are limited for each user name but not for each address.
+3. To have each person's own address in the rate limits and the audit log, let the proxy send the PROXY protocol header (version 1 or 2) and say so with `--pg-proxy-protocol` (`server.postgres.proxy_protocol: true` in `project.yml`). havn reads the header from trusted proxies only, and only when told the proxy sends it: a proxy that sends none passes the client's first bytes on, and a client could put a header of its own there. Without it, sign-in attempts are limited for each user name but not for each address.
 
 A program on the same machine that forwards connections from outside (an SSH tunnel, a port forwarder) looks like a local program to havn. In `required` mode its connections are let in without encryption. Do not put one in front of the endpoint unless it encrypts.
 

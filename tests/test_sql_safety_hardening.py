@@ -371,3 +371,69 @@ def test_read_routes_still_answer_ordinary_queries(server):
     for path, call in _read_routes(viewer, _session(admin)):
         r = call("SELECT count(*) AS n FROM landing.people WHERE s IS DISTINCT FROM 'x'")
         assert r.status_code == 200, (path, r.text[:200])
+
+
+def test_no_plan_of_a_row_filtered_table_over_the_api(server):
+    """A plan tells of the whole table: its largest value, and how many rows a scan met before the policy."""
+    from havn.engine.row_policies import create_row_policy
+
+    admin, viewer, shared = server
+    create_row_policy(shared, schema_name="landing", table_name="people", filter_sql="id > 5")
+    sql = "SELECT id FROM landing.people WHERE id > 1"
+    for path in ("/api/query/explain", "/api/query/explain-analyze", "/api/query/profile"):
+        refused = viewer.post(path, json={"sql": sql})
+        assert refused.status_code == 403 and "row policy" in refused.json()["detail"], (path, refused.text)
+        assert admin.post(path, json={"sql": sql}).status_code == 200, path
+        assert viewer.post(path, json={"sql": "SELECT 1 AS x"}).status_code == 200, path
+    typed = viewer.post("/api/query", json={"sql": "EXPLAIN " + sql})
+    assert typed.status_code >= 400 and "row policy" in typed.text
+    assert viewer.post("/api/query", json={"sql": sql}).json()["rows"] == []
+
+
+def test_a_snapshot_is_not_shown_to_somebody_the_table_is_masked_for(server, tmp_path):
+    """A Pipeline Rewind snapshot is the table as it was built, read from its file."""
+    from havn.engine.masking import create_policy
+    from havn.engine.snapshots import capture_snapshot, finish_run, start_run
+
+    admin, viewer, shared = server
+    run = start_run(tmp_path)
+    assert capture_snapshot(tmp_path, shared, "landing.people", run, 1)
+    finish_run(tmp_path, run, "success", ["landing.people"])
+    path = f"/api/rewind/sample/{run}/landing.people"
+    # No mask and no row policy yet: the snapshot is what a query would give as well.
+    assert viewer.get(path).json()["rows"] == [["1", "a"]]
+
+    create_policy(shared, schema_name="landing", table_name="people", column_name="s", method="redact")
+    assert viewer.post("/api/query", json={"sql": "SELECT s FROM landing.people"}).json()["rows"] == [["***"]]
+    refused = viewer.get(path)
+    assert refused.status_code == 403 and "a" not in str(refused.json().get("rows")), refused.text
+    assert admin.get(path).json()["rows"] == [["1", "a"]]
+    # A snapshot of a model that is gone: nothing says which of its columns were masked.
+    assert viewer.get(f"/api/rewind/sample/{run}/landing.gone").status_code == 403
+
+
+def test_the_audit_log_is_for_administrators(server):
+    admin, viewer, _shared = server
+    assert viewer.get("/api/audit").status_code == 403
+    assert admin.get("/api/audit").status_code == 200
+
+
+def test_a_file_of_rows_is_not_read_by_somebody_the_warehouse_is_masked_for(server, tmp_path):
+    """What an export wrote, and a seed, hold the values as they were written."""
+    from havn.engine.masking import create_policy
+
+    admin, viewer, shared = server
+    (tmp_path / "output").mkdir()
+    (tmp_path / "output" / "people.csv").write_text("id,s\n1,a\n")
+    (tmp_path / "output" / "notes.txt").write_text("1 a\n")
+    (tmp_path / "seeds").mkdir()
+    (tmp_path / "seeds" / "people.csv").write_text("id,s\n1,a\n")
+    (tmp_path / "transform" / "m.sql").write_text("SELECT 1 AS x\n")
+    data = ("output/people.csv", "output/notes.txt", "seeds/people.csv")
+    # Nothing is masked yet: the viewer may query all of it as well.
+    assert [viewer.get(f"/api/files/{f}").status_code for f in data] == [200, 200, 200]
+
+    create_policy(shared, schema_name="landing", table_name="people", column_name="s", method="redact")
+    assert [viewer.get(f"/api/files/{f}").status_code for f in data] == [403, 403, 403]
+    assert [admin.get(f"/api/files/{f}").status_code for f in data] == [200, 200, 200]
+    assert viewer.get("/api/files/transform/m.sql").json()["content"] == "SELECT 1 AS x\n"

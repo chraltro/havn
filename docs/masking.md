@@ -118,7 +118,7 @@ A hash of something that is easy to guess, such as a phone number, can be found 
 
 A person who sees a column masked cannot use it in `WHERE`, `HAVING`, `ORDER BY` or `JOIN ... ON`. The query is refused with status 403. Otherwise it would be possible to find the real value by asking for one value after the other. This also means that masked columns cannot be joined on, whatever the method.
 
-`GROUP BY` works, on the masked value.
+`GROUP BY` on the column alone works, and the groups are those of the real values: a count per customer still has one row per customer, each of them named `***`. This tells how many different values there are and which rows have the same one. It never tells a value. When that is too much to tell, leave the column out of the table people read, or hide the rows with a [row policy](governance.md).
 
 ## How It Is Applied
 

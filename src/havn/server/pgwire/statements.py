@@ -441,6 +441,27 @@ def _rewrite_cast(node, for_catalog: bool):
     return node
 
 
+def _put(node, made) -> None:
+    """``node.replace(made)``, in a time that does not grow with the list ``node`` is in.
+
+    sqlglot's own goes over every sibling to number it again, so a select
+    list of thirty thousand casts took most of a minute to translate.
+    """
+    parent, key, index = node.parent, node.arg_key, node.index
+    siblings = parent.args.get(key) if parent is not None and key else None
+    if index is None or not isinstance(siblings, list) or isinstance(made, list) \
+            or not 0 <= index < len(siblings) or siblings[index] is not node:
+        node.replace(made)
+        return
+    above = parent
+    while above is not None and getattr(above, "_hash", None) is not None:
+        above._hash = None
+        above = above.parent
+    siblings[index] = made
+    made.parent, made.arg_key, made.index = parent, key, index
+    node.parent = node.arg_key = node.index = None
+
+
 def _translate(tree, info: SessionInfo, for_catalog: bool):
     """The parsed statement with PostgreSQL's catalog names, functions and types made runnable."""
     from sqlglot import exp
@@ -531,7 +552,7 @@ def _translate(tree, info: SessionInfo, for_catalog: bool):
         if node is tree:
             tree = made
         else:
-            node.replace(made)
+            _put(node, made)
     return tree
 
 

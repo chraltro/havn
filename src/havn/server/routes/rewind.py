@@ -9,8 +9,10 @@ from pydantic import BaseModel, Field
 
 from havn.server.deps import (
     DbConn,
+    DbConnReadOnlyOptional,
     _get_config,
     _get_project_dir,
+    _governed_relation,
     _require_permission,
 )
 
@@ -26,6 +28,26 @@ class RestoreRequest(BaseModel):
     run_id: str = Field(..., min_length=1)
     model_name: str = Field(..., min_length=1)
     cascade: bool = True
+
+
+def _rows_withheld(user: dict, conn, model_name: str) -> bool:
+    """Whether a snapshot's rows are kept from ``user``.
+
+    A snapshot is the table as it was built, before any mask or row policy,
+    and it is read from its file, not through the governed query path.
+    """
+    from havn.engine.governance import viewer_policies
+
+    try:
+        vp = viewer_policies(conn, user, _get_project_dir())
+    except Exception:
+        return user.get("role") != "admin"
+    if vp.unrestricted:
+        return False
+    schema, _, name = (model_name or "").partition(".")
+    if not name or not vp.snapshot.catalog.exists((schema.lower(), name.lower())):
+        return True  # a model that is gone: nothing says which of its columns were masked
+    return _governed_relation(user, conn, schema, name)
 
 
 # --- Endpoints ---
@@ -105,10 +127,17 @@ def get_run_snapshots(request: Request, run_id: str) -> list[dict]:
 
 @router.get("/api/rewind/sample/{run_id}/{model_name:path}")
 def get_snapshot_sample_endpoint(
-    request: Request, run_id: str, model_name: str, limit: int = 100
+    request: Request, run_id: str, model_name: str, limit: int = 100,
+    conn: DbConnReadOnlyOptional = None,
 ) -> dict:
     """Preview data from a snapshot."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
+    if _rows_withheld(user, conn, model_name):
+        raise HTTPException(
+            403,
+            f"Masking or row policies apply to you on {model_name}, and a snapshot holds the table "
+            "as it was built. Query the table to see what it holds for you.",
+        )
     from havn.engine.snapshots import get_snapshot_sample
 
     project_dir = _get_project_dir()

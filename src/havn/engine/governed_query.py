@@ -250,6 +250,30 @@ def _unwrap_error_context(message: str, wrapped: str, original: str) -> str:
     return "\n".join(out)
 
 
+def _own_words(message: str, prepared: PreparedQuery) -> str:
+    """DuckDB's error without its ``LINE 1:`` excerpt, where the excerpt would quote a policy.
+
+    A query that a mask or a row policy rewrote is reported against the
+    rewritten SQL: the excerpt shows the row policy's filter or the mask's
+    expression, and nothing the user wrote.
+    """
+    governed = prepared.governed
+    if governed is None or not (governed.filtered or governed.masking_rewritten):
+        return message
+    out: list[str] = []
+    skip_marker = False
+    for line in message.split("\n"):
+        if re.match(r"^LINE \d+: ", line):
+            skip_marker = True
+            continue
+        if skip_marker and line.strip() and set(line.strip()) == {"^"}:
+            skip_marker = False
+            continue
+        skip_marker = False
+        out.append(line)
+    return "\n".join(out).rstrip()
+
+
 def _wrap_for_paging(sql: str, limit: int | None, offset: int, row_cap: int | None) -> tuple[str, int | None]:
     """Return (sql to run, effective limit) with paging and the server cap applied.
 
@@ -258,6 +282,11 @@ def _wrap_for_paging(sql: str, limit: int | None, offset: int, row_cap: int | No
     ``truncated`` for the second.
     """
     from havn.engine.sql_safety import strip_sql_comments_and_strings
+
+    from havn.engine.governance.rewrite import split_explain
+
+    if split_explain(sql)[0]:
+        return sql, None  # a plan is a few rows, and EXPLAIN cannot stand inside a subquery
 
     # Trailing newline before the closing paren so a query that ends with a
     # `-- line comment` can't swallow the wrapper.
@@ -425,7 +454,9 @@ def run_governed_query(
             raise GovernedQueryError(err.status_code, str(err)) from err
         if isinstance(err, GovernedQueryError):
             raise err
-        raise GovernedQueryError(400, _unwrap_error_context(str(err), wrapped, prepared.sql)) from err
+        raise GovernedQueryError(
+            400, _own_words(_unwrap_error_context(str(err), wrapped, prepared.sql), prepared),
+        ) from err
 
     columns = holder["columns"]
     raw_rows = holder["rows"]
@@ -494,7 +525,7 @@ class GovernedCursor:
                 ) from e
             raise GovernedQueryError(408, "Query was cancelled") from e
         except duckdb.Error as e:
-            raise GovernedQueryError(400, str(e)) from e
+            raise GovernedQueryError(400, _own_words(str(e), self._prepared)) from e
         finally:
             timer.cancel()
 
@@ -577,6 +608,6 @@ def describe_governed_query(
         with read_only_execution(conn):
             rows = conn.execute("DESCRIBE " + prepared.sql.strip().rstrip(";"), params).fetchall()
     except duckdb.Error as e:
-        raise GovernedQueryError(400, str(e)) from e
+        raise GovernedQueryError(400, _own_words(str(e), prepared)) from e
     governed = prepared.governed
     return [r[0] for r in rows], [str(r[1]) for r in rows], bool(governed is not None and governed.needs_post_mask)

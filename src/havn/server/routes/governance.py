@@ -152,6 +152,7 @@ def governance_report(request: Request, conn: DbConn) -> dict:
 def preview_as_user(request: Request, req: PreviewRequest, conn: DbConn) -> dict:
     """Run a read-only query the way another user would see it (admin only)."""
     admin = _require_permission(request, MANAGE_MASKING_PERMISSION)
+    from havn.engine.audit import query_text
     from havn.engine.auth import ensure_auth_tables, list_users
     from havn.engine.governance import run_governed
     from havn.engine.masking_rewriter import MaskedColumnAccessError
@@ -165,7 +166,7 @@ def preview_as_user(request: Request, req: PreviewRequest, conn: DbConn) -> dict
     target = next((u for u in list_users(conn) if u["username"] == req.username), None)
     if target is None:
         raise HTTPException(404, f"User '{req.username}' not found")
-    _audit(conn, request, admin, "query", req.sql[:500], f"preview as {req.username}")
+    _audit(conn, request, admin, "query", query_text(req.sql), f"preview as {req.username}")
     try:
         data = run_governed(conn, req.sql, target, project_dir=_get_project_dir(),
                             limit=req.limit, serialize=_serialize)

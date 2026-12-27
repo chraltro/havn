@@ -947,7 +947,7 @@ def change_own_password(body: PasswordRequest, request: Request, conn: DbConn):
     if len(body.new) < MIN_PASSWORD_LENGTH:
         return JSONResponse(status_code=400, content={"field_errors": {
             "new": t("password.short", locale, least=MIN_PASSWORD_LENGTH)}})
-    guesses = _check_login_user_limit(username)
+    guesses = _check_login_user_limit(username, request.client.host if request.client else None)
     if not is_password_of(conn, username, body.current):
         return JSONResponse(status_code=400, content={"field_errors": {"current": t("password.wrong", locale)}})
     _release_rate_limit(guesses)

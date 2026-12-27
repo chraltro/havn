@@ -82,6 +82,17 @@ _QUERY_TIMEOUT_SECONDS = 30  # fallback; overridden per-role below
 # --- Explain / Profile endpoints ---
 
 
+def _plannable(governed) -> str:
+    """The SQL to plan, unless the plan would tell of rows a row policy filters (see ``govern_query``)."""
+    if governed.filtered:
+        raise HTTPException(
+            403,
+            "This query reads a table with a row policy, and its plan would tell of rows "
+            "the policy filters. The query itself runs as usual.",
+        )
+    return governed.sql
+
+
 @router.post("/api/query/explain")
 def explain_endpoint(request: Request, req: ExplainRequest, conn: DbConnReadOnly) -> dict:
     """Run EXPLAIN on a SQL query and return structured plan + raw text."""
@@ -89,7 +100,7 @@ def explain_endpoint(request: Request, req: ExplainRequest, conn: DbConnReadOnly
     _validate_query_sql(req.sql, conn, user)
     # A plan carries row estimates (and, analysed, actual counts) of what it
     # reads, so it is planned for the governed query, not the raw one.
-    sql = _govern(req.sql, user, conn, params=req.params).sql
+    sql = _plannable(_govern(req.sql, user, conn, params=req.params))
     try:
         from havn.engine.explain import explain_query as _explain_query, plan_to_dict
 
@@ -105,7 +116,7 @@ def explain_analyze_endpoint(request: Request, req: ExplainRequest, conn: DbConn
     """Run EXPLAIN ANALYZE on a SQL query and return structured plan + raw text."""
     user = _require_permission(request, "read")
     _validate_query_sql(req.sql, conn, user)
-    sql = _govern(req.sql, user, conn, params=req.params).sql
+    sql = _plannable(_govern(req.sql, user, conn, params=req.params))
     try:
         from havn.engine.explain import explain_analyze_query as _explain_analyze, plan_to_dict
         from havn.engine.governed_query import read_only_execution
@@ -164,13 +175,14 @@ def run_query(request: Request, req: QueryRequest, conn: DbConnReadOnly) -> dict
 
     # Audit log the query execution
     try:
+        from havn.engine.audit import query_text
         from havn.server.deps import log_audit_shared
 
         client_ip = request.client.host if request.client else None
         log_audit_shared(
             user=user.get("username", "anonymous"),
             action="query",
-            resource=sql[:500],
+            resource=query_text(sql),
             detail="asked by a coding agent" if user.get("agent") else None,
             ip_address=client_ip,
         )

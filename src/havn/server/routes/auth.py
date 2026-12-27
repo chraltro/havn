@@ -71,7 +71,7 @@ def login(request: Request, req: LoginRequest, conn: DbConn) -> dict:
     _check_rate_limit(f"login:{client_ip}")
     # Keyed on the typed username before any lookup, and answered with the
     # same 429, so it says nothing about whether the username exists.
-    user_key = _check_login_user_limit(req.username)
+    user_key = _check_login_user_limit(req.username, client_ip)
     from havn.engine.auth import authenticate
 
     token = authenticate(conn, req.username, req.password)

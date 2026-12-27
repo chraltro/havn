@@ -413,7 +413,7 @@ def test_cli_users_create_enforces_minimum_length(api):
 def test_per_username_limit_trips_across_addresses_and_ignores_existence(api):
     from havn.server import deps
 
-    limit = deps._LOGIN_USER_MAX
+    limit = deps._LOGIN_USER_MAX_ALL
     results = {}
     for n, username in enumerate(("admin", "ghost")):
         statuses = [
@@ -428,6 +428,22 @@ def test_per_username_limit_trips_across_addresses_and_ignores_existence(api):
     assert results["admin"][0] == 429
     # The right password is refused too while the bucket is full.
     assert _login(api.app, "admin", "admin-password", ip="10.3.0.1").status_code == 429
+
+
+def test_wrong_guesses_from_one_address_do_not_keep_the_user_out_elsewhere(api, monkeypatch):
+    from havn.server import deps
+
+    # The limit per address alone (5 a minute) would end this before the one per username.
+    monkeypatch.setattr(deps, "_RATE_LIMIT_MAX", 1000)
+    limit = deps._LOGIN_USER_MAX
+    guesses = [_login(api.app, "admin", "wrong-password", ip="10.6.0.1").status_code for _ in range(limit)]
+    assert guesses == [401] * limit
+    # From there, even the right password is refused: the guesser learns nothing more.
+    assert _login(api.app, "Admin", "admin-password", ip="10.6.0.1").status_code == 429
+    # The user signs in from their own address as usual.
+    assert _login(api.app, "admin", "admin-password", ip="10.6.0.2").status_code == 200
+    # The refused attempts were not counted against the username as a whole.
+    assert len(deps._login_attempts[deps._login_user_key("admin")]) == limit
 
 
 def test_successful_logins_do_not_use_up_the_username_limit(api):

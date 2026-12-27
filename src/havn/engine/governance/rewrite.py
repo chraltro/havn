@@ -52,7 +52,7 @@ from .catalog import (
     is_cte_reference,
 )
 from .source import read_through, shorten_columns, write_targets
-from .trace import spell_out
+from .trace import function_name, spell_out
 from .viewer import Viewer, viewer_from_user
 
 logger = logging.getLogger("havn.governance")
@@ -76,6 +76,12 @@ _STATS_FUNCTIONS = frozenset({
 # storage knows of the whole column, before any filter.
 _COLUMN_STATS_FUNCTIONS = frozenset({"stats"})
 
+#: Where the database says how many rows a table holds: the column that says it, and the ones that name the table.
+_ROW_COUNTS = {
+    "duckdb_tables": ("estimated_size", "(lower(schema_name), lower(table_name))"),
+    "pg_class": ("reltuples", "lower(relname)"),
+}
+
 #: Where the database describes its own tables.
 _ABOUT_TYPES = frozenset({"information_schema", "pg_catalog", "sqlite_master", "sqlite_schema"})
 
@@ -95,6 +101,8 @@ class GovernedQuery:
     handled_ids: set[str] = field(default_factory=set)
     masks: list[dict] = field(default_factory=list)
     masking_rewritten: bool = False
+    #: The query reads a table that a row policy filters for this viewer.
+    filtered: bool = False
 
     @property
     def needs_post_mask(self) -> bool:
@@ -323,6 +331,34 @@ def apply_row_security(
     return tree
 
 
+def hide_row_counts(tree: exp.Expression, vp: ViewerPolicies, catalog: CatalogInfo) -> None:
+    """Leave a table's row count empty where the database lists it, for the tables a row policy filters.
+
+    ``duckdb_tables()`` and ``pg_class`` count every row, the filtered ones too.
+    """
+    by_name = sorted({key[1] for key in vp.rows})
+    for table in list(tree.find_all(exp.Table)):
+        called = not isinstance(table.this, exp.Identifier)
+        name = (function_name(table.this) if called else table.name or "").lower()
+        if name not in _ROW_COUNTS or is_cte_reference(table):
+            continue
+        if not called and isinstance(key := catalog.resolve(table), tuple) and catalog.exists(key):
+            continue  # somebody's own table by that name
+        if called and table.args.get("alias") is None:
+            table.set("alias", exp.TableAlias(this=exp.to_identifier(name)))  # the name a call goes by
+        count, named = _ROW_COUNTS[name]
+        keys = [f"({_text(k[0])}, {_text(k[1])})" for k in sorted(vp.rows)] if name == "duckdb_tables" else [_text(n) for n in by_name]
+        query = sqlglot.parse_one(
+            f"SELECT * REPLACE (CASE WHEN {named} IN ({', '.join(keys)}) THEN NULL ELSE {count} END AS {count}) FROM t",
+            read="duckdb",
+        )
+        _read_through(table, lambda bare, query=query: query.from_(bare, append=False, copy=False))
+
+
+def _text(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
 def _read_through(table: exp.Table, build: Callable[[exp.Table], exp.Query]) -> None:
     try:
         read_through(table, build)
@@ -520,7 +556,10 @@ def verify_plan(
         # report, or a statement kind EXPLAIN does not cover). Without a plan
         # nothing is verified, so refuse anything that reaches governed data.
         if tree is None or _reaches(tree, vp, catalog, governed) or called_functions(tree) & set(catalog.macros):
-            raise GovernanceError(f"Query could not be verified for governance: {e}") from None
+            # Without the excerpt DuckDB adds: it quotes the rewritten SQL, with
+            # the row policy's filter or the mask's expression in it.
+            said = re.split(r"\n+LINE \d+: ", str(e), maxsplit=1)[0].rstrip()
+            raise GovernanceError(f"Query could not be verified for governance: {said}") from None
         return
     allowed = allowed_scans(tree, catalog, skip) if tree is not None else Counter()
     for fq, count in scans.items():
@@ -620,9 +659,19 @@ def govern_query(
 
     final_tree = sqlglot.parse_one(masked_sql, read="duckdb")
     targets = write_targets(final_tree)
+    filtered = any(key in vp.rows or vp.reaches_rls(key) for key in reach)
+    if filtered and prefix:
+        # DuckDB plans from what it knows of the whole table: a filter beyond a
+        # column's largest value plans as an empty result, and a scan under the
+        # policy's own join counts rows before the policy is applied.
+        _refuse(
+            "This query reads a table with a row policy, and its plan would tell of rows "
+            "the policy filters. The query itself runs as usual."
+        )
     if vp.rows:
         final_tree = apply_row_security(final_tree, vp, catalog, targets=targets, skip=registered)
         shorten_columns(final_tree, set(vp.rows) | {k for k in catalog.views if vp.reaches_rls(k)})
+        hide_row_counts(final_tree, vp, catalog)
     final_sql = final_tree.sql(dialect="duckdb")
     if vp.masked or vp.rows:
         verify_references(final_sql, final_tree, vp.masked | set(vp.rows) | vp.governed_base_tables())
@@ -635,6 +684,7 @@ def govern_query(
         handled_ids={p["id"] for p in masks},
         masks=masks,
         masking_rewritten=bool(masks),
+        filtered=filtered,
     )
 
 

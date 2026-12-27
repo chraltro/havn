@@ -74,7 +74,9 @@ def protected_paths(project_dir: Path | None, warehouse: Path | None) -> list[Pa
         w = Path(warehouse)
         out += [w, Path(str(w) + ".wal")]
     if project_dir is not None:
-        out += [Path(project_dir) / ".havn", Path(project_dir) / "_backups"]
+        # .env holds what the server itself signs in with, beside the project's own secrets
+        # (which a script has in its environment anyway).
+        out += [Path(project_dir) / ".havn", Path(project_dir) / "_backups", Path(project_dir) / ".env"]
     return [p.resolve() if p.exists() else p.absolute() for p in out]
 
 

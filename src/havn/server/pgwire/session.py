@@ -23,6 +23,7 @@ from typing import Any, Callable
 
 import duckdb
 
+from havn.engine.audit import query_text
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity
 from havn.server.pgwire import catalog as cat
 from havn.server.pgwire import pgtypes
@@ -51,11 +52,30 @@ CATALOG_TIMEOUT_S = 15.0
 # What a catalog query may hand back. The rows of one are held in memory here, outside DuckDB's own limit.
 CATALOG_MAX_ROWS = 200_000
 CATALOG_MAX_BYTES = 32 * 1024 * 1024
+# What one connection may keep on the server between messages.
+MAX_NAME = 128                             # bytes of a user or a database name at sign-in
+MAX_PREPARED = 512                         # prepared statements
+MAX_PREPARED_CHARS = 8 * 1024 * 1024       # ... and their text in all
+MAX_PORTALS = 64                           # bound statements
+MAX_BOUND_BYTES = 16 * 1024 * 1024         # ... and their parameters in all
 # How long finding a statement's columns may take: DuckDB works out constant expressions while it looks.
 DESCRIBE_TIMEOUT_S = 30.0
 
 _pack = struct.pack
 _PROXY_V2 = b"\r\n\r\n\x00\r\nQUIT\n"
+
+
+def _weight(value) -> int:
+    """About how many bytes a value from the catalog database takes on the server."""
+    if value is None:
+        return 0
+    if isinstance(value, (str, bytes)):
+        return 40 + len(value)
+    if isinstance(value, (list, tuple)):
+        return 56 + sum(_weight(v) for v in value)
+    if isinstance(value, dict):
+        return 64 + sum(_weight(k) + _weight(v) for k, v in value.items())
+    return 28
 
 
 class Disconnect(Exception):
@@ -85,11 +105,13 @@ class Result:
 class RowsResult(Result):
     """Rows that are already in memory."""
 
-    def __init__(self, fields: list[Field], rows: list, tag: str | None = None):
+    def __init__(self, fields: list[Field], rows: list, tag: str | None = None, weight: int = 0):
         self.fields = fields
         self._rows = rows
         self._at = 0
         self._tag = tag
+        self.weight = weight
+        self.opened = time.monotonic()
 
     @property
     def tag(self) -> str:  # type: ignore[override]
@@ -99,6 +121,9 @@ class RowsResult(Result):
         chunk = self._rows[self._at:self._at + size]
         self._at += len(chunk)
         return chunk
+
+    def close(self) -> None:
+        self._rows, self.weight = [], 0
 
 
 class CursorResult(Result):
@@ -144,6 +169,7 @@ class Portal:
     prepared: Prepared
     params: list[Any]
     formats: list[int]
+    size: int = 0                # bytes of the message that bound it
     result: Result | None = None
     encoders: list[Callable[[Any], bytes]] | None = None
     done: bool = False
@@ -224,6 +250,10 @@ def error_for(e: Exception) -> PgError:
         return PgError("42000", text)
     if isinstance(e, pgtypes.ParameterError):
         return PgError("22P02", str(e))
+    if isinstance(e, (struct.error, IndexError, OverflowError, UnicodeDecodeError)):
+        # A message that does not hold what its kind says it does. The client's doing: no stack trace.
+        logger.debug("Malformed message on a PostgreSQL connection", exc_info=True)
+        return PgError("08P01", "malformed message")
     logger.exception("Unexpected error on a PostgreSQL connection")
     return PgError("XX000", "internal error")
 
@@ -267,7 +297,7 @@ class Session:
 
     def __init__(self, sock: socket.socket, client: str, backend: Backend, *,
                  tls_context: ssl.SSLContext | None, allow_plain: bool, registry=None,
-                 behind_proxy: bool = False,
+                 behind_proxy: bool = False, proxy_protocol: bool = False,
                  login_timeout: float = 15.0, idle_timeout: float | None = None, write_timeout: float = 60.0,
                  open_result_timeout: float = 120.0, result_max_seconds: float = 1800.0,
                  user_check_interval: float = 1.0):
@@ -278,8 +308,10 @@ class Session:
         self._allow_plain = allow_plain
         self._registry = registry
         self.on_signed_in: Callable[[], None] | None = None
-        # A trusted proxy may open with a PROXY protocol header that names the real client.
-        self._behind_proxy = behind_proxy
+        # A trusted proxy that is said to send one opens with a PROXY protocol header
+        # that names the real client. Where it is not said to, no header is read:
+        # the first bytes would be the client's own, who could name any address.
+        self._behind_proxy = behind_proxy and proxy_protocol
         self._client_named = not behind_proxy
         self._login_timeout = login_timeout
         self._idle_timeout = idle_timeout
@@ -466,7 +498,7 @@ class Session:
             if code == CANCEL_REQUEST:
                 if len(body) >= 12 and self._registry is not None:
                     pid, secret = struct.unpack(">ii", body[4:12])
-                    self._registry.cancel(pid, secret)
+                    self._registry.cancel(pid, secret, self._client)
                 return False
             break
         if code >> 16 != 3:
@@ -482,6 +514,8 @@ class Session:
         if not username:
             return self._fatal("28000", "no user name given")
         database = params.get("database") or username
+        if len(username.encode()) > MAX_NAME or len(database.encode()) > MAX_NAME:
+            return self._fatal("28000", "the user name or the database name is too long")
         if "replication" in params:
             return self._fatal("0A000", "replication connections are not supported")
         if (params.get("client_encoding") or "UTF8").replace("-", "").replace("_", "").upper() not in (
@@ -550,7 +584,7 @@ class Session:
 
     def _open_results(self) -> list[tuple[str, Portal]]:
         return [(name, p) for name, p in self._portals.items()
-                if isinstance(p.result, CursorResult) and not p.done]
+                if isinstance(p.result, (CursorResult, RowsResult)) and not p.done]
 
     def _result_expiry(self, portal: Portal) -> float:
         """When ``portal``'s open result is closed: left unread for too long, or open for too long in all."""
@@ -812,7 +846,11 @@ class Session:
                 elif name == "timezone":
                     self._status("TimeZone", value)
 
-    def _ask_catalog(self, sql: str, params: list[Any]) -> tuple[list, list]:
+    def _held(self) -> int:
+        """The weight of the catalog rows this connection keeps in results it has not read to the end."""
+        return sum(p.result.weight for p in self._portals.values() if isinstance(p.result, RowsResult))
+
+    def _ask_catalog(self, sql: str, params: list[Any], room: int = CATALOG_MAX_BYTES) -> tuple[list, list, int]:
         """``(description, rows)`` of a query on the catalog database, under its limits."""
         catalog = self._backend.catalog(self.info.database)
         limit = None
@@ -832,8 +870,8 @@ class Session:
                             if not batch:
                                 break
                             rows += batch
-                            size += sum(len(v) for row in batch for v in row if isinstance(v, (str, bytes)))
-                            if len(rows) > CATALOG_MAX_ROWS or size > CATALOG_MAX_BYTES:
+                            size += sum(_weight(v) for row in batch for v in row)
+                            if len(rows) > CATALOG_MAX_ROWS or size > room:
                                 raise PgError("54000", "this query on the system catalog returns too much")
                 finally:
                     # The transaction ends with its cursor; nothing in it was written.
@@ -845,12 +883,13 @@ class Session:
             raise
         except TimeoutError as e:
             raise PgError("53300", "too many catalog queries at once; try again") from e
-        return description, rows
+        return description, rows, size
 
     def _run_catalog(self, plan: Plan, params: list[Any]) -> Result:
-        description, rows = self._ask_catalog(plan.sql, params)
+        # Results that are open and not read to the end count too: a connection keeps what it leaves in them.
+        description, rows, size = self._ask_catalog(plan.sql, params, CATALOG_MAX_BYTES - self._held())
         fields = fields_for([d[0] for d in description], [str(d[1]) for d in description])
-        return RowsResult(fields, rows)
+        return RowsResult(fields, rows, weight=size)
 
     def _open_data(self, sql: str, params: list[Any]) -> CursorResult:
         from havn.engine.governed_query import open_governed_cursor
@@ -872,7 +911,7 @@ class Session:
         return CursorResult(stack, cursor, fields, conn)
 
     def _run_data(self, plan: Plan, params: list[Any]) -> Result:
-        self._backend.audit(self.info.username, "query", plan.raw[:500], "over the PostgreSQL endpoint",
+        self._backend.audit(self.info.username, "query", query_text(plan.raw), "over the PostgreSQL endpoint",
                             self._client)
         try:
             return self._open_data(plan.sql, params)
@@ -894,7 +933,7 @@ class Session:
         self._check_user()
         blanks = [None] * param_count
         if plan.kind == "catalog":
-            _, rows = self._ask_catalog("DESCRIBE " + plan.sql, blanks)
+            _, rows, _ = self._ask_catalog("DESCRIBE " + plan.sql, blanks)
             return fields_for([r[0] for r in rows], [str(r[1]) for r in rows])
         from havn.engine.governed_query import describe_governed_query
 
@@ -934,6 +973,9 @@ class Session:
         if name and name in self._prepared:
             raise PgError("42P05", f'prepared statement "{name}" already exists')
         check_length(sql)
+        kept = sum(len(p.sql) for key, p in self._prepared.items() if key != name)
+        if len(self._prepared) - (name in self._prepared) >= MAX_PREPARED or kept + len(sql) > MAX_PREPARED_CHARS:
+            raise PgError("53400", "too many prepared statements on this connection; close some first")
         statements = split_statements(sql)
         if len(statements) > 1:
             raise PgError("42601", "cannot insert multiple commands into a prepared statement")
@@ -975,7 +1017,10 @@ class Session:
         if portal_name and portal_name in self._portals:
             raise PgError("42P03", f'cursor "{portal_name}" already exists')
         self._close_portal(portal_name)
-        self._portals[portal_name] = Portal(prepared, params, result_formats)
+        if len(self._portals) >= MAX_PORTALS \
+                or sum(p.size for p in self._portals.values()) + len(body) > MAX_BOUND_BYTES:
+            raise PgError("53400", "too many open portals on this connection; close some first")
+        self._portals[portal_name] = Portal(prepared, params, result_formats, size=len(body))
         self._send(b"2")
 
     def _open(self, portal: Portal) -> Result:

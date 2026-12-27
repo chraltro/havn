@@ -227,6 +227,19 @@ def list_files(request: Request) -> list[FileInfo]:
     return _scan_dir(project_dir)
 
 
+#: What a project's code and configuration are written in. Any other file may hold rows.
+_SOURCE_SUFFIXES = (".sql", ".py", ".yml", ".yaml", ".dpnb", ".sqlfluff", ".md", ".toml", ".cfg", ".ini", ".txt")
+
+
+def _holds_data(project_dir: Path, path: Path) -> bool:
+    """Whether ``path`` may hold rows of the warehouse: what an export wrote, a seed, an upload."""
+    try:
+        top = path.resolve().relative_to(project_dir.resolve()).parts[0].lower()
+    except (ValueError, IndexError):
+        return True
+    return top == "output" or path.suffix.lower() not in _SOURCE_SUFFIXES
+
+
 WRITABLE_SUFFIXES = (
     ".sql", ".py", ".yml", ".yaml", ".dpnb", ".sqlfluff", ".csv", ".md",
 )
@@ -337,6 +350,15 @@ def read_file(request: Request, file_path: str, conn: DbConnReadOnlyOptional = N
             "Database and backup files cannot be read through the file API; "
             "query the warehouse instead.",
         )
+    if _holds_data(project_dir, full_path):
+        from havn.server.deps import _is_governed
+
+        if _is_governed(user, conn):
+            raise HTTPException(
+                403,
+                "Masking or row policies apply to you, and this file holds values as they were "
+                "written. Query the warehouse to see what it holds for you.",
+            )
     try:
         content = full_path.read_text(encoding="utf-8")
     except UnicodeDecodeError:

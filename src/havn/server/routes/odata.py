@@ -18,6 +18,7 @@ import hmac
 import logging
 import os
 import queue
+import re
 import threading
 import time
 import zlib
@@ -186,7 +187,7 @@ def _basic_user(request: Request, username: str, password: str) -> dict:
     with _login_locks[hash(deps._login_user_key(username)) % len(_login_locks)]:
         try:
             deps._check_rate_limit(address_key, max_attempts=_FAILURES_PER_ADDRESS)
-            user_key = deps._check_login_user_limit(username)
+            user_key = deps._check_login_user_limit(username, client)
         except HTTPException as e:
             raise odata.ODataError(429, "Too many sign-in attempts. Try again later.") from e
         with deps._get_read_pool().connection() as conn:
@@ -269,13 +270,20 @@ def clear_model_cache() -> None:
         _models.clear()
 
 
+#: A host name or an address, with a port or without. Nothing that could end the address early.
+_HOST = re.compile(r"[A-Za-z0-9.\-]{1,253}(:\d{1,5})?|\[[0-9A-Fa-f:.]{2,45}\](:\d{1,5})?")
+
+
 def _base_url(request: Request) -> str:
     """The address of the service root as the client wrote it, behind a proxy too."""
     scheme = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
     if scheme not in ("http", "https"):
         scheme = request.url.scheme
-    host = request.headers.get("x-forwarded-host", "").split(",")[0].strip() or request.headers.get("host") \
-        or request.url.netloc
+    host = request.url.netloc
+    for said in (request.headers.get("x-forwarded-host", "").split(",")[0].strip(), request.headers.get("host", "")):
+        if _HOST.fullmatch(said):
+            host = said
+            break
     return f"{scheme}://{host}{request.scope.get('root_path', '')}/odata/"
 
 

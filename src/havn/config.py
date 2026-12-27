@@ -75,7 +75,8 @@ class PostgresEndpointConfig(BaseModel):
 
     Off until ``port`` is set. ``tls`` is ``required`` (remote clients must
     encrypt, which needs ``cert`` and ``key``), ``proxy`` (a reverse proxy in
-    front ends TLS) or ``off``. ``public_host`` and ``public_port`` are what
+    front ends TLS) or ``off``. ``proxy_protocol`` says that proxy opens each
+    connection with a PROXY protocol header naming the client. ``public_host`` and ``public_port`` are what
     people outside type, when that differs from what the server listens on.
     """
     model_config = ConfigDict(extra="ignore")
@@ -85,6 +86,8 @@ class PostgresEndpointConfig(BaseModel):
     cert: str | None = None
     key: str | None = None
     tls: str = "required"
+    # With ``tls: proxy``: the proxy opens every connection with a PROXY protocol header.
+    proxy_protocol: bool = False
     public_host: str | None = None
     public_port: int | None = None
 

@@ -49,6 +49,17 @@ API (admin only, `manage_users`, audit logged):
 
 Policies live in `_havn.row_policies`; attributes in `_havn.users.attributes`.
 
+What is not read through a query is kept from those a mask or a row policy
+applies to: the sample of a Pipeline Rewind snapshot of such a model, and,
+through the file API, everything under `output/` and every file that is not
+code or configuration. Those hold values as they were written.
+
+Somebody a policy filters gets no query plan for that table: Explain, Profile
+and `EXPLAIN` are refused, because DuckDB plans from what it knows of the whole
+table. `duckdb_tables()` and `pg_class` leave the table's row count empty for
+them. The number of rows a model built is still shown on the Tables, Quality
+and DAG pages, to everybody who can open them.
+
 ### How it is enforced
 
 The rewriter resolves every relation the way DuckDB does (quoting, case,
