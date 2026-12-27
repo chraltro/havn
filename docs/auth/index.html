@@ -2740,9 +2740,9 @@ curl<span class="w"> </span>http://localhost:3000/api/tables<span class="w"> </s
 <h2 id="protection-against-guessing">Protection Against Guessing<a class="headerlink" href="#protection-against-guessing" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>From one address</strong>: 5 attempts to sign in per 60 seconds.</li>
-<li><strong>For one user name</strong>: 10 failed attempts per 15 minutes, counted over all addresses and without regard to upper and lower case. A successful sign-in does not count. This limit holds when attempts are spread over many addresses, or when every client appears to come from the same address (see <a href="#behind-a-reverse-proxy">Behind a reverse proxy</a>).</li>
+<li><strong>For one user name</strong>: 10 failed attempts per 15 minutes from one address, and 50 from all addresses together, without regard to upper and lower case. A successful sign-in does not count. The second limit holds when attempts are spread over many addresses. When every client appears to come from the same address (see <a href="#behind-a-reverse-proxy">Behind a reverse proxy</a>), the first limit is for all of them together.</li>
 </ul>
-<p>After that the answer is <code>429 Too many login attempts. Try again later.</code> It is the same whether the user exists or not. Somebody who knows a user name can therefore keep that user out for up to 15 minutes. The audit log shows each failed attempt with its address.</p>
+<p>After that the answer is <code>429 Too many login attempts. Try again later.</code> It is the same whether the user exists or not. Somebody who knows a user name keeps that user out for up to 15 minutes only from the address they guess from, or with 50 failed attempts from several addresses. The audit log shows each failed attempt with its address.</p>
 <p>Creating the first user is limited to 5 attempts per 60 seconds from one address.</p>
 <p>Passwords are stored as PBKDF2-SHA256 hashes with 600,000 iterations and a random salt for each user. Accounts from older versions, with 100,000 iterations, get a new hash the next time they sign in. Tokens are stored as hashes as well.</p>
 <h3 id="behind-a-reverse-proxy">Behind a reverse proxy<a class="headerlink" href="#behind-a-reverse-proxy" title="Permanent link">&para;</a></h3>
@@ -2769,7 +2769,7 @@ curl<span class="w"> </span>http://localhost:3000/api/tables<span class="w"> </s
 <li>connectors that are added or run</li>
 <li>shared dashboards, reports, questions to Ask, and change sets</li>
 </ul>
-<p><code>GET /api/audit</code> returns it, newest first. <code>limit</code>, <code>user</code>, <code>action</code> and <code>resource</code> narrow it down. Anyone who can sign in can read it. File edits are not recorded; use git for those. Nothing is ever deleted from the log.</p>
+<p><code>GET /api/audit</code> returns it, newest first. <code>limit</code>, <code>user</code>, <code>action</code> and <code>resource</code> narrow it down. Only an administrator can read it. File edits are not recorded; use git for those. Nothing is ever deleted from the log.</p>
 <h2 id="secrets">Secrets<a class="headerlink" href="#secrets" title="Permanent link">&para;</a></h2>
 <p>Passwords and keys for connections belong in <code>.env</code>, never in <code>project.yml</code>. Administrators manage them under <strong>Settings &gt; Settings</strong>, in the section <strong>Secrets (.env)</strong>, with <code>havn secrets</code>, or through <code>GET /api/secrets</code>, <code>POST /api/secrets</code> and <code>DELETE /api/secrets/{key}</code>. Values are shown masked. See <a href="../configuration/#secrets-env">Configuration</a>.</p>
 <h2 id="related-pages">Related Pages<a class="headerlink" href="#related-pages" title="Permanent link">&para;</a></h2>

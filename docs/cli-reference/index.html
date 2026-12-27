@@ -6433,6 +6433,7 @@ havn<span class="w"> </span>users<span class="w"> </span>delete<span class="w"> 
 <p>Start the web UI server.</p>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>serve<span class="w"> </span><span class="o">[</span>--port<span class="w"> </span>PORT<span class="o">]</span><span class="w"> </span><span class="o">[</span>--host<span class="w"> </span>HOST<span class="o">]</span><span class="w"> </span><span class="o">[</span>--auth<span class="o">]</span><span class="w"> </span><span class="o">[</span>--watch<span class="o">]</span><span class="w"> </span><span class="o">[</span>--schedule<span class="o">]</span><span class="w"> </span><span class="o">[</span>--trusted-proxy<span class="w"> </span>ADDRESS<span class="o">]</span>...
 <span class="w">           </span><span class="o">[</span>--pg-port<span class="w"> </span>PORT<span class="o">]</span><span class="w"> </span><span class="o">[</span>--pg-host<span class="w"> </span>HOST<span class="o">]</span><span class="w"> </span><span class="o">[</span>--pg-cert<span class="w"> </span>FILE<span class="o">]</span><span class="w"> </span><span class="o">[</span>--pg-key<span class="w"> </span>FILE<span class="o">]</span><span class="w"> </span><span class="o">[</span>--pg-tls<span class="w"> </span>MODE<span class="o">]</span>
+<span class="w">           </span><span class="o">[</span>--pg-proxy-protocol<span class="o">]</span>
 <span class="w">           </span><span class="o">[</span>--env<span class="w"> </span>NAME<span class="o">]</span><span class="w"> </span><span class="o">[</span>--project<span class="w"> </span>PATH<span class="o">]</span>
 </code></pre></div>
 <table>
@@ -6493,6 +6494,11 @@ havn<span class="w"> </span>users<span class="w"> </span>delete<span class="w"> 
 <td><code>--pg-tls</code></td>
 <td><code>required</code></td>
 <td><code>required</code>, <code>proxy</code> or <code>off</code>: who may connect without encryption. See <a href="../bi-tools/#encryption">Encryption</a>. Also <code>HAVN_PG_TLS</code></td>
+</tr>
+<tr>
+<td><code>--pg-proxy-protocol</code></td>
+<td>off</td>
+<td>With <code>--pg-tls proxy</code>: the proxy opens every connection with a PROXY protocol header that names the client. Also <code>HAVN_PG_PROXY_PROTOCOL</code></td>
 </tr>
 <tr>
 <td><code>--env, -e</code></td>

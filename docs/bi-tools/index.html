@@ -2776,6 +2776,12 @@
 <td><code>required</code> (default), <code>proxy</code> or <code>off</code>. See <a href="#encryption">Encryption</a></td>
 </tr>
 <tr>
+<td><code>--pg-proxy-protocol</code></td>
+<td><code>HAVN_PG_PROXY_PROTOCOL</code></td>
+<td><code>proxy_protocol</code></td>
+<td>With <code>proxy</code>: the proxy opens every connection with a PROXY protocol header. See <a href="#behind-a-proxy">Behind a proxy</a></td>
+</tr>
+<tr>
 <td></td>
 <td></td>
 <td><code>public_host</code>, <code>public_port</code></td>
@@ -2842,7 +2848,7 @@
 <ul>
 <li>With <code>--auth</code>, the user name and password are those of a havn user. Any role may connect; the role decides what is masked, which rows are hidden, and the time a query may take (admin 300 s, editor 120 s, viewer 60 s).</li>
 <li>Without <code>--auth</code> there are no users, and everyone who connects is the local admin. The endpoint then listens on this machine only, and refuses to start on another address.</li>
-<li>A wrong password and an unknown user get the same answer. Failed attempts are limited as in the web interface: 10 per 15 minutes for one user name, and 20 per minute from one address. Each failed attempt is in the audit log with its address.</li>
+<li>A wrong password and an unknown user get the same answer. Failed attempts are limited as in the web interface: 10 per 15 minutes for one user name from one address, 50 for one user name from all addresses, and 20 per minute from one address. Each failed attempt is in the audit log with its address.</li>
 <li>A sign-in has 15 seconds from the first byte to the password.</li>
 <li>The account is looked up again as statements run, about once a second. A user who is removed, or whose password changes, loses the open connection with error <code>57P01</code>. A changed role or changed attributes apply from the next statement, and results still open are closed.</li>
 <li>100 connections at most, 20 for one user. One user can have 4 warehouse queries open at a time over the endpoint, and all users together 6, so the web interface keeps its share of the server.</li>
@@ -2851,7 +2857,7 @@
 <ul>
 <li>A masked column comes back masked. Filtering, sorting or joining on it is refused, so its value cannot be worked out by asking.</li>
 <li>Row policies are applied to every table the query reads.</li>
-<li><code>_havn</code>, havn's own tables, is for admins and is not in the table list.</li>
+<li><code>_havn</code>, havn's own tables, is for admins and is not in the table list. Nobody else reads a row of it. <code>describe</code> and DuckDB's own catalog functions do name its tables and columns, which are the same in every installation.</li>
 <li>An account locked to the <a href="../simple-view/">simple view</a> may connect, since the simple view sends its people here. It reads the warehouse as its role allows and never <code>_havn</code>.</li>
 <li>Reading files on the server (<code>read_csv</code>, <code>read_parquet</code> and the like) is refused.</li>
 </ul>
@@ -2882,7 +2888,11 @@
 </tr>
 <tr>
 <td>Idle results</td>
-<td>A result that is only partly read is closed when the tool asks for no more rows for two minutes, and any result after 30 minutes</td>
+<td>A result that is only partly read is closed when the tool asks for no more rows for two minutes, and any result after 30 minutes. The time limit of the role is for the start of a query and for each batch of rows after that, so a whole table can be read</td>
+</tr>
+<tr>
+<td>What a connection keeps</td>
+<td>512 prepared statements with 8 MB of text in all, and 64 bound statements with 16 MB of parameters in all. Beyond that the answer is <code>53400</code></td>
 </tr>
 </tbody>
 </table>
@@ -3023,7 +3033,7 @@
 <ol>
 <li>It has to understand how PostgreSQL starts encryption: the client first asks in plain text, and only then starts TLS. Traefik 3 does this for a TCP router with TLS; HAProxy and nginx pass the connection through and leave the encryption to havn, which then needs the certificate itself (<code>required</code> mode).</li>
 <li>havn has to trust it: <code>--pg-tls proxy</code> together with <code>--trusted-proxy &lt;the proxy's address or network&gt;</code>.</li>
-<li>To have each person's own address in the rate limits and the audit log, let the proxy send the PROXY protocol header (version 1 or 2). havn reads it from trusted proxies only. Without it, sign-in attempts are limited for each user name but not for each address.</li>
+<li>To have each person's own address in the rate limits and the audit log, let the proxy send the PROXY protocol header (version 1 or 2) and say so with <code>--pg-proxy-protocol</code> (<code>server.postgres.proxy_protocol: true</code> in <code>project.yml</code>). havn reads the header from trusted proxies only, and only when told the proxy sends it: a proxy that sends none passes the client's first bytes on, and a client could put a header of its own there. Without it, sign-in attempts are limited for each user name but not for each address.</li>
 </ol>
 <p>A program on the same machine that forwards connections from outside (an SSH tunnel, a port forwarder) looks like a local program to havn. In <code>required</code> mode its connections are let in without encryption. Do not put one in front of the endpoint unless it encrypts.</p>
 <h2 id="the-odata-feed">The OData feed<a class="headerlink" href="#the-odata-feed" title="Permanent link">&para;</a></h2>

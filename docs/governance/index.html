@@ -2594,6 +2594,15 @@ havn<span class="w"> </span>rls<span class="w"> </span>remove<span class="w"> </
 <li><code>GET /api/governance</code>: classifications, inherited policies, declassifications</li>
 </ul>
 <p>Policies live in <code>_havn.row_policies</code>; attributes in <code>_havn.users.attributes</code>.</p>
+<p>What is not read through a query is kept from those a mask or a row policy
+applies to: the sample of a Pipeline Rewind snapshot of such a model, and,
+through the file API, everything under <code>output/</code> and every file that is not
+code or configuration. Those hold values as they were written.</p>
+<p>Somebody a policy filters gets no query plan for that table: Explain, Profile
+and <code>EXPLAIN</code> are refused, because DuckDB plans from what it knows of the whole
+table. <code>duckdb_tables()</code> and <code>pg_class</code> leave the table's row count empty for
+them. The number of rows a model built is still shown on the Tables, Quality
+and DAG pages, to everybody who can open them.</p>
 <h3 id="how-it-is-enforced">How it is enforced<a class="headerlink" href="#how-it-is-enforced" title="Permanent link">&para;</a></h3>
 <p>The rewriter resolves every relation the way DuckDB does (quoting, case,
 <code>catalog.schema.table</code>, unqualified names), inlines every view whose body
