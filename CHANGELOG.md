@@ -4,6 +4,8 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.8.4] - 2026-12-27
+
 ### Changed
 
 - **An incremental model with no `unique_key`, no `watermark` and no
@@ -48,6 +50,8 @@ All notable changes to havn are documented in this file.
   disk. The full path is recorded now.
 - **No em dashes and no italics in the engineer view's own text**: run log
   lines, tooltips, empty states and table placeholders.
+- **The Docker command on the landing page turns sign-in on.** It started a
+  server where everyone who could reach the port was an admin.
 
 ## [0.8.3] - 2026-12-27
 
