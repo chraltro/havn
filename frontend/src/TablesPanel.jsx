@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { api } from "./api";
+import { useCan } from "./AuthContext";
 import SortableTable from "./SortableTable";
 import { useHintTriggerFn } from "./HintSystem";
 import LoadError from "./LoadError";
@@ -34,6 +35,7 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
   const [stats, setStats] = useState(null);
   const [statsLoading, setStatsLoading] = useState(false);
   const [maskingPolicies, setMaskingPolicies] = useState({});
+  const canWrite = useCan()("write");
   // schema.table -> { description, columns: { col_name -> description }, grain, owner }
   const [docsMap, setDocsMap] = useState({});
   const [showDocs, setShowDocs] = useState(true);
@@ -41,7 +43,8 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
 
   // Load masking policies once on mount, build lookup map
   useEffect(() => {
-    api.listMaskingPolicies().then(policies => {
+    // The list of masks is for those who may set them.
+    if (canWrite) api.listMaskingPolicies().then(policies => {
       const map = {};
       for (const p of policies) {
         map[`${p.schema_name}.${p.table_name}.${p.column_name}`] = p.method;

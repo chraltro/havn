@@ -4,6 +4,7 @@ import { useDashboard } from "./DashboardContext";
 import FocusTrap from "./FocusTrap";
 import { clickable, useDismiss } from "./a11y";
 import { SimpleDashboardLink, useSimpleViewEnabled } from "./shell/SimpleViewLink";
+import { useCan } from "./AuthContext";
 
 function timeAgo(dateStr) {
   if (!dateStr) return "";
@@ -38,6 +39,7 @@ function saveFavorites(ids) {
 }
 
 export default function DashboardListPanel({ onOpenDashboard, showConfirm }) {
+  const canWrite = useCan()("write");
   const { showToast } = useDashboard();
   const [dashboards, setDashboards] = useState([]);
   const [templates, setTemplates] = useState([]);
@@ -213,21 +215,23 @@ export default function DashboardListPanel({ onOpenDashboard, showConfirm }) {
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
         />
-        <div style={st.headerActions}>
-          <button style={st.importBtn} onClick={() => fileInputRef.current?.click()}>
-            Import
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".json"
-            style={{ display: "none" }}
-            onChange={handleImport}
-          />
-          <button style={st.primaryBtn} onClick={() => setShowCreate(true)}>
-            + New dashboard
-          </button>
-        </div>
+        {canWrite && (
+          <div style={st.headerActions}>
+            <button style={st.importBtn} onClick={() => fileInputRef.current?.click()}>
+              Import
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json"
+              style={{ display: "none" }}
+              onChange={handleImport}
+            />
+            <button style={st.primaryBtn} onClick={() => setShowCreate(true)}>
+              + New dashboard
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Create dialog */}
@@ -293,14 +297,18 @@ export default function DashboardListPanel({ onOpenDashboard, showConfirm }) {
             No dashboards yet
           </div>
           <div style={{ fontSize: 13, color: "var(--havn-text-secondary)", marginTop: 4 }}>
-            Create your first dashboard to visualize your warehouse data
+            {canWrite
+              ? "Create your first dashboard to visualize your warehouse data"
+              : "Dashboards show up here once somebody has made one."}
           </div>
-          <button
-            style={{ ...st.primaryBtn, marginTop: 16 }}
-            onClick={() => setShowCreate(true)}
-          >
-            + Create dashboard
-          </button>
+          {canWrite && (
+            <button
+              style={{ ...st.primaryBtn, marginTop: 16 }}
+              onClick={() => setShowCreate(true)}
+            >
+              + Create dashboard
+            </button>
+          )}
         </div>
       ) : (() => {
         const term = searchTerm.trim().toLowerCase();
@@ -330,9 +338,9 @@ export default function DashboardListPanel({ onOpenDashboard, showConfirm }) {
                 simpleView={simpleView}
                 onToggleFavorite={() => toggleFavorite(d.id)}
                 onOpen={() => onOpenDashboard(d.id)}
-                onClone={() => handleClone(d.id, d.name)}
+                onClone={canWrite ? () => handleClone(d.id, d.name) : null}
                 onExport={() => handleExport(d.id)}
-                onDelete={() => handleDelete(d.id, d.name)}
+                onDelete={canWrite ? () => handleDelete(d.id, d.name) : null}
               />
             ))}
           </div>
@@ -383,9 +391,9 @@ function DashboardCard({ dashboard, isFavorite, simpleView, onToggleFavorite, on
             {simpleView && (
               <SimpleDashboardLink id={dashboard.id} className="havn-tool-link" style={{ ...st.cardMenuItem, display: "flex", alignItems: "center", textDecoration: "none", boxSizing: "border-box", whiteSpace: "nowrap" }} onClick={() => setShowActions(false)} />
             )}
-            <button style={st.cardMenuItem} onClick={() => { setShowActions(false); onClone(); }}>Clone</button>
+            {onClone && <button style={st.cardMenuItem} onClick={() => { setShowActions(false); onClone(); }}>Clone</button>}
             <button style={st.cardMenuItem} onClick={() => { setShowActions(false); onExport(); }}>Export</button>
-            <button style={{ ...st.cardMenuItem, color: "var(--havn-red)" }} onClick={() => { setShowActions(false); onDelete(); }}>Delete</button>
+            {onDelete && <button style={{ ...st.cardMenuItem, color: "var(--havn-red)" }} onClick={() => { setShowActions(false); onDelete(); }}>Delete</button>}
           </div>
         )}
       </div>

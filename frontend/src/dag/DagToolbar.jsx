@@ -1,6 +1,7 @@
 import React from "react";
 import { SCHEMA_COLORS } from "./colors";
 import { styles } from "./styles";
+import { useCan } from "../AuthContext";
 
 /** Where the selector grammar is written down, for the input's tooltip. */
 const SELECTOR_HELP =
@@ -13,6 +14,7 @@ export function DagToolbar({
   selectorError, previewing, runSelection, rewindMode, setRewindMode, handlePreviewSelector,
   clearSelector,
 }) {
+  const can = useCan();
   return (
     <div className="havn-dag-head" style={styles.header}>
       <div className="havn-dag-controls" style={styles.headerControls}>
@@ -74,14 +76,16 @@ export function DagToolbar({
             >
               {previewing ? "…" : "Preview"}
             </button>
-            <button
-              onClick={() => runSelection(selector.trim())}
-              disabled={!selector.trim()}
-              style={styles.selectorBtn}
-              title="Run havn transform with this selector as its target"
-            >
-              Run selection
-            </button>
+            {can("execute") && (
+              <button
+                onClick={() => runSelection(selector.trim())}
+                disabled={!selector.trim()}
+                style={styles.selectorBtn}
+                title="Run havn transform with this selector as its target"
+              >
+                Run selection
+              </button>
+            )}
             {selectorMatches && (
               <span style={styles.selectorCount} data-testid="dag-selector-count">
                 {selectorMatches.size} matched

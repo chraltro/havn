@@ -3,6 +3,7 @@ import FileTree from "../FileTree";
 import { preloadAll } from "../lazyLoad";
 import { NewModelDialog } from "./pages";
 import { styles } from "./styles";
+import { useCan } from "../AuthContext";
 import { SidebarLoadError, SchemaTree } from "./SchemaTree";
 
 /** The files and tables next to every page that uses them. */
@@ -11,6 +12,7 @@ export function Sidebar({
   sidebarWidth, setShowNewDialog, activeFile, openFile, createFile, deleteFile, moveFile,
   handleSelectTable, open = false, onClose,
 }) {
+  const can = useCan();
   return (
     <aside className={open ? "havn-sidebar havn-sidebar-open" : "havn-sidebar"} style={{ ...styles.sidebar, width: sidebarWidth }} data-havn-guide="sidebar" role="navigation" aria-label="File browser">
       {open && (
@@ -40,11 +42,13 @@ export function Sidebar({
       <div style={styles.sidebarPane} data-havn-guide="files-pane">
         <div style={styles.sidebarSectionHeader}>
           <span>FILES</span>
-          <button onClick={() => setShowNewDialog(true)} onMouseEnter={() => preloadAll([NewModelDialog])} onFocus={() => preloadAll([NewModelDialog])} style={styles.sidebarNewBtn} title="Create new file" aria-label="Create new file">+</button>
+          {can("write") && (
+            <button onClick={() => setShowNewDialog(true)} onMouseEnter={() => preloadAll([NewModelDialog])} onFocus={() => preloadAll([NewModelDialog])} style={styles.sidebarNewBtn} title="Create new file" aria-label="Create new file">+</button>
+          )}
         </div>
         <div style={styles.sidebarPaneContent}>
           {loadErrors.files && <SidebarLoadError message={loadErrors.files} what="files" onRetry={refreshAll} />}
-          <FileTree files={files} onSelect={openFile} activeFile={activeFile} onNewFile={createFile} onDeleteFile={deleteFile} onMoveFile={moveFile} filter={sidebarFilter} />
+          <FileTree files={files} onSelect={openFile} activeFile={activeFile} onNewFile={can("write") ? createFile : null} onDeleteFile={can("write") ? deleteFile : null} onMoveFile={can("write") ? moveFile : null} filter={sidebarFilter} />
         </div>
       </div>
       {/* The Query page has its own table list (click to insert, columns,

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
+import { useCan } from "./AuthContext";
 import WideTable from "./WideTable";
 
 /*
@@ -128,6 +129,7 @@ SELECT order_id, amount, _havn_seq FROM landing.orders`}</pre>
 }
 
 export default function LivePanel() {
+  const canRun = useCan()("execute");
   const [status, setStatus] = useState(null);
   const [error, setError] = useState(null);
   // Errors from a button press, kept apart from the poll above: the next poll succeeding must not clear one.
@@ -225,13 +227,15 @@ export default function LivePanel() {
               ))}
             </span>
           )}
-          <button
-            style={runner.running ? st.btnGhost : st.btn}
-            disabled={busy.runner}
-            onClick={() => act("runner", runner.running ? api.stopLiveRunner : api.startLiveRunner)}
-          >
-            {runner.running ? "Stop runner" : "Start runner"}
-          </button>
+          {canRun && (
+            <button
+              style={runner.running ? st.btnGhost : st.btn}
+              disabled={busy.runner}
+              onClick={() => act("runner", runner.running ? api.stopLiveRunner : api.startLiveRunner)}
+            >
+              {runner.running ? "Stop runner" : "Start runner"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -294,7 +298,7 @@ export default function LivePanel() {
                         </td>
                         <td style={{ ...st.td, ...st.num, ...st.mono }}>{m.materialized === "view" ? "–" : (m.refreshes || 0).toLocaleString()}</td>
                         <td style={{ ...st.td, textAlign: "right", whiteSpace: "nowrap" }}>
-                          {m.materialized !== "view" && (
+                          {m.materialized !== "view" && canRun && (
                             <>
                               {m.status === "failing" && runner.running && (
                                 <button style={st.btnSmall} disabled={busy[`r:${m.model}`]}

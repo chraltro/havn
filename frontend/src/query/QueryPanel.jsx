@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { api } from "../api";
+import { useCan } from "../AuthContext";
 import ChartPanel from "../ChartPanel";
 import ExplainPanel from "../ExplainPanel";
 import { useHintTriggerFn } from "../HintSystem";
@@ -63,6 +64,7 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
   const textareaRef = useRef(null);
   const historyRef = useRef(null);
   const [maskingPolicies, setMaskingPolicies] = useState({});
+  const canWrite = useCan()("write");
   const [paramValues, setParamValues] = useState(getSavedParams);
   const setHintTrigger = useHintTriggerFn();
   const [sidebarWidth, onSidebarResize, onSidebarResizeStart] = useResizable("havn_query_sidebar_width", 200, 120, 400);
@@ -91,7 +93,8 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
 
   useEffect(() => {
     loadTables();
-    api.listMaskingPolicies().then(policies => {
+    // The list of masks is for those who may set them.
+    if (canWrite) api.listMaskingPolicies().then(policies => {
       const map = {};
       for (const p of policies) map[`${p.schema_name}.${p.table_name}.${p.column_name}`] = p.method;
       setMaskingPolicies(map);

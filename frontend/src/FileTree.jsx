@@ -99,7 +99,7 @@ function FileNode({ node, depth, onSelect, activeFile, onNewFile, onDeleteFile, 
           >{node.name}</span>
           {isPackage ? (
             <span style={styles.packageTag} title={packageTitle}>installed</span>
-          ) : (
+          ) : onNewFile && (
             <button
               onClick={(e) => {
                 e.stopPropagation();

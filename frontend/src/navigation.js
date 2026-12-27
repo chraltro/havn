@@ -16,6 +16,22 @@ export const SECTIONS = [
   { id: "Configure", label: "Settings", slug: "settings", aliases: ["configure"], icon: "gear", secondary: true, tabs: ["Settings", "Masking", "Governance", "Wiki", "Docs"] },
 ];
 
+// What these pages are for takes more than reading. Somebody without the
+// permission is not shown the page: the server would refuse what it does.
+export const TAB_NEEDS = {
+  Orchestration: "execute", Git: "write", Reports: "write", "Data Sources": "execute", Ship: "write", Masking: "write",
+};
+
+/** Whether ``can`` allows what the page behind ``tab`` is for. */
+export const tabAllowed = (tab, can) => !TAB_NEEDS[tab] || can(TAB_NEEDS[tab]);
+
+/** The sections with the pages ``can`` allows. */
+export function sectionsFor(can) {
+  return SECTIONS
+    .filter((s) => tabAllowed(s.id, can))
+    .map((s) => ({ ...s, tabs: s.tabs.filter((t) => tabAllowed(t, can)) }));
+}
+
 // Quick lookup: tab name -> section id
 export const TAB_TO_SECTION = {};
 for (const s of SECTIONS) {

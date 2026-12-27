@@ -3,6 +3,7 @@ import { api } from "./api";
 import { useHintTriggerFn } from "./HintSystem";
 import { clickable } from "./a11y";
 import { timeAgo } from "./timeAgo";
+import { useCan } from "./AuthContext";
 
 function formatRows(n) {
   if (n == null) return "-";
@@ -24,6 +25,7 @@ function runStatusMark(status) {
 }
 
 export default function OverviewPanel({ onNavigate, onSelectTable, onOpenFile, onRunStream, streams, showConfirm, onClearSample, refreshKey }) {
+  const can = useCan();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -132,9 +134,11 @@ export default function OverviewPanel({ onNavigate, onSelectTable, onOpenFile, o
               Connect a data source to start building your warehouse. Import a CSV, connect a database, or set up a recurring connector.
             </div>
             <div style={st.heroBtns}>
-              <button onClick={() => onNavigate("Data Sources")} style={st.heroCta}>
-                Connect your data
-              </button>
+              {can("execute") && (
+                <button onClick={() => onNavigate("Data Sources")} style={st.heroCta}>
+                  Connect your data
+                </button>
+              )}
               {streams && Object.keys(streams).length > 0 && onRunStream && (
                 <button
                   onClick={() => {
@@ -395,10 +399,12 @@ export default function OverviewPanel({ onNavigate, onSelectTable, onOpenFile, o
             {/* Quick actions */}
             <div style={st.quickActionsCard}>
               <div style={st.quickActions}>
-                <button onClick={() => onNavigate("Data Sources")} style={st.quickAction}>
-                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><line x1="8" y1="3" x2="8" y2="13" /><line x1="3" y1="8" x2="13" y2="8" /></svg>
-                  <span>Add data source</span>
-                </button>
+                {can("execute") && (
+                  <button onClick={() => onNavigate("Data Sources")} style={st.quickAction}>
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><line x1="8" y1="3" x2="8" y2="13" /><line x1="3" y1="8" x2="13" y2="8" /></svg>
+                    <span>Add data source</span>
+                  </button>
+                )}
                 <button onClick={() => onNavigate("Query")} style={st.quickAction}>
                   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="5,3 11,8 5,13" /></svg>
                   <span>Run a query</span>

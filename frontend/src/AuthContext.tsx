@@ -12,7 +12,17 @@ interface AuthState {
   handleLogin: (result: { username: string; role?: string }) => void;
   handleLogout: () => void;
   isAuthenticated: boolean;
+  /** Whether the role signed in may do this. The server decides; this keeps buttons it would refuse off the page. */
+  can: (permission: Permission) => boolean;
 }
+
+export type Permission = "read" | "write" | "execute" | "manage_users" | "manage_secrets";
+
+const ROLE_PERMISSIONS: Record<string, Permission[]> = {
+  admin: ["read", "write", "execute", "manage_users", "manage_secrets"],
+  editor: ["read", "write", "execute"],
+  viewer: ["read"],
+};
 
 const AuthContext = createContext<AuthState | null>(null);
 
@@ -98,10 +108,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const isAuthenticated = authChecked && !authRequired;
+  const role = currentUser?.role;
+  const can = useCallback(
+    (permission: Permission) => !role || (ROLE_PERMISSIONS[role] ?? []).includes(permission),
+    [role],
+  );
 
   return (
     <AuthContext.Provider
-      value={{ authChecked, authRequired, authEnabled, needsSetup, setupCodeRequired, currentUser, handleLogin, handleLogout, isAuthenticated }}
+      value={{ authChecked, authRequired, authEnabled, needsSetup, setupCodeRequired, currentUser, handleLogin, handleLogout, isAuthenticated, can }}
     >
       {children}
     </AuthContext.Provider>
@@ -112,4 +127,11 @@ export function useAuth(): AuthState {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error("useAuth must be used within AuthProvider");
   return ctx;
+}
+
+const everything = () => true;
+
+/** ``can`` of whoever is signed in. Where nobody signs in (no provider around it), everything goes. */
+export function useCan(): AuthState["can"] {
+  return useContext(AuthContext)?.can ?? everything;
 }

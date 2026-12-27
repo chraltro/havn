@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { api } from "./api";
+import { useCan } from "./AuthContext";
 import { clickable } from "./a11y";
 import WideTable from "./WideTable";
 
@@ -54,6 +55,7 @@ export function RowDiffTable({ label, rows, total, color }) {
 }
 
 export default function UnitTestsPanel() {
+  const canRun = useCan()("execute");
   const [tests, setTests] = useState([]);
   const [loadErrors, setLoadErrors] = useState([]);
   const [result, setResult] = useState(null);
@@ -111,9 +113,11 @@ export default function UnitTestsPanel() {
     <div style={st.container}>
       <div style={st.header}>
         <div style={st.actionBar}>
-          <button onClick={runTests} disabled={running} style={st.btn}>
-            {running ? "Running..." : "Run tests"}
-          </button>
+          {canRun && (
+            <button onClick={runTests} disabled={running} style={st.btn}>
+              {running ? "Running..." : "Run tests"}
+            </button>
+          )}
           <select
             aria-label="Model filter"
             value={modelFilter}

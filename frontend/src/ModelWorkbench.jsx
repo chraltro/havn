@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { RUN_KEYS, SAVE_KEYS } from "./platform";
 import { api } from "./api";
+import { useCan } from "./AuthContext";
 import ResizeHandle from "./ResizeHandle";
 import useResizable from "./useResizable";
 import SortableTable from "./SortableTable";
@@ -214,6 +215,7 @@ export default function ModelWorkbench({
   onOpenDag,
   onEditContent,
 }) {
+  const can = useCan();
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [tab, setTab] = useState("preview");
@@ -381,18 +383,24 @@ export default function ModelWorkbench({
           <Dot tone={status.tone} />
           <span style={s.ellipsis}>{status.text}</span>
         </span>
-        <button style={s.btn} onClick={onSave} disabled={!dirty}>Save <kbd className="havn-wide-only" style={s.kbd}>{SAVE_KEYS}</kbd></button>
+        {can("write") && (
+          <button style={s.btn} onClick={onSave} disabled={!dirty}>Save <kbd className="havn-wide-only" style={s.kbd}>{SAVE_KEYS}</kbd></button>
+        )}
         <button style={s.btn} onClick={onPreview} disabled={previewRunning}>Preview <kbd className="havn-wide-only" style={s.kbd}>{RUN_KEYS}</kbd></button>
-        <button style={s.btn} onClick={() => onBuild(data?.model)} disabled={running}
-                title={running ? "A run is already in progress" : "Save and build only this model"}>
-          Build model
-        </button>
-        <button style={s.btnPrimary} onClick={() => data && onBuildDownstream(`${data.model}+`)}
-                disabled={running || !data}
-                title={running ? "A run is already in progress"
-                  : downstreamN ? `Save, then build this model and: ${data.downstream_all.join(", ")}` : "Save and build this model"}>
-          {downstreamN ? `Build + downstream (${downstreamN})` : "Build + downstream"}
-        </button>
+        {can("execute") && (
+          <button style={s.btn} onClick={() => onBuild(data?.model)} disabled={running}
+                  title={running ? "A run is already in progress" : "Save and build only this model"}>
+            Build model
+          </button>
+        )}
+        {can("execute") && (
+          <button style={s.btnPrimary} onClick={() => data && onBuildDownstream(`${data.model}+`)}
+                  disabled={running || !data}
+                  title={running ? "A run is already in progress"
+                    : downstreamN ? `Save, then build this model and: ${data.downstream_all.join(", ")}` : "Save and build this model"}>
+            {downstreamN ? `Build + downstream (${downstreamN})` : "Build + downstream"}
+          </button>
+        )}
       </div>
     </div>
   );

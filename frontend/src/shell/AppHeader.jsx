@@ -4,6 +4,7 @@ import { styles } from "./styles";
 import { PipelineMenu } from "./PipelineMenu";
 import { SimpleViewLink } from "./SimpleViewLink";
 import usePhone from "../usePhone";
+import { useCan } from "../AuthContext";
 
 /** Top bar: where you are, the omnibox, run status, actions, environment, user. */
 export function AppHeader({
@@ -12,6 +13,7 @@ export function AppHeader({
   rememberFocusForPalette, handleRunLintWithReload,
 }) {
   const phone = usePhone();
+  const can = useCan();
   return (
     <header className="havn-header" style={styles.header} role="banner">
       {phone && <SimpleViewLink className="havn-simple-link" />}
@@ -67,13 +69,15 @@ export function AppHeader({
 
       {/* Right side: run menu + new + env + user */}
       <div className="havn-header-right" style={styles.headerRight} data-havn-guide="actions">
-        <PipelineMenu
-          running={running}
-          onRunPipeline={runPipeline}
-          onLint={handleRunLintWithReload}
-          onContracts={runContracts}
-          onCancel={cancelPipeline}
-        />
+        {can("execute") && (
+          <PipelineMenu
+            running={running}
+            onRunPipeline={runPipeline}
+            onLint={handleRunLintWithReload}
+            onContracts={runContracts}
+            onCancel={cancelPipeline}
+          />
+        )}
         <EnvironmentSwitcher showConfirm={showConfirm} onBranchChange={handleBranchChange} />
         {currentUser && (
           <div className="havn-userinfo" style={styles.userInfo}>

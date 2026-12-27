@@ -4,6 +4,7 @@ import { useTheme } from "./ThemeProvider";
 import { COLOR_THEMES, FONT_THEMES, getColorThemeIds, getFontThemeIds } from "./themes";
 import { useHintSettings } from "./HintSystem";
 import WideTable from "./WideTable";
+import { useCan } from "./AuthContext";
 
 function ThemeSection() {
   const { colorThemeId, fontThemeId, setColorThemeId, setFontThemeId } = useTheme();
@@ -733,6 +734,7 @@ function SectionGroup({ label, children }) {
 }
 
 export default function SettingsPanel({ onShowGuide, showConfirm }) {
+  const can = useCan();
   return (
     <div style={sec.container}>
       <div className="havn-page" style={sec.content}>
@@ -745,17 +747,21 @@ export default function SettingsPanel({ onShowGuide, showConfirm }) {
           <HintsSection />
         </SectionGroup>
 
-        <SectionGroup label="Pipeline">
-          <LintConfigSection showConfirm={showConfirm} />
-          <SchedulerSection />
-          <ResourcesSection />
-        </SectionGroup>
+        {can("write") && (
+          <SectionGroup label="Pipeline">
+            <LintConfigSection showConfirm={showConfirm} />
+            <SchedulerSection />
+            <ResourcesSection />
+          </SectionGroup>
+        )}
 
-        <SectionGroup label="Security">
-          <SecretsSection showConfirm={showConfirm} />
-          <UsersSection showConfirm={showConfirm} />
-          <AlertsSection />
-        </SectionGroup>
+        {can("write") && (
+          <SectionGroup label="Security">
+            {can("manage_secrets") && <SecretsSection showConfirm={showConfirm} />}
+            {can("manage_users") && <UsersSection showConfirm={showConfirm} />}
+            <AlertsSection />
+          </SectionGroup>
+        )}
       </div>
     </div>
   );

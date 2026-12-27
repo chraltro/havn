@@ -3,6 +3,7 @@ import { Icon } from "./shell/icons";
 import { MoreSheet } from "./shell/MoreSheet";
 import { SimpleViewLink } from "./shell/SimpleViewLink";
 import usePhone from "./usePhone";
+import { useCan } from "./AuthContext";
 
 /*
  * The app's primary navigation: one icon per destination down the left edge,
@@ -51,6 +52,7 @@ const CSS = `
 // before the click.
 export default function NavRail({ sections, activeSection, onNavigate, onPreload, agentOpen, onToggleAgent, onOpenFiles, currentUser, onLogout, badges = {} }) {
   const phone = usePhone();
+  const can = useCan();
   const [moreOpen, setMoreOpen] = useState(false);
   useEffect(() => {
     if (!phone) setMoreOpen(false);
@@ -83,17 +85,19 @@ export default function NavRail({ sections, activeSection, onNavigate, onPreload
       ) : (
         <>
           <SimpleViewLink className="havn-rail-item" />
-          <button
-            className="havn-rail-item"
-            onClick={onToggleAgent}
-            onMouseEnter={() => onPreload?.("agent")}
-            onFocus={() => onPreload?.("agent")}
-            aria-pressed={!!agentOpen}
-            title="Toggle agent sidebar"
-          >
-            <Icon name="agent" />
-            Agent
-          </button>
+          {can("write") && (
+            <button
+              className="havn-rail-item"
+              onClick={onToggleAgent}
+              onMouseEnter={() => onPreload?.("agent")}
+              onFocus={() => onPreload?.("agent")}
+              aria-pressed={!!agentOpen}
+              title="Toggle agent sidebar"
+            >
+              <Icon name="agent" />
+              Agent
+            </button>
+          )}
           {secondary.map((s) => (
             <RailItem key={s.id} section={s} index={sections.indexOf(s)} active={activeSection === s.id}
                       onClick={() => onNavigate(s.id)} onPreload={() => onPreload?.(s.id)} />
@@ -104,7 +108,7 @@ export default function NavRail({ sections, activeSection, onNavigate, onPreload
         <MoreSheet
           onClose={() => setMoreOpen(false)} sections={secondary} activeSection={activeSection}
           onNavigate={onNavigate} onOpenFiles={onOpenFiles} agentOpen={agentOpen}
-          onToggleAgent={onToggleAgent} currentUser={currentUser} onLogout={onLogout}
+          onToggleAgent={can("write") ? onToggleAgent : null} currentUser={currentUser} onLogout={onLogout}
         />
       )}
     </nav>

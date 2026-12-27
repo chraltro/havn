@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { api } from "./api";
+import { useCan } from "./AuthContext";
 import { useDashboard } from "./DashboardContext";
 import DashboardWidget from "./DashboardWidget";
 import DashboardFilterManager from "./DashboardFilterManager";
@@ -55,6 +56,7 @@ function _relativeTime(date) {
 // ---------------------------------------------------------------------------
 
 export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, embedMode }) {
+  const canWrite = useCan()("write");
   const {
     dashboard,
     editMode,
@@ -205,7 +207,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
         redo();
         return;
       }
-      if (e.key === "e" && !e.ctrlKey && !e.metaKey) {
+      if (e.key === "e" && !e.ctrlKey && !e.metaKey && canWrite) {
         e.preventDefault();
         setEditMode(prev => !prev);
       }
@@ -220,7 +222,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
-  }, [editMode, isFullscreen, showMoreMenu, undo, redo]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [editMode, isFullscreen, showMoreMenu, undo, redo, canWrite]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Warn on unsaved changes before page unload
   useEffect(() => {
@@ -572,20 +574,22 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
 
           {editMode && <AddWidgetMenu onAdd={(preset) => handleAddWidget(preset)} />}
 
-          <button
-            style={{
-              ...st.toolBtn,
-              background: editMode ? "var(--havn-green, #16a34a)" : undefined,
-              color: editMode ? "var(--havn-on-green)" : undefined,
-            }}
-            onClick={() => {
-              if (editMode) saveDashboard({});
-              setEditMode(!editMode);
-            }}
-            title={editMode ? "Save & exit edit mode (E)" : "Edit mode (E)"}
-          >
-            {editMode ? "Save" : "Edit"}
-          </button>
+          {canWrite && (
+            <button
+              style={{
+                ...st.toolBtn,
+                background: editMode ? "var(--havn-green, #16a34a)" : undefined,
+                color: editMode ? "var(--havn-on-green)" : undefined,
+              }}
+              onClick={() => {
+                if (editMode) saveDashboard({});
+                setEditMode(!editMode);
+              }}
+              title={editMode ? "Save & exit edit mode (E)" : "Edit mode (E)"}
+            >
+              {editMode ? "Save" : "Edit"}
+            </button>
+          )}
 
 
           {simpleView && !dashboard.is_template && (
@@ -628,7 +632,9 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
                     <MenuItem onClick={() => { setShowMoreMenu(false); setSettingsDesc(dashboard?.description || ""); setShowSettings(true); }} title="Dashboard settings">Settings</MenuItem>
                   </>
                 )}
-                <MenuItem onClick={() => { setShowMoreMenu(false); setShowShareDialog(true); }} title="Publish, share links, embed and scheduled reports">Share</MenuItem>
+                {canWrite && (
+                  <MenuItem onClick={() => { setShowMoreMenu(false); setShowShareDialog(true); }} title="Publish, share links, embed and scheduled reports">Share</MenuItem>
+                )}
                 <MenuItem onClick={() => { setShowMoreMenu(false); toggleFullscreen(); }} title="Fullscreen (F)">{isFullscreen ? "Leave fullscreen" : "Fullscreen"}</MenuItem>
               </div>
             )}
@@ -787,12 +793,14 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
                 <div style={{ fontSize: 15, fontWeight: 500, color: "var(--havn-text)" }}>
                   No widgets yet
                 </div>
-                <button
-                  style={{ ...st.addBtn, marginTop: 4 }}
-                  onClick={() => setEditMode(true)}
-                >
-                  Start editing
-                </button>
+                {canWrite && (
+                  <button
+                    style={{ ...st.addBtn, marginTop: 4 }}
+                    onClick={() => setEditMode(true)}
+                  >
+                    Start editing
+                  </button>
+                )}
               </>
             )}
           </div>

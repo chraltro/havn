@@ -29,10 +29,12 @@ export function MoreSheet({ onClose, sections, activeSection, onNavigate, onOpen
             Files and tables
           </button>
         )}
-        <button type="button" className="havn-more-item" onClick={pick(onToggleAgent)}>
-          <Icon name="agent" />
-          {agentOpen ? "Close the agent" : "Agent"}
-        </button>
+        {onToggleAgent && (
+          <button type="button" className="havn-more-item" onClick={pick(onToggleAgent)}>
+            <Icon name="agent" />
+            {agentOpen ? "Close the agent" : "Agent"}
+          </button>
+        )}
         {sections.map((s) => (
           <button
             key={s.id}

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { api } from "./api";
 import { btn } from "./buttonStyle";
+import { useCan } from "./AuthContext";
 
 /*
  * Home: "is my data OK, and if not, what do I click?" Four health tiles, a
@@ -222,6 +223,7 @@ function Tile({ label, value, unit, detail, onClick }) {
 const KIND_ICON = { deploy: "↺", build: "!", assertion: "!", contract: "!", freshness: "⏱", anomaly: "~" };
 
 function Attention({ items, total, onOpenFile, onQuery, onNavigate, onRestoreDeploy, restoring, restoreError }) {
+  const can = useCan();
   return (
     <section aria-labelledby="havn-attention-h">
       <h2 id="havn-attention-h" style={s.h2}>Needs attention</h2>
@@ -256,7 +258,7 @@ function Attention({ items, total, onOpenFile, onQuery, onNavigate, onRestoreDep
                 </div>
                 <div style={s.acts}>
                   {a.sql && <button style={s.btnSm} onClick={() => onQuery(a.sql)}>See rows</button>}
-                  {a.kind === "deploy" && (
+                  {a.kind === "deploy" && can("write") && (
                     <>
                       <button style={s.btnSm} onClick={() => onNavigate("Ship")}>Ship</button>
                       <button

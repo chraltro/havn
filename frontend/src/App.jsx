@@ -1,11 +1,11 @@
-import React, { useState, useEffect, useCallback, useRef, Suspense } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react";
 import { api } from "./api";
 import { bindStatusLabel } from "./editor/editorStatus";
 import OutputPanel from "./OutputPanel";
 import OverviewPanel from "./OverviewPanel";
 import HomePanel from "./HomePanel";
 import NavRail from "./NavRail";
-import { SECTIONS, TAB_TO_SECTION, SECTION_DEFAULT, placeForAgent } from "./navigation";
+import { SECTIONS, TAB_TO_SECTION, SECTION_DEFAULT, placeForAgent, sectionsFor, tabAllowed } from "./navigation";
 import RunSummary from "./RunSummary";
 import LoginPage from "./LoginPage";
 import ResizeHandle from "./ResizeHandle";
@@ -16,7 +16,7 @@ import { useQueuedAgentPrompts } from "./agent/agentPromptQueue";
 import Hint from "./Hint";
 import { useHintTriggerFn } from "./HintSystem";
 import CommandPalette from "./CommandPalette";
-import { useAuth } from "./AuthContext";
+import { useAuth, useCan } from "./AuthContext";
 import { WarehouseProvider, useWarehouse } from "./WarehouseContext";
 import { PipelineProvider, usePipeline } from "./PipelineContext";
 import { isModelFile } from "./modelFiles";
@@ -81,8 +81,16 @@ function AppContent() {
 
   // Derive active section from active tab
   const activeSection = TAB_TO_SECTION[activeTab] || "Overview";
-  const currentSectionDef = SECTIONS.find(s => s.id === activeSection);
+  const can = useCan();
+  const sections = useMemo(() => sectionsFor(can), [can]);
+  const currentSectionDef = sections.find(s => s.id === activeSection);
   const subTabs = currentSectionDef?.tabs || [];
+  // A link or a shortcut to a page the role cannot use goes home, and the page is never
+  // drawn, not even for the moment before the address changes.
+  const shownTab = tabAllowed(activeTab, can) ? activeTab : "Overview";
+  useEffect(() => {
+    if (!tabAllowed(activeTab, can)) setActiveTab("Overview");
+  }, [activeTab, can, setActiveTab]);
 
   // Resizable panels
   const [sidebarWidth, onSidebarResize, onSidebarResizeStart] = useResizable("havn_sidebar_width", 240, 150, 500);
@@ -142,7 +150,7 @@ function AppContent() {
 
   const { paletteOpen, setPaletteOpen, rememberFocusForPalette } = usePalette();
 
-  const { saveShortcutRef } = useShortcuts({ navigateToTab, setPaletteOpen, rememberFocusForPalette });
+  const { saveShortcutRef } = useShortcuts({ navigateToTab, setPaletteOpen, rememberFocusForPalette, sections });
 
   const {
     activeFile, setActiveFile, activeFileRef, fileContent, setFileContent, fileLang, setFileLang,
@@ -249,7 +257,7 @@ function AppContent() {
   return (
     <div style={styles.frame} className="havn-frame">
     <NavRail
-      sections={SECTIONS}
+      sections={sections}
       activeSection={activeSection}
       onNavigate={(id) => goTo(SECTION_DEFAULT[id])}
       onPreload={preloadSection}
@@ -305,20 +313,20 @@ function AppContent() {
                 <button
                   key={tab}
                   data-havn-tab=""
-                  data-havn-active={activeTab === tab ? "true" : "false"}
+                  data-havn-active={shownTab === tab ? "true" : "false"}
                   onClick={() => navigateToTab(tab)}
                   onMouseEnter={() => preloadTab(tab)}
                   onFocus={() => preloadTab(tab)}
-                  style={activeTab === tab ? styles.subTabActive : styles.subTab}
+                  style={shownTab === tab ? styles.subTabActive : styles.subTab}
                 >
                   {tab === "Editor" && dirty ? tab + " *" : tab}
                 </button>
               ))}
-              {phone && activeTab === "Editor" && (
+              {phone && shownTab === "Editor" && (
                 <button type="button" className="havn-open-files" style={styles.btn} onClick={() => setFilesOpen(true)}>Files</button>
               )}
               {/* Editor file actions inline */}
-              {activeFile && activeTab === "Editor" && !activeFile.endsWith(".dpnb") && (
+              {activeFile && shownTab === "Editor" && !activeFile.endsWith(".dpnb") && (
                 <EditorFileActions
                   running={running} bindStatus={bindStatus} activeFile={activeFile} dirty={dirty}
                   setGoToLine={setGoToLine} runOnSave={runOnSave} setRunOnSave={setRunOnSave}
@@ -337,7 +345,7 @@ function AppContent() {
                 put. A chunk that fails to download reaches the page's own
                 ErrorBoundary, which offers a reload. */}
             <Suspense fallback={<PanelFallback />}>
-            {activeTab === "Overview" && (
+            {shownTab === "Overview" && (
               <ErrorBoundary name="Overview">
                 <HomePanel
                   running={running}
@@ -374,7 +382,7 @@ function AppContent() {
                 />
               </ErrorBoundary>
             )}
-            {activeTab === "Ship" && (
+            {shownTab === "Ship" && (
               <ErrorBoundary name="Ship">
                 <ShipPanel
                   running={running}
@@ -386,12 +394,12 @@ function AppContent() {
                 />
               </ErrorBoundary>
             )}
-            {activeTab === "Dashboards" && (
+            {shownTab === "Dashboards" && (
               <ErrorBoundary name="Dashboards">
                 <DashboardsPage showConfirm={showConfirm} />
               </ErrorBoundary>
             )}
-            {activeTab === "Editor" && (
+            {shownTab === "Editor" && (
               activeFile?.endsWith(".dpnb") ? (
                 <ErrorBoundary name="Notebook">
                   <NotebookPanel openPath={notebookPath} />
@@ -440,28 +448,28 @@ function AppContent() {
               </ErrorBoundary>
               )
             )}
-            {activeTab === "Query" && <ErrorBoundary name="Query"><QueryPanel addOutput={addOutput} onOpenModel={async (key) => { openFile(await resolveModelPath(key)); }} /></ErrorBoundary>}
-            {activeTab === "Tables" && <ErrorBoundary name="Tables"><TablesPanel selectedTable={selectedTable} onQueryTable={queryTable} tables={tables} onSelectTable={handleSelectTable} onShowAll={() => setSelectedTable(null)} /></ErrorBoundary>}
-            {activeTab === "Reports" && <ErrorBoundary name="Reports"><ReportsPanel showConfirm={showConfirm} /></ErrorBoundary>}
-            {activeTab === "Data Sources" &&<ErrorBoundary name="Data Sources"><DataSourcesPanel addOutput={addOutput} showConfirm={showConfirm} onDataChanged={refreshAll} /></ErrorBoundary>}
+            {shownTab === "Query" && <ErrorBoundary name="Query"><QueryPanel addOutput={addOutput} onOpenModel={async (key) => { openFile(await resolveModelPath(key)); }} /></ErrorBoundary>}
+            {shownTab === "Tables" && <ErrorBoundary name="Tables"><TablesPanel selectedTable={selectedTable} onQueryTable={queryTable} tables={tables} onSelectTable={handleSelectTable} onShowAll={() => setSelectedTable(null)} /></ErrorBoundary>}
+            {shownTab === "Reports" && <ErrorBoundary name="Reports"><ReportsPanel showConfirm={showConfirm} /></ErrorBoundary>}
+            {shownTab === "Data Sources" &&<ErrorBoundary name="Data Sources"><DataSourcesPanel addOutput={addOutput} showConfirm={showConfirm} onDataChanged={refreshAll} /></ErrorBoundary>}
 
-            {activeTab === "DAG" && <ErrorBoundary name="DAG"><DAGPanel onOpenFile={openFile} showConfirm={showConfirm} /></ErrorBoundary>}
-            {activeTab === "Git" && <ErrorBoundary name="Git"><GitReviewsPanel showConfirm={showConfirm} /></ErrorBoundary>}
-            {activeTab === "Orchestration" && <ErrorBoundary name="Orchestration"><OrchestrationPanel showConfirm={showConfirm} /></ErrorBoundary>}
-            {activeTab === "Sentinel" && <ErrorBoundary name="Sentinel"><SentinelPanel /></ErrorBoundary>}
-            {activeTab === "Diff" && <ErrorBoundary name="Diff"><DiffPanel api={api} addOutput={addOutput} /></ErrorBoundary>}
-            {activeTab === "Docs" && <ErrorBoundary name="Docs"><DocsPanel /></ErrorBoundary>}
-            {activeTab === "Quality" && <ErrorBoundary name="Quality"><QualityPanel addOutput={addOutput} /></ErrorBoundary>}
-            {activeTab === "Unit Tests" && <ErrorBoundary name="Unit Tests"><UnitTestsPanel /></ErrorBoundary>}
-            {activeTab === "Performance" && <ErrorBoundary name="Performance"><PerformancePanel /></ErrorBoundary>}
-            {activeTab === "Live" && <ErrorBoundary name="Live"><LivePanel /></ErrorBoundary>}
-            {activeTab === "Ask" && <ErrorBoundary name="Ask"><AskPanel /></ErrorBoundary>}
-            {activeTab === "Masking" && <ErrorBoundary name="Masking"><MaskingPanel showConfirm={showConfirm} /></ErrorBoundary>}
-            {activeTab === "Governance" && <ErrorBoundary name="Governance"><GovernancePanel showConfirm={showConfirm} /></ErrorBoundary>}
-            {activeTab === "Wiki" && <ErrorBoundary name="Wiki"><WikiPanel /></ErrorBoundary>}
-            {activeTab === "Runs" && <ErrorBoundary name="Runs"><HistoryPanel onOpenFile={openFile} /></ErrorBoundary>}
-            {activeTab === "Resources" && <ErrorBoundary name="Resources"><ResourcePanel /></ErrorBoundary>}
-            {activeTab === "Settings" && <ErrorBoundary name="Settings"><SettingsPanel onShowGuide={showGuide} showConfirm={showConfirm} /></ErrorBoundary>}
+            {shownTab === "DAG" && <ErrorBoundary name="DAG"><DAGPanel onOpenFile={openFile} showConfirm={showConfirm} /></ErrorBoundary>}
+            {shownTab === "Git" && <ErrorBoundary name="Git"><GitReviewsPanel showConfirm={showConfirm} /></ErrorBoundary>}
+            {shownTab === "Orchestration" && <ErrorBoundary name="Orchestration"><OrchestrationPanel showConfirm={showConfirm} /></ErrorBoundary>}
+            {shownTab === "Sentinel" && <ErrorBoundary name="Sentinel"><SentinelPanel /></ErrorBoundary>}
+            {shownTab === "Diff" && <ErrorBoundary name="Diff"><DiffPanel api={api} addOutput={addOutput} /></ErrorBoundary>}
+            {shownTab === "Docs" && <ErrorBoundary name="Docs"><DocsPanel /></ErrorBoundary>}
+            {shownTab === "Quality" && <ErrorBoundary name="Quality"><QualityPanel addOutput={addOutput} /></ErrorBoundary>}
+            {shownTab === "Unit Tests" && <ErrorBoundary name="Unit Tests"><UnitTestsPanel /></ErrorBoundary>}
+            {shownTab === "Performance" && <ErrorBoundary name="Performance"><PerformancePanel /></ErrorBoundary>}
+            {shownTab === "Live" && <ErrorBoundary name="Live"><LivePanel /></ErrorBoundary>}
+            {shownTab === "Ask" && <ErrorBoundary name="Ask"><AskPanel /></ErrorBoundary>}
+            {shownTab === "Masking" && <ErrorBoundary name="Masking"><MaskingPanel showConfirm={showConfirm} /></ErrorBoundary>}
+            {shownTab === "Governance" && <ErrorBoundary name="Governance"><GovernancePanel showConfirm={showConfirm} /></ErrorBoundary>}
+            {shownTab === "Wiki" && <ErrorBoundary name="Wiki"><WikiPanel /></ErrorBoundary>}
+            {shownTab === "Runs" && <ErrorBoundary name="Runs"><HistoryPanel onOpenFile={openFile} /></ErrorBoundary>}
+            {shownTab === "Resources" && <ErrorBoundary name="Resources"><ResourcePanel /></ErrorBoundary>}
+            {shownTab === "Settings" && <ErrorBoundary name="Settings"><SettingsPanel onShowGuide={showGuide} showConfirm={showConfirm} /></ErrorBoundary>}
             </Suspense>
           </div>
 
