@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import Waiting from "./Waiting";
 import { api } from "./api";
 import { useCan } from "./AuthContext";
 import SortableTable from "./SortableTable";
@@ -17,7 +18,7 @@ function splitTableName(qualified) {
   return [qualified.slice(0, lastDot), qualified.slice(lastDot + 1)];
 }
 
-export default function TablesPanel({ selectedTable, onQueryTable, tables, onSelectTable, onShowAll }) {
+export default function TablesPanel({ selectedTable, onQueryTable, tables, waiting, loadError, onRetry, onSelectTable, onShowAll }) {
   const phone = usePhone();
   // havn's own bookkeeping and the SQL catalog sit under the project's tables, folded.
   const [showSystem, setShowSystem] = useState(false);
@@ -231,6 +232,8 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
     const systemTables = tables.length - ownTables;
     const shownSchemas = showSystem || ownSchemas.length === 0 ? [...ownSchemas, ...systemSchemas] : ownSchemas;
 
+    if (schemaNames.length === 0 && waiting) return <div style={st.emptyState}><Waiting label="Loading tables" /></div>;
+    if (schemaNames.length === 0 && loadError) return <div style={st.emptyState}><LoadError what="tables" error={loadError} onRetry={onRetry} /></div>;
     if (schemaNames.length === 0) {
       return (
         <div style={st.emptyState}>
@@ -299,7 +302,7 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
   }
 
   if (loading && !preview) {
-    return <div style={st.placeholder}>Loading...</div>;
+    return <div style={st.placeholder}><Waiting /></div>;
   }
 
   if (error) {
@@ -334,7 +337,7 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
           )}
           <button type="button" onClick={() => setConnecting(true)} style={st.actionBtn}>Connect a BI tool</button>
           <button onClick={loadStats} disabled={statsLoading} style={st.actionBtn}>
-            {statsLoading ? "Loading..." : stats ? "Refresh stats" : "Show stats"}
+            {stats ? "Refresh stats" : "Show stats"}
           </button>
           {stats && (
             <button onClick={() => setStats(null)} style={st.actionBtn}>Hide stats</button>

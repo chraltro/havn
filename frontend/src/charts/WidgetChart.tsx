@@ -1,0 +1,131 @@
+import { useMemo } from "react";
+import Bars from "./Bars";
+import { builtLabel, nameOf, numberIn } from "./columns";
+import { decimals, valueText, type Locale } from "./format";
+import SavedChart, { withoutNulls, type SavedConfig } from "./SavedChart";
+import { word as say } from "./words";
+import SeriesChart, { type SeriesOf } from "./SeriesChart";
+import { everyPeriod, type Point } from "./TimeChart";
+import type { Cell, Row } from "./types";
+
+/** The result of a widget: its columns and rows, and for a saved answer what the server says of them. */
+export interface WidgetData {
+  columns: string[];
+  rows: Row[];
+  /** A readable word for each column. */
+  labels?: Record<string, string> | null;
+  /** Which columns can be read against one axis. */
+  series?: (Omit<SeriesOf, "mark"> & { mark: SeriesOf["mark"] | "slice" })[] | null;
+  grain?: string | null;
+  /** What the names past the last one shown are called together. */
+  rest?: string | null;
+  unit?: string | null;
+  /** True for a chart that nobody has set anything on that a plain list of bars could not follow. */
+  usual?: boolean;
+}
+
+interface Props {
+  type: string;
+  data: WidgetData;
+  config?: SavedConfig | null;
+  name?: string;
+  locale?: Locale;
+  height?: number;
+  fill?: boolean;
+  text?: number;
+  print?: number;
+  onPick?: (column: string, value: Cell) => void;
+}
+
+/** Charts of one number per place. Of an answer with an amount and a percentage they draw the first. */
+const OF_ONE = ["pie", "donut", "treemap", "funnel", "waterfall", "sparkline"];
+
+/** The chart of a widget, the same in the engineer view, on a published page and in the simple view. */
+export default function WidgetChart({ type, data, config, name = "", locale = "en", height = 40, fill, text, print, onPick }: Props) {
+  const { columns, rows, labels, series, grain, rest, unit, usual } = data;
+  const own = useMemo<SavedConfig>(
+    () => ({
+      ...config,
+      ...(grain && ["bar", "line", "area"].includes(type) ? { overTime: true } : {}),
+      seriesColors: { ...(rest ? { [rest]: "var(--hv-rest)" } : {}), ...config?.seriesColors },
+      _visual: {
+        ...config?._visual,
+        columnDisplayNames: {
+          // With series the columns are names from the data, and stay as they are written there.
+          ...Object.fromEntries((series ? [] : columns).map((c) => [c, config?._visual?.table ? builtLabel(c, locale) : nameOf(c, locale)])),
+          ...labels,
+          ...config?._visual?.columnDisplayNames,
+        },
+      },
+    }),
+    [config, labels, rest, columns, series, locale, grain, type],
+  );
+  // A month nothing was booked in is a gap, and not a month that was never there.
+  const steps = useMemo(
+    () => (own.overTime && columns.length === 2 && rows.every((r) => typeof r[0] === "string") ? (everyPeriod(rows as Point[], grain) as Row[]) : rows),
+    [own.overTime, columns, rows, grain],
+  );
+  // A percentage and an amount have an axis each, which rows alone do not say.
+  const apart = !!series && (new Set(series.map((s) => s.panel)).size > 1 || series.some((s) => s.axis));
+  if (apart && OF_ONE.includes(type))
+    return <SavedChart type={type} columns={columns.slice(0, 2)} rows={rows.map((r) => r.slice(0, 2))} config={own} every name={name} locale={locale} height={height} fill={fill} text={text} print={print} onPick={onPick} />;
+  if (type === "hbar" && !grain && usual && !apart && columns.length === 2)
+    return (
+      <div style={fill ? { flex: 1, minHeight: 0, overflowY: "auto" } : undefined}>
+        <Bars
+          rows={rows.map((r) => [r[0] === null ? null : String(r[0]), numberIn(r[1])])}
+          // The figure and the title say what it is; eight times "dager" says no more than once.
+          unit={unit === "%" ? "%" : null}
+          color={config?.seriesColors?.[columns[1]] ?? (Array.isArray(config?.palette) ? config.palette[0] : undefined)}
+          colors={config?.seriesColors}
+          lines={config?.referenceLines}
+          textSize={config?.textSize}
+          name={name}
+          locale={locale}
+          onPick={onPick && ((i) => onPick(columns[0], rows[i][0]))}
+        />
+      </div>
+    );
+  if (apart) {
+    const word = (n: string) => own._visual?.columnDisplayNames?.[n] || n;
+    if (type === "hbar") {
+      const others = series.slice(1);
+      const beside = others.map((_, i) => decimals(rows.map((r) => Number(r[i + 2]) || 0), others[i].unit));
+      return (
+        <div style={fill ? { flex: 1, minHeight: 0, overflowY: "auto" } : undefined}>
+          <Bars
+            rows={rows.map((r) => [r[0] === null ? null : String(r[0]), r[1] === null ? null : Number(r[1])])}
+            aside={rows.map((r) => others.map((s, i) => (r[i + 2] === null ? "" : valueText(locale, Number(r[i + 2]), s.unit, beside[i]))).join(", "))}
+            caption={say(locale, "beside", { first: word(series[0].name), others: others.map((s) => word(s.name)).join(", ") })}
+            unit={series[0].unit === "%" ? "%" : null}
+            color={config?.seriesColors?.[series[0].name] ?? (Array.isArray(config?.palette) ? config.palette[0] : undefined)}
+            colors={config?.seriesColors}
+            lines={config?.referenceLines}
+            textSize={config?.textSize}
+            name={name}
+            locale={locale}
+            onPick={onPick && ((i) => onPick(columns[0], rows[i][0]))}
+          />
+        </div>
+      );
+    }
+    const line = !grain && (type === "line" || type === "area") ? type : type === "area" ? "area" : null;
+    return (
+      <SeriesChart
+        rows={withoutNulls(rows, config?.nullHandling).map(([at, ...values]) => [String(at ?? ""), ...(values as (number | null)[])])}
+        series={series.map((s) => ({ ...s, name: word(s.name), mark: line ?? (s.mark === "slice" ? "column" : s.mark) }))}
+        grain={grain}
+        config={{ ...own, seriesColors: Object.fromEntries(Object.entries(own.seriesColors ?? {}).map(([k, v]) => [word(k), v])) }}
+        name={name}
+        locale={locale}
+        height={height}
+        fill={fill}
+        text={text}
+        onPick={onPick && ((place) => onPick(columns[0], rows.find((r) => String(r[0] ?? "") === place)?.[0]))}
+      />
+    );
+  }
+  return (
+    <SavedChart type={type} columns={columns} rows={steps} config={own} every={!!series} name={name} locale={locale} height={height} fill={fill} text={text} print={print} onPick={onPick} />
+  );
+}

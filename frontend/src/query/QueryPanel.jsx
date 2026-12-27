@@ -53,6 +53,7 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
   const [error, setError] = useState(session.error);
   const [history, setHistory] = useState(getHistory);
   const [tables, setTables] = useState([]);
+  const [tablesKnown, setTablesKnown] = useState(false);
   const [tablesError, setTablesError] = useState(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const phone = usePhone();
@@ -98,7 +99,7 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
 
   const loadTables = useCallback(() => {
     setTablesError(null);
-    api.listTables().then(setTables).catch((e) => setTablesError(e.message || "Request failed"));
+    api.listTables().then(setTables).catch((e) => setTablesError(e.message || "Request failed")).finally(() => setTablesKnown(true));
   }, []);
 
   useEffect(() => {
@@ -517,7 +518,7 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
               </div>
             )}
             <SchemaSidebar
-              tables={tables} tablesError={tablesError} onRetryTables={loadTables}
+              tables={tables} waiting={!tablesKnown} tablesError={tablesError} onRetryTables={loadTables}
               onInsert={(text) => { insertAtCursor(text); setTablesOpen(false); }}
               maskingPolicies={maskingPolicies} onOpenModel={onOpenModel}
             />
@@ -606,9 +607,7 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
               onClick={() => setLimitEnabled(!limitEnabled)}
               style={{
                 ...st.fmtBtn,
-                background: limitEnabled ? "color-mix(in srgb, var(--havn-accent) 15%, transparent)" : undefined,
-                borderColor: limitEnabled ? "var(--havn-accent)" : undefined,
-                color: limitEnabled ? "var(--havn-accent)" : undefined,
+                ...(limitEnabled && { background: "color-mix(in srgb, var(--havn-accent) 15%, transparent)", borderColor: "var(--havn-accent)", color: "var(--havn-accent)" }),
               }}
               title={limitEnabled ? `Auto-limit queries to ${DEFAULT_LIMIT} rows (click to disable)` : `Enable auto-limit to ${DEFAULT_LIMIT} rows`}
               aria-pressed={limitEnabled}

@@ -259,6 +259,67 @@ def test_inside_a_pin_the_rules_are_fingerprinted_once(tmp_path, monkeypatch):
     conn.close()
 
 
+def test_an_answer_that_only_reads_goes_by_one_reading_of_the_rules(tmp_path, monkeypatch):
+    from havn.engine.masking import create_policy, ensure_masking_table
+
+    conn = duckdb.connect(str(tmp_path / "w.duckdb"))
+    conn.execute("CREATE TABLE t AS SELECT 1 AS a")
+    ensure_masking_table(conn)
+    catalog.clear_cache()
+    prints = counted(monkeypatch, catalog, "fingerprint")
+    with catalog.pinned_for_request():
+        for _ in range(4):
+            assert not catalog.get_snapshot(conn, tmp_path).masks
+        assert len(prints) == 1
+        create_policy(conn, schema_name="main", table_name="t", column_name="a", method="redact")
+        # A response that goes on for long does not go by rules from when it began.
+        monkeypatch.setattr(catalog, "REQUEST_PIN_S", -1.0)
+        assert catalog.get_snapshot(conn, tmp_path).masks
+    monkeypatch.undo()
+    with catalog.pinned_for_request():
+        assert catalog.get_snapshot(conn, tmp_path).masks
+    conn.close()
+
+    # In memory two warehouses can go by the same name, so nothing is held.
+    one, other = duckdb.connect(":memory:"), duckdb.connect(":memory:")
+    for con in (one, other):
+        con.execute("CREATE TABLE t AS SELECT 1 AS a")
+        ensure_masking_table(con)
+    create_policy(other, schema_name="main", table_name="t", column_name="a", method="redact")
+    with catalog.pinned_for_request():
+        assert not catalog.get_snapshot(one, None).masks
+        assert catalog.get_snapshot(other, None).masks
+
+
+def test_a_widget_is_run_once_until_something_it_was_read_from_changes(c, shop, policies, monkeypatch):
+    from havn.server.routes import dashboards
+
+    d = made(c, "revenue", "by-customer")
+    first, second = [w["id"] for w in ok(c.get(f"/api/dashboards/{d}"))["widgets"]]
+    ran = counted(monkeypatch, dashboards, "_widget_result")
+
+    def read(who: str = "admin", **body) -> dict:
+        return ok(c.post(f"/api/dashboards/{d}/query-batch", json=body, headers=h(shop, who)))["results"]
+
+    was = read()
+    assert set(was) == {first, second} and len(ran) == 2
+    assert read() == was and len(ran) == 2
+    assert set(read(widgets=[second])) == {second} and len(ran) == 2
+    assert ok(c.post(f"/api/dashboards/{d}/widgets/{first}/query", json={})) == was[first] and len(ran) == 2
+    # Somebody who asks for it gets the warehouse, and what was read stands for the next.
+    read(widgets=[first], fresh=True)
+    assert len(ran) == 3 and read(widgets=[first]) and len(ran) == 3
+
+    # Each person's own, and a rule holds from the reading after it was made.
+    assert read("vi")[second]["rows"] == was[second]["rows"] and len(ran) == 5
+    from havn.engine.masking import create_policy
+
+    cur = policies().cursor()
+    create_policy(cur, schema_name="gold", table_name="sales", column_name="customer", method="redact", exempted_roles=["admin"])
+    cur.close()
+    assert read("vi")[second]["rows"] != was[second]["rows"] and len(ran) == 7
+
+
 def test_what_havn_writes_on_its_own_leaves_the_pages_kept(c, policies, monkeypatch):
     import datetime
 

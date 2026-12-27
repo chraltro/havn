@@ -186,14 +186,15 @@ export function inkOn(color: string): string {
   const pair = /^light-dark\((#\w+), (#\w+)\)$/.exec(color);
   if (pair) return `light-dark(${autoContrast(pair[1])}, ${autoContrast(pair[2])})`;
   if (color === "var(--havn-text)") return "var(--hv-page)";
+  if (color === "var(--havn-accent)") return "var(--havn-on-accent)";
   const mixed = /^color-mix\(in srgb, .+ (\d+)%, var\((--[\w-]+)\)\)$/.exec(color);
   if (mixed) return mixed[2] === "--havn-text" ? "var(--hv-page)" : inkMixed(Number(mixed[1]) / 100);
   const slot = Number(/^var\(--hv-(\d)\)$/.exec(color)?.[1]) - 1;
   return LIGHT[slot] ? `light-dark(${autoContrast(LIGHT[slot])}, ${autoContrast(DARK[slot])})` : INK;
 }
 
-/** The same on a colour mixed with the page, `share` of the way. */
-export const inkMixed = (share: number): string => (share > 0.55 ? INK : "var(--havn-text)");
+/** The same on `color` mixed with the page, `share` of the way. Nearly all of it is read as the colour itself. */
+export const inkMixed = (share: number, color?: string): string => (share > 0.9 && color ? inkOn(color) : share > 0.55 ? INK : "var(--havn-text)");
 
 /** How many times its usual size the text of a chart is. Anything but small and large is the usual size. */
 export const textScale = (size: unknown): number => (size === "small" ? 0.85 : size === "large" ? 1.25 : 1);
@@ -206,6 +207,9 @@ export function surface(background: string | null | undefined): CSSProperties | 
   if (!background) return undefined;
   const ink = autoContrast(background);
   const mix = (share: number) => `color-mix(in srgb, ${ink} ${share}%, ${background})`;
+  const page = typeof document === "undefined" ? "" : getComputedStyle(document.documentElement).colorScheme;
+  // The accent is chosen for the page: on a dark box in a light page it would be dark on dark.
+  const other = page && (ink === "#000" ? page === "dark" : page !== "dark");
   return {
     background,
     color: ink,
@@ -219,5 +223,17 @@ export function surface(background: string | null | undefined): CSSProperties | 
     "--havn-text-dim": mix(62),
     "--havn-border": mix(18),
     "--havn-border-light": mix(26),
+    "--hv-soft": mix(80),
+    "--sv-soft": mix(80),
+    "--sv-surface": background,
+    ...(other
+      ? {
+          "--havn-accent": "var(--hv-1)",
+          "--havn-on-accent": inkOn("var(--hv-1)"),
+          "--sv-line": "var(--hv-1)",
+          "--havn-red": ink === "#000" ? "#b42318" : "#f97066",
+          "--havn-green": ink === "#000" ? "#157347" : "#4ade80",
+        }
+      : {}),
   } as CSSProperties;
 }

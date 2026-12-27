@@ -1,4 +1,5 @@
 import { calendarDate, date, periodText, tickText, type Locale } from "./format";
+import { word } from "./words";
 import type { Cell, ChartConfig, ChartType, Row } from "./types";
 
 /** The number in a cell, or null. DuckDB sends decimals as text. */
@@ -149,6 +150,9 @@ export function readable(name: string): string {
   const words = String(name ?? "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_\s]+/g, " ").trim();
   return words ? words[0].toUpperCase() + words.slice(1) : "";
 }
+
+/** What a column is called where nobody has named it. */
+export const nameOf = (name: string, locale: Locale): string => (name === "previous_period" ? word(locale, "before") : readable(name));
 
 const HOW: Record<string, Record<string, (of: string) => string>> = {
   en: {

@@ -27,6 +27,7 @@ import hashlib
 import json
 import logging
 import threading
+import time
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -676,6 +677,28 @@ def pinned() -> Iterator[None]:
         _pinned.reset(token)
 
 
+#: How long one reading of the rules may serve the request that made it.
+REQUEST_PIN_S = 2.0
+
+_request_pin: ContextVar[dict[tuple[str, str, str], tuple[float, str]] | None] = ContextVar(
+    "havn_governance_request_pin", default=None)
+
+
+@contextmanager
+def pinned_for_request() -> Iterator[None]:
+    """Read the rules once for an answer that only reads.
+
+    Unlike :func:`pinned` it lapses on its own, since a response can go on for
+    as long as somebody listens, and it is kept per warehouse file: a page
+    that compares two branches reads the rules of each.
+    """
+    token = _request_pin.set({})
+    try:
+        yield
+    finally:
+        _request_pin.reset(token)
+
+
 def current_fingerprint(conn: duckdb.DuckDBPyConnection, project_dir: Path | None) -> str:
     """The fingerprint, read once inside :func:`pinned`."""
     return _current_fingerprint(conn, project_dir, _fingerprint_part(conn, "SELECT current_database()"))
@@ -684,11 +707,24 @@ def current_fingerprint(conn: duckdb.DuckDBPyConnection, project_dir: Path | Non
 def _current_fingerprint(conn: duckdb.DuckDBPyConnection, project_dir: Path | None, database: str) -> str:
     held = _pinned.get()
     if held is None:
-        return fingerprint(conn, project_dir)
+        return _for_request(conn, project_dir, database)
     key = (str(project_dir) if project_dir else "", database)
     if key not in held:
         held[key] = fingerprint(conn, project_dir)
     return held[key]
+
+
+def _for_request(conn: duckdb.DuckDBPyConnection, project_dir: Path | None, database: str) -> str:
+    held = _request_pin.get()
+    file = "" if held is None else _fingerprint_part(
+        conn, "SELECT path FROM duckdb_databases() WHERE database_name = current_database()")
+    if file in ("", "-", "None"):  # in memory, where two warehouses can go by one name
+        return fingerprint(conn, project_dir)
+    key = (str(project_dir) if project_dir else "", database, file)
+    hit = held.get(key)
+    if hit is None or time.monotonic() - hit[0] > REQUEST_PIN_S:
+        hit = held[key] = (time.monotonic(), fingerprint(conn, project_dir))
+    return hit[1]
 
 
 def get_snapshot(

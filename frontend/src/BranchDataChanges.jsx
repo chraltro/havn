@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
+import Waiting from "./Waiting";
 import { api } from "./api";
 import { btn } from "./buttonStyle";
 
@@ -93,7 +94,7 @@ export default function BranchDataChanges({ addOutput }) {
   }
 
   if (!status) {
-    return <div style={st.dim}>{error ? <span style={st.bad}>{error}</span> : "Loading the branch…"}</div>;
+    return <div style={st.dim}>{error ? <span style={st.bad}>{error}</span> : <Waiting label="Loading the branch" />}</div>;
   }
   if (!status.active) {
     return (

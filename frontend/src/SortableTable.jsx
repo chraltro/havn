@@ -2,6 +2,7 @@ import React, { useState, useMemo, useRef, useCallback, useEffect } from "react"
 import { typeDisplay, inferTypeDisplay, dbTypeToCategory, inferColumnType, TYPE_NUMBER, isIdentifierLikeName, TYPE_TEXT } from "./table/columnTypes";
 import { compareValues, downloadCSV, formatCell, numFmt } from "./table/cells";
 import { buildGroupTree } from "./table/grouping";
+import { ruleColor, ruleStyle } from "./charts/rules";
 import { S } from "./table/styles";
 import { TableToolbar } from "./table/TableToolbar";
 import { PinMenu } from "./table/PinMenu";
@@ -540,48 +541,14 @@ export default function SortableTable({
     const pinInfo = pinnedOffsets[ci];
 
     // Conditional formatting: check rules for this column/value
-    let condBg = null;
-    if (conditionalRules?.length > 0 && value !== null && value !== undefined) {
-      const n = Number(value);
-      const colName = columns[ci];
-      if (!isNaN(n)) {
-        for (const rule of conditionalRules) {
-          // Match if rule targets this column (by name) or applies to all (empty column)
-          if (rule.column && rule.column !== colName) continue;
-          const rv = Number(rule.value);
-          if (isNaN(rv)) continue;
-          let match = false;
-          switch (rule.op) {
-            case ">": match = n > rv; break;
-            case "<": match = n < rv; break;
-            case ">=": match = n >= rv; break;
-            case "<=": match = n <= rv; break;
-            case "=": match = n === rv; break;
-            default: break;
-          }
-          if (match) {
-            condBg = rule.bgColor || "#22c55e";
-            break;
-          }
-        }
-      }
-    }
+    const condBg = ruleColor(conditionalRules, [columns[ci]], value);
 
     const style = {
       ...S.td,
       textAlign: isNumeric ? "right" : "left",
       whiteSpace: wrapText ? "normal" : "nowrap",
-      backgroundColor: condBg
-        ? condBg + "33" // 20% opacity background
-        : isCopied
-          ? "rgba(99,102,241,0.2)"
-          : isOddRow
-            ? "rgba(128,128,128,0.04)"
-            : "transparent",
-      // Mostly the theme's text colour: the rule's own colour on a tint of
-      // itself is close to unreadable in the light themes.
-      color: condBg ? `color-mix(in srgb, ${condBg} 30%, var(--havn-text))` : undefined,
-      fontWeight: condBg ? 600 : undefined,
+      backgroundColor: isCopied ? "rgba(99,102,241,0.2)" : isOddRow ? "rgba(128,128,128,0.04)" : "transparent",
+      ...ruleStyle(condBg),
       transition: isCopied ? "background-color 0.5s" : undefined,
       width: hasFixedWidths ? fixedWidths[ci] : undefined,
       minWidth: hasFixedWidths ? fixedWidths[ci] : undefined,

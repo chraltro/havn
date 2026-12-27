@@ -12,11 +12,13 @@ from havn.server.deps import (
     DbConnReadOnly,
     DETAILS_KEPT_BACK,
     _counts_withheld,
+    _checks_without_details,
     _details_withheld,
     _discover_models_cached,
     _get_config,
     _get_project_dir,
     _governed_tables,
+    _is_governed,
     _require_permission,
     ensure_meta_table,
 )
@@ -231,8 +233,10 @@ def get_alert_history(
     request: Request, conn: DbConnReadOnly, limit: int = 50
 ) -> list[dict]:
     """Get alert history."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     ensure_meta_table(conn)
+    # An alert quotes the error or the check it was sent for, and names a table or a whole pipeline.
+    governed, noted = _is_governed(user, conn), _details_withheld(user, conn)
     rows = conn.execute(
         """
         SELECT alert_type, channel, target, message, status, sent_at, error
@@ -247,7 +251,7 @@ def get_alert_history(
             "alert_type": r[0],
             "channel": r[1],
             "target": r[2],
-            "message": r[3],
+            "message": DETAILS_KEPT_BACK if governed and ("." not in str(r[2]) or noted(r[2])) else r[3],
             "status": r[4],
             "sent_at": str(r[5]) if r[5] else None,
             "error": r[6],
@@ -325,7 +329,7 @@ def list_contracts(request: Request) -> list[dict]:
 @router.post("/api/contracts/run")
 def run_contracts_endpoint(request: Request, conn: DbConn) -> dict:
     """Run all data contracts and return results."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.contracts import run_contracts
 
     contracts_dir = _get_project_dir() / "contracts"
@@ -334,7 +338,7 @@ def run_contracts_endpoint(request: Request, conn: DbConn) -> dict:
         "total": len(results),
         "passed": sum(1 for r in results if r.passed),
         "failed": sum(1 for r in results if not r.passed),
-        "results": [
+        "results": _checks_without_details(_details_withheld(user, conn), [
             {
                 "contract_name": r.contract_name,
                 "model": r.model,
@@ -357,7 +361,7 @@ def run_contracts_endpoint(request: Request, conn: DbConn) -> dict:
                 ],
             }
             for r in results
-        ],
+        ]),
     }
 
 
@@ -366,10 +370,10 @@ def get_contracts_history(
     request: Request, conn: DbConnReadOnly
 ) -> list[dict]:
     """Get recent contract evaluation history."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.contracts import get_contract_history
 
-    return get_contract_history(conn, limit=100)
+    return _checks_without_details(_details_withheld(user, conn), get_contract_history(conn, limit=100))
 
 
 @router.get("/api/contracts/{model_name}/history")
@@ -377,10 +381,11 @@ def get_contract_model_history(
     request: Request, model_name: str, conn: DbConnReadOnly
 ) -> list[dict]:
     """Get contract evaluation history for a specific model with trends."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.contracts import get_contract_model_history
 
-    return get_contract_model_history(conn, model_name, limit=50)
+    return _checks_without_details(_details_withheld(user, conn),
+                                   get_contract_model_history(conn, model_name, limit=50))
 
 
 # --- Anomaly Detection ---

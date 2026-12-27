@@ -24,6 +24,8 @@ const WORDS = {
   middle_half: { nb: "Midterste halvdel", en: "Middle half" },
   range: { nb: "Fra og til", en: "Range" },
   against: { nb: "mot {name}", en: "vs {name}" },
+  before: { nb: "perioden før", en: "previous period" },
+  beside: { nb: "{first}. I grått: {others}.", en: "{first}. In grey: {others}." },
   target: { nb: "Mål", en: "Target" },
   of_first: { nb: "Av første", en: "Of the first" },
   share: { nb: "Andel", en: "Share" },

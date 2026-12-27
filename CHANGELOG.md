@@ -6,8 +6,52 @@ All notable changes to havn are documented in this file.
 
 ## [0.8.5] - 2026-12-27
 
+### Security
+
+- **What havn notes about a table follows its masks and row policies on every
+  page.** Run history kept row counts and error texts of a protected table back
+  from a reader the rules apply to, and an error text can quote a value. The
+  same facts reached that reader through the live view of a run, job runs,
+  contracts, alerts, deploys, versions, pull request builds and their metric
+  values, diffs, the schedule history, live models, change feeds and the
+  Performance page. They are kept back there too, and a dash stands where a
+  number was. A model that was never built counts as protected, since what it
+  reads is not known yet. A test now asks every address that answers a read and
+  fails when one tells more than it should.
+- **Starting fresh never deletes the accounts.** On a sample project with
+  sign-in turned on, an editor could press Start fresh and delete the
+  warehouse with every account in it, the administrator's included. Nobody
+  could sign in after that. The server now refuses while the warehouse holds
+  accounts, and while something is running, and the button is not shown.
+  `havn clear` on the command line still does it, and says so first.
+- **Somebody else signing in on the same browser starts with a clean page.**
+  The last query result, the query history, run output, the assistant's
+  conversation and open drafts of the person before were still there, with
+  values the next one may not be allowed to read. Signing in again as the same
+  person keeps the drafts and the history.
+
 ### Fixed
 
+- **A chart is the same picture in the engineer view and the simple view.** A
+  donut picked in the engineer view was drawn as a pie in the simple view, and
+  so it went for grouped, stacked, area, combo and other types: the simple
+  view had seven forms and turned the rest into the nearest one. Settings such
+  as decimals, axis limits, number labels and reference lines were dropped on
+  the way, any setting of 0 was dropped in both, and a gauge, heatmap or radar
+  over a saved answer lost its type when it was saved. Both views now draw with
+  the same components, a chart that the numbers do not fit says what it is
+  shown as, and a test compares every chart type and setting in the two.
+- **A donut with one slice keeps its hole**, and says whose slice it is.
+- **Clicking a bar or a column filters the dashboard in every chart** that has
+  a name per mark. Charts of an answer with two numbers ignored the click.
+- **The box with the numbers at the pointer stays inside its widget.** Near the
+  edge it was cut off in the middle of a number.
+- **Nothing is said to be missing before it is known.** While lists were on
+  their way, or when they could not be read, pages said "No tables yet", "No
+  files found", "0 models" or "No masking policies configured".
+- **A button that can be on or off has the page's own look when it is off**:
+  Edit on a dashboard, the row limit on the Query page and the choices in the
+  schedule editor stood in the browser's grey.
 - **Typing in the code editor no longer loses or reorders letters.** In the
   file editor, the model notebook and notebook cells, text typed quickly, or
   on a slow machine, could come out with letters missing or in the wrong
@@ -44,7 +88,14 @@ All notable changes to havn are documented in this file.
   it would delete before it asks.
 - **A finished run from before the page was opened shows no success card.**
   A failed one still does.
-- **Two job descriptions in a new project are valid YAML again.**
+- **Two job descriptions in a new project are valid YAML again**, and so is
+  `project.yml` after starting fresh in a project with a quote in its name.
+- **Stopping a query early works for a report tool on the PostgreSQL port.** A
+  cancel that came while havn was still planning the statement, as it often is
+  for the first query on a connection, was dropped, and the query ran on to
+  its time limit.
+- A run refused by the check before the build no longer stands in the way of
+  restoring an interrupted deploy: it built nothing.
 - A view no longer shows "0 rows" in the editor's status line. A stored theme
   name that no theme has falls back to the default instead of dressing the
   page and the editor differently. Secondary text and the accent, green, red
@@ -52,6 +103,16 @@ All notable changes to havn are documented in this file.
 
 ### Changed
 
+- **Pages open without a loading text.** The code of every page is fetched
+  while the browser is idle, and a page's data is asked for when the pointer
+  or a finger reaches its link. What still takes a moment shows an outline
+  after 0.4 seconds. On a local server most pages of the engineer view open in
+  under 0.2 seconds, where they took 0.2 to 0.6.
+- **A dashboard asks for its widgets in batches, the first screen first**, and
+  keeps the results until the data, the rules or the project change, for ten
+  minutes at most. A dashboard of 25 widgets that took 2.5 seconds on every
+  visit takes 0.3 on the second. Refresh reads the warehouse again. The access
+  rules are read once per page and not once per widget.
 - **An answer in the simple view says which table holds its numbers**, for
   Excel, Power BI and Tableau, with a link to the page that shows how to
   connect. An account that may open the engineer view also gets a link to the

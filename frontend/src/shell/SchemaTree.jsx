@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { clickable } from "../a11y";
 import { isSystemSchema, schemaCompare } from "../schemaOrder";
+import Waiting from "../Waiting";
 
 /* ------------------------------------------------------------------ */
 /* Schema tree (sidebar)                                               */
@@ -15,7 +16,7 @@ function groupBySchema(tables) {
   return schemas;
 }
 
-export function SchemaTree({ tables, selectedTable, onSelectTable, filter, loadFailed }) {
+export function SchemaTree({ tables, selectedTable, onSelectTable, filter, loadFailed, waiting }) {
   const allSchemas = groupBySchema(tables);
   // Apply filter to table names
   const schemas = {};
@@ -55,6 +56,7 @@ export function SchemaTree({ tables, selectedTable, onSelectTable, filter, loadF
     }
   }, [selectedTable]);
 
+  if (tables.length === 0 && waiting) return <div style={stStyles.empty}><Waiting label="Loading tables" /></div>;
   if (tables.length === 0) {
     // After a failed load the error above says what happened; "No tables
     // yet" under it would contradict it.
@@ -77,7 +79,7 @@ export function SchemaTree({ tables, selectedTable, onSelectTable, filter, loadF
               <span style={{ ...stStyles.arrow, transform: expanded[schema] ? "rotate(0deg)" : "rotate(-90deg)" }}>
                 {"▾"}
               </span>
-              <span style={{ ...stStyles.schemaName, color: sys ? "var(--havn-text-dim)" : undefined }}>{schema}</span>
+              <span style={{ ...stStyles.schemaName, ...(sys && { color: "var(--havn-text-dim)" }) }}>{schema}</span>
               <span style={stStyles.schemaCount}>{schemas[schema].length}</span>
             </div>
             {expanded[schema] && schemas[schema].map((t) => {

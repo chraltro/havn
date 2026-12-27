@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { useCopy } from "../context";
 import type { Form, Grain, Order, Size, Tile as TileData } from "../dashboards";
+import type { StringId } from "../strings";
 import { UNSIZED, coloured } from "../tileLook";
 import { animate, reducedMotion, TRAVEL_MS } from "../motion";
+import { surface } from "../../charts/style";
 import Button, { ButtonLink } from "./Button";
 import Tile, { PeriodNote, TileBody, TrustLine } from "./Tile";
 import TileLook from "./TileLook";
@@ -154,13 +156,15 @@ function EditedName({ tile, rename }: { tile: TileData; rename: Edits["rename"] 
   );
 }
 
+const OTHER = "other";
+
 function EditedTile({ tile, at, total, edits, handle, editor }: { tile: TileData; at: number; total: number; edits: Edits; handle: ReactNode; editor?: string | null }) {
   const { locale, t } = useCopy();
   const [sure, setSure] = useState(false);
   const [look, setLook] = useState(false);
   const title = tile.title || t("form.figure");
   return (
-    <article className="sv-tile">
+    <article className="sv-tile" style={surface(tile.background)}>
       <div className="sv-tile-head">
         {handle}
         <EditedName tile={tile} rename={edits.rename} />
@@ -171,9 +175,15 @@ function EditedTile({ tile, at, total, edits, handle, editor }: { tile: TileData
             <span className="sv-sr">{t("tile.form")}</span>
             <select
               className="sv-btn sv-btn-row"
-              value={tile.form}
+              value={tile.made && !tile.made.usual ? OTHER : tile.form}
               onChange={(e) => edits.form(tile.id, e.target.value as Form)}
             >
+              {/* Picked in the engineer view: it is what the tile is now, until something here is chosen instead. */}
+              {tile.made && !tile.made.usual && (
+                <option value={OTHER} disabled>
+                  {t(`chart_type.${tile.made.chart_type}` as StringId)}
+                </option>
+              )}
               {tile.forms.map((f) => (
                 <option key={f} value={f}>
                   {t(`form.${f}`)}

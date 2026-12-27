@@ -4,6 +4,20 @@ import { hasQuery } from "./widgetSource";
 
 const DashboardContext = createContext(null);
 
+/** How many widgets one request asks for. */
+const AT_A_TIME = 8;
+
+// The last result of each widget under the filters, parameters and dates it was
+// read with, so that a dashboard opened again is drawn before it is read again.
+const lastResults = new Map();
+const MOST_KEPT = 300;
+
+function keepResult(key, result) {
+  lastResults.delete(key);
+  lastResults.set(key, result);
+  if (lastResults.size > MOST_KEPT) lastResults.delete(lastResults.keys().next().value);
+}
+
 const MAX_UNDO = 30;
 
 // Undo covers what PUT /api/dashboards/{id} can write back: the dashboard's
@@ -164,75 +178,74 @@ export function DashboardProvider({ children }) {
     return filters;
   }, [globalFilters, crossFilter]);
 
-  // Query a single widget
-  const refreshWidget = useCallback(async (widgetId) => {
-    if (!dashboard) return;
-    setWidgetData(prev => ({
-      ...prev,
-      [widgetId]: { ...prev[widgetId], loading: true, error: null },
-    }));
-    const startTime = Date.now();
-    try {
-      const result = await api.queryWidget(dashboard.id, widgetId, _buildFilters(), parameters, period);
-      const duration = Date.now() - startTime;
-      setWidgetData(prev => ({
-        ...prev,
-        [widgetId]: { ...result, loading: false, error: result.error || null, _fetchedAt: new Date().toISOString(), _queryDuration: duration },
-      }));
-    } catch (e) {
-      const duration = Date.now() - startTime;
-      setWidgetData(prev => ({
-        ...prev,
-        [widgetId]: { columns: [], rows: [], row_count: 0, loading: false, error: e.message, _queryDuration: duration },
-      }));
-    }
-  }, [dashboard, _buildFilters, parameters, period]);
-
-  // Batch query all widgets. Responses can arrive out of order when filters
-  // change mid-flight, so each call takes a sequence number and only the
-  // latest one is allowed to write results.
-  const batchSeqRef = useRef(0);
-  const refreshAll = useCallback(async () => {
-    if (!dashboard) return;
-    const seq = ++batchSeqRef.current;
-    // Mark all as loading
-    const loadingState = {};
-    for (const w of dashboard.widgets || []) {
-      if (hasQuery(w)) {
-        loadingState[w.id] = { ...widgetData[w.id], loading: true, error: null };
+  // Ask for the results of `ids`, a screenful at a time from the top, so that
+  // what is looked at first is there first. Answers can arrive out of order
+  // when a filter changes under way: only the last question asked about a
+  // widget may write its result. `fresh` reads the warehouse again even when
+  // nothing in it has changed.
+  const askedRef = useRef({});
+  const askFor = useCallback(async (ids, { fresh = false } = {}) => {
+    if (!dashboard || !ids.length) return;
+    const id = dashboard.id;
+    const filters = _buildFilters();
+    const about = JSON.stringify([id, filters, parameters, period]);
+    const seq = (askedRef.current.last = (askedRef.current.last || 0) + 1);
+    for (const w of ids) askedRef.current[w] = seq;
+    setWidgetData(prev => {
+      const next = { ...prev };
+      // What it showed the last time stands until the new answer is there.
+      for (const w of ids) next[w] = { ...(prev[w]?.columns ? prev[w] : lastResults.get(`${about}|${w}`)), loading: true, error: null };
+      return next;
+    });
+    const write = (entries) => setWidgetData(prev => {
+      const next = { ...prev };
+      for (const [w, result] of entries) if (askedRef.current[w] === seq) next[w] = { ...next[w], ...result, loading: false };
+      return next;
+    });
+    const place = Object.fromEntries((dashboard.widgets || []).map(w => [w.id, (w.position?.y ?? 0) * 100 + (w.position?.x ?? 0)]));
+    const sorted = [...ids].sort((a, b) => (place[a] ?? 0) - (place[b] ?? 0));
+    const parts = [];
+    for (let at = 0; at < sorted.length; at += AT_A_TIME) parts.push(sorted.slice(at, at + AT_A_TIME));
+    const ask = async (widgets) => {
+      const started = Date.now();
+      try {
+        const { results = {} } = await api.queryDashboardBatch(id, filters, parameters, period, { widgets, fresh });
+        const fetchedAt = new Date().toISOString();
+        write(widgets.map(w => {
+          const result = results[w];
+          if (!result) return [w, {}];
+          if (!result.error) keepResult(`${about}|${w}`, result);
+          return [w, { ...result, error: result.error || null, _fetchedAt: result.read_at || fetchedAt, _queryDuration: result.duration_ms ?? Date.now() - started }];
+        }));
+      } catch (e) {
+        write(widgets.map(w => [w, { columns: [], rows: [], row_count: 0, error: e.message || "The query failed", _queryDuration: Date.now() - started }]));
       }
-    }
-    setWidgetData(prev => ({ ...prev, ...loadingState }));
+    };
+    await ask(parts[0]);
+    await Promise.all(parts.slice(1).map(ask));
+  }, [dashboard, _buildFilters, parameters, period]);
+  const askForRef = useRef(askFor);
+  askForRef.current = askFor;
 
-    const batchStart = Date.now();
-    try {
-      const batch = await api.queryDashboardBatch(dashboard.id, _buildFilters(), parameters, period);
-      if (seq !== batchSeqRef.current) return; // a newer refresh owns the state
-      const batchDuration = Date.now() - batchStart;
-      const results = batch.results || {};
-      setWidgetData(prev => {
-        const next = { ...prev };
-        for (const [wid, result] of Object.entries(results)) {
-          next[wid] = { ...result, loading: false, _fetchedAt: new Date().toISOString(), _queryDuration: batchDuration };
-        }
-        return next;
-      });
-    } catch (e) {
-      console.error("Batch query failed:", e);
-      if (seq !== batchSeqRef.current) return;
-      // Clear the spinners and surface the failure — otherwise every widget
-      // stays "loading" forever after a network blip.
-      setWidgetData(prev => {
-        const next = { ...prev };
-        for (const w of dashboard.widgets || []) {
-          if (hasQuery(w) && next[w.id]) {
-            next[w.id] = { ...next[w.id], loading: false, error: e.message || "Batch query failed" };
-          }
-        }
-        return next;
-      });
+  // Refresh one widget. Widgets ask as they mount, so those asked for in the same moment go together.
+  const waitingRef = useRef(null);
+  const refreshWidget = useCallback((widgetId, { fresh = false } = {}) => {
+    if (fresh) return askForRef.current([widgetId], { fresh });
+    if (!waitingRef.current) {
+      const ids = [];
+      waitingRef.current = { ids, done: Promise.resolve().then(() => {
+        waitingRef.current = null;
+        return askForRef.current(ids);
+      }) };
     }
-  }, [dashboard, _buildFilters, parameters, period, widgetData]);
+    waitingRef.current.ids.push(widgetId);
+    return waitingRef.current.done;
+  }, []);
+
+  const refreshAll = useCallback(
+    ({ fresh = false } = {}) => askFor((dashboard?.widgets || []).filter(hasQuery).map(w => w.id), { fresh }),
+    [dashboard, askFor],
+  );
 
   // Sync filter state to URL search params
   const syncFiltersToUrl = useCallback((filters) => {
@@ -329,7 +342,7 @@ export function DashboardProvider({ children }) {
     if (autoRefresh > 0 && dashboard) {
       refreshTimerRef.current = setInterval(() => {
         if (!document.hidden) {
-          refreshAllRef.current();
+          refreshAllRef.current({ fresh: true });
         }
       }, autoRefresh * 1000);
     }

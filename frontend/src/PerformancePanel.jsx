@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Waiting from "./Waiting";
 import { api } from "./api";
 import ExplainPanel from "./ExplainPanel";
 import WideTable from "./WideTable";
@@ -399,7 +400,7 @@ function ModelDetail({ model, onBack, onState, busy }) {
   };
 
   if (error) return <div style={st.error}>{error}</div>;
-  if (!data) return <div style={st.dim}>Loading...</div>;
+  if (!data) return <div style={st.dim}><Waiting /></div>;
   const ok = (data.history || []).filter((h) => h.status === "success");
   const durs = ok.map((h) => Number(h.duration_ms || 0)).sort((a, b) => a - b);
   const median = durs.length ? durs[Math.floor(durs.length / 2)] : null;
@@ -530,7 +531,7 @@ export default function PerformancePanel() {
             <option value={30}>30 days</option>
             <option value={90}>90 days</option>
           </select>
-          <button style={st.ghostBtn} onClick={load} disabled={loading}>{loading ? "Loading..." : "Refresh"}</button>
+          <button style={st.ghostBtn} onClick={load} disabled={loading}>Refresh</button>
         </div>
         {summary?.settings && (
           <span style={st.dim}>
@@ -546,7 +547,7 @@ export default function PerformancePanel() {
         {model ? (
           <ModelDetail model={model} onBack={() => { setModel(null); load(); }} onState={onState} busy={busy} />
         ) : !summary ? (
-          <div style={st.dim}>{loading ? "Loading..." : ""}</div>
+          <div style={st.dim}>{loading ? <Waiting /> : ""}</div>
         ) : (
           <div className="havn-one-col" style={st.grid}>
             <div style={st.col}>

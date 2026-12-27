@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Waiting from "./Waiting";
 import { api } from "./api";
 import { useCan } from "./AuthContext";
 import WideTable from "./WideTable";
@@ -55,11 +56,11 @@ function describeEvent(evt) {
   const d = evt.data || {};
   switch (evt.type) {
     case "advance":
-      return { tone: "dim", text: `${d.source} +${d.rows} row${d.rows === 1 ? "" : "s"} (watermark ${d.watermark})` };
+      return { tone: "dim", text: d.rows == null ? `${d.source} got new rows` : `${d.source} +${d.rows} row${d.rows === 1 ? "" : "s"} (watermark ${d.watermark})` };
     case "refresh":
       if (d.status === "built") {
         const lag = d.lag_ms !== null && d.lag_ms !== undefined ? ` · lag ${fmtLag(d.lag_ms / 1000)}` : "";
-        return { tone: "ok", text: `${d.model} refreshed · ${d.events} event${d.events === 1 ? "" : "s"} · ${d.duration_ms}ms${lag}` };
+        return { tone: "ok", text: `${d.model} refreshed${d.events == null ? "" : ` · ${d.events} event${d.events === 1 ? "" : "s"}`} · ${d.duration_ms}ms${lag}` };
       }
       return { tone: "bad", text: `${d.model} ${d.status === "assertion_failed" ? "failed a check" : "failed"}: ${d.error || ""}` };
     case "state":
@@ -252,7 +253,7 @@ export default function LivePanel() {
 
       <div style={st.body}>
         {!status ? (
-          <div style={st.dim}>Loading…</div>
+          <div style={st.dim}><Waiting /></div>
         ) : models.length === 0 ? (
           <EmptyState runner={runner} />
         ) : (
@@ -357,9 +358,9 @@ export default function LivePanel() {
                         <tr key={s.source}>
                           <td style={st.td}>
                             <div style={st.modelName}>{s.source}</div>
-                            <div style={st.sub}>{s.kind === "model" ? `live model · ${s.rows_total.toLocaleString()} events applied` : `landing · ${s.rows_total.toLocaleString()} rows`}</div>
+                            <div style={st.sub}>{s.kind === "model" ? s.rows_total == null ? "live model" : `live model · ${s.rows_total.toLocaleString()} events applied` : s.rows_total == null ? "landing" : `landing · ${s.rows_total.toLocaleString()} rows`}</div>
                           </td>
-                          <td style={{ ...st.td, ...st.num, ...st.mono }}>{s.watermark.toLocaleString()}</td>
+                          <td style={{ ...st.td, ...st.num, ...st.mono }}>{s.watermark?.toLocaleString() ?? "–"}</td>
                           <td style={{ ...st.td, ...st.num, ...st.mono }}>{s.events_per_second.toLocaleString()}</td>
                           <td style={st.td}>{fmtAgo(s.advanced_at, nowMs)}</td>
                         </tr>

@@ -6,6 +6,7 @@ import Button, { ButtonLink } from "../parts/Button";
 import Disclosure from "../parts/Disclosure";
 import Heading from "../parts/Heading";
 import LoadState from "../parts/LoadState";
+import Waiting from "../../Waiting";
 import Mark from "../parts/Mark";
 import type { StringId } from "../strings";
 import { useLoad } from "./useLoad";
@@ -117,7 +118,7 @@ export default function Connect() {
                   </button>
                 </p>
               ) : (
-                <p role="status">{t("connect.tableau_loading")}</p>
+                <Waiting label={t("connect.tableau_loading")} />
               )
             ) : all.length === 0 ? (
               <p>{t("connect.tableau_none")}</p>

@@ -55,6 +55,17 @@ describe("HomePanel", () => {
     expect(runLabel({ model_count: 6, target: "bronze.x" })).toBe("6 steps");
   });
 
+  it("offers to start fresh only where the server would do it", async () => {
+    getHome.mockResolvedValue({ ...HOME, is_sample: true, can_start_fresh: false });
+    renderHome();
+    await screen.findByText(/sample earthquake project/);
+    expect(screen.queryByText("Start fresh")).toBeNull();
+    getHome.mockResolvedValue({ ...HOME, is_sample: true, can_start_fresh: true });
+    const h = renderHome();
+    fireEvent.click(await screen.findByText("Start fresh"));
+    expect(h.onClearSample).toHaveBeenCalled();
+  });
+
   it("formats durations and sizes", () => {
     expect(fmtDuration(38)).toBe("38 ms");
     expect(fmtDuration(108000)).toBe("1m 48s");

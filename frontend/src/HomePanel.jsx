@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
+import Waiting from "./Waiting";
 import { api } from "./api";
 import { btn } from "./buttonStyle";
 import { useCan } from "./AuthContext";
@@ -113,7 +114,7 @@ export default function HomePanel({
       </div>
     );
   }
-  if (!data) return <div className="havn-page" style={s.page}><div style={s.dim}>Loading…</div></div>;
+  if (!data) return <div className="havn-page" style={s.page}><div style={s.dim}><Waiting /></div></div>;
   if (!data.has_data) return firstRun;
 
   const t = data.tiles;
@@ -126,7 +127,7 @@ export default function HomePanel({
       {data.is_sample && (
         <div style={s.banner}>
           <span>You're running the sample earthquake project.</span>
-          {can("write") && <button style={s.btn} onClick={onClearSample}>Start fresh</button>}
+          {data.can_start_fresh && can("write") && <button style={s.btn} onClick={onClearSample}>Start fresh</button>}
         </div>
       )}
 

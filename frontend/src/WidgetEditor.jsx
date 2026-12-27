@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import Waiting from "./Waiting";
 import { api } from "./api";
 import { useDashboard } from "./DashboardContext";
 import { describedBy, isLinked } from "./widgetSource";
@@ -2075,7 +2076,7 @@ function PreviewArea({ previewing, previewError, previewData, widgetType, chartT
     if (mode === "visual" && !hasTable) return <div style={st.previewCenter}><div style={st.previewEmpty}><span style={{ fontSize: 32 }}>👈</span><div>{tr("Pick a table to get started")}</div></div></div>;
     if (mode === "visual" && !hasColumns) return <div style={st.previewCenter}><div style={st.previewEmpty}><span style={{ fontSize: 32 }}>✓</span><div>{tr("Now select some columns")}</div></div></div>;
     if (mode === "sql") return <div style={st.previewCenter}><div style={st.previewEmpty}><span style={{ fontSize: 32 }}>⌨</span><div>{tr("Write a query and press Ctrl+Enter")}</div></div></div>;
-    return <div style={st.previewCenter}>{tr("Loading...")}</div>;
+    return <div style={st.previewCenter}><Waiting label={tr("Loading")} /></div>;
   }
 
   const { columns, rows } = previewData;

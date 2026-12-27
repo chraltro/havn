@@ -14,6 +14,7 @@ from havn.server.deps import (
     DbConnReadOnly,
     DbConnReadOnlyOptional,
     DETAILS_KEPT_BACK,
+    _checks_without_details,
     _counts_withheld,
     _details_withheld,
     _discover_models_cached,
@@ -276,9 +277,10 @@ def _selection_warnings(conn, req: TransformRequest) -> dict | None:
 def run_diff_endpoint(request: Request, req: DiffRequest, conn: DbConn) -> list[dict]:
     """Diff models: compare SQL output against materialized tables.
 
-    Counts and schema changes are returned to everyone with read access.
-    Sample rows are raw model output, so they are withheld from a user that
-    masking or row policies apply to on that model.
+    Schema changes are returned to everyone with read access. Sample rows
+    are raw model output, so they are withheld from a user that masking or
+    row policies apply to on that model, and the counts are of every row, so
+    they are withheld where a row policy applies.
     """
     user = _require_permission(request, "read")
     from havn.engine.diff import diff_models
@@ -296,16 +298,18 @@ def run_diff_endpoint(request: Request, req: DiffRequest, conn: DbConn) -> list[
             full=req.full,
             mode=req.mode,
         )
+        uncounted = _counts_withheld(user, conn)
         return [
             {
                 "model": r.model,
-                "added": r.added,
-                "removed": r.removed,
-                "modified": r.modified,
-                "total_before": r.total_before,
-                "total_after": r.total_after,
+                "counts_withheld": uncounted(r.model),
+                "added": None if uncounted(r.model) else r.added,
+                "removed": None if uncounted(r.model) else r.removed,
+                "modified": None if uncounted(r.model) else r.modified,
+                "total_before": None if uncounted(r.model) else r.total_before,
+                "total_after": None if uncounted(r.model) else r.total_after,
                 "is_new": r.is_new,
-                "error": r.error,
+                "error": DETAILS_KEPT_BACK if r.error and withheld else r.error,
                 "schema_changes": [
                     {
                         "column": sc.column,
@@ -1016,7 +1020,8 @@ def run_check(request: Request, conn_opt: DbConnReadOnlyOptional = None) -> dict
                         "model": model.full_name,
                         "expression": "(all)",
                         "passed": False,
-                        "detail": str(e),
+                        "detail": DETAILS_KEPT_BACK
+                        if _samples_withheld(user, conn, model.full_name, _governed_relation) else str(e),
                     })
 
     # Run YAML contracts from contracts/ directory
@@ -1048,6 +1053,7 @@ def run_check(request: Request, conn_opt: DbConnReadOnlyOptional = None) -> dict
                     "error": str(e),
                     "assertions": [],
                 })
+        contract_results = _checks_without_details(_details_withheld(user, conn), contract_results)
 
     validation_passed = not any(e.severity == "error" for e in errors)
     assertions_passed = all(ar["passed"] for ar in assertion_results)

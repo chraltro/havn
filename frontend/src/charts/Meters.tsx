@@ -1,4 +1,4 @@
-import { numberIn } from "./columns";
+import { along, numberIn } from "./columns";
 import { number } from "./format";
 import type { Drawing } from "./Frame";
 import { cut, names, nearest, roles, wedge, wide, widest, type Input } from "./plot";
@@ -67,10 +67,14 @@ export function progress(input: Input, width: number, height: number): Drawing |
   const { config, num, text, locale, rows } = input;
   const found = first(input);
   if (!found) return need(input);
-  const goal = numberIn(config.max) ?? (Math.max(...found.all) || 100);
+  const second = rows.length === 1 ? roles(input).numeric.find((i) => i > found.column && numberIn(rows[0][i])) : undefined;
+  const set = numberIn(config.max) ?? numberIn(config.target);
+  const goal = set ?? (second === undefined ? Math.max(...found.all) || 100 : Math.abs(numberIn(rows[0][second])!));
   const name = input.columns[found.column];
   const { other } = roles(input);
-  const label = other.length && rows[0][other[0]] !== null ? String(rows[0][other[0]]) : name;
+  const own = other.length && rows[0][other[0]] !== null ? along(locale, input.cols[other[0]], rows, config, name).full[0] : name;
+  // The other number of the row is the goal, and says what it is.
+  const label = set === null && second !== undefined ? `${own} ${word(locale, "against", { name: input.columns[second] })}` : own;
   const share = goal > 0 ? Math.abs(found.value) / goal : 0;
   const said = number(locale, share, { style: "percent", maximumFractionDigits: 0 });
   const size = Math.max(text, Math.min(26, height / 4));

@@ -408,6 +408,8 @@ class Session:
         self._portals: dict[str, Portal] = {}
         self._skip = False
         self._busy = None            # the watch over the DuckDB cursor this connection waits on, for a cancel request
+        self._answering = False      # whether a message is being carried out, so a cancel request is about something
+        self._cancel_asked = False   # a cancel request that came before the statement had reached DuckDB
         self._lock = threading.Lock()
 
     # -- bytes -------------------------------------------------------------
@@ -458,6 +460,7 @@ class Session:
         self._send(b"E", body + b"\x00")
 
     def _ready(self) -> None:
+        self._end_answer()
         self._send(b"Z", self._tx.encode())
         self._flush()
 
@@ -740,12 +743,14 @@ class Session:
 
     def _serve(self) -> None:
         while True:
+            self._answers(False)
             self._await_message()
             kind = self._read(1)
             length = struct.unpack(">i", self._read(4))[0]
             if length < 4 or length > MAX_MESSAGE:
                 raise Disconnect("message too long")
             body = self._read(length - 4)
+            self._answers(True)
             if kind == b"X":
                 return
             if kind == b"Q":
@@ -872,12 +877,30 @@ class Session:
         watch = _Watch(self._sock, conn)
         with self._lock:
             self._busy = watch
+            asked = self._cancel_asked
+        if asked:
+            watch.stop_work()
         try:
             with watch:
                 yield
         finally:
             with self._lock:
                 self._busy = None
+                # Asked for at the very end of this piece of work: it holds for the rest of the statement.
+                self._cancel_asked = self._cancel_asked or watch.asked
+
+    def _answers(self, answering: bool) -> None:
+        with self._lock:
+            self._answering = answering
+
+    def _end_answer(self) -> None:
+        """What the client asks to cancel from here on is over: it must not stop the next statement.
+
+        Not at the end of every message: a driver sends one statement as
+        several (parse, bind, execute), and a cancel holds for all of them.
+        """
+        with self._lock:
+            self._answering = self._cancel_asked = False
 
     def _finish(self, result: Result) -> None:
         with contextlib.suppress(Exception):
@@ -1208,6 +1231,9 @@ class Session:
         """Stop what is running; called from the thread of a cancel request."""
         with self._lock:
             busy = self._busy
+            if busy is None and self._answering:
+                # Still planning, or making the list of tables: the statement stops when it gets to DuckDB.
+                self._cancel_asked = True
         if busy is not None:
             busy.stop_work()
 

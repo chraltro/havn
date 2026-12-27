@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import Waiting from "./Waiting";
 import { api } from "./api";
 import { GIT_CHECKOUT_EVENT } from "./EnvironmentSwitcher";
 import { clickable } from "./a11y";
@@ -207,7 +208,7 @@ export default function GitPanel({ showConfirm }) {
       return;
     }
     setDiffFile(path);
-    setDiffText("Loading diff...");
+    setDiffText("");
     try {
       const d = await api.getGitDiff(path);
       if (request === diffRequestRef.current) setDiffText(d?.diff || "No diff available");
@@ -217,7 +218,7 @@ export default function GitPanel({ showConfirm }) {
   }
 
   // Render
-  if (loading) return <div style={st.container}><div style={st.center}>Loading git status...</div></div>;
+  if (loading) return <div style={st.container}><div style={st.center}><Waiting label="Loading git status" /></div></div>;
   if (error) return <div style={st.container}><div style={st.center}><span style={{ color: "var(--havn-red)" }}>{error}</span></div></div>;
   if (!status?.is_git_repo) {
     return (

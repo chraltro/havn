@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "react";
+import Waiting from "./Waiting";
 import { api } from "./api";
 import { bindStatusLabel } from "./editor/editorStatus";
 import OutputPanel from "./OutputPanel";
@@ -21,7 +22,7 @@ import { WarehouseProvider, useWarehouse } from "./WarehouseContext";
 import { PipelineProvider, usePipeline } from "./PipelineContext";
 import { isModelFile } from "./modelFiles";
 import { preloadAll, whenIdle, PanelFallback } from "./lazyLoad";
-import { preloadSection, NewModelDialog, preloadTab, Editor, ShipPanel, DashboardsPage, NotebookPanel, ModelWorkbench, QueryPanel, TablesPanel, ReportsPanel, DataSourcesPanel, DAGPanel, GitReviewsPanel, OrchestrationPanel, SentinelPanel, DiffPanel, DocsPanel, QualityPanel, UnitTestsPanel, PerformancePanel, LivePanel, AskPanel, MaskingPanel, GovernancePanel, WikiPanel, HistoryPanel, ResourcePanel, SettingsPanel, AgentSidebar, ModelNotebookView } from "./shell/pages";
+import { preloadEverything, prepareSection, NewModelDialog, prepareTab, Editor, ShipPanel, DashboardsPage, NotebookPanel, ModelWorkbench, QueryPanel, TablesPanel, ReportsPanel, DataSourcesPanel, DAGPanel, GitReviewsPanel, OrchestrationPanel, SentinelPanel, DiffPanel, DocsPanel, QualityPanel, UnitTestsPanel, PerformancePanel, LivePanel, AskPanel, MaskingPanel, GovernancePanel, WikiPanel, HistoryPanel, ResourcePanel, SettingsPanel, AgentSidebar, ModelNotebookView } from "./shell/pages";
 import { styles } from "./shell/styles";
 import "./shell/phone.css";
 import usePhone from "./usePhone";
@@ -50,7 +51,7 @@ const OPEN_FILE_KEY = "havn_open_file";
 
 function AppContent() {
   const { currentUser, handleLogout } = useAuth();
-  const { tables, files, streams, loadErrors, loadFiles, refreshAll } = useWarehouse();
+  const { tables, files, streams, loadErrors, known, loadFiles, refreshAll } = useWarehouse();
   const { running, output, runSummary, progress, addOutput, clearOutput, setRunSummary, runTransformAll, runStream, cancelPipeline, runLint, runCurrentScript, runSingleModel, runSelection, runContracts, runPipeline } = usePipeline();
 
   // A git checkout moved the server onto another warehouse (branch
@@ -140,11 +141,10 @@ function AppContent() {
   // queued here and handed to it on mount.
   const agentPrompts = useQueuedAgentPrompts(() => setAgentSidebarOpen(true));
 
-  // Once the first page has painted and the browser is idle, fetch the page
-  // each nav-rail destination opens on, so a click on one does not wait for
-  // a download. Sub-tabs are fetched on hover or focus instead.
+  // Once the first page has painted and the browser is idle, fetch the code
+  // of every other one, so a click does not wait for a download.
   useEffect(() => whenIdle(() => {
-    for (const s of SECTIONS) preloadSection(s.id);
+    preloadEverything();
     preloadAll([NewModelDialog]);
   }), []);
 
@@ -274,7 +274,7 @@ function AppContent() {
       sections={sections}
       activeSection={activeSection}
       onNavigate={(id) => goTo(SECTION_DEFAULT[id])}
-      onPreload={preloadSection}
+      onPreload={prepareSection}
       agentOpen={agentSidebarOpen}
       onToggleAgent={() => { setFilesOpen(false); setAgentSidebarOpen((v) => !v); }}
       onOpenFiles={() => { setAgentSidebarOpen(false); setFilesOpen(true); }}
@@ -297,7 +297,7 @@ function AppContent() {
         {/* Sidebar */}
         {(!fullWidthPage || showFiles) && (
         <Sidebar
-          tables={tables} files={files} loadErrors={loadErrors} refreshAll={refreshAll}
+          tables={tables} files={files} loadErrors={loadErrors} known={known} refreshAll={refreshAll}
           sidebarFilter={sidebarFilter} setSidebarFilter={setSidebarFilter} activeTab={activeTab}
           selectedTable={selectedTable} sidebarWidth={sidebarWidth}
           setShowNewDialog={setShowNewDialog} activeFile={activeFile}
@@ -329,8 +329,9 @@ function AppContent() {
                   data-havn-tab=""
                   data-havn-active={shownTab === tab ? "true" : "false"}
                   onClick={() => navigateToTab(tab)}
-                  onMouseEnter={() => preloadTab(tab)}
-                  onFocus={() => preloadTab(tab)}
+                  onMouseEnter={() => prepareTab(tab)}
+                  onTouchStart={() => prepareTab(tab)}
+                  onFocus={() => prepareTab(tab)}
                   style={shownTab === tab ? styles.subTabActive : styles.subTab}
                 >
                   {tab === "Editor" && dirty ? tab + " *" : tab}
@@ -463,7 +464,7 @@ function AppContent() {
               )
             )}
             {shownTab === "Query" && <ErrorBoundary name="Query"><QueryPanel addOutput={addOutput} onOpenModel={async (key) => { openFile(await resolveModelPath(key)); }} /></ErrorBoundary>}
-            {shownTab === "Tables" && <ErrorBoundary name="Tables"><TablesPanel selectedTable={selectedTable} onQueryTable={queryTable} tables={tables} onSelectTable={handleSelectTable} onShowAll={() => setSelectedTable(null)} /></ErrorBoundary>}
+            {shownTab === "Tables" && <ErrorBoundary name="Tables"><TablesPanel waiting={!known.tables} loadError={loadErrors.tables} onRetry={refreshAll} selectedTable={selectedTable} onQueryTable={queryTable} tables={tables} onSelectTable={handleSelectTable} onShowAll={() => setSelectedTable(null)} /></ErrorBoundary>}
             {shownTab === "Reports" && <ErrorBoundary name="Reports"><ReportsPanel showConfirm={showConfirm} /></ErrorBoundary>}
             {shownTab === "Data Sources" &&<ErrorBoundary name="Data Sources"><DataSourcesPanel addOutput={addOutput} showConfirm={showConfirm} onDataChanged={refreshAll} /></ErrorBoundary>}
 
@@ -636,7 +637,7 @@ export default function App() {
   }, [setHintTrigger]);
 
   if (!authChecked) {
-    return <div style={styles.loading}>Loading...</div>;
+    return <div style={styles.loading}><Waiting /></div>;
   }
 
   if (authRequired) {

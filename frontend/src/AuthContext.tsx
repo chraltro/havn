@@ -54,6 +54,33 @@ export function askEarly() {
   asked.status.catch(() => {});
 }
 
+const LAST_PERSON = "havn_last_person";
+const OF_ONE_PERSON = ["havn_query_draft", "havn_query_params", "havn_query_history"];
+
+function remember(username: string) {
+  try {
+    localStorage.setItem(LAST_PERSON, username);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/**
+ * Whether somebody else was signed in here before ``username``, and if so, forget what they left in storage.
+ * Query results, answers and drafts are also kept in memory, and only loading the page again clears those.
+ */
+function tookOver(username: string): boolean {
+  try {
+    const last = localStorage.getItem(LAST_PERSON);
+    if (!last || last === username) return false;
+    sessionStorage.clear();
+    OF_ONE_PERSON.forEach((key) => localStorage.removeItem(key));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authChecked, setAuthChecked] = useState(false);
   const [authRequired, setAuthRequired] = useState(false);
@@ -110,6 +137,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [checkAuth]);
 
   const handleLogin = useCallback((result: { username: string; role?: string }) => {
+    const other = tookOver(result.username);
+    remember(result.username);
+    if (other) {
+      window.location.reload();
+      return;
+    }
     setAuthRequired(false);
     setNeedsSetup(false);
     setCurrentUser({ username: result.username, role: result.role || "admin" });
@@ -118,6 +151,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Signing in does not say whether the account is locked to the simple view, so it is asked once.
   const signedInAs = currentUser?.username;
   const lockKnown = !!currentUser?.attributes;
+  useEffect(() => {
+    if (authEnabled && signedInAs) remember(signedInAs);
+  }, [authEnabled, signedInAs]);
   useEffect(() => {
     if (!authEnabled || !signedInAs || lockKnown || isSimplePath(window.location.pathname)) return undefined;
     let stopped = false;
@@ -134,6 +170,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const handleLogout = useCallback(() => {
     api.setToken(null);
+    // The tab remembers run output, the assistant's conversation and the open file, for a reload.
+    // They belong to the person who leaves, and the next one may read less.
+    try {
+      sessionStorage.clear();
+    } catch {
+      /* storage unavailable */
+    }
     setCurrentUser(null);
     setAuthRequired(true);
   }, []);

@@ -67,6 +67,19 @@ describe("LivePanel", () => {
     expect(screen.getByText("reads live")).toBeTruthy();
   });
 
+  it("shows a source whose size is kept back, and says of an event only that it came", async () => {
+    const [source] = STATUS.sources;
+    getLiveStatus.mockResolvedValue({ ...STATUS, sources: [{ ...source, rows_total: null, watermark: null }] });
+    render(<LivePanel />);
+    await screen.findByText("landing");
+    act(() => {
+      emit("advance", { source: "landing.orders", rows: null, watermark: null }, 1);
+      emit("refresh", { model: "bronze.orders", status: "built", events: null, duration_ms: 14 }, 2);
+    });
+    expect(await screen.findByText("landing.orders got new rows")).toBeTruthy();
+    expect(screen.getByText("bronze.orders refreshed · 14ms")).toBeTruthy();
+  });
+
   it("pauses a model and retries a failing one", async () => {
     render(<LivePanel />);
     await screen.findByText("gold.by_region", { selector: "div" });

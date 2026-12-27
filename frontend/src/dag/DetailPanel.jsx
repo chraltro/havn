@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import Waiting from "../Waiting";
 import { api } from "../api";
 
 // ---------------------------------------------------------------------------
@@ -103,7 +104,7 @@ export function DetailPanel({ modelName, runId, runs, snapshotsByRun, onClose, o
           )}
 
           {/* Sample data preview */}
-          {loading && <div style={ds.loadingText}>Loading sample...</div>}
+          {loading && <div style={ds.loadingText}><Waiting label="Loading sample" /></div>}
           {sample && sample.columns && sample.rows && sample.rows.length > 0 && (
             <div style={ds.sampleSection}>
               <span style={ds.statLabel}>Sample data</span>

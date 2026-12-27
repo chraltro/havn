@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import Waiting from "./Waiting";
 import { api } from './api';
 import { useAuth } from './AuthContext';
 import { schemaCompare } from './schemaOrder';
@@ -344,13 +345,17 @@ export default function MaskingPanel({ showConfirm }) {
     api.getMaskingMethods().then(setMethods).catch(() => {});
   }, []);
 
+  // What failed to load leaves an empty list, which must not read as "there are none".
+  const [unread, setUnread] = useState(false);
   const loadPolicies = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const data = await api.listMaskingPolicies();
       setPolicies(data || []);
+      setUnread(false);
     } catch (e) {
+      setUnread(true);
       setError(e.message || 'Failed to load policies');
     } finally {
       setLoading(false);
@@ -501,7 +506,12 @@ export default function MaskingPanel({ showConfirm }) {
 
         {loading ? (
           <div style={s.emptyState}>
-            <div style={s.emptyText}>Loading masking policies...</div>
+            <div style={s.emptyText}><Waiting label="Loading masking policies" /></div>
+          </div>
+        ) : policies.length === 0 && unread ? (
+          <div style={s.emptyState}>
+            <div style={s.emptyText}>The masking policies could not be read. Those that exist still apply.</div>
+            <button style={{ ...s.actionBtn, marginTop: 12 }} onClick={loadPolicies}>Try again</button>
           </div>
         ) : policies.length === 0 && formMode !== 'new' ? (
           <div style={s.emptyState}>

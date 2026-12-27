@@ -126,6 +126,7 @@ function RailItem({ section, index, active, badge, onClick, onPreload }) {
       title={`${section.label} (Alt+${index + 1})`}
       onClick={onClick}
       onMouseEnter={onPreload}
+      onTouchStart={onPreload}
       onFocus={onPreload}
     >
       <Icon name={section.icon} />

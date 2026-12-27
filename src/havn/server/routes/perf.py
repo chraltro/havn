@@ -10,10 +10,14 @@ from pydantic import BaseModel, Field
 from havn.server.deps import (
     DbConn,
     DbConnReadOnlyOptional,
+    DETAILS_KEPT_BACK,
+    _counts_withheld,
+    _details_withheld,
     _discover_models_cached,
     _get_config,
     _get_project_dir,
     _require_permission,
+    _without_withheld_counts,
 )
 
 logger = logging.getLogger("havn.server")
@@ -27,6 +31,27 @@ class AdviceStateRequest(BaseModel):
     status: str = Field(..., pattern=r"^(dismissed|snoozed|open)$")
     days: float | None = Field(None, gt=0, le=3650)
     note: str | None = Field(None, max_length=1000)
+
+
+def _perf_shown_to(user: dict, conn, *, slowest: list | None = None, regressions: list | None = None,
+                   advice: list | None = None) -> None:
+    """Leave out what says how large a table is, or quotes the values of a query plan, where a policy applies."""
+    _without_withheld_counts(user, conn, slowest or [], name="model_path", counts=("last_rows",), details=())
+    noted = _details_withheld(user, conn)
+    for found in regressions or []:
+        if noted(found["model_path"]):
+            found.update(message=DETAILS_KEPT_BACK, plan_diff=None)
+    if advice:
+        advice[:] = [item for item in advice if not noted(item["model"])]
+
+
+def _trend_shown_to(user: dict, conn, points: dict) -> dict:
+    withheld = _counts_withheld(user, conn)
+    for model, builds in points.items():
+        if withheld(model):
+            for build in builds:
+                build.update({k: None for k in ("rows", "rows_out") if k in build})
+    return points
 
 
 def _perf_config():
@@ -89,7 +114,7 @@ def _enriched(plan: dict | None) -> dict | None:
 @router.get("/api/perf/summary")
 def perf_summary(request: Request, conn: DbConnReadOnlyOptional, days: int = 7) -> dict:
     """Everything the Performance page opens with."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     cfg = _perf_config()
     empty = {
         "slowest": [], "regressions": [], "advice": [], "runs": [], "trend": {},
@@ -109,47 +134,53 @@ def perf_summary(request: Request, conn: DbConnReadOnlyOptional, days: int = 7) 
         )]
     except Exception as e:
         logger.debug("Advice failed: %s", e)
+    regressions = list_regressions(conn, days=days, limit=30)
+    _perf_shown_to(user, conn, slowest=slowest, regressions=regressions, advice=advice)
     return {
         "slowest": slowest,
-        "regressions": list_regressions(conn, days=days, limit=30),
+        "regressions": regressions,
         "advice": advice,
         "runs": recent_runs(conn, limit=15),
-        "trend": trend(conn, top, days=max(days, 30)),
+        "trend": _trend_shown_to(user, conn, trend(conn, top, days=max(days, 30))),
         "settings": _settings_summary(cfg),
     }
 
 
 @router.get("/api/perf/slowest")
 def perf_slowest(request: Request, conn: DbConnReadOnlyOptional, days: int = 7, limit: int = 20) -> list[dict]:
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     if conn is None:
         return []
     from havn.engine.perf import slowest_models
 
-    return slowest_models(conn, days=max(1, min(days, 365)), limit=max(1, min(limit, 500)))
+    slowest = slowest_models(conn, days=max(1, min(days, 365)), limit=max(1, min(limit, 500)))
+    _perf_shown_to(user, conn, slowest=slowest)
+    return slowest
 
 
 @router.get("/api/perf/trend")
 def perf_trend(request: Request, conn: DbConnReadOnlyOptional, models: str = "", days: int = 30) -> dict:
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     if conn is None:
         return {}
     from havn.engine.perf import trend
 
     names = [m.strip() for m in models.split(",") if m.strip()][:20]
-    return trend(conn, names, days=max(1, min(days, 365)))
+    return _trend_shown_to(user, conn, trend(conn, names, days=max(1, min(days, 365))))
 
 
 @router.get("/api/perf/regressions")
 def perf_regressions(
     request: Request, conn: DbConnReadOnlyOptional, days: int = 7, model: str | None = None,
 ) -> list[dict]:
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     if conn is None:
         return []
     from havn.engine.perf import list_regressions
 
-    return list_regressions(conn, days=max(1, min(days, 365)), model=model)
+    regressions = list_regressions(conn, days=max(1, min(days, 365)), model=model)
+    _perf_shown_to(user, conn, regressions=regressions)
+    return regressions
 
 
 @router.get("/api/perf/advice")
@@ -160,7 +191,7 @@ def perf_advice(
     include_dismissed: bool = False,
 ) -> list[dict]:
     """Advice items, most severe first. Dismissed / snoozed ones only on request."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     if conn is None:
         return []
     from havn.engine.perf import compute_advice
@@ -170,7 +201,9 @@ def perf_advice(
         model=model, include_dismissed=include_dismissed,
         models=_all_models(), exposures=_exposures(),
     )
-    return [a.to_dict() for a in items]
+    advice = [a.to_dict() for a in items]
+    _perf_shown_to(user, conn, advice=advice)
+    return advice
 
 
 @router.post("/api/perf/advice/state")

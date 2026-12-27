@@ -26,4 +26,15 @@ describe("DiffPanel", () => {
     expect(row.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("Schema Changes")).toBeInTheDocument();
   });
+
+  it("shows a dash for counts that are kept back, and keeps the model in the list", async () => {
+    const kept = { total_before: null, total_after: null, added: null, removed: null, modified: null, counts_withheld: true };
+    const api = { runDiff: vi.fn().mockResolvedValue([{ model: "gold.people", schema_changes: [], ...kept }]) };
+    render(<DiffPanel api={api} addOutput={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Run diff comparison" }));
+    const row = await screen.findByRole("button", { name: "Diff details for gold.people" });
+    expect(row.textContent).toContain("–––––");
+    fireEvent.click(row);
+    expect(screen.getByText(/kept back: a row policy/)).toBeInTheDocument();
+  });
 });

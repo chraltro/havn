@@ -45,6 +45,15 @@ extended_capitalisation_policy = lower
 # project.yml
 # ---------------------------------------------------------------------------
 
+def yaml_dq(value: str) -> str:
+    """``value`` escaped for use inside a YAML double-quoted scalar.
+
+    project.yml writes ``name: "{name}"`` so a name like ``yes`` or ``123``
+    stays a string; a quote or backslash in the name must not end it early.
+    """
+    return value.replace("\\", "\\\\").replace('"', '\\"')
+
+
 PROJECT_YML_TEMPLATE = """\
 name: "{name}"
 description: "Earthquake analytics pipeline: a havn sample project"
@@ -113,7 +122,7 @@ def files_beside_the_sample(project_dir: Path) -> list[str]:
             continue
         for path in sorted(root.rglob("*")):
             rel = path.relative_to(project_dir)
-            if not path.is_file() or "__pycache__" in rel.parts or path.name.startswith("."):
+            if not path.is_file() or "__pycache__" in rel.parts or path.name in (".gitkeep", ".DS_Store"):
                 continue
             if rel.as_posix() not in SAMPLE_FILES:
                 own.append(rel.as_posix())

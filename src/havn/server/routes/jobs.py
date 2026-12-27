@@ -12,8 +12,11 @@ from havn.engine.utils import serialize_value
 from havn.server.deps import (
     DbConn,
     DbConnReadOnly,
+    DETAILS_KEPT_BACK,
     _get_project_dir,
+    _is_governed,
     _require_permission,
+    _without_withheld_counts,
 )
 from havn.engine.write_queue import cursor_for
 
@@ -144,6 +147,17 @@ def _run_row_to_dict(row) -> dict:
         "error": row[11],
         "step_details": step_details or [],
     }
+
+
+def _runs_shown_to(user: dict, conn, runs: list[dict]) -> list[dict]:
+    """Job runs by the rules the run history follows: a step has a table's row count, and its error can quote a value."""
+    governed = _is_governed(user, conn)
+    for run in runs:
+        _without_withheld_counts(user, conn, run["step_details"], counts=("rows_affected", "previous_row_count"),
+                                 details=("error", "log_output"))
+        if run["error"] and governed:
+            run["error"] = DETAILS_KEPT_BACK
+    return runs
 
 
 # --- Jobs endpoints ---
@@ -427,7 +441,7 @@ def delete_job_endpoint(name: str, request: Request):
 
 @router.get("/api/jobs/{name}/history")
 def get_job_history(name: str, request: Request, conn: DbConnReadOnly, limit: int = 50):
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.orchestration import ensure_job_runs_table
 
     ensure_job_runs_table(conn)
@@ -437,7 +451,7 @@ def get_job_history(name: str, request: Request, conn: DbConnReadOnly, limit: in
         "FROM _havn.job_runs WHERE job_name = ? ORDER BY started_at DESC LIMIT ?",
         [name, limit],
     ).fetchall()
-    return [_run_row_to_dict(r) for r in rows]
+    return _runs_shown_to(user, conn, [_run_row_to_dict(r) for r in rows])
 
 
 # --- Job Runs endpoints ---
@@ -450,7 +464,7 @@ def list_job_runs(
     limit: int = 50,
     job: str | None = None,
 ):
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.orchestration import ensure_job_runs_table
 
     ensure_job_runs_table(conn)
@@ -466,12 +480,12 @@ def list_job_runs(
     query += " ORDER BY started_at DESC LIMIT ?"
     params.append(limit)
     rows = conn.execute(query, params).fetchall()
-    return [_run_row_to_dict(r) for r in rows]
+    return _runs_shown_to(user, conn, [_run_row_to_dict(r) for r in rows])
 
 
 @router.get("/api/job-runs/{run_id}")
 def get_job_run(run_id: str, request: Request, conn: DbConnReadOnly):
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.orchestration import ensure_job_runs_table
 
     ensure_job_runs_table(conn)
@@ -483,7 +497,7 @@ def get_job_run(run_id: str, request: Request, conn: DbConnReadOnly):
     ).fetchall()
     if not rows:
         raise HTTPException(404, "Run not found")
-    return _run_row_to_dict(rows[0])
+    return _runs_shown_to(user, conn, [_run_row_to_dict(rows[0])])[0]
 
 
 @router.get("/api/step-preview/{schema_name}/{table_name}")

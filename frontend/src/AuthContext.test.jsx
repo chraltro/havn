@@ -68,3 +68,73 @@ describe("an account locked to the simple view, on an engineer address", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 });
+
+describe("somebody else signing in on the same tab", () => {
+  const reload = vi.fn();
+  const real = window.location;
+  const LEFT = ["havn_query_draft", "havn_query_params", "havn_query_history"];
+
+  beforeEach(() => {
+    reload.mockClear();
+    localStorage.clear();
+    sessionStorage.clear();
+    Object.defineProperty(window, "location", {
+      configurable: true, value: { pathname: "/", replace: vi.fn(), reload },
+    });
+    api.getMe.mockResolvedValue(free);
+  });
+  afterEach(() => {
+    Object.defineProperty(window, "location", { configurable: true, value: real });
+  });
+
+  function Tab({ next }) {
+    const { authRequired, isAuthenticated, handleLogin } = useAuth();
+    if (authRequired) return <button onClick={() => handleLogin({ username: next, role: "viewer" })}>Sign in</button>;
+    return isAuthenticated ? <p>engineer view</p> : null;
+  }
+
+  async function kariLeavesAnd(next) {
+    render(<AuthProvider><Tab next={next} /></AuthProvider>);
+    await screen.findByText("engineer view");
+    LEFT.forEach((key) => localStorage.setItem(key, "select * from hr.pay"));
+    sessionStorage.setItem("havn_agent_messages", "{}");
+    act(() => { window.dispatchEvent(new Event("havn_auth_required")); });
+    const button = await screen.findByText("Sign in");
+    await act(async () => button.click());
+  }
+
+  it("gets a page loaded anew, without the queries and results of the one before", async () => {
+    await kariLeavesAnd("ola");
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("engineer view")).toBeNull();
+    expect(LEFT.map((key) => localStorage.getItem(key))).toEqual([null, null, null]);
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it("does not cost the same person their work", async () => {
+    await kariLeavesAnd("kari");
+    await screen.findByText("engineer view");
+    expect(reload).not.toHaveBeenCalled();
+    expect(localStorage.getItem("havn_query_draft")).toBe("select * from hr.pay");
+  });
+});
+
+describe("signing out", () => {
+  function Out() {
+    const { authRequired, isAuthenticated, handleLogout } = useAuth();
+    if (authRequired) return <p>sign in</p>;
+    return isAuthenticated ? <button onClick={handleLogout}>Sign out</button> : null;
+  }
+
+  it("leaves nothing of the last person's work in the tab", async () => {
+    api.getMe.mockResolvedValue(free);
+    sessionStorage.setItem("havn_run_summary", "{}");
+    sessionStorage.setItem("havn_agent_messages", "{}");
+    sessionStorage.setItem("havn_open_file", "transform/gold/pay.sql");
+    render(<AuthProvider><Out /></AuthProvider>);
+    const button = await screen.findByText("Sign out");
+    await act(async () => button.click());
+    await screen.findByText("sign in");
+    expect(sessionStorage.length).toBe(0);
+  });
+});

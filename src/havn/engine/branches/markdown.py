@@ -40,6 +40,12 @@ def _num(n: Any) -> str:
     return "–" if n is None else f"{int(n):,}"
 
 
+def _moved(entry: dict, kind: str, sign: str) -> str:
+    """How many rows were added, removed or modified; None is a number that is kept from the reader."""
+    rows = entry.get(kind, 0)
+    return "–" if rows is None else f"{sign}{rows:,}" if rows else "0"
+
+
 def _schema_label(changes: list[dict]) -> str:
     if not changes:
         return "–"
@@ -112,9 +118,9 @@ def _format_markdown(report: dict, *, max_samples: int) -> str:
             rows = f"{_num(e.get('before'))} → {_num(e.get('after'))}"
             lines.append(
                 f"| `{e['model']}` | {_STATUS_LABEL.get(e['status'], e['status'])} | {rows} "
-                f"| {('+' + format(e['added'], ',')) if e.get('added') else '0'} "
-                f"| {('−' + format(e['removed'], ',')) if e.get('removed') else '0'} "
-                f"| {('~' + format(e['modified'], ',')) if e.get('modified') else '0'} "
+                f"| {_moved(e, 'added', '+')} "
+                f"| {_moved(e, 'removed', '−')} "
+                f"| {_moved(e, 'modified', '~')} "
                 f"| {_schema_label(e.get('schema_changes') or [])} |"
             )
 

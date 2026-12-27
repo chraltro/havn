@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from "react";
+import LoadError from "./LoadError";
+import Waiting from "./Waiting";
 import { api } from "./api";
 import { useTheme } from "./ThemeProvider";
 import { COLOR_THEMES, FONT_THEMES, getColorThemeIds, getFontThemeIds } from "./themes";
@@ -154,7 +156,7 @@ function SchedulerSection() {
       <h3 style={sec.heading}>Scheduler</h3>
       <p style={sec.desc}>Configured pipeline schedules and their status.</p>
       {error && <p role="alert" style={{ color: "var(--havn-red)", fontSize: "12px", margin: "4px 0" }}>{error}</p>}
-      {loading ? <p style={{ color: 'var(--havn-text-secondary)' }}>Loading...</p> : streams.length === 0 ? (
+      {loading ? <p style={{ color: 'var(--havn-text-secondary)' }}><Waiting /></p> : streams.length === 0 && error ? null : streams.length === 0 ? (
         <p style={{ color: 'var(--havn-text-secondary)' }}>No streams with a schedule in project.yml</p>
       ) : (
         <WideTable style={sec.table}>
@@ -439,13 +441,15 @@ function AlertsSection() {
 
   useEffect(() => { loadHistory(); }, []);
 
+  const [historyError, setHistoryError] = useState(null);
   const loadHistory = async () => {
     setLoading(true);
     try {
       const data = await api.getAlertHistory(50);
       setHistory(data || []);
+      setHistoryError(null);
     } catch (e) {
-      console.error('Failed to load alert history:', e);
+      setHistoryError(e.message || 'Request failed');
     }
     setLoading(false);
   };
@@ -499,7 +503,7 @@ function AlertsSection() {
       )}
 
       <h4 style={{ ...sec.heading, fontSize: 14, marginTop: 16 }}>Alert History</h4>
-      {loading ? <p style={{ color: 'var(--havn-text-secondary)' }}>Loading...</p> : history.length === 0 ? (
+      {loading ? <p style={{ color: 'var(--havn-text-secondary)' }}><Waiting /></p> : historyError ? <LoadError what="the alert history" error={historyError} onRetry={loadHistory} /> : history.length === 0 ? (
         <p style={{ color: 'var(--havn-text-secondary)' }}>No alerts sent yet.</p>
       ) : (
         <WideTable style={sec.table}>

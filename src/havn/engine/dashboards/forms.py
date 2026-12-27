@@ -35,6 +35,11 @@ _COLUMNS = {"bar", "waterfall"}
 _BARS = {"hbar", "treemap", "funnel"}
 _SAME = {"stacked": "stacked", "stacked_area": "stacked", "grouped": "grouped", "stacked100": "stacked100",
          "combo": "combo", "pie": "pie", "donut": "pie"}
+#: What a chart of several series is with only one.
+_OF_SEVERAL = {"stacked": "bar", "grouped": "bar", "stacked100": "bar", "combo": "bar", "stacked_area": "area"}
+#: Charts of one number, and charts of the rows of an answer as they are.
+_OF_FIGURE = {"gauge", "progress", "bullet"}
+_OF_ROWS = {"scatter", "bubble", "heatmap", "sankey", "histogram", "radar", "boxplot"}
 
 #: Rows of a table or bars on a tile, at most.
 MAX_ROWS = 500
@@ -63,7 +68,7 @@ def form_of(widget: dict, *, timed: bool) -> str | None:
     per customer are bars per name.
     """
     kind, chart = widget.get("widget_type"), widget.get("chart_type")
-    if kind == "kpi" or (kind == "chart" and chart in ("gauge", "progress", "bullet")):
+    if kind == "kpi" or (kind == "chart" and chart in _OF_FIGURE):
         return "figure"
     if kind == "chart":
         if chart in _LINES:
@@ -74,6 +79,28 @@ def form_of(widget: dict, *, timed: bool) -> str | None:
             return "column" if timed else "bars"
         return "bars" if chart in _BARS else _SAME.get(str(chart), "table")
     return "table" if kind == "table" else None
+
+
+def drawn_as(widget: dict, form: str, *, timed: bool, drawn: str | None = None) -> tuple[str, str | None]:
+    """``(widget_type, chart_type)`` that ``widget`` is drawn as in both views, when its numbers are read as ``form``.
+
+    A form says which numbers there are. Several charts can show the same ones: a donut is a pie with a hole, and an
+    area is a line. The chart someone picked is the one that is drawn, and never the usual one for its form instead.
+    ``drawn`` is what the numbers could be drawn as, where they say no to the form itself, such as a pie of losses.
+    """
+    kind, chart = widget.get("widget_type"), str(widget.get("chart_type"))
+    if drawn and drawn != form:
+        return stored_as(drawn)
+    wanted = form_of(widget, timed=timed) if kind == "chart" else None
+    if wanted == form and (chart in _LINES | _COLUMNS | _BARS | _OF_FIGURE | _OF_ROWS or chart in _SAME):
+        return "chart", chart
+    # Names it does not have: the points in time are drawn as the slices or bars that were asked for.
+    if timed and wanted in ("pie", "bars") and form in ("column", "line"):
+        return "chart", chart
+    # Nothing to stack or to stand beside each other is still an area or columns over time, whatever the answer's own chart is.
+    if timed and chart in _OF_SEVERAL and form in ("column", "line"):
+        return "chart", _OF_SEVERAL[chart]
+    return stored_as(form)
 
 
 # ---------------------------------------------------------------------------

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import Waiting from "../Waiting";
 import { api } from "../api";
 import { clickable } from "../a11y";
 import FocusTrap from "../FocusTrap";
@@ -243,7 +244,7 @@ export function DagPickerModal({ initialTargets, onCancel, onSave }) {
         </div>
 
         <div style={s.dagCanvas}>
-          {loading && <div style={{ padding: 40, textAlign: "center", color: "var(--havn-text-dim)" }}>Loading DAG...</div>}
+          {loading && <div style={{ padding: 40, textAlign: "center", color: "var(--havn-text-dim)" }}><Waiting label="Loading DAG" /></div>}
           {error && <div style={s.errorBanner}>{error}</div>}
           {!loading && !error && (
             <div style={{ display: "flex", gap: 14, padding: "12px 16px", minWidth: "fit-content" }}>

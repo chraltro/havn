@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Waiting from "./Waiting";
 import { biConnection, biState, copyText, downloadBiFile, openable, powerBiPath, tableauPath } from "./bi";
 import { useTr } from "./biConnectCopy";
 import FocusTrap from "./FocusTrap";
@@ -100,7 +101,7 @@ export default function BiConnectDialog({ table = null, tables = [], onClose }) 
               <button type="button" style={st.linkBtn} onClick={load}>{tr("Try again")}</button>
             </div>
           )}
-          {!connection && !loadError && <div style={st.hint} role="status">{tr("Loading the connection details")}</div>}
+          {!connection && !loadError && <Waiting label={tr("Loading the connection details")} />}
           {error && <div style={st.error} role="alert">{error}</div>}
           {state && state !== "ready" && <div style={st.notice} role="note">{withOptions(tr(NOTICE[state]))}</div>}
 

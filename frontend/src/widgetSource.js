@@ -3,6 +3,8 @@
  * `source_ref` names. The server runs both; only the first has `sql_query`.
  */
 
+import { CHART_TYPES } from "./charts/types";
+
 /** True for a widget that shows a saved answer or a metric instead of its own SQL. */
 export const isLinked = (widget) => !!widget?.source && widget.source !== "sql";
 
@@ -45,12 +47,28 @@ export function datesOf(tile) {
   return `${day(tile.from)} to ${day(tile.to, 1)}`;
 }
 
+// One series looks the same in these as in the plain chart, so nobody needs telling.
+const ALIKE = ["stacked", "stacked_area", "grouped", "combo"];
+
+/** What to say when the chart someone picked is not the one the numbers can be drawn as; null when it is. */
+export function drawnInstead(widget, tile) {
+  if (!isLinked(widget) || widget.widget_type !== "chart" || !tile?.widget_type) return null;
+  if (tile.widget_type === "chart" && tile.chart_type === widget.chart_type) return null;
+  if (["bar", "area"].includes(tile.chart_type) && ALIKE.includes(widget.chart_type)) return null;
+  const name = (id) => CHART_TYPES.find((c) => c.id === id)?.label.toLowerCase() || id;
+  const a = (words) => `${/^[aeiou]/.test(words) ? "an" : "a"} ${words} chart`;
+  const drawn = { hbar: "horizontal bars", bar: "columns", line: "a line", area: "an area" }[tile.chart_type];
+  const instead = tile.widget_type === "kpi" ? "a figure" : tile.widget_type === "table" ? "a table" : drawn || a(name(tile.chart_type));
+  return `These numbers do not fit ${a(name(widget.chart_type))}, so they are shown as ${instead}.`;
+}
+
 /** The widget with what the server says about its answer: title, form, column names and unit. */
 export function describedBy(widget, tile, failed = false) {
   if (!isLinked(widget)) return widget;
   // Its name comes with its figures.
   if (!tile) return widget.title ? widget : { ...widget, title: failed ? widget.source_ref || "" : "…" };
-  const [widgetType, chartType] = storedAs(widget, tile.form);
+  // The server says which chart it is, for this view and the simple one.
+  const [widgetType, chartType] = tile.widget_type ? [tile.widget_type, tile.chart_type ?? null] : storedAs(widget, tile.form);
   const config = widget.config || {};
   const names = { previous_period: "previous period", ...tile.labels, ...config._visual?.columnDisplayNames };
   return {

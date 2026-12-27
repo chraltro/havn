@@ -26,7 +26,7 @@
 }
 .hv-chart figcaption { font-size: 13.5px; color: var(--hv-ink); font-variant-numeric: tabular-nums; }
 .hv-plot { position: relative; }
-.hv-fill { display: flex; flex-direction: column; flex: 1; }
+.hv-fill { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 /* The drawing follows the frame, so it must not be what holds the frame open. */
 .hv-fill .hv-plot { flex: 1; }
 .hv-fill svg { position: absolute; inset: 0; }
@@ -53,11 +53,14 @@
 .hv-key-line { height: 3px; border-radius: 2px; }
 .hv-key-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hv-key-value { color: var(--hv-ink); font-variant-numeric: tabular-nums; }
+/* In a frame with a height of its own the pie gets more than half of it, and the names scroll. */
+.hv-fill.hv-beside .hv-keys { max-height: 42%; max-height: round(down, 42%, calc(17.5px * var(--hv-scale, 1) + 3px)); }
 .hv-beside { container-type: inline-size; }
 @container (min-width: 380px) {
   .hv-beside .hv-in { flex-direction: row-reverse; align-items: stretch; gap: 20px; }
   .hv-beside .hv-plot { flex: 1; }
-  .hv-beside .hv-keys { flex: 0 1 auto; flex-flow: column nowrap; align-self: center; gap: 5px; min-width: 34%; max-width: 48%; max-height: 100%; }
+  .hv-beside .hv-keys { flex: 0 1 auto; flex-flow: column nowrap; align-self: center; gap: 5px; min-width: 34%; max-width: 48%; }
+  .hv-beside .hv-keys, .hv-fill.hv-beside .hv-keys { max-height: 100%; }
   .hv-beside .hv-key-value { margin-left: auto; padding-left: 12px; }
 }
 
@@ -101,18 +104,14 @@
   font: 400 13px/1.35 var(--havn-font);
   white-space: nowrap;
   pointer-events: none;
-  transform: translateX(-50%);
 }
 .hv-tip b { font-weight: 500; font-size: 15px; font-variant-numeric: tabular-nums; }
 .hv-tip dl { display: grid; gap: 1px; margin: 3px 0 0; }
 .hv-tip dl div { display: flex; align-items: center; gap: 7px; }
 .hv-tip i { flex: none; width: 8px; height: 8px; border-radius: 2px; }
-.hv-tip dt { overflow: hidden; max-width: 200px; text-overflow: ellipsis; }
+.hv-tip > span { overflow: hidden; text-overflow: ellipsis; }
+.hv-tip dt { overflow: hidden; min-width: 0; max-width: 200px; text-overflow: ellipsis; }
 .hv-tip dd { margin: 0 0 0 auto; padding-left: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.hv-tip-start { transform: translateX(-12px); }
-.hv-tip-end { transform: translateX(calc(-100% + 12px)); }
-.hv-tip-right { transform: none; }
-.hv-tip-left { transform: translateX(-100%); }
 
 .hv-kpi { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 6px 12px; text-align: center; container-type: size; }
 .hv-kpi p { margin: 0; font-size: 12.5px; color: var(--hv-ink); }
@@ -131,6 +130,13 @@
   line-height: 1.35;
 }
 .hv-bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The whole row answers to the button in its name. */
+.hv-bars li:has(button) { position: relative; }
+.hv-bar-name button { display: block; min-width: 0; min-height: 0; max-width: 100%; padding: 0; border: 0; overflow: hidden; background: none; color: inherit; font: inherit; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+/* The page's own hover and press effects would shrink that to the name alone. */
+.hv-bar-name button:is(:hover, :active):not(:disabled) { filter: none; transform: none; }
+.hv-bars li:has(button:hover) .hv-bar-name { text-decoration: underline; text-underline-offset: 3px; }
+.hv-bar-name button::after { content: ""; position: absolute; z-index: 1; inset: 0; }
 .hv-bars-two li { grid-template-columns: minmax(0, 1fr) auto minmax(52px, auto); }
 .hv-bar-aside { font-variant-numeric: tabular-nums; text-align: right; color: var(--hv-ink); }
 .hv-bars .hv-bars-of { margin: 0 0 6px; font-size: 13.5px; color: var(--hv-ink); }

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import Waiting from "./Waiting";
 import { api } from "./api";
 import { useAuth } from "./AuthContext";
 import FocusTrap from "./FocusTrap";
@@ -246,7 +247,7 @@ export default function ShareDialog({ dashboard, onClose }) {
 
           <section>
             <h4 style={st.sectionTitle}>Links {active.length > 0 && <span style={st.count}>{active.length} active</span>}</h4>
-            {loading && <div style={st.hint}>Loading…</div>}
+            {loading && <div style={st.hint}><Waiting /></div>}
             {!loading && shares.length === 0 && <div style={st.hint}>Not published yet.</div>}
             {[...active, ...inactive].map(sh => (
               <ShareRow

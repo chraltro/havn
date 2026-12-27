@@ -1,4 +1,4 @@
-import { decimals as shared, spanText, valueText } from "../charts/format";
+import { dateFormat, decimals as shared, spanText, valueText } from "../charts/format";
 import { tr } from "./strings";
 import type { Column, Locale, ReportPeriod } from "./types";
 
@@ -66,7 +66,7 @@ function calendarDate(v: string): Date | null {
 export function dateText(locale: Locale, v: string): string {
   const d = calendarDate(v);
   if (!d) return v;
-  return new Intl.DateTimeFormat(TAG[locale], { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(d);
+  return dateFormat(TAG[locale], { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(d);
 }
 
 export function period(locale: Locale, v: string, grain: string | null): string {
@@ -76,7 +76,7 @@ export function period(locale: Locale, v: string, grain: string | null): string 
   if (grain === "year") return String(year);
   if (grain === "quarter") return tr(locale, "period.quarter", { quarter: Math.floor(d.getUTCMonth() / 3) + 1, year });
   if (grain === "month")
-    return new Intl.DateTimeFormat(TAG[locale], { month: "long", year: "numeric", timeZone: "UTC" }).format(d);
+    return dateFormat(TAG[locale], { month: "long", year: "numeric", timeZone: "UTC" }).format(d);
   if (grain === "week") return tr(locale, "period.week", { date: dateText(locale, v) });
   return dateText(locale, v);
 }
@@ -88,7 +88,7 @@ export function covered(locale: Locale, v: string, grain: string | null, part: [
   const [endYear, endMonth] = part[1].split("-").map(Number);
   // Two months are named, since "oktober til november" reads as something that goes on between them.
   if ((endYear - y) * 12 + endMonth - m === 2 && m < 12) {
-    const months = [m - 1, m].map((i) => new Intl.DateTimeFormat(TAG[locale], { month: "long" }).format(new Date(y, i, 1)));
+    const months = [m - 1, m].map((i) => dateFormat(TAG[locale], { month: "long" }).format(new Date(y, i, 1)));
     return `${months.join(locale === "nb" ? " og " : " and ")} ${y}`;
   }
   return spanText(locale, part[0], part[1]);
@@ -98,13 +98,13 @@ export function covered(locale: Locale, v: string, grain: string | null, part: [
 export function when(locale: Locale, v: string | null | undefined, now = new Date()): string {
   const d = v ? new Date(v) : null;
   if (!d || isNaN(d.getTime())) return tr(locale, "when.never");
-  const clock = new Intl.DateTimeFormat(TAG[locale], { hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
+  const clock = dateFormat(TAG[locale], { hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
   const time = locale === "nb" ? clock.replace(":", ".") : clock;
   const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((day(now) - day(d)) / 86_400_000);
   if (days === 0) return tr(locale, "when.today", { time });
   if (days === 1) return tr(locale, "when.yesterday", { time });
-  const date = new Intl.DateTimeFormat(TAG[locale], { day: "numeric", month: "short", year: "numeric" }).format(d);
+  const date = dateFormat(TAG[locale], { day: "numeric", month: "short", year: "numeric" }).format(d);
   return tr(locale, "when.date", { date, time });
 }
 
@@ -133,7 +133,7 @@ export function span(locale: Locale, p: ReportPeriod): string {
   const months = end.getUTCMonth() || 12;
   if (months === 12) return period(locale, p.start, "year");
   if (months === 1) return period(locale, p.start, "month");
-  const from = new Intl.DateTimeFormat(TAG[locale], { month: "long", timeZone: "UTC" }).format(calendarDate(p.start)!);
+  const from = dateFormat(TAG[locale], { month: "long", timeZone: "UTC" }).format(calendarDate(p.start)!);
   const last = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - 1, 1)).toISOString();
   return tr(locale, "period.span", { from, to: period(locale, last, "month") });
 }
@@ -141,7 +141,7 @@ export function span(locale: Locale, p: ReportPeriod): string {
 /** The month a stretch of time ends in; `end` is the day after it. */
 export function lastMonth(locale: Locale, end: string): string {
   const d = new Date(Date.parse(`${end.slice(0, 10)}T00:00:00Z`) - 86_400_000);
-  return new Intl.DateTimeFormat(TAG[locale], { month: "long", timeZone: "UTC" }).format(d);
+  return dateFormat(TAG[locale], { month: "long", timeZone: "UTC" }).format(d);
 }
 
 const GRAINS = ["day", "week", "month", "quarter", "year"];
@@ -154,6 +154,8 @@ export function cell(locale: Locale, v: unknown, column: Column, places?: number
   if (v === null || v === undefined) return "";
   if (typeof v === "boolean") return tr(locale, v ? "value.yes" : "value.no");
   if (typeof v === "number") return isIdentifier(column.name) ? String(v) : amount(locale, v, column.type, places);
+  // DuckDB sends decimals as text, so as not to round them.
+  if (typeof v === "string" && isNumeric(column.type) && v.trim() && v.length < 17 && Number.isFinite(Number(v))) return cell(locale, Number(v), column, places);
   const text = column.numbered ? String(v).replace(SORTING, "") : String(v);
   if (/^(DATE|TIMESTAMP)/i.test(column.type ?? "")) {
     const name = column.name.toLowerCase();

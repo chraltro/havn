@@ -55,6 +55,7 @@ def test_own_files_are_found_and_named_briefly(sample):
         (sample / rel).write_text("-- mine\n", encoding="utf-8")
     (sample / "ingest" / "__pycache__").mkdir()
     (sample / "ingest" / "__pycache__" / "x.pyc").write_bytes(b"")
+    (sample / "seeds" / ".gitkeep").write_bytes(b"")
     own = files_beside_the_sample(sample)
     assert own == [OWN, "transform/gold/overdue.sql", "transform/silver/a.sql", "transform/silver/b.sql"]
     assert name_a_few(own) == f"{OWN}, transform/gold/overdue.sql, transform/silver/a.sql and 1 more"
@@ -64,6 +65,7 @@ def test_own_files_are_found_and_named_briefly(sample):
 def test_home_calls_it_the_sample_only_while_it_is(client, sample):
     assert client.get("/api/home").json()["is_sample"] is True
     assert client.get("/api/overview").json()["is_sample"] is True
+    assert client.get("/api/home").json()["can_start_fresh"] is True
     (sample / OWN).write_text("print('mine')\n", encoding="utf-8")
     assert client.get("/api/home").json()["is_sample"] is False
     assert client.get("/api/overview").json()["is_sample"] is False
@@ -85,6 +87,57 @@ def test_starting_fresh_still_clears_an_untouched_sample(client, sample):
     assert "sample" not in (sample / "project.yml").read_text(encoding="utf-8")
 
 
+def test_a_hidden_file_of_your_own_counts(sample):
+    (sample / "ingest" / ".env").write_text("KEY=1\n", encoding="utf-8")
+    assert files_beside_the_sample(sample) == ["ingest/.env"]
+
+
+def test_a_name_with_a_quote_in_it_survives_starting_fresh(client, sample):
+    from havn.config import load_project
+
+    path = sample / "project.yml"
+    path.write_text(path.read_text(encoding="utf-8").replace('"shop"', "'Bob \"the\" shop'"), encoding="utf-8")
+    assert client.post("/api/project/clear-sample").status_code == 200
+    assert load_project(sample).name == 'Bob "the" shop'
+
+
+def test_starting_fresh_waits_for_what_is_running(client, sample):
+    from havn.engine.run_gate import gate_for
+
+    ticket = gate_for(sample).try_exclusive("Pipeline")
+    try:
+        assert client.post("/api/project/clear-sample").status_code == 409
+    finally:
+        ticket.release()
+    assert (sample / "transform" / "bronze" / "earthquakes.sql").exists()
+
+
+def test_starting_fresh_never_deletes_the_accounts(client, sample, monkeypatch):
+    """An editor could delete the administrator's account, and the server's sign-in with it."""
+    import duckdb
+
+    import havn.server.app as server_app
+
+    duckdb.connect(str(sample / "warehouse.duckdb")).close()
+    monkeypatch.setattr(server_app, "AUTH_ENABLED", True)
+    admin = client.post("/api/auth/setup", json={"username": "boss", "password": "a-long-password-1"}).json()["token"]
+    as_admin = {"Authorization": f"Bearer {admin}"}
+    made = client.post("/api/users", headers=as_admin,
+                       json={"username": "ed", "password": "a-long-password-2", "role": "editor"})
+    assert made.status_code == 200, made.text
+    editor = client.post("/api/auth/login", json={"username": "ed", "password": "a-long-password-2"}).json()["token"]
+
+    for who in (editor, admin):
+        headers = {"Authorization": f"Bearer {who}"}
+        home = client.get("/api/home", headers=headers).json()
+        assert home["is_sample"] is True and home["can_start_fresh"] is False
+        assert client.get("/api/overview", headers=headers).json()["can_start_fresh"] is False
+        refused = client.post("/api/project/clear-sample", headers=headers)
+        assert refused.status_code == 409 and "accounts" in refused.json()["detail"]
+    assert client.get("/api/users", headers=as_admin).status_code == 200
+    assert (sample / "transform" / "bronze" / "earthquakes.sql").exists()
+
+
 def test_the_command_line_says_which_of_your_own_files_would_go(sample, monkeypatch, capsys):
     (sample / OWN).write_text("print('mine')\n", encoding="utf-8")
     asked: list[str] = []
@@ -97,6 +150,7 @@ def test_the_command_line_says_which_of_your_own_files_would_go(sample, monkeypa
     with pytest.raises(BaseException):
         app(args=["clear", "--project", str(sample)], standalone_mode=False)
     assert asked == [
-        f"This will delete all sample files, 1 file of your own ({OWN}) and the warehouse database. Continue?"
+        f"This will delete all sample files, 1 file of your own ({OWN}) and the warehouse database, "
+        "with the accounts and dashboards in it. Continue?"
     ]
     assert (sample / OWN).exists()

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import Waiting from "./Waiting";
 
 export type ViewKind = "pdf" | "image" | "page";
 
@@ -85,7 +86,7 @@ export default function ExportFileView({ kind, name, load, pages, words }: Props
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind, name]);
 
-  if (!got) return <p role="status">{words.loading}</p>;
+  if (!got) return <Waiting label={words.loading} />;
   if (got.failed) return <p role="alert">{words.failed}</p>;
   if (kind === "image") return <img src={got.url} alt={name} style={{ ...frame, width: "auto", maxWidth: "100%", height: "auto", display: "block" }} />;
   if (kind === "page")

@@ -401,7 +401,12 @@ async def branch_switch_middleware(request, call_next):
             await run_in_threadpool(sync_branch_warehouse)
         except Exception as e:
             logger.debug("Branch sync skipped: %s", e)
-        return await call_next(request)
+        if request.method != "GET":
+            return await call_next(request)
+        from havn.engine.governance.catalog import pinned_for_request
+
+        with pinned_for_request():
+            return await call_next(request)
     finally:
         request_finished()
 

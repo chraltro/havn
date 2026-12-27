@@ -11,8 +11,13 @@ from pydantic import BaseModel, Field
 
 from havn.server.deps import (
     DbConn,
+    DETAILS_KEPT_BACK,
+    _checks_without_details,
+    _counts_withheld,
+    _details_withheld,
     _get_config,
     _get_project_dir,
+    _is_governed,
     _require_permission,
     _without_withheld_counts,
     ensure_meta_table,
@@ -663,6 +668,84 @@ def start_transform(request: Request, req: TransformStartRequest) -> dict:
 # --- Stream events (SSE) ---
 
 
+def _shown_to(user: dict, events: list[dict]) -> list[dict]:
+    """``events`` as ``user`` may see them, by the rules the run history follows.
+
+    An error text can quote a value and a row count is of every row, so both
+    are kept back for a table a mask or a row policy applies to. The events
+    are shared by everybody who follows the run, so they are never changed.
+    """
+    if not any(e["event"] in ("model_end", "validation", "contract_result", "complete") for e in events):
+        return events
+    from havn.server.deps import _get_backend, _get_read_pool
+
+    if not _get_backend().exists():
+        return events
+    # Looked up for each batch: a table the run just made has rules of its own.
+    with _get_read_pool().connection() as conn:
+        withheld = _counts_withheld(user, conn)
+        noted = _details_withheld(user, conn)
+        governed = _is_governed(user, conn)
+
+    shown = []
+    for e in events:
+        kind, data = e["event"], dict(e["data"])
+        if kind == "model_end":
+            if withheld(data.get("name")):
+                data.update({k: None for k in ("row_count", "rows_affected") if k in data})
+            if data.get("error") and noted(data.get("name")):
+                data["error"] = DETAILS_KEPT_BACK
+        elif kind == "validation" and data.get("message") and noted(data.get("model")):
+            data["message"] = DETAILS_KEPT_BACK
+        elif kind == "contract_result":
+            data = _checks_without_details(noted, [data])[0]
+        elif kind == "complete":
+            if data.get("rows_affected") and withheld(data.get("script_path")):
+                data["rows_affected"] = None
+            # A run that broke off names no table, and a script's own words are shown as in the history.
+            if data.get("error") and governed and data.get("operation") != "script":
+                data["error"] = DETAILS_KEPT_BACK
+        shown.append({"event": kind, "data": data})
+    return shown
+
+
+def _follow_events(user: dict, from_event: int = 0):
+    """The events of the current run from ``from_event`` on, as server-sent events, until it ends."""
+    import json as _json
+
+    last_sent = from_event
+
+    while True:
+        with _pipeline_cond:
+            # Block until there are new events or the pipeline finishes.
+            while (
+                last_sent >= len(_pipeline_state["events"])
+                and _pipeline_state["running"]
+                and not _pipeline_state["finished"]
+            ):
+                notified = _pipeline_cond.wait(timeout=15.0)
+                if not notified:
+                    break
+            events = list(_pipeline_state["events"])
+            finished = _pipeline_state["finished"]
+            running = _pipeline_state["running"]
+
+        if last_sent < len(events):
+            batch = events[last_sent:]
+            last_sent = len(events)
+            for evt in _shown_to(user, batch):
+                payload = _json.dumps(evt["data"])
+                yield f"event: {evt['event']}\ndata: {payload}\n\n"
+
+        if finished and last_sent >= len(events):
+            break
+
+        if not running and not finished and len(events) == 0:
+            break
+
+        yield ": keepalive\n\n"
+
+
 @router.get("/api/stream/events")
 async def stream_events_sse(request: Request, from_event: int = 0):
     """SSE endpoint that reads from the pipeline event buffer.
@@ -672,45 +755,10 @@ async def stream_events_sse(request: Request, from_event: int = 0):
     """
     from fastapi.responses import StreamingResponse
 
-    _require_permission(request, "read")
-
-    def _generate():
-        import json as _json
-
-        last_sent = from_event
-
-        while True:
-            with _pipeline_cond:
-                # Block until there are new events or the pipeline finishes.
-                while (
-                    last_sent >= len(_pipeline_state["events"])
-                    and _pipeline_state["running"]
-                    and not _pipeline_state["finished"]
-                ):
-                    notified = _pipeline_cond.wait(timeout=15.0)
-                    if not notified:
-                        break
-                events = list(_pipeline_state["events"])
-                finished = _pipeline_state["finished"]
-                running = _pipeline_state["running"]
-
-            if last_sent < len(events):
-                batch = events[last_sent:]
-                last_sent = len(events)
-                for evt in batch:
-                    payload = _json.dumps(evt["data"])
-                    yield f"event: {evt['event']}\ndata: {payload}\n\n"
-
-            if finished and last_sent >= len(events):
-                break
-
-            if not running and not finished and len(events) == 0:
-                break
-
-            yield ": keepalive\n\n"
+    user = _require_permission(request, "read")
 
     return StreamingResponse(
-        _generate(),
+        _follow_events(user, from_event),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
@@ -838,42 +886,8 @@ async def run_stream_sse(
         # Something else is running: do not stream its events as this run's.
         raise HTTPException(409, started.get("message") or "An operation is already running.")
 
-    def _generate():
-        import json as _json
-
-        last_sent = 0
-
-        while True:
-            with _pipeline_cond:
-                while (
-                    last_sent >= len(_pipeline_state["events"])
-                    and _pipeline_state["running"]
-                    and not _pipeline_state["finished"]
-                ):
-                    notified = _pipeline_cond.wait(timeout=15.0)
-                    if not notified:
-                        break
-                events = list(_pipeline_state["events"])
-                finished = _pipeline_state["finished"]
-                running = _pipeline_state["running"]
-
-            if last_sent < len(events):
-                batch = events[last_sent:]
-                last_sent = len(events)
-                for evt in batch:
-                    payload = _json.dumps(evt["data"])
-                    yield f"event: {evt['event']}\ndata: {payload}\n\n"
-
-            if finished and last_sent >= len(events):
-                break
-
-            if not running and not finished and len(events) == 0:
-                break
-
-            yield ": keepalive\n\n"
-
     return StreamingResponse(
-        _generate(),
+        _follow_events(user),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
@@ -1223,4 +1237,9 @@ def get_scheduler_history(
     from havn.engine.schedule_history import read_history
 
     reports = has_permission(user["role"], "write")
-    return {"history": read_history(conn, limit=limit, name=name, status=status, reports=reports)}
+    history = read_history(conn, limit=limit, name=name, status=status, reports=reports)
+    if _is_governed(user, conn):
+        for fire in history:
+            if fire.get("error"):
+                fire["error"] = DETAILS_KEPT_BACK
+    return {"history": history}

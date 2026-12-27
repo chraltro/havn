@@ -85,6 +85,10 @@ export function gridStyle(config: ChartConfig) {
 export function Values({ box, scale, labels, y, config, text }: { box: Box; scale: Scale; labels: string[]; y: (v: number) => number; config: ChartConfig; text: number }) {
   const shown = config.showGridlines !== false;
   const written = !config.hideYLabels;
+  // A low panel has room for some of them, counted from zero.
+  const gap = scale.ticks.length > 1 ? Math.abs(y(scale.ticks[0]) - y(scale.ticks[1])) : box.h;
+  const every = Math.max(1, Math.ceil((text * 1.05) / Math.max(1, gap)));
+  const from = Math.max(0, scale.ticks.indexOf(0));
   return (
     <>
       {scale.ticks.map((v, i) => (
@@ -92,7 +96,7 @@ export function Values({ box, scale, labels, y, config, text }: { box: Box; scal
           {(shown || v === 0) && (
             <line x1={box.left} x2={box.left + box.w} y1={y(v)} y2={y(v)} className={v === 0 ? "hv-axis" : "hv-grid"} style={v === 0 ? undefined : gridStyle(config)} />
           )}
-          {written && (
+          {written && (i - from) % every === 0 && (
             <text x={box.left - 8} y={y(v)} dy="0.32em" textAnchor="end" fontSize={text}>
               {labels[i]}
             </text>
@@ -128,7 +132,9 @@ export function under(a: Along, band: number, text: number, tall: number, hidden
     const label = (list: number[]) => list.map((i, k) => a.tick(i, k ? list[k - 1] : undefined));
     let at = choose();
     let shown = label(at);
-    while (at.length > 1 && shown.some((s, k) => k > 0 && (wide(s, text) + wide(shown[k - 1], text)) / 2 + text * 0.5 > band * every)) {
+    // The newest is drawn further in where it would run out over the edge.
+    const moved = (k: number) => (k === shown.length - 1 ? Math.max(0, wide(shown[k], text) / 2 - band / 2) : 0);
+    while (at.length > 1 && shown.some((s, k) => k > 0 && (wide(s, text) + wide(shown[k - 1], text)) / 2 + text * 0.5 + moved(k) > band * every)) {
       every++;
       at = choose();
       shown = label(at);
@@ -223,10 +229,12 @@ export function lying(x: number, y: number, w: number, h: number, back = false, 
 
 /** A piece of a ring; of a disc with `inner` 0. Angles in turns, from the top. */
 export function wedge(cx: number, cy: number, outer: number, inner: number, from: number, to: number): string {
-  // A whole turn starts where it ends, which draws nothing.
-  const end = Math.min(to, from + 0.99999);
-  const at = (r: number, t: number) => `${(cx + r * Math.sin(t * 2 * Math.PI)).toFixed(2)} ${(cy - r * Math.cos(t * 2 * Math.PI)).toFixed(2)}`;
-  const long = end - from > 0.5 ? 1 : 0;
-  const back = inner > 0 ? `L${at(inner, end)}A${inner} ${inner} 0 ${long} 0 ${at(inner, from)}` : `L${cx} ${cy}`;
-  return `M${at(outer, from)}A${outer} ${outer} 0 ${long} 1 ${at(outer, end)}${back}z`;
+  // Fine enough that a slice of nearly all starts and ends in different places.
+  const at = (r: number, t: number) => `${+(cx + r * Math.sin(t * 2 * Math.PI)).toFixed(4)} ${+(cy - r * Math.cos(t * 2 * Math.PI)).toFixed(4)}`;
+  // An arc that ends where it starts draws nothing, so a whole turn is two halves.
+  const whole = (r: number, way: number) => `M${at(r, 0)}A${r} ${r} 0 1 ${way} ${at(r, 0.5)}A${r} ${r} 0 1 ${way} ${at(r, 0)}z`;
+  if (to - from > 0.999999) return whole(outer, 1) + (inner > 0 ? whole(inner, 0) : "");
+  const long = to - from > 0.5 ? 1 : 0;
+  const back = inner > 0 ? `L${at(inner, to)}A${inner} ${inner} 0 ${long} 0 ${at(inner, from)}` : `L${cx} ${cy}`;
+  return `M${at(outer, from)}A${outer} ${outer} 0 ${long} 1 ${at(outer, to)}${back}z`;
 }

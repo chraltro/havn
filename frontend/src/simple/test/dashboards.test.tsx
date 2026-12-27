@@ -166,7 +166,8 @@ describe("changing a dashboard", () => {
     const steps = screen.getAllByLabelText("Vis per");
     expect(steps).toHaveLength(1);
     expect(within(steps[0]).getAllByRole("option").map((o) => o.textContent)).toEqual(["Per måned", "Per kvartal", "Per år"]);
-    const loaded = () => calls.filter((c) => c.at.startsWith(`GET ${AT}`)).length;
+    // The other periods are read ahead, which is no answer to this change.
+    const loaded = () => calls.filter((c) => c.at.startsWith(`GET ${AT}`) && !c.at.includes("period=")).length;
     const before = loaded();
     await user.selectOptions(steps[0], "Per år");
     expect(sent(calls)).toEqual([[`PATCH ${AT}/tiles/${d.tiles[0].id}`, { step: "year" }]]);

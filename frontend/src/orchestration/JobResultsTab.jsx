@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import Waiting from "../Waiting";
 import { api } from "../api";
 import { usePipeline } from "../PipelineContext";
 import { clickable } from "../a11y";
@@ -95,7 +96,7 @@ export function JobResultsTab({ showConfirm }) {
           <option value="timeout">Timeout</option>
         </select>
         <button style={s.btn} onClick={loadRuns} disabled={loading}>
-          {loading ? "Loading..." : "Refresh"}
+          Refresh
         </button>
         <span style={s.count}>{filteredRuns.length} of {runs.length}</span>
       </div>
@@ -108,7 +109,7 @@ export function JobResultsTab({ showConfirm }) {
       )}
 
       {loading && runs.length === 0 ? (
-        <div style={s.emptyState}><div style={s.emptyTitle}>Loading job runs...</div></div>
+        <div style={s.emptyState}><div style={s.emptyTitle}><Waiting label="Loading job runs" /></div></div>
       ) : filteredRuns.length === 0 ? (
         <div style={s.emptyState}>
           <div style={s.emptyTitle}>No job runs yet</div>

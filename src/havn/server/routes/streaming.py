@@ -131,14 +131,17 @@ async def ingest_webhook(
 
 @router.get("/api/streaming/webhook/status")
 def webhook_status(request: Request) -> dict:
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.streaming.webhook import WebhookStaging
-    from havn.server.deps import _get_write_queue
+    from havn.server.deps import DETAILS_KEPT_BACK, _get_write_queue, _is_governed
 
     conn = _get_write_queue().conn
     WebhookStaging.ensure(conn)
     backlog = WebhookStaging.backlog(conn)
     worker = _worker
+    last_error = worker.stats.last_error if worker else None
+    if last_error and _is_governed(user, conn):
+        last_error = DETAILS_KEPT_BACK
     return {
         "backlog": backlog,
         "worker_running": worker is not None,
@@ -146,7 +149,7 @@ def webhook_status(request: Request) -> dict:
             "flushes": worker.stats.flushes if worker else 0,
             "rows_flushed": worker.stats.rows_flushed if worker else 0,
             "errors": worker.stats.errors if worker else 0,
-            "last_error": worker.stats.last_error if worker else None,
+            "last_error": last_error,
         },
     }
 

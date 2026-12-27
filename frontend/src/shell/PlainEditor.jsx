@@ -6,7 +6,7 @@ import ExportFileView from "../ExportFileView";
 import { api } from "../api";
 import usePhone from "../usePhone";
 
-const VIEW_WORDS = { loading: "Loading the file\u2026", failed: "The file is no longer kept. Run the preview again.", open: "Open the PDF in a tab of its own" };
+const VIEW_WORDS = { loading: "Loading the file", failed: "The file is no longer kept. Run the preview again.", open: "Open the PDF in a tab of its own" };
 
 const fileTab = (on) => ({
   background: on ? "var(--havn-bg-tertiary)" : "none", border: "1px solid var(--havn-border)", borderRadius: "var(--havn-radius)",

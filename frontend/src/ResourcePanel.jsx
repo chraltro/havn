@@ -255,7 +255,7 @@ export default function ResourcePanel() {
         <div className="resource-panel-summary">
           {snap
             ? `${snap.total_active} active · ${snap.total_memory_gb.toFixed(1)} GB budget`
-            : "Loading…"}
+            : ""}
         </div>
       </div>
 

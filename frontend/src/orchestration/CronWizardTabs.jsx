@@ -188,9 +188,7 @@ export function FieldTab({ idx, label, min, max, parts, setField }) {
             key={m.id}
             style={{
               ...s.btn,
-              background: mode === m.id ? "color-mix(in srgb, var(--havn-accent) 15%, transparent)" : undefined,
-              borderColor: mode === m.id ? "var(--havn-accent)" : undefined,
-              color: mode === m.id ? "var(--havn-accent)" : undefined,
+              ...(mode === m.id && { background: "color-mix(in srgb, var(--havn-accent) 15%, transparent)", borderColor: "var(--havn-accent)", color: "var(--havn-accent)" }),
             }}
             onClick={() => setMode(m.id)}
           >
@@ -330,9 +328,7 @@ export function DomTab({ parts, setParts }) {
             key={m.id}
             style={{
               ...s.btn,
-              background: mode === m.id ? "color-mix(in srgb, var(--havn-accent) 15%, transparent)" : undefined,
-              borderColor: mode === m.id ? "var(--havn-accent)" : undefined,
-              color: mode === m.id ? "var(--havn-accent)" : undefined,
+              ...(mode === m.id && { background: "color-mix(in srgb, var(--havn-accent) 15%, transparent)", borderColor: "var(--havn-accent)", color: "var(--havn-accent)" }),
             }}
             onClick={() => apply(m.id)}
           >

@@ -1,11 +1,12 @@
-import React, { lazy, useEffect, useState } from "react";
+import React, { lazy, useState } from "react";
+import Waiting from "./Waiting";
 
 /*
  * Code splitting helpers. Each page of the app is its own chunk, fetched the
  * first time it is shown. shell/pages.js preloads a page's chunk when the
- * pointer or focus reaches its nav item, and the default page of every section
- * when the browser goes idle after the first paint, so switching pages on a
- * normal connection does not show the loading state at all.
+ * pointer or focus reaches its nav item, and every page when the browser goes
+ * idle after the first paint, so switching pages on a normal connection does
+ * not show the loading state at all.
  */
 
 // Pauses before the second and third try of a chunk that could not be fetched.
@@ -160,38 +161,21 @@ export async function isNewDeploy({
 }
 
 /**
- * Loading state for a page whose chunk is still downloading. It fills the
- * panel the page will fill, on the theme's background, so nothing around it
- * moves; the text appears only after a short delay, so a fast load shows
- * nothing at all rather than a flash of "Loading...".
+ * Shown for a page whose chunk is still downloading. It fills the panel the
+ * page will fill, on the theme's background, so nothing around it moves. A
+ * fast load shows nothing at all, and a slow one an outline (see Waiting).
  */
-export function PanelFallback({ label = "Loading…", delay = 200, fullScreen = false }) {
-  const [visible, setVisible] = useState(delay <= 0);
-  useEffect(() => {
-    if (delay <= 0) return undefined;
-    const id = setTimeout(() => setVisible(true), delay);
-    return () => clearTimeout(id);
-  }, [delay]);
+export function PanelFallback({ fullScreen = false }) {
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      aria-busy="true"
-      data-havn-loading=""
-      style={fullScreen ? { ...fallbackStyle, height: "100vh" } : fallbackStyle}
-    >
-      {visible ? label : null}
+    <div data-havn-loading="" style={fullScreen ? { ...fallbackStyle, height: "100vh" } : fallbackStyle}>
+      <Waiting lines={4} />
     </div>
   );
 }
 
 const fallbackStyle = {
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
   height: "100%",
+  padding: 24,
+  boxSizing: "border-box",
   background: "var(--havn-bg)",
-  color: "var(--havn-text-secondary)",
-  fontFamily: "var(--havn-font)",
-  fontSize: "13px",
 };

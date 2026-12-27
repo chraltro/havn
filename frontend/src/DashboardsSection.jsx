@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import Waiting from "./Waiting";
 import DashboardListPanel from "./DashboardListPanel";
 import DashboardCanvas from "./DashboardCanvas";
 import WidgetEditor from "./WidgetEditor";
@@ -92,7 +93,7 @@ function DashboardsSection({ showConfirm, embedMode }) {
   }
 
   if (!dashboard) {
-    if (embedMode) return <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", color: "var(--havn-text-secondary)", fontFamily: "var(--havn-font)" }}>Loading dashboard...</div>;
+    if (embedMode) return <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", color: "var(--havn-text-secondary)", fontFamily: "var(--havn-font)" }}><Waiting label="Loading dashboard" /></div>;
     return <DashboardListPanel onOpenDashboard={open} showConfirm={showConfirm} />;
   }
 

@@ -218,6 +218,10 @@ def _word(value: Any, rest: bool, locale: str) -> str:
     return str(value)
 
 
+def rest_word(locale: str) -> str:
+    return _word(None, True, locale)
+
+
 def column_names(drawn: dict, locale: str) -> list[str]:
     """The columns of ``drawn`` as a table, for the editor and published pages."""
     return [drawn["x"], *(_word(s["name"], s["rest"], locale) for s in drawn["series"])]

@@ -211,6 +211,22 @@ def model_history(
     )
 
 
+def recent_histories(conn: duckdb.DuckDBPyConnection, limit: int) -> dict[str, list[dict]]:
+    """Every model's last ``limit`` successful builds, newest first."""
+    out: dict[str, list[dict]] = {}
+    for row in _fetch(
+        conn,
+        f"""
+        SELECT {_LIGHT_COLUMNS} FROM _havn.model_perf WHERE status = 'success'
+        QUALIFY row_number() OVER (PARTITION BY model_path ORDER BY finished_at DESC) <= ?
+        ORDER BY finished_at DESC
+        """,
+        [int(limit)],
+    ):
+        out.setdefault(row["model_path"], []).append(row)
+    return out
+
+
 def get_build(conn: duckdb.DuckDBPyConnection, perf_id: str) -> dict | None:
     rows = _fetch(conn, f"SELECT {_LIGHT_COLUMNS}, plan FROM _havn.model_perf WHERE id = ?", [perf_id])
     return rows[0] if rows else None

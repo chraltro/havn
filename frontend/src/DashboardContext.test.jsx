@@ -61,6 +61,40 @@ describe("asking for the widgets' data", () => {
     expect(queryDashboardBatch.mock.calls[0][1]).toEqual({ region: "nord" });
   });
 
+  it("puts what the widgets ask for as they mount in one request, a screenful at a time from the top", async () => {
+    const widgets = Array.from({ length: 10 }, (_, i) => ({ ...CHART, id: `m${i}`, position: { x: 1, y: 40 - 4 * i, w: 6, h: 4 } }));
+    getDashboard.mockResolvedValue({ ...structuredClone(DASH), id: "many", widgets });
+    await open();
+    await act(() => Promise.all(widgets.map((w) => ctx.refreshWidget(w.id))));
+    const asked = queryDashboardBatch.mock.calls.map((c) => c[4].widgets);
+    expect(asked).toEqual([["m9", "m8", "m7", "m6", "m5", "m4", "m3", "m2"], ["m1", "m0"]]);
+    expect(queryDashboardBatch.mock.calls[0][4].fresh).toBe(false);
+  });
+
+  it("draws what a widget showed the last time while it is read again", async () => {
+    const seen = { columns: ["n"], rows: [[1]], row_count: 1 };
+    getDashboard.mockResolvedValue({ ...structuredClone(DASH), id: "again", widgets: [CHART] });
+    queryDashboardBatch.mockResolvedValue({ results: { w2: seen } });
+    await open();
+    await act(() => ctx.refreshWidget("w2"));
+    await act(() => ctx.loadDashboard("again"));
+    let arrived;
+    queryDashboardBatch.mockReturnValue(new Promise((done) => (arrived = done)));
+    let asked;
+    act(() => void (asked = ctx.refreshWidget("w2")));
+    await act(async () => {});
+    expect(ctx.widgetData.w2).toMatchObject({ rows: [[1]], loading: true });
+    await act(async () => { arrived({ results: { w2: { ...seen, rows: [[2]] } } }); await asked; });
+    expect(ctx.widgetData.w2).toMatchObject({ rows: [[2]], loading: false });
+  });
+
+  it("reads the warehouse again when somebody asks for it", async () => {
+    getDashboard.mockResolvedValue({ ...structuredClone(DASH), widgets: [CHART] });
+    await open();
+    await act(() => ctx.refreshWidget("w2", { fresh: true }));
+    expect(queryDashboardBatch.mock.calls[0][4]).toEqual({ widgets: ["w2"], fresh: true });
+  });
+
   it("asks for all of them when the dashboard on the screen is read again", async () => {
     getDashboard.mockResolvedValue({ ...structuredClone(DASH), widgets: [CHART] });
     await open();

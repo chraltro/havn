@@ -3,6 +3,7 @@ import { api } from './api';
 import { useAuth } from './AuthContext';
 import LoadError from './LoadError';
 import WideTable from './WideTable';
+import Waiting from "./Waiting";
 
 const ROLES = ['admin', 'editor', 'viewer'];
 const csv = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
@@ -138,6 +139,7 @@ function RowPolicies({ canManage, showConfirm, summary, onChanged }) {
   const [error, setError] = useState(null);
   // Separate from `error`: a failed load must not show the empty-state text below.
   const [loadError, setLoadError] = useState(null);
+  const [known, setKnown] = useState(false);
 
   const load = useCallback(async () => {
     if (!canManage) return;
@@ -145,6 +147,7 @@ function RowPolicies({ canManage, showConfirm, summary, onChanged }) {
       setPolicies((await api.listRowPolicies()) || []);
       setLoadError(null);
     } catch (e) { setLoadError(e.message || 'Request failed'); }
+    setKnown(true);
   }, [canManage]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { if (canManage) api.listTables().then((t) => setTables(t || [])).catch(() => {}); }, [canManage]);
@@ -184,7 +187,8 @@ function RowPolicies({ canManage, showConfirm, summary, onChanged }) {
       {error && <div style={s.error}>{error}</div>}
       {loadError && <LoadError what="row policies" error={loadError} onRetry={load} style={{ marginBottom: 12 }} />}
       {form && <PolicyForm initial={form} tables={tables} onSave={save} onCancel={() => setForm(null)} saving={saving} />}
-      {canManage && policies.length === 0 && !form && !loadError && (
+      {canManage && !known && !form && <Waiting label="Loading row policies" />}
+      {canManage && known && policies.length === 0 && !form && !loadError && (
         <div style={s.empty}>No row policies yet. Everyone who can read a table sees all of its rows.</div>
       )}
       {canManage && policies.length > 0 && (

@@ -800,7 +800,47 @@ export interface ExportPreviewResult {
   duration_ms: number;
 }
 
+/** How long an answer read ahead of its page may wait for it. */
+const READ_AHEAD_MS = 8000;
+const ahead = new Map<string, { at: number; got: Promise<unknown> }>();
+
+/**
+ * Ask for what a page will ask for, before it is opened. The page's own
+ * request for the same path takes the answer over; one that failed is asked
+ * again there, so nothing goes wrong here.
+ */
+export function readAhead(paths: string[]) {
+  for (const path of paths) {
+    const waiting = ahead.get(path);
+    if (waiting && Date.now() - waiting.at < READ_AHEAD_MS) continue;
+    const got = fetch(`${BASE}${path}`, { headers: authToken ? { Authorization: `Bearer ${authToken}` } : {} }).then((res) => {
+      if (!res.ok) throw new Error(`Error (${res.status})`);
+      return res.json();
+    });
+    got.catch(() => {});
+    ahead.set(path, { at: Date.now(), got });
+  }
+}
+
+/** The answer read ahead for ``path``, once. */
+function takeAhead(path: string): Promise<unknown> | undefined {
+  const waiting = ahead.get(path);
+  ahead.delete(path);
+  return waiting && Date.now() - waiting.at < READ_AHEAD_MS ? waiting.got : undefined;
+}
+
 export async function request<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
+  if (options.method && options.method.toUpperCase() !== "GET") ahead.clear(); // what was read is from before the change
+  else if (!options.signal && !options.accept) {
+    const early = takeAhead(path);
+    if (early) {
+      try {
+        return (await early) as T;
+      } catch {
+        /* asked again below, where a refusal is handled */
+      }
+    }
+  }
   const { retryable, accept, timeoutMs: ownTimeout, ...fetchOptions } = options;
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -918,6 +958,7 @@ export const api = {
   // Auth
   setToken: (token: string | null) => {
     authToken = token;
+    ahead.clear();
     if (token) localStorage.setItem("havn_token", token);
     else localStorage.removeItem("havn_token");
   },
@@ -1678,10 +1719,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ filters, parameters, ...(period ? { period } : {}) }),
     }),
-  queryDashboardBatch: (dashboardId: string, filters: Record<string, unknown> = {}, parameters: Record<string, unknown> = {}, period?: string | null) =>
-    request(`/dashboards/${dashboardId}/query-batch`, {
+  queryDashboardBatch: (dashboardId: string, filters: Record<string, unknown> = {}, parameters: Record<string, unknown> = {}, period?: string | null, { widgets, fresh }: { widgets?: string[]; fresh?: boolean } = {}) =>
+    request<{ results: Record<string, WidgetQueryResult> }>(`/dashboards/${dashboardId}/query-batch`, {
       method: "POST",
-      body: JSON.stringify({ filters, parameters, ...(period ? { period } : {}) }),
+      body: JSON.stringify({ filters, parameters, ...(period ? { period } : {}), ...(widgets ? { widgets } : {}), ...(fresh ? { fresh } : {}) }),
     }),
   clearDashboardCache: (dashboardId: string) =>
     request(`/dashboards/${dashboardId}/cache`, { method: "DELETE" }),

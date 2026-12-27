@@ -28,14 +28,15 @@ export function number(locale: Locale, v: number, options: Intl.NumberFormatOpti
 // Whole at two decimals. A sum of floats is 100.00000000000001 as often as 100.
 const isWhole = (v: number) => Number.isInteger(Math.round(v * 100) / 100);
 
-/** The decimals for numbers read together, the same for each: none when one of them is a thousand or more. */
-export function decimals(values: (number | null)[]): 0 | 2 {
+/** The decimals for numbers read together, the same for each: none when one of them is a thousand or more. A percentage has one where one is enough. */
+export function decimals(values: (number | null)[], unit?: string | null): 0 | 1 | 2 {
   const known = values.filter((v) => v !== null);
-  return known.some((v) => Math.abs(v) >= 1000) || known.every(isWhole) ? 0 : 2;
+  if (known.some((v) => Math.abs(v) >= 1000) || known.every(isWhole)) return 0;
+  return unit === "%" && known.every((v) => isWhole(v * 10)) ? 1 : 2;
 }
 
 /** A number with what it counts. Give `digits` for one that stands in a column with others. */
-export function valueText(locale: Locale, v: number, unit?: string | null, digits: number = decimals([v])): string {
+export function valueText(locale: Locale, v: number, unit?: string | null, digits: number = decimals([v], unit)): string {
   const text = number(locale, v, { minimumFractionDigits: digits, maximumFractionDigits: digits });
   // English sets the percent sign against the number, Norwegian apart.
   return unit ? text + (unit === "%" && locale === "en" ? "" : "\u00a0") + unit : text;
@@ -53,9 +54,19 @@ export function calendarDate(v: string): Date | null {
   return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +(m[3] ?? 1))) : null;
 }
 
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+
+/** One formatter per way of writing a date: making one takes a phone longer than drawing the label it is for. */
+export function dateFormat(tag: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = tag + JSON.stringify(options);
+  let f = dateFormats.get(key);
+  if (!f) dateFormats.set(key, (f = new Intl.DateTimeFormat(tag, options)));
+  return f;
+}
+
 export const date = (locale: Locale, d: Date, options: Intl.DateTimeFormatOptions) =>
   // "Sept" is the one short month with four letters.
-  new Intl.DateTimeFormat(TAG[locale], { ...options, timeZone: "UTC" }).format(d).replace(/\bSept\b/, "Sep");
+  dateFormat(TAG[locale], { ...options, timeZone: "UTC" }).format(d).replace(/\bSept\b/, "Sep");
 
 /** "november 2026", "4. kvartal 2026", "2026", "3. nov. 2026". */
 export function periodText(locale: Locale, v: string, grain: string | null | undefined): string {

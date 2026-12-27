@@ -26,6 +26,7 @@ import Wizard from "./pages/Wizard";
 import { useRoute } from "./route";
 import { seen } from "./seen";
 import "./simple.css";
+import Waiting from "../Waiting";
 
 function Page() {
   const { t } = useCopy();
@@ -189,7 +190,16 @@ export default function SimpleApp() {
         </Notice>
       </div>
     );
-  if (!config || !locale || !auth.authChecked) return null;
+  if (!config || !locale || !auth.authChecked)
+    return (
+      <div className="sv">
+        <main>
+          <div className="sv-page">
+            <Waiting label="havn" lines={4} />
+          </div>
+        </main>
+      </div>
+    );
   if (auth.authRequired && config.enabled) return <LoginPage onLogin={auth.handleLogin} needsSetup={auth.needsSetup} />;
   return (
     <LocaleContext.Provider value={locale}>

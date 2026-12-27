@@ -24,10 +24,12 @@ export interface BarsProps {
   note?: string;
   /** Names and numbers smaller or larger than they usually are. */
   textSize?: ChartConfig["textSize"];
+  /** Called with the row that was clicked, for a page that follows it. */
+  onPick?: (row: number) => void;
 }
 
 /** One number per name, as horizontal bars from a common zero. It is a list, so it reads as one without the bars. */
-export default function Bars({ rows, aside, caption, unit, name, locale, color, colors, lines, note, textSize }: BarsProps) {
+export default function Bars({ rows, aside, caption, unit, name, locale, color, colors, lines, note, textSize, onPick }: BarsProps) {
   const against = (lines ?? []).flatMap((l) => (numberIn(l.value) === null ? [] : [{ ...l, value: numberIn(l.value)! }]));
   const numbers = rows.map((r) => r[1] ?? 0);
   const digits = decimals(numbers);
@@ -46,7 +48,13 @@ export default function Bars({ rows, aside, caption, unit, name, locale, color, 
           return (
             <li key={i}>
               <span className="hv-bar-name" title={text}>
-                {text}
+                {onPick ? (
+                  <button type="button" onClick={() => onPick(i)}>
+                    {text}
+                  </button>
+                ) : (
+                  text
+                )}
               </span>
               <span className="hv-bar-value">{v === null ? word(locale, "no_number") : valueText(locale, v, unit, digits)}</span>
               {aside && <span className="hv-bar-aside">{aside[i]}</span>}

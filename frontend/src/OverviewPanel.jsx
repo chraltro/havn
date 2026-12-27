@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import Waiting from "./Waiting";
 import { api } from "./api";
 import { useHintTriggerFn } from "./HintSystem";
 import { clickable } from "./a11y";
@@ -80,7 +81,7 @@ export default function OverviewPanel({ onNavigate, onSelectTable, onOpenFile, o
   }
 
   if (loading) {
-    return <div style={st.container}><div style={st.center}>Loading overview...</div></div>;
+    return <div style={st.container}><div style={st.center}><Waiting label="Loading overview" /></div></div>;
   }
 
   if (!data) {
@@ -159,12 +160,12 @@ export default function OverviewPanel({ onNavigate, onSelectTable, onOpenFile, o
         {data.is_sample && onClearSample && (
           <div style={st.sampleBanner}>
             <span>You're running the sample earthquake project.</span>
-            <button
+            {data.can_start_fresh && <button
               onClick={async () => {
                 if (!showConfirm) { onClearSample(); return; }
                 const ok = await showConfirm(
                   "Start fresh",
-                  "This will delete all sample files and the warehouse database. Your config files, .env, and .gitignore will be kept.",
+                  "This deletes the sample files with any changes you made to them, and the warehouse with the dashboards in it. project.yml is reset to an empty project; .env and .gitignore are kept.",
                   "Clear sample data",
                   true
                 );
@@ -182,7 +183,7 @@ export default function OverviewPanel({ onNavigate, onSelectTable, onOpenFile, o
               style={st.sampleBannerBtn}
             >
               {clearingProject ? "Clearing..." : "Start fresh"}
-            </button>
+            </button>}
           </div>
         )}
 

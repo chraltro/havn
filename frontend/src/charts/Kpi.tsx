@@ -1,4 +1,4 @@
-import { numberIn } from "./columns";
+import { nameOf, numberIn } from "./columns";
 import { number, type Locale } from "./format";
 import { formatNumber } from "./style";
 import type { ChartConfig, Row } from "./types";
@@ -29,6 +29,17 @@ export interface KpiConfig extends ChartConfig {
   kpiDecimals?: number;
   kpiSubtitle?: string;
   kpiConditionalRules?: Rule[];
+  _visual?: { columnDisplayNames?: Record<string, string> | null } | null;
+}
+
+const metRule = (look: KpiConfig, now: number | null) =>
+  now === null ? undefined : look.kpiConditionalRules?.find((r) => numberIn(r.value) !== null && TEST[r.op ?? ""]?.(now, Number(r.value)));
+
+/** The number the way its card writes it, and its colour. `usual` writes it where the card says nothing of how. */
+export function kpiText(value: number, config: KpiConfig, locale: Locale, usual: (v: number) => string): { text: string; color?: string } {
+  const asked = config.kpiValueFormat || (config.kpiDecimals !== undefined && config.kpiDecimals !== null);
+  const written = asked ? formatNumber(value, config.kpiValueFormat || "auto", config.kpiDecimals ?? null, config.currency, locale) : usual(value);
+  return { text: `${config.prefix ?? ""}${written}${config.suffix ?? ""}`, color: metRule(config, value)?.color };
 }
 
 /** One number from the first row, and how far it is from the one it is compared with. */
@@ -36,12 +47,15 @@ export default function Kpi({ columns, rows, config, locale = "en" }: { columns:
   if (!columns.length || !rows.length) return <p className="hv-chart hv-fill hv-empty">{word(locale, "no_data")}</p>;
   const look = config ?? {};
   const cell = (name: string | undefined) => (name && columns.includes(name) ? rows[0][columns.indexOf(name)] : undefined);
-  const value = cell(look.value_column || columns[0]) ?? rows[0][look.value_column && columns.includes(look.value_column) ? columns.indexOf(look.value_column) : 0];
-  const against = look.comparison_column || columns[1];
+  // Left alone, a card is about the first number there is, and not the date before it.
+  const first = Math.max(0, rows[0].findIndex((v) => numberIn(v) !== null));
+  const value = cell(look.value_column) ?? rows[0][look.value_column && columns.includes(look.value_column) ? columns.indexOf(look.value_column) : first];
+  const about = look.value_column && columns.includes(look.value_column) ? columns.indexOf(look.value_column) : first;
+  const against = look.comparison_column || columns.find((_, i) => i > about && numberIn(rows[0][i]) !== null) || (columns.length > 1 && about === 0 ? columns[1] : undefined);
   const before = cell(against);
   const [now, then] = [numberIn(value), numberIn(before)];
   const change = now !== null && then ? (now - then) / Math.abs(then) : null;
-  const rule = now === null ? undefined : look.kpiConditionalRules?.find((r) => numberIn(r.value) !== null && TEST[r.op ?? ""]?.(now, Number(r.value)));
+  const rule = metRule(look, now);
   const text = (v: unknown) => (v === null || v === undefined ? "\u2013" : formatNumber(v, look.kpiValueFormat || "auto", look.kpiDecimals ?? null, look.currency, locale));
   return (
     <div className="hv-chart hv-kpi">
@@ -58,7 +72,7 @@ export default function Kpi({ columns, rows, config, locale = "en" }: { columns:
       )}
       {against && (
         <p>
-          {word(locale, "against", { name: against })}: {text(before)}
+          {word(locale, "against", { name: look._visual?.columnDisplayNames?.[against] || nameOf(against, locale) })}: {text(before)}
         </p>
       )}
       {look.kpiSubtitle && <p>{look.kpiSubtitle}</p>}

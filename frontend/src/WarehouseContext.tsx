@@ -8,6 +8,8 @@ interface WarehouseState {
   /** Why the last load of each list failed, if it did. An empty list is
    * otherwise indistinguishable from "nothing there yet". */
   loadErrors: { tables?: string; files?: string };
+  /** The lists that have been answered once. Until then an empty list says nothing. */
+  known: { tables?: boolean; files?: boolean };
   loadTables: () => Promise<void>;
   loadFiles: () => Promise<void>;
   loadStreams: () => Promise<void>;
@@ -21,7 +23,9 @@ export function WarehouseProvider({ children, enabled }: { children: React.React
   const [files, setFiles] = useState<FileEntry[]>([]);
   const [streams, setStreams] = useState<Record<string, StreamConfig>>({});
   const [loadErrors, setLoadErrors] = useState<{ tables?: string; files?: string }>({});
+  const [known, setKnown] = useState<{ tables?: boolean; files?: boolean }>({});
   const setLoadError = useCallback((key: "tables" | "files", message: string | undefined) => {
+    setKnown((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
     setLoadErrors((prev) => (prev[key] === message ? prev : { ...prev, [key]: message }));
   }, []);
 
@@ -86,7 +90,7 @@ export function WarehouseProvider({ children, enabled }: { children: React.React
   }, [enabled]);
 
   return (
-    <WarehouseContext.Provider value={{ tables, files, streams, loadErrors, loadTables, loadFiles, loadStreams, refreshAll }}>
+    <WarehouseContext.Provider value={{ tables, files, streams, loadErrors, known, loadTables, loadFiles, loadStreams, refreshAll }}>
       {children}
     </WarehouseContext.Provider>
   );

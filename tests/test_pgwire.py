@@ -1496,3 +1496,39 @@ def test_a_cancel_that_comes_before_the_warehouse_has_started_still_stops_the_qu
     assert stopped.value.sqlstate == "57014"
     assert time.time() - started_at < 10
     assert viewer.rows("select 1") == [["1"]]
+
+
+@pytest.mark.parametrize("ask", ["query", "prepared"])
+def test_a_cancel_while_the_statement_is_planned_is_not_lost(viewer, monkeypatch, ask):
+    """Nothing ran on DuckDB yet, so there was nothing to interrupt and the request was dropped.
+
+    A driver that prepares sends more messages after the one that is planned: the cancel holds for those.
+    """
+    from havn.server.pgwire import session
+
+    plan = session.plan_statement
+
+    def slow(*args, **kwargs):
+        time.sleep(0.8)
+        return plan(*args, **kwargs)
+
+    monkeypatch.setattr(session, "plan_statement", slow)
+    timer = threading.Timer(0.3, viewer.cancel)
+    timer.start()
+    started_at = time.time()
+    try:
+        with pytest.raises(ServerError) as stopped:
+            getattr(viewer, ask)("select count(*) from range(100000000000) t(i) where i % 7 = 3")
+    finally:
+        timer.cancel()
+    assert stopped.value.sqlstate == "57014" and "user request" in str(stopped.value)
+    assert time.time() - started_at < 5
+    monkeypatch.undo()
+    assert viewer.rows("select 1") == [["1"]]
+
+
+def test_a_cancel_for_nothing_does_not_stop_the_next_statement(viewer):
+    assert viewer.rows("select 1") == [["1"]]
+    viewer.cancel()
+    time.sleep(0.3)
+    assert viewer.rows("select 2") == [["2"]]

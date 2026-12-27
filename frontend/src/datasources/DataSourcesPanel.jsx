@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import Waiting from "../Waiting";
 import { api } from "../api";
 import { useHintTriggerFn } from "../HintSystem";
 import { clickable } from "../a11y";
@@ -235,7 +236,7 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
   }
 
   if (loading) {
-    return <div style={st.container}><div style={st.center}>Loading...</div></div>;
+    return <div style={st.container}><div style={st.center}><Waiting /></div></div>;
   }
 
   // --- Connector setup wizard ---

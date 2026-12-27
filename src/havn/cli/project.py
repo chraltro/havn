@@ -134,15 +134,6 @@ def _init_from_remote(name: str, directory: Optional[Path], url: str) -> None:
         console.print(f"[dim]See {readme} for next steps.[/dim]")
 
 
-def _yaml_dq(value: str) -> str:
-    """``value`` escaped for use inside a YAML double-quoted scalar.
-
-    project.yml writes ``name: "{name}"`` so a name like ``yes`` or ``123``
-    stays a string; a quote or backslash in the name must not end it early.
-    """
-    return value.replace("\\", "\\\\").replace('"', '\\"')
-
-
 def _init_target(name: str, directory: Optional[Path]) -> tuple[Path, str]:
     """The directory ``havn init`` creates and the project name to record.
 
@@ -239,6 +230,7 @@ def init(
         SAMPLE_SILVER_DAILY_SQL,
         SAMPLE_SILVER_EVENTS_SQL,
         SAMPLE_UNIT_TEST_YML,
+        yaml_dq,
     )
 
     if backend not in ("duckdb", "ducklake"):
@@ -282,16 +274,16 @@ def init(
         _write(
             target / "project.yml",
             PROJECT_YML_DUCKLAKE_TEMPLATE.format(
-                name=_yaml_dq(name), sample="false" if empty else "true"
+                name=yaml_dq(name), sample="false" if empty else "true"
             ),
             encoding="utf-8",
         )
         (target / ".havn").mkdir(exist_ok=True)
         (target / ".havn" / "data").mkdir(exist_ok=True)
     elif empty:
-        _write(target / "project.yml", PROJECT_YML_EMPTY_TEMPLATE.format(name=_yaml_dq(name)), encoding="utf-8")
+        _write(target / "project.yml", PROJECT_YML_EMPTY_TEMPLATE.format(name=yaml_dq(name)), encoding="utf-8")
     else:
-        _write(target / "project.yml", PROJECT_YML_TEMPLATE.format(name=_yaml_dq(name)), encoding="utf-8")
+        _write(target / "project.yml", PROJECT_YML_TEMPLATE.format(name=yaml_dq(name)), encoding="utf-8")
 
     # Sample data scaffolding (skipped for --empty, regardless of backend)
     if not empty:
@@ -1368,7 +1360,10 @@ def clear(
 
     own = files_beside_the_sample(project_dir)
     mine = f", {len(own)} file{'s' if len(own) != 1 else ''} of your own ({name_a_few(own)})" if own else ""
-    confirm = typer.confirm(f"This will delete all sample files{mine} and the warehouse database. Continue?")
+    confirm = typer.confirm(
+        f"This will delete all sample files{mine} and the warehouse database, with the accounts and dashboards in it. "
+        "Continue?"
+    )
     if not confirm:
         raise typer.Abort()
 
@@ -1430,7 +1425,7 @@ def clear(
 
 def _rewrite_project_yml_clean(project_dir: Path, name: str) -> None:
     """Rewrite project.yml without sample flag and sample-specific content."""
-    from havn.templates import PROJECT_YML_EMPTY_TEMPLATE
+    from havn.templates import PROJECT_YML_EMPTY_TEMPLATE, yaml_dq
 
-    (project_dir / "project.yml").write_text(PROJECT_YML_EMPTY_TEMPLATE.format(name=_yaml_dq(name)), encoding="utf-8")
+    (project_dir / "project.yml").write_text(PROJECT_YML_EMPTY_TEMPLATE.format(name=yaml_dq(name)), encoding="utf-8")
     console.print("  Updated project.yml")

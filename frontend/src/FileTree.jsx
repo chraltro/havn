@@ -2,6 +2,7 @@ import React, { useState, useMemo, useRef, useEffect } from "react";
 import { schemaCompare } from "./schemaOrder";
 import { isPythonModelPath } from "./modelFiles";
 import { clickable } from "./a11y";
+import Waiting from "./Waiting";
 
 // Files under havn_packages/ come from `havn packages install` and are
 // replaced wholesale by the next one, so the tree marks them and the editor
@@ -289,7 +290,7 @@ function FilteredFileNode({ node, depth, onSelect, activeFile, onNewFile, onDele
   );
 }
 
-export default function FileTree({ files, onSelect, activeFile, onNewFile, onDeleteFile, onMoveFile, filter: externalFilter }) {
+export default function FileTree({ files, waiting, failed, onSelect, activeFile, onNewFile, onDeleteFile, onMoveFile, filter: externalFilter }) {
   // Support both external filter (from sidebar) and internal filter (standalone)
   const [internalFilter, setInternalFilter] = useState("");
   const filter = externalFilter !== undefined ? externalFilter : internalFilter;
@@ -319,7 +320,8 @@ export default function FileTree({ files, onSelect, activeFile, onNewFile, onDel
           )}
         </div>
       )}
-      {files.length === 0 && !isFiltering && (
+      {files.length === 0 && waiting && <div style={styles.empty}><Waiting label="Loading files" /></div>}
+      {files.length === 0 && !isFiltering && !waiting && !failed && (
         <div style={styles.empty}>No files found</div>
       )}
       {isFiltering && matchingFiles && matchingFiles.size === 0 && (

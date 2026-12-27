@@ -62,6 +62,8 @@ export interface ChartConfig {
   yAxisLabel?: string | null;
   /** The text of the chart smaller or larger than it usually is. */
   textSize?: "small" | "large" | null;
+  /** The rows are periods that follow each other, so the axis starts at 0 and columns there is no room for become a line. */
+  overTime?: boolean;
   [key: string]: unknown;
 }
 

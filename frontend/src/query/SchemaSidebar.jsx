@@ -4,12 +4,13 @@ import LoadError from "../LoadError";
 import { isSystemSchema, schemaCompare } from "../schemaOrder";
 import { MOD_KEY } from "../platform";
 import { clickable } from "../a11y";
+import Waiting from "../Waiting";
 
 /**
  * Schema sidebar — lists schemas/tables. Click table name to insert
  * `schema.table` at cursor. Expand to see columns.
  */
-export function SchemaSidebar({ tables, tablesError, onRetryTables, onInsert, maskingPolicies, onOpenModel }) {
+export function SchemaSidebar({ tables, waiting, tablesError, onRetryTables, onInsert, maskingPolicies, onOpenModel }) {
   const [expanded, setExpanded] = useState({});
   const [columnErrors, setColumnErrors] = useState({});
   const [search, setSearch] = useState("");
@@ -64,7 +65,7 @@ export function SchemaSidebar({ tables, tablesError, onRetryTables, onInsert, ma
     if (tablesError) {
       return <LoadError what="tables" error={tablesError} onRetry={onRetryTables} style={{ margin: "8px" }} />;
     }
-    return <div style={sbSt.empty}>No tables in warehouse</div>;
+    return <div style={sbSt.empty}>{waiting ? <Waiting label="Loading tables" /> : "No tables in warehouse"}</div>;
   }
 
   return (

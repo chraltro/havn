@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import Waiting from "./Waiting";
 import { api } from "./api";
 import { useDashboard } from "./DashboardContext";
 import FocusTrap from "./FocusTrap";
@@ -182,7 +183,7 @@ export default function DashboardListPanel({ onOpenDashboard, showConfirm }) {
   }
 
   if (loading) {
-    return <div className="havn-page" style={st.container}><div style={st.center}>Loading dashboards...</div></div>;
+    return <div className="havn-page" style={st.container}><div style={st.center}><Waiting label="Loading dashboards" /></div></div>;
   }
 
   if (loadError) {

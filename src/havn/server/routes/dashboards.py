@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import json
 import logging
+import time
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
@@ -13,6 +15,7 @@ from havn.server.deps import (
     DbConn,
     DbConnReadOnly,
     _get_config,
+    _get_project_dir,
     _require_permission,
     _serialize,
 )
@@ -88,12 +91,17 @@ class WidgetQueryRequest(BaseModel):
     parameters: dict = Field(default_factory=dict)  # {param_name: value}
     timeout: int | None = Field(default=None, ge=1, le=300)  # per-widget query timeout in seconds
     period: str | None = None  # last12, this_year, last_year, all or YYYY-MM; for answers and metrics
+    fresh: bool = False  # read the warehouse again even when nothing in it has changed
 
 
 class BatchQueryRequest(BaseModel):
     filters: dict = Field(default_factory=dict)
     parameters: dict = Field(default_factory=dict)
     period: str | None = None
+    #: Only these widgets. All of them when left out.
+    widgets: list[str] | None = None
+    #: Read the warehouse again even when nothing in it has changed.
+    fresh: bool = False
 
 
 class DashboardImport(BaseModel):
@@ -200,12 +208,42 @@ def _open_run(conn, dashboard: dict, identity, *, filters: dict, parameters: dic
                         period=period)
 
 
-def _widget_result(run, widget: dict, timeout: int | None = None) -> dict:
-    """One widget's result, from the cache while it holds. Raises GovernedQueryError or FilterValueError."""
+#: A result with more rows than this is not kept in memory.
+_KEPT_ROWS = 2000
+
+
+def _kept_under(run) -> str | None:
+    """What this viewer's results of the run are kept under until the data, the rules or the project change."""
+    from havn.engine.dashboards import remembered
+
+    if not remembered.enabled():
+        return None
+    return remembered.key_for(run.conn, _get_project_dir(), run.identity, "widgets", run.identity.cache_key(),
+                              run.dashboard["id"], run.filters, run.parameters, run.period_id, run.locale, run.today)
+
+
+def _kept_result(run, widget: dict, under: str | None, *, fresh: bool = False, timeout: int | None = None) -> dict:
+    """:func:`_widget_result`, or what it was when nothing it was read from has changed since."""
+    from havn.engine.dashboards import remembered
+
+    key = under and hashlib.sha256(f"{under}|{widget['id']}|{run.fingerprint(widget)}".encode()).hexdigest()
+    hit = None if fresh else remembered.get(key)
+    if hit is not None:
+        return hit
+    started = time.monotonic()
+    result = {**_widget_result(run, widget, timeout, fresh=fresh), "duration_ms": round((time.monotonic() - started) * 1000),
+              "read_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
+    if len(result.get("rows") or []) <= _KEPT_ROWS:
+        remembered.put(key, result)
+    return result
+
+
+def _widget_result(run, widget: dict, timeout: int | None = None, *, fresh: bool = False) -> dict:
+    """One widget's result, from the cache while it holds and unless it is asked for ``fresh``. Raises GovernedQueryError or FilterValueError."""
     ttl = int(widget.get("cache_ttl") or 0)
     key = _cache_key(widget["id"], run.filters, run.parameters, run.fingerprint(widget),
                      run.identity.cache_key()) if ttl > 0 else None
-    if key:
+    if key and not fresh:
         try:
             cached = run.conn.execute(
                 "SELECT result_json FROM _havn.dashboard_cache WHERE cache_key = ? AND expires_at > current_timestamp",
@@ -593,7 +631,7 @@ def query_widget(
         run = _open_run(conn, dashboard, QueryIdentity.from_user(user, source="dashboard"),
                         filters=req.filters, parameters=req.parameters, period=req.period)
         try:
-            return _widget_result(run, widget, req.timeout)
+            return _kept_result(run, widget, _kept_under(run), fresh=req.fresh, timeout=req.timeout)
         except (FilterValueError, GovernedQueryError) as e:
             raise _refusal(e)
 
@@ -620,11 +658,12 @@ def query_batch(
     with pinned():
         run = _open_run(conn, dashboard, QueryIdentity.from_user(user, source="dashboard"),
                         filters=req.filters, parameters=req.parameters, period=req.period)
+        under = _kept_under(run)
         for w in dashboard["widgets"]:
-            if not runs_query(w):
+            if not runs_query(w) or (req.widgets is not None and w["id"] not in req.widgets):
                 continue
             try:
-                results[w["id"]] = _widget_result(run, w)
+                results[w["id"]] = _kept_result(run, w, under, fresh=req.fresh)
             except (FilterValueError, GovernedQueryError) as e:
                 message = str(_refusal(e).detail) or "Query failed"
                 results[w["id"]] = {"columns": [], "rows": [], "row_count": 0, "error": message}

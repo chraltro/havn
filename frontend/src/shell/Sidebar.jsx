@@ -8,7 +8,7 @@ import { SidebarLoadError, SchemaTree } from "./SchemaTree";
 
 /** The files and tables next to every page that uses them. */
 export function Sidebar({
-  tables, files, loadErrors, refreshAll, sidebarFilter, setSidebarFilter, activeTab, selectedTable,
+  tables, files, loadErrors, known, refreshAll, sidebarFilter, setSidebarFilter, activeTab, selectedTable,
   sidebarWidth, setShowNewDialog, activeFile, openFile, createFile, deleteFile, moveFile,
   handleSelectTable, open = false, onClose,
 }) {
@@ -48,7 +48,7 @@ export function Sidebar({
         </div>
         <div style={styles.sidebarPaneContent}>
           {loadErrors.files && <SidebarLoadError message={loadErrors.files} what="files" onRetry={refreshAll} />}
-          <FileTree files={files} onSelect={openFile} activeFile={activeFile} onNewFile={can("write") ? createFile : null} onDeleteFile={can("write") ? deleteFile : null} onMoveFile={can("write") ? moveFile : null} filter={sidebarFilter} />
+          <FileTree waiting={!known.files} failed={!!loadErrors.files} files={files} onSelect={openFile} activeFile={activeFile} onNewFile={can("write") ? createFile : null} onDeleteFile={can("write") ? deleteFile : null} onMoveFile={can("write") ? moveFile : null} filter={sidebarFilter} />
         </div>
       </div>
       {/* The Query page has its own table list (click to insert, columns,
@@ -62,6 +62,7 @@ export function Sidebar({
               {loadErrors.tables && <SidebarLoadError message={loadErrors.tables} what="tables" onRetry={refreshAll} />}
               <SchemaTree
                 loadFailed={!!loadErrors.tables}
+                waiting={!known.tables}
                 tables={tables}
                 selectedTable={selectedTable}
                 onSelectTable={handleSelectTable}

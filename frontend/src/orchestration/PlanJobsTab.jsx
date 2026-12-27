@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import Waiting from "../Waiting";
 import { api } from "../api";
 import { isValidSchedule } from "./cron";
 import { s } from "./styles";
@@ -42,13 +43,17 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
   // a double click does not start the job twice.
   const [startingJob, setStartingJob] = useState(null);
 
+  // What failed to load leaves an empty list, which must not read as "there are none".
+  const [unread, setUnread] = useState(false);
   const loadJobs = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const data = await api.listJobs();
       setJobs(Array.isArray(data) ? data : []);
+      setUnread(false);
     } catch (e) {
+      setUnread(true);
       setError(e.message || "Failed to load jobs");
     } finally {
       setLoading(false);
@@ -212,7 +217,7 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
           + New job
         </button>
         <button style={s.btn} onClick={loadJobs} disabled={loading}>
-          {loading ? "Loading..." : "Refresh"}
+          Refresh
         </button>
         {allTags.length > 0 && (
           <select
@@ -225,7 +230,7 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
           </select>
         )}
         <span style={s.count}>
-          {visibleJobs.length} {visibleJobs.length === 1 ? "job" : "jobs"}
+          {(loading || unread) && jobs.length === 0 ? "" : `${visibleJobs.length} ${visibleJobs.length === 1 ? "job" : "jobs"}`}
           {filterTag && ` (${jobs.length} total)`}
         </span>
       </div>
@@ -239,9 +244,9 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
 
       {loading && jobs.length === 0 ? (
         <div style={s.emptyState}>
-          <div style={s.emptyTitle}>Loading...</div>
+          <div style={s.emptyTitle}><Waiting /></div>
         </div>
-      ) : jobs.length === 0 && formMode == null ? (
+      ) : jobs.length === 0 && unread ? null : jobs.length === 0 && formMode == null ? (
         <div style={s.emptyState}>
           <div style={s.emptyTitle}>No orchestration jobs yet</div>
           <div style={s.emptyText}>

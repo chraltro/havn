@@ -18,6 +18,7 @@ from havn.server.deps import (
     _details_withheld,
     _get_config,
     _get_project_dir,
+    _holds_accounts,
     _require_permission,
     _set_active_env,
     invalidate_config_cache,
@@ -357,6 +358,7 @@ def get_overview(request: Request, conn: DbConnReadOnlyOptional) -> dict:
     config = _get_config()
     result["project_name"] = config.name
     result["is_sample"] = config.sample and not files_beside_the_sample(_get_project_dir())
+    result["can_start_fresh"] = result["is_sample"] and not _holds_accounts(conn)
     result["streams"] = {
         name: {"description": s.description, "schedule": s.schedule}
         for name, s in config.streams.items()
@@ -489,11 +491,27 @@ def clear_sample_project(request: Request) -> dict:
     if not config.sample:
         raise HTTPException(400, "This is not a sample project")
 
+    from havn.server.routes.pipeline import exclusive_run
+
+    # Not while something is running: the wipe takes the warehouse from under it.
+    with exclusive_run("Start fresh"):
+        return _clear_sample(config)
+
+
+def _clear_sample(config) -> dict:
     import shutil
 
-    from havn.server.deps import invalidate_config_cache, reset_shared_conn
+    from havn.server.deps import _get_backend, _get_read_pool, invalidate_config_cache, reset_shared_conn
 
     project_dir = _get_project_dir()
+    if _get_backend().exists():
+        with _get_read_pool().connection() as conn:
+            if _holds_accounts(conn):
+                raise HTTPException(
+                    409,
+                    "The accounts people sign in with are kept in this warehouse, and starting fresh would delete "
+                    "them, so it is refused here. To delete them too, stop the server and run havn clear.",
+                )
     own = files_beside_the_sample(project_dir)
     if own:
         raise HTTPException(
@@ -547,10 +565,10 @@ def clear_sample_project(request: Request) -> dict:
         (project_dir / "transform" / layer).mkdir(parents=True, exist_ok=True)
 
     # Rewrite project.yml without sample flag
-    from havn.templates import PROJECT_YML_EMPTY_TEMPLATE
+    from havn.templates import PROJECT_YML_EMPTY_TEMPLATE, yaml_dq
 
     (project_dir / "project.yml").write_text(
-        PROJECT_YML_EMPTY_TEMPLATE.format(name=config.name), encoding="utf-8")
+        PROJECT_YML_EMPTY_TEMPLATE.format(name=yaml_dq(config.name)), encoding="utf-8")
 
     # Invalidate caches
     invalidate_config_cache()
@@ -566,10 +584,14 @@ def list_versions_endpoint(
     request: Request, conn: DbConnReadOnly
 ) -> list[dict]:
     """List all warehouse versions."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.versioning import list_versions
 
-    return list_versions(conn)
+    versions = list_versions(conn)
+    if _counts_withheld(user, conn)():
+        for version in versions:
+            version["total_rows"] = None
+    return versions
 
 
 @router.post("/api/versions")
@@ -586,12 +608,16 @@ def get_version_endpoint(
     request: Request, version_id: str, conn: DbConnReadOnly
 ) -> dict:
     """Get details of a specific version."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.versioning import get_version
 
     result = get_version(conn, version_id)
     if not result:
         raise HTTPException(404, f"Version '{version_id}' not found")
+    withheld = _counts_withheld(user, conn)
+    for name, table in result["tables"].items():
+        if isinstance(table, dict) and "row_count" in table and withheld(name):
+            table["row_count"] = None
     return result
 
 
@@ -603,12 +629,17 @@ def diff_versions_endpoint(
     conn: DbConnReadOnlyOptional = None,
 ) -> dict:
     """Diff two versions or a version against current state."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.versioning import diff_versions
 
     if not conn:
         return {"error": "Database not found"}
-    return diff_versions(conn, _get_project_dir(), from_version, to_version)
+    result = diff_versions(conn, _get_project_dir(), from_version, to_version)
+    withheld = _counts_withheld(user, conn)
+    for change in result.get("changes") or []:
+        if withheld(change.get("table")):
+            change.update({k: None for k in ("rows", "rows_before", "rows_after", "row_diff") if k in change})
+    return result
 
 
 @router.post("/api/versions/{version_id}/restore")
@@ -627,7 +658,11 @@ def get_table_timeline(
     request: Request, table_name: str, conn: DbConnReadOnly
 ) -> list[dict]:
     """Get the version history timeline for a specific table."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.versioning import table_timeline
 
-    return table_timeline(conn, table_name)
+    versions = table_timeline(conn, table_name)
+    if _counts_withheld(user, conn)(table_name):
+        for version in versions:
+            version["row_count"] = None
+    return versions

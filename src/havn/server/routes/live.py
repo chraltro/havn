@@ -29,6 +29,7 @@ from havn.server.deps import (
     _get_config,
     _get_project_dir,
     _require_permission,
+    _without_withheld_counts,
 )
 
 logger = logging.getLogger("havn.server")
@@ -100,7 +101,7 @@ def stop_live_runner() -> None:
 
 @router.get("/api/live/status")
 def live_status_endpoint(request: Request, conn: DbConnReadOnlyOptional) -> dict:
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.live.status import live_status
 
     runner = _runner
@@ -118,13 +119,34 @@ def live_status_endpoint(request: Request, conn: DbConnReadOnlyOptional) -> dict
             "sources": [],
             "max_lag_seconds": 0,
         }
-    return live_status(conn, models, runner=snap, settings=runner.settings if runner else _settings())
+    status = live_status(conn, models, runner=snap, settings=runner.settings if runner else _settings())
+    _without_withheld_counts(user, conn, status["models"], name="model", counts=("rows_total",),
+                             details=("last_error",))
+    for entries in (status["sources"], *(m["inputs"] for m in status["models"])):
+        _without_withheld_counts(user, conn, entries, name="source",
+                                 counts=("rows_total", "watermark", "consumed", "behind"), details=())
+    return status
+
+
+def _events_shown_to(user: dict, batch: list[dict]) -> list[dict]:
+    """The runner's events by the rules of the status page. The events themselves are shared, so a copy is changed."""
+    from havn.server.deps import _get_backend, _get_read_pool
+
+    if not _get_backend().exists() or all(evt["type"] not in ("advance", "refresh") for evt in batch):
+        return batch
+    batch = [{**evt, "data": dict(evt["data"])} for evt in batch]
+    with _get_read_pool().connection() as conn:
+        _without_withheld_counts(user, conn, [e["data"] for e in batch if e["type"] == "advance"], name="source",
+                                 counts=("rows", "watermark"), details=())
+        _without_withheld_counts(user, conn, [e["data"] for e in batch if e["type"] == "refresh"], name="model",
+                                 counts=("events",), details=("error", "reason"))
+    return batch
 
 
 @router.get("/api/live/events")
 def live_events(request: Request, after: int = 0, max_idle: float = 0.0):
     """Server-sent events from the runner. ``max_idle`` > 0 closes after that long quiet."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
 
     def _generate():
         last = after
@@ -139,7 +161,7 @@ def live_events(request: Request, after: int = 0, max_idle: float = 0.0):
                 if last > runner.last_event_id:
                     last = 0  # the runner restarted; its ids did too
                 batch = runner.events_since(last, timeout=min(15.0, max_idle or 15.0))
-            for evt in batch:
+            for evt in _events_shown_to(user, batch) if batch else ():
                 last = evt["id"]
                 yield f"id: {evt['id']}\nevent: {evt['type']}\ndata: {json.dumps(evt['data'], default=str)}\n\n"
             if batch:

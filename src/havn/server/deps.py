@@ -1087,13 +1087,17 @@ def _governed_tables(user: dict, conn):
     if not vp.subject_to_policies:
         return lambda _name: False
     base = vp.governed_base_tables()
-    closure = vp.snapshot.catalog.closure
+    known = vp.snapshot.catalog
+    closure = known.closure
 
     def governed(name: str) -> bool:
         parts = str(name or "").lower().split(".")
         if len(parts) != 2:
             return True
         key = (parts[0], parts[1])
+        # A model that was never built is in no catalog, so what it reads is not known.
+        if key not in known.tables and key not in known.views:
+            return True
         return key in vp.rows or key in vp.masked or key in vp.opaque or bool(set(closure(key)) & base)
 
     return governed
@@ -1172,6 +1176,43 @@ def _without_withheld_counts(user: dict, conn, items: list[dict], *, name: str |
                 if item.get(detail):
                     item[detail] = DETAILS_KEPT_BACK
     return items
+
+
+def _checks_without_details(noted, results: list[dict]) -> list[dict]:
+    """Contract results without what they noted about a table ``noted`` keeps back.
+
+    ``assertions`` is the list of checks; a stored result has the same list as JSON in ``detail``.
+    """
+    import json
+
+    def bare(checks) -> list[dict]:
+        return [{**c, "detail": DETAILS_KEPT_BACK if c.get("detail") else c.get("detail")} for c in checks or []]
+
+    shown = []
+    for result in results:
+        if noted(result.get("model")):
+            result = dict(result)
+            if result.get("error"):
+                result["error"] = DETAILS_KEPT_BACK
+            if "assertions" in result:
+                result["assertions"] = bare(result["assertions"])
+            if result.get("detail"):
+                try:
+                    stored = result["detail"]
+                    result["detail"] = json.dumps(bare(json.loads(stored) if isinstance(stored, str) else stored))
+                except (TypeError, ValueError, AttributeError):
+                    result["detail"] = json.dumps([])
+        shown.append(result)
+    return shown
+
+
+def _holds_accounts(conn) -> bool:
+    """Whether people sign in with accounts that are kept in this warehouse."""
+    from havn.engine.database import meta_column_exists
+
+    if conn is None or not meta_column_exists(conn, "users"):
+        return False
+    return conn.execute("SELECT count(*) FROM _havn.users").fetchone()[0] > 0
 
 
 # ---------------------------------------------------------------------------

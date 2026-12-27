@@ -1,18 +1,16 @@
 import { useCopy } from "../context";
 import type { Failure } from "../pages/useLoad";
-import Delayed from "./Delayed";
+import Waiting from "../../Waiting";
 import Notice from "./Notice";
 
-/** What a page shows while it has no data: words after a moment, or what went wrong. */
+/** What a page shows while it has no data: an outline after a moment, or what went wrong. */
 export default function LoadState({ failure, retry }: { failure: Failure | null; retry: () => void }) {
   const { t } = useCopy();
   if (!failure)
     return (
-      <Delayed>
-        <p className="sv-page" role="status">
-          {t("state.loading")}
-        </p>
-      </Delayed>
+      <div className="sv-page">
+        <Waiting label={t("state.loading")} lines={4} />
+      </div>
     );
   if (failure.kind === "missing") return <Notice title={t("state.missing_title")}>{t("state.missing_text")}</Notice>;
   if (failure.kind === "refused") {

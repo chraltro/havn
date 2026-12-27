@@ -3,7 +3,7 @@ import { useCopy } from "../context";
 import { choosePeriod } from "../dashboards";
 import { PENDING_AFTER_MS } from "../motion";
 import Button from "../parts/Button";
-import Delayed from "../parts/Delayed";
+import Waiting from "../../Waiting";
 import Notice from "../parts/Notice";
 import StepFrame from "../parts/StepFrame";
 import { navigate } from "../route";
@@ -68,11 +68,9 @@ export default function Wizard({ id }: { id: string }) {
         </Notice>
       );
     return (
-      <Delayed>
-        <p className="sv-page" role="status">
-          {t("state.loading")}
-        </p>
-      </Delayed>
+      <div className="sv-page">
+        <Waiting label={t("state.loading")} lines={4} />
+      </div>
     );
   }
 

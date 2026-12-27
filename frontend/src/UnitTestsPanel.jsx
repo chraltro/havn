@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import Waiting from "./Waiting";
 import { api } from "./api";
 import { useCan } from "./AuthContext";
 import { clickable } from "./a11y";
@@ -65,6 +66,8 @@ export default function UnitTestsPanel() {
   const [modelFilter, setModelFilter] = useState("");
   const [expanded, setExpanded] = useState(null);
 
+  // What failed to load leaves an empty list, which must not read as "there are none".
+  const [unread, setUnread] = useState(false);
   const loadTests = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -72,7 +75,9 @@ export default function UnitTestsPanel() {
       const data = await api.getUnitTests();
       setTests(data.tests || []);
       setLoadErrors(data.errors || []);
+      setUnread(false);
     } catch (e) {
+      setUnread(true);
       setError(e.message || "Could not load unit tests");
     } finally {
       setLoading(false);
@@ -153,9 +158,9 @@ export default function UnitTestsPanel() {
       ))}
 
       <div style={st.body}>
-        {loading && <div style={st.dim}>Loading...</div>}
+        {loading && <div style={st.dim}><Waiting /></div>}
 
-        {!loading && rows.length === 0 && (
+        {!loading && !unread && rows.length === 0 && (
           <div style={st.empty}>
             <div style={{ fontWeight: 600, marginBottom: 6 }}>No unit tests yet.</div>
             <div style={st.dim}>

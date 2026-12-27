@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import Waiting from "../Waiting";
 import { api } from "../api";
 import { clickable } from "../a11y";
 import { s } from "./styles";
@@ -128,7 +129,7 @@ function StepPreview({ target }) {
     return () => { cancelled = true; };
   }, [target]);
 
-  if (loading) return <div style={{ padding: "6px 0", fontSize: 11, color: "var(--havn-text-dim)" }}>Loading preview...</div>;
+  if (loading) return <div style={{ padding: "6px 0", fontSize: 11, color: "var(--havn-text-dim)" }}><Waiting label="Loading preview" /></div>;
   if (error) return null;
   if (!preview || !preview.rows?.length) return null;
 

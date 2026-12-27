@@ -18,6 +18,7 @@ from havn.server.deps import (
     _get_project_dir,
     _require_permission,
     _validate_identifier,
+    _without_withheld_counts,
 )
 
 logger = logging.getLogger("havn.server")
@@ -447,15 +448,20 @@ async def receive_webhook(
 # --- CDC Status ---
 
 
+def _cdc_shown_to(user: dict, conn, entries: list[dict]) -> list[dict]:
+    """Change feed state: a watermark is a value of the table, and what was synced is how large it is."""
+    return _without_withheld_counts(user, conn, entries, name="table", counts=("rows_synced",), details=("watermark",))
+
+
 @router.get("/api/cdc")
 def get_cdc_status_endpoint(
     request: Request, conn: DbConnReadOnly
 ) -> list[dict]:
     """Get CDC state for all tracked connectors."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.cdc import get_cdc_status
 
-    return get_cdc_status(conn)
+    return _cdc_shown_to(user, conn, get_cdc_status(conn))
 
 
 @router.get("/api/cdc/{connector_name}")
@@ -463,10 +469,10 @@ def get_cdc_connector_status(
     request: Request, connector_name: str, conn: DbConnReadOnly
 ) -> list[dict]:
     """Get CDC state for a specific connector."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.cdc import get_cdc_status
 
-    return get_cdc_status(conn, connector_name)
+    return _cdc_shown_to(user, conn, get_cdc_status(conn, connector_name))
 
 
 @router.post("/api/cdc/{connector_name}/reset")
@@ -489,10 +495,10 @@ def list_streaming_pollers(
     request: Request, conn: DbConnReadOnly
 ) -> list[dict]:
     """List all API poll sources with their current CDC state."""
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.cdc import get_cdc_status
 
-    entries = get_cdc_status(conn)
+    entries = _cdc_shown_to(user, conn, get_cdc_status(conn))
     project_dir = _get_project_dir()
     pidfile_dir = project_dir / ".havn" / "streaming"
 

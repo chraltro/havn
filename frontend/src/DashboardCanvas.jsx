@@ -578,8 +578,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
             <button
               style={{
                 ...st.toolBtn,
-                background: editMode ? "var(--havn-green, #16a34a)" : undefined,
-                color: editMode ? "var(--havn-on-green)" : undefined,
+                ...(editMode && { background: "var(--havn-green, #16a34a)", color: "var(--havn-on-green)" }),
               }}
               onClick={() => {
                 if (editMode) saveDashboard({});
@@ -610,7 +609,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
             </button>
             {showMoreMenu && (
               <div className="havn-menu" role="menu" style={st.dropdown}>
-                <MenuItem onClick={() => { setShowMoreMenu(false); refreshAll(); }} title="Refresh all widgets">Refresh now</MenuItem>
+                <MenuItem onClick={() => { setShowMoreMenu(false); refreshAll({ fresh: true }); }} title="Refresh all widgets">Refresh now</MenuItem>
                 <div style={st.dropdownLabel} id="havn-dash-auto">Auto-refresh</div>
                 <div role="group" aria-labelledby="havn-dash-auto" style={st.dropdownChoices}>
                   {AUTO_REFRESH_OPTIONS.map((opt) => (
@@ -726,6 +725,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
           return (
             <div
               key={w.id}
+              data-widget-id={w.id}
               style={{
                 gridColumn: isNarrow ? "1 / -1" : `${pos.x} / span ${Math.min(pos.w, effectiveCols)}`,
                 // Stacked, a widget still spans its height in grid rows: a

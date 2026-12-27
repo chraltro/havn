@@ -11,7 +11,11 @@ from pydantic import BaseModel, Field
 from havn.server.deps import (
     DbConn,
     DbConnReadOnly,
+    DETAILS_KEPT_BACK,
+    _counts_withheld,
+    _details_withheld,
     _get_project_dir,
+    _is_governed,
     _require_permission,
 )
 from havn.engine.write_queue import cursor_for
@@ -312,13 +316,29 @@ def build_pr_endpoint(pr_id: str, request: Request, conn: DbConn):
 
 @router.get("/api/prs/{pr_id}/build")
 def get_latest_build_endpoint(pr_id: str, request: Request, conn: DbConnReadOnly):
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.pr import ensure_pr_builds_table, get_latest_build
 
     ensure_pr_builds_table(conn)
     build = get_latest_build(conn, pr_id)
     if build is None:
         return {"pr_id": pr_id, "status": "none"}
+    return _build_shown_to(user, conn, build)
+
+
+def _build_shown_to(user: dict, conn, build: dict | None) -> dict | None:
+    """A build without the sizes, figures and error texts that are kept from ``user``."""
+    if not build:
+        return build
+    governed, noted, withheld = _is_governed(user, conn), _details_withheld(user, conn), _counts_withheld(user, conn)
+    if build.get("error") and governed:
+        build["error"] = DETAILS_KEPT_BACK
+    for name, table in (build.get("data_diff") or {}).items():
+        if withheld(name):
+            table.update({k: None for k in ("main_rows", "pr_rows", "added_rows", "removed_rows") if k in table})
+    for metric in build.get("metric_diff") or []:
+        if noted(metric.get("model")):
+            metric.update(base=None, pr=None, delta=None, delta_pct=None, series=None, error=DETAILS_KEPT_BACK)
     return build
 
 
@@ -342,7 +362,7 @@ def merge_pr_endpoint(pr_id: str, req: MergeRequest, request: Request, conn: DbC
 
 @router.get("/api/prs/{pr_id}/review-prompt")
 def review_prompt_endpoint(pr_id: str, request: Request, conn: DbConnReadOnly):
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from fastapi.responses import PlainTextResponse
 
     from havn.engine.pr import (
@@ -357,7 +377,7 @@ def review_prompt_endpoint(pr_id: str, request: Request, conn: DbConnReadOnly):
     if pr is None:
         raise HTTPException(404, f"PR '{pr_id}' not found")
     ensure_pr_builds_table(conn)
-    build = get_latest_build(conn, pr_id)
+    build = _build_shown_to(user, conn, get_latest_build(conn, pr_id))
     prompt = build_review_prompt(project_dir, pr, build=build)
     return PlainTextResponse(prompt)
 
@@ -409,7 +429,7 @@ def pr_review_endpoint(pr_id: str, request: Request, conn: DbConnReadOnly):
     and its data diff, and a gate: the checks ``merge_pr`` enforces, marked
     ``required``, plus whether a build of the branch's current head passed.
     """
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.git import _run_git, is_dirty
     from havn.engine.pr import (
         _compute_lineage_impact,
@@ -436,7 +456,7 @@ def pr_review_endpoint(pr_id: str, request: Request, conn: DbConnReadOnly):
     by_name = {m.full_name: m for m in models}
 
     ensure_pr_builds_table(conn)
-    build = get_latest_build(conn, pr_id)
+    build = _build_shown_to(user, conn, get_latest_build(conn, pr_id))
 
     # A finished build knows the PR branch's own DAG (new models included);
     # without one, compute the impact from the base checkout.

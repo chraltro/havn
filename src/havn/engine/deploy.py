@@ -518,7 +518,8 @@ def restore_interrupted_deploy(
             try:
                 later = target_conn.execute(
                     "SELECT target FROM _havn.run_log WHERE run_type = 'transform' "
-                    "AND status <> 'skipped' AND started_at > CAST(? AS TIMESTAMP) "
+                    "AND status <> 'skipped' AND NOT starts_with(coalesce(error, ''), 'pre-build validation') "
+                    "AND started_at > CAST(? AS TIMESTAMP) "
                     "AND coalesce(pipeline_run_id, '') <> ? LIMIT 1",
                     [payload["taken_at"], deploy_id],
                 ).fetchone()

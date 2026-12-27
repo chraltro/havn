@@ -492,11 +492,13 @@ def collect_report_data(
                 r = run.result(w, row_cap=max_rows)
                 entry.update({k: r[k] for k in ("columns", "rows", "row_count", "truncated", "tile") if k in r})
                 entry["title"] = entry["title"] or (r.get("tile") or {}).get("title") or ""
+                if (r.get("tile") or {}).get("widget_type"):
+                    entry["widget_type"], entry["chart_type"] = r["tile"]["widget_type"], r["tile"]["chart_type"]
             except (GovernedQueryError, FilterValueError) as e:
                 entry["error"] = str(e)
         if w.get("widget_type") == "text" and not entry["config"].get("content") and w.get("sql_query"):
             entry["config"] = {**entry["config"], "content": w["sql_query"]}
-        if w.get("widget_type") == "kpi" and not entry["error"]:
+        if entry["widget_type"] == "kpi" and not entry["error"]:
             entry["kpi"] = kpi_display(entry)
         results[w["id"]] = entry
 

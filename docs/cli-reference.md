@@ -141,7 +141,7 @@ Turn the sample project into an empty one.
 havn clear [--project PATH]
 ```
 
-It asks first, and then deletes **everything** in `ingest/`, `transform/`, `export/`, `macros/`, `seeds/`, `contracts/` and `notebooks/`, files of your own included, together with the warehouse, `.havn/`, `_snapshots/` and `output/`. It also writes a new `project.yml`, so connections you have added are gone. It only runs in a project whose `project.yml` says `sample: true`.
+It asks first, and then deletes **everything** in `ingest/`, `transform/`, `export/`, `macros/`, `seeds/`, `contracts/` and `notebooks/`, files of your own included, together with the warehouse with the accounts and dashboards in it, `.havn/`, `_snapshots/` and `output/`. It also writes a new `project.yml`, so connections you have added are gone. It only runs in a project whose `project.yml` says `sample: true`.
 
 ### havn backup-restore
 

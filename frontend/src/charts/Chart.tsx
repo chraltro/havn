@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, type Ref } from "react";
-import { cartesian, combo, boxes, histogram, lyingBars, lyingHeight, waterfall } from "./Cartesian";
+import { cartesian, combo, boxes, fits, histogram, lyingBars, lyingHeight, waterfall } from "./Cartesian";
 import { analyzeColumns, plotted } from "./columns";
 import type { Locale } from "./format";
 import Frame, { type Drawing } from "./Frame";
@@ -14,7 +14,7 @@ import { word } from "./words";
 type Draw = (input: Input, width: number, height: number) => Drawing | string;
 
 const DRAW: Record<ChartType, Draw> = {
-  bar: (i, w, h) => cartesian(i, "bar", w, h),
+  bar: (i, w, h) => cartesian(i, i.config.overTime && !fits(i.rows.length, w, i.y.length) ? "line" : "bar", w, h),
   grouped: (i, w, h) => cartesian(i, "bar", w, h),
   line: (i, w, h) => cartesian(i, "line", w, h),
   area: (i, w, h) => cartesian(i, "area", w, h),

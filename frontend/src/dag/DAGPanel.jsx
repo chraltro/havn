@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import Waiting from "../Waiting";
 import { api } from "../api";
 import { useHintTriggerFn } from "../HintSystem";
 import { usePipeline } from "../PipelineContext";
@@ -327,7 +328,7 @@ export default function DAGPanel({ onOpenFile, showConfirm }) {
   }
 
   if (!dag) {
-    return <div style={styles.loading}>Loading dependency graph...</div>;
+    return <div style={styles.loading}><Waiting label="Loading dependency graph" /></div>;
   }
 
   if (dag.nodes.length === 0) {

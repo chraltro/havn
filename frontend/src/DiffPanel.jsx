@@ -11,6 +11,10 @@ const MODES = [
   { id: "full", label: "Full database" },
 ];
 
+/** Whether a model belongs in the list of changes; one whose counts are kept back might. */
+const differs = (r) =>
+  r.added || r.removed || r.modified || r.is_new || r.error || r.counts_withheld || r.schema_changes?.length > 0;
+
 export default function DiffPanel({ api, addOutput }) {
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -49,10 +53,10 @@ export default function DiffPanel({ api, addOutput }) {
       const data = await api.runDiff(targets, null, mode === "full", mode);
       setResults(data);
       const changes = data.filter(
-        (r) => r.added || r.removed || r.modified || r.is_new || r.error || (r.schema_changes && r.schema_changes.length)
+        differs
       );
       const skipped = data.filter(
-        (r) => !r.added && !r.removed && !r.modified && !r.is_new && !r.error && (!r.schema_changes || !r.schema_changes.length)
+        (r) => !differs(r)
       );
       if (changes.length === 0) {
         addOutput("info", `Diff complete: no changes detected${skipped.length ? ` (${skipped.length} model(s) unchanged)` : ""}.`);
@@ -81,10 +85,10 @@ export default function DiffPanel({ api, addOutput }) {
 
   // Separate changed and skipped results
   const changedResults = results
-    ? results.filter((r) => r.added || r.removed || r.modified || r.is_new || r.error || (r.schema_changes && r.schema_changes.length))
+    ? results.filter(differs)
     : [];
   const skippedResults = results
-    ? results.filter((r) => !r.added && !r.removed && !r.modified && !r.is_new && !r.error && (!r.schema_changes || !r.schema_changes.length))
+    ? results.filter((r) => !differs(r))
     : [];
 
   return (
@@ -217,10 +221,10 @@ export default function DiffPanel({ api, addOutput }) {
                         <strong>{r.model}</strong>
                       </td>
                       <td style={{ ...tdStyle, textAlign: "right" }}>
-                        {r.error ? "" : r.is_new ? "NEW" : r.total_before.toLocaleString()}
+                        {r.error ? "" : r.is_new ? "NEW" : (r.total_before?.toLocaleString() ?? "–")}
                       </td>
                       <td style={{ ...tdStyle, textAlign: "right" }}>
-                        {r.error ? "" : r.total_after.toLocaleString()}
+                        {r.error ? "" : (r.total_after?.toLocaleString() ?? "–")}
                       </td>
                       <td
                         style={{
@@ -229,7 +233,7 @@ export default function DiffPanel({ api, addOutput }) {
                           color: r.added ? "var(--havn-green)" : undefined,
                         }}
                       >
-                        {r.error ? "" : r.added ? `+${r.added}` : "0"}
+                        {r.error ? "" : r.counts_withheld ? "–" : r.added ? `+${r.added}` : "0"}
                       </td>
                       <td
                         style={{
@@ -238,7 +242,7 @@ export default function DiffPanel({ api, addOutput }) {
                           color: r.removed ? "var(--havn-red)" : undefined,
                         }}
                       >
-                        {r.error ? "" : r.removed || "0"}
+                        {r.error ? "" : r.counts_withheld ? "–" : r.removed || "0"}
                       </td>
                       <td
                         style={{
@@ -247,7 +251,7 @@ export default function DiffPanel({ api, addOutput }) {
                           color: r.modified ? "var(--havn-yellow)" : undefined,
                         }}
                       >
-                        {r.error ? "" : r.modified || "0"}
+                        {r.error ? "" : r.counts_withheld ? "–" : r.modified || "0"}
                       </td>
                       <td style={tdStyle}>
                         {r.error ? (
@@ -389,7 +393,9 @@ function ExpandedDiff({ result }) {
         !result.sample_modified?.length &&
         !result.schema_changes?.length && (
           <div style={{ color: "var(--havn-text-secondary)", fontSize: 13 }}>
-            No changes detected for this model.
+            {result.counts_withheld
+              ? "The counts and rows are kept back: a row policy applies to what you read of this table."
+              : "No changes detected for this model."}
           </div>
         )}
     </div>

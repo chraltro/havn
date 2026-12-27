@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import Waiting from "../Waiting";
 import { api } from "../api";
 import WideTable from "../WideTable";
 
@@ -36,7 +37,7 @@ export function CDCSection({ addOutput }) {
     setResetting(null);
   };
 
-  if (loading) return <p style={{ color: 'var(--havn-text-secondary)', padding: 16 }}>Loading CDC status...</p>;
+  if (loading) return <p style={{ color: 'var(--havn-text-secondary)', padding: 16 }}><Waiting label="Loading CDC status" /></p>;
   if (cdcStatus.length === 0) return null;
 
   return (

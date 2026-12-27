@@ -214,6 +214,20 @@ def start_deploy(req: DeployRequest, request: Request, conn: DbConn) -> dict:
     return record
 
 
+def _deploys_shown_to(user: dict, conn, records: list[dict]) -> list[dict]:
+    """Deploy records without the error texts that are kept from ``user``: they come from the builds."""
+    from havn.server.deps import DETAILS_KEPT_BACK, _details_withheld, _is_governed
+
+    governed, noted = _is_governed(user, conn), _details_withheld(user, conn)
+    for record in records:
+        if record.get("error") and governed:
+            record["error"] = DETAILS_KEPT_BACK
+        for name, failed in (record.get("failed") or {}).items():
+            if failed.get("error") and noted(name):
+                failed["error"] = DETAILS_KEPT_BACK
+    return records
+
+
 @router.get("/api/deploys")
 def get_deploys(
     request: Request,
@@ -221,21 +235,21 @@ def get_deploys(
     pr_id: str | None = Query(default=None, max_length=100),
     limit: int = Query(default=20, ge=1, le=200),
 ) -> list[dict]:
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.deploy import list_deploys
 
-    return list_deploys(conn, limit=limit, pr_id=pr_id)
+    return _deploys_shown_to(user, conn, list_deploys(conn, limit=limit, pr_id=pr_id))
 
 
 @router.get("/api/deploys/{deploy_id}")
 def get_deploy(deploy_id: str, request: Request, conn: DbConnReadOnly) -> dict:
-    _require_permission(request, "read")
+    user = _require_permission(request, "read")
     from havn.engine.deploy import list_deploys
 
     found = list_deploys(conn, limit=1, deploy_id=deploy_id)
     if not found:
         raise HTTPException(404, f"Deploy '{deploy_id}' not found")
-    return found[0]
+    return _deploys_shown_to(user, conn, found)[0]
 
 
 @router.post("/api/deploys/{deploy_id}/restore")

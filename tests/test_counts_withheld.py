@@ -275,3 +275,169 @@ def test_a_snapshot_is_listed_without_its_size(env, monkeypatch):
 def test_the_slow_queries_of_everybody_are_for_an_administrator(env):
     assert read(env, "viewer", "/api/metrics/slow-queries") == []
     assert "4711" in read(env, "admin", "/api/metrics/slow-queries")[0]["query_text"]
+
+
+def test_the_live_run_follows_the_same_rules_as_its_history(env, monkeypatch):
+    """The stream replayed a failed build's error and the row counts to every reader."""
+    from havn.server.deps import DETAILS_KEPT_BACK
+    from havn.server.routes import pipeline
+
+    said = "Conversion Error: could not read 'Kari Nordmann'"
+    events = [
+        ("model_end", {"name": name, "action": "transform", "status": "error", "row_count": rows,
+                       "rows_affected": rows, "error": said})
+        for name, rows in (("gold.v_people", 3), ("landing.orders", 5), ("gold.plain", 7), ("gold.never_built", 9))
+    ] + [
+        ("model_end", {"name": "load.py", "action": "ingest", "status": "success", "rows_affected": 15, "error": None}),
+        ("validation", {"model": "gold.v_people", "severity": "error", "message": said, "line": 4}),
+        ("contract_result", {"contract_name": "c", "model": "gold.v_people", "passed": False, "error": said,
+                             "assertions": [{"expression": "row_count > 5", "passed": False, "detail": "got 3 rows"}]}),
+        ("complete", {"operation": "transform", "status": "failed", "error": said}),
+    ]
+    held = [{"event": kind, "data": dict(data)} for kind, data in events]
+    monkeypatch.setitem(pipeline._pipeline_state, "events", held)
+    monkeypatch.setitem(pipeline._pipeline_state, "running", False)
+    monkeypatch.setitem(pipeline._pipeline_state, "finished", True)
+
+    def follow(who):
+        text = env[who].get("/api/stream/events").text
+        return [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: ")]
+
+    people, orders, plain, new, load, check, contract, end = follow("viewer")
+    assert people["error"] == DETAILS_KEPT_BACK and people["row_count"] is None and people["rows_affected"] is None
+    assert orders["error"] == DETAILS_KEPT_BACK and orders["row_count"] == 5
+    assert plain["error"] == said and plain["row_count"] == 7
+    assert new["error"] == DETAILS_KEPT_BACK
+    assert load["rows_affected"] is None and load["error"] is None
+    assert check["message"] == DETAILS_KEPT_BACK and check["line"] == 4
+    assert contract["error"] == DETAILS_KEPT_BACK and contract["assertions"][0]["detail"] == DETAILS_KEPT_BACK
+    assert contract["assertions"][0]["expression"] == "row_count > 5"
+    assert end["error"] == DETAILS_KEPT_BACK and end["status"] == "failed"
+
+    assert follow("admin") == [e["data"] for e in held]
+    assert held[0]["data"]["error"] == said, "the shared events were changed"
+
+
+def written(env, statements):
+    """Rows put in the bookkeeping, as the server itself would have written them."""
+    from havn.server.deps import _get_write_queue
+
+    env["admin"].get("/api/overview")
+    conn = _get_write_queue().conn
+    for sql, params in statements:
+        conn.execute(sql, params)
+
+
+SAID = "Conversion Error: could not read 'Kari Nordmann'"
+
+
+def test_a_job_run_keeps_back_what_the_run_history_does(env):
+    """A job's steps have the same counts and errors as the run history, and were shown to every reader."""
+    from havn.server.deps import DETAILS_KEPT_BACK
+
+    steps = [
+        {"step": 1, "type": "ingest", "target": "load.py", "status": "success", "rows_affected": 15,
+         "log_output": "loaded"},
+        {"step": 2, "type": "transform", "target": "gold.v_people", "status": "error", "rows_affected": 3,
+         "previous_row_count": 2, "error": SAID, "log_output": SAID},
+        {"step": 3, "type": "transform", "target": "gold.plain", "status": "error", "rows_affected": 7, "error": SAID,
+         "log_output": SAID},
+    ]
+    written(env, [("INSERT INTO _havn.job_runs (id, job_name, job_file, target, status, error, step_details) "
+                   "VALUES ('jr', 'daily', 'daily.yml', 'gold', 'failure', ?, ?)", [SAID, json.dumps(steps)])])
+
+    paths = ("/api/job-runs/jr", "/api/job-runs", "/api/jobs/daily/history")
+    for path in paths:
+        got = read(env, "viewer", path)
+        run = got if isinstance(got, dict) else got[0]
+        load, people, plain = run["step_details"]
+        assert run["error"] == DETAILS_KEPT_BACK and run["status"] == "failure"
+        assert load["rows_affected"] is None and load["log_output"] == "loaded"
+        assert people["rows_affected"] is None and people["previous_row_count"] is None
+        assert people["error"] == people["log_output"] == DETAILS_KEPT_BACK and people["status"] == "error"
+        assert plain["rows_affected"] == 7 and plain["error"] == SAID
+        whole = read(env, "admin", path)
+        whole = whole if isinstance(whole, dict) else whole[0]
+        assert whole["step_details"] == steps and whole["error"] == SAID
+
+
+def test_contracts_alerts_and_deploys_follow_the_same_rule(env):
+    from havn.server.deps import DETAILS_KEPT_BACK
+
+    checks = json.dumps([{"expression": "row_count > 5", "passed": False, "detail": "got 3 rows"}])
+    failed = json.dumps({"failed": {"gold.v_people": {"status": "error", "error": SAID},
+                                    "gold.plain": {"status": "error", "error": SAID}}})
+    written(env, [
+        ("INSERT INTO _havn.contract_results (contract_name, model, passed, severity, detail) "
+         "VALUES ('people', 'gold.v_people', false, 'error', ?::JSON)", [checks]),
+        ("INSERT INTO _havn.contract_results (contract_name, model, passed, severity, detail) "
+         "VALUES ('plain', 'gold.plain', false, 'error', ?::JSON)", [checks]),
+        *[("INSERT INTO _havn.alert_log (alert_type, channel, target, message, status) "
+           "VALUES ('pipeline_failure', 'slack', ?, ?, 'sent')", [target, SAID])
+          for target in ("nightly", "gold.v_people", "gold.plain")],
+    ])
+
+    def contracts(who):
+        return {r["contract_name"]: r["detail"] for r in read(env, who, "/api/contracts/history")}
+
+    assert "got 3" not in contracts("viewer")["people"] and "row_count > 5" in contracts("viewer")["people"]
+    assert "got 3" in contracts("viewer")["plain"] and "got 3" in contracts("admin")["people"]
+    assert "got 3" not in read(env, "viewer", "/api/contracts/gold.v_people/history")[0]["detail"]
+
+    alerts = by(read(env, "viewer", "/api/alerts"), "target")
+    assert alerts["nightly"]["message"] == alerts["gold.v_people"]["message"] == DETAILS_KEPT_BACK
+    assert alerts["gold.plain"]["message"] == SAID
+    assert {a["message"] for a in read(env, "admin", "/api/alerts")} == {SAID}
+
+    from havn.server.routes.deploy import _deploys_shown_to
+    from havn.server.deps import _get_write_queue
+
+    def deploy(who):
+        record = {"error": SAID, **json.loads(failed)}
+        return _deploys_shown_to({"username": who, "role": who}, _get_write_queue().conn, [record])[0]
+
+    assert deploy("admin") == {"error": SAID, **json.loads(failed)}
+    assert deploy("viewer")["error"] == DETAILS_KEPT_BACK
+    assert deploy("viewer")["failed"]["gold.v_people"] == {"status": "error", "error": DETAILS_KEPT_BACK}
+    assert deploy("viewer")["failed"]["gold.plain"]["error"] == SAID
+
+
+def test_contracts_run_and_checked_by_a_filtered_viewer(env):
+    import havn.server.app as server_app
+    from havn.server.deps import DETAILS_KEPT_BACK
+
+    folder = server_app.PROJECT_DIR / "contracts"
+    folder.mkdir()
+    (folder / "all.yml").write_text(
+        "contracts:\n"
+        "  - name: people\n    model: gold.v_people\n    assertions:\n      - row_count > 5\n"
+        "  - name: plain\n    model: gold.plain\n    assertions:\n      - row_count > 9\n", encoding="utf-8")
+
+    def details(who):
+        out = {}
+        for got in (env[who].post("/api/contracts/run").json()["results"],
+                    env[who].post("/api/check").json()["contracts"]):
+            for r in got:
+                out.setdefault(r["contract_name"], set()).add(r["assertions"][0]["detail"])
+        return out
+
+    whole = details("admin")
+    assert len(whole["people"]) >= 1 and DETAILS_KEPT_BACK not in whole["people"] | whole["plain"]
+    seen = details("viewer")
+    assert seen["people"] == {DETAILS_KEPT_BACK} and seen["plain"] == whole["plain"]
+
+
+def test_versions_do_not_tell_how_large_a_filtered_table_is(env):
+    tables = {name: {"row_count": rows, "columns": [{"name": "id", "type": "INTEGER"}]}
+              for name, rows in (("landing.people", 2), ("landing.plain", 6))}
+    written(env, [("INSERT INTO _havn.version_history (version_id, tables_snapshot) VALUES ('v1', ?)",
+                   [json.dumps(tables)])])
+
+    assert read(env, "viewer", "/api/versions")[0]["total_rows"] is None
+    assert read(env, "admin", "/api/versions")[0]["total_rows"] == 8
+    seen = read(env, "viewer", "/api/versions/v1")["tables"]
+    assert seen["landing.people"]["row_count"] is None and seen["landing.plain"]["row_count"] == 6
+    changes = by(read(env, "viewer", "/api/versions/v1/diff")["changes"], "table")
+    assert changes["landing.people"]["rows_after"] is None and changes["landing.people"]["row_diff"] is None
+    assert changes["landing.plain"]["rows_after"] == 7
+    assert by(read(env, "admin", "/api/versions/v1/diff")["changes"], "table")["landing.people"]["rows_after"] == 3

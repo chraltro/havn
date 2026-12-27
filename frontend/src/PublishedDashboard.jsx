@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Waiting from "./Waiting";
 import { api } from "./api";
 import DashboardContext from "./DashboardContext";
 import DashboardWidget from "./DashboardWidget";
@@ -227,7 +228,7 @@ export default function PublishedDashboard({ shareKey }) {
   }, [state.status]);
   const narrow = width < NARROW_PX;
 
-  if (state.status === "loading") return <Centered><span style={s.muted}>Loading dashboard…</span></Centered>;
+  if (state.status === "loading") return <Centered><span style={s.muted}><Waiting label="Loading dashboard" /></span></Centered>;
   if (state.status === "signin") return <SignIn onSignedIn={load} />;
   if (state.status === "error") {
     return (

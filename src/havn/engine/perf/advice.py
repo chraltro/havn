@@ -53,7 +53,7 @@ from typing import Any, Callable
 import duckdb
 
 from .capture import iter_nodes
-from .store import _fetch, ensure_perf_tables, latest_builds, local_now, model_history
+from .store import _fetch, ensure_perf_tables, latest_builds, local_now, recent_histories
 
 logger = logging.getLogger("havn.perf")
 
@@ -105,13 +105,14 @@ class AdviceContext:
     builds: dict[str, dict]
     exposure_refs: set[str] = field(default_factory=set)
     python_udfs: set[str] = field(default_factory=set)
-    _history: dict[str, list[dict]] = field(default_factory=dict)
+    _history: dict[str, list[dict]] | None = None
     _profiles: dict[str, dict] | None = None
 
-    def history(self, model: str, n: int = 8) -> list[dict]:
-        if model not in self._history:
-            self._history[model] = model_history(self.conn, model, limit=n)
-        return self._history[model]
+    def history(self, model: str) -> list[dict]:
+        """The model's last builds, newest first. Read once for every model."""
+        if self._history is None:
+            self._history = recent_histories(self.conn, 8)
+        return self._history.get(model.lower(), [])
 
     def profile(self, model: str) -> dict:
         if self._profiles is None:

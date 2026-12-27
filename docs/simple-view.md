@@ -585,10 +585,11 @@ What is changed there shows here the next time the page is loaded:
 
 - The title of a chart, its SQL, and the settings of the chart: colours, numbers
   at the marks, grid, legend, lines at a value, the titles and ends of the axes.
-- The chart type. A widget with SQL of its own is drawn as the type it has. A
-  tile that shows a saved answer takes the nearest of the forms above: an area
-  chart is a line here, a donut a pie, a waterfall columns. A type its numbers
-  cannot take, such as a pie of months, gives the form havn would have picked.
+- The chart type. A donut there is a donut here, and so for every type the editor
+  has: both views draw with the same components and the same numbers. A type the
+  numbers do not fit, such as a pie where some are below zero, is shown as
+  something they do fit, the same in both views, and the engineer view says so
+  under the title.
 - The order and the width. Tiles are read page by page, row by row from the top,
   and a widget wider than half the grid is a wide tile. Exact places and heights
   are not kept here, since this page has its own grid and fits a phone.

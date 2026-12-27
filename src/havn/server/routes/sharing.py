@@ -368,21 +368,25 @@ def query_published(
     wanted = set(req.widget_ids) if req.widget_ids else None
     public = share["mode"] == "public"
 
+    from havn.engine.governance.catalog import pinned
+
     results: dict = {}
-    for w in dashboard["widgets"]:
-        if not runs_query(w) or (wanted is not None and w["id"] not in wanted):
-            continue
-        try:
-            result = _widget_result(run, w)
-        except (GovernedQueryError, FilterValueError) as e:
-            logger.info("Published widget %s failed for share %s: %s", w["id"], share["id"], e)
-            # Public viewers get no detail: messages can name tables, columns
-            # and masking rules the page does not otherwise reveal.
-            message = "This widget could not be loaded." if public else str(e)
-            if getattr(e, "status_code", 400) == 408:
-                message = "This widget took too long to load."
-            result = {"columns": [], "rows": [], "row_count": 0, "error": message}
-        results[w["id"]] = result
+    # One reading of the rules for all the queries of the page.
+    with pinned():
+        for w in dashboard["widgets"]:
+            if not runs_query(w) or (wanted is not None and w["id"] not in wanted):
+                continue
+            try:
+                result = _widget_result(run, w)
+            except (GovernedQueryError, FilterValueError) as e:
+                logger.info("Published widget %s failed for share %s: %s", w["id"], share["id"], e)
+                # Public viewers get no detail: messages can name tables, columns
+                # and masking rules the page does not otherwise reveal.
+                message = "This widget could not be loaded." if public else str(e)
+                if getattr(e, "status_code", 400) == 408:
+                    message = "This widget took too long to load."
+                result = {"columns": [], "rows": [], "row_count": 0, "error": message}
+            results[w["id"]] = result
     return {
         "results": results,
         "freshness": _freshness_for(share, run.freshness()),

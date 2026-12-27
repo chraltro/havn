@@ -190,7 +190,7 @@ export default function Dashboard({ id }: { id: string }) {
       // A figure and one number over time or per name are here already; the server works the rest out.
       const several = !!now?.also?.length;
       const missing = !(form === "figure" || (form === "table" && now?.table) || (!several && ["line", "column", "bars"].includes(form)));
-      save(missing ? null : tileNow(tile, { form }), () => dashboards.changeTile(id, tile, { form }, locale), missing);
+      save(missing ? null : tileNow(tile, { form, made: null }), () => dashboards.changeTile(id, tile, { form }, locale), missing);
     },
     // Other figures, and often another title, which the server knows.
     step: (tile, step) => save(null, () => dashboards.changeTile(id, tile, { step }, locale), true),

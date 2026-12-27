@@ -6,7 +6,7 @@ import { amount, when, whole } from "../format";
 import type { Drill, DrillParams } from "../types";
 import Button from "./Button";
 import DataTable from "./DataTable";
-import Delayed from "./Delayed";
+import Waiting from "../../Waiting";
 import Mark from "./Mark";
 
 export interface DrillAt {
@@ -100,9 +100,7 @@ export default function DrillPanel({ at, load, onClose }: Props) {
             </Button>
           </div>
         ) : !got ? (
-          <Delayed>
-            <p role="status">{t("drill.loading")}</p>
-          </Delayed>
+          <Waiting label={t("drill.loading")} />
         ) : (
           <>
             {sum !== null && (

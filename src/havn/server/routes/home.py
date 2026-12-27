@@ -27,6 +27,7 @@ from havn.server.deps import (
     _get_config,
     _get_db_path,
     _get_project_dir,
+    _holds_accounts,
     _require_permission,
     ensure_meta_table,
 )
@@ -80,9 +81,11 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
         except ValueError:
             return None
 
+    is_sample = config.sample and not files_beside_the_sample(project_dir)
     result: dict[str, Any] = {
         "project_name": config.name,
-        "is_sample": config.sample and not files_beside_the_sample(project_dir),
+        "is_sample": is_sample,
+        "can_start_fresh": is_sample and not _holds_accounts(conn),
         "has_data": False,
         "tiles": {
             "models": {"total": len(models), "changed": 0, "never_built": 0, "up_to_date": 0},

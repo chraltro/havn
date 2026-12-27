@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import Bars from "./Bars";
+import Chart from "./Chart";
 import { axisText, periodText, spanText, tickText, valueText } from "./format";
 import { niceScale, zeroScale } from "./scale";
 import TimeChart, { everyPeriod, type Point } from "./TimeChart";
+import type { Row } from "./types";
 
 const plain = (s: string | null | undefined) => (s ?? "").replace(/[\u00a0\u202f]/g, " ");
 afterEach(cleanup);
@@ -47,8 +49,8 @@ describe("dates and numbers", () => {
   });
 
   it("writes units the way each language does", () => {
-    expect(plain(valueText("nb", 12.5, "%"))).toBe("12,50 %");
-    expect(valueText("en", 12.5, "%")).toBe("12.50%");
+    expect(plain(valueText("nb", 12.5, "%"))).toBe("12,5 %");
+    expect(valueText("en", 12.5, "%")).toBe("12.5%");
   });
 });
 
@@ -132,5 +134,31 @@ describe("bars per name", () => {
     const bars = [...container.querySelectorAll<HTMLElement>(".hv-bar-track > span")];
     expect(bars.map((b) => [b.style.left, b.style.width])).toEqual([["25%", "75%"], ["25%", "25%"], ["0%", "25%"]]);
     expect(screen.getAllByRole("listitem")[1]).toHaveTextContent("empty10");
+  });
+});
+
+describe("a pie of one slice", () => {
+  const drawn = (type: string, rows: Row[]) => {
+    const { container } = render(<Chart type={type} columns={["customer", "revenue"]} rows={rows} name="Revenue" />);
+    const seen = [...container.querySelectorAll(".hv-slice")].map((p) => p.getAttribute("d")!);
+    const key = container.querySelector(".hv-keys")?.textContent;
+    cleanup();
+    return { seen, key };
+  };
+
+  it("keeps the hole of a donut, and says whose it is", () => {
+    const { seen, key } = drawn("donut", [["Al", 5]]);
+    expect(seen).toHaveLength(1);
+    // The ring and the hole are a whole circle each, and the hole goes the other way.
+    expect(seen[0].match(/M/g)).toHaveLength(2);
+    expect(seen[0]).toMatch(/0 1 1 .*0 1 0 /);
+    expect(key).toContain("Al");
+    expect(drawn("pie", [["Al", 5]]).seen[0].match(/M/g)).toHaveLength(1);
+  });
+
+  it("draws a slice of nearly everything as an arc from one place to another", () => {
+    const [large] = drawn("donut", [["Al", 99_995], ["Bo", 5]]).seen;
+    const [from, to] = [/^M([\d.]+ [\d.]+)/, /0 1 1 ([\d.]+ [\d.]+)/].map((r) => r.exec(large)![1]);
+    expect(from).not.toBe(to);
   });
 });

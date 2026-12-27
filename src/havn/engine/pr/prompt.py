@@ -14,6 +14,12 @@ from .store import PullRequest
 # ---------------------------------------------------------------------------
 
 
+def _rows(entry: dict, side: str) -> str:
+    """A table's row count; None is one that is kept from the reader."""
+    rows = entry.get(side, 0)
+    return "unknown number of" if rows is None else str(rows)
+
+
 def build_review_prompt(
     project_dir: Path,
     pr: PullRequest,
@@ -71,14 +77,17 @@ def build_review_prompt(
         if added:
             lines.append("### New tables")
             for fqn, d in added:
-                lines.append(f"- {fqn} ({d.get('pr_rows', 0)} rows)")
+                lines.append(f"- {fqn} ({_rows(d, 'pr_rows')} rows)")
         if removed:
             lines.append("### Removed tables")
             for fqn, d in removed:
-                lines.append(f"- {fqn} (was {d.get('main_rows', 0)} rows)")
+                lines.append(f"- {fqn} (was {_rows(d, 'main_rows')} rows)")
         if modified:
             lines.append("### Modified tables")
             for fqn, d in modified:
+                if d.get("pr_rows", 0) is None:
+                    lines.append(f"- {fqn}")
+                    continue
                 delta = (d.get("pr_rows", 0) or 0) - (d.get("main_rows", 0) or 0)
                 sign = "+" if delta >= 0 else ""
                 lines.append(

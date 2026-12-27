@@ -287,6 +287,39 @@ def of_config(config: dict | None) -> dict:
     return {k: v for k, v in (config or {}).items() if k in _WORDS and v is not None}
 
 
+#: Settings only the engineer view has a field for, by the kind of widget they are for: how numbers and dates are
+#: written, the parts of an axis, the number card and the rules that colour a table.
+_DETAILS = {
+    "chart": ("numberFormat", "decimalPrecision", "currency", "dateFormat", "dataLabelFormat", "dataLabelPosition",
+              "gridlineStyle", "gridlineColor", "hideXLabels", "hideYLabels", "referenceBands", "nullHandling",
+              "comboBarColumns", "min", "max", "target", "color"),
+    "kpi": ("value_column", "comparison_column", "prefix", "suffix", "currency", "kpiValueFormat", "kpiDecimals",
+            "kpiSubtitle", "kpiConditionalRules"),
+    "table": ("conditionalRules", "showSummary", "nullHandling"),
+}
+#: What a setting is before anybody has touched it.
+_UNTOUCHED = ("", "auto", "gap", "solid", "above", "value", [], {})
+
+
+def _touched(value: Any) -> bool:
+    """Whether somebody has set this. Nought is a choice like any other: no decimals, or an axis from 0."""
+    return value is not None and value is not False and value not in _UNTOUCHED
+
+
+#: Words of a look that the simple view's own bars have no place for.
+_NOT_ON_BARS = ("xAxisLabel", "yAxisLabel", "yMin", "yMax")
+
+
+def details_of(config: dict | None, kind: str, form: str | None = None) -> dict:
+    """What someone has set in the engineer view that the simple view's own drawing of ``form`` does not follow."""
+    given = config or {}
+    out = {k: given[k] for k in _DETAILS.get(kind, ()) if _touched(given.get(k))}
+    if form == "bars":
+        out.update({k: given[k] for k in _NOT_ON_BARS if _touched(given.get(k))})
+    named = (given.get("_visual") or {}).get("columnDisplayNames") if isinstance(given.get("_visual"), dict) else None
+    return {**out, **({"_visual": {"columnDisplayNames": named}} if named else {})}
+
+
 def _splits(form: str | None, shape: dict) -> bool:
     """Whether ``form`` gives each name in the data a colour of its own."""
     return form == "pie" or (form in SPLITS and bool((shape.get("spec") or {}).get("dimensions")))

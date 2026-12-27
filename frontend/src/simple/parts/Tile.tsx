@@ -1,8 +1,11 @@
 import type { ReactNode } from "react";
 import Bars from "../../charts/Bars";
-import Kpi from "../../charts/Kpi";
+import Kpi, { kpiText, type KpiConfig } from "../../charts/Kpi";
 import SavedChart, { type SavedConfig } from "../../charts/SavedChart";
-import { builtLabel, readable } from "../../charts/columns";
+import WidgetChart from "../../charts/WidgetChart";
+import { ruleColor, ruleStyle, type CellRule } from "../../charts/rules";
+import { surface } from "../../charts/style";
+import { builtLabel, nameOf, readable } from "../../charts/columns";
 import TimeChart from "../../charts/TimeChart";
 import { number, periodText, spanText, TAG, valueText } from "../../charts/format";
 import { useCopy } from "../context";
@@ -57,8 +60,9 @@ function changeText(locale: Locale, t: ReturnType<typeof useCopy>["t"], c: TileC
   return t("tile.change_until", { change: amount, month: lastMonth(locale, c.now[1]!), period: then });
 }
 
-function SmallTable({ table, label, most }: { table: Table; label: string; most: number | null }) {
+function SmallTable({ table, label, most, config }: { table: Table; label: string; most: number | null; config?: Record<string, unknown> | null }) {
   const { locale, t } = useCopy();
+  const rules = config?.conditionalRules as CellRule[] | undefined;
   if (!table.rows.length) return <p className="sv-small">{t("table.empty")}</p>;
   const shown = few(table.rows, most).items;
   return (
@@ -79,13 +83,24 @@ function SmallTable({ table, label, most }: { table: Table; label: string; most:
             {shown.map((row, i) => (
               <tr key={i}>
                 {table.columns.map((c, j) => (
-                  <td key={c.name} className={isNumeric(c.type) ? "sv-num" : undefined}>
+                  <td key={c.name} className={isNumeric(c.type) ? "sv-num" : undefined} style={ruleStyle(ruleColor(rules, [c.name, c.label ?? undefined], row[j]))}>
                     {cell(locale, row[j], c) || <span className="sv-none">{t("value.none")}</span>}
                   </td>
                 ))}
               </tr>
             ))}
           </tbody>
+          {!!config?.showSummary && (
+            <tfoot>
+              <tr>
+                {table.columns.map((c, j) => (
+                  <td key={c.name} className={isNumeric(c.type) ? "sv-num" : undefined}>
+                    {isNumeric(c.type) ? cell(locale, table.rows.reduce((sum, row) => sum + (Number(row[j]) || 0), 0), c) : j === 0 ? t("table.sum") : null}
+                  </td>
+                ))}
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
       {table.row_count > shown.length && (
@@ -146,6 +161,12 @@ export function TrustLine({ tile, quiet }: { tile: TileData; quiet?: boolean }) 
 /** What the server may have drawn a form as when its numbers cannot be drawn that way. */
 const PICTURED: Partial<Record<Form, (Form | string)[]>> = { bars: ["pie"], column: ["stacked"], stacked: ["stacked100"] };
 
+const METERS = ["gauge", "progress", "bullet"];
+/** Charts that need less height than the rest, or for bars only a least one. */
+const SHORT: Record<string, number> = { progress: 100, bullet: 100, gauge: 190, hbar: 120 };
+/** The names beside a pie say both the amount and the share here, unless someone chose. */
+const ofPie = (type: string | null, config: SavedConfig): SavedConfig => (type === "pie" || type === "donut" ? { dataLabelFormat: "both", ...config } : config);
+
 const PROBLEM = { failed: "tile.failed", hidden: "tile.hidden", deleted: "tile.deleted" } as const;
 
 /** The stretch of time the figure is of. A year still running is named by the months it holds. */
@@ -167,6 +188,7 @@ export function TileBody({ tile, large = 0, said, plain, href }: { tile: TileDat
   // Asked before anything returns: a tile that goes empty with the period is still the same tile.
   const left = useLeftOut({ names: tile.bar_count ?? null, shown: bars.length, order: tile.bar_order ?? "desc", ends });
   if (form === "text") return <p className="sv-tile-text">{tile.text}</p>;
+  if (problem === "empty" && tile.empty_text) return <p className="sv-cap">{tile.empty_text}</p>;
   if (problem === "empty") return <p className="sv-cap">{t(tile.in_period ? "tile.empty" : "tile.empty_always")}</p>;
   if (problem)
     return (
@@ -188,14 +210,23 @@ export function TileBody({ tile, large = 0, said, plain, href }: { tile: TileDat
   const drawn = picture?.form === "bars" ? few(picture.rows, most, picture.order, picture.ends) : null;
   const own = ofOne(tile.look, tile.metric);
   const height = large ? 120 * large : plain ? 130 : 200;
+  const made = tile.made && tile.chart_type === tile.made.chart_type ? tile.made : null;
+  const card = made?.widget_type === "kpi" && figure ? kpiText(figure.value, made.config as KpiConfig, locale, (v) => valueText(locale, v)) : null;
+  const chart = made?.widget_type === "chart" && made.rows.length ? made : null;
+  // These say the number themselves.
+  const meter = !!chart && METERS.includes(chart.chart_type ?? "");
+  const wordFor = (c: string) => made?.labels?.[c] ?? (form === "table" || tile.metric === c ? columnLabel(locale, c) : c === "previous_period" ? nameOf(c, locale) : c);
+  const span = figure && [figure.said, at !== said && at].filter(Boolean).join(", ");
   return (
     <>
-      {has && (
+      {has && !meter && (
         <p className="sv-tile-figure">
-          {valueText(locale, figure.value, tile.unit)}
-          {(figure.said || (at && at !== said)) && <small>{[figure.said, at !== said && at].filter(Boolean).join(", ")}</small>}
+          {card ? <span style={card.color ? { color: card.color } : undefined}>{card.text}</span> : valueText(locale, figure.value, tile.unit)}
+          {span && <small>{span}</small>}
         </p>
       )}
+      {meter && span && <p className="sv-tile-change">{span}</p>}
+      {card && (made!.config as KpiConfig).kpiSubtitle && <p className="sv-tile-change">{(made!.config as KpiConfig).kpiSubtitle}</p>}
       {beside && <p className="sv-tile-change">{beside}</p>}
       {has && tile.change && <p className="sv-tile-change">{changeText(locale, t, tile.change, tile)}</p>}
       {has && form !== "table" && !!tile.also?.length && (
@@ -209,7 +240,22 @@ export function TileBody({ tile, large = 0, said, plain, href }: { tile: TileDat
           {form === "pie" ? t("tile.no_pie") : t("tile.other_form", { asked: t(`form.${form}` as StringId), drawn: t(`form.${picture.form}` as StringId) })}
         </p>
       )}
-      {picture && (
+      {chart && (
+        <WidgetChart
+          type={chart.chart_type ?? "bar"}
+          data={{ ...chart, labels: Object.fromEntries(chart.columns.map((c) => [c, wordFor(c)])) }}
+          config={ofPie(chart.chart_type, chart.config)}
+          name={name}
+          locale={locale}
+          height={(large || 1) * (SHORT[chart.chart_type ?? ""] ?? 240)}
+          // Bars and a number on a track have a height of their own.
+          fill={!["hbar", "progress", "bullet"].includes(chart.chart_type ?? "")}
+          text={text}
+          print={680}
+        />
+      )}
+      {chart && picture && <LeftOut of={picture} />}
+      {!chart && picture && (
         <Picture
           picture={drawn ? { ...picture, rows: drawn.items, shown: drawn.items.length, ends: drawn.ends } : picture}
           name={name}
@@ -220,7 +266,7 @@ export function TileBody({ tile, large = 0, said, plain, href }: { tile: TileDat
           text={text}
         />
       )}
-      {!picture && (form === "line" || form === "column") && !!tile.points?.length && (
+      {!chart && !picture && (form === "line" || form === "column") && !!tile.points?.length && (
         <TimeChart
           points={tile.points}
           form={form === "line" ? "line" : "columns"}
@@ -235,7 +281,7 @@ export function TileBody({ tile, large = 0, said, plain, href }: { tile: TileDat
           text={text}
         />
       )}
-      {!picture && form === "bars" && bars.length > 0 && (
+      {!chart && !picture && form === "bars" && bars.length > 0 && (
         <Bars
           rows={bars}
           // Eight times "dager" says no more than once in the figure above.
@@ -249,14 +295,20 @@ export function TileBody({ tile, large = 0, said, plain, href }: { tile: TileDat
           note={left}
         />
       )}
-      {form === "table" && tile.table && (
-        <SmallTable table={tile.table} label={name} most={large ? ROWS_LARGE : plain ? brief : null} />
+      {!chart && form === "table" && tile.table && (
+        <SmallTable table={tile.table} label={name} most={large ? ROWS_LARGE : plain ? brief : null} config={made?.config} />
       )}
       {tile.left_out && <p className="sv-tile-note">{tile.left_out}</p>}
       {tile.covers && <p className="sv-tile-note">{tile.covers}</p>}
       {tile.unfinished && !tile.covers && !["figure", "bars", "pie"].includes(form) && <p className="sv-tile-note">{unfinishedText(locale, tile.unfinished, tile.grain)}</p>}
     </>
   );
+}
+
+/** Which of the names a chart shows, where it has not got all of them. */
+function LeftOut({ of }: { of: PictureData }) {
+  const note = useLeftOut(of);
+  return note ? <p className="sv-tile-note">{note}</p> : null;
 }
 
 function SqlBody({ tile, large }: { tile: TileData; large: number }) {
@@ -282,11 +334,11 @@ function SqlBody({ tile, large }: { tile: TileData; large: number }) {
         type={tile.chart_type || "bar"}
         columns={columns}
         rows={rows}
-        config={config}
+        config={ofPie(tile.chart_type ?? null, config)}
         name={tile.title}
         locale={locale}
-        height={large ? 220 * large : 240}
-        fill
+        height={(large || 1) * (SHORT[tile.chart_type ?? ""] ?? 240)}
+        fill={!["hbar", "progress", "bullet"].includes(tile.chart_type ?? "")}
         text={large ? 20 * large : 12.5}
         print={680}
       />
@@ -295,6 +347,7 @@ function SqlBody({ tile, large }: { tile: TileData; large: number }) {
     <SmallTable
       label={tile.title}
       most={large ? ROWS_LARGE : null}
+      config={tile.config}
       table={{
         columns: result.columns.map((name, i) => ({ name, type: result.column_types?.[i], label: names[name] })),
         rows: result.rows,
@@ -333,7 +386,7 @@ interface Props {
 /** One tile as it is read. The title is the link; a click anywhere on the tile that is not on a control follows it too. */
 export default function Tile({ tile, large, said, href, plain, children }: Props) {
   return (
-    <article className={`sv-tile${href ? " sv-tile-open" : ""}`} onClick={openTile(href)}>
+    <article className={`sv-tile${href ? " sv-tile-open" : ""}`} style={surface(tile.background)} onClick={openTile(href)}>
       <h2>{href ? <Link href={href}>{tile.title}</Link> : tile.title}</h2>
       {children}
       {!plain && <PeriodNote tile={tile} />}

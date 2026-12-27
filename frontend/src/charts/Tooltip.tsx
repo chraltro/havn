@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef } from "react";
+
 export interface Line {
   /** Left out where the chart shows one number per place. */
   name?: string;
@@ -21,11 +23,18 @@ export default function Tooltip({ x, y, width, height, head, lines }: Props) {
   const lone = lines.length === 1 && !lines[0].name;
   const tall = lone ? 52 : 34 + lines.length * 19;
   const over = y - tall - GAP >= 0;
-  const side = over ? (x < width * 0.3 ? "start" : x > width * 0.7 ? "end" : "middle") : x < width / 2 ? "right" : "left";
   const top = over ? y - tall - GAP : Math.max(0, Math.min(y - tall / 2, height - tall));
-  const left = side === "right" ? x + GAP * 1.6 : side === "left" ? x - GAP * 1.6 : x;
+  const box = useRef<HTMLDivElement>(null);
+  // How wide it is depends on what it says, so it is placed once that is known.
+  useLayoutEffect(() => {
+    const it = box.current;
+    if (!it) return;
+    const wide = it.offsetWidth;
+    const at = over ? x - wide / 2 : x < width / 2 ? x + GAP * 1.6 : x - GAP * 1.6 - wide;
+    it.style.left = `${Math.max(0, Math.min(at, width - wide))}px`;
+  });
   return (
-    <div className={`hv-tip hv-tip-${side}`} style={over ? { left, bottom: `calc(100% - ${y - GAP}px)` } : { left, top }} aria-hidden="true">
+    <div ref={box} className="hv-tip" style={{ maxWidth: Math.max(width, 120), ...(over ? { bottom: `calc(100% - ${y - GAP}px)` } : { top }) }} aria-hidden="true">
       {lone ? (
         <>
           <b>{lines[0].value}</b>

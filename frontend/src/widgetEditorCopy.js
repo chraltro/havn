@@ -273,7 +273,7 @@ export const NB = {
   "Pick a table to get started": "Velg en tabell for å begynne",
   "Now select some columns": "Velg noen kolonner",
   "Write a query and press Ctrl+Enter": "Skriv en spørring og trykk Ctrl+Enter",
-  "Loading...": "Laster ...",
+  "Loading": "Laster",
   "{rows} rows, {columns} columns": "{rows} rader, {columns} kolonner",
   "(truncated)": "(avkortet)",
 };

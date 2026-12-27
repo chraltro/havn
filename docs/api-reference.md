@@ -171,7 +171,7 @@ Only one of these runs at a time in a project. Starting another gives 409, or `"
 
 ### GET /api/stream/events
 
-Sends everything from event number `from_event`, then each new event, until the run ends with `complete`. When nothing happens, `: keepalive` comes every 15 seconds.
+Sends everything from event number `from_event`, then each new event, until the run ends with `complete`. When nothing happens, `: keepalive` comes every 15 seconds. As in the run history, row counts and error texts are kept back for a table a mask or a row policy applies to.
 
 ### GET /api/stream/active
 
@@ -352,7 +352,7 @@ See [Dashboards and Sharing](dashboards-sharing.md).
 | DELETE | `/api/dashboards/{dashboard_id}/widgets/{widget_id}` | write | Remove a widget |
 | PATCH | `/api/dashboards/{dashboard_id}/widgets/positions` | write | Move widgets. Body: `positions` |
 | POST | `/api/dashboards/{dashboard_id}/widgets/{widget_id}/query` | read | Run the query of one widget. Body: `filters?`, `parameters?`, `timeout?` |
-| POST | `/api/dashboards/{dashboard_id}/query-batch` | read | Run all of them. Body: `filters?`, `parameters?` |
+| POST | `/api/dashboards/{dashboard_id}/query-batch` | read | Run all of them, or those in `widgets?`. Body: `filters?`, `parameters?`, `fresh?`. Each result has `duration_ms` and `read_at` |
 | DELETE | `/api/dashboards/{dashboard_id}/cache` | write | Forget saved results |
 
 ### Sharing
@@ -693,7 +693,7 @@ The WebSocket `/ws/session/{session_id}` carries cursors, changes to the SQL and
 
 | Method | Path | Permission | What it does |
 |---|---|---|---|
-| POST | `/api/project/clear-sample` | write | Turn the sample project into an empty one. It deletes the same files as [`havn clear`](cli-reference.md#havn-clear) |
+| POST | `/api/project/clear-sample` | write | Turn the sample project into an empty one. It deletes the same files as [`havn clear`](cli-reference.md#havn-clear). 409 when the project has files of its own, when the warehouse holds accounts, and while something is running |
 | GET | `/api/agents` | read | Coding agents that are installed on the server |
 
 The WebSocket `/ws/agent` is the agent in the side panel. Send `{"type": "start", "agent": "claude"}`, then `{"type": "message", "message": "..."}`. The answers have the type `ready`, `chunk`, `done` or `error`.

@@ -71,7 +71,11 @@ failed check or a failed build noted about such a table ("got 3 rows", or the
 values that were not expected): the others see that it failed and when, and
 a line that says the details are kept back. The size of a Pipeline Rewind
 snapshot and the count in the generated documentation follow the row count.
-What a script printed is shown as before.
+The same holds wherever these facts are shown: the live view of a run, job
+runs, contracts, alerts, deploys, versions, pull request builds, diffs, the
+schedule history, live models, change feeds and the Performance page. A table
+that was never built counts as protected, since what it reads is not known
+yet. What a script printed is shown as before.
 
 ### How it is enforced
 

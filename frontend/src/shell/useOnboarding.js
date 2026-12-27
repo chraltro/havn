@@ -28,7 +28,7 @@ export function useOnboarding({ addOutput, showConfirm, setActiveTab }) {
     api.getOverview().then(async (overview) => {
       const name = overview.project_name || "__default__";
       onboardingProjectRef.current = name;
-      setIsSampleProject(!!overview.is_sample);
+      setIsSampleProject(!!overview.can_start_fresh);
       if (!localStorage.getItem(`havn_onboarding_completed:${name}`) && await tourOpensItself()) {
         tourReturnTabRef.current = pathToTab(window.location.pathname);
         setOnboardingOpen(true);
@@ -60,7 +60,7 @@ export function useOnboarding({ addOutput, showConfirm, setActiveTab }) {
   async function confirmClearSample() {
     const ok = await showConfirm(
       "Start fresh?",
-      "This deletes the warehouse, its restore points and everything in ingest/, transform/, export/, macros/, seeds/, contracts/ and notebooks/, including files you added yourself. project.yml is reset to an empty project; .env and .gitignore are kept.",
+      "This deletes the warehouse with the dashboards in it, its restore points and the sample files, with any changes you made to them. project.yml is reset to an empty project; .env and .gitignore are kept.",
       "Delete and start fresh",
       true,
     );

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import Waiting from "./Waiting";
 import { api } from "./api";
 import { useAuth } from "./AuthContext";
 import { clickable } from "./a11y";
@@ -226,7 +227,7 @@ export default function ReviewsPanel({ showConfirm }) {
             onChange={(e) => setFilterText(e.target.value)}
           />
           <button style={s.btn} onClick={loadPrs} disabled={loading}>
-            {loading ? "Loading…" : "Refresh"}
+            Refresh
           </button>
           <button style={s.btnPrimary} onClick={() => setCreating(true)}>+ New PR</button>
           <span style={s.count}>{filteredPrs.length} of {prs.length}</span>
@@ -242,7 +243,7 @@ export default function ReviewsPanel({ showConfirm }) {
 
         {loading && prs.length === 0 ? (
           <div style={s.emptyState}>
-            <div style={s.emptyText}>Loading pull requests…</div>
+            <div style={s.emptyText}><Waiting label="Loading pull requests" /></div>
           </div>
         ) : filteredPrs.length === 0 ? (
           <div style={s.emptyState}>
@@ -604,7 +605,7 @@ function PrDetail({ prId, onBack, showConfirm }) {
           <button style={s.btn} onClick={onBack}>← Back</button>
         </div>
         <div style={s.content}>
-          <div style={s.emptyState}>{error || "Loading…"}</div>
+          <div style={s.emptyState}>{error || <Waiting />}</div>
         </div>
       </div>
     );
@@ -800,11 +801,11 @@ function DataImpactTab({ build, onBuild, building }) {
                   <tr key={fqn}>
                     <td style={s.td}><code style={s.codeSm}>{fqn}</code></td>
                     <td style={s.td}><DiffStatusBadge status={v.status} /></td>
-                    <td style={s.td}>{(v.main_rows ?? 0).toLocaleString()}</td>
-                    <td style={s.td}>{(v.pr_rows ?? 0).toLocaleString()}</td>
+                    <td style={s.td}>{v.main_rows === null ? "–" : (v.main_rows ?? 0).toLocaleString()}</td>
+                    <td style={s.td}>{v.pr_rows === null ? "–" : (v.pr_rows ?? 0).toLocaleString()}</td>
                     <td style={s.td}>
                       <span style={{ color: delta === 0 ? "var(--havn-text-dim)" : delta > 0 ? "var(--havn-green)" : "var(--havn-red)" }}>
-                        {sign}{delta.toLocaleString()}
+                        {v.pr_rows === null ? "–" : `${sign}${delta.toLocaleString()}`}
                       </span>
                     </td>
                     <td style={s.td}>
@@ -835,7 +836,7 @@ function DataImpactTab({ build, onBuild, building }) {
 /* --- Lineage tab --- */
 function LineageTab({ lineage }) {
   if (!lineage) {
-    return <div style={s.emptyState}>Loading lineage…</div>;
+    return <div style={s.emptyState}><Waiting label="Loading lineage" /></div>;
   }
   const { changed = [], impacted = [] } = lineage;
   if (changed.length === 0 && impacted.length === 0) {

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { api } from "./api";
+import { api, readAhead, request } from "./api";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -57,5 +57,40 @@ describe("connectToStreamEvents", () => {
     await conn.done;
 
     expect(events).toEqual([["model_end", { model: "gold.orders" }]]);
+  });
+});
+
+describe("what is read before its page opens", () => {
+  const answering = () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response("[]", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  };
+
+  it("is taken over by the page, once", async () => {
+    const fetchMock = answering();
+    readAhead(["/ahead/one"]);
+    readAhead(["/ahead/one"]);
+    await request("/ahead/one");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await request("/ahead/one");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("is thrown away when something is changed or somebody else signs in, and asked again when it failed", async () => {
+    const fetchMock = answering();
+    readAhead(["/ahead/two"]);
+    await request("/ahead/change", { method: "POST" });
+    await request("/ahead/two");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    readAhead(["/ahead/three"]);
+    api.setToken(null);
+    await request("/ahead/three");
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+
+    fetchMock.mockImplementationOnce(async () => new Response("{}", { status: 503 }));
+    readAhead(["/ahead/four"]);
+    await expect(request("/ahead/four")).resolves.toEqual([]);
   });
 });

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import Waiting from "./Waiting";
 import { api } from "./api";
 import WideTable from "./WideTable";
 import usePhone from "./usePhone";
@@ -151,7 +152,7 @@ export default function DocsPanel() {
         <button onClick={loadDocs} style={s.refreshBtn}>Refresh</button>
       </div>
       <div style={s.body}>
-        {loading && <div style={s.loading}>Loading docs...</div>}
+        {loading && <div style={s.loading}><Waiting label="Loading docs" /></div>}
         {!loading && error && (
           <div style={{ ...s.loading, color: "var(--havn-red)" }}>{error}</div>
         )}

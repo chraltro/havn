@@ -31,6 +31,7 @@ from havn.engine.dashboards.forms import (
     asked_rows,
     cut,
     default_form,
+    drawn_as,
     ends,
     fit_form,
     fit_step,
@@ -44,6 +45,7 @@ from havn.engine.dashboards.forms import (
     rows_of,
     size_of,
     steps_for,
+    stored_as,
     title_per,
     title_rows,
 )
@@ -915,8 +917,18 @@ class DashboardRun:
         if got["form"] == "table":
             table = got.get("table") or {"columns": [], "rows": []}
             columns = table["columns"]
-            return [c["name"] for c in columns], [c["type"] for c in columns], [
-                [numbered.plain(v) if c.get("numbered") else v for v, c in zip(row, columns)] for row in table["rows"]]
+            rows = table["rows"]
+            # A table has the newest first. Along an axis time runs the other way.
+            if got.get("grain") and self._drawn_as(widget, got)[0] == "chart" and columns and columns[0]["type"].startswith(("DATE", "TIMESTAMP")):
+                rows = sorted(rows, key=lambda row: str(row[0]))
+            types = [c["type"] for c in columns]
+            for i, kind in enumerate(types):
+                # The first of a month is a date, and nobody asked what time it was.
+                if kind.startswith("TIMESTAMP") and all(row[i] is None or str(row[i])[10:].strip(" T0:.+") == "" for row in rows):
+                    types[i] = "DATE"
+                    rows = [[*row[:i], None if row[i] is None else str(row[i])[:10], *row[i + 1:]] for row in rows]
+            return [c["name"] for c in columns], types, [
+                [numbered.plain(v) if c.get("numbered") else v for v, c in zip(row, columns)] for row in rows]
         if got["form"] == "bars":
             dim = str((self.source(widget) or {})["spec"]["dimensions"][0])
             return [dim, metric], ["VARCHAR", "DOUBLE"], list(got.get("bars") or [])
@@ -929,20 +941,33 @@ class DashboardRun:
             return [metric, "previous_period"], ["DOUBLE", "DOUBLE"], [[got["value"], change["previous"]]]
         return [metric], ["DOUBLE"], [[got["value"]]]
 
-    def _about(self, widget: dict, got: dict) -> dict:
-        t = self.trust(widget)
+    def _rest(self, got: dict) -> str | None:
+        """What the names there is no colour for are called together, where the chart has a piece for them."""
+        drawn = got.get("picture") if got["form"] != "table" else None
+        return pictures.rest_word(self.locale) if drawn and (drawn.get("rest") or any(s["rest"] for s in drawn["series"])) else None
+
+    def _named(self, got: dict) -> tuple[dict, list | None]:
+        """``(labels, series)``: a readable word for each column, and which columns can be read against one axis."""
         labels = {got["metric"]: got["label"]} if got.get("label") else {}
         labels.update({s["name"]: s["label"] for s in (got.get("picture") or {}).get("series") or [] if s.get("label")})
         for c in (got.get("table") or {}).get("columns") or []:
             if c.get("label"):
                 labels[c["name"]] = c["label"]
         drawn = got.get("picture") if got["form"] != "table" else None
-        # Which columns can be read against one axis, for a page that only has the rows.
         series = [{"name": n, "unit": s["unit"], "panel": s["panel"], "mark": s["mark"], "rest": s["rest"],
                    **({"axis": s["axis"]} if s.get("axis") else {})}
                   for n, s in zip(pictures.column_names(drawn, self.locale)[1:], drawn["series"])] if drawn else None
-        return {"form": got["form"], "forms": got["forms"], "series": series, "title": got["title"], "unit": got["unit"],
-                "labels": labels, "grain": got.get("grain"), "from": got.get("from"), "to": got.get("to"),
+        return labels, series
+
+    def _about(self, widget: dict, got: dict) -> dict:
+        t = self.trust(widget)
+        labels, series = self._named(got)
+        kind, chart = self._drawn_as(widget, got)
+        details, usual = self._set_by_hand(widget, got)
+        answer = self.source(widget) or {}
+        labels = {**{m: pictures.metric_label(m, answer, self.locale) for m in [got["metric"], *metrics_of(answer)] if m}, **labels}
+        return {"form": got["form"], "forms": got["forms"], "widget_type": kind, "chart_type": chart, "usual": usual and not details, "series": series, "title": got["title"], "unit": got["unit"],
+                "rest": self._rest(got), "labels": labels, "grain": got.get("grain"), "from": got.get("from"), "to": got.get("to"),
                 "in_period": got["in_period"], "period": self.period.id, "change": got.get("change"),
                 "unfiltered": got["unfiltered"], "covers": got.get("covers"), "checked": checked(t), "checked_at": t["checked_at"],
                 "updated_at": t["updated_at"]}
@@ -956,7 +981,8 @@ class DashboardRun:
         answer = self.source(widget)
         used = {m: self.metrics[m].to_dict() for m in ((answer or {}).get("spec") or {}).get("metrics") or []
                 if m in self.metrics}
-        text = json.dumps([answer, used, form_of(widget, timed=True), form_of(widget, timed=False),
+        text = json.dumps([answer, used, widget.get("widget_type"), widget.get("chart_type"),
+                           form_of(widget, timed=True), form_of(widget, timed=False),
                            (widget.get("config") or {}).get("step"), order_of(widget), rows_of(widget, answer or {}), bool((widget.get("config") or {}).get("oneChart")), self.period_id,
                            self.today, self.locale, widget.get("title")], sort_keys=True, default=str)
         return hashlib.sha256(text.encode()).hexdigest()
@@ -992,8 +1018,41 @@ class DashboardRun:
             return None
         if source != "sql":
             got = self.figures(widget)
-            return _plain({**base, **got, "trust": None if got["problem"] == "deleted" else self.trust(widget)})
+            return _plain({**base, **got, **self._made(widget, got), "trust": None if got["problem"] == "deleted" else self.trust(widget)})
         return self._sql_tile(widget, base)
+
+    def _drawn_as(self, widget: dict, got: dict) -> tuple[str, str | None]:
+        picture = got.get("picture") if got["form"] != "table" else None
+        return drawn_as(widget, got["form"], timed=bool(got["timed"]), drawn=picture["form"] if picture else None)
+
+    def _set_by_hand(self, widget: dict, got: dict) -> tuple[dict, bool]:
+        """``(details, usual)``: the settings the simple view's own drawing of the form does not follow, and whether
+        the chart is the usual one for the form."""
+        kind, chart = self._drawn_as(widget, got)
+        details = look.details_of(widget.get("config") or {}, kind, got["form"])
+        return details, (kind, chart) == stored_as(got["picture"]["form"] if got.get("picture") and got["form"] != "table" else got["form"])
+
+    def _made(self, widget: dict, got: dict) -> dict:
+        """How the engineer view draws this widget, where that is more than the simple view's own drawing of its form.
+
+        Then the simple view draws it with the same chart, from the same columns, by the same settings.
+        """
+        config = widget.get("config") or {}
+        out: dict[str, Any] = {"background": config.get("bgColor") or None, "empty_text": config.get("emptyStateMessage") or None}
+        if got["problem"] or got["form"] is None:
+            return out
+        kind, chart = self._drawn_as(widget, got)
+        details, usual = self._set_by_hand(widget, got)
+        out["chart_type"] = chart
+        if usual and not details:
+            return out
+        columns, types, rows = self._columns(widget, got)
+        labels, series = self._named(got)
+        names = {**labels, **((details.get("_visual") or {}).get("columnDisplayNames") or {})}
+        unit = {"suffix": f" {got['unit']}"} if got.get("unit") else {}
+        return {**out, "made": {"widget_type": kind, "chart_type": chart, "usual": usual, "columns": columns, "column_types": types,
+                                "rows": rows, "labels": names, "series": series, "grain": got.get("grain"), "rest": self._rest(got),
+                                "config": {**unit, **look.of_config(config), **details, "_visual": {"columnDisplayNames": names}}}}
 
     def _sql_tile(self, widget: dict, base: dict) -> dict:
         """A widget made in the engineer view: shown as it is there, with its declared parameters."""
@@ -1009,7 +1068,7 @@ class DashboardRun:
                 self.conn, widget["sql_query"], self.identity, parameters=parameters, row_cap=SQL_TILE_ROWS))
         kind = widget.get("widget_type")
         saved = widget.get("config") or {}
-        config = strip_sql({k: v for k, v in saved.items() if k not in ("_visual", "periodColumn")})
+        config = strip_sql({k: v for k, v in saved.items() if k not in ("_visual", "periodColumn", "bgColor", "emptyStateMessage")})
         visual = saved.get("_visual") if isinstance(saved.get("_visual"), dict) else {}
         if visual.get("columnDisplayNames") or visual.get("table"):
             # ``table`` says the builder named the columns, never which table it was.
@@ -1017,6 +1076,7 @@ class DashboardRun:
                                  **({"table": True} if visual.get("table") else {})}
         return _plain({**base, "form": {"kpi": "figure", "table": "table"}.get(str(kind), "chart"), "forms": [],
                        "title": widget.get("title") or "", "chart_type": widget.get("chart_type"), "config": config,
+                       "background": saved.get("bgColor") or None, "empty_text": saved.get("emptyStateMessage") or None,
                        "result": {k: got[k] for k in ("columns", "column_types", "rows", "truncated")} if got else None,
                        "timed": False, "in_period": r is not None, "from": r.start if r else None,
                        "to": r.end if r else None, "problem": problem or (None if got and got["rows"] else "empty"),

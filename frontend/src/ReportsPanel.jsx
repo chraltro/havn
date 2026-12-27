@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Waiting from "./Waiting";
 import { api } from "./api";
 import { hasQuery } from "./widgetSource";
 import { useAuth } from "./AuthContext";
@@ -226,7 +227,7 @@ export default function ReportsPanel({ showConfirm }) {
         </div>
       )}
 
-      {reports === null && <div style={st.muted}>Loading…</div>}
+      {reports === null && <div style={st.muted}><Waiting /></div>}
       {reports && reports.length === 0 && !error && (
         <div style={st.empty}>
           <div style={st.emptyTitle}>No reports yet</div>
@@ -301,7 +302,7 @@ function DeliveryHistory({ reportId }) {
   useEffect(() => {
     api.getReport(reportId).then(r => setRows(r.deliveries || [])).catch(() => setRows([]));
   }, [reportId]);
-  if (rows === null) return <div style={st.history}><span style={st.muted}>Loading…</span></div>;
+  if (rows === null) return <div style={st.history}><span style={st.muted}><Waiting /></span></div>;
   if (rows.length === 0) return <div style={st.history}><span style={st.muted}>No deliveries yet.</span></div>;
   return (
     <div style={st.history}>

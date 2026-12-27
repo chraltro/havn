@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import Waiting from "./Waiting";
 import "./editor/monacoSetup";
 import MonacoEditor from "@monaco-editor/react";
 import { useTypedText } from "./editor/useTypedText";
@@ -88,7 +89,7 @@ export default function ModelNotebookView({ modelName, onClose, onSaved, showCon
     onClose();
   };
 
-  if (loading) return <div className="model-notebook loading">Loading model...</div>;
+  if (loading) return <div className="model-notebook loading"><Waiting label="Loading model" /></div>;
   if (error && !data) return <div className="model-notebook error">Error: {error}</div>;
   if (!data) return null;
   const isPython = data.language === "python";

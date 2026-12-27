@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import Waiting from "./Waiting";
 import { api } from "./api";
 import { useAuth } from "./AuthContext";
 import { timeAgo } from "./HomePanel";
@@ -238,7 +239,7 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
         )}
         {reviewError && <div style={{ ...s.err, marginBottom: 12 }}>{reviewError}</div>}
         {selected === BRANCH_VIEW && <BranchDataChanges addOutput={addOutput} />}
-        {selected && selected !== BRANCH_VIEW && !review && !reviewError && <div style={s.dim}>Loading…</div>}
+        {selected && selected !== BRANCH_VIEW && !review && !reviewError && <div style={s.dim}><Waiting /></div>}
         {review && (
           <ChangeDetail review={review} busy={busyHere} buildRunning={buildRunning} onOpenFile={onOpenFile}
                         onBuild={() => {
@@ -469,7 +470,9 @@ export function fmtMetric(v, locale) {
 function MetricRow({ m }) {
   const moved = m.delta != null && m.delta !== 0;
   const arrow = !moved ? "" : m.delta > 0 ? "\u25B2 " : "\u25BC ";
-  const change = m.base == null
+  const change = m.base == null && m.pr == null
+    ? ""
+    : m.base == null
     ? "new on this branch"
     : m.delta_pct != null ? `${arrow}${m.delta_pct > 0 ? "+" : ""}${fmtMetric(m.delta_pct)}%` : moved ? `${arrow}${fmtMetric(m.delta)}` : "unchanged";
   return (

@@ -417,6 +417,18 @@ def test_a_build_in_the_target_since_the_snapshot_blocks_a_restore(project, prod
         restore_interrupted_deploy(prod, prod, project, interrupted)
 
 
+def test_a_run_the_check_refused_does_not_block_a_restore(project, prod, monkeypatch):
+    """Nothing was built by it, so a restore undoes nothing newer."""
+    from havn.engine.database import log_run
+    from havn.engine.deploy import restore_interrupted_deploy
+
+    _deploy(project, prod)
+    interrupted = _interrupt(project, prod, monkeypatch)
+    log_run(prod, "transform", "gold.totals", "error", error="pre-build validation (line 3): bind error: no column x",
+            pipeline_run_id="refused")
+    assert restore_interrupted_deploy(prod, prod, project, interrupted)["status"] == "rolled_back"
+
+
 def test_rollback_keeps_whole_number_totals(tmp_path):
     from havn.engine.database import ensure_meta_table
     from havn.engine.deploy import _restore, _snapshot

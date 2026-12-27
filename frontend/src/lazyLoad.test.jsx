@@ -40,13 +40,13 @@ describe("a lazily loaded panel", () => {
 
     render(
       <ErrorBoundary name="Wiki">
-        <Suspense fallback={<PanelFallback delay={0} />}>
+        <Suspense fallback={<PanelFallback />}>
           <Wiki />
         </Suspense>
       </ErrorBoundary>,
     );
 
-    expect(screen.getByRole("status")).toHaveTextContent("Loading");
+    expect(screen.getByRole("status", { name: "Loading" })).toBeInTheDocument();
     await act(async () => { release(); });
     expect(await screen.findByRole("button", { name: "Welcome" })).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
@@ -57,25 +57,19 @@ describe("a lazily loaded panel", () => {
     await Wiki.preload();
 
     render(
-      <Suspense fallback={<PanelFallback delay={0} />}>
+      <Suspense fallback={<PanelFallback />}>
         <Wiki />
       </Suspense>,
     );
     // The panel itself is there on the first render; it never suspended.
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(document.querySelector("[data-havn-loading]")).toBeNull();
     expect(await screen.findByRole("button", { name: "Welcome" })).toBeInTheDocument();
   });
 
-  it("keeps the loading text hidden for a fast load", () => {
-    vi.useFakeTimers();
-    try {
-      render(<PanelFallback />);
-      expect(screen.getByRole("status")).toHaveTextContent("");
-      act(() => { vi.advanceTimersByTime(250); });
-      expect(screen.getByRole("status")).toHaveTextContent("Loading");
-    } finally {
-      vi.useRealTimers();
-    }
+  it("shows no words while it waits", () => {
+    const { container } = render(<PanelFallback />);
+    expect(container).toHaveTextContent(/^$/);
+    expect(screen.getByRole("status", { name: "Loading" })).toHaveAttribute("aria-busy", "true");
   });
 });
 
@@ -120,7 +114,7 @@ describe("ErrorBoundary and a chunk that cannot be fetched", () => {
     const Missing = lazyWithPreload(factory, { retryDelays: [] });
     return render(
       <ErrorBoundary name="Query" reload={reload} checkDeploy={checkDeploy}>
-        <Suspense fallback={<PanelFallback delay={0} />}>
+        <Suspense fallback={<PanelFallback />}>
           <Missing />
         </Suspense>
       </ErrorBoundary>,

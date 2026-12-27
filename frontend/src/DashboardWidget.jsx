@@ -1,9 +1,10 @@
 import React, { useState, useRef, useEffect } from "react";
+import Waiting from "./Waiting";
 import { useDashboard } from "./DashboardContext";
 import { api } from "./api";
 import WidgetContent, { isStill } from "./WidgetContent";
 import { surface } from "./charts/style";
-import { datesOf, describedBy, hasQuery } from "./widgetSource";
+import { datesOf, describedBy, hasQuery, drawnInstead } from "./widgetSource";
 
 function exportWidgetCSV(widget, data) {
   if (!data?.columns || !data?.rows) return;
@@ -50,6 +51,7 @@ export default function DashboardWidget({
   const { editMode, widgetData, refreshWidget, setCrossFilter, updateWidget, dashboard, showToast, readOnly } = useDashboard();
   const widget = describedBy(saved, widgetData[saved.id]?.tile, !!widgetData[saved.id]?.error);
   const dates = datesOf(widgetData[saved.id]?.tile);
+  const instead = drawnInstead(saved, widgetData[saved.id]?.tile);
   const [showMenu, setShowMenu] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleValue, setTitleValue] = useState(widget.title || "");
@@ -207,7 +209,7 @@ export default function DashboardWidget({
                 onMouseLeave={(e) => e.currentTarget.style.background = "none"}>
                 Edit
               </button>
-              <button style={st.menuItem} onClick={() => { setShowMenu(false); refreshWidget(widget.id); }}
+              <button style={st.menuItem} onClick={() => { setShowMenu(false); refreshWidget(widget.id, { fresh: true }); }}
                 onMouseEnter={(e) => e.currentTarget.style.background = "var(--havn-bg-secondary, rgba(128,128,128,0.1))"}
                 onMouseLeave={(e) => e.currentTarget.style.background = "none"}>
                 Refresh
@@ -259,7 +261,7 @@ export default function DashboardWidget({
             <div style={{ color: "var(--havn-red)", fontSize: 13 }}>{data.error}</div>
             <button
               style={st.retryBtn}
-              onClick={() => refreshWidget(widget.id)}
+              onClick={() => refreshWidget(widget.id, { fresh: true })}
             >
               Retry
             </button>
@@ -287,6 +289,7 @@ export default function DashboardWidget({
             <span style={{ opacity: 0.4, fontSize: 13 }}>{widget.config?.emptyStateMessage || "No data available"}</span>
           </div>
         )}
+        {instead && hasData && !hasError && data.rows.length > 0 && <p style={st.instead}>{instead}</p>}
         {hasData && !hasError && data.rows.length > 0 && <WidgetContent widget={widget} data={data} onPick={readOnly ? undefined : handleChartClick} />}
       </div>
 
@@ -336,7 +339,7 @@ export default function DashboardWidget({
             )}
             {hasData && !hasError && data.rows.length > 0 && <WidgetContent widget={widget} data={data} onPick={readOnly ? undefined : handleChartClick} />}
             {isLoading && !hasData && (
-              <div style={st.center}><span style={st.spinner}>↻</span> Loading...</div>
+              <div style={st.center}><Waiting /></div>
             )}
             {hasError && !isLoading && (
               <div style={st.center}>
@@ -356,6 +359,7 @@ export default function DashboardWidget({
 // ---------------------------------------------------------------------------
 
 const st = {
+  instead: { margin: 0, padding: "8px 14px 0", fontSize: 12.5, color: "var(--havn-text-secondary)" },
   container: {
     background: "var(--havn-bg-secondary, var(--havn-bg))",
     borderRadius: "var(--havn-radius, 8px)",

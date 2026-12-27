@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import Waiting from "./Waiting";
 import { api } from "./api";
 import { clickable } from "./a11y";
 import WideTable from "./WideTable";
@@ -281,7 +282,7 @@ export default function HistoryPanel({ onOpenFile }) {
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
           <span style={{ fontSize: "11px", color: "var(--havn-text-dim)" }}>
-            {viewMode === "grouped"
+            {isLoading ? "" : viewMode === "grouped"
               ? `${filteredRuns.length} run${filteredRuns.length !== 1 ? "s" : ""}`
               : `${filteredFlat.length} entr${filteredFlat.length !== 1 ? "ies" : "y"}`}
           </span>
@@ -292,7 +293,7 @@ export default function HistoryPanel({ onOpenFile }) {
       </div>
 
       {/* Loading */}
-      {isLoading && <div style={styles.loadingMsg}>Loading...</div>}
+      {isLoading && <div style={styles.loadingMsg}><Waiting /></div>}
 
       {/* Error */}
       {!isLoading && error && <div style={styles.errorMsg}>{error}</div>}
@@ -387,7 +388,7 @@ export default function HistoryPanel({ onOpenFile }) {
                 {isExpanded && (
                   <div style={styles.detailContainer}>
                     {!runDetail && !runDetailError && (
-                      <div style={{ padding: "8px 16px 8px 40px", color: "var(--havn-text-dim)", fontSize: "11px" }}>Loading...</div>
+                      <div style={{ padding: "8px 16px 8px 40px", color: "var(--havn-text-dim)", fontSize: "11px" }}><Waiting /></div>
                     )}
                     {runDetailError && (
                       <div role="alert" style={{ padding: "8px 16px 8px 40px", color: "var(--havn-red)", fontSize: "11px" }}>

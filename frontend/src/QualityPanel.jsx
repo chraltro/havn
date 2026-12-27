@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import Waiting from "./Waiting";
 import { api } from './api';
 import { schemaWeight } from './schemaOrder';
 import { sortData, useSortable } from './sorting';
@@ -32,6 +33,8 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
   const [contracts, setContracts] = useState([]);
   const [contractHistory, setContractHistory] = useState([]);
   const [loading, setLoading] = useState(true);
+  // The figures on top stand while they are read again; before the first answer there are none.
+  const [known, setKnown] = useState(false);
   // Section -> message for each load that failed. A failed load leaves its list empty, which must not read as no data.
   const [loadErrors, setLoadErrors] = useState({});
   const [showHistory, setShowHistory] = useState(false);
@@ -116,6 +119,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
       setLoadErrors(errors);
     } catch (e) { console.error(e); }
     setLoading(false);
+    setKnown(true);
   };
 
   const handleRunContracts = async () => {
@@ -317,11 +321,11 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
         <div className="havn-cards" style={s.cards}>
           <div style={s.card}>
             <div style={s.cardLabel}>Models</div>
-            <div style={s.cardValue}>{loadErrors.freshness !== undefined ? '–' : totalModels}</div>
+            <div style={s.cardValue}>{!known || loadErrors.freshness !== undefined ? '–' : totalModels}</div>
           </div>
           <div style={{ ...s.card, ...(staleModels > 0 && loadErrors.freshness === undefined ? s.cardAlert : {}) }}>
             <div style={s.cardLabel}>Stale</div>
-            <div style={{ ...s.cardValue, color: staleModels > 0 ? 'var(--havn-red)' : 'var(--havn-text-dim)' }}>{loadErrors.freshness !== undefined ? '–' : staleModels}</div>
+            <div style={{ ...s.cardValue, color: staleModels > 0 ? 'var(--havn-red)' : 'var(--havn-text-dim)' }}>{!known || loadErrors.freshness !== undefined ? '–' : staleModels}</div>
           </div>
           <div style={s.card}>
             <div style={s.cardLabel}>Assertions</div>
@@ -339,7 +343,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
           </div>
           <div style={s.card}>
             <div style={s.cardLabel}>Anomalies</div>
-            <div style={{ ...s.cardValue, color: anomalyCount > 0 ? 'var(--havn-yellow)' : 'var(--havn-text-dim)' }}>{loadErrors.anomalies !== undefined ? '–' : anomalyCount}</div>
+            <div style={{ ...s.cardValue, color: anomalyCount > 0 ? 'var(--havn-yellow)' : 'var(--havn-text-dim)' }}>{!known || loadErrors.anomalies !== undefined ? '–' : anomalyCount}</div>
           </div>
         </div>
         <div className="havn-tabs" style={s.tabs} role="tablist" aria-label="Quality views">
@@ -349,7 +353,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
         </div>
       </div>
       <div style={s.content}>
-        {loading ? <p style={{ color: 'var(--havn-text-secondary)' }}>Loading quality data...</p> : (
+        {loading ? <p style={{ color: 'var(--havn-text-secondary)' }}><Waiting label="Loading quality data" /></p> : (
           <>
             {tabFailures.map(([what, message]) => (
               <LoadError key={what} what={what} error={message} onRetry={loadAll} style={{ marginBottom: 12 }} />
@@ -821,7 +825,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                                   {histData ? (
                                     <AnomalySparkline data={histData} metric={a.metric} currentValue={a.current_value} meanValue={a.mean_value} stddevValue={a.stddev_value} />
                                   ) : (
-                                    <span style={{ fontSize: 12, color: 'var(--havn-text-dim)' }}>Loading history...</span>
+                                    <span style={{ fontSize: 12, color: 'var(--havn-text-dim)' }}><Waiting label="Loading history" /></span>
                                   )}
                                 </td>
                               </tr>

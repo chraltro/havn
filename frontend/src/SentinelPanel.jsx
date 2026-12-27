@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
+import Waiting from "./Waiting";
 import { api } from "./api";
 import { clickable } from "./a11y";
 import WideTable from "./WideTable";
@@ -260,7 +261,7 @@ export default function SentinelPanel() {
       {/* Diffs view */}
       {view === "diffs" && (
         <div style={st.body}>
-          {loading && <div style={st.dim}>Loading...</div>}
+          {loading && <div style={st.dim}><Waiting /></div>}
 
           <div className="havn-stack" style={st.splitView}>
             {/* Diff list */}
@@ -293,7 +294,7 @@ export default function SentinelPanel() {
             {/* Impact detail */}
             <div style={st.rightPane}>
               {loadingImpacts ? (
-                <div style={st.dim}>Loading impacts...</div>
+                <div style={st.dim}><Waiting label="Loading impacts" /></div>
               ) : selectedDiff && impacts.length > 0 ? (
                 <>
                   <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>

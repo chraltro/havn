@@ -246,42 +246,38 @@ def generate_structured_docs(
     if not schemas_raw:
         return {"schemas": []}
 
+    # Read once each: one query per table is what makes this page slow on a warehouse with many.
+    tables: dict[str, list[tuple[str, str]]] = {}
+    for schema_name, table_name, table_type in conn.execute("""
+        SELECT table_schema, table_name, table_type FROM information_schema.tables
+        WHERE table_catalog = current_database() ORDER BY table_name
+    """).fetchall():
+        tables.setdefault(schema_name, []).append((table_name, table_type))
+    columns_of: dict[tuple[str, str], list[tuple]] = {}
+    for schema_name, table_name, *column in conn.execute("""
+        SELECT table_schema, table_name, column_name, data_type, is_nullable FROM information_schema.columns
+        WHERE table_catalog = current_database() ORDER BY ordinal_position
+    """).fetchall():
+        columns_of.setdefault((schema_name, table_name), []).append(tuple(column))
+    # Always the stored count, never a live COUNT(*).
+    try:
+        counts = dict(conn.execute(
+            "SELECT model_path, row_count FROM _havn.model_state WHERE row_count IS NOT NULL").fetchall())
+    except Exception as e:
+        logger.debug("Could not get cached row counts: %s", e)
+        counts = {}
+
     schema_list = []
     for (schema_name,) in schemas_raw:
-        tables_raw = conn.execute("""
-            SELECT table_name, table_type
-            FROM information_schema.tables
-            WHERE table_catalog = current_database() AND table_schema = ?
-            ORDER BY table_name
-        """, [schema_name]).fetchall()
-
         table_list = []
-        for table_name, table_type in tables_raw:
+        for table_name, table_type in tables.get(schema_name, []):
             full_name = f"{schema_name}.{table_name}"
             kind = "view" if table_type == "VIEW" else "table"
             model = model_map.get(full_name)
-
-            # Row count — always use cached data, never live COUNT(*)
-            row_count = None
-            if kind == "table" and not count_withheld(f"{schema_name}.{table_name}"):
-                try:
-                    cached = conn.execute(
-                        "SELECT row_count FROM _havn.model_state WHERE model_path = ? AND row_count IS NOT NULL",
-                        [f"{schema_name}.{table_name}"],
-                    ).fetchone()
-                    if cached:
-                        row_count = cached[0]
-                except Exception as e:
-                    logger.debug("Could not get cached row count: %s", e)
-
-            # Columns
-            cols_raw = conn.execute("""
-                SELECT column_name, data_type, is_nullable
-                FROM information_schema.columns
-                WHERE table_catalog = current_database()
-                  AND table_schema = ? AND table_name = ?
-                ORDER BY ordinal_position
-            """, [schema_name, table_name]).fetchall()
+            row_count = counts.get(full_name)
+            if row_count is not None and (kind != "table" or count_withheld(full_name)):
+                row_count = None
+            cols_raw = columns_of.get((schema_name, table_name), [])
 
             col_docs = model.column_docs if model else {}
             columns = []

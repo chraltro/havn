@@ -161,6 +161,6 @@ describe("conditional formatting", () => {
     expect(hit.style.backgroundColor).not.toBe("transparent");
     expect(hit.style.color).toContain("color-mix");
     expect(hit.style.color).toContain("var(--havn-text)");
-    expect(screen.getByText("10").closest("td").style.color).toBe("");
+    expect(screen.getByText("10").closest("td").style.color).not.toContain("color-mix");
   });
 });

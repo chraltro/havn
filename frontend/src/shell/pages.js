@@ -1,5 +1,6 @@
 import { SECTION_DEFAULT, pathToTab } from "../navigation";
 import { lazyWithPreload, preloadAll } from "../lazyLoad";
+import { readAhead } from "../api";
 
 /* ------------------------------------------------------------------ */
 /* Code-split pages                                                    */
@@ -71,20 +72,58 @@ const TAB_CHUNKS = {
   Dashboards: [DashboardsPage],
 };
 
+// What each page asks the server for first. Read while the pointer is still on
+// its way to the click, so that the page opens with its contents. A path that
+// is not here only means that the page asks for it itself.
+const TAB_READS = {
+  Overview: ["/home"],
+  Query: ["/tables"],
+  Tables: ["/masking/policies", "/docs/structured"],
+  Runs: ["/history/runs?limit=100", "/history?limit=500"],
+  DAG: ["/dag"],
+  Docs: ["/docs/structured"],
+  "Data Sources": ["/connectors/available", "/connectors", "/connectors/health"],
+  Ship: ["/prs", "/branch"],
+  Settings: ["/lint/config", "/scheduler", "/config/database"],
+  Masking: ["/masking/methods", "/masking/policies"],
+  Governance: ["/governance/row-policies", "/governance", "/tables"],
+  Quality: ["/freshness?max_hours=24", "/profiles", "/assertions?limit=100", "/contracts", "/contracts/history", "/anomalies?limit=100"],
+  "Unit Tests": ["/unit-tests"],
+  Performance: ["/perf/summary?days=7"],
+  Live: ["/live/status"],
+  Ask: ["/ask/status"],
+  Wiki: ["/wiki"],
+  Git: ["/git/status", "/git/branches"],
+  Orchestration: ["/jobs"],
+  Reports: ["/reports", "/reports/capabilities"],
+  Dashboards: ["/dashboards", "/dashboards/templates"],
+};
+
+/** Start fetching what `tab` shows and what it will ask for: the pointer or the focus is on its way there. */
+export function prepareTab(tab) {
+  readAhead(TAB_READS[String(tab || "").split(":")[0]] || []);
+  return preloadTab(tab);
+}
+
+/** Start fetching the page a nav-rail destination opens on, with its contents. */
+export function prepareSection(id) {
+  if (id === "agent") preloadAll([AgentSidebar]);
+  else prepareTab(SECTION_DEFAULT[id]);
+}
+
+/** Start fetching every page's code. */
+export function preloadEverything() {
+  return preloadAll(Object.values(TAB_CHUNKS).flat());
+}
+
 /** Start fetching what `tab` shows ("Quality:Contracts" counts as Quality). */
 export function preloadTab(tab) {
   return preloadAll(TAB_CHUNKS[String(tab || "").split(":")[0]]);
-}
-
-/** Start fetching the page a nav-rail destination opens on. */
-export function preloadSection(id) {
-  if (id === "agent") preloadAll([AgentSidebar]);
-  else preloadTab(SECTION_DEFAULT[id]);
 }
 
 // Opened straight on a page (/observe/quality, a bookmark, a reload): start
 // fetching it now, while the auth check runs, instead of after it.
 if (typeof window !== "undefined") {
   if (new URLSearchParams(window.location.hash.replace(/^#/, "")).get("embed") === "true") preloadAll([DashboardsPage]);
-  else preloadTab(pathToTab(window.location.pathname));
+  else prepareTab(pathToTab(window.location.pathname));
 }

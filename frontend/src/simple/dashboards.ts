@@ -1,5 +1,7 @@
 import { request } from "../api";
+import type { SavedConfig } from "../charts/SavedChart";
 import type { ChartConfig } from "../charts/types";
+import type { WidgetData } from "../charts/WidgetChart";
 import { safeGetItem, safeSetItem } from "../safeStorage";
 import { seen } from "./seen";
 import type { Check, FigureOf, Locale, Picture, Table, Unfinished } from "./types";
@@ -61,6 +63,15 @@ export interface Trust {
 /** How the names on a tile stand: by the number, or by the name. */
 export type Order = "desc" | "asc" | "name";
 
+export interface Made extends WidgetData {
+  widget_type: "chart" | "kpi" | "table";
+  chart_type: string | null;
+  /** The usual chart for its form: only the settings differ. */
+  usual: boolean;
+  column_types: string[];
+  config: SavedConfig;
+}
+
 export interface Tile {
   id: string;
   source: "sql" | "answer" | "metric";
@@ -83,6 +94,11 @@ export interface Tile {
   text?: string;
   chart_type?: string | null;
   config?: Record<string, unknown>;
+  /** The colour someone gave the tile in the engineer view, and what it says when it has no numbers. */
+  background?: string | null;
+  empty_text?: string | null;
+  /** How the engineer view draws it, where that is another chart or by settings this view has no words for. */
+  made?: Made | null;
   result?: { columns: string[]; column_types?: string[]; rows: any[][]; truncated: boolean } | null;
   metric?: string;
   label?: string;

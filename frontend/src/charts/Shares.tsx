@@ -102,7 +102,7 @@ export function pie(input: Input, width: number, height: number, hole: boolean):
     },
     label: word(locale, "several", { name: input.name || input.columns[found.value], series: list.slice(0, 5).map((p) => `${p.name} ${percent(input, p.value / total)}`).join(", ") }),
     table: { head: [input.columns[found.label], input.columns[found.value], word(locale, "share")], rows: list.map((p) => [p.name, num.value(p.value), percent(input, p.value / total)]) },
-    keys: list.length > 1 ? list.map((p, i) => ({ name: p.name, color: colors[i], value: label(p) })) : undefined,
+    keys: list.map((p, i) => ({ name: p.name, color: colors[i], value: label(p) })),
     beside: true,
     note: found.left ? word(locale, "left_out", { count: found.left }) : undefined,
   };
@@ -149,7 +149,7 @@ export function treemap(input: Input, width: number, height: number): Drawing | 
   const one = input.paint([input.columns[found.value]])(input.columns[found.value]);
   const named = config.palette && config.palette !== "default" ? input.paint(list.map((p) => p.name)) : null;
   const color = (i: number) => config.seriesColors?.[list[i].name] ?? (named ? named(list[i].name) : shade(one, 0.35 + 0.65 * Math.sqrt(list[i].value / list[0].value)));
-  const ink = (i: number) => (config.seriesColors?.[list[i].name] || named ? inkOn(color(i)) : inkMixed(0.35 + 0.65 * Math.sqrt(list[i].value / list[0].value)));
+  const ink = (i: number) => (config.seriesColors?.[list[i].name] || named ? inkOn(color(i)) : inkMixed(0.35 + 0.65 * Math.sqrt(list[i].value / list[0].value), one));
   return {
     body: (at) =>
       list.map((p, i) => {
@@ -191,13 +191,22 @@ export function funnel(input: Input, width: number, height: number): Drawing | s
   const { list } = found;
   const most = Math.max(...list.map((p) => p.value));
   const color = input.paint([input.columns[found.value]])(input.columns[found.value]);
-  const left = Math.min(widest(list.map((p) => p.name), text), width * 0.34) + 12;
+  const left = Math.min(widest(list.map((p) => p.name), text), width * 0.4) + 12;
   const shares = list.map((p) => percent(input, p.value / list[0].value));
-  const right = widest(shares, text) + 12;
-  const room = Math.max(1, width - left - right);
+  const numbers = list.map((p) => num.value(p.value));
+  const lengths = (room: number) => list.map((p) => Math.max(2, (p.value / most) * room));
+  let right = widest(shares, text) + 12;
+  let room = Math.max(1, width - left - right);
+  let long = lengths(room);
+  // A number that fits neither in its bar nor beside it takes the place of the shares, which the pointer still gives.
+  const crowded = numbers.some((n, i) => wide(n, text) + 10 >= long[i] && wide(n, text) + 12 > (room - long[i]) / 2);
+  if (crowded) {
+    right = widest(numbers, text) + 12;
+    room = Math.max(1, width - left - right);
+    long = lengths(room);
+  }
   const band = height / list.length;
   const thick = Math.min(44, band * 0.72);
-  const long = list.map((p) => Math.max(2, (p.value / most) * room));
   const x = (i: number) => left + (room - long[i]) / 2;
   const y = (i: number) => band * (i + 0.5) - thick / 2;
   return {
@@ -208,20 +217,22 @@ export function funnel(input: Input, width: number, height: number): Drawing | s
         ))}
         {list.map((p, i) => {
           const own = config.seriesColors?.[p.name] ?? color;
-          const said = num.value(p.value);
-          const fits = wide(said, text) + 10 < long[i];
+          const said = numbers[i];
+          const fits = !crowded && wide(said, text) + 10 < long[i];
           return (
             <g key={i}>
               <text x={left - 12} y={band * (i + 0.5)} dy="0.32em" textAnchor="end" className="hv-name">
                 {cut(p.name, left - 12, text)}
               </text>
               <rect className={at !== null && at !== i ? "hv-mark hv-quiet" : "hv-mark"} style={{ "--hv-c": own } as object} x={x(i)} y={y(i)} width={long[i]} height={thick} rx={3} />
-              <text x={fits ? left + room / 2 : x(i) + long[i] + 6} y={band * (i + 0.5)} dy="0.32em" textAnchor={fits ? "middle" : "start"} className="hv-strong" style={{ fill: fits ? inkOn(own) : "var(--havn-text)" }}>
+              <text x={fits ? left + room / 2 : crowded ? width : x(i) + long[i] + 6} y={band * (i + 0.5)} dy="0.32em" textAnchor={fits ? "middle" : crowded ? "end" : "start"} className="hv-strong" style={{ fill: fits ? inkOn(own) : "var(--havn-text)" }}>
                 {said}
               </text>
-              <text x={width} y={band * (i + 0.5)} dy="0.32em" textAnchor="end">
-                {shares[i]}
-              </text>
+              {!crowded && (
+                <text x={width} y={band * (i + 0.5)} dy="0.32em" textAnchor="end">
+                  {shares[i]}
+                </text>
+              )}
             </g>
           );
         })}
@@ -241,6 +252,9 @@ function flow(input: Input): { from: number; to: number; value: number } | null 
   if (input.columns.length < 3 || !numeric.length) return null;
   const value = numeric.includes(2) ? 2 : numeric[numeric.length - 1];
   const [from, to] = input.columns.map((_, i) => i).filter((i) => i !== value);
+  // An amount says how much, and never which.
+  const amount = (i: number) => numeric.includes(i) && input.rows.some((r) => !Number.isInteger(numberIn(r[i]) ?? 0));
+  if (amount(from) || amount(to)) return null;
   return { from, to, value };
 }
 
