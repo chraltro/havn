@@ -4,6 +4,8 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-27
+
 ### Security
 
 - **A Pipeline Rewind snapshot is no longer shown to somebody the table is
