@@ -692,7 +692,7 @@ const st = {
     background: "none", border: "none", color: "var(--havn-text-dim)", cursor: "pointer",
     fontSize: "12px", padding: "0 2px", flexShrink: 0,
   },
-  emptyHint: { padding: "8px 4px", color: "var(--havn-text-dim)", fontSize: "12px", fontStyle: "italic" },
+  emptyHint: { padding: "8px 4px", color: "var(--havn-text-dim)", fontSize: "12px" },
   cleanState: {
     display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
     padding: "32px 16px", gap: "4px",

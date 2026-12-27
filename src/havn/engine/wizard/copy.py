@@ -679,6 +679,18 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "{rows|rad|rader} kontrollert mot radene bak",
         "en": "{rows|row|rows} checked against the rows behind",
     },
+    "check.drill_no_metric": {
+        "nb": "Svaret har ingen kolonne for tallet sitt",
+        "en": "The answer has no column for its figure",
+    },
+    "check.drill_no_column": {
+        "nb": "Radene bak deles på {name}, som svaret ikke har noen kolonne for",
+        "en": "The rows behind are split by {name}, which the answer has no column for",
+    },
+    "check.drill_no_measure": {
+        "nb": "Spørringen for radene bak henter ikke kolonnen den skal summere",
+        "en": "The query for the rows behind does not select the column it adds up",
+    },
     "check.drill_differs": {
         "nb": "Raden {where} viser {left}, men radene bak gir {right}",
         "en": "The row {where} shows {left}, but the rows behind it give {right}",

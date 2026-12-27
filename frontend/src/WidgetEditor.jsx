@@ -2149,7 +2149,7 @@ const st = {
   colName: { fontSize: 13, color: "var(--havn-text)", flex: 1, minWidth: 50, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   colType: { fontSize: 10, color: "var(--havn-text-secondary)", flexShrink: 0 },
   inlineSelect: { padding: "2px 4px", border: "1px solid var(--havn-border)", borderRadius: 4, background: "var(--havn-bg-secondary, var(--havn-bg))", color: "var(--havn-text)", fontSize: 11, minWidth: 64, maxWidth: 100, flexShrink: 0 },
-  aggNote: { fontSize: 11, color: "var(--havn-text-secondary)", marginTop: 6, fontStyle: "italic" },
+  aggNote: { fontSize: 11, color: "var(--havn-text-secondary)", marginTop: 6 },
 
   // Configure section
   addSmallBtn: { background: "none", border: "1px solid var(--havn-border)", borderRadius: 4, padding: "2px 8px", fontSize: 11, color: "var(--havn-accent)", cursor: "pointer" },

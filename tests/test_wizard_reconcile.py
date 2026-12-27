@@ -279,6 +279,16 @@ def test_a_row_that_does_not_add_up_fails_without_naming_it_to_the_model(conn):
     assert top not in sent and "1.00" not in sent
 
 
+def test_a_drill_that_cannot_be_checked_says_so_in_the_readers_language(conn):
+    plan = built_plan()
+    metrics = build(conn, plan)
+    plan["drill"]["params"] = ["region"]
+    drill = next(c for c in reconcile(conn, plan, metrics, seed="ws_1", locale="nb") if c["id"] == "drill_sums_match")
+    assert drill["status"] == "fail"
+    assert drill["detail"] == "Radene bak deles på region, som svaret ikke har noen kolonne for"
+    assert drill["summary"] == "drill param region has no column in the answer"
+
+
 def test_aggregate_none_is_a_warning(conn):
     plan = built_plan()
     plan["drill"]["aggregate"] = "none"

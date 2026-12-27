@@ -335,10 +335,9 @@ export function JobFormRow({ form, setForm, editing, saving, onSave, onCancel, o
                         <div style={{
                           fontSize: 11,
                           color: isInvalid ? "var(--havn-red)" : "var(--havn-text-dim)",
-                          marginTop: 4,
-                          fontStyle: "italic"
+                          marginTop: 4
                         }}>
-                          {isInvalid ? "Invalid schedule — use cron (5 fields) or 'every N unit'" : sched ? describeCron(sched) : "Empty schedule"}
+                          {isInvalid ? "Invalid schedule: use cron (5 fields) or 'every N unit'" : sched ? describeCron(sched) : "Empty schedule"}
                         </div>
                       </div>
                     </div>

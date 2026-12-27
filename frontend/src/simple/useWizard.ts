@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { simple, StatusError } from "./api";
+import { markMine } from "./mine";
 import type { Payload } from "./types";
 
 // Quicker than `poll_ms`: work that is already done by now never needs its
@@ -39,6 +40,7 @@ export interface Wizard {
 
 export function useWizard(id: string): Wizard {
   const [view, setView] = useState<Payload | null>(() => (seed?.session.id === id ? seed : null));
+  useEffect(() => markMine(id), [id]);
   const [sending, setSending] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [offline, setOffline] = useState(false);

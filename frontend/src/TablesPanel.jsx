@@ -418,7 +418,7 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
       )}
       {stats && stats.length > 0 && (
         <div style={st.statsBar}>
-          <div style={st.sectionLabel}>Stats — numeric columns</div>
+          <div style={st.sectionLabel}>Stats for numeric columns</div>
           <div style={st.statsList}>
             {stats.map((s) => (
               <div key={s.name} style={st.statItem}>
@@ -440,7 +440,7 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, onSel
       )}
       {preview && (
         <div style={st.previewSection}>
-          <div style={st.sectionLabel}>Preview — first 100 rows</div>
+          <div style={st.sectionLabel}>Preview of the first 100 rows</div>
         </div>
       )}
       {preview && (
@@ -574,7 +574,7 @@ const st = {
     padding: "12px 4px", borderTop: "1px solid var(--havn-border)", marginTop: "4px",
   },
   statsEmpty: {
-    fontSize: "12px", color: "var(--havn-text-dim)", fontStyle: "italic",
+    fontSize: "12px", color: "var(--havn-text-dim)",
   },
   statsList: {
     display: "flex", flexWrap: "wrap", gap: "6px",

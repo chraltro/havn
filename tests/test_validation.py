@@ -198,27 +198,26 @@ class TestValidation:
         dep_errors = [e for e in errors if "ghost_table" in e.message and e.severity == "error"]
         assert len(dep_errors) >= 1
 
-    def test_validate_incremental_no_unique_key_warns(self):
-        """Incremental model with delete+insert but no unique_key should warn."""
+    @pytest.mark.parametrize("strategy", ["delete+insert", "merge"])
+    def test_validate_incremental_no_unique_key_and_no_filter_is_an_error(self, strategy):
+        """Nothing to replace by and nothing that bounds the read: every run adds every row again."""
         model = SQLModel(
             path=Path("inc.sql"), name="inc", schema="silver", full_name="silver.inc",
             sql="", query="SELECT 1 AS id", materialized="incremental",
-            depends_on=[], incremental_strategy="delete+insert", unique_key=None,
+            depends_on=[], incremental_strategy=strategy, unique_key=None,
         )
-        errors = validate_models(None, [model])
-        warnings = [e for e in errors if e.severity == "warning" and "unique_key" in e.message]
-        assert len(warnings) == 1
+        found = [e for e in validate_models(None, [model]) if "unique_key" in e.message]
+        assert [e.severity for e in found] == ["error"]
 
-    def test_validate_incremental_merge_no_unique_key_warns(self):
-        """Incremental model with merge strategy but no unique_key should warn."""
+    @pytest.mark.parametrize("strategy", ["delete+insert", "merge"])
+    def test_validate_incremental_no_unique_key_with_a_watermark_warns(self, strategy):
         model = SQLModel(
             path=Path("inc.sql"), name="inc", schema="silver", full_name="silver.inc",
             sql="", query="SELECT 1 AS id", materialized="incremental",
-            depends_on=[], incremental_strategy="merge", unique_key=None,
+            depends_on=[], incremental_strategy=strategy, unique_key=None, watermark="id",
         )
-        errors = validate_models(None, [model])
-        warnings = [e for e in errors if e.severity == "warning" and "unique_key" in e.message]
-        assert len(warnings) == 1
+        found = [e for e in validate_models(None, [model]) if "unique_key" in e.message]
+        assert [e.severity for e in found] == ["warning"]
 
     def test_validate_incremental_with_unique_key_ok(self):
         """Incremental model with unique_key set should not warn."""

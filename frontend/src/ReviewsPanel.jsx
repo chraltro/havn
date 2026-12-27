@@ -839,7 +839,7 @@ function LineageTab({ lineage }) {
   }
   const { changed = [], impacted = [] } = lineage;
   if (changed.length === 0 && impacted.length === 0) {
-    return <div style={s.emptyState}>No SQL models in the diff — nothing to trace.</div>;
+    return <div style={s.emptyState}>No SQL models in the diff: nothing to trace.</div>;
   }
   return (
     <div>

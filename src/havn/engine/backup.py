@@ -368,6 +368,9 @@ def create_backup(
         output = backups_dir / f"{stem}-{ts}.duckdb"
     elif _same_file(output, db_path):
         raise BackupError("The backup cannot be written over the warehouse itself")
+    # The manifest is read later from wherever the next command runs, so the
+    # path it records must not depend on where this one ran.
+    output = Path(os.path.abspath(output))
 
     # Ensure parent directory exists
     output.parent.mkdir(parents=True, exist_ok=True)

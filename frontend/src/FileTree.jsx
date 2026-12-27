@@ -54,7 +54,7 @@ function FileNode({ node, depth, onSelect, activeFile, onNewFile, onDeleteFile, 
     : packageOfPath(node.path);
   const isPackage = pkg !== null;
   const packageTitle = isPackage
-    ? `Installed package${pkg ? ` '${pkg}'` : ""} — havn packages install overwrites this`
+    ? `Installed package${pkg ? ` '${pkg}'` : ""}: havn packages install overwrites this`
     : undefined;
 
   if (node.type === "dir") {
@@ -354,7 +354,7 @@ const styles = {
   filterInput: { flex: 1, padding: "3px 6px", background: "var(--havn-bg)", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius)", color: "var(--havn-text)", fontSize: "11px", fontFamily: "var(--havn-font-mono)", outline: "none", minWidth: 0 },
   filterClear: { background: "none", border: "none", color: "var(--havn-text-dim)", cursor: "pointer", fontSize: "14px", padding: "0 2px", lineHeight: 1, flexShrink: 0 },
   item: { display: "flex", alignItems: "center", gap: "6px", padding: "5px 8px", cursor: "pointer", fontSize: "12px", whiteSpace: "nowrap", margin: "0 4px", borderRadius: "var(--havn-radius)" },
-  modelTag: { fontSize: "9px", fontFamily: "var(--havn-font-mono)", color: "var(--havn-green)", border: "1px solid color-mix(in srgb, var(--havn-green) 40%, transparent)", borderRadius: "3px", padding: "0 3px", lineHeight: "13px", flexShrink: 0, fontStyle: "italic" },
+  modelTag: { fontSize: "9px", fontFamily: "var(--havn-font-mono)", color: "var(--havn-green)", border: "1px solid color-mix(in srgb, var(--havn-green) 40%, transparent)", borderRadius: "3px", padding: "0 3px", lineHeight: "13px", flexShrink: 0 },
   icon: { fontSize: "10px", color: "var(--havn-text-dim)", width: "12px", display: "inline-flex", alignItems: "center", justifyContent: "center", transition: "transform 0.12s ease", flexShrink: 0 },
   dirName: { color: "var(--havn-text)", fontWeight: 600, fontFamily: "var(--havn-font-mono)", fontSize: "11px", letterSpacing: "0.01em", textTransform: "lowercase" },
   addBtn: { marginLeft: "auto", width: "18px", height: "18px", background: "none", border: "none", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: "14px", lineHeight: "18px", textAlign: "center", padding: 0, flexShrink: 0, borderRadius: "var(--havn-radius)", transition: "color 0.1s ease" },

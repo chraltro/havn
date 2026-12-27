@@ -246,6 +246,23 @@ class TestCleanupBackups:
         assert remaining[0]["note"] == "backup-3"
         assert remaining[1]["note"] == "backup-4"
 
+    def test_a_project_named_from_another_folder_is_listed_and_cleaned_up(self, project, monkeypatch):
+        """``havn backup --project sub`` and, later, ``havn backup-list`` from somewhere else."""
+        from havn.engine.backup import cleanup_backups, create_backup, list_backups
+
+        project_dir, _ = project
+        monkeypatch.chdir(project_dir.parent)
+        here = Path(project_dir.name)
+        for i in range(3):
+            create_backup(here, here / "warehouse.duckdb", note=f"backup-{i}")
+
+        monkeypatch.chdir(project_dir)
+        listed = list_backups(Path("."))
+        assert [e["exists"] for e in listed] == [True, True, True]
+        removed = cleanup_backups(Path("."), keep=1)
+        assert len(removed) == 2 and not any(Path(e["path"]).exists() for e in removed)
+        assert len(list((project_dir / "_backups").glob("*.duckdb"))) == 1
+
     def test_cleanup_noop_when_under_limit(self, project):
         from havn.engine.backup import cleanup_backups, create_backup
 

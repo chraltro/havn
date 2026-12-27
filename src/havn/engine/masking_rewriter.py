@@ -334,6 +334,13 @@ def _check_masked_column_access(
     # Clauses to check: WHERE, HAVING, JOIN ON conditions, ORDER BY
     nodes_to_check: list[exp.Expression] = []
 
+    def masked(node: exp.Expression) -> bool:
+        return any(
+            not isinstance(c.this, exp.Star)
+            and _match_policy(_resolve_column_table(c, alias_map, cte_names), c.name.lower(), lookup) is not None
+            for c in node.find_all(exp.Column)
+        )
+
     for select in parsed.find_all(exp.Select):
         where = select.find(exp.Where)
         if where:
@@ -343,8 +350,32 @@ def _check_masked_column_access(
             nodes_to_check.append(having)
         # ORDER BY
         order = select.find(exp.Order)
-        if order:
+        if order is None:
+            continue
+        own = select.args.get("order")
+        if order is not own:
             nodes_to_check.append(order)
+            continue
+        # A bare name in ORDER BY that the SELECT list gives to something is that
+        # something, whatever the table calls a column: ``SELECT upper(city) AS name
+        # ... ORDER BY name`` sorts by the city. Only the bare name: inside an
+        # expression DuckDB reads the table's column again. And not when what it
+        # is given to reads another name of the list, which may be the column
+        # under a second name.
+        given = {
+            e.alias.lower(): e.this for e in select.expressions if isinstance(e, exp.Alias) and e.alias
+        }
+        for term in own.expressions:
+            key = term.this if isinstance(term, exp.Ordered) else term
+            named = given.get(key.name.lower()) if isinstance(key, exp.Column) and not key.table else None
+            if (
+                named is not None
+                and not masked(named)
+                and not named.find(exp.Star, exp.Subquery)
+                and not any(not c.table and c.name.lower() in given for c in named.find_all(exp.Column))
+            ):
+                continue
+            nodes_to_check.append(term)
 
     # JOIN ON conditions
     for join in parsed.find_all(exp.Join):

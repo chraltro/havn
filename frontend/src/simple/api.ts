@@ -73,8 +73,9 @@ export const simple = {
       accept: [400, 403, 404, 409, 413],
     }),
   cancel: (id: string) => request<Payload>(`${at(id)}/cancel`, { ...body({}), accept: [404] }),
-  /** Cancel a session unless it has left its first step, in another tab for instance. */
-  cancelUnused: (id: string) => request<Payload>(`${at(id)}/cancel?unused=true`, { ...body({}), accept: [404] }),
+  /** Cancel a session unless it has left its first step. With `idle`, also unless someone was at it lately: for one another tab may have open. */
+  cancelUnused: (id: string, idle = false) =>
+    request<Payload>(`${at(id)}/cancel?unused=true${idle ? "&idle=true" : ""}`, { ...body({}), accept: [404] }),
   sessionDrill: (id: string, params: DrillParams, locale: Locale) =>
     request<Drill>(`${at(id)}/drill?${drillQuery(params, locale)}`, { accept: [403, 409] }),
 

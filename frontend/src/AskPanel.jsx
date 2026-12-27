@@ -145,7 +145,7 @@ function Unanswerable({ answer, onAsk, onAccepted }) {
       )}
       {answer.exploratory && (
         <div style={st.exploratory}>
-          <div style={st.unverified}>Unverified exploratory SQL — not from the semantic layer</div>
+          <div style={st.unverified}>Unverified exploratory SQL, not from the semantic layer</div>
           <pre style={st.pre}>{answer.exploratory.sql}</pre>
           {answer.exploratory.error && <div style={st.err}>{answer.exploratory.error}</div>}
           {answer.exploratory.result && (

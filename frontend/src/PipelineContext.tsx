@@ -123,7 +123,7 @@ function createEventProcessor(
         const isSkip = status === "skipped" || status === "skipped_upstream_blocked";
         const heldBack = isSkip && (!!err || status === "skipped_upstream_blocked");
         if (heldBack) {
-          msg = `${prefix}Skipped ${displayName} — ${err || "upstream blocked"}`;
+          msg = `${prefix}Skipped ${displayName}: ${err || "upstream blocked"}`;
         } else if (isSkip) {
           msg = `${prefix}Skipped ${displayName} (no changes)`;
         } else if (status === "inlined") {
@@ -131,9 +131,9 @@ function createEventProcessor(
           msg = `${prefix}Inlined ${displayName} (ephemeral)`;
         } else if (status === "error" || status === "assertion_failed") {
           const cleanErr = err?.replace(/[\x00]/g, ".").replace(/\.+/g, ".") || "";
-          msg = `${prefix}Failed ${displayName}${cleanErr ? ` — ${cleanErr}` : ""}`;
+          msg = `${prefix}Failed ${displayName}${cleanErr ? `: ${cleanErr}` : ""}`;
         } else {
-          msg = `${prefix}${verb} ${displayName}${details ? ` — ${details}` : ""}`;
+          msg = `${prefix}${verb} ${displayName}${details ? `: ${details}` : ""}`;
         }
 
         if (rowCount) totalRows += rowCount;
@@ -172,7 +172,7 @@ function createEventProcessor(
         const crError = cr.error as string | undefined;
 
         if (crError && ruleCount === 0) {
-          addOutput("warn", `SKIP  ${contractName} on ${model} — ${crError}`, serverTs);
+          addOutput("warn", `SKIP  ${contractName} on ${model}: ${crError}`, serverTs);
         } else if (passed) {
           addOutput("info", `PASS  ${contractName} on ${model} -- ${ruleCount} rule${ruleCount !== 1 ? "s" : ""} passed [${durMs}ms]`, serverTs);
         } else {
@@ -243,7 +243,7 @@ function createEventProcessor(
           const details = [rowsAff ? `${rowsAff.toLocaleString()} rows` : "", `${durS}s`].filter(Boolean).join(", ");
           const verb = scriptPath.includes("ingest") ? "Ingested" : scriptPath.includes("export") ? "Exported" : "Ran";
           const name = scriptPath.split("/").pop() || scriptPath;
-          addOutput(level as OutputEntry["type"], `${verb} ${name} — ${details}`, serverTs);
+          addOutput(level as OutputEntry["type"], `${verb} ${name}: ${details}`, serverTs);
         } else {
           const genericErr = data.error as string | undefined;
           if (genericErr) addOutput("error", genericErr, serverTs);

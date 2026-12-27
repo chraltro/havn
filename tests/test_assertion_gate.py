@@ -97,7 +97,8 @@ def test_a_rejected_model_needs_a_build_but_is_not_reported_as_edited(setup):
 
 
 @pytest.mark.parametrize("materialized, expected", [
-    ("snapshot", True), ("incremental", True), ("table", False), ("view", False),
+    ("snapshot", True), ("incremental", True), ("incremental without a key", False),
+    ("table", False), ("view", False),
 ])
 def test_data_driven_models_always_run(tmp_path, materialized, expected):
     """Snapshot and incremental models run every time; others only when changed.
@@ -112,10 +113,12 @@ def test_data_driven_models_always_run(tmp_path, materialized, expected):
     ensure_meta_table(conn)
     model = SQLModel(
         path=tmp_path / "m.sql", name="m", schema="silver", full_name="silver.m",
-        sql="SELECT 1", query="SELECT 1", materialized=materialized, depends_on=[],
+        sql="SELECT 1", query="SELECT 1", materialized=materialized.split()[0], depends_on=[],
+        unique_key="id" if materialized == "incremental" else None,
     )
     model.content_hash, model.upstream_hash = "abc", "def"
     _update_state(conn, model, 1, 1)
+    # Without a key there is nothing to replace by: running again would add the rows again.
     assert _needs_build(conn, model) is expected
     conn.close()
 

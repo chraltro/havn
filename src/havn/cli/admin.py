@@ -511,6 +511,7 @@ app.add_typer(users_app)
 @users_app.command("list")
 def users_list(
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
+    json_output: Annotated[bool, typer.Option("--json", help="Print the users as JSON, for a script to read")] = False,
 ) -> None:
     """List all users."""
     from havn.config import load_project
@@ -522,6 +523,11 @@ def users_list(
     conn = open_warehouse(config, project_dir)
     try:
         users = list_users(conn)
+        if json_output:
+            import json
+
+            typer.echo(json.dumps(users, ensure_ascii=False))
+            return
         if not users:
             console.print("[yellow]No users. Create one with: havn users create <username> <password>[/yellow]")
             return

@@ -290,7 +290,7 @@ function FilterControl({ filter, value, onChange, loadOptions }) {
               background: value ? "var(--havn-accent)" : "var(--havn-border)",
             }}
             onClick={() => onChange(value ? null : true)}
-            title={value ? "On — click to turn off" : "Off — click to turn on"}
+            title={value ? "On: click to turn off" : "Off: click to turn on"}
           >
             <span style={{
               ...st.toggleKnob,

@@ -675,6 +675,8 @@ def verify_plan(
             # Without the excerpt DuckDB adds: it quotes the rewritten SQL, with
             # the row policy's filter or the mask's expression in it.
             said = re.split(r"\n+LINE \d+: ", str(e), maxsplit=1)[0].rstrip()
+            if re.search(r'column (named )?"rowid"', said):
+                _refuse("rowid is not there on a table with a mask or a row policy. Use a column of the table.")
             raise GovernanceError(f"Query could not be verified for governance: {said}") from None
         return
     allowed = allowed_scans(tree, catalog, skip) if tree is not None else Counter()

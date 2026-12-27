@@ -9,7 +9,7 @@ import duckdb
 
 from havn.engine.sql_analysis import fetch_column_catalog
 
-from .config_checks import validate_model_config
+from .config_checks import unbounded_incremental, validate_model_config
 from .models import SQLModel, ValidationError
 
 if TYPE_CHECKING:
@@ -306,13 +306,19 @@ def validate_models(
 
         # 5. Incremental models should have unique_key for merge/delete+insert
         if model.materialized == "incremental":
-            if model.incremental_strategy in ("merge", "delete+insert") and not model.unique_key:
+            if unbounded := unbounded_incremental(model):
+                errors.append(ValidationError(model=model.full_name, severity="error", message=unbounded))
+            elif (
+                model.incremental_strategy in ("merge", "delete+insert")
+                and not model.unique_key and not model.is_python and not model.cdc_op
+            ):
                 errors.append(ValidationError(
                     model=model.full_name,
                     severity="warning",
                     message=(
                         f"Incremental model uses '{model.incremental_strategy}' strategy "
-                        "but has no unique_key set — this may cause duplicate rows"
+                        "but has no unique_key, so rows are added and never replaced. "
+                        "A row its filter lets through twice is there twice."
                     ),
                 ))
 

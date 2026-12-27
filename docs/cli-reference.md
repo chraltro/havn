@@ -226,7 +226,7 @@ havn transform [TARGETS...] [--select SEL] [--exclude SEL] [--force] [--sequenti
 | `--sequential` | false | Disable parallel execution; run models one at a time (independent models run concurrently by default) |
 | `--workers, -w` | 4 | Max parallel workers |
 | `--env, -e` | none | Environment override |
-| `--skip-check` | false | Accepted, no effect: `havn transform` runs no check before the build |
+| `--skip-check` | false | No effect, and the command says so: `havn transform` runs no check before the build. Kept so that scripts which pass it still run; `havn check` is the check |
 | `--event-time-start` | none | Backfill microbatch models from this event time (UTC), e.g. `2024-01-01` |
 | `--event-time-end` | none | Backfill microbatch models up to this event time (UTC), exclusive |
 | `--defer / --no-defer` | on when the environment declares `defer:` | Read models this warehouse has not built from the environment's defer target |
@@ -981,7 +981,7 @@ havn secrets delete KEY [--project PATH]
 Manage platform users for `havn serve --auth`. See [Auth](auth.md).
 
 ```bash
-havn users list [--project PATH]
+havn users list [--json] [--project PATH]
 havn users create USERNAME PASSWORD [--role admin|editor|viewer] [--project PATH]
 havn users create USERNAME --password-stdin [--attribute KEY=VALUE]... [--project PATH]
 havn users delete USERNAME [--project PATH]
@@ -991,6 +991,7 @@ The password must be at least 8 characters. `--role, -r` defaults to `viewer`.
 
 - `--password-stdin` reads the password from standard input. A password given as an argument ends up in the shell history and is visible to other users of the machine while the command runs.
 - `--attribute, -a` sets a user attribute and can be repeated: `-a simple_only=true -a region=nord`. The value is stored as text.
+- `havn users list --json` prints one JSON list with `username`, `role`, `display_name`, `created_at`, `last_login` and `attributes` for each user, and `[]` when there are none. A script that creates an account can read it back this way.
 
 ## Server
 

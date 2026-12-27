@@ -274,5 +274,5 @@ const st = {
   badge: { color: "#fff", padding: "1px 6px", borderRadius: 3, fontSize: 10, fontWeight: 700 },
   rowDiff: { marginBottom: 10 },
   rowDiffTitle: { fontSize: 11, fontWeight: 600, marginBottom: 4 },
-  null: { color: "var(--havn-text-dim)", fontStyle: "italic" },
+  null: { color: "var(--havn-text-dim)" },
 };

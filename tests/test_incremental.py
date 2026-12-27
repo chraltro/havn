@@ -63,22 +63,39 @@ class TestIncrementalModels:
         assert rows[0] == (1, 200)  # updated
         assert rows[1] == (2, 300)  # new
 
-    def test_incremental_append_only(self, db, transform_dir):
-        """Without unique_key, incremental should append."""
+    def test_without_a_key_or_a_filter_it_is_not_built(self, db, transform_dir):
+        """It would add every row of its query again on each run, and it ran on every run."""
         db.execute("CREATE TABLE landing.events AS SELECT 1 AS event_id, 'click' AS event_type")
-        (transform_dir / "silver" / "events.sql").write_text(textwrap.dedent("""\
-            -- config: materialized=incremental, schema=silver
-            -- depends_on: landing.events
+        path = transform_dir / "silver" / "events.sql"
+        body = "-- depends_on: landing.events\n\nSELECT event_id, event_type FROM landing.events\n"
+        path.write_text("-- config: materialized=incremental, schema=silver\n" + body)
+        assert run_transform(db, transform_dir, force=True)["silver.events"] == "error"
+        assert db.execute(
+            "SELECT count(*) FROM information_schema.tables WHERE table_name = 'events' AND table_schema = 'silver'"
+        ).fetchone()[0] == 0
+        error = db.execute(
+            "SELECT error FROM _havn.run_log WHERE target = 'silver.events' ORDER BY started_at DESC LIMIT 1"
+        ).fetchone()[0]
+        assert "unique_key" in error and "incremental_strategy=append" in error
 
-            SELECT event_id, event_type FROM landing.events
-        """))
-        # First run
-        run_transform(db, transform_dir, force=True)
+        # A watermark bounds what is read: the second run adds nothing that is there.
+        path.write_text("-- config: materialized=incremental, schema=silver, watermark=event_id\n" + body)
+        for _ in range(2):
+            assert run_transform(db, transform_dir)["silver.events"] == "built"
         assert db.execute("SELECT COUNT(*) FROM silver.events").fetchone()[0] == 1
-
-        # Second run — should append (no unique key)
-        run_transform(db, transform_dir, force=True)
+        db.execute("INSERT INTO landing.events VALUES (2, 'view')")
+        run_transform(db, transform_dir)
         assert db.execute("SELECT COUNT(*) FROM silver.events").fetchone()[0] == 2
+
+        # A query that reads its own table is taken to bound itself.
+        path.write_text(
+            "-- config: materialized=incremental, schema=silver\n-- depends_on: landing.events\n\n"
+            "SELECT event_id, event_type FROM landing.events\n"
+            "WHERE event_id NOT IN (SELECT event_id FROM silver.events)\n"
+        )
+        db.execute("INSERT INTO landing.events VALUES (3, 'buy')")
+        assert run_transform(db, transform_dir)["silver.events"] == "built"
+        assert db.execute("SELECT COUNT(*) FROM silver.events").fetchone()[0] == 3
 
     def test_incremental_explicit_append_strategy(self, db, transform_dir):
         """incremental_strategy=append should always append."""
@@ -513,7 +530,7 @@ class TestAppendHonoursOnSchemaChange:
         """No unique_key shares the append branch, so it shares the fix."""
         db.execute(f"CREATE OR REPLACE TABLE landing.n AS {RUN1}")
         (transform_dir / "silver" / "n.sql").write_text(
-            "@config materialized=incremental, schema=silver\n"
+            "@config materialized=incremental, schema=silver, watermark=id\n"
             "@depends_on landing.n\n\nSELECT * FROM landing.n\n"
         )
         assert run_transform(db, transform_dir, force=True)["silver.n"] == "built"

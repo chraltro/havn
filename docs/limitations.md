@@ -52,7 +52,7 @@ Set with `@config materialized=...` at the top of a model.
 |---|---|---|
 | `view` | Supported | |
 | `table` | Supported | Rebuilt in full when the model's content hash or any upstream hash changes. `incremental_strategy`, `incremental_filter`, `partition_by` and `watermark` do nothing here, and `havn validate` and `havn check` warn when a table sets one. `unique_key` does not change how a table is built. `havn diff` matches rows of a SQL model with a `-- havn:primary_key = col` comment. |
-| `incremental`, `delete+insert` | Supported | Default strategy. Needs `unique_key`: without one the rows are appended and nothing is replaced, and havn does not warn. |
+| `incremental`, `delete+insert` | Supported | Default strategy. Needs `unique_key`. Without one the model is built only when a `watermark`, an `incremental_filter` or a query that reads its own table bounds what is added; otherwise the build is refused, because every run would add every row again. |
 | `incremental`, `merge` | Supported | Needs `unique_key`, as `delete+insert` does. Updates every matched row rather than only changed ones. |
 | `incremental`, `append` | Supported | No `unique_key` needed and no dedup. |
 | `on_schema_change` policy | Supported | `append_new_columns` (default), `ignore`, `fail`, `sync_all_columns`, set with `@config on_schema_change=`. Staging and target are compared on name and type in both directions before any write, so a policy that refuses the change leaves the target untouched. No option backfills old rows for a newly added column, and only top-level columns are tracked: a field inside a `STRUCT`, `MAP` or `LIST` is invisible to the comparison. |

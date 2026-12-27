@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 from types import SimpleNamespace
@@ -759,6 +760,13 @@ def test_cli_creates_a_user_with_attributes_and_a_password_from_stdin(api):
         assert (code, says in out) == (1, True), out
     # The plain form still works, and a refused one left nothing behind.
     assert create("ola", "long-enough")[0] == 0
+
+    listed = CliRunner().invoke(cli_app, ["users", "list", "--json", *here])
+    assert listed.exit_code == 0, listed.output
+    read = {u["username"]: (u["role"], u["attributes"]) for u in json.loads(listed.output)}
+    assert read["kari"] == ("admin", {"simple_only": "true", "region": "nord=vest"})
+    assert read["ola"] == ("viewer", {})
+    assert "long" not in listed.output
 
     token = _login(api.app, "kari", "long enough pw").json()["token"]
     client = TestClient(api.app)

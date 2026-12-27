@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { simple } from "../api";
 import { useCopy } from "../context";
+import { isMine } from "../mine";
 import { start as open, type Known } from "../start";
 import type { Home } from "../types";
 
@@ -19,6 +20,13 @@ export const isUnused = (s: Home["open_sessions"][number]) => !!FIRST_STATES[s.k
 
 type Kind = "new_source" | "new_question" | "new_dashboard" | "new_export" | "remove_source" | "source_tables" | "load_source";
 
+/**
+ * The sessions to clear away when something new is started. One this tab began is dropped at once.
+ * One it did not begin may be open in another tab, so the server drops it only when nobody was at it lately.
+ */
+export const toClear = (open: Home["open_sessions"], mine: (id: string) => boolean = isMine) =>
+  open.filter(isUnused).map((s) => ({ id: s.id, idle: !mine(s.id) }));
+
 /** Start a session and go to it, clearing away the ones nobody got anywhere with. */
 export function useStart(home: Home | null) {
   const { locale } = useCopy();
@@ -29,7 +37,7 @@ export function useStart(home: Home | null) {
     setStarting(true);
     setProblem(null);
     try {
-      await Promise.all((home?.open_sessions ?? []).filter(isUnused).map((s) => simple.cancelUnused(s.id).catch(() => null)));
+      await Promise.all(toClear(home?.open_sessions ?? []).map((s) => simple.cancelUnused(s.id, s.idle).catch(() => null)));
       await open(kind, locale, known);
     } catch (e) {
       setProblem((e as Error).message);

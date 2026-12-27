@@ -177,7 +177,7 @@ const sbSt = {
   schemaRow: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "5px 10px 2px", marginTop: "4px" },
   schemaName: { fontWeight: 600, color: "var(--havn-accent)", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.3px" },
   schemaRowButton: { width: "100%", background: "none", border: "none", cursor: "pointer", font: "inherit", textAlign: "left" },
-  schemaNameSystem: { color: "var(--havn-text-dim)", fontStyle: "italic" },
+  schemaNameSystem: { color: "var(--havn-text-dim)" },
   schemaCount: { fontSize: "10px", color: "var(--havn-text-dim)" },
   tableRow: { display: "flex", alignItems: "center", padding: "2px 6px 2px 8px" },
   expandBtn: { background: "none", border: "none", color: "var(--havn-text-dim)", cursor: "pointer", fontSize: "10px", padding: "2px 4px", width: "18px" },

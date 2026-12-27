@@ -641,14 +641,16 @@ def _drill_check(conn, columns, rows, spec, metric_name, drill, seed, label, alw
 
     lower = [c.lower() for c in columns]
     if metric_name.lower() not in lower:
-        return _check("drill_sums_match", label, "fail", "the answer has no column for its metric")
+        return _check("drill_sums_match", label, "fail", _t("check.drill_no_metric"),
+                      "the answer has no column for its metric")
     value_at = lower.index(metric_name.lower())
     params = [str(p) for p in drill.get("params") or []]
     keys = {}
     for p in params:
         col = spec.grain if p == "period" else p
         if not col or col.lower() not in lower:
-            return _check("drill_sums_match", label, "fail", f"drill param {p} has no column in the answer")
+            return _check("drill_sums_match", label, "fail", _t("check.drill_no_column", name=p),
+                          f"drill param {p} has no column in the answer")
         keys[p] = lower.index(col.lower())
 
     indexed = list(enumerate(rows))
@@ -672,7 +674,8 @@ def _drill_check(conn, columns, rows, spec, metric_name, drill, seed, label, alw
             cur = conn.execute(str(drill["sql"]), bound) if bound else conn.execute(str(drill["sql"]))
             names = [d[0].lower() for d in cur.description]
             if set(needs) - set(names):
-                return _check("drill_sums_match", label, "fail", "the drill query does not select its measure column")
+                return _check("drill_sums_match", label, "fail", _t("check.drill_no_measure"),
+                              "the drill query does not select its measure column")
             got = drill_value(names, cur.fetchall(), drill)
         except Exception as e:  # noqa: BLE001
             return _check("drill_sums_match", label, "fail", scrub_text(f"{type(e).__name__}: {e}", []))

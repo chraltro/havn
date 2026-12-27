@@ -831,8 +831,11 @@ def _rerun_safe(model: SQLModel) -> bool:
     it every time would duplicate rows: it keeps the changed-or-blocked rule.
     """
     strategy = (model.incremental_strategy or "delete+insert").lower()
-    if strategy == "append":
-        return bool(model.incremental_filter)
+    if strategy == "microbatch" or model.cdc_op:
+        return True
+    if strategy == "append" or not model.unique_key:
+        # Nothing to replace by, so only what bounds the read keeps a second run from adding again.
+        return bool(model.incremental_filter or model.watermark)
     return True
 
 

@@ -273,7 +273,7 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
         const newHistory = [entry, ...getHistory().filter((h) => h.sql !== query)];
         setHistory(newHistory);
         saveHistory(newHistory);
-        addOutput("info", `Query: ${data.rows.length} row${data.rows.length !== 1 ? "s" : ""} (${data.columns.length} cols)${data.truncated ? " — results capped for display. Use Export CSV for full results." : ""}`);
+        addOutput("info", `Query: ${data.rows.length} row${data.rows.length !== 1 ? "s" : ""} (${data.columns.length} cols)${data.truncated ? "; results capped for display. Use Export CSV for full results." : ""}`);
       } catch (e) {
         if (e.name === "AbortError" || controller.signal.aborted) {
           addOutput("info", "Query cancelled.");

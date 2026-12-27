@@ -193,7 +193,7 @@ export default function DashboardWidget({
             <button
               style={st.menuBtn}
               onClick={() => setShowMenu(!showMenu)}
-              title="Widget menu — Edit, Refresh, Duplicate, Export, Delete"
+              title="Widget menu: Edit, Refresh, Duplicate, Export, Delete"
               onMouseEnter={(e) => { e.currentTarget.style.background = "var(--havn-bg)"; e.currentTarget.style.color = "var(--havn-text)"; }}
               onMouseLeave={(e) => { e.currentTarget.style.background = "none"; e.currentTarget.style.color = "var(--havn-text-secondary)"; }}
             >
@@ -277,7 +277,7 @@ export default function DashboardWidget({
                 <span style={{ opacity: 0.35, fontSize: 11 }}>Click ⋮ &gt; Edit to set up this widget</span>
               </>
             ) : (
-              <span style={{ opacity: 0.25, fontSize: 12, fontStyle: "italic" }}>Not configured</span>
+              <span style={{ opacity: 0.25, fontSize: 12 }}>Not configured</span>
             )}
           </div>
         )}

@@ -424,6 +424,29 @@ def test_an_unused_session_is_only_cancelled_on_its_first_step(project, provider
         assert c.post(f"{url}/cancel").json()["step"]["state"] == "cancelled"
 
 
+def test_a_session_open_in_another_tab_is_not_cancelled_by_starting_something_else(project, provider):  # noqa: F811
+    from havn.engine.wizard import sessions
+
+    with client_for(project) as c:
+        body = c.post("/api/wizard/sessions", json={"kind": "new_source", "locale": "en"}).json()
+        url = f"/api/wizard/sessions/{body['session']['id']}"
+        # What a tab sends, when its user starts something, for a first-step session it did not begin itself.
+        assert c.post(f"{url}/cancel?unused=true&idle=true").json()["step"]["state"] == "choose_source"
+        assert answer(c, body, "continue", {"selected": ["tripletex"]}).json()["step"]["state"] == "credentials"
+
+        old = c.post("/api/wizard/sessions", json={"kind": "new_source", "locale": "en"}).json()
+        stored = sessions.load(project, old["session"]["id"])
+        stored.updated_at = "2020-01-01T00:00:00+00:00"
+        sessions._path(project, stored.id).write_text(json.dumps(stored.to_dict()))
+        gone = c.post(f"/api/wizard/sessions/{old['session']['id']}/cancel?unused=true&idle=true").json()
+        assert gone["step"]["state"] == "cancelled"
+
+        # The tab that began a session drops it at once.
+        own = c.post("/api/wizard/sessions", json={"kind": "new_source", "locale": "en"}).json()
+        gone = c.post(f"/api/wizard/sessions/{own['session']['id']}/cancel?unused=true").json()
+        assert gone["step"]["state"] == "cancelled"
+
+
 def test_typed_text_comes_back_with_the_step(project, provider):  # noqa: F811
     provider["p"] = Scripted(route_question=[ROUTE_BUILD])  # The builder does not answer.
     with client_for(project) as c:

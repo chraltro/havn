@@ -659,7 +659,7 @@ function MarkdownCell({ cell, onUpdate, onDelete }) {
         </div>
         <div style={{ padding: "4px 0", minHeight: 24, cursor: "text", color: "var(--havn-text)", fontSize: 14, lineHeight: 1.6 }}>
           {source.trim() ? renderCellMarkdown(source) : (
-            <span style={{ color: "var(--havn-text-dim)", fontStyle: "italic" }}>Double-click to edit...</span>
+            <span style={{ color: "var(--havn-text-dim)" }}>Double-click to edit...</span>
           )}
         </div>
       </div>
@@ -1014,7 +1014,7 @@ const cs = {
   // border behind with the first rows.
   th: { textAlign: "left", padding: "4px 8px", boxShadow: "inset 0 -1px 0 var(--havn-border-light)", color: "var(--havn-text-secondary)", fontWeight: 600, position: "sticky", top: 0, zIndex: 1, background: "var(--havn-bg)" },
   td: { padding: "3px 8px", borderBottom: "1px solid var(--havn-border)", color: "var(--havn-text)" },
-  null: { color: "var(--havn-text-dim)", fontStyle: "italic" },
+  null: { color: "var(--havn-text-dim)" },
   truncated: { padding: "4px", color: "var(--havn-yellow)", fontSize: "11px" },
   error: { color: "var(--havn-red)", fontSize: "12px", fontFamily: "var(--havn-font-mono)", margin: 0, whiteSpace: "pre-wrap" },
   text: { color: "var(--havn-text)", fontSize: "12px", fontFamily: "var(--havn-font-mono)", margin: 0, whiteSpace: "pre-wrap" },

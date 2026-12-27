@@ -62,7 +62,7 @@ export function RewindTimeline({ runs, sliderIndex, setSliderIndex, currentRun }
               aria-label={`Run ${i + 1} of ${sorted.length}, ${r.status}, ${r.started_at?.slice(0, 16).replace("T", " ")}`}
               aria-current={isSelected ? "true" : undefined}
               tabIndex={isSelected ? 0 : -1}
-              title={`${r.started_at?.slice(0, 19)} — ${r.status} (${r.trigger})`}
+              title={`${r.started_at?.slice(0, 19)}, ${r.status} (${r.trigger})`}
               onClick={(e) => { e.stopPropagation(); setSliderIndex(sorted.length - 1 - i); }}
               style={{
                 position: "absolute",

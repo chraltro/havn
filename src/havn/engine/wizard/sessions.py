@@ -24,6 +24,9 @@ MAX_SESSIONS = 200
 KEEP_FINISHED_DAYS = 7
 #: An answer nobody has said is right waits this long for someone to come back to it.
 KEEP_UNCONFIRMED_DAYS = 14
+#: How long a session on its first step is left alone when its user starts something else somewhere else.
+#: It may be open in another tab, where the user is about to answer it.
+KEEP_UNUSED_HOURS = 12
 
 _ID_RE = re.compile(r"^ws_[0-9a-f]{12}$")
 _locks: dict[str, threading.RLock] = {}
@@ -186,6 +189,14 @@ def prune(project_dir: Path) -> int:
 def builds(data: dict) -> list[dict]:
     """What a session has built and nobody confirmed: the version being worked on, and the one that stands behind it."""
     return [v["build"] for v in (data, data.get("before") or {}) if v.get("build")]
+
+
+def in_use(session: Session) -> bool:
+    """Whether ``session`` has a job running or was touched in the last :data:`KEEP_UNUSED_HOURS`."""
+    if (session.job or {}).get("status") == "running":
+        return True
+    before = (datetime.now(timezone.utc) - timedelta(hours=KEEP_UNUSED_HOURS)).isoformat(timespec="seconds")
+    return session.updated_at > before
 
 
 def left_behind(project_dir: Path) -> list[Session]:

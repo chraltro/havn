@@ -1,5 +1,6 @@
 import { simple } from "./api";
 import { navigate } from "./route";
+import { markMine } from "./mine";
 import { keepDraft } from "./steps/drafts";
 import type { Locale } from "./types";
 import { seedSession } from "./useWizard";
@@ -19,6 +20,7 @@ export interface Known {
 /** Start a conversation and open it, with what is known already. */
 export async function start(kind: string, locale: Locale, { text, ask, ...about }: Known = {}) {
   let payload = await simple.create(kind, locale, about);
+  markMine(payload.session.id);
   if (ask) {
     const ready = "ready" in ask;
     payload = await simple.answer(payload.session.id, {

@@ -349,6 +349,32 @@ def test_a_text_or_a_name_with_the_words_of_a_listing_in_it_is_left_alone(masked
         assert got["rows"] == answer
 
 
+def test_a_name_the_select_list_gives_is_sorted_by_though_a_masked_column_has_it_too(masked, still):
+    """``ORDER BY name`` is what the SELECT list calls name. DuckDB reads the table's column only inside an expression."""
+    got, _ = run(masked, "SELECT id, -id AS name FROM landing.people ORDER BY name", VIEWER)
+    assert [row[0] for row in got["rows"]] == [3, 2, 1]
+    got, _ = run(masked, "SELECT id, upper(city) AS name FROM landing.people ORDER BY name DESC, id", VIEWER)
+    assert [row[0] for row in got["rows"]] == [1, 2, 3]
+    for sql in (
+        "SELECT id, -id AS name FROM landing.people ORDER BY lower(name)",
+        "SELECT id, -id AS name FROM landing.people ORDER BY people.name",
+        "SELECT id, -id AS name FROM landing.people WHERE name = 'CNRY1'",
+        "SELECT id, name AS name FROM landing.people ORDER BY name",
+        "SELECT name AS other, other AS name FROM landing.people ORDER BY name",
+        "SELECT id, (SELECT max(name) FROM landing.people) AS name FROM landing.people ORDER BY name",
+    ):
+        got, said = run(masked, sql, VIEWER)
+        assert got is None and "masked" in said, sql
+
+
+def test_rowid_is_refused_in_words_of_its_own(masked, filtered, still):
+    for project in (masked, filtered):
+        for sql in ("SELECT rowid, id FROM landing.people", "SELECT p.id FROM landing.people p ORDER BY p.rowid"):
+            got, said = run(project, sql, VIEWER)
+            assert got is None and said.startswith("rowid is not there"), said
+    assert run(masked, "SELECT rowid FROM landing.people", ADMIN)[0]["row_count"] == 3
+
+
 @pytest.mark.parametrize("sql", [
     "SELECT information_schema.tables.table_name FROM information_schema.tables",
     "SELECT t.table_name FROM information_schema.tables AS t",

@@ -137,8 +137,8 @@ function checkSummary(checks) {
 const DECORATION_CSS = `
 .havn-assert-fail-line { background: color-mix(in srgb, var(--havn-red) 12%, transparent); }
 .havn-assert-warn-line { background: color-mix(in srgb, var(--havn-yellow) 12%, transparent); }
-.havn-assert-fail-after { color: var(--havn-red); font-style: italic; opacity: .9; }
-.havn-assert-warn-after { color: var(--havn-yellow); font-style: italic; opacity: .9; }
+.havn-assert-fail-after { color: var(--havn-red); opacity: .9; }
+.havn-assert-warn-after { color: var(--havn-yellow); opacity: .9; }
 `;
 
 function useAssertionDecorations(editor, content, checks) {

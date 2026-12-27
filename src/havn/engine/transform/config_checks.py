@@ -60,6 +60,36 @@ def unknown_config_values(model: SQLModel) -> list[str]:
     return problems
 
 
+def unbounded_incremental(model: SQLModel) -> str | None:
+    """Why ``model`` would add every row of its query again on each run, or None.
+
+    ``delete+insert`` and ``merge`` replace rows by ``unique_key``. Without one
+    they have nothing to replace by and add what the query returns, so a
+    model that reads its whole source grew by the whole source on every run,
+    and it ran every time. A filter, a watermark or a query that reads its
+    own table bounds what is read; ``incremental_strategy=append`` says that
+    adding is what is wanted.
+    """
+    if model.materialized != "incremental" or model.is_python or model.cdc_op:
+        return None
+    if model.incremental_strategy not in ("delete+insert", "merge"):
+        return None
+    if any(k.strip() for k in (model.unique_key or "").split(",")):
+        return None
+    if model.incremental_filter or model.watermark:
+        return None
+    text = f"{model.sql}\n{model.query}".lower()
+    if "{this}" in text or model.full_name.lower() in text:
+        return None
+    return (
+        "Incremental model has no unique_key, no watermark and no "
+        "incremental_filter, so each run would add every row of its query "
+        "again. Set unique_key=<column> to replace rows by key, or "
+        "watermark=<column> to read only newer rows. If adding every row "
+        "each time is what you want, say incremental_strategy=append."
+    )
+
+
 def check_config_values(model: SQLModel) -> None:
     """Refuse to build a model with an unknown value in its settings.
 
@@ -67,6 +97,8 @@ def check_config_values(model: SQLModel) -> None:
     default strategy, so ``mrege`` deleted and inserted without a word.
     """
     problems = unknown_config_values(model)
+    if not problems and (unbounded := unbounded_incremental(model)):
+        problems = [unbounded]
     if problems:
         raise ConfigValueError(" ".join(problems))
 

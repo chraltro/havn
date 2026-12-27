@@ -386,7 +386,7 @@ export function DagPickerModal({ initialTargets, onCancel, onSave }) {
             {planPreview && (
               <div style={{ fontSize: 11, color: "var(--havn-text-dim)", alignSelf: "flex-start", textAlign: "right" }}>
                 <div>{planPreview.ingest || 0} ingest {MID_DOT} {planPreview.transform || 0} transform {MID_DOT} {planPreview.export || 0} export</div>
-                <div style={{ marginTop: 2, fontStyle: "italic" }}>
+                <div style={{ marginTop: 2 }}>
                   (selectors expand upstream/downstream at run time)
                 </div>
               </div>

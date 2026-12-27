@@ -488,16 +488,18 @@ def answer(rt: Runtime, session_id: str, body: dict, user: dict) -> Session:
     return s
 
 
-def cancel(rt: Runtime, session_id: str, user: dict, *, unused: bool = False) -> Session:
-    """Cancel a session. ``unused`` only one nobody got anywhere with: the
-    caller read the list of sessions a while ago, and another tab may have gone on since."""
+def cancel(rt: Runtime, session_id: str, user: dict, *, unused: bool = False, idle: bool = False) -> Session:
+    """Cancel a session. ``unused`` only one nobody got anywhere with: the caller read the list of
+    sessions a while ago, and another tab may have gone on since. ``idle`` only one nobody is at
+    either: a session the caller did not start itself may be open in another tab, about to be answered."""
     mark_interrupted(rt)
     running = False
     with sessions.lock_for(session_id):
         s = sessions.load(rt.project_dir, session_id)
         _check_owner(s, user)
         flow = flow_for(s.kind)
-        if s.finished or (unused and s.state != flow.start and not flow.states[s.state].unused):
+        if s.finished or (unused and s.state != flow.start and not flow.states[s.state].unused) or (
+                idle and sessions.in_use(s)):
             return s
         if s.job and s.job.get("status") == "running":
             running = True  # the job itself removes what it built, when it notices

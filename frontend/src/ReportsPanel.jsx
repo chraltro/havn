@@ -159,7 +159,7 @@ export default function ReportsPanel({ showConfirm }) {
         kind: d.status === "sent" ? "ok" : d.status === "skipped" ? "info" : "error",
         text: d.status === "skipped"
           ? `${r.name}: not sent, ${d.summary?.condition || "its condition was not met"}.`
-          : `${r.name}: ${label}${d.error ? ` — ${d.error}` : ""}`,
+          : `${r.name}: ${label}${d.error ? `, ${d.error}` : ""}`,
         report: d.status === "skipped" ? r : null,
       });
       await load();
@@ -557,7 +557,7 @@ function PreviewModal({ preview, onClose }) {
             <h3 id="havn-report-preview" style={st.modalTitle}>{data.subject}</h3>
             <div style={st.muted}>
               Preview as {report.owner}. Nothing was sent.
-              {data.condition && ` Condition: ${data.condition.description} — ${data.condition.met ? "would send" : "would be skipped"}.`}
+              {data.condition && ` Condition: ${data.condition.description}, ${data.condition.met ? "would send" : "would be skipped"}.`}
             </div>
           </div>
           <button style={st.close} onClick={onClose} aria-label="Close">×</button>

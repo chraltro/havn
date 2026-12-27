@@ -384,7 +384,7 @@ def transform(
     sequential: Annotated[bool, typer.Option("--sequential", help="Disable parallel execution; run models one at a time")] = False,
     workers: Annotated[int, typer.Option("--workers", "-w", help="Max parallel workers")] = 4,
     env: Annotated[Optional[str], typer.Option("--env", "-e", help="Environment to use (e.g. dev, prod)")] = None,
-    skip_check: Annotated[bool, typer.Option("--skip-check", help="Skip pre-transform validation")] = False,
+    skip_check: Annotated[bool, typer.Option("--skip-check", hidden=True, help="No effect; kept for scripts that pass it")] = False,
     event_time_start: Annotated[Optional[str], typer.Option("--event-time-start", help="Backfill microbatch models from this event time (UTC), e.g. 2024-01-01")] = None,
     event_time_end: Annotated[Optional[str], typer.Option("--event-time-end", help="Backfill microbatch models up to this event time (UTC), exclusive")] = None,
     defer: Annotated[Optional[bool], typer.Option("--defer/--no-defer", help="Read models this warehouse has not built from the environment's defer target (default: on when one is configured)")] = None,
@@ -443,6 +443,12 @@ def transform(
                 "[red]--event-time-start must be before --event-time-end.[/red]"
             )
             raise typer.Exit(1)
+
+    if skip_check:
+        console.print(
+            "[yellow]--skip-check has no effect: havn transform runs no check before the build. "
+            "Use havn check to check first.[/yellow]"
+        )
 
     project_dir = _resolve_project(project_dir)
     config = _load_config(project_dir, env)

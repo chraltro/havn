@@ -215,7 +215,7 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
     try {
       const result = await api.regenerateConnector(name);
       if (result.status === "success") {
-        addOutput("info", `Regenerated script for "${name}" — ${result.script_path}`);
+        addOutput("info", `Regenerated script for "${name}": ${result.script_path}`);
       } else {
         addOutput("error", `Regenerate failed: ${result.error}`);
       }

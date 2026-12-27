@@ -162,5 +162,5 @@ const ds = {
   th: { textAlign: "left", padding: "4px 6px", background: "var(--havn-bg-tertiary)", borderBottom: "1px solid var(--havn-border-light)", position: "sticky", top: 0, fontWeight: 600, fontSize: 10 },
   td: { padding: "3px 6px", borderBottom: "1px solid var(--havn-border-light)", maxWidth: 120, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   restoreBtn: { marginTop: 14, padding: "6px 12px", background: "var(--havn-green)", color: "var(--havn-on-green)", border: "1px solid var(--havn-green-border)", borderRadius: "var(--havn-radius-lg)", cursor: "pointer", fontSize: 11, fontWeight: 500, width: "100%" },
-  loadingText: { color: "var(--havn-text-dim)", fontStyle: "italic", padding: "8px 0", fontSize: 11 },
+  loadingText: { color: "var(--havn-text-dim)", padding: "8px 0", fontSize: 11 },
 };

@@ -77,7 +77,7 @@ export function SchemaTree({ tables, selectedTable, onSelectTable, filter, loadF
               <span style={{ ...stStyles.arrow, transform: expanded[schema] ? "rotate(0deg)" : "rotate(-90deg)" }}>
                 {"▾"}
               </span>
-              <span style={{ ...stStyles.schemaName, fontStyle: sys ? "italic" : "normal" }}>{schema}</span>
+              <span style={{ ...stStyles.schemaName, color: sys ? "var(--havn-text-dim)" : undefined }}>{schema}</span>
               <span style={stStyles.schemaCount}>{schemas[schema].length}</span>
             </div>
             {expanded[schema] && schemas[schema].map((t) => {

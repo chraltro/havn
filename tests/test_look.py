@@ -111,7 +111,7 @@ def test_two_series_on_paper_never_share_a_colour():
     assert len(set(_colors({"seriesColors": {"I år": first[1]}}, ["I år", "I fjor"]))) == 2
 
 
-def test_a_name_that_is_not_in_the_data_is_said(shop):
+def test_a_name_that_is_not_in_the_data_is_said(shop):  # noqa: F811
     conn, defined = shop
     reader = Reader(conn, SPLIT, defined, USER)
     raw = {"colors": [{"of": "g3", "color": "red"}, {"of": "Hobby", "color": "blue"}, {"of": "Andre", "color": "grey"}]}

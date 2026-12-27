@@ -4,6 +4,51 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **An incremental model with no `unique_key`, no `watermark` and no
+  `incremental_filter` is no longer built.** With the default strategy or
+  `merge` it had nothing to replace rows by, so it added every row of its
+  query again on each run, and it ran on every run. The build now fails with
+  what to set. A model that is meant to add everything each time says
+  `incremental_strategy=append`, as before. A model without a key whose
+  `watermark` or filter bounds what it reads is built as before, and
+  `havn check` warns that its rows are never replaced.
+- **Starting something else in the simple view leaves a session that is open
+  in another tab alone.** A session still at its first step used to be
+  cancelled when the same user began another one, in any tab. A tab now drops
+  at once only the sessions it began itself. One begun elsewhere is cancelled
+  when nothing has touched it for 12 hours and no job of its is running.
+- **`havn transform --skip-check` says that it does nothing.** The option was
+  accepted and ignored. It is still accepted, so scripts that pass it keep
+  running, it prints one line saying so, and it is gone from `--help`.
+
+### Added
+
+- **`havn users list --json`** prints the users as one JSON list, with role
+  and attributes, so a script that creates an account can read it back.
+
+### Fixed
+
+- **A viewer can sort by a name the query gives, when a masked column has the
+  same name.** `SELECT id, upper(city) AS name ... ORDER BY name` on a table
+  with a masked `name` was refused as sorting on a masked column, though
+  DuckDB sorts by the city there. It now runs. Sorting by the masked column
+  itself, by an expression over it, and filtering on it are refused as before.
+- **`rowid` on a table with a mask or a row policy is refused in plain
+  words.** It used to fail with "Query could not be verified for governance:
+  Binder Error".
+- **A drill check that cannot be made says why in the reader's language.**
+  Three messages under an answer in the simple view were English whatever the
+  language was.
+- **A backup made with `--project` from another folder is found again.**
+  `havn backup --project some/folder` recorded where the copy was as seen from
+  the folder the command ran in. `havn backup-list` then called the copy
+  missing, and `--keep` dropped old copies from its list and left the files on
+  disk. The full path is recorded now.
+- **No em dashes and no italics in the engineer view's own text**: run log
+  lines, tooltips, empty states and table placeholders.
+
 ## [0.8.3] - 2026-12-27
 
 ### Security

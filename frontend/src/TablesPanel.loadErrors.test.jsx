@@ -83,7 +83,7 @@ describe("TablesPanel load errors", () => {
 
     slow.resolve({ columns: ["id_min", "id_max", "id_nulls"], rows: [[1, 99, 0]] });
     await new Promise((r) => setTimeout(r, 20));
-    expect(screen.queryByText("Stats — numeric columns")).toBeNull();
+    expect(screen.queryByText("Stats for numeric columns")).toBeNull();
     expect(screen.getByRole("button", { name: "Show stats" })).not.toBeDisabled();
   });
 });

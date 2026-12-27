@@ -152,7 +152,7 @@ function StepPreview({ target }) {
             {preview.rows.map((row, ri) => (
               <tr key={ri}>
                 {row.map((cell, ci) => (
-                  <td key={ci} title={cell == null ? undefined : String(cell)} style={{ padding: "2px 8px", borderBottom: "1px solid var(--havn-border)", color: cell == null ? "var(--havn-text-dim)" : "var(--havn-text)", fontStyle: cell == null ? "italic" : "normal", whiteSpace: "nowrap", maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis" }}>
+                  <td key={ci} title={cell == null ? undefined : String(cell)} style={{ padding: "2px 8px", borderBottom: "1px solid var(--havn-border)", color: cell == null ? "var(--havn-text-dim)" : "var(--havn-text)", whiteSpace: "nowrap", maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis" }}>
                     {cell == null ? "NULL" : String(cell)}
                   </td>
                 ))}
