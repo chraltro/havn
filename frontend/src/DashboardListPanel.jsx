@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import Waiting from "./Waiting";
+import { fileName, saveFile } from "./csv";
 import { api } from "./api";
 import { useDashboard } from "./DashboardContext";
 import FocusTrap from "./FocusTrap";
@@ -145,13 +146,7 @@ export default function DashboardListPanel({ onOpenDashboard, showConfirm }) {
   async function handleExport(id) {
     try {
       const data = await api.exportDashboard(id);
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `dashboard-${id}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
+      saveFile(fileName(data.dashboard?.name || `dashboard-${id}`, "json"), JSON.stringify(data, null, 2), "application/json");
     } catch (e) {
       reportError("Couldn't export the dashboard", e);
     }

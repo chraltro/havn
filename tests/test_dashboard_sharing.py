@@ -212,6 +212,35 @@ def test_public_link_applies_view_as_masking(client, project, dashboard):
     assert "@example.com" not in str(as_viewer_again["results"][dashboard["emails"]]["rows"][0][ei])
 
 
+def test_a_published_page_is_not_worked_out_again_until_something_changes(client, project, dashboard, monkeypatch):
+    from havn.engine.dashboards import tiles
+
+    monkeypatch.setenv("HAVN_PAGE_CACHE", "1")
+    ran: list[str] = []
+    result = tiles.DashboardRun.result
+    monkeypatch.setattr(tiles.DashboardRun, "result",
+                        lambda self, w, **kw: ran.append(w["id"]) or result(self, w, **kw))
+    key = _public(client, project, dashboard)["token"]
+    other = _public(client, project, dashboard, view_as_role="admin")["token"]
+
+    def emails(k):
+        # Each opening of the page is counted, which writes to the warehouse.
+        assert client.get(f"/api/published/{k}").status_code == 200
+        r = client.post(f"/api/published/{k}/query", json={}).json()["results"][dashboard["emails"]]
+        assert "duration_ms" not in r
+        return [row[r["columns"].index("email")] for row in r["rows"]]
+
+    first = emails(key)
+    assert len(ran) == 2 and not any("@" in e for e in first)
+    assert emails(key) == first and len(ran) == 2
+    # Another identity never gets what was kept for this one.
+    assert emails(other)[0] == "user1@example.com" and len(ran) == 4
+
+    policy = client.get("/api/masking/policies", headers=_h(project, "ada")).json()[0]["id"]
+    assert client.delete(f"/api/masking/policies/{policy}", headers=_h(project, "ada")).status_code == 200
+    assert emails(key)[0] == "user1@example.com"
+
+
 def test_view_as_user_follows_current_role_and_existence(client, project, dashboard):
     link = _public(client, project, dashboard, view_as_role=None, view_as_user="eve")
     r = client.post(f"/api/published/{link['token']}/query", json={})

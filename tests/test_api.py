@@ -1064,3 +1064,9 @@ def test_lint_file_fix_denies_a_viewer(bind_client, viewer):
         "content": "SELECT 1 AS x\n",
     })
     assert resp.status_code == 403
+
+
+def test_whole_numbers_a_browser_would_round_are_sent_as_text(client):
+    row = client.post("/api/query", json={
+        "sql": "SELECT 9007199254740991 AS a, 9007199254740993 AS b, -9007199254740993 AS c, TRUE AS d"}).json()["rows"][0]
+    assert row == [9007199254740991, "9007199254740993", "-9007199254740993", True]

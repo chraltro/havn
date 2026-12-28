@@ -4,22 +4,12 @@ import { useDashboard } from "./DashboardContext";
 import { api } from "./api";
 import WidgetContent, { isStill } from "./WidgetContent";
 import { surface } from "./charts/style";
+import { csvText, fileName, saveFile } from "./csv";
 import { datesOf, describedBy, hasQuery, drawnInstead } from "./widgetSource";
 
 function exportWidgetCSV(widget, data) {
   if (!data?.columns || !data?.rows) return;
-  const header = data.columns.join(",");
-  const body = data.rows.map(r => r.map(v => {
-    const s = String(v ?? "");
-    return s.includes(",") || s.includes('"') || s.includes("\n") ? `"${s.replace(/"/g, '""')}"` : s;
-  }).join(",")).join("\n");
-  const blob = new Blob([header + "\n" + body], { type: "text/csv" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${widget.title || "data"}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
+  saveFile(fileName(widget.title || data.tile?.title || "data"), csvText(data.columns, data.rows));
 }
 
 function timeAgo(dateStr) {
@@ -85,9 +75,9 @@ export default function DashboardWidget({
     return () => document.removeEventListener("mousedown", handler);
   }, [showMenu]);
 
-  // Refresh on mount if no data
+  // Refresh on mount if no data. A published page asks for all of its widgets itself.
   useEffect(() => {
-    if (hasQuery(widget) && !data) {
+    if (!readOnly && hasQuery(widget) && !data) {
       refreshWidget(widget.id);
     }
   }, [widget.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -125,6 +115,17 @@ export default function DashboardWidget({
 
   const own = surface(widget.config?.bgColor);
 
+  // Someone who only reads the dashboard can still take the numbers with them.
+  const asks = hasQuery(widget) && !readOnly;
+  const items = [
+    editMode && ["Edit", () => onEdit?.(saved)],
+    asks && ["Refresh", () => refreshWidget(widget.id, { fresh: true })],
+    editMode && ["Duplicate", () => onDuplicate?.(saved)],
+    editMode && [widget.config?.locked ? "Unlock" : "Lock", () => updateWidget(widget.id, { config: { ...saved.config, locked: !saved.config?.locked } })],
+    asks && hasData && !hasError && ["Export CSV", () => { exportWidgetCSV(widget, data); showToast?.("CSV exported", "success"); }],
+    editMode && ["Delete", () => onDelete?.(saved)],
+  ].filter(Boolean);
+
   return (
     <div
       style={{
@@ -138,11 +139,11 @@ export default function DashboardWidget({
       {/* Title bar (hidden for dividers) */}
       {widget.widget_type !== "divider" && <div style={st.titleBar}>
         <div
-          style={{ ...st.dragHandle, ...(editMode ? { cursor: "grab" } : {}) }}
+          style={{ ...st.dragHandle, ...(editMode && onMoveStart ? { cursor: "grab", touchAction: "none" } : {}) }}
           onPointerDown={editMode && !editingTitle ? onMoveStart : undefined}
-          title={editMode && !editingTitle ? "Drag to move" : undefined}
+          title={editMode && !editingTitle && onMoveStart ? "Drag to move" : undefined}
         >
-          {editMode && !editingTitle && <span style={st.gripIcon}>⠿</span>}
+          {editMode && !editingTitle && onMoveStart && <span style={st.gripIcon}>⠿</span>}
           {editingTitle ? (
             <input
               style={st.titleInput}
@@ -161,6 +162,7 @@ export default function DashboardWidget({
                 if (e.key === "Escape") { setTitleValue(widget.title || ""); setEditingTitle(false); }
               }}
               autoFocus
+              onFocus={(e) => e.target.select()}
               onClick={(e) => e.stopPropagation()}
               onPointerDown={(e) => e.stopPropagation()}
             />
@@ -191,49 +193,32 @@ export default function DashboardWidget({
           >
             ↗
           </button>
-          {editMode && (
+          {items.length > 0 && (
             <button
               style={st.menuBtn}
               onClick={() => setShowMenu(!showMenu)}
-              title="Widget menu: Edit, Refresh, Duplicate, Export, Delete"
+              title={`Widget menu: ${items.map(([name]) => name).join(", ")}`}
+              aria-haspopup="true"
+              aria-expanded={showMenu}
               onMouseEnter={(e) => { e.currentTarget.style.background = "var(--havn-bg)"; e.currentTarget.style.color = "var(--havn-text)"; }}
               onMouseLeave={(e) => { e.currentTarget.style.background = "none"; e.currentTarget.style.color = "var(--havn-text-secondary)"; }}
             >
               ⋮
             </button>
           )}
-          {showMenu && (
+          {showMenu && items.length > 0 && (
             <div ref={menuRef} style={st.menu}>
-              <button style={st.menuItem} onClick={() => { setShowMenu(false); onEdit?.(saved); }}
-                onMouseEnter={(e) => e.currentTarget.style.background = "var(--havn-bg-secondary, rgba(128,128,128,0.1))"}
-                onMouseLeave={(e) => e.currentTarget.style.background = "none"}>
-                Edit
-              </button>
-              <button style={st.menuItem} onClick={() => { setShowMenu(false); refreshWidget(widget.id, { fresh: true }); }}
-                onMouseEnter={(e) => e.currentTarget.style.background = "var(--havn-bg-secondary, rgba(128,128,128,0.1))"}
-                onMouseLeave={(e) => e.currentTarget.style.background = "none"}>
-                Refresh
-              </button>
-              <button style={st.menuItem} onClick={() => { setShowMenu(false); onDuplicate?.(saved); }}
-                onMouseEnter={(e) => e.currentTarget.style.background = "var(--havn-bg-secondary, rgba(128,128,128,0.1))"}
-                onMouseLeave={(e) => e.currentTarget.style.background = "none"}>
-                Duplicate
-              </button>
-              <button style={st.menuItem} onClick={() => { setShowMenu(false); updateWidget(widget.id, { config: { ...saved.config, locked: !saved.config?.locked } }); }}
-                onMouseEnter={(e) => e.currentTarget.style.background = "var(--havn-bg-secondary, rgba(128,128,128,0.1))"}
-                onMouseLeave={(e) => e.currentTarget.style.background = "none"}>
-                {widget.config?.locked ? "Unlock" : "Lock"}
-              </button>
-              {hasData && (
-                <button style={st.menuItem} onClick={() => { setShowMenu(false); exportWidgetCSV(widget, data); showToast?.("CSV exported", "success"); }}
+              {items.map(([name, act]) => (
+                <button
+                  key={name}
+                  style={name === "Delete" ? { ...st.menuItem, color: "var(--havn-red)" } : st.menuItem}
+                  onClick={() => { setShowMenu(false); act(); }}
                   onMouseEnter={(e) => e.currentTarget.style.background = "var(--havn-bg-secondary, rgba(128,128,128,0.1))"}
-                  onMouseLeave={(e) => e.currentTarget.style.background = "none"}>
-                  Export CSV
+                  onMouseLeave={(e) => e.currentTarget.style.background = "none"}
+                >
+                  {name}
                 </button>
-              )}
-              <button style={{ ...st.menuItem, color: "var(--havn-red)" }} onClick={() => { setShowMenu(false); onDelete?.(saved); }}>
-                Delete
-              </button>
+              ))}
             </div>
           )}
         </div>
@@ -298,8 +283,8 @@ export default function DashboardWidget({
         <div style={st.footer}>
           <span>{data.row_count} row{data.row_count !== 1 ? "s" : ""}</span>
           {data._fetchedAt && <span>· {timeAgo(data._fetchedAt)}</span>}
-          {data._queryDuration > 2000 && (
-            <span style={{ marginLeft: "auto", color: "var(--havn-yellow)", fontWeight: 500 }} title={`Query took ${(data._queryDuration / 1000).toFixed(1)}s`}>
+          {!readOnly && data._queryDuration > 2000 && (
+            <span style={{ marginLeft: "auto", color: own ? "inherit" : "var(--havn-yellow)", fontWeight: 500 }} title={`Query took ${(data._queryDuration / 1000).toFixed(1)}s`}>
               {"\u26A0"} {(data._queryDuration / 1000).toFixed(1)}s
             </span>
           )}
@@ -307,12 +292,8 @@ export default function DashboardWidget({
       )}
 
       {/* Resize handle (edit mode only, hidden for locked widgets) */}
-      {editMode && !widget.config?.locked && (
-        <div
-          className="dashboard-resize-handle"
-          style={st.resizeHandle}
-          title="Drag to resize"
-        >
+      {editMode && onMoveStart && !widget.config?.locked && (
+        <div className="dashboard-resize-handle" style={st.resizeHandle}>
           ⌟
         </div>
       )}

@@ -1,0 +1,34 @@
+const PLAIN: Record<string, string> = { æ: "ae", ø: "o", å: "a", Æ: "Ae", Ø: "O", Å: "A" };
+
+/** A name every browser keeps: some drop one with letters outside a to z, and the file then has no ending. */
+export function fileName(title: string, ending = "csv"): string {
+  const name = title
+    .replace(/[æøåÆØÅ]/g, (c) => PLAIN[c])
+    .normalize("NFKD")
+    .replace(/[^\w .-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80)
+    .trim();
+  return `${name || "havn"}.${ending}`;
+}
+
+export function saveFile(name: string, data: BlobPart, type = "text/csv;charset=utf-8") {
+  const url = URL.createObjectURL(new Blob([data], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** The values as they are, with the mark in front that tells Excel the letters are UTF-8. */
+export function csvText(columns: unknown[], rows: unknown[][]): string {
+  const field = (v: unknown) => {
+    const s = v === null || v === undefined ? "" : String(v);
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return "\uFEFF" + [columns, ...rows].map((r) => r.map(field).join(",")).join("\r\n") + "\r\n";
+}

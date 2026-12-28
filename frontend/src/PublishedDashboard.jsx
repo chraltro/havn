@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import Waiting from "./Waiting";
 import { api } from "./api";
 import DashboardContext from "./DashboardContext";
 import DashboardWidget from "./DashboardWidget";
+import { GRID_COLS, readingOrder } from "./gridLayout";
 import DashboardFilterBar from "./DashboardFilterBar";
 import { useTheme } from "./ThemeProvider";
 import { COLOR_THEMES } from "./themes";
@@ -21,9 +23,10 @@ import { COLOR_THEMES } from "./themes";
 
 const ROW_HEIGHT = 64;
 const GAP = 12;
-const GRID_COLS = 24;
 const NARROW_PX = 760;
 const AUTO_REFRESH_MS = 5 * 60 * 1000;
+/** Widgets asked for together. The first request holds the top of the page. */
+const AT_A_TIME = 8;
 
 export function publishedKeyFromPath(pathname) {
   const m = /^\/p\/([^/?#]+)\/?$/.exec(pathname || "");
@@ -49,18 +52,10 @@ export function relativeAge(iso, now = Date.now()) {
   return `${Math.round(hours / 24)} days ago`;
 }
 
-/** Widgets stacked for a phone: reading order (top to bottom, left to right). */
-export function stackOrder(widgets) {
-  return [...widgets].sort((a, b) => {
-    const pa = a.position || {}, pb = b.position || {};
-    return (pa.y || 0) - (pb.y || 0) || (pa.x || 0) - (pb.x || 0) || (a.sort_order || 0) - (b.sort_order || 0);
-  });
-}
-
 /** Phone layout groups: runs of KPI widgets become one two-up row each. */
 export function stackGroups(widgets) {
   const out = [];
-  for (const w of stackOrder(widgets)) {
+  for (const w of readingOrder(widgets)) {
     const last = out[out.length - 1];
     if (w.widget_type === "kpi" && last?.kpis) last.kpis.push(w);
     else if (w.widget_type === "kpi") out.push({ key: `k-${w.id}`, kpis: [w] });
@@ -124,53 +119,60 @@ export default function PublishedDashboard({ shareKey }) {
     };
   }, [state]);
 
-  const runQueries = useCallback(async (widgetIds) => {
+  // The request each widget waits for: an answer to an older one is not written over a newer.
+  const askedRef = useRef({});
+  const runQueries = useCallback(async (widgetIds, { unattended = false } = {}) => {
     if (!dashboard) return;
     const seq = ++seqRef.current;
-    const targets = (widgetIds || dashboard.widgets.filter(w => w.has_query).map(w => w.id));
-    setWidgetData(prev => {
+    const targets = widgetIds || readingOrder(dashboard.widgets.filter(w => w.has_query)).map(w => w.id);
+    for (const id of targets) askedRef.current[id] = seq;
+    const write = (ids, make) => setWidgetData(prev => {
       const next = { ...prev };
-      for (const id of targets) next[id] = { ...prev[id], loading: true, error: null };
+      for (const id of ids) if (askedRef.current[id] === seq) next[id] = make(id, prev[id]);
       return next;
     });
-    const started = Date.now();
-    try {
-      const res = await api.queryPublished(shareKey, globalFilters, parameters, widgetIds);
-      if (seq !== seqRef.current && !widgetIds) return;
-      const fetchedAt = new Date().toISOString();
-      setWidgetData(prev => {
-        const next = { ...prev };
-        for (const [id, r] of Object.entries(res.results || {})) {
-          next[id] = { ...r, loading: false, error: r.error || null, _fetchedAt: fetchedAt, _queryDuration: Date.now() - started };
-        }
-        return next;
-      });
-      if (res.freshness) setFreshness(res.freshness);
-      setLoadedAt(new Date());
-    } catch (e) {
-      if (e?.message === "Authentication required") { setState({ status: "signin" }); return; }
-      setWidgetData(prev => {
-        const next = { ...prev };
-        for (const id of targets) next[id] = { columns: [], rows: [], row_count: 0, loading: false, error: e?.message || "Could not load" };
-        return next;
-      });
-    }
+    write(targets, (_, was) => ({ ...was, loading: true, error: null }));
+    const ask = async (ids) => {
+      try {
+        const res = await api.queryPublished(shareKey, globalFilters, parameters, ids);
+        const now = new Date().toISOString();
+        write(ids, (id) => {
+          const r = res.results?.[id] || { columns: [], rows: [], row_count: 0 };
+          return { ...r, loading: false, error: r.error || null, _fetchedAt: r.read_at || now };
+        });
+        if (seq !== seqRef.current) return;
+        if (res.freshness) setFreshness(res.freshness);
+        setLoadedAt(new Date());
+      } catch (e) {
+        if (e?.message === "Authentication required") { setState({ status: "signin" }); return; }
+        // A screen on a wall keeps its numbers when one reading in between fails: the age beside the title tells how old they are.
+        write(ids, (_, was) => unattended && was?.rows?.length
+          ? { ...was, loading: false }
+          : { columns: [], rows: [], row_count: 0, loading: false, error: e?.message || "Could not load" });
+      }
+    };
+    const parts = [];
+    for (let at = 0; at < targets.length; at += AT_A_TIME) parts.push(targets.slice(at, at + AT_A_TIME));
+    if (parts.length) await ask(parts[0]);
+    await Promise.all(parts.slice(1).map(ask));
   }, [dashboard, shareKey, globalFilters, parameters]);
 
   const runRef = useRef(runQueries);
   runRef.current = runQueries;
 
-  // Initial load and re-run when filters change (debounced like the editor).
+  // Initial load, and re-run when filters change (debounced like the editor).
+  const begunRef = useRef(false);
   useEffect(() => {
     if (!dashboard) return undefined;
-    const t = setTimeout(() => runRef.current(), 250);
+    const t = setTimeout(() => runRef.current(), begunRef.current ? 250 : 0);
+    begunRef.current = true;
     return () => clearTimeout(t);
   }, [dashboard, globalFilters, parameters]);
 
   // Keep a wall-mounted or long-open view current.
   useEffect(() => {
     if (!dashboard) return undefined;
-    const id = setInterval(() => { if (!document.hidden) runRef.current(); }, AUTO_REFRESH_MS);
+    const id = setInterval(() => { if (!document.hidden) runRef.current(null, { unattended: true }); }, AUTO_REFRESH_MS);
     return () => clearInterval(id);
   }, [dashboard]);
 
@@ -222,7 +224,7 @@ export default function PublishedDashboard({ shareKey }) {
   useEffect(() => {
     const el = bodyRef.current;
     if (!el || typeof ResizeObserver === "undefined") return undefined;
-    const ro = new ResizeObserver(entries => setWidth(entries[0].contentRect.width));
+    const ro = new ResizeObserver(entries => flushSync(() => setWidth(entries[0].contentRect.width)));
     ro.observe(el);
     return () => ro.disconnect();
   }, [state.status]);

@@ -23,7 +23,7 @@ vi.mock("./api", () => ({
 // Charts measure the DOM; the published page's logic is what is under test.
 vi.mock("./ChartPanel", () => ({ default: () => <div data-testid="chart" /> }));
 
-const { default: PublishedDashboard, stackOrder, stackGroups, relativeAge, publishedKeyFromPath } = await import("./PublishedDashboard");
+const { default: PublishedDashboard, stackGroups, relativeAge, publishedKeyFromPath } = await import("./PublishedDashboard");
 
 const DEF = {
   dashboard: {
@@ -59,7 +59,6 @@ describe("helpers", () => {
       { id: "b", widget_type: "kpi", position: { x: 7, y: 1 } },
       { id: "a", widget_type: "kpi", position: { x: 1, y: 1 } },
     ];
-    expect(stackOrder(ws).map(w => w.id)).toEqual(["a", "b", "c"]);
     const groups = stackGroups(ws);
     expect(groups[0].kpis.map(w => w.id)).toEqual(["a", "b"]);
     expect(groups[1].widget.id).toBe("c");
@@ -98,6 +97,33 @@ describe("PublishedDashboard", () => {
     });
     for (const call of queryPublished.mock.calls) {
       expect(JSON.stringify(call)).not.toMatch(/select /i);
+    }
+  });
+
+  it("asks for the top of a long page first, and leaves how long a query took out", async () => {
+    const widgets = Array.from({ length: 20 }, (_, i) => ({ id: `w${i}`, widget_type: "kpi", title: `W${i}`, config: {}, position: { x: 1, y: 40 - i, w: 6, h: 3 }, has_query: true }));
+    getPublished.mockResolvedValue({ ...DEF, dashboard: { ...DEF.dashboard, filters: [], widgets } });
+    queryPublished.mockImplementation(async (_k, _f, _p, ids) => ({ results: Object.fromEntries(ids.map((id) => [id, { columns: ["n"], rows: [[7]], row_count: 1, duration_ms: 9000 }])) }));
+    render(<PublishedDashboard shareKey="tok" />);
+    await waitFor(() => expect(screen.getAllByText("7")).toHaveLength(20));
+    expect(queryPublished.mock.calls.map((c) => c[3].length)).toEqual([8, 8, 4]);
+    expect(queryPublished.mock.calls[0][3][0]).toBe("w19");
+    expect(screen.queryByText(/9\.0s/)).toBeNull();
+  });
+
+  it("keeps the numbers on the screen when reading them again fails", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<PublishedDashboard shareKey="tok" />);
+      expect(await screen.findByText("1.2K")).toBeInTheDocument();
+      queryPublished.mockRejectedValue(new Error("offline"));
+      const before = queryPublished.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000 + 100);
+      expect(queryPublished.mock.calls.length).toBeGreaterThan(before);
+      expect(screen.getByText("1.2K")).toBeInTheDocument();
+      expect(screen.queryByText("offline")).toBeNull();
+    } finally {
+      vi.useRealTimers();
     }
   });
 

@@ -27,8 +27,18 @@ def quote_identifier(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
+#: The largest whole number that JavaScript holds exactly.
+_EXACT = 2**53 - 1
+
+
 def serialize_value(value: Any) -> Any:
-    """A cell value as something JSON can hold: scalars as they are, the rest as text."""
+    """A cell value as something JSON can hold: scalars as they are, the rest as text.
+
+    A whole number with more digits than a browser keeps is text too: read as a
+    number there, a long id would come out as another id.
+    """
+    if isinstance(value, int) and not -_EXACT <= value <= _EXACT:
+        return str(value)
     if value is None or isinstance(value, (int, float, str, bool)):
         return value
     return str(value)

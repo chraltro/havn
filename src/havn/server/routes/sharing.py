@@ -356,7 +356,7 @@ def query_published(
     from havn.engine.dashboards.queries import FilterValueError, runs_query
     from havn.engine.dashboards.store import load_dashboard
     from havn.engine.governed_query import GovernedQueryError
-    from havn.server.routes.dashboards import _open_run, _widget_result
+    from havn.server.routes.dashboards import _kept_result, _kept_under, _open_run
 
     _no_store(response)
     share, identity = _resolve(request, conn, key)
@@ -373,11 +373,13 @@ def query_published(
     results: dict = {}
     # One reading of the rules for all the queries of the page.
     with pinned():
+        under = _kept_under(run)
         for w in dashboard["widgets"]:
             if not runs_query(w) or (wanted is not None and w["id"] not in wanted):
                 continue
             try:
-                result = _widget_result(run, w)
+                result = dict(_kept_result(run, w, under))
+                result.pop("duration_ms", None)
             except (GovernedQueryError, FilterValueError) as e:
                 logger.info("Published widget %s failed for share %s: %s", w["id"], share["id"], e)
                 # Public viewers get no detail: messages can name tables, columns

@@ -1225,8 +1225,8 @@ export const api = {
     }
     // The same readable message as every other call, not the raw JSON body.
     if (!res.ok) throw new Error(await parseErrorResponse(res, "/query/export-csv"));
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
+    // The mark in front tells Excel the letters are UTF-8.
+    const url = URL.createObjectURL(new Blob(["\uFEFF", await res.blob()], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a");
     a.href = url;
     a.download = "export.csv";

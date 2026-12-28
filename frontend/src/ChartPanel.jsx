@@ -4,6 +4,7 @@ import { analyzeColumns, detectBestChart, pivotByColor, splitBy } from "./charts
 import { png, svgMarkup } from "./charts/export";
 import { PALETTES } from "./charts/style";
 import { CHART_TYPES } from "./charts/types";
+import { saveFile } from "./csv";
 
 const TYPES = CHART_TYPES.filter((t) => t.group === "Basic");
 const PIES = new Set(["pie", "donut"]);
@@ -38,14 +39,6 @@ function ChartIcon({ type }) {
   }
 }
 
-function save(blob, name) {
-  const a = document.createElement("a");
-  a.download = name;
-  a.href = URL.createObjectURL(blob);
-  a.click();
-  URL.revokeObjectURL(a.href);
-}
-
 /** Saves the chart as it looks on the page, theme colours and legend included. */
 async function exportChart(svg, format) {
   if (!svg) return;
@@ -53,8 +46,8 @@ async function exportChart(svg, format) {
     name: li.querySelector(".hv-key-name").textContent,
     color: li.querySelector(".hv-key").style.background,
   }));
-  if (format === "svg") save(new Blob([svgMarkup(svg, keys).text], { type: "image/svg+xml" }), "chart.svg");
-  else save(await png(svg, keys), "chart.png");
+  if (format === "svg") saveFile("chart.svg", svgMarkup(svg, keys).text, "image/svg+xml");
+  else saveFile("chart.png", await png(svg, keys), "image/png");
 }
 
 /**

@@ -5,6 +5,7 @@ import { hasQuery } from "./widgetSource";
 import { useAuth } from "./AuthContext";
 import FocusTrap from "./FocusTrap";
 import WideTable from "./WideTable";
+import { fileName, saveFile } from "./csv";
 
 /*
  * Scheduled reports: deliver a dashboard (or one widget) by email and Slack
@@ -540,12 +541,7 @@ function PreviewModal({ preview, onClose }) {
     setDlError(null);
     try {
       const blob = await api.downloadReport(report.id, format);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${report.name.replace(/[^\w.-]+/g, "_")}.${format}`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      saveFile(fileName(report.name, format), blob, blob.type);
     } catch (e) {
       setDlError(e.message);
     }

@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useRef, useEffect, useMemo } from "react";
+import { flushSync } from "react-dom";
 import { api } from "./api";
 import { useCan } from "./AuthContext";
 import { useDashboard } from "./DashboardContext";
@@ -8,17 +9,20 @@ import DashboardFilterBar from "./DashboardFilterBar";
 import ShareDialog from "./ShareDialog";
 import FocusTrap from "./FocusTrap";
 import { SimpleDashboardLink, useSimpleViewEnabled } from "./shell/SimpleViewLink";
+import { GRID_COLS, MIN_H, MIN_W, at, placed, readingOrder } from "./gridLayout";
 import { isLinked } from "./widgetSource";
 
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
 
-const GRID_COLS = 24;
 const ROW_HEIGHT = 64;
 const GAP = 12;
-const MIN_W = 3;
-const MIN_H = 2;
+const PADDING = 16;
+/** Narrower than this, the widgets stand under each other. */
+const NARROW_PX = 768;
+/** This close to the edge of the canvas, it scrolls along with what is dragged. */
+const EDGE = 48;
 
 // The dashboard setting that lets accounts locked to the simple view open it: engine/wizard/access.py.
 const SHOWN_IN_SIMPLE = "show_in_simple";
@@ -81,11 +85,9 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
 
   const [editingName, setEditingName] = useState(false);
   const [nameValue, setNameValue] = useState("");
-  const [dragState, setDragState] = useState(null);
-  const [resizeState, setResizeState] = useState(null);
-  const [localPositions, setLocalPositions] = useState({});  // Override during drag/resize
-  const latestLocalPos = useRef({});  // Ref to avoid stale closures in pointer handlers
-  useEffect(() => { latestLocalPos.current = localPositions; }, [localPositions]);
+  // A widget being moved or resized, and where everything stands meanwhile.
+  const [gesture, setGesture] = useState(null);
+  const [localPositions, setLocalPositions] = useState({});
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showFilterManager, setShowFilterManager] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -119,20 +121,14 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
     }).catch(() => {});
   }, [showSettings]);
 
-  // --- Responsive layout: track container width for column breakpoints ---
-  const [effectiveCols, setEffectiveCols] = useState(GRID_COLS);
+  const [narrow, setNarrow] = useState(false);
   useEffect(() => {
     const el = gridRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(entries => {
-      const w = entries[0].contentRect.width;
-      if (w < 768) setEffectiveCols(1);
-      else if (w < 1024) setEffectiveCols(12);
-      else setEffectiveCols(GRID_COLS);
-    });
+    const ro = new ResizeObserver(entries => flushSync(() => setNarrow(entries[0].contentRect.width < NARROW_PX)));
     ro.observe(el);
     return () => ro.disconnect();
-  }, [dashboard]);
+  }, [dashboard?.id]);
 
   // Multi-page support
   const pages = dashboard?.settings?.pages || [{ id: "main", name: "Main" }];
@@ -364,129 +360,88 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
   async function handleDelete(widget) {
     const ok = await confirmDanger(
       "Delete Widget",
-      `Delete "${widget.title || "Untitled"}"? This cannot be undone.`,
+      `Delete "${widget.title || "Untitled"}"? You can bring it back with Undo.`,
     );
     if (!ok) return;
     await removeWidget(widget.id);
   }
 
-  // --- Move (pointer events, not HTML5 drag) ---
+  // --- Move and resize (pointer events, not HTML5 drag) ---
 
-  function handleMoveStart(e, widget) {
-    if (!editMode) return;
-    if (widget.config?.locked) return;
-    // Only start from the drag handle (grip icon area)
+  function start(kind, e, widget) {
+    // Stacked, the widgets have no places of their own to be dragged to.
+    if (!editMode || narrow || widget.config?.locked || e.button > 0 || !gridRef.current) return;
     e.preventDefault();
     e.stopPropagation();
-    const rect = gridRef.current?.getBoundingClientRect();
-    if (!rect) return;
-
-    setDragState({
-      widgetId: widget.id,
-      startX: e.clientX,
-      startY: e.clientY,
-      origPos: { ...widget.position },
-      gridRect: rect,
-    });
+    setGesture({ kind, id: widget.id, x: e.clientX, y: e.clientY, scroll: gridRef.current.scrollTop, from: at(widget), widgets });
   }
 
   useEffect(() => {
-    if (!dragState) return;
+    const grid = gridRef.current;
+    if (!gesture || !grid) return;
+    const { kind, id, from } = gesture;
+    let pointer = null, changed = [], frame = 0;
+
+    function show() {
+      const column = (grid.clientWidth - 2 * PADDING + GAP) / GRID_COLS;
+      const cols = Math.round((pointer.x - gesture.x) / column);
+      const rows = Math.round((pointer.y - gesture.y + grid.scrollTop - gesture.scroll) / (ROW_HEIGHT + GAP));
+      const within = (n, low, high) => Math.max(low, Math.min(high, n));
+      const to = kind === "move"
+        ? { ...from, x: within(from.x + cols, 1, GRID_COLS - from.w + 1), y: Math.max(1, from.y + rows) }
+        : { ...from, w: within(from.w + cols, MIN_W, GRID_COLS - from.x + 1), h: Math.max(MIN_H, from.h + rows) };
+      changed = placed(gesture.widgets, id, to);
+      setLocalPositions(Object.fromEntries(changed.map((p) => [p.id, p.position])));
+    }
+
+    function follow() {
+      frame = requestAnimationFrame(follow);
+      if (!pointer) return;
+      const { top, bottom } = grid.getBoundingClientRect();
+      const by = pointer.y < top + EDGE ? pointer.y - top - EDGE : pointer.y > bottom - EDGE ? pointer.y - bottom + EDGE : 0;
+      const before = grid.scrollTop;
+      if (by) grid.scrollTop += by / 4;
+      if (grid.scrollTop !== before) show();
+    }
 
     function onMove(e) {
-      const rect = dragState.gridRect;
-      const scrollTop = gridRef.current?.scrollTop || 0;
-      const colWidth = (rect.width - GAP * (GRID_COLS - 1)) / GRID_COLS;
-      const dCols = Math.round((e.clientX - dragState.startX) / (colWidth + GAP));
-      const dRows = Math.round((e.clientY - dragState.startY) / (ROW_HEIGHT + GAP));
-
-      const orig = dragState.origPos;
-      const newX = Math.max(1, Math.min(GRID_COLS - (orig.w || MIN_W) + 1, (orig.x || 1) + dCols));
-      const newY = Math.max(1, (orig.y || 1) + dRows);
-
-      // Local state only during drag — no API calls
-      setLocalPositions(prev => ({ ...prev, [dragState.widgetId]: { ...orig, x: newX, y: newY } }));
+      pointer = { x: e.clientX, y: e.clientY };
+      show();
     }
 
-    function onUp() {
-      // Persist to server on drop — read from ref to avoid stale closure
-      const finalPos = latestLocalPos.current[dragState.widgetId];
-      if (finalPos) {
-        updatePositions([{ id: dragState.widgetId, position: finalPos }]);
-      }
-      setLocalPositions(prev => { const n = { ...prev }; delete n[dragState.widgetId]; return n; });
-      setDragState(null);
+    async function onUp() {
+      setGesture(null);
+      // What was dragged stays where it was dropped while it is being saved.
+      if (changed.length) await updatePositions(changed);
+      setLocalPositions({});
     }
 
+    function cancel() {
+      setGesture(null);
+      setLocalPositions({});
+    }
+
+    // Escape puts it back, and does not leave edit mode as well.
+    function onKey(e) {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      cancel();
+    }
+
+    frame = requestAnimationFrame(follow);
     document.addEventListener("pointermove", onMove);
     document.addEventListener("pointerup", onUp);
+    document.addEventListener("pointercancel", cancel);
+    document.addEventListener("keydown", onKey, true);
     return () => {
+      cancelAnimationFrame(frame);
       document.removeEventListener("pointermove", onMove);
       document.removeEventListener("pointerup", onUp);
+      document.removeEventListener("pointercancel", cancel);
+      document.removeEventListener("keydown", onKey, true);
     };
-  }, [dragState, updatePositions]);
-
-  // --- Resize (pointer events) ---
-
-  function handleResizeStart(e, widget) {
-    if (!editMode) return;
-    if (widget.config?.locked) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const rect = gridRef.current?.getBoundingClientRect();
-    if (!rect) return;
-
-    setResizeState({
-      widgetId: widget.id,
-      startX: e.clientX,
-      startY: e.clientY,
-      startW: widget.position?.w || 6,
-      startH: widget.position?.h || 4,
-      origPos: { ...widget.position },
-      gridRect: rect,
-    });
-  }
-
-  useEffect(() => {
-    if (!resizeState) return;
-
-    function onMove(e) {
-      const rect = resizeState.gridRect;
-      const colWidth = (rect.width - GAP * (GRID_COLS - 1)) / GRID_COLS;
-      const dCols = Math.round((e.clientX - resizeState.startX) / (colWidth + GAP));
-      const dRows = Math.round((e.clientY - resizeState.startY) / (ROW_HEIGHT + GAP));
-
-      const newW = Math.max(MIN_W, resizeState.startW + dCols);
-      const newH = Math.max(MIN_H, resizeState.startH + dRows);
-
-      const orig = resizeState.origPos;
-      const clampedW = Math.min(newW, GRID_COLS - (orig.x || 1) + 1);
-      setLocalPositions(prev => ({ ...prev, [resizeState.widgetId]: { ...orig, w: clampedW, h: newH } }));
-    }
-
-    function onUp() {
-      // Read from ref to avoid stale closure
-      const finalPos = latestLocalPos.current[resizeState.widgetId];
-      if (finalPos) {
-        updatePositions([{ id: resizeState.widgetId, position: finalPos }]);
-      }
-      setLocalPositions(prev => { const n = { ...prev }; delete n[resizeState.widgetId]; return n; });
-      setResizeState(null);
-    }
-
-    document.addEventListener("pointermove", onMove);
-    document.addEventListener("pointerup", onUp);
-    return () => {
-      document.removeEventListener("pointermove", onMove);
-      document.removeEventListener("pointerup", onUp);
-    };
-  }, [resizeState, updatePositions]);
-
-  // Compute grid height
-  const maxRow = widgets.reduce((max, w) => {
-    const pos = w.position || {};
-    return Math.max(max, (pos.y || 1) + (pos.h || 4));
-  }, 2);
+  }, [gesture, updatePositions]);
 
   if (!dashboard) return null;
 
@@ -705,33 +660,28 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
         ref={gridRef}
         style={{
           ...st.grid,
-          gridTemplateColumns: `repeat(${effectiveCols}, 1fr)`,
+          gridTemplateColumns: `repeat(${narrow ? 1 : GRID_COLS}, minmax(0, 1fr))`,
           ...(editMode ? st.gridEdit : {}),
           background: dashboard?.settings?.canvasBgColor || undefined,
         }}
       >
-        {(() => {
-          // For single-column layout, sort by sort_order and stack
-          const sorted = effectiveCols === 1
-            ? [...widgets].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-            : widgets;
-          return sorted.map(w => {
-          const pos = localPositions[w.id] || w.position || { x: 1, y: 1, w: 6, h: 4 };
-          const isNarrow = effectiveCols === 1;
+        {(narrow ? readingOrder(widgets) : widgets).map(w => {
+          const pos = localPositions[w.id] || at(w);
           return (
             <div
               key={w.id}
               data-widget-id={w.id}
               style={{
-                gridColumn: isNarrow ? "1 / -1" : `${pos.x} / span ${Math.min(pos.w, effectiveCols)}`,
+                gridColumn: narrow ? "1 / -1" : `${pos.x} / span ${Math.min(pos.w, GRID_COLS)}`,
                 // Stacked, a widget still spans its height in grid rows: a
                 // min-height inside one fixed 64px row overflowed it and the
                 // next widget painted over the rest.
-                gridRow: isNarrow ? `span ${pos.h}` : `${pos.y} / span ${pos.h}`,
+                gridRow: narrow ? `span ${pos.h}` : `${pos.y} / span ${pos.h}`,
                 minHeight: 0,
                 minWidth: 0,
                 position: "relative",
-                userSelect: (dragState || resizeState) ? "none" : undefined,
+                userSelect: gesture ? "none" : undefined,
+                ...(gesture?.id === w.id ? { zIndex: 5, boxShadow: "0 8px 24px rgba(0,0,0,0.35)" } : {}),
                 ...(editMode ? { outline: "1px dashed rgba(128,128,128,0.2)", outlineOffset: -1 } : {}),
               }}
             >
@@ -740,11 +690,11 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
                 onEdit={() => onEditWidget?.(w)}
                 onDuplicate={() => handleDuplicate(w)}
                 onDelete={() => handleDelete(w)}
-                onMoveStart={(e) => handleMoveStart(e, w)}
+                onMoveStart={narrow ? undefined : (e) => start("move", e, w)}
                 style={{ height: "100%" }}
               />
               {/* Resize handle — pointer events, no browser drag ghost */}
-              {editMode && !w.config?.locked && (
+              {editMode && !narrow && !w.config?.locked && (
                 <div
                   style={{
                     position: "absolute",
@@ -753,15 +703,16 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
                     width: 20,
                     height: 20,
                     cursor: "nwse-resize",
+                    touchAction: "none",
                     zIndex: 10,
                   }}
-                  onPointerDown={(e) => handleResizeStart(e, w)}
+                  title="Drag to resize"
+                  onPointerDown={(e) => start("resize", e, w)}
                 />
               )}
             </div>
           );
-        });
-        })()}
+        })}
 
         {/* Empty state */}
         {widgets.length === 0 && (
@@ -1210,12 +1161,13 @@ const st = {
   },
   grid: {
     display: "grid",
-    gridTemplateColumns: `repeat(${GRID_COLS}, 1fr)`,  // default; overridden inline by effectiveCols
     gridAutoRows: `${ROW_HEIGHT}px`,
     gap: GAP,
-    padding: 16,
+    padding: PADDING,
     flex: 1,
     overflow: "auto",
+    // The browser would scroll along with the widgets that move, on top of what a drag scrolls.
+    overflowAnchor: "none",
     position: "relative",
   },
   gridEdit: {},

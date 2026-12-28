@@ -170,6 +170,54 @@ describe("DashboardCanvas", () => {
     expect(cell("Next").style.gridRow).toBe("span 3");
   });
 
+  describe("on a laptop, with the file tree beside it", () => {
+    const press = (el, type, x, y) => fireEvent(el, new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y }));
+
+    beforeEach(() => {
+      gridWidth = 940;
+      ctx.dashboard.settings = {};
+      ctx.dashboard.widgets = [
+        { id: "w1", widget_type: "text", title: "Wide", config: { content: "a" }, position: { x: 1, y: 1, w: 16, h: 5 } },
+        { id: "w2", widget_type: "text", title: "Beside", config: { content: "b" }, position: { x: 17, y: 1, w: 8, h: 5 } },
+      ];
+      vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(24 * 40 - 12 + 32);
+    });
+
+    const cell = (title) => screen.getByTitle(title).closest('[style*="grid-column"]');
+
+    it("keeps its 24 columns, and lets no widget cover another", async () => {
+      let saved;
+      ctx.updatePositions.mockReturnValue(new Promise((done) => { saved = done; }));
+      renderCanvas();
+      expect(cell("Wide").parentElement.style.gridTemplateColumns).toBe("repeat(24, minmax(0, 1fr))");
+
+      press(screen.getAllByTitle("Drag to move")[0], "pointerdown", 100, 100);
+      press(document, "pointermove", 100 + 8 * 40, 110);
+      expect(cell("Wide").style.gridColumn).toBe("9 / span 16");
+      expect(cell("Beside").style.gridColumn).toBe("1 / span 8");
+      press(document, "pointerup", 100 + 8 * 40, 110);
+      expect(ctx.updatePositions).toHaveBeenCalledWith([
+        { id: "w1", position: { x: 9, y: 1, w: 16, h: 5 } },
+        { id: "w2", position: { x: 1, y: 1, w: 8, h: 5 } },
+      ]);
+      // Where it was dropped, and not back where it came from, until the save is through.
+      expect(cell("Wide").style.gridColumn).toBe("9 / span 16");
+      await act(async () => saved(true));
+    });
+
+    it("puts it back on Escape, without leaving edit mode", () => {
+      renderCanvas();
+      press(screen.getAllByTitle("Drag to resize")[0], "pointerdown", 600, 300);
+      press(document, "pointermove", 600, 300 + 2 * 76);
+      expect(cell("Wide").style.gridRow).toBe("1 / span 7");
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      press(document, "pointerup", 600, 452);
+      expect(cell("Wide").style.gridRow).toBe("1 / span 5");
+      expect(ctx.updatePositions).not.toHaveBeenCalled();
+      expect(ctx.setEditMode).not.toHaveBeenCalled();
+    });
+  });
+
   it("links to the dashboard in the simple view where the project has it on", () => {
     localStorage.removeItem("havn_view");
     const { unmount } = renderCanvas();

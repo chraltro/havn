@@ -1,7 +1,8 @@
 import { copyText } from "./clipboard";
 import React, { useState, useMemo, useRef, useCallback, useEffect } from "react";
 import { typeDisplay, inferTypeDisplay, dbTypeToCategory, inferColumnType, TYPE_NUMBER, isIdentifierLikeName, TYPE_TEXT } from "./table/columnTypes";
-import { compareValues, downloadCSV, formatCell, numFmt } from "./table/cells";
+import { csvText, saveFile } from "./csv";
+import { columnStyle, compareValues, formatCell, formatNumber } from "./table/cells";
 import { buildGroupTree } from "./table/grouping";
 import { ruleColor, ruleStyle } from "./charts/rules";
 import { S } from "./table/styles";
@@ -92,6 +93,8 @@ export default function SortableTable({
       return base;
     });
   }, [columns, rows, columnTypes]);
+
+  const styles = useMemo(() => columns.map((_, i) => columnStyle(rows.map((r) => r[i]), colTypes[i])), [columns, rows, colTypes]);
 
   /* ─── derived: summary row (sum for numeric, count for text) ─── */
   const summaryRow = useMemo(() => {
@@ -304,7 +307,7 @@ export default function SortableTable({
     const selectedData = [...selectedRows].sort((a, b) => a - b).map((ri) => {
       return visibleCols.map((ci) => sortedRows[ri][ci]);
     });
-    downloadCSV(colNames, selectedData);
+    saveFile("export.csv", csvText(colNames, selectedData));
   }, [selectedRows, sortedRows, effectiveOrder, columns]);
 
   /* ─── close menus on outside click ─── */
@@ -533,7 +536,7 @@ export default function SortableTable({
   function renderCell(row, ci, rowIdx, isOddRow) {
     const value = row[ci];
     const ct = colTypes[ci];
-    const formatted = formatCell(value, ct);
+    const formatted = formatCell(value, ct, styles[ci]);
     const isCopied = copiedCell && copiedCell.row === rowIdx && copiedCell.col === ci;
     const isNumeric = ct === TYPE_NUMBER;
     const pinInfo = pinnedOffsets[ci];
@@ -631,7 +634,7 @@ export default function SortableTable({
             </td>
             {effectiveOrder.slice(1).map((ci) => (
               <td key={ci} style={{ ...S.td, color: "var(--havn-text-dim)", fontSize: 11, textAlign: colTypes[ci] === TYPE_NUMBER ? "right" : "left" }}>
-                {node.subtotals[ci] !== null ? numFmt.format(node.subtotals[ci]) : ""}
+                {node.subtotals[ci] !== null ? formatNumber(node.subtotals[ci], styles[ci]) : ""}
               </td>
             ))}
           </tr>
@@ -726,7 +729,7 @@ export default function SortableTable({
                 {showSelectCol && <td style={S.td} />}
                 {effectiveOrder.map((ci) => (
                   <td key={ci} style={{ ...S.td, textAlign: colTypes[ci] === TYPE_NUMBER ? "right" : "left", color: "var(--havn-text-secondary)" }}>
-                    {summaryRow[ci] !== null ? numFmt.format(summaryRow[ci]) : (ci === effectiveOrder[0] ? "Total" : "")}
+                    {summaryRow[ci] !== null ? formatNumber(summaryRow[ci], styles[ci]) : (ci === effectiveOrder[0] ? "Total" : "")}
                   </td>
                 ))}
               </tr>

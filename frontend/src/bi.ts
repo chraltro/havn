@@ -1,5 +1,6 @@
 /* What both views need to send someone into Power BI, Tableau or Excel. */
 import { api, request } from "./api";
+import { saveFile } from "./csv";
 
 export interface BiPostgres {
   enabled: boolean;
@@ -77,12 +78,6 @@ export async function downloadBiFile(path: string, fallbackName: string): Promis
     throw new Error(detail);
   }
   const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "");
-  const url = URL.createObjectURL(await res.blob());
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = named?.[1] ?? fallbackName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const file = await res.blob();
+  saveFile(named?.[1] ?? fallbackName, file, file.type);
 }

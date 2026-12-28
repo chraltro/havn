@@ -8,50 +8,51 @@ export function compareValues(a, b) {
   if (b === null) return -1;
   const numA = Number(a);
   const numB = Number(b);
-  if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
-  return String(a).localeCompare(String(b));
+  if (!isNaN(numA) && !isNaN(numB) && numA !== numB) return numA - numB;
+  return String(a).localeCompare(String(b), undefined, { numeric: true });
 }
 
 /* ───────────────── formatting helpers ───────────────── */
 
-export const numFmt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 });
 const dateFmt = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const dateFmtShort = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric" });
 
-export function formatCell(value, colType) {
-  if (value === null || value === undefined) return null;
-  if (colType === TYPE_NUMBER) {
-    const n = Number(value);
-    if (!isNaN(n)) return numFmt.format(n);
+const MIDNIGHT = /^\d{4}-\d{2}-\d{2}(?:[T ]00:00(?::00(?:\.0+)?)?)?$/;
+const padded = [0, 1, 2].map((n) => new Intl.NumberFormat(undefined, { minimumFractionDigits: n, maximumFractionDigits: 6 }));
+
+/**
+ * How the values of a column are written, the same for each: amounts keep their
+ * one or two decimals where one of them has any, and a column of days has no clock.
+ */
+export function columnStyle(values, colType) {
+  if (colType === TYPE_DATE) return { days: values.every((v) => v === null || v === undefined || MIDNIGHT.test(String(v))) };
+  if (colType !== TYPE_NUMBER) return {};
+  let digits = 0;
+  for (const v of values) {
+    const at = String(v ?? "").indexOf(".");
+    const n = at < 0 ? 0 : String(v).length - at - 1;
+    if (n > digits) digits = n;
+    if (digits > 2) return {};
   }
+  return { digits };
+}
+
+/** A number or its text, in the reader's way of writing them. Text holds more digits than a number can. */
+export const formatNumber = (value, { digits = 0 } = {}) => padded[digits].format(typeof value === "string" ? value.trim() : value);
+
+export function formatCell(value, colType, style) {
+  if (value === null || value === undefined) return null;
+  if (colType === TYPE_NUMBER && String(value).trim() !== "" && !isNaN(Number(value))) return formatNumber(value, style);
   if (colType === TYPE_DATE) {
-    const d = new Date(value);
-    if (!isNaN(d.getTime())) {
-      const s = String(value);
-      return s.includes("T") || s.includes(" ") ? dateFmt.format(d) : dateFmtShort.format(d);
-    }
+    const s = String(value);
+    // A day is a day wherever it is read: without a time it would be midnight in Greenwich, and the day before in America.
+    const day = !/[T ]/.test(s) || style?.days;
+    const d = new Date(day && MIDNIGHT.test(s) ? `${s.slice(0, 10)}T00:00:00` : value);
+    if (!isNaN(d.getTime())) return (day ? dateFmtShort : dateFmt).format(d);
   }
   if (colType === TYPE_BOOL) {
     const s = String(value).toLowerCase();
     return s === "true" || s === "1" ? "true" : "false";
   }
   return String(value);
-}
-
-/* ───────────────── CSV export helper ───────────────── */
-
-export function downloadCSV(columns, rows) {
-  const esc = (v) => {
-    const s = v === null || v === undefined ? "" : String(v);
-    return s.includes(",") || s.includes('"') || s.includes("\n") ? '"' + s.replace(/"/g, '""') + '"' : s;
-  };
-  const lines = [columns.map(esc).join(",")];
-  for (const row of rows) lines.push(row.map(esc).join(","));
-  const blob = new Blob([lines.join("\n")], { type: "text/csv" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "export.csv";
-  a.click();
-  URL.revokeObjectURL(url);
 }

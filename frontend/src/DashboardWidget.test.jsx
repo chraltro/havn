@@ -57,6 +57,18 @@ describe("DashboardWidget", () => {
     expect(screen.getByTitle("Revenue per month")).toBeInTheDocument();
   });
 
+  it("lets someone who only reads take the numbers, and leaves the rest to edit mode", () => {
+    ctx.editMode = false;
+    ctx.widgetData = { a1: { columns: ["n"], rows: [[5]], row_count: 1 } };
+    const widget = { id: "a1", widget_type: "table", title: "N", sql_query: "SELECT 5 AS n", config: {}, position: { h: 4 } };
+    renderWidget(widget).unmount();
+    renderWidget(widget);
+    fireEvent.click(screen.getByTitle(/Widget menu/));
+    expect(screen.getByRole("button", { name: "Export CSV" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+    for (const name of ["Edit", "Duplicate", "Lock", "Delete"]) expect(screen.queryByRole("button", { name })).toBeNull();
+  });
+
   it("says which dates a figure with no time axis is added up over", () => {
     const answer = { id: "a2", widget_type: "chart", chart_type: "hbar", title: "", sql_query: null, source: "answer", source_ref: "per-city", config: {}, position: { h: 4 } };
     const tile = { title: "Revenue per city", in_period: true, grain: null, from: "2025-12-01", to: "2026-12-01" };
