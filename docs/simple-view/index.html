@@ -3984,8 +3984,9 @@ chosen under "Another period" is asked for when it is chosen.</p>
 <h3 id="on-a-big-screen">On a big screen<a class="headerlink" href="#on-a-big-screen" title="Permanent link">&para;</a></h3>
 <p>"Show on a big screen" fills the screen with the tiles and nothing else, six at
 a time at most. Arrow keys, space or a tap go to the next ones, <code>D</code> switches
-between light and dark, and Escape ends it. The numbers are read again every
-five minutes.</p>
+between light and dark, and Escape ends it. "Turn pages automatically" goes to
+the next tiles every 20 seconds, for a screen on a wall, and is remembered in
+that browser. The numbers are read again every five minutes.</p>
 <h3 id="on-the-front-page">On the front page<a class="headerlink" href="#on-the-front-page" title="Permanent link">&para;</a></h3>
 <p>"Show on the front page", under "Change", puts a dashboard there for everyone in
 the workspace. Until someone has chosen, it is the first one made that has an
@@ -4012,16 +4013,17 @@ the dashboard and in the menu of its card in the list leads back here.</p>
 <ul>
 <li>The title of a chart, its SQL, and the settings of the chart: colours, numbers
   at the marks, grid, legend, lines at a value, the titles and ends of the axes.</li>
-<li>The chart type. A widget with SQL of its own is drawn as the type it has. A
-  tile that shows a saved answer takes the nearest of the forms above: an area
-  chart is a line here, a donut a pie, a waterfall columns. A type its numbers
-  cannot take, such as a pie of months, gives the form havn would have picked.</li>
+<li>The chart type. A donut there is a donut here, and so for every type the editor
+  has: both views draw with the same components and the same numbers. A type the
+  numbers do not fit, such as a pie where some are below zero, is shown as
+  something they do fit, the same in both views, and the engineer view says so
+  under the title.</li>
 <li>The order and the width. Tiles are read page by page, row by row from the top,
   and a widget wider than half the grid is a wide tile. Exact places and heights
   are not kept here, since this page has its own grid and fits a phone.</li>
 </ul>
-<p>What stays in the engineer view: the filter bar, cross-filtering, images and
-dividers, the canvas colour, and pages as tabs. A widget with SQL of its own
+<p>What stays in the engineer view: the filter bar, cross-filtering, dividers,
+the canvas colour, and pages as tabs. A widget with SQL of its own
 that uses a parameter is shown with the parameter's default. Without a period
 column it does not follow the period chosen here, and the tile says so.</p>
 <h2 id="who-can-do-what">Who can do what<a class="headerlink" href="#who-can-do-what" title="Permanent link">&para;</a></h2>

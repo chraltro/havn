@@ -3100,10 +3100,10 @@ source mapping against a written-out expectation. See
 <p>The web UI, the login page and published dashboards load their scripts, styles,
 fonts and images from the havn server, so they work without internet access and
 make no request to a third party of their own accord. The editor (Monaco) and
-the font files are served from the build. An image widget on a dashboard loads
-whatever URL its author entered, and requests you configure yourself
-(connectors, alert webhooks, the language model of <code>havn ask</code> and the simple
-view) go where you point them.</p>
+the font files are served from the build. An image widget on a dashboard keeps
+the file its author chose, or loads whatever URL they entered, and requests you
+configure yourself (connectors, alert webhooks, the language model of <code>havn ask</code>
+and the simple view) go where you point them.</p>
 <p>The interactive API pages are the exception: <code>/docs</code> loads Swagger UI from
 <code>cdn.jsdelivr.net</code>, <code>/redoc</code> loads ReDoc from there and fonts from
 <code>fonts.googleapis.com</code>, and both load an icon from <code>fastapi.tiangolo.com</code>.

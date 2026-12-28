@@ -2954,8 +2954,13 @@ has a signed-in link.</p>
   (KPIs and tables) and the PNG is left out with a note in the email. The
   Reports page says which mode the server is in.</li>
 </ul>
-<p>Bar, column, line, area, pie, donut and scatter charts are drawn; other chart
-types appear as tables.</p>
+<p>Every chart type is drawn as the dashboard draws it, with the settings, colors
+and number formats of the widget. A chart that the rows hold too little for, such
+as a radar of one row, appears as a table.</p>
+<p>A picture chosen from a file is in the email and, with matplotlib, in the PDF.
+SVG files are left out, and a picture given by its address is only in the email.</p>
+<p>A report follows the language of the simple view (<code>simple_view.locale</code>) where
+that is turned on, and is in English otherwise.</p>
 <h2 id="cli">CLI<a class="headerlink" href="#cli" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>havn<span class="w"> </span>reports<span class="w"> </span>list<span class="w">                         </span><span class="c1"># name, dashboard, schedule, owner, last result</span>
 havn<span class="w"> </span>reports<span class="w"> </span>send<span class="w"> </span><span class="s2">"Daily sales"</span><span class="w">           </span><span class="c1"># deliver now, as the owner</span>

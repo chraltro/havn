@@ -4270,7 +4270,7 @@ havn<span class="w"> </span>promote<span class="w"> </span>notebooks/explore.dpn
 </code></pre></div>
 <p>This validates:</p>
 <ul>
-<li>SQL syntax and <code>@config</code> keys</li>
+<li>SQL syntax and <code>@config</code> keys, with a warning for a directive behind <code>--</code>: <code>-- @pii email</code> is a comment and protects nothing</li>
 <li>Extracted and explicit <code>@depends_on</code> references resolve to known models, seeds, or sources</li>
 <li>Column references against known upstream table schemas</li>
 <li>Inline assertions against live data (if a warehouse exists)</li>

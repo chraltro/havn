@@ -3880,7 +3880,7 @@
 </tbody>
 </table>
 <h3 id="get-apistreamevents">GET /api/stream/events<a class="headerlink" href="#get-apistreamevents" title="Permanent link">&para;</a></h3>
-<p>Sends everything from event number <code>from_event</code>, then each new event, until the run ends with <code>complete</code>. When nothing happens, <code>: keepalive</code> comes every 15 seconds.</p>
+<p>Sends everything from event number <code>from_event</code>, then each new event, until the run ends with <code>complete</code>. When nothing happens, <code>: keepalive</code> comes every 15 seconds. As in the run history, row counts and error texts are kept back for a table a mask or a row policy applies to.</p>
 <h3 id="get-apistreamactive">GET /api/stream/active<a class="headerlink" href="#get-apistreamactive" title="Permanent link">&para;</a></h3>
 <p><code>{running, operation, operation_label, stream_name, started_at, total_events, finished, status, duration_seconds}</code>. A run without a sign of life for 10 minutes is no longer shown as running.</p>
 <h3 id="post-apistreamcancel">POST /api/stream/cancel<a class="headerlink" href="#post-apistreamcancel" title="Permanent link">&para;</a></h3>
@@ -4597,7 +4597,7 @@
 <td>POST</td>
 <td><code>/api/dashboards/{dashboard_id}/widgets</code></td>
 <td>write</td>
-<td>Add a widget. Body: <code>widget_type</code>, <code>position</code>, <code>chart_type?</code>, <code>title?</code>, <code>sql_query?</code>, <code>config?</code>, <code>filters?</code>, <code>cache_ttl?</code>, <code>sort_order?</code></td>
+<td>Add a widget. Body: <code>widget_type</code>, <code>position</code>, <code>chart_type?</code>, <code>title?</code>, <code>sql_query?</code>, <code>config?</code>, <code>filters?</code>, <code>cache_ttl?</code>, <code>sort_order?</code>, <code>source?</code>, <code>source_ref?</code>, and <code>id?</code> to bring a deleted widget back under its old id</td>
 </tr>
 <tr>
 <td>PUT</td>
@@ -4627,7 +4627,7 @@
 <td>POST</td>
 <td><code>/api/dashboards/{dashboard_id}/query-batch</code></td>
 <td>read</td>
-<td>Run all of them. Body: <code>filters?</code>, <code>parameters?</code></td>
+<td>Run all of them, or those in <code>widgets?</code>. Body: <code>filters?</code>, <code>parameters?</code>, <code>fresh?</code>. Each result has <code>duration_ms</code> and <code>read_at</code></td>
 </tr>
 <tr>
 <td>DELETE</td>
@@ -5929,7 +5929,7 @@
 <td>POST</td>
 <td><code>/api/project/clear-sample</code></td>
 <td>write</td>
-<td>Turn the sample project into an empty one. It deletes the same files as <a href="../cli-reference/#havn-clear"><code>havn clear</code></a></td>
+<td>Turn the sample project into an empty one. It deletes the same files as <a href="../cli-reference/#havn-clear"><code>havn clear</code></a>. 409 when the project has files of its own, when the warehouse holds accounts, and while something is running</td>
 </tr>
 <tr>
 <td>GET</td>
