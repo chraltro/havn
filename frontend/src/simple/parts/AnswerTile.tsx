@@ -1,3 +1,4 @@
+import Waiting from "../../Waiting";
 import TimeChart from "../../charts/TimeChart";
 import { useCopy } from "../context";
 import { when } from "../format";
@@ -49,7 +50,7 @@ function SmallChart({ answer }: { answer: AnswerCard }) {
 }
 
 /** A saved answer on the front page: the number, one sentence, its chart in small, and whether it is checked. */
-export default function AnswerTile({ answer, checking }: { answer: AnswerCard; checking: boolean }) {
+export default function AnswerTile({ answer, pending, checking }: { answer: AnswerCard; pending?: boolean; checking: boolean }) {
   const { locale, t } = useCopy();
   const { headline, preview } = answer;
   const line = checksLine(locale, answer.checks, answer.status, checking);
@@ -60,7 +61,9 @@ export default function AnswerTile({ answer, checking }: { answer: AnswerCard; c
         <h2>
           <Link href={href}>{answer.title}</Link>
         </h2>
-        {headline && headline.value !== null ? (
+        {pending ? (
+          <Waiting label={t("state.loading")} />
+        ) : headline && headline.value !== null ? (
           <>
             <Figure headline={headline} />
             <p className="sv-cap">{headlineSentence(locale, headline, preview?.columns ?? [], true)}</p>

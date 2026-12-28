@@ -137,11 +137,13 @@ def test_it_publishes_the_same(client, mode):
     assert by_title(page["widgets"], got) == by_title(page["widgets"], was["results"])
 
 
-def test_the_report_reads_the_same(client):
-    from havn.engine import reports
+def test_the_report_reads_the_same(client, monkeypatch):
+    from havn.engine import report_render, reports
     from havn.engine.governed_query import QueryIdentity
     from havn.server.deps import _get_config, _get_shared_conn
 
+    # The words were saved from a report whose charts are tables, as they are where matplotlib is not installed.
+    monkeypatch.setattr(report_render, "charts_available", lambda *a: False)
     ok(client.get("/api/dashboards"))
     conn = _get_shared_conn().cursor()
     report = {"id": "r", "name": "Weekly", "dashboard_id": DASHBOARD, "filters": {}, "parameters": {}, "formats": ["csv"]}

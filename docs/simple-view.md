@@ -550,8 +550,9 @@ chosen under "Another period" is asked for when it is chosen.
 
 "Show on a big screen" fills the screen with the tiles and nothing else, six at
 a time at most. Arrow keys, space or a tap go to the next ones, `D` switches
-between light and dark, and Escape ends it. The numbers are read again every
-five minutes.
+between light and dark, and Escape ends it. "Turn pages automatically" goes to
+the next tiles every 20 seconds, for a screen on a wall, and is remembered in
+that browser. The numbers are read again every five minutes.
 
 ### On the front page
 
@@ -594,8 +595,8 @@ What is changed there shows here the next time the page is loaded:
   and a widget wider than half the grid is a wide tile. Exact places and heights
   are not kept here, since this page has its own grid and fits a phone.
 
-What stays in the engineer view: the filter bar, cross-filtering, images and
-dividers, the canvas colour, and pages as tabs. A widget with SQL of its own
+What stays in the engineer view: the filter bar, cross-filtering, dividers,
+the canvas colour, and pages as tabs. A widget with SQL of its own
 that uses a parameter is shown with the parameter's default. Without a period
 column it does not follow the period chosen here, and the tile says so.
 

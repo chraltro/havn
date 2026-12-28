@@ -155,6 +155,25 @@ describe("DashboardCanvas", () => {
     await waitFor(() => expect(ctx.saveDashboard).toHaveBeenCalledWith({ settings: { pages: [PAGES[0]] } }));
   });
 
+  it("brings a widget that was added into view, and not the ones of a page that is opened", async () => {
+    const seen = vi.fn();
+    Element.prototype.scrollIntoView = function () { seen(this.dataset.widgetId); };
+    const all = ctx.dashboard.widgets;
+    const show = () => (
+      <DashboardContext.Provider value={ctx}>
+        <DashboardCanvas onBack={() => {}} onEditWidget={() => {}} />
+      </DashboardContext.Provider>
+    );
+    ctx = { ...ctx, dashboard: { ...ctx.dashboard, widgets: all.slice(0, 1) } };
+    const view = render(show());
+    fireEvent.click(screen.getByRole("button", { name: "Ops" }));
+    expect(seen).not.toHaveBeenCalled();
+    ctx = { ...ctx, dashboard: { ...ctx.dashboard, widgets: all } };
+    view.rerender(show());
+    expect(seen.mock.calls).toEqual([["w2"]]);
+    delete Element.prototype.scrollIntoView;
+  });
+
   it("stacks narrow widgets across their full height in grid rows", () => {
     gridWidth = 500;
     ctx.dashboard.settings = {};

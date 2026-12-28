@@ -250,13 +250,15 @@ def built_at(conn, answer: dict) -> Any:
 
 def current_checks(conn, project_dir: Path, answer: dict, metrics: dict) -> dict:
     """The answer's stored checks, made again when its models were built after them."""
+    from havn.engine.wizard.parts import sources_now
     from havn.engine.wizard.reconcile import reconcile
 
     stored = answers.load_checks(project_dir, answer["slug"])
     built = answers.built_at(conn, list(answer.get("models") or []))
     if stored.get("checked_at") and stored.get("built_at") == built:
         return stored
-    checks = reconcile(conn, answers.as_plan(answer), metrics, seed=str(answer.get("session_id") or answer["slug"]))
+    checks = reconcile(conn, answers.as_plan(answer), metrics, seed=str(answer.get("session_id") or answer["slug"]),
+                       sources=sources_now(conn, project_dir))
     return answers.save_checks(project_dir, answer["slug"], checks, built=built)
 
 

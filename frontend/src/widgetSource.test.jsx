@@ -14,7 +14,7 @@ vi.mock("./api", () => ({
 const { default: DashboardContext } = await import("./DashboardContext");
 const { default: DashboardWidget } = await import("./DashboardWidget");
 const { default: WidgetEditor } = await import("./WidgetEditor");
-const { describedBy, hasQuery } = await import("./widgetSource");
+const { describedBy, hasQuery, widgetName } = await import("./widgetSource");
 
 const ANSWER = {
   id: "w1", widget_type: "kpi", chart_type: null, title: "", sql_query: null, source: "answer", source_ref: "gross_margin",
@@ -81,5 +81,16 @@ describe("a widget that shows a saved answer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(ctx.updateWidget).toHaveBeenCalled());
     expect(ctx.updateWidget.mock.calls[0][1]).toMatchObject({ source: "sql", sql_query: "SELECT 1" });
+  });
+});
+
+describe("what a widget is called", () => {
+  it("is its title, what it shows, or its kind in words", () => {
+    expect(widgetName({ title: "Sales", widget_type: "chart" }, "Other")).toBe("Sales");
+    expect(widgetName({ title: "", widget_type: "chart" }, "Revenue")).toBe("Revenue");
+    expect(widgetName({ widget_type: "chart", chart_type: "donut" })).toBe("Donut chart");
+    expect(widgetName({ widget_type: "chart", chart_type: "gone" })).toBe("Chart");
+    expect(widgetName({ widget_type: "text" })).toBe("Note");
+    expect(widgetName({ widget_type: "divider" })).toBe("Line");
   });
 });

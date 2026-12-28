@@ -1,10 +1,11 @@
 import { useMemo } from "react";
 import Bars from "./Bars";
 import { builtLabel, nameOf, numberIn } from "./columns";
-import { decimals, valueText, type Locale } from "./format";
+import { decimals, type Locale } from "./format";
 import SavedChart, { withoutNulls, type SavedConfig } from "./SavedChart";
 import { word as say } from "./words";
 import SeriesChart, { type SeriesOf } from "./SeriesChart";
+import { numbersOf } from "./style";
 import { everyPeriod, type Point } from "./TimeChart";
 import type { Cell, Row } from "./types";
 
@@ -90,14 +91,16 @@ export default function WidgetChart({ type, data, config, name = "", locale = "e
     const word = (n: string) => own._visual?.columnDisplayNames?.[n] || n;
     if (type === "hbar") {
       const others = series.slice(1);
+      const chosen = own.decimalPrecision != null || (!!own.numberFormat && own.numberFormat !== "auto");
       const beside = others.map((_, i) => decimals(rows.map((r) => Number(r[i + 2]) || 0), others[i].unit));
       return (
         <div style={fill ? { flex: 1, minHeight: 0, overflowY: "auto" } : undefined}>
           <Bars
             rows={rows.map((r) => [r[0] === null ? null : String(r[0]), r[1] === null ? null : Number(r[1])])}
-            aside={rows.map((r) => others.map((s, i) => (r[i + 2] === null ? "" : valueText(locale, Number(r[i + 2]), s.unit, beside[i]))).join(", "))}
+            aside={rows.map((r) => others.map((s, i) => (r[i + 2] === null ? "" : numbersOf(locale, own, s.unit, beside[i]).value(Number(r[i + 2])))).join(", "))}
             caption={say(locale, "beside", { first: word(series[0].name), others: others.map((s) => word(s.name)).join(", ") })}
             unit={series[0].unit === "%" ? "%" : null}
+            write={chosen ? numbersOf(locale, own, series[0].unit === "%" ? "%" : null).value : undefined}
             color={config?.seriesColors?.[series[0].name] ?? (Array.isArray(config?.palette) ? config.palette[0] : undefined)}
             colors={config?.seriesColors}
             lines={config?.referenceLines}

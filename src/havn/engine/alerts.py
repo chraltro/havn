@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -96,6 +97,23 @@ def send_alert(
     return results
 
 
+#: Slack refuses a whole message when one of its sections is longer than 3,000 characters.
+SLACK_SECTION = 2900
+
+
+def slack_text(text: Any, limit: int = SLACK_SECTION) -> str:
+    """``text`` as Slack shows it as written.
+
+    Slack reads ``<...>`` as a link or as a call to everyone in the channel, and drops what is neither.
+    """
+    return _slack_cut(str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"), limit)
+
+
+def _slack_cut(text: str, limit: int) -> str:
+    # Between characters: half of an "&lt;" would be shown as it is.
+    return text if len(text) <= limit else re.sub(r"&[a-z]*$", "", text[: limit - 1]) + "\u2026"
+
+
 def _send_slack(alert: Alert, config: AlertConfig) -> None:
     """Send a Slack message via incoming webhook."""
     if not config.slack_webhook_url:
@@ -116,27 +134,26 @@ def _send_slack(alert: Alert, config: AlertConfig) -> None:
             "type": "section",
             "text": {
                 "type": "mrkdwn",
-                "text": f"{emoji} *{alert.alert_type.replace('_', ' ').title()}*\n{alert.message}",
+                "text": f"{emoji} *{alert.alert_type.replace('_', ' ').title()}*\n{slack_text(alert.message, SLACK_SECTION - 100)}",
             },
         },
     ]
 
-    if alert.details:
-        detail_lines = []
-        for k, v in alert.details.items():
-            detail_lines.append(f"*{k}:* {v}")
+    # What the message already says at length is not said again under it.
+    detail_lines = [f"*{k}:* {slack_text(v, 500)}" for k, v in alert.details.items() if len(str(v)) < 40 or str(v) not in alert.message]
+    if detail_lines:
         blocks.append({
             "type": "section",
             "text": {
                 "type": "mrkdwn",
-                "text": "\n".join(detail_lines),
+                "text": _slack_cut("\n".join(detail_lines), SLACK_SECTION),
             },
         })
 
     blocks.append({
         "type": "context",
         "elements": [
-            {"type": "mrkdwn", "text": f"havn | {alert.target} | {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"}
+            {"type": "mrkdwn", "text": f"havn | {slack_text(alert.target, 200)} | {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"}
         ],
     })
 
@@ -164,6 +181,8 @@ def _send_webhook(alert: Alert, config: AlertConfig) -> None:
     """Send a generic webhook notification."""
     if not config.webhook_url:
         raise ValueError("No webhook URL configured")
+    if not config.webhook_url.lower().startswith(("https://", "http://")):
+        raise ValueError("Webhook URL must be an http(s) URL")
 
     payload = json.dumps({
         "alert_type": alert.alert_type,

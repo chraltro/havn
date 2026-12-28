@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React from "react";
 import { render, screen, fireEvent, act, within } from "@testing-library/react";
-import source from "./WidgetEditor.jsx?raw";
+import editor from "./WidgetEditor.jsx?raw";
+import stills from "./StillForm.jsx?raw";
+
+const source = editor + stills;
 
 vi.mock("./api", () => ({
   api: { listTables: vi.fn(), describeTable: vi.fn(), sampleTable: vi.fn(), runQuery: vi.fn() },
@@ -54,7 +57,7 @@ describe("the widget editor in Norwegian", () => {
   beforeEach(() => localStorage.setItem(LANGUAGE_KEY, "nb"));
 
   it("says its headings, buttons and choices in Norwegian", async () => {
-    await renderEditor(SQL_CHART);
+    await renderEditor({ ...SQL_CHART, sql_query: " " });
     expect(screen.getByRole("heading", { name: "Rediger flis" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Lagre endringene" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Avbryt" })).toBeInTheDocument();
@@ -169,7 +172,7 @@ describe("the Norwegian texts", () => {
   });
 
   it("are plain: no dash for a pause, no slanted type, none of the words that sell", () => {
-    for (const nb of Object.values(NB).filter((text) => !text.includes("markdown"))) {
+    for (const nb of Object.values(NB).filter((text) => !text.includes("**"))) {
       expect(nb).not.toMatch(/[\u2014\u2013]|<i>|<em>|\*/);
       expect(nb.toLowerCase()).not.toMatch(/sømløs|banebrytende|skreddersydd|neste nivå/);
     }

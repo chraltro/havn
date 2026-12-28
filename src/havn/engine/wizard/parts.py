@@ -478,3 +478,11 @@ def source_map(project_dir: Path, models: list, columns: dict[str, set[str]]) ->
     out.queries = {n: m.query for n, m in by_name.items()
                    if n.split(".")[0] not in SOURCE_SCHEMAS and not getattr(m, "is_python", False)}
     return out
+
+
+def sources_now(conn, project_dir: Path, config: Any = None) -> SourceMap:
+    """:func:`source_map` of the project as it stands, for the warehouse ``conn`` reads."""
+    from havn.engine.transform.discovery import discover_all_models
+    from havn.engine.wizard import warehouse
+
+    return source_map(project_dir, discover_all_models(project_dir, config), warehouse.source_columns(conn))

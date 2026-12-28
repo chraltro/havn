@@ -1,4 +1,5 @@
 import { UNSIGNED_ZERO, dateFormat, decimals as shared, spanText, valueText } from "../charts/format";
+import { isCode } from "../table/totals";
 import { tr } from "./strings";
 import type { Column, Locale, ReportPeriod } from "./types";
 
@@ -14,11 +15,6 @@ function numberFormat(locale: Locale, min: number, max: number) {
 
 export function isNumeric(type = ""): boolean {
   return /^(U?(TINY|SMALL|BIG|HUGE)INT|U?INTEGER|DECIMAL|DOUBLE|FLOAT|REAL)/i.test(type);
-}
-
-/** Whether `name` identifies a row and is not an amount: 2026 invoices and invoice 2026 read differently. */
-function isIdentifier(name = "") {
-  return /(^|_)(id|number|no|nr|code)$/i.test(name);
 }
 
 export const whole = (locale: Locale, v: number) => numberFormat(locale, 0, 0).format(v);
@@ -153,7 +149,7 @@ const SORTING = /^\d{1,2}[.:)]?\s+(?=[^\d\s])/;
 export function cell(locale: Locale, v: unknown, column: Column, places?: number): string {
   if (v === null || v === undefined) return "";
   if (typeof v === "boolean") return tr(locale, v ? "value.yes" : "value.no");
-  if (typeof v === "number") return isIdentifier(column.name) ? String(v) : amount(locale, v, column.type, places);
+  if (typeof v === "number") return isCode(column.name, [v]) ? String(v) : amount(locale, v, column.type, places);
   // DuckDB sends decimals as text, so as not to round them.
   if (typeof v === "string" && isNumeric(column.type) && v.trim() && v.length < 17 && Number.isFinite(Number(v))) return cell(locale, Number(v), column, places);
   const text = column.numbered ? String(v).replace(SORTING, "") : String(v);

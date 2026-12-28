@@ -308,6 +308,8 @@ export interface Home {
   /** Ready questions that have no saved answer yet, as a person asks them. */
   ready?: { id: string; text: string }[];
   answers: AnswerCard[];
+  /** The answers' numbers are still to come. */
+  pending?: boolean;
   open_sessions: { id: string; kind: string; state: string; updated_at: string; about?: string | null }[];
   /** Drafts a schedule made that nobody has prepared yet. */
   review?: (ReportCard & { refresh_failed: boolean })[];

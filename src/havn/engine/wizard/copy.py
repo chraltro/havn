@@ -22,8 +22,8 @@ COPY: dict[str, dict[str, str]] = {
     "report.open": {"nb": "Åpne rapporten", "en": "Open the report"},
     "report.describe": {"nb": "Hva skal rapporten handle om?", "en": "What should the report be about?"},
     "report.describe_placeholder": {
-        "nb": "For eksempel: styrerapport for tredje kvartal om lønnsomhet",
-        "en": "For example: board report on profitability for the third quarter",
+        "nb": "Styrerapport for tredje kvartal",
+        "en": "Board report for the third quarter",
     },
     "report.nothing": {
         "nb": "En rapport viser tall fra dataene dine. Koble til en datakilde først.",
@@ -602,8 +602,8 @@ COPY: dict[str, dict[str, str]] = {
     # --- new_question --------------------------------------------------------
     "goal.title": {"nb": "Hva vil du vite?", "en": "What do you want to know?"},
     "goal.placeholder": {
-        "nb": "Skriv det med egne ord, for eksempel: snittbeløp per faktura per kunde",
-        "en": "Say it in your own words, for example: average invoice amount per customer",
+        "nb": "Snittbeløp per faktura per kunde",
+        "en": "Average invoice amount per customer",
     },
     "goal.no_source": {
         "nb": "Ingen data er koblet til ennå. Koble til en datakilde før du stiller et spørsmål.",
@@ -637,8 +637,8 @@ COPY: dict[str, dict[str, str]] = {
     "change.unchanged": {"nb": "Svaret du hadde, er ikke endret.", "en": "The answer you had has not changed."},
     "follow_up.title": {"nb": "Hva vil du endre eller vite mer om?", "en": "What do you want to change or know more about?"},
     "follow_up.placeholder": {
-        "nb": "For eksempel: per år i stedet, eller hvilke kunder står bak?",
-        "en": "For example: per year instead, or which customers are behind it?",
+        "nb": "For eksempel: per år i stedet",
+        "en": "For example: per year instead",
     },
     "follow_up.back": {"nb": "Tilbake til svaret", "en": "Back to the answer"},
     "instead.failed": {"nb": "Det lot seg ikke regne ut", "en": "It could not be calculated"},
@@ -658,8 +658,8 @@ COPY: dict[str, dict[str, str]] = {
     "result.confirm": {"nb": "Dette stemmer", "en": "This is right"},
     "result.wrong": {"nb": "Endre noe", "en": "Change something"},
     "result.placeholder": {
-        "nb": "Hva er feil, eller hva skal være annerledes? For eksempel: per år i stedet",
-        "en": "What is wrong, or what should be different? For example: per year instead",
+        "nb": "For eksempel: per år i stedet",
+        "en": "For example: per year instead",
     },
     "result.replace": {"nb": "Erstatt svaret", "en": "Replace the answer"},
     "result.keep_both": {"nb": "Behold begge", "en": "Keep both"},
@@ -812,8 +812,8 @@ COPY: dict[str, dict[str, str]] = {
     # --- dashboards ---------------------------------------------------------
     "dashboard.title": {"nb": "Hva skal dashbordet vise?", "en": "What should the dashboard show?"},
     "dashboard.placeholder": {
-        "nb": "For eksempel: hvordan det går med lønnsomheten, og hvem som skylder oss penger",
-        "en": "For example: how our profit is doing, and who owes us money",
+        "nb": "Lønnsomhet, og hvem som skylder oss penger",
+        "en": "Profit, and who owes us money",
     },
     "dashboard.nothing": {
         "nb": "Et dashbord viser tall fra dataene dine. Koble til en datakilde først.",
@@ -885,8 +885,8 @@ COPY: dict[str, dict[str, str]] = {
     # --- changing a dashboard in words --------------------------------------
     "change.ask": {"nb": "Hva vil du endre eller legge til?", "en": "What do you want to change or add?"},
     "change.placeholder": {
-        "nb": "For eksempel: legg til lønn per kvartal, og vis marginen som linje",
-        "en": "For example: add wages per quarter, and show the margin as a line",
+        "nb": "Legg til lønn per kvartal",
+        "en": "Add wages per quarter",
     },
     "change.propose": {"nb": "Vis hva som blir endret", "en": "Show what will change"},
     "change.proposing": {"nb": "Finner ut hva som skal endres", "en": "Working out what to change"},
@@ -1096,8 +1096,8 @@ COPY: dict[str, dict[str, str]] = {
               "You see what would be made before anything is saved or sent.",
     },
     "export.describe_placeholder": {
-        "nb": "Alle kunder med omsetning i år, som Excel-fil, sortert etter omsetning",
-        "en": "Every customer with this year's revenue, as an Excel file, sorted by revenue",
+        "nb": "Alle kunder med omsetning i år, som Excel",
+        "en": "Every customer with this year's revenue, in Excel",
     },
     "export.nothing": {
         "nb": "Det er ingen data å eksportere ennå. Koble til en datakilde først.",
@@ -1110,8 +1110,8 @@ COPY: dict[str, dict[str, str]] = {
     "export.say_change": {"nb": "Skriv hva som skal endres.", "en": "Say what should change."},
     "export.change_title": {"nb": "Hva skal endres i {title}?", "en": "What should change in {title}?"},
     "export.change_placeholder": {
-        "nb": "Ta med e-postadresse, og bare kunder fra i år",
-        "en": "Include the e-mail address, and only this year's customers",
+        "nb": "Ta med e-postadressen",
+        "en": "Include the e-mail address",
     },
     "export.writing": {"nb": "Lager eksporten", "en": "Making the export"},
     "task.write_export": {"nb": "Setter opp eksporten", "en": "Setting up the export"},

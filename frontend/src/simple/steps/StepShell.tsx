@@ -104,7 +104,7 @@ export default function StepShell(props: ShellProps) {
       {ask ? (
         <div className="sv-panel">
           <Field
-            field={{ name: "text", label: ask.label, placeholder: step.free_text.placeholder ?? undefined }}
+            field={{ name: "text", type: "sentence", label: ask.label, placeholder: step.free_text.placeholder ?? undefined }}
             value={text}
             onChange={setText}
             disabled={off}

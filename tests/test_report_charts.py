@@ -158,7 +158,7 @@ def test_the_cells_of_a_column_are_written_the_same_way():
     assert render.headings(w) == ["Invoice date", "Customer id", "Net amount", "How many", "Paid"]
     cells, numbers = render.table_cells(w, rows, "nb")
     assert cells[0] == ["5.1.2026", "20260114", "289\u00a0615,00", "3", "Ja"]
-    assert cells[2] == ["", "", "\u2212429,00", "", ""] and numbers == [False, True, True, True, False]
+    assert cells[2] == ["", "", "\u2212429,00", "", ""] and numbers == [False, False, True, True, False]
     assert render.table_cells(w, rows, "en")[0][1] == ["2026-02-07", "20260115", "72,120.15", "12", "No"]
     months = {"columns": ["month", "n"]}
     assert render.table_cells(months, [[m, 1] for m in MONTHS[:3]], "en")[0][0] == ["Jan 2026", "1"]
@@ -173,3 +173,149 @@ def test_an_amount_and_a_percentage_by_name_are_bars_with_the_percentage_after_t
 
 def test_the_text_only_pdf_keeps_the_minus():
     assert render._pdf_escape("\u2212429,00") == "-429,00"
+
+
+def test_number_labels_as_percentages_and_where_they_stand():
+    def said(kind, columns, rows, **config):
+        return [t for t in texts(drawn(widget(kind, columns, rows, showDataLabels=True, **config))) if "%" in t]
+
+    one = [["a", 30], ["b", 50], ["c", 20]]
+    assert said("bar", ["who", "n"], one, dataLabelFormat="percent") == ["30%", "50%", "20%"]
+    assert said("line", ["who", "n"], one, dataLabelFormat="both") == ["30 (30%)", "50 (50%)", "20 (20%)"]
+    assert said("stacked", ["who", "n", "m"], [["a", 30, 10], ["b", 50, 50]], dataLabelFormat="percent") == ["75%", "50%", "25%", "50%"]
+    inside = {t.get_text(): t.xy[1] for t in drawn(widget("bar", ["who", "n"], one, showDataLabels=True, dataLabelPosition="center")).axes[0].texts}
+    assert inside == {"30": 15, "50": 25, "20": 10}
+
+
+def test_a_currency_someone_chose_is_that_of_the_amounts():
+    tile = {"grain": "month", "series": [{"name": "income", "unit": "kr", "panel": 0, "mark": "column"},
+                                         {"name": "margin", "unit": "%", "panel": 1, "mark": "line"}]}
+    said = texts(drawn(widget("combo", ["month", "income", "margin"], [[MONTHS[0], 12000, 34.5], [MONTHS[1], 15000, 36]], tile,
+                              numberFormat="currency", currency="EUR", showDataLabels=True)))
+    assert "income (EUR)" in said and "34.5%" in said
+    assert not [t for t in said if "34.5" in t and "EUR" in t]
+    several = texts(drawn(widget("grouped", ["who", "n", "m"], [["a", 1, 2], ["b", 3, 4]], numberFormat="currency", currency="EUR")))
+    assert "EUR" in several
+    assert "n (EUR)" in [t.lower().replace("eur", "EUR") for t in texts(drawn(widget("bar", ["who", "n"], [["a", 1], ["b", 3]], numberFormat="currency", currency="EUR")))]
+
+
+def test_a_target_past_the_longest_lying_bar_is_on_the_chart():
+    fig = drawn(widget("hbar", ["who", "n"], [["a", 30], ["b", 50]], referenceLines=[{"value": 90, "label": "Target"}]))
+    low, high = fig.axes[0].get_xlim()
+    assert low <= 0 and high >= 90
+
+
+def test_the_simple_view_is_told_that_a_pie_says_only_its_amounts():
+    from havn.engine.dashboards.look import details_of
+
+    assert details_of({"dataLabelFormat": "value"}, "chart", "bars", "donut") == {"dataLabelFormat": "value"}
+    assert details_of({"dataLabelFormat": "value"}, "chart", "bars", "hbar") == {}
+
+
+def _report(*widgets, **more):
+    return {"title": "Weekly", "generated_at": "2026-01-05T08:00:00", "freshness": {}, **more,
+            "widgets": [{"id": str(i), "config": {}, **w} for i, w in enumerate(widgets)]}
+
+
+def _table(**config):
+    return {"widget_type": "table", "title": "Customers", "columns": ["customer_no", "name", "amount", "margin_pct", "year"],
+            "rows": [[1001, "Nord", 1200.5, 10, 2025], [1002, "Sør", 300.25, None, 2026]], "row_count": 2, "config": config}
+
+
+def test_a_table_in_a_report_adds_up_what_adds_up():
+    data = _report(_table(showSummary=True))
+    assert render.table_totals(data["widgets"][0], data) == ["Total", "", "1,500.75", "", ""]
+    assert "Total |  | 1,500.75 |  | " in render.render_text(data)
+    assert "1,500.75" in render.render_html(data)
+    part = _report({**_table(showSummary=True), "truncated": True}, locale="nb")
+    assert render.table_totals(part["widgets"][0], part)[0] == "Sum av de første 2 radene"
+    assert render.table_totals(_table(), data) is None
+
+
+def test_an_amount_kept_with_all_its_decimals_is_written_as_a_number():
+    # A DECIMAL comes from the warehouse as text, and digits in a text column are not a number.
+    w = {"widget_type": "table", "title": "T", "columns": ["amount", "count", "postcode", "long"], "row_count": 2,
+         "column_types": ["DECIMAL(18,4)", "HUGEINT", "VARCHAR", "HUGEINT"], "config": {"showSummary": True},
+         "rows": [["1300.5000", 4, "0150", "12345678901234567890"], ["9103.2500", 5, "5003", "1"]]}
+    cells, numbers = render.table_cells(w, w["rows"], "nb")
+    assert cells == [["1\u00a0300,50", "4", "0150", "12345678901234567890"], ["9\u00a0103,25", "5", "5003", "1"]]
+    assert numbers == [True, True, False, True]
+    assert render.table_totals({**w, "columns": w["columns"][:3]}, {"locale": "nb"}) == ["10\u00a0403,75", "9", ""]
+
+
+def test_a_table_in_a_report_has_the_colours_and_the_empty_cells_of_the_dashboard():
+    rules = [{"column": "amount", "op": ">", "value": 1000, "bgColor": "#ff0000"}, {"op": ">", "value": 5, "bgColor": "url(x)"}]
+    html = render.render_html(_report(_table(conditionalRules=rules, nullHandling="na")))
+    assert html.count("font-weight:600\">1,200.50") == 1 and "url(x)" not in html
+    assert ">N/A<" in html
+    assert render.table_cells(_table(nullHandling="zero"), _table()["rows"])[0][1][3] == "0"
+
+
+def test_a_note_in_a_report_reads_like_the_note_on_the_dashboard():
+    note = "# Status\n\n**Up** 5 < 6\n- one\n2. two\n[more](https://example.com) [bad](javascript:x)"
+    data = _report({"widget_type": "text", "title": "", "config": {"content": note}})
+    html = render.render_html(data)
+    assert "<b>Up</b> 5 &lt; 6" in html and 'href="https://example.com"' in html
+    assert "javascript" not in html and "# Status" not in html and "**" not in html
+    assert "Status\n\nUp 5 < 6\n\u2022 one\n2. two\nmore (https://example.com) bad" in render.render_text(data)
+
+
+def test_a_key_figure_takes_its_colour_and_can_stand_alone():
+    card = {"columns": ["now", "before"], "rows": [[120, 100]],
+            "config": {"kpiConditionalRules": [{"op": ">=", "value": 100, "color": "#22aa55"}]}}
+    k = charts.kpi_of(card)
+    assert k["color"] == "#22aa55" and k["delta_pct"] == 20
+    k = charts.kpi_of({**card, "config": {"noComparison": True}})
+    assert k["color"] is None and k["delta_pct"] is None and k["comparison_column"] is None
+
+
+# frontend/src/charts/odd.test.tsx holds the browser to the same.
+def test_a_key_figure_without_a_number_is_not_the_date_before_it():
+    def said(columns: list[str], row: list) -> str:
+        return charts.kpi_of({"columns": columns, "rows": [row]}, "nb")["display"]
+
+    assert said(["month", "sales"], ["2026-01-01", None]) == "\u2013"
+    assert said(["best", "since"], ["Nord AS", None]) == "Nord AS"
+    assert said(["last"], ["2026-01-05"]) == "5. jan. 2026"
+    assert said(["last"], ["2026-01-05T14:30:00"]) == "5. jan. 2026 14:30"
+
+
+# A red dot of one pixel.
+DOT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+
+def _picture(url: str, title: str = "") -> dict:
+    return {"id": "p", "widget_type": "image", "title": title, "config": {"image_url": url}}
+
+
+def test_a_picture_of_the_dashboard_is_in_the_report():
+    dot = _picture(f"data:image/png;base64,{DOT}", "Logo")
+    raw = render.picture_of(dot)
+    assert raw.startswith(b"\x89PNG") and render.picture_type(raw) == "png"
+    html = render.render_html(_report(dot), {"p": "picture-p"})
+    assert 'src="cid:picture-p" alt="Logo"' in html
+    assert render.render_pdf(_report(dot)).startswith(b"%PDF")
+    assert render.render_pdf(_report(dot), use_charts=False).startswith(b"%PDF")
+
+
+def test_a_picture_that_cannot_be_shown_is_left_out():
+    for url in ("data:image/svg+xml;base64,PHN2Zy8+", f"data:image/png;base64,{DOT[:20]}", "javascript:alert(1)", "/api/x", ""):
+        w = _picture(url, "Logo")
+        assert render.picture_of(w) is None or not url.startswith("data:image/svg")
+        if render.picture_of(w) is None:
+            assert "<img" not in render.render_html(_report(w)) and "Logo" not in render.render_html(_report(w))
+        assert render.render_pdf(_report(w)).startswith(b"%PDF")
+    html = render.render_html(_report(_picture('https://example.com/a.png?x="><script>')))
+    assert "https://example.com/a.png" in html and "<script>" not in html
+
+
+def test_a_bar_towards_a_goal_goes_down_from_zero_when_there_is_a_loss():
+    def bar(value: float) -> tuple[float, float, float]:
+        fig = drawn(widget("bullet", ["result"], [[value]]))
+        track, mark = (next(p for p in fig.axes[0].patches[i:]) for i in (0, 1))
+        return track.get_width(), mark.get_x(), mark.get_width()
+
+    pytest.importorskip("matplotlib")
+    wide, x, width = bar(-1500)
+    assert width > wide / 2 and x + width == pytest.approx(wide)
+    assert bar(1500) == pytest.approx((wide, 0, width))

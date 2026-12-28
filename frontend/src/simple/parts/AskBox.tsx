@@ -4,6 +4,7 @@ import Undecided from "../pages/Undecided";
 import type { Known } from "../start";
 import Button from "./Button";
 import Heading from "./Heading";
+import Sentence from "./Sentence";
 
 interface Props {
   ready: { id: string; text: string }[];
@@ -17,7 +18,7 @@ interface Props {
 export default function AskBox({ ready, busy, lead, onAsk }: Props) {
   const { t } = useCopy();
   const [text, setText] = useState("");
-  const field = useRef<HTMLInputElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
@@ -29,16 +30,13 @@ export default function AskBox({ ready, busy, lead, onAsk }: Props) {
       <Heading name={t("ask.title")} tab="havn" />
       {lead && <p className="sv-lead">{lead}</p>}
       <form className="sv-ask-row" onSubmit={submit} aria-busy={busy}>
-        <input
-          ref={field}
-          type="text"
+        <Sentence
+          field={field}
           aria-label={t("ask.title")}
           placeholder={t("ask.example")}
           value={text}
-          maxLength={2000}
-          autoComplete="off"
           disabled={busy}
-          onChange={(e) => setText(e.target.value)}
+          onChange={setText}
         />
         <Button kind="primary" type="submit" disabled={busy}>
           {t("ask.send")}

@@ -256,6 +256,25 @@ def test_checks_are_there_and_are_made_again_after_a_build(shop):
     assert [c["id"] for c in one(shop, "rev", "month:2026-11")["checks"]] == [c["id"] for c in first["checks"]]
 
 
+def test_checks_made_again_for_a_report_know_the_sources_by_name(shop, monkeypatch):
+    """The report saves them as the answer's own: they are the ones the answer had, not fewer."""
+    from havn.engine.wizard.flows import new_source
+
+    project, conn = shop
+    conn.execute("CREATE SCHEMA landing")
+    for table in ("sheet_budget", "shop_order", "shop_line"):
+        conn.execute(f"CREATE TABLE landing.{table} AS SELECT 'A' AS customer")
+    monkeypatch.setattr(new_source, "connections", lambda _: {
+        "sheet_budget": {"connector": "spreadsheet", "label": "Budget 2026", "tables": ["sheet_budget"]},
+        "shop": {"connector": "x", "label": "The shop", "tables": ["shop_order", "shop_line"]}})
+    link = {"left_column": "customer", "right": "landing.shop_order", "right_column": "customer",
+            "rows": {"en": "lines", "nb": "linjer"}, "finds": {"en": "an order", "nb": "en ordre"}}
+    answer(project, "rev", "revenue", links=[{"left": "landing.sheet_budget", **link}, {"left": "landing.shop_line", **link}])
+    found = {c["id"]: c["label"] for c in one(shop, "rev", "month:2026-11")["checks"] if c["id"].startswith("link")}
+    assert found == {"link_1": "Link between Budget 2026 and The shop"}, "two tables of one source are no link to check"
+    assert [c["id"] for c in answers.load_checks(project, "rev")["checks"] if c["id"].startswith("link")] == ["link_1"]
+
+
 def test_one_broken_answer_does_not_take_the_report_down(shop):
     project, conn = shop
     answer(project, "rev", "revenue")

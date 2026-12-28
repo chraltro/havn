@@ -9,8 +9,8 @@ import DashboardFilterBar from "./DashboardFilterBar";
 import ShareDialog from "./ShareDialog";
 import FocusTrap from "./FocusTrap";
 import { SimpleDashboardLink, useSimpleViewEnabled } from "./shell/SimpleViewLink";
-import { GRID_COLS, MIN_H, MIN_W, at, placed, readingOrder } from "./gridLayout";
-import { isLinked } from "./widgetSource";
+import { GRID_COLS, MIN_H, MIN_W, at, nextPlace, placed, readingOrder } from "./gridLayout";
+import { isLinked, widgetName } from "./widgetSource";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -151,6 +151,16 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
     if (!wPage) return currentPageId === pages[0]?.id;
     return wPage === currentPageId;
   });
+
+  // A widget that comes onto the open page while editing (added, copied, brought back) is brought into view.
+  const here = `${dashboard?.id} ${currentPageId}`;
+  const known = useRef({ here: null, ids: [] });
+  useEffect(() => {
+    const ids = widgets.map((w) => w.id);
+    const fresh = known.current.here === here ? ids.filter((id) => !known.current.ids.includes(id)) : [];
+    known.current = { here, ids };
+    if (editMode && fresh.length === 1) gridRef.current?.querySelector(`[data-widget-id="${CSS.escape(fresh[0])}"]`)?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fullscreen change listener
   useEffect(() => {
@@ -304,18 +314,13 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
 
   // Add new widget — opens editor with optional preset
   function handleAddWidget(preset) {
-    const maxY = widgets.reduce((max, w) => {
-      const pos = w.position || {};
-      return Math.max(max, (pos.y || 1) + (pos.h || 4));
-    }, 1);
-
     const defaults = {
       widget_type: "chart",
       chart_type: "bar",
       title: "",
       sql_query: "",
       config: { page_id: currentPageId },
-      position: { x: 1, y: maxY, w: 8, h: 4 },
+      position: nextPlace(widgets, 8, 4),
       filters: [],
       cache_ttl: 0,
       sort_order: widgets.length,
@@ -323,24 +328,19 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
     };
 
     // Apply preset overrides
-    if (preset === "kpi") Object.assign(defaults, { widget_type: "kpi", chart_type: null, position: { x: 1, y: maxY, w: 6, h: 3 } });
-    else if (preset === "table") Object.assign(defaults, { widget_type: "table", chart_type: null, position: { x: 1, y: maxY, w: 12, h: 5 } });
-    else if (preset === "text") Object.assign(defaults, { widget_type: "text", chart_type: null, position: { x: 1, y: maxY, w: 6, h: 3 } });
-    else if (preset === "line") Object.assign(defaults, { chart_type: "line", position: { x: 1, y: maxY, w: 12, h: 5 } });
-    else if (preset === "bar") Object.assign(defaults, { chart_type: "bar", position: { x: 1, y: maxY, w: 8, h: 4 } });
-    else if (preset === "image") Object.assign(defaults, { widget_type: "image", chart_type: null, position: { x: 1, y: maxY, w: 8, h: 4 } });
-    else if (preset === "divider") Object.assign(defaults, { widget_type: "divider", chart_type: null, position: { x: 1, y: maxY, w: 24, h: 1 } });
+    if (preset === "kpi") Object.assign(defaults, { widget_type: "kpi", chart_type: null, position: nextPlace(widgets, 6, 3) });
+    else if (preset === "table") Object.assign(defaults, { widget_type: "table", chart_type: null, position: nextPlace(widgets, 12, 5) });
+    else if (preset === "text") Object.assign(defaults, { widget_type: "text", chart_type: null, position: nextPlace(widgets, 6, 3) });
+    else if (preset === "line") Object.assign(defaults, { chart_type: "line", position: nextPlace(widgets, 12, 5) });
+    else if (preset === "bar") Object.assign(defaults, { chart_type: "bar", position: nextPlace(widgets, 8, 4) });
+    else if (preset === "image") Object.assign(defaults, { widget_type: "image", chart_type: null, position: nextPlace(widgets, 8, 4) });
+    else if (preset === "divider") Object.assign(defaults, { widget_type: "divider", chart_type: null, position: nextPlace(widgets, 24, 1) });
 
     if (onEditWidget) onEditWidget(defaults);
   }
 
   // Duplicate widget
   async function handleDuplicate(widget) {
-    const maxY = widgets.reduce((max, w) => {
-      const pos = w.position || {};
-      return Math.max(max, (pos.y || 1) + (pos.h || 4));
-    }, 1);
-
     await addWidget({
       widget_type: widget.widget_type,
       chart_type: widget.chart_type,
@@ -349,7 +349,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
       source: widget.source || "sql",
       source_ref: widget.source_ref ?? null,
       config: widget.config || {},
-      position: { x: 1, y: maxY, w: widget.position?.w || 8, h: widget.position?.h || 4 },
+      position: nextPlace(widgets, widget.position?.w || 8, widget.position?.h || 4),
       filters: widget.filters || [],
       cache_ttl: widget.cache_ttl || 0,
       sort_order: widgets.length,
@@ -360,7 +360,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
   async function handleDelete(widget) {
     const ok = await confirmDanger(
       "Delete Widget",
-      `Delete "${widget.title || "Untitled"}"? You can bring it back with Undo.`,
+      `Delete "${widgetName(widget)}"? You can bring it back with Undo.`,
     );
     if (!ok) return;
     await removeWidget(widget.id);

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 
 interface Props {
   children?: ReactNode;
@@ -11,7 +11,7 @@ interface Props {
 /** A screen's title. It takes focus when the screen appears, which also announces it. */
 export default function Heading({ children, name, hidden, tab }: Props) {
   const ref = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     ref.current?.focus({ preventScroll: true });
   }, []);
   useEffect(() => {

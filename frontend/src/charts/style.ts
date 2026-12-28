@@ -167,6 +167,13 @@ export function numbers(locale: Locale, config: ChartConfig): Numbers {
   };
 }
 
+/** The numbers of one series of several: a percentage stays one, and amounts are written the way the page has chosen. */
+export function numbersOf(locale: Locale, config: ChartConfig, unit?: string | null, usual?: number): Numbers {
+  const { numberFormat: format, decimalPrecision: digits } = config;
+  if (unit !== "%" && format && format !== "auto") return numbers(locale, config);
+  return { value: (v) => valueText(locale, v, unit, digits ?? usual), axis: (v, step) => axisText(locale, v, step) };
+}
+
 /** Black or white, whichever is easier to read on this colour. */
 export function autoContrast(background: string | null | undefined): "#000" | "#fff" {
   let hex = String(background ?? "").replace("#", "");
@@ -238,3 +245,9 @@ export function surface(background: string | null | undefined): CSSProperties | 
       : {}),
   } as CSSProperties;
 }
+
+/** The currency a page has chosen for its numbers. */
+export const coin = (config: ChartConfig): string | undefined => (config.numberFormat === "currency" ? config.currency || "USD" : undefined);
+
+/** What an axis is of, and in which currency where the page has said so: the ticks leave it out. */
+export const named = (config: ChartConfig, name: string): string => (coin(config) ? `${name} (${coin(config)})` : name);

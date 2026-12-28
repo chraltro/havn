@@ -206,12 +206,12 @@ describe("drafts by the language model", () => {
     const summary = (await screen.findByLabelText("Oppsummering")) as HTMLTextAreaElement;
     expect(summary.value).toBe("Omsetningen falt.");
     expect(screen.getAllByText(/Utkast skrevet av Claude/)).toHaveLength(2);
-    expect(document.querySelectorAll(".sv-printonly")).toHaveLength(1);
+    expect(document.querySelectorAll(".sv-printonly:not(.sv-checked *)")).toHaveLength(1);
     expect(saved(calls)).toEqual([]);
     await user.click(screen.getAllByRole("button", { name: "Bruk utkastet" })[0]);
     await user.click(screen.getByRole("button", { name: "Fjern utkastet" }));
     expect((screen.getByLabelText("Kommentar til Omsetning per måned") as HTMLTextAreaElement).value).toBe("");
-    expect(document.querySelectorAll(".sv-printonly")).toHaveLength(2);
+    expect(document.querySelectorAll(".sv-printonly:not(.sv-checked *)")).toHaveLength(2);
     await waitFor(() => expect(saved(calls)).toEqual([{ summary: "Omsetningen falt.", comments: { revenue: "" }, figures }]));
   });
 
@@ -350,11 +350,23 @@ describe("a prepared report", () => {
     await waitFor(() => expect(screen.queryByLabelText("Ny lenke")).toBeNull());
   });
 
+  it("says in one line how the figure was checked, and lists every check on paper", async () => {
+    const { user } = open(ready());
+    await screen.findByRole("heading", { level: 1 });
+    const checked = document.querySelector(".sv-checked")!;
+    const [onScreen, onPaper] = [".sv-noprint", ".sv-printonly"].map((s) => checked.querySelector(s)!);
+    const count = onPaper.querySelectorAll("li").length;
+    expect(count).toBeGreaterThan(0);
+    expect(onScreen.querySelectorAll("li").length).toBeLessThan(count);
+    await user.click(onScreen.querySelector("button")!);
+    expect(onScreen.querySelectorAll("li").length).toBeGreaterThanOrEqual(count);
+  });
+
   it("offers a reader print and nothing else", async () => {
     window.print = vi.fn();
     const { user } = open(ready({ can: { edit: false, schedule: false } }));
     await screen.findByRole("heading", { level: 1 });
-    const buttons = screen.getAllByRole("button");
+    const buttons = screen.getAllByRole("button").filter((b) => !b.matches(".sv-fold-line"));
     expect(buttons.map((b) => b.textContent)).toEqual(["Skriv ut eller lagre som PDF"]);
     await user.click(buttons[0]);
     expect(window.print).toHaveBeenCalled();
@@ -459,7 +471,7 @@ describe("the shared page", () => {
     answer({ body: shared() });
     expect(await screen.findByRole("heading", { level: 1, name: "Møterapport" })).toBeInTheDocument();
     expect(document.title).toBe("Møterapport, november 2026, Fjord AS");
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Skriv ut eller lagre som PDF"]);
+    expect([...document.querySelectorAll("button:not(.sv-fold-line)")].map((b) => b.textContent)).toEqual(["Skriv ut eller lagre som PDF"]);
     expect(screen.getByText("Lenken virker til 9. jan. 2027.")).toBeInTheDocument();
     expect(document.documentElement).toHaveClass("sv-paper");
     localStorage.clear();

@@ -13,6 +13,8 @@ export interface BarsProps {
   /** What the bars are of, where the page has not said it. */
   caption?: string;
   unit?: string | null;
+  /** How the numbers are written, where the page has chosen. */
+  write?: (v: number) => string;
   name: string;
   locale: Locale;
   /** A colour for all of the bars, and for those with one of their own by name. */
@@ -29,10 +31,11 @@ export interface BarsProps {
 }
 
 /** One number per name, as horizontal bars from a common zero. It is a list, so it reads as one without the bars. */
-export default function Bars({ rows, aside, caption, unit, name, locale, color, colors, lines, note, textSize, onPick }: BarsProps) {
+export default function Bars({ rows, aside, caption, unit, write, name, locale, color, colors, lines, note, textSize, onPick }: BarsProps) {
   const against = (lines ?? []).flatMap((l) => (numberIn(l.value) === null ? [] : [{ ...l, value: numberIn(l.value)! }]));
   const numbers = rows.map((r) => r[1] ?? 0);
   const digits = decimals(numbers);
+  const said = write ?? ((v: number) => valueText(locale, v, unit, digits));
   const across = [...numbers, ...against.map((l) => l.value)];
   const min = Math.min(0, ...across);
   const span = Math.max(0, ...across) - min || 1;
@@ -56,7 +59,7 @@ export default function Bars({ rows, aside, caption, unit, name, locale, color, 
                   text
                 )}
               </span>
-              <span className="hv-bar-value">{v === null ? word(locale, "no_number") : valueText(locale, v, unit, digits)}</span>
+              <span className="hv-bar-value">{v === null ? word(locale, "no_number") : said(v)}</span>
               {aside && <span className="hv-bar-aside">{aside[i]}</span>}
               <span className="hv-bar-track" aria-hidden="true">
                 <span
@@ -76,7 +79,7 @@ export default function Bars({ rows, aside, caption, unit, name, locale, color, 
           {against.map((l, i) => (
             <li key={i}>
               <span className="hv-bar-line" style={{ background: l.color }} />
-              {[l.label, valueText(locale, l.value, unit)].filter(Boolean).join(": ")}
+              {[l.label, (write ?? ((v: number) => valueText(locale, v, unit)))(l.value)].filter(Boolean).join(": ")}
             </li>
           ))}
         </ul>

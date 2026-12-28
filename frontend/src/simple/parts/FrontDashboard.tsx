@@ -87,12 +87,14 @@ function SmallFigure({ headline: h }: { headline: Headline }) {
 interface Props {
   dashboard: Dashboard;
   answers: AnswerCard[];
+  /** The answers' numbers are still to come. */
+  pending?: boolean;
   /** The answers that are being checked right now. */
   checking: string[];
   reload: () => Promise<void>;
 }
 
-export default function FrontDashboard({ dashboard, answers, checking, reload }: Props) {
+export default function FrontDashboard({ dashboard, answers, pending, checking, reload }: Props) {
   const { locale, t } = useCopy();
   const engineer = useEngineerLink();
   useStaleChecks(dashboard.tiles, reload);
@@ -122,6 +124,7 @@ export default function FrontDashboard({ dashboard, answers, checking, reload }:
   const figures = dashboard.tiles.filter((x) => x.form !== "text").length + others.filter((a) => a.preview).length;
   const oldest = fine.filter(Boolean).sort()[0];
   const checked =
+    !pending &&
     fine.length > 0 && (oldest ? t(fine.length === figures ? "front.all_checked" : "front.rest_checked", { when: when(locale, oldest) }) : t("trust.checked_only"));
   const edit = engineer && dashboard.can.change;
   return (

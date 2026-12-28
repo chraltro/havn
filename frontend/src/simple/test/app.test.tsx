@@ -60,6 +60,20 @@ describe("the first page", () => {
     expect(calls.some((c) => c.at.startsWith("GET /wizard"))).toBe(false);
   });
 
+  it("is there before the answers' numbers are", async () => {
+    const bare = structuredClone(fixtures.home.answers as object[]).map((a) => ({ ...a, preview: null, headline: null, checks: [] }));
+    const { calls } = await visit("/simple", (at, init) =>
+      at.startsWith("GET /simple/home?quick=true") ? home({ answers: bare, pending: true })(at, init) : home()(at, init),
+    );
+    const link = await screen.findByRole("link", { name: "Omsetning per kunde per måned" });
+    await waitFor(() => expect(link.closest("article")).toHaveTextContent(/1.230.112/));
+    expect(calls.filter((c) => c.at.startsWith("GET /simple/home")).map((c) => c.at)).toEqual([
+      "GET /simple/home?quick=true&locale=nb",
+      "GET /simple/home?locale=nb",
+    ]);
+    expect(screen.queryByText(/kunne ikke/i)).toBeNull();
+  });
+
   it("shows each answer as one figure with its check, linked to its page", async () => {
     await visit("/simple", home());
     const link = await screen.findByRole("link", { name: "Omsetning per kunde per måned" });
@@ -453,7 +467,7 @@ describe("an answer", () => {
       at.includes("/check") ? { status: 500, body: { detail: "x" } } : answer({ stale: true }),
     );
     expect(await screen.findByText("Ikke kontrollert etter siste oppdatering.")).toBeInTheDocument();
-    expect(calls.some((c) => c.at.includes("/check"))).toBe(true);
+    await waitFor(() => expect(calls.some((c) => c.at.includes("/check"))).toBe(true));
     expect(screen.queryByText(/kontroller stemmer/)).toBeNull();
   });
 

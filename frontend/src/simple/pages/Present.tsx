@@ -15,10 +15,13 @@ import { useLoad } from "./useLoad";
 export const RELOAD_MS = 5 * 60_000;
 const ROWS = 2;
 const CONTROLS_MS = 2500;
+export const TURN_MS = 20_000;
+/** Kept in the browser, so that a screen on the wall goes on after a restart. */
+const TURNING = "havn_present_turning";
 
 /** Rows of three columns, two to a screen: `[tile, columns it takes]`. */
 export function screens(tiles: TileData[]): [TileData, number][][][] {
-  const widths = spans(tiles.map((x) => (x.form === "text" ? "wide" : x.size)), 3);
+  const widths = spans(tiles.map((x) => (x.form === "text" && !x.image ? "wide" : x.size)), 3);
   const rows: [TileData, number][][] = [];
   let left = 0;
   tiles.forEach((tile, i) => {
@@ -100,6 +103,16 @@ export default function Present({ id }: { id: string }) {
   const last = Math.max(0, pages.length - 1);
   const shown = Math.min(at, last);
   const go = useCallback((by: number) => setAt((now) => Math.max(0, Math.min(last, Math.min(now, last) + by))), [last]);
+  const [turning, setTurning] = useState(() => localStorage.getItem(TURNING) === "1");
+  const turn = () => {
+    localStorage.setItem(TURNING, turning ? "0" : "1");
+    setTurning(!turning);
+  };
+  useEffect(() => {
+    if (!turning || !last || unit === 0) return;
+    const timer = setTimeout(() => setAt(shown === last ? 0 : shown + 1), TURN_MS);
+    return () => clearTimeout(timer);
+  }, [turning, shown, last, unit]);
   const flip = useCallback(() => setDark((now) => !(now ?? isDark())), []);
 
   // The browser takes Escape for itself while the page fills the screen.
@@ -169,6 +182,9 @@ export default function Present({ id }: { id: string }) {
               </Button>
               <Button small disabled={shown === last} aria-label={t("present.next")} onClick={() => go(1)}>
                 →
+              </Button>
+              <Button small onClick={turn}>
+                {t(turning ? "present.stay" : "present.turn")}
               </Button>
             </>
           )}

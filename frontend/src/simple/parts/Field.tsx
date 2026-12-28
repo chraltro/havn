@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { useCopy } from "../context";
+import Sentence from "./Sentence";
 
 export interface FieldSpec {
   name: string;
@@ -66,6 +67,8 @@ export default function Field({ field, value, onChange, error, disabled, autoFoc
             );
           })}
         </select>
+      ) : field.type === "sentence" ? (
+        <Sentence {...common} value={value} maxLength={maxLength} placeholder={field.placeholder} onChange={onChange} />
       ) : (
         <input
           {...common}

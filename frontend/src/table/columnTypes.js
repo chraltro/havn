@@ -83,19 +83,6 @@ export function dbTypeToCategory(dbType) {
   return TYPE_TEXT;
 }
 
-// Columns whose values are numbers in the database but identifiers to a human:
-// surrogate keys, postal codes, phone-like numbers, product codes. They
-// should render as plain digits without thousand separators ("1234567" not
-// "1,234,567"). Triggered purely by name; the underlying type stays numeric
-// so sorting and aggregation still work.
-const _ID_LIKE_NAME_RE =
-  /(?:^|_)(id|ids|no|nr|num|number|code|zip|zipcode|postal|postcode|sku|isbn|ean|gtin|imei|ssn|tin|vat|cvr|orgnr|cprnr)(?:$|_)/i;
-
-export function isIdentifierLikeName(name) {
-  if (!name) return false;
-  return _ID_LIKE_NAME_RE.test(String(name));
-}
-
 export function inferTypeDisplay(rows, colIndex) {
   for (let i = 0; i < Math.min(rows.length, 20); i++) {
     const v = rows[i]?.[colIndex];

@@ -80,6 +80,8 @@ export const simple = {
     request<Drill>(`${at(id)}/drill?${drillQuery(params, locale)}`, { accept: [403, 409] }),
 
   home: (locale: Locale) => request<Home>(`/simple/home?${lang(locale)}`),
+  /** The same, without waiting for the answers' numbers when they have to be worked out. */
+  homeQuick: (locale: Locale) => request<Home>(`/simple/home?quick=true&${lang(locale)}`),
   /** The numbers a figure can be put together from by hand. */
   numbers: (locale: Locale) => request<{ numbers: NumberChoice[] }>(`/simple/numbers?${lang(locale)}`, { accept: [403] }),
   previewNumber: (choice: ByHand, locale: Locale) =>

@@ -432,7 +432,7 @@ class RenderedReport:
     html: str
     text: str
     attachments: list[tuple[str, str, bytes]] = field(default_factory=list)  # (filename, mime, content)
-    inline_images: dict[str, bytes] = field(default_factory=dict)  # cid -> png
+    inline_images: dict[str, bytes] = field(default_factory=dict)  # cid -> a PNG or a JPEG
     data: dict = field(default_factory=dict)
     condition_met: bool = True
 
@@ -503,7 +503,7 @@ def collect_report_data(
         if runs_query(w):
             try:
                 r = run.result(w, row_cap=max_rows)
-                entry.update({k: r[k] for k in ("columns", "rows", "row_count", "truncated", "tile") if k in r})
+                entry.update({k: r[k] for k in ("columns", "column_types", "rows", "row_count", "truncated", "tile") if k in r})
                 entry["title"] = entry["title"] or (r.get("tile") or {}).get("title") or ""
                 if (r.get("tile") or {}).get("widget_type"):
                     entry["widget_type"], entry["chart_type"] = r["tile"]["widget_type"], r["tile"]["chart_type"]
@@ -584,6 +584,7 @@ def render_report(conn: duckdb.DuckDBPyConnection, report: dict, data: dict, con
     """Turn collected data into the email/Slack payloads and attachments."""
     from havn.engine.report_render import (
         charts_available,
+        picture_of,
         render_dashboard_png,
         render_html,
         render_pdf,
@@ -611,6 +612,11 @@ def render_report(conn: duckdb.DuckDBPyConnection, report: dict, data: dict, con
                 cid = f"chart-{safe_filename(w['id'])}"
                 cids[w["id"]] = cid
                 inline[cid] = png
+    for w in data["widgets"]:
+        if raw := picture_of(w):
+            cid = f"picture-{safe_filename(w['id'])}"
+            cids[w["id"]] = cid
+            inline[cid] = raw
 
     attachments: list[tuple[str, str, bytes]] = []
     base = safe_filename(report.get("name") or data["dashboard_name"], "report")
@@ -678,11 +684,14 @@ def send_email(rendered: RenderedReport, to: list[str], smtp_cfg) -> None:
     msg["To"] = ", ".join(to)
     msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid(domain="havn.local")
+    from havn.engine.report_render import picture_type
+
     msg.set_content(rendered.text)
     msg.add_alternative(rendered.html, subtype="html")
     html_part = msg.get_payload()[-1]
     for cid, png in rendered.inline_images.items():
-        html_part.add_related(png, maintype="image", subtype="png", cid=f"<{cid}>", filename=f"{cid}.png")
+        kind = picture_type(png)
+        html_part.add_related(png, maintype="image", subtype=kind, cid=f"<{cid}>", filename=f"{cid}.{kind}")
     for filename, mime, content in rendered.attachments:
         maintype, subtype = mime.split("/", 1)
         msg.add_attachment(content, maintype=maintype, subtype=subtype, filename=filename)
@@ -709,30 +718,32 @@ def send_email(rendered: RenderedReport, to: list[str], smtp_cfg) -> None:
 
 def slack_payload(rendered: RenderedReport) -> dict:
     """Slack Block Kit message: title, condition, KPI fields, top rows, link."""
+    from havn.engine.alerts import slack_text
     from havn.engine.report_render import _made, headings, language, say, table_cells
 
     data = rendered.data
     blocks: list[dict] = [{"type": "header", "text": {"type": "plain_text", "text": rendered.subject[:150]}}]
     cond = data.get("condition")
     if cond and cond.get("description"):
-        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": f":bell: {say(data, 'because', why=cond['description'])}"}})
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": f":bell: {say(data, 'because', why=slack_text(cond['description'], 1000))}"}})
     kpis = [w["kpi"] for w in data["widgets"] if w.get("kpi")]
     if kpis:
         blocks.append({
             "type": "section",
-            "fields": [{"type": "mrkdwn", "text": f"*{k['label']}*\n{k['display']}"} for k in kpis[:10]],
+            "fields": [{"type": "mrkdwn", "text": f"*{slack_text(k['label'], 300)}*\n{slack_text(k['display'], 300)}"} for k in kpis[:10]],
         })
     for w in data["widgets"]:
         if w.get("kpi") or w.get("widget_type") in ("text", "image", "divider"):
             continue
         if w.get("error"):
-            body = f"_{say(data, 'failed', why=w['error'][:200])}_"
+            body = f"_{say(data, 'failed', why=slack_text(w['error'], 200))}_"
         else:
             lines = [" | ".join(headings(w))]
             lines += [" | ".join(r) for r in table_cells(w, (w.get("rows") or [])[:8], language(data))[0]]
             more = w.get("row_count", 0) - 8
-            body = "```" + "\n".join(lines)[:2500] + "```" + (f"\n{say(data, 'more_rows', more=more)}" if more > 0 else "")
-        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": f"*{w.get('title') or say(data, 'untitled')}*\n{body}"}})
+            # Three backticks in a cell would end the block early.
+            body = "```" + slack_text("\n".join(lines).replace("```", "\u02cb\u02cb\u02cb"), 2500) + "```" + (f"\n{say(data, 'more_rows', more=more)}" if more > 0 else "")
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": f"*{slack_text(w.get('title') or say(data, 'untitled'), 200)}*\n{body}"}})
         if len(blocks) > 45:
             break
     context = f"{say(data, 'report')} \u00b7 {_made(data)}"
@@ -926,8 +937,10 @@ def inline_images(html: str, images: dict[str, bytes]) -> str:
     """Swap ``cid:`` references for data URIs so the HTML renders outside a mail client."""
     import base64
 
+    from havn.engine.report_render import picture_type
+
     for cid, png in images.items():
-        html = html.replace(f'src="cid:{cid}"', f'src="data:image/png;base64,{base64.b64encode(png).decode()}"')
+        html = html.replace(f'src="cid:{cid}"', f'src="data:image/{picture_type(png)};base64,{base64.b64encode(png).decode()}"')
     return html
 
 

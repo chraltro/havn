@@ -97,6 +97,22 @@ def test_disabled_simple_view_hides_the_api(tmp_path):
         assert c.get("/api/simple/home").status_code == 404
 
 
+def test_the_front_page_comes_before_the_numbers_that_have_to_be_worked_out(world):
+    from havn.engine.dashboards import remembered
+
+    with serve(world["project"]) as c:
+        who = h(world, "admin")
+        remembered.clear()
+        quick = c.get("/api/simple/home?quick=true", headers=who).json()
+        assert quick["pending"] and quick["sources"]
+        (card,) = quick["answers"]
+        assert card["slug"] == SLUG and card["title"] and card["headline"] is None and card["status"] == "ok"
+        # What came early is not what is kept.
+        full = c.get("/api/simple/home", headers=who).json()
+        assert not full["pending"] and full["answers"][0]["headline"]["value"]
+        assert c.get("/api/simple/home?quick=true", headers=who).json() == full
+
+
 def test_home(world):
     with serve(world["project"]) as c:
         assert c.get("/api/simple/home").status_code == 401

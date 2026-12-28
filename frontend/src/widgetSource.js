@@ -12,6 +12,16 @@ export const isLinked = (widget) => !!widget?.source && widget.source !== "sql";
 export const hasQuery = (widget) =>
   !["text", "image", "divider"].includes(widget?.widget_type) && (isLinked(widget) || !!widget?.sql_query);
 
+const KINDS = { text: "Note", image: "Picture", divider: "Line", kpi: "Key figure", table: "Table", filter: "Filter" };
+
+/** What a widget is called where it is one of several: its title, the title of what it shows, or its kind. */
+export function widgetName(widget, shownTitle) {
+  if (widget.title || shownTitle) return widget.title || shownTitle;
+  if (widget.widget_type !== "chart") return KINDS[widget.widget_type] || "Widget";
+  const label = CHART_TYPES.find((t) => t.id === widget.chart_type)?.label;
+  return label ? `${label} chart` : "Chart";
+}
+
 // The chart types drawn for each form of an answer, the usual one first, as in engine/dashboards/forms.py.
 const CHARTS = {
   line: ["line", "area", "sparkline"],

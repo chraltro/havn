@@ -822,6 +822,8 @@ How the script runs:
   into out). Import nothing that is neither there nor in the standard library, and say in "question" what cannot be
   made without it.
 - The column names in a file are words the owner would use, in the language of the text, not the warehouse's names.
+- The file holds the columns that were asked for, and what is needed to tell the rows apart. Add no others.
+- A row that stands for a month, a quarter or a year says so ("2026-05", "2026 Q2", "2026"), not the date of its first day.
 - preview is True when the owner is only looking at what the export would do. Then nothing leaves: no request, no
   e-mail, no upload, and the network is closed. Write the same files, and print one line for each thing that would
   have been sent, in the language of the text and in words the owner understands: where to and how much ("Would send

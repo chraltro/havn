@@ -6,6 +6,7 @@ import Button, { ButtonLink } from "../parts/Button";
 import Heading from "../parts/Heading";
 import LoadState from "../parts/LoadState";
 import ReportForm, { chosen } from "../parts/ReportForm";
+import Sentence from "../parts/Sentence";
 import { navigate } from "../route";
 import { start } from "../start";
 import type { ReportChoices } from "../types";
@@ -34,7 +35,7 @@ async function load(id: string | null, locale: "nb" | "en"): Promise<ReportChoic
 function Describe({ busy, onSend }: { busy: boolean; onSend: (text: string) => void }) {
   const { t } = useCopy();
   const [text, setText] = useState("");
-  const field = useRef<HTMLInputElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
@@ -48,17 +49,14 @@ function Describe({ busy, onSend }: { busy: boolean; onSend: (text: string) => v
         {t("setup.describe_help")}
       </p>
       <div className="sv-ask-row">
-        <input
-          ref={field}
+        <Sentence
+          field={field}
           id="sv-describe"
-          type="text"
           aria-describedby="sv-describe-help"
           placeholder={t("setup.describe_example")}
           value={text}
-          maxLength={2000}
-          autoComplete="off"
           disabled={busy}
-          onChange={(e) => setText(e.target.value)}
+          onChange={setText}
         />
         <Button type="submit" disabled={busy}>
           {t("setup.suggest")}

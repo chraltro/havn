@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Dashboard from "../pages/Dashboard";
 import Dashboards from "../pages/Dashboards";
 import Home from "../pages/Home";
-import Present, { screens } from "../pages/Present";
+import Present, { screens, TURN_MS } from "../pages/Present";
 import type { Dashboard as DashboardData, DashboardList, Tile } from "../dashboards";
 import { EngineerContext } from "../context";
 import { serve, show, type Handler } from "./helpers";
@@ -85,6 +85,25 @@ describe("on a big screen", () => {
     expect(screen.getAllByRole("article")).toHaveLength(6);
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(window.location.pathname).toBe(`/simple/d/${ID}`);
+  });
+
+  it("turns the pages by itself when asked to, and goes on doing so the next time", async () => {
+    serve(answers(board({ tiles: seven })));
+    show(<Present id={ID} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Bla automatisk" }));
+    cleanup();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      show(<Present id={ID} />);
+      expect(await screen.findByRole("button", { name: "Stopp blaingen" })).toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent("1 / 2");
+      await act(() => vi.advanceTimersByTimeAsync(TURN_MS));
+      expect(screen.getByRole("status")).toHaveTextContent("2 / 2");
+      await act(() => vi.advanceTimersByTimeAsync(TURN_MS));
+      expect(screen.getByRole("status")).toHaveTextContent("1 / 2");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps what each figure is worth in sight, and says the period once", async () => {

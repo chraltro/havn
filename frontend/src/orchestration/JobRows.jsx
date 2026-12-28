@@ -363,7 +363,7 @@ export function JobFormRow({ form, setForm, editing, saving, onSave, onCancel, o
                   }}
                   placeholder="Type a tag and press Enter"
                 />
-                <button type="button" style={s.btn} onClick={addTag}>Add</button>
+                <button type="button" style={{ ...s.btn, ...(tagInput.trim() ? {} : { opacity: 0.45, cursor: "default" }) }} disabled={!tagInput.trim()} onClick={addTag}>Add</button>
               </div>
               {form.tags.length > 0 && (
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 6 }}>

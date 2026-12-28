@@ -70,7 +70,7 @@ export default function Picture({ picture: p, name, look, marked, caption, heigh
   );
   const config = useMemo(() => ofSeveral(look, p.split || p.form === "pie" ? [] : p.series.map((s, i) => [s.metric, series[i].name]), p.series[0]?.metric), [look, p, series]);
   const other = t("chart.other");
-  const pie = useMemo(() => ({ dataLabelFormat: "both", ...config, seriesColors: { [other]: "var(--hv-rest)", ...config?.seriesColors } }), [config, other]);
+  const pie = useMemo(() => ({ ...config, seriesColors: { [other]: "var(--hv-rest)", ...config?.seriesColors } }), [config, other]);
   if (p.form === "pie")
     return (
       <>

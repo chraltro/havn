@@ -1,11 +1,13 @@
 import { copyText } from "./clipboard";
 import React, { useState, useMemo, useRef, useCallback, useEffect } from "react";
-import { typeDisplay, inferTypeDisplay, dbTypeToCategory, inferColumnType, TYPE_NUMBER, isIdentifierLikeName, TYPE_TEXT } from "./table/columnTypes";
+import { typeDisplay, inferTypeDisplay, dbTypeToCategory, inferColumnType, TYPE_NUMBER, TYPE_TEXT } from "./table/columnTypes";
 import { csvText, saveFile } from "./csv";
 import { columnStyle, compareValues, formatCell, formatNumber } from "./table/cells";
 import { buildGroupTree } from "./table/grouping";
 import { ruleColor, ruleStyle } from "./charts/rules";
 import { S } from "./table/styles";
+import { isCode, totalOf } from "./table/totals";
+import { useSize } from "./charts/useSize";
 import { TableToolbar } from "./table/TableToolbar";
 import { PinMenu } from "./table/PinMenu";
 
@@ -13,6 +15,11 @@ import { PinMenu } from "./table/PinMenu";
 
 const ROW_HEIGHT = 28;
 const VIRTUAL_THRESHOLD = 200;
+// Rows of wrapped text have heights of their own, so they are all drawn; past this many, wrapping is off.
+const WRAP_ROWS = 2000;
+// One letter of the table's font, and what a header holds beside its name.
+const LETTER = 7.25;
+const HEADER_REST = 52;
 const OVERSCAN = 5;
 // Cap for a table that is not told to fill a bounded parent (inline results
 // in Ask, the diff samples): tall enough to read, short enough that the page
@@ -23,6 +30,8 @@ const DEFAULT_MAX_HEIGHT = "min(560px, 70vh)";
 
 export default function SortableTable({
   columns,
+  // What the columns are called on screen, when that is not their name.
+  labels = columns,
   rows,
   columnTypes,
   maskedColumns,
@@ -31,6 +40,8 @@ export default function SortableTable({
   onCellClick,
   conditionalRules,
   showSummary,
+  // The rows are the first of more.
+  truncated = false,
   // `fill`: the parent is a height-bounded flex column (a results pane, a
   // widget card) and the table should take the remaining height and scroll
   // inside it. Otherwise the table caps itself at `maxHeight`. Either way the
@@ -63,7 +74,7 @@ export default function SortableTable({
   const [groupExpanded, setGroupExpanded] = useState({});
 
   /* ─── refs ─── */
-  const scrollRef = useRef(null);
+  const [rootRef, , height] = useSize();
   const [scrollTop, setScrollTop] = useState(0);
   const copiedTimeout = useRef(null);
   const columnMenuRef = useRef(null);
@@ -83,11 +94,11 @@ export default function SortableTable({
     return columns.map((col, i) => {
       const fromDb = columnTypes && dbTypeToCategory(columnTypes[i]);
       const base = fromDb || inferColumnType(rows, i);
-      // Demote numeric columns whose name reads as an identifier (id, _no,
-      // _number, _code, postal, ...) to TEXT for display. The underlying
-      // value is still a number so sorting works, but formatCell will skip
-      // thousand separators and the cell aligns left like other identifiers.
-      if (base === TYPE_NUMBER && isIdentifierLikeName(col)) {
+      // Demote numeric columns that name something (id, _no, _number, _code,
+      // postal, a year, ...) to TEXT for display. The underlying value is
+      // still a number so sorting works, but formatCell will skip thousand
+      // separators and the cell aligns left like other identifiers.
+      if (base === TYPE_NUMBER && isCode(col, rows.map((r) => r[i]))) {
         return TYPE_TEXT;
       }
       return base;
@@ -95,22 +106,6 @@ export default function SortableTable({
   }, [columns, rows, columnTypes]);
 
   const styles = useMemo(() => columns.map((_, i) => columnStyle(rows.map((r) => r[i]), colTypes[i])), [columns, rows, colTypes]);
-
-  /* ─── derived: summary row (sum for numeric, count for text) ─── */
-  const summaryRow = useMemo(() => {
-    if (!showSummary || rows.length === 0) return null;
-    return columns.map((_, ci) => {
-      if (colTypes[ci] === TYPE_NUMBER) {
-        let sum = 0, count = 0;
-        for (const row of rows) {
-          const n = Number(row[ci]);
-          if (!isNaN(n)) { sum += n; count++; }
-        }
-        return count > 0 ? sum : null;
-      }
-      return null;
-    });
-  }, [showSummary, rows, columns, colTypes]);
 
   /* ─── derived: column order (respecting reorder + visibility + pinning) ─── */
   const effectiveOrder = useMemo(() => {
@@ -134,6 +129,12 @@ export default function SortableTable({
       return true;
     });
   }, [rows, columnFilters]);
+
+  /* ─── derived: totals of the rows shown, for the columns that add up ─── */
+  const summaryRow = useMemo(() => {
+    if (!showSummary || filteredRows.length === 0) return null;
+    return columns.map((col, ci) => (colTypes[ci] === TYPE_NUMBER ? totalOf(col, filteredRows.map((row) => row[ci])) : null));
+  }, [showSummary, filteredRows, columns, colTypes]);
 
   /* ─── derived: sorting (multi-column) ─── */
   const sortedRows = useMemo(() => {
@@ -213,19 +214,37 @@ export default function SortableTable({
     dragColRef.current = null;
   }, [columns]);
 
+  /* ─── column widths: what the text needs, until the reader sets them ─── */
+  const naturalWidths = useMemo(() => columns.map((_, ci) => {
+    let letters = 0;
+    // The rows of a long table are alike: a few hundred of them, from all over it, are enough.
+    const step = Math.max(1, Math.floor(rows.length / 300));
+    for (let i = 0; i < rows.length; i += step) letters = Math.max(letters, (formatCell(rows[i][ci], colTypes[ci], styles[ci]) ?? "NULL").length);
+    const header = String(labels[ci]).length * LETTER + HEADER_REST + resolvedTypes[ci].label.length * 5.5;
+    return Math.round(Math.min(Math.max(header, letters * LETTER + 26, 60), Math.max(300, header)));
+  }), [columns, labels, rows, colTypes, styles, resolvedTypes]);
+
+  // The widths on screen, so that nothing moves when they start to be ours.
+  const widthsNow = useCallback((th) => {
+    const cells = [...(th?.parentElement?.querySelectorAll("th[data-col]") || [])];
+    const now = [...naturalWidths];
+    for (const c of cells) if (c.offsetWidth) now[Number(c.dataset.col)] = c.offsetWidth;
+    return now;
+  }, [naturalWidths]);
+
   /* ─── handlers: column resize ─── */
   const handleResizeStart = useCallback((e, colIndex) => {
     e.preventDefault();
     e.stopPropagation();
     const startX = e.clientX;
-    const currentWidths = columnWidths || columns.map(() => 150);
+    const currentWidths = columnWidths || widthsNow(e.currentTarget.closest("th"));
     const startWidth = currentWidths[colIndex];
 
     const onMove = (me) => {
       const delta = me.clientX - startX;
       const newWidth = Math.max(40, startWidth + delta);
       setColumnWidths((prev) => {
-        const ws = prev ? [...prev] : columns.map(() => 150);
+        const ws = [...(prev || currentWidths)];
         ws[colIndex] = newWidth;
         return ws;
       });
@@ -236,7 +255,7 @@ export default function SortableTable({
     };
     document.addEventListener("pointermove", onMove);
     document.addEventListener("pointerup", onUp);
-  }, [columnWidths, columns]);
+  }, [columnWidths, widthsNow]);
 
   /* ─── handlers: context menu (pinning) ─── */
   const handleHeaderContext = useCallback((e, colIndex) => {
@@ -266,10 +285,11 @@ export default function SortableTable({
     }
     /* Ensure column widths exist when pinning */
     if (side !== "unpin") {
-      setColumnWidths((prev) => prev || columns.map(() => 150));
+      const from = contextMenu?.returnFocus;
+      setColumnWidths((prev) => prev || widthsNow(from));
     }
     setContextMenu(null);
-  }, [columns]);
+  }, [contextMenu, widthsNow]);
 
   /* ─── handlers: cell click to copy ─── */
   const handleCellClick = useCallback((rowIdx, colIdx, value) => {
@@ -303,12 +323,12 @@ export default function SortableTable({
   /* ─── handlers: export selected ─── */
   const handleExportSelected = useCallback(() => {
     const visibleCols = effectiveOrder;
-    const colNames = visibleCols.map((i) => columns[i]);
+    const colNames = visibleCols.map((i) => labels[i]);
     const selectedData = [...selectedRows].sort((a, b) => a - b).map((ri) => {
       return visibleCols.map((ci) => sortedRows[ri][ci]);
     });
     saveFile("export.csv", csvText(colNames, selectedData));
-  }, [selectedRows, sortedRows, effectiveOrder, columns]);
+  }, [selectedRows, sortedRows, effectiveOrder, labels]);
 
   /* ─── close menus on outside click ─── */
   useEffect(() => {
@@ -355,13 +375,13 @@ export default function SortableTable({
   /* ─── compute pinned offsets ─── */
   const pinnedOffsets = useMemo(() => {
     const offsets = {};
-    const ws = columnWidths || columns.map(() => 150);
+    const ws = columnWidths || naturalWidths;
     /* left offsets */
     let leftAcc = 0;
     for (const ci of effectiveOrder) {
       if (pinnedLeft.has(ci)) {
         offsets[ci] = { side: "left", offset: leftAcc };
-        leftAcc += ws[ci] || 150;
+        leftAcc += ws[ci];
       }
     }
     /* right offsets */
@@ -370,24 +390,22 @@ export default function SortableTable({
       const ci = effectiveOrder[k];
       if (pinnedRight.has(ci)) {
         offsets[ci] = { side: "right", offset: rightAcc };
-        rightAcc += ws[ci] || 150;
+        rightAcc += ws[ci];
       }
     }
     return offsets;
-  }, [effectiveOrder, pinnedLeft, pinnedRight, columnWidths, columns]);
+  }, [effectiveOrder, pinnedLeft, pinnedRight, columnWidths, naturalWidths]);
 
-  const useVirtual = sortedRows.length > VIRTUAL_THRESHOLD && !groupTree;
+  const wrapping = wrapText && sortedRows.length <= WRAP_ROWS;
+  const useVirtual = sortedRows.length > VIRTUAL_THRESHOLD && !groupTree && !wrapping;
   // Virtualized rendering puts the header in one <table> and the body rows
   // in a separate <table>. Browsers compute auto column widths from each
   // table's own content, so the two tables drift apart and headers stop
-  // lining up over the data. Force tableLayout: fixed (with a default width
-  // when the user hasn't resized) for the virtual path so both tables share
-  // the same column geometry.
+  // lining up over the data. Force tableLayout: fixed (with the widths the
+  // text needs when the user hasn't resized) for the virtual path so both
+  // tables share the same column geometry.
   const hasFixedWidths = columnWidths !== null || useVirtual;
-  const fixedWidths = useMemo(
-    () => columnWidths || columns.map(() => 150),
-    [columnWidths, columns],
-  );
+  const fixedWidths = columnWidths || naturalWidths;
   const showSelectCol = selectable === true;
 
   /* ─── group toggle ─── */
@@ -445,6 +463,7 @@ export default function SortableTable({
     return (
       <th
         key={ci}
+        data-col={ci}
         style={thStyle}
         onClick={(e) => handleSort(ci, e.shiftKey)}
         onContextMenu={(e) => handleHeaderContext(e, ci)}
@@ -458,7 +477,7 @@ export default function SortableTable({
             handleSort(ci, e.shiftKey);
           }
         }}
-        title={`${columns[ci]}: click to sort, Shift+click to sort by several, right-click to pin`}
+        title={`${labels[ci]}: click to sort, Shift+click to sort by several, right-click to pin`}
         draggable
         onDragStart={(e) => handleDragStart(e, ci)}
         onDragOver={handleDragOver}
@@ -471,7 +490,7 @@ export default function SortableTable({
           {maskedColumns && maskedColumns[columns[ci]] && (
             <span style={S.maskIcon} title={`Masked: ${maskedColumns[columns[ci]]}`}>&#x1F6E1;</span>
           )}
-          <span>{columns[ci]}</span>
+          <span style={S.thName}>{labels[ci]}</span>
           <span style={{ ...S.typeSymbol, color: sym.color }}>{sym.label}</span>
           <span style={{ ...S.sortIcon, color: isActive ? "var(--havn-accent)" : "var(--havn-text-dim)" }}>
             {isActive
@@ -523,7 +542,7 @@ export default function SortableTable({
                   });
                 }}
                 onClick={(e) => e.stopPropagation()}
-                aria-label={`Filter ${columns[ci]}`}
+                aria-label={`Filter ${labels[ci]}`}
                 style={S.filterInput}
               />
             </th>
@@ -542,12 +561,12 @@ export default function SortableTable({
     const pinInfo = pinnedOffsets[ci];
 
     // Conditional formatting: check rules for this column/value
-    const condBg = ruleColor(conditionalRules, [columns[ci]], value);
+    const condBg = ruleColor(conditionalRules, [columns[ci], labels[ci]], value);
 
     const style = {
       ...S.td,
       textAlign: isNumeric ? "right" : "left",
-      whiteSpace: wrapText ? "normal" : "nowrap",
+      whiteSpace: wrapping ? "normal" : "nowrap",
       backgroundColor: isCopied ? "rgba(99,102,241,0.2)" : isOddRow ? "rgba(128,128,128,0.04)" : "transparent",
       ...ruleStyle(condBg),
       transition: isCopied ? "background-color 0.5s" : undefined,
@@ -645,6 +664,35 @@ export default function SortableTable({
     });
   }
 
+  function renderTotals() {
+    const totalLabel = truncated && filteredRows === rows ? `Total of the first ${formatNumber(rows.length)} rows` : "Total";
+    return (
+      <tr>
+        {showSelectCol && <td style={S.td} />}
+        {effectiveOrder.map((ci, at) => {
+          const pinInfo = pinnedOffsets[ci];
+          return (
+            <td
+              key={ci}
+              style={{
+                ...S.td,
+                ...S.total,
+                textAlign: colTypes[ci] === TYPE_NUMBER ? "right" : "left",
+                width: hasFixedWidths ? fixedWidths[ci] : undefined,
+                minWidth: hasFixedWidths ? fixedWidths[ci] : undefined,
+                position: pinInfo ? "sticky" : undefined,
+                left: pinInfo?.side === "left" ? pinInfo.offset : undefined,
+                right: pinInfo?.side === "right" ? pinInfo.offset : undefined,
+              }}
+            >
+              {summaryRow[ci] !== null ? formatNumber(summaryRow[ci], styles[ci]) : at === 0 ? totalLabel : ""}
+            </td>
+          );
+        })}
+      </tr>
+    );
+  }
+
   /* ─── scroll container (shared by both bodies) ─── */
   // One element scrolls both ways. In `fill` mode it takes the rest of a
   // bounded parent; otherwise it caps at `maxHeight`. Without a bound it would
@@ -659,13 +707,12 @@ export default function SortableTable({
   /* ─── virtual body ─── */
   function renderVirtualBody() {
     const totalHeight = sortedRows.length * ROW_HEIGHT;
-    const containerHeight = scrollRef.current?.clientHeight || 400;
+    const containerHeight = height || 400;
     const startIdx = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
     const endIdx = Math.min(sortedRows.length, Math.ceil((scrollTop + containerHeight) / ROW_HEIGHT) + OVERSCAN);
 
     return (
       <div
-        ref={scrollRef}
         style={scrollStyle}
         onScroll={handleScroll}
       >
@@ -698,6 +745,11 @@ export default function SortableTable({
             </tbody>
           </table>
         </div>
+        {summaryRow && (
+          <table style={{ ...S.table, ...S.totals, tableLayout: "fixed" }}>
+            <tbody>{renderTotals()}</tbody>
+          </table>
+        )}
       </div>
     );
   }
@@ -723,18 +775,7 @@ export default function SortableTable({
               ? renderGroupRows()
               : sortedRows.map((row, i) => renderDataRow(row, i, i % 2 === 1))}
           </tbody>
-          {summaryRow && (
-            <tfoot>
-              <tr style={{ borderTop: "2px solid var(--havn-border)", fontWeight: 700, fontSize: 11 }}>
-                {showSelectCol && <td style={S.td} />}
-                {effectiveOrder.map((ci) => (
-                  <td key={ci} style={{ ...S.td, textAlign: colTypes[ci] === TYPE_NUMBER ? "right" : "left", color: "var(--havn-text-secondary)" }}>
-                    {summaryRow[ci] !== null ? formatNumber(summaryRow[ci], styles[ci]) : (ci === effectiveOrder[0] ? "Total" : "")}
-                  </td>
-                ))}
-              </tr>
-            </tfoot>
-          )}
+          {summaryRow && <tfoot style={S.totals}>{renderTotals()}</tfoot>}
         </table>
       </div>
     );
@@ -747,7 +788,7 @@ export default function SortableTable({
     const isPinned = pinnedLeft.has(colIndex) || pinnedRight.has(colIndex);
     return (
       <PinMenu
-        columns={columns} contextMenuRef={contextMenuRef} handlePin={handlePin} x={x} y={y}
+        columns={labels} contextMenuRef={contextMenuRef} handlePin={handlePin} x={x} y={y}
         colIndex={colIndex} isPinned={isPinned}
       />
     );
@@ -755,6 +796,7 @@ export default function SortableTable({
 
   return (
     <div
+      ref={rootRef}
       style={{
         position: "relative",
         display: "flex",
@@ -764,8 +806,8 @@ export default function SortableTable({
       }}
     >
       <TableToolbar
-        columns={columns} hiddenCols={hiddenCols} setHiddenCols={setHiddenCols} wrapText={wrapText}
-        setWrapText={setWrapText} showFilters={showFilters} setShowFilters={setShowFilters}
+        columns={labels} hiddenCols={hiddenCols} setHiddenCols={setHiddenCols} wrapText={wrapText}
+        setWrapText={setWrapText} canWrap={sortedRows.length <= WRAP_ROWS} showFilters={showFilters} setShowFilters={setShowFilters}
         selectedRows={selectedRows} showColumnMenu={showColumnMenu}
         setShowColumnMenu={setShowColumnMenu} columnMenuRef={columnMenuRef}
         columnMenuBtnRef={columnMenuBtnRef} handleExportSelected={handleExportSelected}

@@ -2,7 +2,7 @@ import React from "react";
 import { S } from "./styles";
 
 export function TableToolbar({
-  columns, hiddenCols, setHiddenCols, wrapText, setWrapText, showFilters, setShowFilters,
+  columns, hiddenCols, setHiddenCols, wrapText, setWrapText, canWrap, showFilters, setShowFilters,
   selectedRows, showColumnMenu, setShowColumnMenu, columnMenuRef, columnMenuBtnRef,
   handleExportSelected, showSelectCol, lead, tail,
 }) {
@@ -16,13 +16,15 @@ export function TableToolbar({
       >
         {showFilters ? "Hide filters" : "Filters"}
       </button>
-      <button
-        style={S.toolbarBtn}
-        onClick={() => setWrapText((v) => !v)}
-        title="Toggle text wrapping"
-      >
-        {wrapText ? "No Wrap" : "Wrap"}
-      </button>
+      {canWrap && (
+        <button
+          style={S.toolbarBtn}
+          onClick={() => setWrapText((v) => !v)}
+          title="Toggle text wrapping"
+        >
+          {wrapText ? "No wrap" : "Wrap"}
+        </button>
+      )}
       {showSelectCol && selectedRows.size > 0 && (
         <button style={{ ...S.toolbarBtn, color: "var(--havn-accent)" }} onClick={handleExportSelected}>
           Export Selected ({selectedRows.size})

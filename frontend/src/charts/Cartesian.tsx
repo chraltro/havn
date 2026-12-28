@@ -4,7 +4,7 @@ import { number } from "./format";
 import type { Drawing, Key, Stop } from "./Frame";
 import { bar, cut, gridStyle, height as heightIn, lying, names, pairs, roles, under, Values, wide, widest, within, type Box, type Input } from "./plot";
 import { niceScale, zeroScale, type Scale } from "./scale";
-import { inkOn, ownColor, type Numbers } from "./style";
+import { coin, inkOn, named, ownColor, type Numbers } from "./style";
 import type { ChartConfig } from "./types";
 import { word } from "./words";
 
@@ -19,6 +19,8 @@ export interface Series {
   values: (number | null)[];
   /** How its numbers are written, when they count something else than the others. */
   num?: Numbers;
+  /** Its numbers are percentages already. */
+  percent?: boolean;
 }
 
 export type Kind = "bar" | "line" | "dots" | "area" | "stacked" | "stacked100" | "stacked_area" | "stacked100_area";
@@ -48,8 +50,6 @@ export function seriesOf(input: Input): Series[] {
   return input.y.map((ci) => ({ name: input.columns[ci], color: paint(input.columns[ci]), values: input.rows.map((r) => numberIn(r[ci])) }));
 }
 
-/** What the axis is of, and in which currency where the page has said so: the ticks leave it out. */
-const named = ({ config }: Input, name: string) => (config.numberFormat === "currency" ? `${name} (${config.currency || "USD"})` : name);
 
 const share = (input: Input, part: number, whole: number) =>
   whole ? number(input.locale, part / whole, { style: "percent", maximumFractionDigits: Math.abs(part / whole) < 0.1 ? 1 : 0 }) : "";
@@ -128,7 +128,7 @@ function Titles({ input, box, width, height, title }: { input: Input; box: Box; 
 }
 
 /** Bands behind the marks and lines over them, at values the page chose. */
-function References({ config, box, y, text, lines, width = 0 }: { config: ChartConfig; box: Box; y: (v: number) => number; text: number; lines: boolean; width?: number }) {
+export function References({ config, box, y, text, lines, width = 0 }: { config: ChartConfig; box: Box; y: (v: number) => number; text: number; lines: boolean; width?: number }) {
   if (!lines) {
     return (config.referenceBands ?? []).map((b, i) => {
       const [from, to] = [numberIn(b.from), numberIn(b.to)];
@@ -237,13 +237,22 @@ function sizeOver(input: Input, long: (size: number) => number, each: number, tu
   return fits < LEAST_LABEL ? null : { size: fits, upright: true };
 }
 
-/** What is written at mark `i` of `s`, short, as on the axis. */
+const totals = new WeakMap<Series["values"], number>();
+const totalOf = ({ values }: Series): number => {
+  if (!totals.has(values)) totals.set(values, values.reduce<number>((t, v) => t + Math.abs(v ?? 0), 0));
+  return totals.get(values)!;
+};
+
+/** What is written at mark `i` of `s`, short, as on the axis. A percentage is of the marks at the same place, or of all marks where there is one at each. */
 function labelOf(input: Input, series: Series[], s: Series, i: number): string {
   const { config } = input;
   const v = s.values[i]!;
   const num = numOf(input, s);
-  const part = share(input, Math.abs(v), series.reduce((t, o) => t + Math.abs(o.values[i] ?? 0), 0));
-  return config.dataLabelFormat === "percent" ? part : config.dataLabelFormat === "both" ? `${num.axis(v)} (${part})` : num.axis(v);
+  if (s.percent) return num.value(v);
+  // Short, unless someone has said how many decimals there are to be.
+  const said = config.decimalPrecision == null ? num.axis(v) : num.value(v);
+  const part = share(input, Math.abs(v), series.length > 1 ? series.reduce((t, o) => t + Math.abs(o.values[i] ?? 0), 0) : totalOf(s));
+  return config.dataLabelFormat === "percent" ? part : config.dataLabelFormat === "both" ? `${said} (${part})` : said;
 }
 
 const written = (input: Input, series: Series[]) => series.flatMap((s) => s.values.flatMap((v, i) => (v === null ? [] : [labelOf(input, series, s, i)])));
@@ -400,7 +409,7 @@ export function cartesian(input: Input, kind: Kind, width: number, height: numbe
     ? zeroScale(spread.some((v) => v) ? spread.map((v) => Math.round(v * 1e6) / 1e6) : [100], 4)
     : scaleFor(spread, config, height, (kind !== "line" && kind !== "dots") || !!options.zero || !!config.overTime);
   const labels = scale.ticks.map((v) => (whole ? number(locale, v / 100, { style: "percent" }) : num.axis(v, scale.step)));
-  const title = config.yAxisLabel || (series.length === 1 && !options.along ? named(input, series[0].name) : undefined);
+  const title = config.yAxisLabel || (series.length === 1 && !options.along ? named(config, series[0].name) : coin(config));
   /** The width one number over a mark has. */
   const room = (band: number) => (kind === "bar" && series.length > 1 ? thickness(series.length, band, text).thick : band);
   const framed = (over: number) => frame(input, width, height, labels, n, a, title, over);
@@ -665,22 +674,28 @@ export function combo(input: Input, width: number, height: number): Drawing | st
   const lines = all.filter((s) => !bars.includes(s));
   const size = (list: Series[]) => list.reduce((m, s) => s.values.reduce<number>((n, v) => Math.max(n, Math.abs(v ?? 0)), m), 0);
   const [big, small] = [Math.max(size(bars), size(lines)), Math.min(size(bars), size(lines))];
+  const title = config.yAxisLabel || coin(config);
   const panels: Panel[] =
     big > small * 4
       ? [
-          { bars, lines: [], config, room: 3 },
+          { bars, lines: [], config, room: 3, title },
           { bars: [], lines, config: without(config), room: 2 },
         ]
-      : [{ bars, lines, config }];
+      : [{ bars, lines, config, title }];
   return panelled(input, panels, width, height);
 }
 
 const ROW = 22;
 
 /** The height the bars need before they run together. */
+/** Where a text `long` pixels wide with its middle at `at` stays within the drawing. */
+const inside = (at: number, long: number, width: number) => ({ x: Math.max(long / 2, Math.min(width - long / 2, at)), textAnchor: "middle" as const });
+
 export const lyingHeight = (input: Input): number => {
   const each = Math.max(ROW, input.y.length * 9 + 8);
-  return input.rows.length * each + (input.y.length > 1 ? 30 : 8);
+  const { xAxisLabel, yAxisLabel, referenceLines, referenceBands } = input.config;
+  const told = [xAxisLabel, yAxisLabel, referenceLines?.length || referenceBands?.length].filter(Boolean).length;
+  return input.rows.length * each + (input.y.length > 1 ? 30 : 8) + told * input.text * 1.5;
 };
 
 /** Bars that lie down, a row per name, so long names can be read. One series has its numbers at the bars and needs no axis. */
@@ -695,13 +710,18 @@ export function lyingBars(input: Input, width: number, height: number): Drawing 
   const whole = saying(num.value);
   // Numbers so long that they leave no room for the bars are written short; the pointer gives them in full.
   const values = widest(whole, text) > width * 0.3 ? saying(num.axis) : whole;
-  const scale = zeroScale(known, 4);
+  const marks = [
+    ...(config.referenceBands ?? []).map((b) => ({ from: numberIn(b.from), to: numberIn(b.to), label: b.label, color: b.color, style: "band" })),
+    ...(config.referenceLines ?? []).map((l) => ({ from: numberIn(l.value), to: numberIn(l.value), label: l.label, color: l.color, style: l.style })),
+  ].flatMap((m) => (m.from === null || m.to === null ? [] : [{ ...m, from: Math.min(m.from, m.to), to: Math.max(m.from, m.to) }]));
+  const reached = [...known, ...marks.flatMap((m) => [m.from, m.to])];
+  const scale = zeroScale(reached, 4);
   const labels = scale.ticks.map((v) => num.axis(v, scale.step));
-  const min = one ? Math.min(0, ...known) : scale.min;
-  const max = one ? Math.max(0, ...known) : scale.max;
+  const min = one ? Math.min(0, ...reached) : scale.min;
+  const max = one ? Math.max(0, ...reached) : scale.max;
   const left = Math.min(widest(a.full, text), width * 0.36) + 12;
   // A number stands past the end of its bar, on the side the bar points to: the bars are as long as leaves room for every one.
-  const ends = one ? series[0].values.map((v, i) => ({ v: v ?? 0, past: wide(values[i], text) + 10 })) : [];
+  const ends = one ? [...series[0].values.map((v, i) => ({ v: v ?? 0, past: wide(values[i], text) + 10 })), ...marks.flatMap((m) => [m.from, m.to]).map((v) => ({ v, past: 4 }))] : [];
   const reach = (per: number, side: number) => ends.reduce((m, e) => (e.v * side > 0 || (!e.v && side > 0) ? Math.max(m, Math.abs(e.v) * per + e.past) : m), 0);
   let [low, high] = [0, (width - left) / (max - min || 1)];
   for (let i = 0; i < 30; i++) {
@@ -710,7 +730,11 @@ export function lyingBars(input: Input, width: number, height: number): Drawing 
     else low = per;
   }
   const before = one && min < 0 ? reach(low, -1) + min * low : 0;
-  const box: Box = { left: left + before, top: 4, w: Math.max(1, one ? (max - min) * low : width - left - Math.max(14, Math.ceil(wide(labels[labels.length - 1], text) / 2) + 2)), h: Math.max(1, height - 4 - (one ? 4 : text * 2)) };
+  const below = config.xAxisLabel || (one ? undefined : coin(config));
+  // Names over the lines and bands, and what the names and the numbers are.
+  const top = 4 + (config.yAxisLabel ? text * 1.7 : 0) + (marks.some((m) => m.label) ? text * 1.4 : 0);
+  const foot = (one ? 4 : text * 2) + (below ? text * 1.4 : 0);
+  const box: Box = { left: left + before, top, w: Math.max(1, one ? (max - min) * low : width - left - Math.max(14, Math.ceil(wide(labels[labels.length - 1], text) / 2) + 2)), h: Math.max(1, height - top - foot) };
   const x = (v: number) => box.left + (box.w * (v - min)) / (max - min || 1);
   const band = box.h / a.full.length;
   const each = Math.min(16, (band * (one ? 0.6 : 0.8)) / series.length);
@@ -726,9 +750,19 @@ export function lyingBars(input: Input, width: number, height: number): Drawing 
               </text>
             </g>
           ))}
+        {marks.map((m, i) => m.style === "band" && <rect key={`band ${i}`} x={x(m.from)} y={box.top} width={Math.max(1, x(m.to) - x(m.from))} height={box.h} fill={m.color || "var(--hv-ink)"} opacity={0.2} />)}
+        {config.yAxisLabel && (
+          <text x={0} y={text} className="hv-title">
+            {cut(config.yAxisLabel, width, text)}
+          </text>
+        )}
+        {below && (
+          <text x={box.left + box.w} y={height - text * 0.35} textAnchor="end" className="hv-title">
+            {cut(below, width, text)}
+          </text>
+        )}
         {a.full.map((name, i) => {
           const middle = box.top + band * (i + 0.5);
-          const v = series[0].values[i];
           return (
             <g key={i}>
               <text x={left - 10} y={middle} dy="0.32em" textAnchor="end" className="hv-name">
@@ -748,15 +782,27 @@ export function lyingBars(input: Input, width: number, height: number): Drawing 
                   />
                 );
               })}
-              {one && (
-                <text x={v !== null && v < 0 ? x(v) - 6 : x(v ?? 0) + 6} y={middle} dy="0.32em" textAnchor={v !== null && v < 0 ? "end" : "start"} className="hv-name">
-                  {values[i]}
-                </text>
-              )}
             </g>
           );
         })}
         <line className="hv-axis" x1={x(0)} x2={x(0)} y1={box.top} y2={box.top + box.h} />
+        {marks.map((m, i) => (
+          <g key={i}>
+            {m.style !== "band" && <line x1={x(m.from)} x2={x(m.from)} y1={box.top} y2={box.top + box.h} stroke={m.color || "var(--hv-ink)"} strokeWidth={1.5} strokeDasharray={m.style === "solid" ? undefined : "6 4"} />}
+            {m.label && (
+              <text {...inside((x(m.from) + x(m.to)) / 2, wide(m.label, text), width)} y={box.top - text * 0.4} className="hv-halo">
+                {m.label}
+              </text>
+            )}
+          </g>
+        ))}
+        {/* Over the lines, which would strike the numbers through. */}
+        {one &&
+          series[0].values.map((v, i) => (
+            <text key={i} x={v !== null && v < 0 ? x(v) - 6 : x(v ?? 0) + 6} y={box.top + band * (i + 0.5)} dy="0.32em" textAnchor={v !== null && v < 0 ? "end" : "start"} className="hv-name hv-halo">
+              {values[i]}
+            </text>
+          ))}
       </>
     ),
     stops: a.full.map((head, i) => ({ x: (x(0) + x(Math.max(...series.map((s) => s.values[i] ?? 0)))) / 2, y: box.top + band * i + 2, head, lines: reading(input, series, i), raw: a.raw[i] })),
@@ -797,6 +843,7 @@ export function waterfall(input: Input, width: number, height: number): Drawing 
   return {
     body: (at) => (
       <>
+        <References config={config} box={box} y={y} text={text} lines={false} />
         <Values box={box} scale={scale} labels={labels} y={y} config={config} text={text} />
         {below.draw(x, box.top + box.h, width)}
         <Titles input={input} box={box} width={width} height={height} title={config.yAxisLabel ?? undefined} />
@@ -815,6 +862,7 @@ export function waterfall(input: Input, width: number, height: number): Drawing 
             )}
           </g>
         ))}
+        <References config={config} box={box} y={y} text={text} lines width={width} />
       </>
     ),
     stops: a.full.map((head, i) => ({ x: x(i), y: Math.min(y(steps[i][0]), y(steps[i][1])), head, lines: [{ value: signed[i] }], raw: a.raw[i] })),
@@ -841,11 +889,12 @@ export function histogram(input: Input, width: number, height: number): Drawing 
   const ticks = scale.ticks.filter(Number.isInteger);
   const labels = ticks.map((v) => number(locale, v));
   const edges = bins.ticks.map((v) => num.axis(v, lowest === highest ? 0.5 : bins.step));
+  const own = { ...input, config: { ...without(config), xAxisLabel: config.xAxisLabel || (coin(config) && named(config, input.columns[column])) } };
   const color = input.paint([input.columns[column]])(input.columns[column]);
   const n = count.length;
   const title = config.yAxisLabel || word(locale, "count");
   const plain: Along = { raw: [], full: edges, tick: (i) => edges[i], ordered: true };
-  const { box } = frame(input, width - widest(edges.slice(-1), text) / 2, height, labels, n, plain, title);
+  const { box } = frame(own, width - widest(edges.slice(-1), text) / 2, height, labels, n, plain, title);
   const band = box.w / n;
   const y = heightIn(box, scale);
   const every = Math.max(1, Math.ceil((widest(edges, text) + text) / band));
@@ -854,7 +903,7 @@ export function histogram(input: Input, width: number, height: number): Drawing 
     body: (at) => (
       <>
         <Values box={box} scale={{ ...scale, ticks }} labels={labels} y={y} config={config} text={text} />
-        <Titles input={input} box={box} width={width} height={height} title={title} />
+        <Titles input={own} box={box} width={width} height={height} title={title} />
         {count.map((c, i) => c > 0 && <path key={i} className={at !== null && at !== i ? "hv-mark hv-quiet" : "hv-mark"} style={{ "--hv-c": color } as object} d={bar(box.left + band * i + 0.75, y(c), Math.max(1, band - 1.5), Math.max(1, box.top + box.h - y(c)), false, 2)} />)}
         {edges.map((e, i) =>
           i % every ? null : (
@@ -905,7 +954,7 @@ export function boxes(input: Input, width: number, height: number): Drawing | st
   const labels = scale.ticks.map((v) => num.axis(v, scale.step));
   const cells = groups.map((g) => [g.name]);
   const a = along(locale, analyzeColumns([""], cells)[0], cells, config, word(locale, "none"));
-  const title = config.yAxisLabel || input.columns[column];
+  const title = config.yAxisLabel || named(config, input.columns[column]);
   const { box, band, x, below } = frame(input, width, height, labels, n, a, title);
   const y = heightIn(box, scale);
   const half = Math.min(20, band * 0.3);
@@ -913,6 +962,7 @@ export function boxes(input: Input, width: number, height: number): Drawing | st
   return {
     body: (at) => (
       <>
+        <References config={config} box={box} y={y} text={text} lines={false} />
         <Values box={box} scale={scale} labels={labels} y={y} config={config} text={text} />
         {below.draw(x, box.top + box.h, width)}
         <Titles input={input} box={box} width={width} height={height} title={title} />
@@ -927,6 +977,7 @@ export function boxes(input: Input, width: number, height: number): Drawing | st
             ))}
           </g>
         ))}
+        <References config={config} box={box} y={y} text={text} lines width={width} />
       </>
     ),
     stops: groups.map((g, i) => ({

@@ -184,7 +184,7 @@ describe("what the pages have read", () => {
       readFirstPage("/simple");
       await settled();
       const asked = calls.map((c) => c.at);
-      expect(asked).toEqual(expect.arrayContaining(["GET /simple/home?locale=nb", "GET /simple/dashboards?locale=nb"]));
+      expect(asked).toEqual(expect.arrayContaining(["GET /simple/home?quick=true&locale=nb", "GET /simple/dashboards?locale=nb"]));
       expect(asked.filter((at) => at.startsWith(`GET ${AT}`))).toHaveLength(1);
 
       show(<Dashboards />);

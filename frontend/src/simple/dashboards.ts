@@ -92,6 +92,8 @@ export interface Tile {
   orders?: Order[];
   title: string;
   text?: string;
+  /** A picture in the place of a text. */
+  image?: { src: string; fit: string } | null;
   chart_type?: string | null;
   config?: Record<string, unknown>;
   /** The colour someone gave the tile in the engineer view, and what it says when it has no numbers. */

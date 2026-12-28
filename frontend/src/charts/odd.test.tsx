@@ -3,8 +3,10 @@ import { describe, expect, test } from "vitest";
 import Chart from "./Chart";
 import { pivotByColor, splitBy } from "./columns";
 import { axisText, valueText } from "./format";
+import Kpi from "./Kpi";
 import SavedChart from "./SavedChart";
 import type { Row } from "./types";
+import WidgetChart from "./WidgetChart";
 
 const draw = (type: string, columns: string[], rows: Row[], extra: object = {}) => {
   const { container } = render(<Chart type={type} columns={columns} rows={rows} name="n" print={400} {...extra} />);
@@ -31,6 +33,19 @@ describe("numbers far from the usual", () => {
     expect(draw("progress", ["result", "goal"], [[-750, 1000]]).texts).toContain("-75%");
     expect(draw("progress", ["result", "goal"], [[-750, 1000]]).box.querySelector(".hv-mark")).toBeNull();
     expect(draw("progress", ["cost", "budget"], [[-750, -1000]]).texts).toContain("75%");
+  });
+  test("a bar towards a goal goes down from zero when there is a loss", () => {
+    const bar = (rows: Row[]) => {
+      const mark = draw("bullet", ["result"], rows).box.querySelector(".hv-mark")!;
+      return ["x", "width"].map((k) => Math.round(Number(mark.getAttribute(k))));
+    };
+    const [x, width] = bar([[-1500]]);
+    expect(width).toBeGreaterThan(200);
+    expect(x).toBeGreaterThan(0);
+    expect(bar([[1500]])).toEqual([0, width]);
+  });
+  test("nothing but losses is not the same as no data", () => {
+    for (const type of ["pie", "donut", "treemap", "funnel"]) expect(draw(type, ["who", "n"], [["a", -1], ["b", -2]]).box.textContent).toMatch(/None of the numbers is above zero/);
   });
   test("a goal is reached when it is, and not a little before", () => {
     expect(draw("progress", ["result", "goal"], [[998, 1000]]).texts).toContain("99%");
@@ -93,5 +108,75 @@ describe("a row per place and name", () => {
   test("has its dates in order whichever name they came with", () => {
     const back = [rows[0], rows[1], ["2025-12-01", "south", 9] as Row];
     expect(pivotByColor(columns, back, { x: "month", y: "amount", color: "region" })!.rows.map((r) => r[0])).toEqual(["2025-12-01", "2026-01-01", "2026-02-01"]);
+  });
+});
+
+describe("number labels as percentages", () => {
+  const shares = (type: string, columns: string[], rows: Row[], format = "percent") =>
+    draw(type, columns, rows, { config: { showDataLabels: true, dataLabelFormat: format }, print: 700 }).texts.filter((t) => t.includes("%"));
+
+  test("are of all columns where there is one at each place, and of the place where there are several", () => {
+    expect(shares("bar", ["who", "n"], [["a", 30], ["b", 50], ["c", 20]])).toEqual(["30%", "50%", "20%"]);
+    expect(shares("line", ["who", "n"], [["a", 30], ["b", 50], ["c", 20]], "both")).toEqual(["30 (30%)", "50 (50%)", "20 (20%)"]);
+    expect(shares("stacked", ["who", "n", "m"], [["a", 30, 10], ["b", 50, 50]])).toEqual(["75%", "50%", "25%", "50%"]);
+  });
+});
+
+describe("a currency someone chose", () => {
+  const data = {
+    columns: ["month", "income", "margin"],
+    rows: [
+      ["2026-01-01", 12000, 34.5],
+      ["2026-02-01", 15000, 36],
+    ] as Row[],
+    grain: "month",
+    series: [
+      { name: "income", unit: "kr", panel: 0, mark: "column" as const },
+      { name: "margin", unit: "%", panel: 1, mark: "line" as const },
+    ],
+  };
+  const config = { numberFormat: "currency", currency: "EUR", showDataLabels: true };
+
+  test("is that of the amounts and never of the percentage beside them", () => {
+    const { container } = render(<WidgetChart type="combo" data={data} config={config} print={700} height={400} />);
+    const texts = [...container.querySelectorAll("svg text")].map((t) => t.textContent);
+    expect(texts).toContain("income (EUR)");
+    expect(texts).toContain("margin (%)");
+    expect(texts).toContain("34.5%");
+    expect(texts.filter((t) => /€.*%|EUR.*%/.test(t ?? ""))).toEqual([]);
+  });
+
+  test("is on lying bars too, whose percentage stands beside", () => {
+    const { container } = render(<WidgetChart type="hbar" data={{ ...data, grain: null }} config={config} />);
+    expect([...container.querySelectorAll(".hv-bar-value")].map((t) => t.textContent)).toEqual(["€12,000", "€15,000"]);
+    expect([...container.querySelectorAll(".hv-bar-aside")].map((t) => t.textContent)).toEqual(["34.5%", "36.0%"]);
+  });
+});
+
+test("the numbers on a chart have the decimals someone chose", () => {
+  const said = (config: object) => draw("bar", ["who", "n"], [["a", 12345], ["b", 34.5]], { config: { showDataLabels: true, ...config }, print: 700 }).texts;
+  expect(said({})).toContain("12.3K");
+  expect(said({ decimalPrecision: 2 })).toEqual(expect.arrayContaining(["12,345.00", "34.50"]));
+});
+
+describe("the parts of a donut", () => {
+  test("say their share where the amount has no room", () => {
+    const said = draw("donut", ["who", "n"], [["a", 120000], ["b", 98000], ["c", 45000]], { config: { showDataLabels: true }, print: 240, height: 260 }).texts;
+    expect(said.filter((t) => /^\d+%$/.test(t))).toEqual(["46%", "37%", "17%"]);
+  });
+});
+
+// tests/test_report_charts.py holds the report to the same.
+describe("a key figure", () => {
+  const said = (columns: string[], row: unknown[]) => render(<Kpi columns={columns} rows={[row as Row]} locale="nb" />).container.querySelector(".hv-kpi-value")!.textContent;
+  test("is not the date before it when its number is missing", () => {
+    expect(said(["month", "sales"], ["2026-01-01", null])).toBe("\u2013");
+    expect(said(["month", "sales"], ["2026-01-01", 5])).toBe("5");
+    expect(said(["best", "since"], ["Nord AS", null])).toBe("Nord AS");
+  });
+  test("that is a date is written as one", () => {
+    expect(said(["last"], ["2026-01-05"])).toBe("5. jan. 2026");
+    expect(said(["last"], ["2026-01-05T14:30:00"])).toBe("5. jan. 2026 14:30");
+    expect(said(["last"], ["2026-01-05 00:00:00"])).toBe("5. jan. 2026");
   });
 });

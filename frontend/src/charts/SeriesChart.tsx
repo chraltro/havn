@@ -1,10 +1,10 @@
 import { useCallback, useMemo, useRef } from "react";
 import { cartesian, fits, panelled, without, type Panel, type Series } from "./Cartesian";
 import type { Along } from "./columns";
-import { axisText, periodText, tickText, valueText, type Locale } from "./format";
+import { periodText, tickText, type Locale } from "./format";
 import Frame from "./Frame";
 import type { Input } from "./plot";
-import { colorsOf, ownColor, textScale, type Numbers } from "./style";
+import { coin, colorsOf, numbersOf, ownColor, textScale } from "./style";
 import type { ChartConfig } from "./types";
 import { word } from "./words";
 
@@ -44,8 +44,6 @@ export interface SeriesChartProps {
   onPick?: (place: string) => void;
 }
 
-const units = (locale: Locale, unit?: string | null): Numbers => ({ value: (v) => valueText(locale, v, unit), axis: (v, step) => axisText(locale, v, step) });
-
 const NOTHING: ChartConfig = {};
 
 /** Several series over time or per name, for a page that knows their units. A panel for each kind of number. */
@@ -62,7 +60,8 @@ export default function SeriesChart({ rows, series, grain, shares, marked, name,
       name: s.name,
       color: s.rest ? (ownColor(look, s.name) ?? "var(--hv-rest)") : colors.get(s.name)!,
       values: rows.map((r) => (r[i + 1] as number | null) ?? null),
-      num: units(locale, s.unit),
+      num: numbersOf(locale, look, s.unit),
+      percent: s.unit === "%",
     }));
   }, [rows, series, locale, look]);
   const input = useMemo<Input>(
@@ -74,7 +73,7 @@ export default function SeriesChart({ rows, series, grain, shares, marked, name,
       y: drawn.map((_, i) => i + 1),
       config: look,
       locale,
-      num: units(locale, series[0]?.unit),
+      num: numbersOf(locale, look, series[0]?.unit),
       name,
       text,
       paint: () => (n) => drawn.find((s) => s.name === n)!.color,
@@ -111,12 +110,18 @@ export default function SeriesChart({ rows, series, grain, shares, marked, name,
           const own = all.filter((s) => !aside.includes(s));
           // Two scales beside each other: each says what it counts in.
           const named = (list: typeof drawn) =>
-            list.map((s) => s.name + (series[drawn.indexOf(s)].unit && !s.name.includes(series[drawn.indexOf(s)].unit!) ? ` (${series[drawn.indexOf(s)].unit})` : "")).join(", ");
+            list
+              .map((s) => {
+                const { unit } = series[drawn.indexOf(s)];
+                const said = unit === "%" ? unit : (coin(look) ?? unit);
+                return s.name + (said && !s.name.includes(said) ? ` (${said})` : "");
+              })
+              .join(", ");
           return {
             bars: own.filter((s) => !line(drawn.indexOf(s))),
             lines: own.filter((s) => line(drawn.indexOf(s))),
             area,
-            title: panels.length > 1 || aside.length ? (aside.length ? named(own) : own.map((s) => s.name).join(", ")) : look.yAxisLabel || undefined,
+            title: panels.length > 1 || aside.length ? (aside.length || coin(look) ? named(own) : own.map((s) => s.name).join(", ")) : look.yAxisLabel || coin(look),
             right: aside.length ? { lines: aside, title: named(aside) } : undefined,
             zero: true,
             room: at ? 2 : 3,

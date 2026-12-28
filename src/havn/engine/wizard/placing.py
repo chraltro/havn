@@ -163,7 +163,7 @@ def try_answers(ctx: Ctx, change: Change) -> dict:
     from havn.engine.database import connect
     from havn.engine.semantic import load_metrics
     from havn.engine.transform import run_transform
-    from havn.engine.wizard import answers, warehouse
+    from havn.engine.wizard import answers, parts, warehouse
     from havn.engine.wizard.disconnect import _behind
     from havn.engine.wizard.reconcile import failures, reconcile
 
@@ -189,11 +189,12 @@ def try_answers(ctx: Ctx, change: Change) -> dict:
                 status = run_transform(conn, overlay / "transform", [models[n].full_name for n in sorted(affected)], force=True,
                                        project_dir=overlay, assertion_alerts=False) if affected else {}
                 metrics, _ = load_metrics(overlay)
+                known = parts.source_map(rt.project_dir, list(models.values()), warehouse.source_columns(conn))
                 out: dict = {"kept": [], "doubt": [], "gone": [],
                              "left": [], "failed": sorted({n.lower() for n, s in status.items() if s not in ("built", "inlined")}
                                               | (built - affected))}
                 for a in reads:
-                    checks = reconcile(conn, answers.as_plan(a), metrics, seed=str(a.get("session_id") or a["slug"]))
+                    checks = reconcile(conn, answers.as_plan(a), metrics, seed=str(a.get("session_id") or a["slug"]), sources=known)
                     bad = {c["check"] for c in failures(checks)}
                     lost = bad & set(NO_NUMBER) or {str(m).lower() for m in a.get("models") or []} & set(out["failed"])
                     out["gone" if lost else "doubt" if bad else "kept"].append({"slug": a["slug"], "title": a.get("title")})
@@ -315,7 +316,7 @@ def _insist(jobs, attempt: Callable[[], dict | None]) -> dict:
 def recheck(ctx: Ctx, change: Change) -> None:
     """Run the checks of every answer that reads the source, and keep the results."""
     from havn.engine.semantic import load_metrics
-    from havn.engine.wizard import answers, parts, warehouse
+    from havn.engine.wizard import answers, parts
     from havn.engine.wizard.reconcile import reconcile
 
     rt = ctx.rt
@@ -324,7 +325,7 @@ def recheck(ctx: Ctx, change: Change) -> None:
         return
     metrics, _ = load_metrics(rt.project_dir)
     with rt.read_cursor() as cur:
-        known = parts.source_map(rt.project_dir, list(_models(rt.project_dir, rt.config()).values()), warehouse.source_columns(cur))
+        known = parts.sources_now(cur, rt.project_dir, rt.config())
         for a in reads:
             checks = reconcile(cur, answers.as_plan(a), metrics, seed=str(a.get("session_id") or a["slug"]), sources=known)
             answers.save_checks(rt.project_dir, a["slug"], checks, built=answers.built_at(cur, list(a.get("models") or [])))

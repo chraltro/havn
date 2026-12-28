@@ -145,11 +145,9 @@ def _metrics() -> dict:
 
 
 def _sources(conn) -> Any:
-    from havn.engine.transform.discovery import discover_all_models
-    from havn.engine.wizard import parts, warehouse
+    from havn.engine.wizard.parts import sources_now
 
-    project_dir = _get_project_dir()
-    return parts.source_map(project_dir, discover_all_models(project_dir, _get_config()), warehouse.source_columns(conn))
+    return sources_now(conn, _get_project_dir(), _get_config())
 
 
 def _has(user: dict, *permissions: str) -> bool:
@@ -182,7 +180,8 @@ def simple_config() -> dict:
 
 
 @router.get("/api/simple/home")
-def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
+def simple_home(request: Request, conn: DbConnReadOnly, quick: bool = False) -> dict:
+    """The front page. With ``quick`` the answers come without their numbers, marked ``pending``, when those have to be worked out."""
     _require_enabled()
     user = _require_permission(request, "read")
     from havn.engine.dashboards import remembered
@@ -197,7 +196,11 @@ def simple_home(request: Request, conn: DbConnReadOnly) -> dict:
     with pinned():
         key = remembered.key_for(conn, project_dir, QueryIdentity.from_user(user, source="simple view"), "home", locale,
                                  workspace_today(_get_config())) if remembered.enabled() else None
-        kept = remembered.remembered(key, lambda: _home(conn, user, locale))
+        kept = remembered.get(key)
+        if kept is None:
+            kept = _home(conn, user, locale, numbers=not quick)
+            if not kept.get("pending"):
+                remembered.put(key, kept)
         return {
             "workspace": {"name": getattr(_get_config(), "name", None) or project_dir.name},
             "can_connect": _has(user, "write", "execute", "manage_secrets", "manage_users"),
@@ -219,7 +222,7 @@ def _about(session) -> str | None:
     return (words if len(words) <= 80 else words[:79].rstrip() + "…") or None
 
 
-def _home(conn, user: dict, locale: str) -> dict:
+def _home(conn, user: dict, locale: str, numbers: bool = True) -> dict:
     """The sources and the answers with their numbers: what stays the same until the data or the rules change."""
     from havn.engine.wizard import answers, warehouse
     from havn.engine.wizard.copy import pick
@@ -267,6 +270,9 @@ def _home(conn, user: dict, locale: str) -> dict:
     for a in answers.list_answers(project_dir):
         item = {"slug": a["slug"], "title": pick(a.get("title"), locale), "updated_at": a.get("created_at"),
                 "status": "ok", "preview": None, "headline": None, "caveat": caveat(a, locale), "checks": []}
+        items.append(item)
+        if not numbers:
+            continue
         stored = answers.load_checks(project_dir, a["slug"])
         try:
             got = _read(conn, answers.answer_sql(a, metrics), user)
@@ -286,13 +292,13 @@ def _home(conn, user: dict, locale: str) -> dict:
                 if not stored.get("checked_at") or answers.built_at(conn, models) != stored.get("built_at"):
                     item["status"] = "stale"
                 item["updated_at"] = _stamp(_last_built(conn, models)) or item["updated_at"]
-        items.append(item)
 
     return {
         # Tables a script or an engineer made can be asked about without any source connected here.
         "has_data": bool(warehouse.columns_in(conn, ("landing", "bronze", "silver", "gold"))),
         "sources": sources,
         "answers": items,
+        "pending": bool(items) and not numbers,
     }
 
 

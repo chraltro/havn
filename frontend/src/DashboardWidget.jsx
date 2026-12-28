@@ -5,7 +5,7 @@ import { api } from "./api";
 import WidgetContent, { isStill } from "./WidgetContent";
 import { surface } from "./charts/style";
 import { csvText, fileName, saveFile } from "./csv";
-import { datesOf, describedBy, hasQuery, drawnInstead } from "./widgetSource";
+import { datesOf, describedBy, hasQuery, drawnInstead, widgetName } from "./widgetSource";
 
 function exportWidgetCSV(widget, data) {
   if (!data?.columns || !data?.rows) return;
@@ -114,6 +114,7 @@ export default function DashboardWidget({
   };
 
   const own = surface(widget.config?.bgColor);
+  const name = widgetName(widget, data?.tile?.title);
 
   // Someone who only reads the dashboard can still take the numbers with them.
   const asks = hasQuery(widget) && !readOnly;
@@ -134,10 +135,11 @@ export default function DashboardWidget({
         border: hasError ? "1px solid var(--havn-red)" : "1px solid var(--havn-border)",
         "--hv-page": "var(--havn-bg-secondary, var(--havn-bg))",
         ...own,
+        ...(widget.widget_type === "divider" && !editMode ? { border: "none", background: "none" } : {}),
       }}
     >
-      {/* Title bar (hidden for dividers) */}
-      {widget.widget_type !== "divider" && <div style={st.titleBar}>
+      {/* Title bar. A line, a note or a picture without a title has one only while it can be moved and changed. */}
+      {(editMode || !isStill(widget) || (widget.title && widget.widget_type !== "divider")) && <div style={st.titleBar}>
         <div
           style={{ ...st.dragHandle, ...(editMode && onMoveStart ? { cursor: "grab", touchAction: "none" } : {}) }}
           onPointerDown={editMode && !editingTitle ? onMoveStart : undefined}
@@ -170,9 +172,9 @@ export default function DashboardWidget({
             <span
               style={st.title}
               onDoubleClick={editMode ? () => { setTitleValue(widget.title || ""); setEditingTitle(true); } : undefined}
-              title={widget.title || data?.tile?.title || widget.widget_type}
+              title={name}
             >
-              {widget.title || data?.tile?.title || widget.widget_type}
+              {name}
             </span>
           )}
           {dates && !editingTitle && (
@@ -302,7 +304,7 @@ export default function DashboardWidget({
       {isWidgetFullscreen && (
         <div style={st.widgetFullscreenOverlay}>
           <div style={st.widgetFullscreenHeader}>
-            <span style={{ fontSize: 16, fontWeight: 600, color: "var(--havn-text)" }}>{widget.title || data?.tile?.title || widget.widget_type}</span>
+            <span style={{ fontSize: 16, fontWeight: 600, color: "var(--havn-text)" }}>{name}</span>
             <button
               style={st.widgetFullscreenClose}
               onClick={() => setIsWidgetFullscreen(false)}

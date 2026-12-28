@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
-import { hasQuery } from "./widgetSource";
+import { hasQuery, widgetName } from "./widgetSource";
 import { useAuth } from "./AuthContext";
 import FocusTrap from "./FocusTrap";
 import WideTable from "./WideTable";
@@ -396,7 +396,7 @@ function ReportEditor({ report, initial, caps, onClose, onSaved }) {
             <Field label="Content">
               <select style={st.input} value={d.widget_id} onChange={e => set({ widget_id: e.target.value })} disabled={!full}>
                 <option value="">Whole dashboard</option>
-                {(full?.widgets || []).filter(w => w.widget_type !== "divider").map(w => <option key={w.id} value={w.id}>Only: {w.title || w.widget_type}</option>)}
+                {(full?.widgets || []).filter(w => w.widget_type !== "divider").map(w => <option key={w.id} value={w.id}>Only: {widgetName(w, w.source_ref)}</option>)}
               </select>
             </Field>
           </div>
@@ -459,7 +459,7 @@ function ReportEditor({ report, initial, caps, onClose, onSaved }) {
             <div style={st.condRow}>
               <select style={{ ...st.input, flex: 2, minWidth: 140 }} value={d.condition?.widget_id || ""} onChange={e => set({ condition: e.target.value ? { op: "gt", value: "", ...(d.condition || {}), widget_id: e.target.value } : null })} disabled={!full}>
                 <option value="">Always send</option>
-                {queryWidgets.map(w => <option key={w.id} value={w.id}>{w.title || w.source_ref || w.widget_type}</option>)}
+                {queryWidgets.map(w => <option key={w.id} value={w.id}>{widgetName(w, w.source_ref)}</option>)}
               </select>
               {d.condition?.widget_id && (
                 <>

@@ -1,11 +1,16 @@
 import { useState } from "react";
 import { simple } from "../api";
 import { useCopy } from "../context";
-import { moment } from "../format";
+import { dateText } from "../format";
 import type { Locale, Report, ReportSchedule as Schedule } from "../types";
 import Button from "./Button";
 
 const clock = (locale: Locale, hour: number) => `${String(hour).padStart(2, "0")}${locale === "nb" ? "." : ":"}00`;
+/** The date of the next run where the job runs: its hour is said already, and the reader's own clock may be another. */
+function dateOf(at: string, day: number): string {
+  const days = [0, 1, -1].map((off) => new Date(new Date(at).getTime() + off * 86_400_000));
+  return (days.find((d) => d.getUTCDate() === day) ?? days[0]).toISOString().slice(0, 10);
+}
 const upTo = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
 export function ScheduleText({ schedule: s }: { schedule: Schedule }) {
@@ -14,7 +19,7 @@ export function ScheduleText({ schedule: s }: { schedule: Schedule }) {
   return (
     <>
       {t(s.period_kind === "quarter" ? "auto.quarter" : "auto.month", values)}.{" "}
-      {!s.next_run_at ? t("auto.off") : s.scheduler_runs ? t("auto.next", { when: moment(locale, s.next_run_at) }) : t("auto.asleep")}
+      {!s.next_run_at ? t("auto.off") : s.scheduler_runs ? t("auto.next", { when: dateText(locale, dateOf(s.next_run_at, s.day)) }) : t("auto.asleep")}
     </>
   );
 }

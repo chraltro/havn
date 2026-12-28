@@ -22,7 +22,7 @@ import Heading from "../parts/Heading";
 import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
 import PeriodPicker from "../parts/PeriodPicker";
-import TileGrid, { type Edits } from "../parts/TileGrid";
+import TileGrid, { tileName, type Edits } from "../parts/TileGrid";
 import { start } from "../start";
 import { useLoad } from "./useLoad";
 import { useStaleChecks } from "./useStaleChecks";
@@ -200,7 +200,7 @@ export default function Dashboard({ id }: { id: string }) {
       const moved = data.tiles.find((x) => x.id === tile);
       if (!moved || to < 0 || to > rest.length) return;
       const tiles = [...rest.slice(0, to), moved, ...rest.slice(to)];
-      setSaid(t("tile.moved", { title: moved.title, at: to + 1, total: tiles.length }));
+      setSaid(t("tile.moved", { title: tileName(moved, t), at: to + 1, total: tiles.length }));
       save((d) => ({ ...d, tiles }), () => dashboards.change(id, { order: tiles.map((x) => x.id) }, locale));
     },
     form(tile, form) {
@@ -221,7 +221,7 @@ export default function Dashboard({ id }: { id: string }) {
       save(title ? tileNow(tile, { title, named: true }) : null, () => dashboards.changeTile(id, tile, { title }, locale), !title),
     remove(tile) {
       setRemoved(tile);
-      setSaid(t("tile.removed", { title: tile.title }));
+      setSaid(t("tile.removed", { title: tileName(tile, t) }));
       save((d) => ({ ...d, tiles: d.tiles.filter((x) => x.id !== tile.id) }), () => dashboards.removeTile(id, tile.id, locale));
     },
   };
@@ -276,7 +276,7 @@ export default function Dashboard({ id }: { id: string }) {
 
   const undoing = removed && edit && (
     <>
-      <span>{t("tile.removed", { title: removed.title })}</span>
+      <span>{t("tile.removed", { title: tileName(removed, t) })}</span>
       <Button small onClick={undo}>
         {t("tile.undo")}
       </Button>

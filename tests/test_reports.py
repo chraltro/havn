@@ -322,6 +322,17 @@ def test_send_now_delivers_email_and_slack(client, project, dashboard, smtp, sla
     assert log and "status=sent" in log[0]["detail"]
 
 
+def test_what_a_cell_holds_is_no_command_in_slack():
+    from havn.engine.reports import RenderedReport, slack_payload
+
+    data = {"widgets": [{"title": "<!here>", "columns": ["who"], "rows": [["<!channel>"], ["``` & <b>"]], "row_count": 2, "config": {}}],
+            "generated_at": "2026-01-01T00:00:00", "locale": "en"}
+    made = RenderedReport.__new__(RenderedReport)
+    made.data, made.subject = data, "Daily"
+    table = next(b["text"]["text"] for b in slack_payload(made)["blocks"] if b["type"] == "section")
+    assert "<" not in table and "&lt;!channel&gt;" in table and table.count("```") == 2
+
+
 def test_report_runs_as_owner_masking_applies(client, project, dashboard, smtp):
     as_editor = _create(client, project, dashboard, name="editor copy", formats=["csv"],
                         recipients={"email": ["boss@example.com"]})

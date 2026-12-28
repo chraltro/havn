@@ -62,7 +62,7 @@ export function DagToolbar({
               value={selector}
               onChange={(e) => setSelector(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") handlePreviewSelector(); }}
-              placeholder="+gold.orders, tag:daily, state:modified+"
+              placeholder="+orders, tag:daily"
               title={SELECTOR_HELP}
               aria-label="Graph selector"
               data-testid="dag-selector-input"

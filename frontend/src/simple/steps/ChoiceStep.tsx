@@ -117,7 +117,7 @@ export default function ChoiceStep(p: StepProps) {
       )}
       {free && (
         <Field
-          field={{ name: "text", label: options.length ? t("choice.other") : step.title, placeholder: step.free_text.placeholder ?? undefined }}
+          field={{ name: "text", type: "sentence", label: options.length ? t("choice.other") : step.title, placeholder: step.free_text.placeholder ?? undefined }}
           value={text}
           onChange={setText}
           error={fieldErrors.text ?? fieldErrors.selected ?? nudge}

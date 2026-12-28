@@ -30,7 +30,7 @@ function parts(input: Input, room = Infinity): { list: Part[]; left: number; lab
   for (const r of rows) byName.set(r.name, byName.has(r.name) ? { ...r, value: byName.get(r.name)!.value + r.value } : r);
   const all = [...byName.values()];
   const list = all.filter((p) => p.value > 0);
-  if (!list.length) return word(input.locale, "no_data");
+  if (!list.length) return word(input.locale, all.length ? "none_above" : "no_data");
   return { list, left: all.filter((p) => p.value < 0).length, ...found };
 }
 
@@ -68,8 +68,8 @@ export function pie(input: Input, width: number, height: number, hole: boolean):
   };
   const label = (p: Part) => {
     if (config.dataLabelFormat === "value") return num.value(p.value);
-    if (config.dataLabelFormat === "both") return `${num.value(p.value)} (${percent(input, p.value / total)})`;
-    return percent(input, p.value / total);
+    if (config.dataLabelFormat === "percent") return percent(input, p.value / total);
+    return `${num.value(p.value)} (${percent(input, p.value / total)})`;
   };
   const sum = num.axis(total);
   return {
@@ -84,8 +84,9 @@ export function pie(input: Input, width: number, height: number, hole: boolean):
             // Only where the slice is wide enough at that distance.
             const room = (p.value / total) * 2 * Math.PI * (hole ? (outer + inner) / 2 : outer * 0.68);
             // The share alone where the amount does not fit: the key beside the pie has both.
-            const said = room < wide(label(p), text) * 1.25 ? percent(input, p.value / total) : label(p);
-            if (room < wide(said, text) * 0.9 || (hole && outer - inner < wide(said, text))) return null;
+            const deep = hole ? outer - inner : Infinity;
+            const said = room < wide(label(p), text) * 1.25 || deep < wide(label(p), text) ? percent(input, p.value / total) : label(p);
+            if (room < wide(said, text) * 0.9 || deep < wide(said, text)) return null;
             return (
               <text key={i} x={at.x} y={at.y} dy="0.32em" textAnchor="middle" style={{ fill: inkOn(colors[i]) }}>
                 {said}
@@ -394,7 +395,7 @@ export function sankey(input: Input, width: number, height: number): Drawing | s
     const value = numberIn(r[found.value]) ?? 0;
     return value > 0 ? { from: from.full[i], to: to.full[i], value } : [];
   });
-  if (!links.length) return word(locale, "no_data");
+  if (!links.length) return word(locale, rows.length ? "none_above" : "no_data");
   const steps = new Map<string, number>();
   for (const l of links) for (const n of [l.from, l.to]) steps.set(n, 0);
   let circle = false;
@@ -427,7 +428,8 @@ export function sankey(input: Input, width: number, height: number): Drawing | s
   const last = Math.max(...all.map((n) => n.depth));
   const layers = Array.from({ length: last + 1 }, (_, d) => all.filter((n) => n.depth === d));
   const gap = Math.min(12, height / (3 * Math.max(...layers.map((l) => l.length))));
-  const scale = Math.min(...layers.map((l) => (height - gap * (l.length - 1)) / l.reduce((t, n) => t + n.size, 0)));
+  // Half a line above and below, for the name of a thin one at the edge.
+  const scale = Math.min(...layers.map((l) => (height - text - gap * (l.length - 1)) / l.reduce((t, n) => t + n.size, 0)));
   const side = (d: number) => Math.min(widest(layers[d].map((n) => n.name), text), width * 0.24) + 8;
   const [before, after] = [side(0), side(last)];
   const thick = 10;

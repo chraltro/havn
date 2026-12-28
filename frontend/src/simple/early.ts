@@ -8,6 +8,7 @@ import { biConnection, biTables } from "../bi";
 import { simple } from "./api";
 import { chosenPeriod, dashboardKey, dashboards, lastFront, listKey } from "./dashboards";
 import { simpleConfig } from "./entry";
+import { readHome } from "./home";
 import { chosenLanguage } from "./language";
 import { matchRoute, type Route } from "./route";
 import { answerKey, homeKey, pageKey, readEarly } from "./seen";
@@ -19,7 +20,7 @@ type Read = [key: string, load: () => Promise<unknown>];
 export function readsOf(route: Route, locale: Locale): Read[] {
   const page = (name: string, load: () => Promise<unknown>, id?: string | null): Read => [pageKey(name, locale, id), load];
   const board = (id: string): Read => [dashboardKey(id, chosenPeriod(id), locale), () => dashboards.get(id, chosenPeriod(id), locale)];
-  const home: Read = [homeKey(locale), () => simple.home(locale)];
+  const home: Read = [homeKey(locale), () => readHome(locale)];
   const list: Read = [listKey(locale), () => dashboards.list(locale)];
   switch (route.page) {
     case "home": {

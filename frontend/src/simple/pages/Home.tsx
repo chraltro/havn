@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import Waiting from "../../Waiting";
 import { simple } from "../api";
 import { useCopy } from "../context";
 import { span, when } from "../format";
@@ -12,6 +13,7 @@ import LoadState from "../parts/LoadState";
 import Mark from "../parts/Mark";
 import PageFoot from "../parts/PageFoot";
 import SourcesLine from "../parts/SourcesLine";
+import { readHome } from "../home";
 import { navigate } from "../route";
 import type { Home as HomeData } from "../types";
 import { homeKey } from "../seen";
@@ -31,12 +33,26 @@ const OPEN = {
 
 export default function Home() {
   const { locale, t } = useCopy();
-  const { data, setData, failure, reload } = useLoad<HomeData>(() => simple.home(locale), [locale], () => homeKey(locale));
+  const { data, setData, failure, reload } = useLoad<HomeData>(() => readHome(locale), [locale], () => homeKey(locale));
   const { front, reload: reloadFront } = useFront();
   const [allOpen, setAllOpen] = useState(false);
   const [checking, setChecking] = useState<string[]>([]);
   const { start, starting, problem } = useStart(data);
   const checked = useRef(new Set<string>());
+
+  const pending = !!data?.pending;
+  useEffect(() => {
+    if (!pending) return;
+    let gone = false;
+    simple.home(locale).then(
+      (got) => !gone && setData(got),
+      // The page stands without them; the next visit asks again.
+      () => !gone && setData((now) => now && { ...now, pending: false }),
+    );
+    return () => {
+      gone = true;
+    };
+  }, [pending, locale, setData]);
 
   // An answer built since its last check shows a number nothing vouches for yet.
   useEffect(() => {
@@ -144,11 +160,12 @@ export default function Home() {
           ))}
         </ul>
       )}
-      {front?.dashboard && <FrontDashboard dashboard={front.dashboard} answers={data.answers} checking={checking} reload={reloadFront} />}
+      {front?.dashboard && <FrontDashboard dashboard={front.dashboard} answers={data.answers} pending={pending} checking={checking} reload={reloadFront} />}
+      {!front && <Waiting label={t("state.loading")} lines={6} />}
       {data.answers.length > 0 && front && !front.dashboard && (
         <ul className="sv-cards">
           {data.answers.map((a) => (
-            <AnswerTile key={a.slug} answer={a} checking={checking.includes(a.slug)} />
+            <AnswerTile key={a.slug} answer={a} pending={pending} checking={checking.includes(a.slug)} />
           ))}
         </ul>
       )}

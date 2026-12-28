@@ -721,9 +721,10 @@ async function parseErrorResponse(res: Response, path: string): Promise<string> 
         return `Validation error (422): ${typeof json.detail === "string" ? json.detail : JSON.stringify(json.detail)}`;
       }
       // Standard error/detail fields
-      if (json.error) return `Error (${status}): ${json.error}`;
-      if (json.detail) return `Error (${status}): ${typeof json.detail === "string" ? json.detail : JSON.stringify(json.detail)}`;
-      if (json.message) return `Error (${status}): ${json.message}`;
+      const said = json.error || (typeof json.detail === "string" ? json.detail : json.detail && JSON.stringify(json.detail)) || json.message;
+      // A refusal in words needs no number in front of it. One without any, like a missing address, is told below.
+      if (said && status < 500 && !(status === 404 && said === "Not Found")) return `${said}`;
+      if (said && status >= 500) return `Error (${status}): ${said}`;
     } catch {
       // Not JSON — check if HTML
     }
@@ -909,13 +910,13 @@ async function asked<T>(path: string, options: RequestOptions): Promise<T> {
       // 4xx — client error, don't retry
       if (res.status >= 400 && res.status < 500) {
         const msg = await parseErrorResponse(res, path);
-        throw new Error(msg);
+        throw Object.assign(new Error(msg), { status: res.status });
       }
 
       // 5xx — server error, retry if allowed
       if (res.status >= 500) {
         const msg = await parseErrorResponse(res, path);
-        lastError = new Error(msg);
+        lastError = Object.assign(new Error(msg), { status: res.status });
         if (canRetry && attempt < MAX_RETRIES) continue;
         throw lastError;
       }
@@ -1026,7 +1027,7 @@ export const api = {
         }),
       });
     } catch (e) {
-      if (e instanceof Error && e.message.startsWith("Error (409)")) {
+      if (e instanceof Error && (e as Error & { status?: number }).status === 409) {
         (e as Error & { conflict?: boolean }).conflict = true;
       }
       throw e;

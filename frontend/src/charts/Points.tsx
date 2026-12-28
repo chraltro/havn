@@ -1,8 +1,9 @@
 import { numberIn } from "./columns";
-import { cartesian, scaleFor, without } from "./Cartesian";
+import { cartesian, References, scaleFor, without } from "./Cartesian";
 import type { Drawing, Key } from "./Frame";
 import { cut, gridStyle, height as heightIn, nearest, roles, Values, wide, widest, type Box, type Input } from "./plot";
 import type { Scale } from "./scale";
+import { named } from "./style";
 import { word } from "./words";
 
 /*
@@ -46,6 +47,7 @@ function plane(input: Input, width: number, height: number, dots: Dot[], xName: 
     y,
     under: (
       <>
+        <References config={config} box={box} y={y} text={text} lines={false} />
         <Values box={box} scale={ys} labels={yLabels} y={y} config={config} text={text} />
         {xs.ticks.map((v, i) => (
           <g key={v}>
@@ -58,11 +60,12 @@ function plane(input: Input, width: number, height: number, dots: Dot[], xName: 
           </g>
         ))}
         <text x={0} y={text} className="hv-title">
-          {cut(config.yAxisLabel || yName, width, text)}
+          {cut(config.yAxisLabel || named(config, yName), width, text)}
         </text>
         <text x={box.left + box.w} y={height - text * 0.35} textAnchor="end" className="hv-title">
-          {config.xAxisLabel || xName}
+          {config.xAxisLabel || named(config, xName)}
         </text>
+        <References config={config} box={box} y={y} text={text} lines />
       </>
     ),
   };

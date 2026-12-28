@@ -127,6 +127,8 @@ export default function Figure({ to }: { to: string | null }) {
   const shown = allNames ? names : names.slice(0, FIRST_NAMES);
   const kept = names.length - without.length;
   const empty = !!preview && !preview.table.rows.length;
+  // The number stands above in large type.
+  const single = !!preview?.headline && preview.table.rows.length === 1 && preview.table.columns.length === 1;
 
   return (
     <div className="sv-page sv-byhand">
@@ -225,7 +227,7 @@ export default function Figure({ to }: { to: string | null }) {
           <div className={reading ? "sv-preview-old" : undefined}>
             {preview.headline && <FigureLine headline={preview.headline} />}
             <ResultChart headline={preview.headline} table={preview.table} chart={null} />
-            {empty ? <p className="sv-small">{t("figure.empty")}</p> : <DataTable table={preview.table} label={name} />}
+            {empty ? <p className="sv-small">{t("figure.empty")}</p> : single ? null : <DataTable table={preview.table} label={name} />}
           </div>
         )}
       </section>

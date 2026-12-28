@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import textwrap
 
 
@@ -83,6 +84,30 @@ class TestAlerts:
             req = call_args[0][0]
             assert req.full_url == "https://hooks.slack.com/test"
             assert req.get_header("Content-type") == "application/json"
+
+    def _sent(self, alert):
+        from unittest.mock import patch
+        from havn.engine.alerts import AlertConfig, _send_slack
+
+        with patch("havn.engine.alerts.urlopen") as opened:
+            _send_slack(alert, AlertConfig(slack_webhook_url="https://hooks.slack.com/test"))
+        return json.loads(opened.call_args[0][0].data)["blocks"]
+
+    def test_a_long_error_is_cut_to_what_slack_takes(self):
+        """Slack refuses the whole message over one long section, and a failure would then reach nobody."""
+        from havn.engine.alerts import Alert
+
+        error = "Binder Error: <column> not found & more " * 300
+        blocks = self._sent(Alert("pipeline_failure", "daily", f"Pipeline `daily` failed: {error}", {"duration": "5s", "error": error}))
+        assert all(len(b["text"]["text"]) < 3000 for b in blocks if b["type"] == "section")
+        assert "Binder Error" not in blocks[1]["text"]["text"] and "5s" in blocks[1]["text"]["text"]
+
+    def test_what_a_message_holds_is_text_and_no_command(self):
+        from havn.engine.alerts import Alert, slack_text
+
+        said = json.dumps(self._sent(Alert("pipeline_failure", "<!here>", "expected <int> for <!channel>", {"a": "<!everyone>"})))
+        assert "<" not in said and "&lt;int&gt;" in said
+        assert [slack_text("ab<cd", n) for n in (4, 6, 7, 8)] == ["ab\u2026", "ab\u2026", "ab&lt;\u2026", "ab&lt;cd"]
 
     def test_unknown_channel(self, db):
         from havn.engine.alerts import Alert, AlertConfig, send_alert

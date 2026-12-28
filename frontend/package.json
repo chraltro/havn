@@ -9,7 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit && node scripts/check-names.js"
   },
   "dependencies": {
     "@fontsource-variable/crimson-pro": "5.3.1",

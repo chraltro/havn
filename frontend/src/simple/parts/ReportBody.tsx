@@ -7,6 +7,7 @@ import { columnLabel, type StringId } from "../strings";
 import type { ReportContent, ReportPeriod, ReportSection, ReportWords } from "../types";
 import Button from "./Button";
 import ChecksList from "./ChecksList";
+import ChecksSummary from "./ChecksSummary";
 import DataTable from "./DataTable";
 import Heading from "./Heading";
 import Mark from "./Mark";
@@ -260,7 +261,13 @@ const Section = memo(function Section({ section, reported, write }: { section: R
           <h3>{t("report.checks")}</h3>
           {section.checks.length ? (
             <>
-              <ChecksList checks={section.checks} />
+              {/* All of them on paper, where nothing can be opened. */}
+              <div className="sv-noprint">
+                <ChecksSummary checks={section.checks} />
+              </div>
+              <div className="sv-printonly">
+                <ChecksList checks={section.checks} />
+              </div>
               {section.checked_at && <p className="sv-small">{t("report.checks_whole", { when: moment(locale, section.checked_at) })}</p>}
             </>
           ) : (

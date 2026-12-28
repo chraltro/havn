@@ -9,6 +9,7 @@ import Heading from "../parts/Heading";
 import LoadState from "../parts/LoadState";
 import Mark from "../parts/Mark";
 import type { Decisions, Home, ReviewTable, Source, SourceTable } from "../types";
+import { readHome } from "../home";
 import { homeKey, pageKey } from "../seen";
 import { useLoad } from "./useLoad";
 import { useStart } from "./useStart";
@@ -123,7 +124,7 @@ function LoadNow({ source, starting, start }: { source: Source; starting: boolea
 
 export default function Sources({ source }: { source: string | null }) {
   const { locale, t } = useCopy();
-  const { data, failure, reload } = useLoad<Home>(() => simple.home(locale), [locale], () => homeKey(locale));
+  const { data, failure, reload } = useLoad<Home>(() => readHome(locale), [locale], () => homeKey(locale));
   const all = useLoad(() => simple.tables(), [source], () => pageKey("tables", locale));
   const loose = (all.data?.tables ?? []).filter((x) => !x.source);
   const { start, starting, problem } = useStart(data);

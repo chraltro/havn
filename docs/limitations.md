@@ -141,10 +141,10 @@ The Monaco editor in `havn serve`.
 The web UI, the login page and published dashboards load their scripts, styles,
 fonts and images from the havn server, so they work without internet access and
 make no request to a third party of their own accord. The editor (Monaco) and
-the font files are served from the build. An image widget on a dashboard loads
-whatever URL its author entered, and requests you configure yourself
-(connectors, alert webhooks, the language model of `havn ask` and the simple
-view) go where you point them.
+the font files are served from the build. An image widget on a dashboard keeps
+the file its author chose, or loads whatever URL they entered, and requests you
+configure yourself (connectors, alert webhooks, the language model of `havn ask`
+and the simple view) go where you point them.
 
 The interactive API pages are the exception: `/docs` loads Swagger UI from
 `cdn.jsdelivr.net`, `/redoc` loads ReDoc from there and fonts from

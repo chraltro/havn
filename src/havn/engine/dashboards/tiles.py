@@ -1010,10 +1010,13 @@ class DashboardRun:
         source = store.source_of(widget)
         base = {"id": widget["id"], "source": source, "size": size_of(widget.get("position")),
                 "answer": widget.get("source_ref") if source == "answer" else None, "named": bool(widget.get("title"))}
-        if widget.get("widget_type") == "text":
-            text = str((widget.get("config") or {}).get("content") or widget.get("sql_query") or "").strip()
-            return {**base, "form": "text", "forms": [], "title": widget.get("title") or "", "text": text,
-                    "problem": None, "timed": False, "in_period": False, "trust": None} if text else None
+        if widget.get("widget_type") in ("text", "image"):
+            config = widget.get("config") or {}
+            pictured = widget["widget_type"] == "image"
+            shown = str(config.get("image_url") or "") if pictured else str(config.get("content") or widget.get("sql_query") or "")
+            return {**base, "form": "text", "forms": [], "title": widget.get("title") or "", "text": "" if pictured else shown.strip(),
+                    "image": {"src": shown, "fit": config.get("fit") or "contain"} if pictured else None,
+                    "problem": None, "timed": False, "in_period": False, "trust": None} if shown.strip() else None
         if not runs_query(widget) or widget.get("widget_type") == "filter":
             return None
         if source != "sql":
@@ -1029,7 +1032,7 @@ class DashboardRun:
         """``(details, usual)``: the settings the simple view's own drawing of the form does not follow, and whether
         the chart is the usual one for the form."""
         kind, chart = self._drawn_as(widget, got)
-        details = look.details_of(widget.get("config") or {}, kind, got["form"])
+        details = look.details_of(widget.get("config") or {}, kind, got["form"], chart)
         return details, (kind, chart) == stored_as(got["picture"]["form"] if got.get("picture") and got["form"] != "table" else got["form"])
 
     def _made(self, widget: dict, got: dict) -> dict:

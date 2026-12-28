@@ -247,9 +247,13 @@ Reports are rendered on the server without a browser.
 
 Every chart type is drawn as the dashboard draws it, with the settings, colors
 and number formats of the widget. A chart that the rows hold too little for, such
-as a radar of one row, appears as a table. A report follows the language of the
-simple view (`simple_view.locale`) where that is turned on, and is in English
-otherwise.
+as a radar of one row, appears as a table.
+
+A picture chosen from a file is in the email and, with matplotlib, in the PDF.
+SVG files are left out, and a picture given by its address is only in the email.
+
+A report follows the language of the simple view (`simple_view.locale`) where
+that is turned on, and is in English otherwise.
 
 ## CLI
 

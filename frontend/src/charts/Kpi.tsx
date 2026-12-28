@@ -1,5 +1,5 @@
 import { nameOf, numberIn } from "./columns";
-import { number, type Locale } from "./format";
+import { number, periodText, type Locale } from "./format";
 import { formatNumber } from "./style";
 import type { ChartConfig, Row } from "./types";
 import { word } from "./words";
@@ -10,6 +10,9 @@ interface Rule {
   value?: number | string;
   color?: string;
 }
+
+const DAY = /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}.*)?$/;
+const dayText = (locale: Locale, v: string) => periodText(locale, v, /[T ](?!00:00)/.test(v) ? "hour" : "day");
 
 const TEST: Record<string, (a: number, b: number) => boolean> = {
   ">": (a, b) => a > b,
@@ -23,6 +26,8 @@ const TEST: Record<string, (a: number, b: number) => boolean> = {
 export interface KpiConfig extends ChartConfig {
   value_column?: string;
   comparison_column?: string;
+  /** The number stands alone, also when there is another beside it. */
+  noComparison?: boolean;
   prefix?: string;
   suffix?: string;
   kpiValueFormat?: string;
@@ -47,16 +52,18 @@ export default function Kpi({ columns, rows, config, locale = "en" }: { columns:
   if (!columns.length || !rows.length) return <p className="hv-chart hv-fill hv-empty">{word(locale, "no_data")}</p>;
   const look = config ?? {};
   const cell = (name: string | undefined) => (name && columns.includes(name) ? rows[0][columns.indexOf(name)] : undefined);
-  // Left alone, a card is about the first number there is, and not the date before it.
-  const first = Math.max(0, rows[0].findIndex((v) => numberIn(v) !== null));
+  // Left alone, a card is about the first number there is, and not the date before it, also when the number is missing.
+  const numbered = rows[0].findIndex((v) => numberIn(v) !== null);
+  const first = Math.max(0, numbered < 0 && DAY.test(String(rows[0][0])) ? rows[0].indexOf(null) : numbered);
   const value = cell(look.value_column) ?? rows[0][look.value_column && columns.includes(look.value_column) ? columns.indexOf(look.value_column) : first];
   const about = look.value_column && columns.includes(look.value_column) ? columns.indexOf(look.value_column) : first;
-  const against = look.comparison_column || columns.find((_, i) => i > about && numberIn(rows[0][i]) !== null) || (columns.length > 1 && about === 0 ? columns[1] : undefined);
+  const chosen = look.comparison_column && columns.includes(look.comparison_column) ? look.comparison_column : undefined;
+  const against = look.noComparison ? undefined : chosen ?? (look.comparison_column ? undefined : columns.find((_, i) => i > about && numberIn(rows[0][i]) !== null));
   const before = cell(against);
   const [now, then] = [numberIn(value), numberIn(before)];
   const change = now !== null && then ? (now - then) / Math.abs(then) : null;
   const rule = metRule(look, now);
-  const text = (v: unknown) => (v === null || v === undefined ? "\u2013" : formatNumber(v, look.kpiValueFormat || "auto", look.kpiDecimals ?? null, look.currency, locale));
+  const text = (v: unknown) => (v === null || v === undefined ? "\u2013" : DAY.test(String(v)) ? dayText(locale, String(v)) : formatNumber(v, look.kpiValueFormat || "auto", look.kpiDecimals ?? null, look.currency, locale));
   return (
     <div className="hv-chart hv-kpi">
       <p className="hv-kpi-value" style={rule?.color ? { color: rule.color } : undefined}>

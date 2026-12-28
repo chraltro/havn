@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GRID_COLS, at, placed, readingOrder } from "./gridLayout";
+import { GRID_COLS, at, nextPlace, placed, readingOrder } from "./gridLayout";
 
 const w = (id, x, y, width, h, locked) => ({ id, position: { x, y, w: width, h }, config: locked ? { locked: true } : {} });
 const after = (widgets, id, to) => {
@@ -53,4 +53,14 @@ describe("putting a widget somewhere", () => {
 
 it("reads from the top, and from the left", () => {
   expect(readingOrder([w("c", 1, 5, 4, 4), w("b", 9, 1, 4, 4), w("a", 1, 1, 4, 4)]).map((v) => v.id)).toEqual(["a", "b", "c"]);
+});
+
+describe("a new widget", () => {
+  it("stands beside the last one when there is room, and below everything otherwise", () => {
+    expect(nextPlace([], 8, 4)).toEqual({ x: 1, y: 1, w: 8, h: 4 });
+    expect(nextPlace([w("a", 1, 1, 8, 4)], 8, 4)).toEqual({ x: 9, y: 1, w: 8, h: 4 });
+    expect(nextPlace([w("a", 1, 1, 8, 4), w("b", 9, 1, 12, 6)], 8, 4)).toEqual({ x: 1, y: 7, w: 8, h: 4 });
+    // A tall one from the row above stands in the way.
+    expect(nextPlace([w("a", 9, 1, 16, 8), w("b", 1, 4, 8, 4)], 8, 4)).toEqual({ x: 1, y: 9, w: 8, h: 4 });
+  });
 });

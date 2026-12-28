@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useCopy } from "../context";
 import Button from "./Button";
+import Sentence from "./Sentence";
 
 interface Props {
   busy: boolean;
@@ -11,7 +12,7 @@ interface Props {
 export default function ChangeBox({ busy, onAsk }: Props) {
   const { t } = useCopy();
   const [text, setText] = useState("");
-  const field = useRef<HTMLInputElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
@@ -22,16 +23,13 @@ export default function ChangeBox({ busy, onAsk }: Props) {
     <section className="sv-changebox">
       <h2 id="sv-change">{t("dash.say")}</h2>
       <form className="sv-ask-row" onSubmit={submit} aria-busy={busy}>
-        <input
-          ref={field}
-          type="text"
+        <Sentence
+          field={field}
           aria-labelledby="sv-change"
           placeholder={t("dash.say_example")}
           value={text}
-          maxLength={2000}
-          autoComplete="off"
           disabled={busy}
-          onChange={(e) => setText(e.target.value)}
+          onChange={setText}
         />
         <Button type="submit" disabled={busy}>
           {t("dash.say_send")}

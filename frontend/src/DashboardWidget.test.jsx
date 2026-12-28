@@ -85,14 +85,17 @@ describe("DashboardWidget", () => {
     expect(screen.queryByText(/ to 30 Nov/)).toBeNull();
   });
 
-  it("names the pager buttons and lets the table own the only scroller", () => {
-    const rows = Array.from({ length: 120 }, (_, i) => [i]);
-    ctx.widgetData = { t1: { columns: ["n"], rows, row_count: rows.length } };
-    const { container } = renderWidget({ id: "t1", widget_type: "table", title: "Numbers", sql_query: "SELECT n", config: {}, position: { h: 6 } });
+  it("sorts and adds up every row of a table, and lets it own the only scroller", () => {
+    const rows = Array.from({ length: 120 }, (_, i) => [i, 50, 1000 + i]);
+    ctx.widgetData = { t1: { columns: ["n", "margin_pct", "account_no"], rows, row_count: rows.length } };
+    const { container } = renderWidget({ id: "t1", widget_type: "table", title: "Numbers", sql_query: "SELECT n", config: { showSummary: true }, position: { h: 6 } });
 
-    expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
-    expect(screen.getByText("2 / 3")).toBeInTheDocument();
+    const header = screen.getByTitle(/^n: click to sort/);
+    fireEvent.click(header);
+    fireEvent.click(header);
+    expect(container.querySelector("tbody td").textContent).toBe("119");
+    // Percentages and account numbers do not add up to anything.
+    expect([...container.querySelectorAll("tfoot td")].map((td) => td.textContent)).toEqual(["7,140", "", ""]);
 
     // A sticky header pins to its nearest scroller: there must be exactly one
     // between the table and the widget, the table's own.

@@ -17,7 +17,7 @@ const { api } = await import("./api");
 const { default: DashboardContext } = await import("./DashboardContext");
 const { default: WidgetEditor } = await import("./WidgetEditor");
 
-// An existing SQL widget opens in SQL mode: no automatic preview query.
+// An existing SQL widget opens in SQL mode.
 const EXISTING = {
   id: "w1", widget_type: "table", chart_type: null, title: "Orders", sql_query: "SELECT 1",
   config: {}, position: { x: 1, y: 1, w: 8, h: 4 }, cache_ttl: 0,
@@ -55,6 +55,49 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+describe("the preview", () => {
+  const KPI = { ...EXISTING, widget_type: "kpi" };
+  const SHOWN = { columns: ["total"], rows: [[42]], row_count: 1 };
+
+  it("opens with what the dashboard shows, and with the settings that go with it", async () => {
+    ctx.widgetData = { w1: SHOWN };
+    api.runQuery.mockClear();
+    await renderEditor(KPI);
+    expect(screen.getByText("42")).toBeTruthy();
+    expect(screen.getByText("KPI Settings")).toBeTruthy();
+    expect(api.runQuery).not.toHaveBeenCalled();
+  });
+
+  it("runs a saved query that has no numbers on the dashboard", async () => {
+    api.runQuery.mockResolvedValueOnce(SHOWN);
+    await renderEditor(KPI);
+    expect(api.runQuery).toHaveBeenCalledWith("SELECT 1");
+    expect(await screen.findByText("42")).toBeTruthy();
+  });
+
+  it("keeps the newest answer when an earlier one comes last, and the old numbers until then", async () => {
+    ctx.widgetData = { w1: SHOWN };
+    const done = [];
+    api.runQuery.mockImplementation(() => new Promise((resolve) => done.push(resolve)));
+    await renderEditor(KPI);
+    const query = screen.getByDisplayValue("SELECT 1");
+    fireEvent.keyDown(query, { key: "Enter", ctrlKey: true });
+    fireEvent.keyDown(query, { key: "Enter", ctrlKey: true });
+    expect(screen.getByText("42")).toBeTruthy();
+    await act(async () => done[1]({ columns: ["total"], rows: [[2]], row_count: 1 }));
+    await act(async () => done[0]({ columns: ["total"], rows: [[1]], row_count: 1 }));
+    expect(screen.getByText("2")).toBeTruthy();
+    api.runQuery.mockImplementation(() => Promise.resolve({ columns: [], rows: [] }));
+  });
+
+  it("has the style settings of a chart made with SQL", async () => {
+    ctx.widgetData = { w1: { columns: ["month", "total"], rows: [["jan", 1], ["feb", 2]], row_count: 2 } };
+    await renderEditor({ ...EXISTING, widget_type: "chart", chart_type: "gauge" });
+    expect(screen.getByText("Lowest, highest and target")).toBeTruthy();
+    expect(screen.queryByText("Reference Lines")).toBeNull();
+  });
 });
 
 describe("WidgetEditor table loading", () => {
@@ -193,5 +236,32 @@ describe("WidgetEditor", () => {  it("stays open with the settings intact when t
     fireEvent.keyDown(titleInput, { key: "Escape" });
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("shows a note as it is written, and saves it without a title of its own making", async () => {
+    ctx.addWidget.mockResolvedValue({ id: "n1" });
+    await renderEditor(NEW_TEXT);
+    expect(screen.queryByText("Pick a table to get started")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Content"), { target: { value: "# Status\n**Up**" } });
+    expect(screen.getByRole("heading", { name: "Status" })).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add to dashboard" })); });
+    expect(ctx.addWidget.mock.calls[0][0]).toMatchObject({ widget_type: "text", title: "", sql_query: "", config: { content: "# Status\n**Up**" } });
+  });
+
+  it("keeps the text of an older note, which has it where a query would be", async () => {
+    api.runQuery.mockClear();
+    await renderEditor({ ...EXISTING, widget_type: "text", sql_query: "Old words" });
+    expect(screen.getByLabelText("Content")).toHaveValue("Old words");
+    expect(api.runQuery).not.toHaveBeenCalled();
+  });
+
+  it("has somewhere to say which picture a picture is", async () => {
+    ctx.addWidget.mockResolvedValue({ id: "p1" });
+    const { container } = await renderEditor({ ...NEW_TEXT, widget_type: "image" });
+    fireEvent.change(screen.getByLabelText("Picture"), { target: { value: "https://example.com/logo.png" } });
+    fireEvent.change(screen.getByLabelText("Size"), { target: { value: "cover" } });
+    expect(container.querySelector("img").getAttribute("src")).toBe("https://example.com/logo.png");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add to dashboard" })); });
+    expect(ctx.addWidget.mock.calls[0][0].config).toMatchObject({ image_url: "https://example.com/logo.png", fit: "cover" });
   });
 });

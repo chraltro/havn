@@ -47,7 +47,7 @@ export default function DeployCard({ refName, prId, showConfirm, onDeployed }) {
       const result = await api.getDeployPlan(env, ref);
       if (planKeyRef.current === key) setPlan(result);
     } catch (e) {
-      if (planKeyRef.current === key) setPlanError(e.message);
+      if (planKeyRef.current === key) setPlanError(e);
     }
   }, [env, ref]);
 
@@ -149,7 +149,7 @@ export default function DeployCard({ refName, prId, showConfirm, onDeployed }) {
       </div>
 
       {deploy && !running && <div style={{ marginBottom: 10 }}><DeployResult d={deploy} /></div>}
-      {planError && <div style={s.bad}>{planError}</div>}
+      {planError && <div style={planError.status < 500 ? s.dim : s.bad}>{planError.message}</div>}
       {!planError && !plan && <div style={s.dim}>Working out what would change…</div>}
       {plan && !running && (
         n === 0

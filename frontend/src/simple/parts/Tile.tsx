@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import Bars from "../../charts/Bars";
 import Kpi, { kpiText, type KpiConfig } from "../../charts/Kpi";
+import Note from "../../charts/Note";
 import SavedChart, { type SavedConfig } from "../../charts/SavedChart";
 import WidgetChart from "../../charts/WidgetChart";
 import { ruleColor, ruleStyle, type CellRule } from "../../charts/rules";
@@ -8,6 +9,7 @@ import { surface } from "../../charts/style";
 import { builtLabel, nameOf, readable } from "../../charts/columns";
 import TimeChart from "../../charts/TimeChart";
 import { number, periodText, spanText, TAG, valueText } from "../../charts/format";
+import { totalOf } from "../../table/totals";
 import { useCopy } from "../context";
 import type { Form, Tile as TileData, TileChange } from "../dashboards";
 import { cell, isNumeric, lastMonth, when, whole } from "../format";
@@ -65,6 +67,7 @@ function SmallTable({ table, label, most, config }: { table: Table; label: strin
   const rules = config?.conditionalRules as CellRule[] | undefined;
   if (!table.rows.length) return <p className="sv-small">{t("table.empty")}</p>;
   const shown = few(table.rows, most).items;
+  const totals = table.columns.map((c, j) => (isNumeric(c.type) ? totalOf(c.name, table.rows.map((row) => row[j])) : null));
   return (
     <>
       <div className="sv-table-scroll" role="region" aria-label={label} tabIndex={0}>
@@ -95,7 +98,7 @@ function SmallTable({ table, label, most, config }: { table: Table; label: strin
               <tr>
                 {table.columns.map((c, j) => (
                   <td key={c.name} className={isNumeric(c.type) ? "sv-num" : undefined}>
-                    {isNumeric(c.type) ? cell(locale, table.rows.reduce((sum, row) => sum + (Number(row[j]) || 0), 0), c) : j === 0 ? t("table.sum") : null}
+                    {totals[j] !== null ? cell(locale, totals[j], c) : j === 0 ? t("table.sum") : null}
                   </td>
                 ))}
               </tr>
@@ -106,6 +109,7 @@ function SmallTable({ table, label, most, config }: { table: Table; label: strin
       {table.row_count > shown.length && (
         <p className="sv-small sv-tile-note">
           {t("table.shown", { shown: shown.length, total: whole(locale, table.row_count) })}
+          {table.truncated && ` ${t("table.truncated", { total: whole(locale, table.row_count) })}`}
         </p>
       )}
     </>
@@ -164,8 +168,6 @@ const PICTURED: Partial<Record<Form, (Form | string)[]>> = { bars: ["pie"], colu
 const METERS = ["gauge", "progress", "bullet"];
 /** Charts that need less height than the rest, or for bars only a least one. */
 const SHORT: Record<string, number> = { progress: 100, bullet: 100, gauge: 190, hbar: 120 };
-/** The names beside a pie say both the amount and the share here, unless someone chose. */
-const ofPie = (type: string | null, config: SavedConfig): SavedConfig => (type === "pie" || type === "donut" ? { dataLabelFormat: "both", ...config } : config);
 
 const PROBLEM = { failed: "tile.failed", hidden: "tile.hidden", deleted: "tile.deleted" } as const;
 
@@ -187,7 +189,8 @@ export function TileBody({ tile, large = 0, said, plain, href }: { tile: TileDat
   const { items: bars, ends } = few(asked, most, tile.bar_order, tile.bar_ends);
   // Asked before anything returns: a tile that goes empty with the period is still the same tile.
   const left = useLeftOut({ names: tile.bar_count ?? null, shown: bars.length, order: tile.bar_order ?? "desc", ends });
-  if (form === "text") return <p className="sv-tile-text">{tile.text}</p>;
+  if (tile.image) return <img className="hv-image" src={tile.image.src} alt={tile.title} style={{ objectFit: tile.image.fit as "contain" }} />;
+  if (form === "text") return <div className="sv-tile-text"><Note text={tile.text ?? ""} /></div>;
   if (problem === "empty" && tile.empty_text) return <p className="sv-cap">{tile.empty_text}</p>;
   if (problem === "empty") return <p className="sv-cap">{t(tile.in_period ? "tile.empty" : "tile.empty_always")}</p>;
   if (problem)
@@ -244,7 +247,7 @@ export function TileBody({ tile, large = 0, said, plain, href }: { tile: TileDat
         <WidgetChart
           type={chart.chart_type ?? "bar"}
           data={{ ...chart, labels: Object.fromEntries(chart.columns.map((c) => [c, wordFor(c)])) }}
-          config={ofPie(chart.chart_type, chart.config)}
+          config={chart.config}
           name={name}
           locale={locale}
           height={(large || 1) * (SHORT[chart.chart_type ?? ""] ?? 240)}
@@ -334,7 +337,7 @@ function SqlBody({ tile, large }: { tile: TileData; large: number }) {
         type={tile.chart_type || "bar"}
         columns={columns}
         rows={rows}
-        config={ofPie(tile.chart_type ?? null, config)}
+        config={config}
         name={tile.title}
         locale={locale}
         height={(large || 1) * (SHORT[tile.chart_type ?? ""] ?? 240)}
@@ -387,7 +390,7 @@ interface Props {
 export default function Tile({ tile, large, said, href, plain, children }: Props) {
   return (
     <article className={`sv-tile${href ? " sv-tile-open" : ""}`} style={surface(tile.background)} onClick={openTile(href)}>
-      <h2>{href ? <Link href={href}>{tile.title}</Link> : tile.title}</h2>
+      {tile.title && <h2>{href ? <Link href={href}>{tile.title}</Link> : tile.title}</h2>}
       {children}
       {!plain && <PeriodNote tile={tile} />}
       <div className="sv-tile-body">

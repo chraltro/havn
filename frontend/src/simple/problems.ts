@@ -91,7 +91,7 @@ export function problem(locale: Locale, e: unknown): string {
   if (said === "Authentication required") return GENERAL.signed_out[locale];
   if (said.startsWith("Rate limited")) return GENERAL.many[locale];
   if (said.startsWith("Validation error")) return GENERAL.invalid[locale];
-  if (said.startsWith("Not found") || /^Error \(404\): Not Found$/i.test(said)) return GENERAL.gone[locale];
+  if (said.startsWith("Not found") || /^(Error \(404\): )?Not Found$/i.test(said)) return GENERAL.gone[locale];
   const text = said.replace(/^Error \(\d+\): /, "");
   if (/^Permission denied\b/i.test(text) || /^Error \(403\)$/.test(said)) return GENERAL.refused[locale];
   if (/^Error \(\d+\)$/.test(said)) return GENERAL.down[locale];

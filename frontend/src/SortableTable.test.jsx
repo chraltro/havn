@@ -1,47 +1,51 @@
 import { describe, it, expect } from "vitest";
-import { isIdentifierLikeName } from "./table/columnTypes";
+import { isCode, totalOf } from "./table/totals";
 
-describe("isIdentifierLikeName", () => {
+describe("isCode", () => {
   it("matches columns ending in _id", () => {
-    expect(isIdentifierLikeName("account_id")).toBe(true);
-    expect(isIdentifierLikeName("customer_id")).toBe(true);
-    expect(isIdentifierLikeName("branch_id")).toBe(true);
+    expect(isCode("account_id")).toBe(true);
+    expect(isCode("customer_id")).toBe(true);
+    expect(isCode("branch_id")).toBe(true);
   });
 
   it("matches a column literally named 'id'", () => {
-    expect(isIdentifierLikeName("id")).toBe(true);
-    expect(isIdentifierLikeName("ID")).toBe(true);
+    expect(isCode("id")).toBe(true);
+    expect(isCode("ID")).toBe(true);
   });
 
   it("matches number-shaped identifier suffixes", () => {
-    expect(isIdentifierLikeName("invoice_no")).toBe(true);
-    expect(isIdentifierLikeName("order_nr")).toBe(true);
-    expect(isIdentifierLikeName("phone_number")).toBe(true);
-    expect(isIdentifierLikeName("product_code")).toBe(true);
-    expect(isIdentifierLikeName("postal_code")).toBe(true);
-    expect(isIdentifierLikeName("zip")).toBe(true);
-    expect(isIdentifierLikeName("zipcode")).toBe(true);
+    expect(isCode("invoice_no")).toBe(true);
+    expect(isCode("order_nr")).toBe(true);
+    expect(isCode("phone_number")).toBe(true);
+    expect(isCode("product_code")).toBe(true);
+    expect(isCode("postal_code")).toBe(true);
+    expect(isCode("zip")).toBe(true);
+    expect(isCode("zipcode")).toBe(true);
+    expect(isCode("kundenr")).toBe(true);
+    expect(isCode("Kontonummer")).toBe(true);
   });
 
   it("does not match value/quantity columns that happen to contain id-like substrings", () => {
     // "paid", "valid", "width" all contain "id" but not as a token boundary.
-    expect(isIdentifierLikeName("paid")).toBe(false);
-    expect(isIdentifierLikeName("valid")).toBe(false);
-    expect(isIdentifierLikeName("width")).toBe(false);
+    expect(isCode("paid")).toBe(false);
+    expect(isCode("valid")).toBe(false);
+    expect(isCode("width")).toBe(false);
     // "amount", "balance", "rate", "price" — the things we want to KEEP
     // formatted with thousand separators.
-    expect(isIdentifierLikeName("amount")).toBe(false);
-    expect(isIdentifierLikeName("balance")).toBe(false);
-    expect(isIdentifierLikeName("running_balance_nok")).toBe(false);
-    expect(isIdentifierLikeName("rate")).toBe(false);
-    expect(isIdentifierLikeName("price")).toBe(false);
-    expect(isIdentifierLikeName("count")).toBe(false);
+    expect(isCode("amount")).toBe(false);
+    expect(isCode("balance")).toBe(false);
+    expect(isCode("running_balance_nok")).toBe(false);
+    expect(isCode("rate")).toBe(false);
+    expect(isCode("vat_amount")).toBe(false);
+    expect(isCode("number_of_orders")).toBe(false);
+    expect(isCode("price")).toBe(false);
+    expect(isCode("count")).toBe(false);
   });
 
   it("handles empty/null", () => {
-    expect(isIdentifierLikeName("")).toBe(false);
-    expect(isIdentifierLikeName(null)).toBe(false);
-    expect(isIdentifierLikeName(undefined)).toBe(false);
+    expect(isCode("")).toBe(false);
+    expect(isCode(null)).toBe(false);
+    expect(isCode(undefined)).toBe(false);
   });
 });
 
@@ -162,5 +166,24 @@ describe("conditional formatting", () => {
     expect(hit.style.color).toContain("color-mix");
     expect(hit.style.color).toContain("var(--havn-text)");
     expect(screen.getByText("10").closest("td").style.color).not.toContain("color-mix");
+  });
+});
+
+describe("totals", () => {
+  it("adds up amounts and leaves out what does not add up", () => {
+    expect(totalOf("amount", [0.1, "0.2", null])).toBe(0.3);
+    expect(totalOf("year", [2025, 2026])).toBeNull();
+    expect(totalOf("sales_last_year", [120000, 90000])).toBe(210000);
+    expect(totalOf("margin_pct", [10, 20])).toBeNull();
+    expect(totalOf("tom", [null])).toBeNull();
+  });
+
+  it("says so when the rows are only the first of more, and follows a filter", () => {
+    const rows = Array.from({ length: 300 }, (_, i) => [`k${i}`, 1]);
+    render(<SortableTable columns={["name", "n"]} rows={rows} showSummary truncated />);
+    expect(screen.getByText("Total of the first 300 rows")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Filters"));
+    fireEvent.change(screen.getByLabelText("Filter name"), { target: { value: "k29" } });
+    expect(document.querySelector("tfoot").textContent).toBe("Total11");
   });
 });

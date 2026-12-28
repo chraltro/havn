@@ -37,8 +37,8 @@
 .hv-chart text.hv-name, .hv-chart text.hv-strong, .hv-chart text.hv-big { fill: var(--havn-text); }
 .hv-chart text.hv-strong, .hv-chart text.hv-big { font-weight: 500; }
 .hv-chart text.hv-halo { stroke: var(--hv-page); stroke-width: 3px; stroke-linejoin: round; paint-order: stroke; }
-.hv-empty { font-size: 14px; color: var(--hv-ink); }
-.hv-fill.hv-empty { align-items: center; justify-content: center; text-align: center; }
+.hv-empty { font-size: 14px; color: var(--hv-ink); text-align: center; }
+.hv-fill.hv-empty { align-items: center; justify-content: center; }
 .hv-note { margin: 6px 0 0; font-size: 12.5px; color: var(--hv-ink); }
 
 .hv-in { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -52,7 +52,7 @@
 .hv-key { flex: none; width: 10px; height: 10px; border-radius: 2px; }
 .hv-key-line { height: 3px; border-radius: 2px; }
 .hv-key-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hv-key-value { color: var(--hv-ink); font-variant-numeric: tabular-nums; }
+.hv-key-value { flex: none; white-space: nowrap; color: var(--hv-ink); font-variant-numeric: tabular-nums; }
 /* In a frame with a height of its own the pie gets more than half of it, and the names scroll. */
 .hv-fill.hv-beside .hv-keys { max-height: 42%; max-height: round(down, 42%, calc(17.5px * var(--hv-scale, 1) + 3px)); }
 .hv-beside { container-type: inline-size; }
@@ -176,3 +176,16 @@
   .hv-tip { display: none; }
   .hv-chart svg { position: static; width: 100%; height: auto; }
 }
+
+.hv-note { display: grid; gap: 0.5em; line-height: 1.55; overflow-wrap: anywhere; }
+.hv-note > * { margin: 0; }
+.hv-note h3, .hv-note h4, .hv-note h5 { font-weight: 600; line-height: 1.3; }
+.hv-note h3 { font-size: 1.35em; }
+.hv-note h4 { font-size: 1.15em; }
+.hv-note h5 { font-size: 1em; }
+.hv-note ul, .hv-note ol { padding-left: 1.4em; }
+.hv-note ul { list-style: disc; }
+.hv-note em { font-style: normal; font-weight: 500; }
+.hv-note code { padding: 0.1em 0.3em; border-radius: 3px; background: var(--havn-bg-secondary); font-size: 0.9em; }
+.hv-note a { color: var(--havn-accent); }
+.hv-image { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }

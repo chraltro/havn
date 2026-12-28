@@ -118,12 +118,17 @@ export function bullet(input: Input, width: number, height: number): Drawing | s
   if (!found) return need(input);
   const second = roles(input).numeric.find((i) => i > found.column);
   const target = numberIn(config.target) ?? (second === undefined ? null : numberIn(rows[0][second]));
-  const high = numberIn(config.max) ?? niceScale(0, Math.max(Math.abs(found.value), Math.abs(target ?? 0)) * 1.05 || 100, 4).max;
+  // The bar starts at zero, which is at the right end when all of it is below.
+  const [least, most] = [Math.min(0, found.value, target ?? 0) * 1.05, Math.max(0, found.value, target ?? 0) * 1.05];
+  const scale = niceScale(least, most || (least ? 0 : 100), 4);
+  const low = numberIn(config.min) ?? (least ? scale.min : 0);
+  const high = numberIn(config.max) ?? scale.max;
   const name = columns[found.column];
   const size = Math.max(text, Math.min(26, height / 4));
   const thick = Math.max(10, Math.min(22, height / 5));
   const y = height / 2 + size * 0.2;
-  const x = (v: number) => width * within(v / high);
+  const x = (v: number) => width * within((v - low) / (high - low || 1));
+  const from = x(Math.max(0, low));
   const whole = num.value(found.value);
   const said = wide(whole, size) > width ? num.axis(found.value) : whole;
   const against = (say: (v: number) => string) => (target === null ? "" : `${numberIn(config.target) !== null || second === undefined ? word(locale, "target") : columns[second]} ${say(target)}`);
@@ -136,7 +141,7 @@ export function bullet(input: Input, width: number, height: number): Drawing | s
           {said}
         </text>
         <rect className="hv-track" x={0} y={y} width={width} height={thick} rx={3} />
-        <rect className="hv-mark" style={{ "--hv-c": input.paint([name])(name) } as object} x={0} y={y + thick * 0.25} width={Math.max(1, x(found.value))} height={thick / 2} rx={2} />
+        <rect className="hv-mark" style={{ "--hv-c": input.paint([name])(name) } as object} x={Math.min(from, x(found.value), width - 1)} y={y + thick * 0.25} width={Math.max(1, Math.abs(x(found.value) - from))} height={thick / 2} rx={2} />
         {target !== null && (
           <>
             <line className="hv-target" x1={Math.max(1, Math.min(width - 1, x(target)))} x2={Math.max(1, Math.min(width - 1, x(target)))} y1={y - 4} y2={y + thick + 4} />
@@ -163,7 +168,9 @@ export function sparkline(input: Input, width: number, height: number): Drawing 
   const name = input.columns[column];
   const color = config.color || input.paint([name])(name);
   const newest = known[known.length - 1];
-  const said = num.axis(values[newest]!);
+  const whole = num.value(values[newest]!);
+  // Short, as on an axis, which leaves the currency out.
+  const said = config.numberFormat === "currency" && wide(whole, text) < width * 0.4 ? whole : num.axis(values[newest]!);
   const right = wide(said, text) + 14;
   const [low, high] = known.reduce(([a, b], i) => [Math.min(a, values[i]!), Math.max(b, values[i]!)], [Infinity, -Infinity]);
   const [top, foot] = [text, height - 8];

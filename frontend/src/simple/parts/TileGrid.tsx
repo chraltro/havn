@@ -131,6 +131,10 @@ function useDrag(tiles: TileData[], move: (id: string, to: number) => void) {
   return { drag, start, go, end, stop: () => setDrag(null) };
 }
 
+/** What a tile is called in a sentence about it; a note or a picture may have no name of its own. */
+export const tileName = (tile: TileData, t: ReturnType<typeof useCopy>["t"]) =>
+  tile.title || t(tile.image ? "tile.a_picture" : tile.form === "text" ? "tile.a_note" : "form.figure");
+
 function EditedName({ tile, rename }: { tile: TileData; rename: Edits["rename"] }) {
   const { t } = useCopy();
   const [name, setName] = useState(tile.title);
@@ -144,6 +148,7 @@ function EditedName({ tile, rename }: { tile: TileData; rename: Edits["rename"] 
       className="sv-tile-name"
       aria-label={t("tile.name")}
       value={name}
+      placeholder={tile.title ? undefined : tileName(tile, t)}
       // As long as the server takes a name.
       maxLength={200}
       onChange={(e) => setName(e.target.value)}
@@ -162,7 +167,7 @@ function EditedTile({ tile, at, total, edits, handle, editor }: { tile: TileData
   const { locale, t } = useCopy();
   const [sure, setSure] = useState(false);
   const [look, setLook] = useState(false);
-  const title = tile.title || t("form.figure");
+  const title = tileName(tile, t);
   return (
     <article className="sv-tile" style={surface(tile.background)}>
       <div className="sv-tile-head">
@@ -313,7 +318,7 @@ export default function TileGrid({ tiles, edits, plain, links, editor, children 
   });
 
   // While a tile is being changed its width is the one chosen for it.
-  const sizes = tiles.map((x): Size => (x.form === "text" ? "wide" : x.size));
+  const sizes = tiles.map((x): Size => (x.form === "text" && !x.image ? "wide" : x.size));
   const [six, two] = [sixths(sizes), spans(sizes, 2)];
   return (
     <ul className={`sv-grid-tiles${edits ? " sv-editing" : ""}`} ref={box}>

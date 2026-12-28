@@ -293,7 +293,7 @@ _DETAILS = {
     "chart": ("numberFormat", "decimalPrecision", "currency", "dateFormat", "dataLabelFormat", "dataLabelPosition",
               "gridlineStyle", "gridlineColor", "hideXLabels", "hideYLabels", "referenceBands", "nullHandling",
               "comboBarColumns", "min", "max", "target", "color"),
-    "kpi": ("value_column", "comparison_column", "prefix", "suffix", "currency", "kpiValueFormat", "kpiDecimals",
+    "kpi": ("value_column", "comparison_column", "noComparison", "prefix", "suffix", "currency", "kpiValueFormat", "kpiDecimals",
             "kpiSubtitle", "kpiConditionalRules"),
     "table": ("conditionalRules", "showSummary", "nullHandling"),
 }
@@ -310,12 +310,15 @@ def _touched(value: Any) -> bool:
 _NOT_ON_BARS = ("xAxisLabel", "yAxisLabel", "yMin", "yMax")
 
 
-def details_of(config: dict | None, kind: str, form: str | None = None) -> dict:
+def details_of(config: dict | None, kind: str, form: str | None = None, chart: str | None = None) -> dict:
     """What someone has set in the engineer view that the simple view's own drawing of ``form`` does not follow."""
     given = config or {}
     out = {k: given[k] for k in _DETAILS.get(kind, ()) if _touched(given.get(k))}
     if form == "bars":
         out.update({k: given[k] for k in _NOT_ON_BARS if _touched(given.get(k))})
+    if chart in ("pie", "donut") and given.get("dataLabelFormat") == "value":
+        # These say the share as well until someone chooses.
+        out["dataLabelFormat"] = "value"
     named = (given.get("_visual") or {}).get("columnDisplayNames") if isinstance(given.get("_visual"), dict) else None
     return {**out, **({"_visual": {"columnDisplayNames": named}} if named else {})}
 

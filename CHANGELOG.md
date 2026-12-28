@@ -37,6 +37,63 @@ All notable changes to havn are documented in this file.
   comes back as it was in the simple view. Changes are saved in the order they
   were made, so a slow one cannot overwrite a later one, and "Saved" stands
   there only when everything is.
+- **Every control in the widget editor does something.** Dozens did not for
+  the chart that was chosen: percentage labels said 100 % on every column,
+  reference lines were not drawn on waterfall, scatter, bubble, boxplot and
+  horizontal bar charts, and nothing set the range of a gauge or the target of
+  a bullet. The editor now shows the settings the chart uses, opens with its
+  preview drawn, and a check sets each of them on every chart type and reads
+  them back after saving.
+- **Tables sort, filter and add up all their rows.** On a dashboard they did it
+  for the 50 on the page. A total is left out for account numbers, years and
+  percentages, stands at the bottom while the rows scroll, and says so when
+  only the first rows were read. Long results are no longer blank below the
+  first rows until they are scrolled, and columns are as wide as their text.
+- **Notes, pictures and lines work as widgets.** An Image widget had no field
+  for its picture and was missing from the simple view: choose a file or give
+  an address. A line could never be moved or removed. Notes with headings,
+  lists and bold are drawn that way in the simple view, e-mails and PDF files,
+  where they showed the `#` and `**` signs. A picture chosen from a file is in
+  reports too.
+- **A new widget is where you can see it.** It stands beside the last one when
+  there is room, and the page scrolls to it. A widget without a title is called
+  by what it is, such as "Donut chart", where it was "chart" or "Untitled".
+- **A key figure can stand without a comparison**, and shows the currency that
+  is set. Its colour rules, and the totals, colour rules and empty cells of a
+  table, are in reports too.
+- **A pipeline that fails with a long error reaches Slack.** Slack refuses a
+  message with more than 3,000 characters in one section, and the error stood in
+  it twice, so the longest failures were reported to nobody. Text in angle
+  brackets is shown as it is written, in alerts and in reports, and a value like
+  `<!channel>` calls nobody.
+- **Charts say what is wrong with their numbers.** A pie, treemap, funnel or
+  sankey without a number above zero said that there was no data. A bullet chart
+  of a loss was empty, and now goes down from zero; its lowest value can be set.
+  A key figure whose number is missing showed the date beside it, and one that is
+  a date is written as a date. The numbers in a pie's legend stay on one line.
+- **A meeting report keeps every check of an answer.** When the data was newer
+  than the checks, the report made them again without knowing which source each
+  table comes from, and saved that as the answer's own: the check that every
+  source is covered was gone, and links were named after raw tables. The trial
+  before a source is changed had the same fault.
+- **An export holds what was asked for.** Claude added columns nobody had
+  mentioned and wrote a month as the date of its first day.
+- **The next run of an automatic report is on the day it says.** Its time was
+  shown on the reader's clock beside an hour on the workspace's.
+- **Amounts in the tables of a report are written as on the dashboard.** An
+  amount stored as DECIMAL stood as `1300.5` in a Norwegian report, above a
+  total of `10 404,00`. Customer numbers and other codes stand at the left.
+- **The default time column of a dashboard is filled in** when a table is
+  chosen for a new widget. The setting did nothing.
+- **Widgets never cover each other.** After a drag two of them could stand in
+  the same place, and the page could scroll on by itself during one. The simple
+  view no longer leaves a hole between tiles on a laptop.
+- **A published dashboard loads once and keeps its numbers**: a tenth of a
+  second on the next visit, where it took one each time. A reader can export a
+  widget from its menu.
+- **Long ids are not rounded, dates are not a day early in America**, and a CSV
+  file opened in Excel shows æ, ø and å.
+- **Errors in the engineer view are in words**, without "Error (400)" in front.
 - **Charts hold up to awkward numbers.** Numbers of twelve digits squeezed the
   bars beside them to nothing, a ten-thousandth was written 0.000000 or 0, a
   funnel of two hundred steps wrote its names on top of each other, a stacked
@@ -148,11 +205,18 @@ All notable changes to havn are documented in this file.
 
 ### Changed
 
+- **A meeting report says in one line how each figure was checked.** The list
+  opens with a press, what does not agree is always shown, and a printed report
+  still has every check.
+- **A question can be read while it is written.** The fields for a question, a
+  change or an export grow with the text, where a long one ran out of sight.
+  Enter still sends it.
 - **A page is there when its link is pressed.** The next page is read while the
   pointer rests on a link, the one before stays until it is ready, and going
   back shows what was there. The list of dashboards takes a tenth of the time
   it did, and the first page after a start no longer waits for the server to
-  warm up.
+  warm up. The front page of the simple view is there before the numbers of
+  its answers when those have to be worked out.
 - **Pages open without a loading text.** The code of every page is fetched
   while the browser is idle, and a page's data is asked for when the pointer
   or a finger reaches its link. What still takes a moment shows an outline
@@ -171,6 +235,8 @@ All notable changes to havn are documented in this file.
   columns of an invoice list show without scrolling sideways.
 - **The front page of the simple view shows six rows of a list or table**
   beside a chart on a wide screen, and three on a phone as before.
+- **A dashboard on a big screen can turn its pages by itself**, every 20
+  seconds, and goes on doing so after the browser is started again.
 - **Unfinished work on the simple front page says what it was about**, and a
   meeting report's suggestion carries the company name.
 - **A step in the simple view that needs a choice says so** when Continue is
