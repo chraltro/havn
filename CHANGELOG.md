@@ -56,6 +56,8 @@ All notable changes to havn are documented in this file.
   tables and colour keys ran past the edge of their tile, on a screen nobody
   scrolls. Rows move closer first, and what still does not fit is counted under
   the chart. A chart with many names takes two columns.
+- **The label of a chart stands clear of it.** It covered the slices and bars
+  beside the one you pressed, and the next press landed on the label.
 - **Names in a bubble chart no longer stand on top of each other.** Each finds a
   free side of its bubble, and one with none is named when you point at it.
 - **The front page shows the number of names you chose for a tile**, and no

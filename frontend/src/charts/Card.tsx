@@ -30,6 +30,21 @@ interface Props {
 
 const GAP = 10;
 const EDGE = 8;
+/** A chart no higher than this is left in sight, with the card over or under it. Beside a mark in a higher one the card is nearer. */
+const LOW = 360;
+
+/**
+ * How far down a card `tall` pixels high stands. It covers as little as it can of the chart, whose other marks are what
+ * the reader presses next: a card in their place takes that press for one of its own buttons.
+ */
+export function placeOf(mark: { top: number; bottom: number }, chart: { top: number; bottom: number } | undefined, tall: number, high: number): number {
+  const kept = (top: number) => Math.max(EDGE, Math.min(top, high - EDGE - tall));
+  const over = mark.top - GAP - tall;
+  const near = over >= EDGE ? over : kept(mark.bottom + GAP);
+  if (!chart || chart.bottom - chart.top > LOW) return near;
+  const covers = (top: number) => Math.max(0, Math.min(top + tall, chart.bottom) - Math.max(top, chart.top));
+  return [kept(chart.top - GAP - tall), kept(chart.bottom + GAP)].reduce((best, top) => (covers(top) < covers(best) ? top : best), near);
+}
 
 /** What stands under the card in the page's own tree hears nothing of what is done in it. */
 const hush = (e: SyntheticEvent) => e.stopPropagation();
@@ -71,10 +86,8 @@ export default function Card({ stop, at, owner, locale, onPick, focus, onClose }
       const here = it.offsetParent?.getBoundingClientRect();
       const [dx, dy] = here && it.offsetParent !== document.body ? [here.left, here.top] : [0, 0];
       const { offsetWidth: wide, offsetHeight: tall } = it;
-      const over = mark.top - GAP - tall >= EDGE;
-      const top = over ? mark.top - GAP - tall : Math.min(mark.bottom + GAP, window.innerHeight - EDGE - tall);
       it.style.left = `${Math.max(EDGE, Math.min(mark.x - wide / 2, window.innerWidth - EDGE - wide)) - dx}px`;
-      it.style.top = `${Math.max(EDGE, top) - dy}px`;
+      it.style.top = `${placeOf(mark, owner.current?.getBoundingClientRect(), tall, window.innerHeight) - dy}px`;
       it.style.visibility = mark.bottom < 0 || mark.top > window.innerHeight ? "hidden" : "";
     };
     place();

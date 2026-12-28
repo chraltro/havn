@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import SavedChart from "./SavedChart";
-import { ChartActions } from "./Card";
+import { ChartActions, placeOf } from "./Card";
 import type { ChartConfig, Row } from "./types";
 
 const plain = (s: string | null | undefined) => (s ?? "").replace(/[\u00a0\u202f]/g, " ");
@@ -93,4 +93,15 @@ describe("a chart of a query", () => {
     press(1);
     expect(plain(card()?.textContent)).toMatch(/3 ?\(?.*30%/);
   });
+});
+
+it("the card stands clear of a low chart, so that the next press is on the chart", () => {
+  const chart = { top: 300, bottom: 500 };
+  const mark = { top: 380, bottom: 396 };
+  // Over it, under it where there is no room over it, and as little on it as can be when neither has room.
+  expect(placeOf(mark, chart, 120, 800)).toBe(170);
+  expect(placeOf(mark, { top: 100, bottom: 300 }, 120, 800)).toBe(310);
+  expect(placeOf(mark, chart, 350, 800)).toBe(8);
+  // In a high chart it stands by its mark.
+  expect(placeOf({ top: 380, bottom: 396 }, { top: 100, bottom: 700 }, 120, 800)).toBe(250);
 });
