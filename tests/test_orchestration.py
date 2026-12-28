@@ -1096,3 +1096,14 @@ def test_scaffold_incremental_job_skips_unchanged():
     from havn.templates import SAMPLE_INCREMENTAL_JOB
 
     assert yaml.safe_load(SAMPLE_INCREMENTAL_JOB)["full_refresh"] is False
+
+
+def test_a_second_file_with_the_same_job_name_is_reported(project):
+    (project / "orchestration").mkdir(exist_ok=True)
+    for file, target in (("x_one.yml", "gold.a"), ("x_two.yml", "gold.b")):
+        (project / "orchestration" / file).write_text(f"name: twin\ntarget: {target}\n")
+    problems = []
+    twins = [j for j in discover_jobs(project, problems) if j.name == "twin"]
+    assert [j.target for j in twins] == ["gold.a"]
+    assert [(f.name, reason) for f, reason in problems] == [
+        ("x_two.yml", "the job name 'twin' is taken by orchestration/x_one.yml")]

@@ -8,14 +8,66 @@ from __future__ import annotations
 
 from havn.textio import read_project_text
 
+import json
 import os
+import re
 from pathlib import Path
+from typing import Any
 
 
 #: For the server alone. A project's .env is written through the API, and what is
 #: in os.environ reaches every script, so these are never copied from one to the
 #: other. (server/setup_guard.py reads the setup code from the file itself.)
 OPERATOR_ONLY = frozenset({"HAVN_TRIPLETEX_URL", "HAVN_SETUP_CODE"})
+
+
+# What a secret is called. A .env also holds hosts and user names, which are no
+# secret and would leave holes in every message if they were taken out.
+_SECRET_KEY = re.compile(r"PASS|PWD|SECRET|TOKEN|KEY|CREDENTIAL|AUTH", re.IGNORECASE)
+# Shorter ones would also be found inside ordinary words and numbers.
+_SHORTEST_KNOWN = 6
+_known_values: set[str] = set()
+
+_IN_CONNECTION_STRING = re.compile(
+    # password=... quoted the way Postgres, MySQL and SQL do it, or up to the next space.
+    r"""\b(password|passwd|pwd)=(?!\{|os\.)(?:''(?:\\.|[^'\\])+''|'(?:\\.|''|[^'\\])*'|"(?:\\.|[^"\\])*"|\S+?(?=["']?[:,;)]?(?:\s|$)))""",
+    re.IGNORECASE,
+)
+_IN_URL = re.compile(r"(://[^\s:/@]+:)[^\s@/]+(?=@)")
+
+
+def _remember(key: str, value: str) -> None:
+    if len(value) >= _SHORTEST_KNOWN and _SECRET_KEY.search(key):
+        _known_values.add(value)
+
+
+def redact(text: str, *secrets: Any) -> str:
+    """``text`` without passwords and tokens, for a log or a message somebody reads.
+
+    A database driver repeats the whole connection string when it cannot
+    connect, password included, and what a script says goes into the run log,
+    which everyone with access to the project can read. Taken out are the
+    ``secrets`` given, the ones this project's .env holds, and whatever stands
+    as a password in a connection string or a URL.
+    """
+    if not text:
+        return text
+    given = {str(s) for s in secrets if s}
+    for value in sorted(given | _known_values, key=len, reverse=True):
+        text = text.replace(value, "***")
+    text = _IN_CONNECTION_STRING.sub(r"\1=***", text)
+    return _IN_URL.sub(r"\1***", text)
+
+
+def redact_result(result: dict) -> dict:
+    """What a script or a notebook cell came back with, its texts redacted."""
+    for key in ("error", "log_output", "text"):
+        if isinstance(result.get(key), str):
+            result[key] = redact(result[key])
+    for output in result.get("outputs") or []:
+        if isinstance(output, dict):
+            redact_result(output)
+    return result
 
 
 def load_env(project_dir: Path) -> dict[str, str]:
@@ -49,6 +101,7 @@ def load_env(project_dir: Path) -> dict[str, str]:
             value = value[1:-1]
         if key not in OPERATOR_ONLY:
             os.environ[key] = value
+        _remember(key, value)
         loaded[key] = value
 
     return loaded
@@ -82,7 +135,15 @@ def list_secrets(project_dir: Path) -> list[dict]:
 
 
 def set_secret(project_dir: Path, key: str, value: str) -> None:
-    """Set or update a secret in .env file."""
+    """Set or update a secret in .env file.
+
+    Raises ValueError for what a line of the file cannot hold.
+    """
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*", key):
+        raise ValueError("A secret's name has letters, digits and underscores only.")
+    if "\0" in value:
+        raise ValueError("The value has a character a secret cannot hold.")
+    value = one_line(value)
     env_path = project_dir / ".env"
     lines: list[str] = []
     found = False
@@ -107,8 +168,24 @@ def set_secret(project_dir: Path, key: str, value: str) -> None:
         os.chmod(env_path, 0o600)
     except OSError:
         pass
+    _remember(key, value)
     if key not in OPERATOR_ONLY:
         os.environ[key] = value
+
+
+def one_line(value: str) -> str:
+    """A pasted value on one line: a key file in JSON is the same without its line breaks."""
+    if "\n" not in value and "\r" not in value:
+        return value
+    value = value.strip()
+    if "\n" not in value and "\r" not in value:
+        return value
+    try:
+        return json.dumps(json.loads(value))
+    except ValueError:
+        raise ValueError(
+            "The value has more than one line. Save it in a file and give the path instead."
+        ) from None
 
 
 def delete_secret(project_dir: Path, key: str) -> bool:

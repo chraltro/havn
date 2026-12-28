@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
-from havn.server.deps import DbConn, _require_permission
+from havn.server.deps import DbConn, PageLimit, _require_permission
 
 router = APIRouter()
 
@@ -13,7 +13,7 @@ router = APIRouter()
 def get_audit_log(
     request: Request,
     conn: DbConn,
-    limit: int = 100,
+    limit: PageLimit = 100,
     user: str | None = None,
     action: str | None = None,
     resource: str | None = None,

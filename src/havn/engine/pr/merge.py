@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import logging
+import shutil
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import duckdb
 
 from havn.engine.git import (
+    _git_root,
     _run_git,
     _validate_branch_name,
     current_branch,
@@ -17,20 +22,20 @@ from havn.engine.git import (
     last_commit_hash,
 )
 
-from .lifecycle import _same_person, get_pr, pr_head_sha
-from .store import PullRequest, _now_iso, _save_pr
+from .lifecycle import _same_person, get_pr, pr_head_sha, project_prefix, same_code
+from .store import PullRequest, _now_iso, _pr_dir, _save_pr
 
 logger = logging.getLogger("havn.pr")
 
 
-def independent_approvers(pr: PullRequest, head_sha: str | None) -> list[str]:
+def independent_approvers(project_dir: Path, pr: PullRequest, head_sha: str | None) -> list[str]:
     """Approvals that count: by someone other than the author, of this exact code.
 
     ``approve_pr`` refuses self-approval, but PR files written before that
     rule (or edited by hand) can still list the author, so merge and the
     review gate filter here too.
 
-    An approval counts only for the head commit it was given on. Without
+    An approval counts only for the code it was given on (``same_code``). Without
     that, an author could collect an approval and then push anything to the
     branch and merge it -- the merge took the branch tip, not what was
     reviewed. Approvals recorded before this pinning existed carry no commit
@@ -38,13 +43,13 @@ def independent_approvers(pr: PullRequest, head_sha: str | None) -> list[str]:
     """
     return [
         a for a in pr.approvers
-        if not _same_person(a, pr.author) and head_sha and pr.approved_shas.get(a) == head_sha
+        if not _same_person(a, pr.author) and same_code(project_dir, pr.approved_shas.get(a), head_sha)
     ]
 
 
-def stale_approvers(pr: PullRequest, head_sha: str | None) -> list[str]:
-    """Independent approvals given on an earlier commit than the branch's current tip."""
-    current = set(independent_approvers(pr, head_sha))
+def stale_approvers(project_dir: Path, pr: PullRequest, head_sha: str | None) -> list[str]:
+    """Independent approvals given on other code than the branch has now."""
+    current = set(independent_approvers(project_dir, pr, head_sha))
     return [a for a in pr.approvers if not _same_person(a, pr.author) and a not in current]
 
 
@@ -109,7 +114,8 @@ def merge_ignored_paths(project_dir: Path) -> tuple[str, ...]:
             extra.append(prefix)
     except Exception as e:
         logger.debug("merge ignore: could not read environments: %s", e)
-    return MERGE_IGNORED_PATHS + tuple(extra)
+    inside = project_prefix(project_dir)
+    return tuple(f"{inside}{path}" for path in (*MERGE_IGNORED_PATHS, *extra))
 
 
 def can_merge(project_dir: Path, pr: PullRequest) -> dict:
@@ -167,6 +173,78 @@ def can_merge(project_dir: Path, pr: PullRequest) -> dict:
     return {"can_merge": True, "reason": None}
 
 
+@contextmanager
+def _records_aside(project_dir: Path) -> Iterator[None]:
+    """Take pull request records that are not committed out of git's way, and put them back.
+
+    They are written by every comment and approval, so there is almost always
+    one, and git refuses to switch to a branch that has another version of it.
+    """
+    folder = f":(top){project_prefix(project_dir)}.havn/prs"
+    status = _run_git(project_dir, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--", folder)
+    names = [entry[3:] for entry in status.stdout.split("\0") if entry]
+    if not names:
+        yield
+        return
+    root = _git_root(project_dir)
+    kept = {root / name: (root / name).read_bytes() if (root / name).exists() else None for name in names}
+    # On disk as well until they are back: a comment is nowhere else.
+    aside = Path(tempfile.mkdtemp(prefix="havn-prs-"))
+    for path, content in kept.items():
+        if content is not None:
+            (aside / path.name).write_bytes(content)
+            path.unlink()
+    _run_git(project_dir, "reset", "--quiet", "HEAD", "--", folder)
+    _run_git(project_dir, "checkout", "HEAD", "--", folder)
+    try:
+        yield
+    finally:
+        _pr_dir(project_dir).mkdir(parents=True, exist_ok=True)
+        for path, content in kept.items():
+            if content is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.write_bytes(content)
+        shutil.rmtree(aside, ignore_errors=True)
+
+
+def _merge_and_return(project_dir: Path, pr: PullRequest, head_sha: str) -> dict:
+    """Merge the approved commit into the base branch, and go back to the branch that was checked out.
+
+    ``{merge_commit}`` or ``{error}``.
+    """
+    original_branch = current_branch(project_dir)
+    checkout = git_checkout_branch(project_dir, pr.base_ref)
+    if not checkout.get("success"):
+        return {"error": f"Could not checkout {pr.base_ref}: {checkout.get('error', '')}"}
+    try:
+        merge_res = _run_git(
+            project_dir,
+            "merge",
+            "--no-ff",
+            "-m",
+            f"Merge PR {pr.id}: {pr.title}",
+            # The approved commit, not the branch name: a push between the check
+            # and this line would otherwise be merged unreviewed.
+            head_sha,
+            timeout=60,
+        )
+        if merge_res.returncode != 0:
+            # Abort the failed merge only if git is actually in a merging state.
+            # A non-merge failure (lock file, permission error, etc.) has nothing
+            # to abort, and calling `merge --abort` on a clean tree logs a noisy
+            # "There is no merge in progress" error that masks the real failure.
+            if _run_git(project_dir, "rev-parse", "--verify", "--quiet", "MERGE_HEAD").returncode == 0:
+                _run_git(project_dir, "merge", "--abort")
+            return {"error": merge_res.stderr.strip() or "git merge failed"}
+        return {"merge_commit": last_commit_hash(project_dir)}
+    finally:
+        if original_branch and original_branch != pr.base_ref:
+            back = git_checkout_branch(project_dir, original_branch)
+            if not back.get("success"):
+                logger.warning("Could not go back to %s after the merge: %s", original_branch, back.get("error"))
+
+
 def merge_pr(
     project_dir: Path,
     pr_id: str,
@@ -192,8 +270,8 @@ def merge_pr(
     head_sha = pr_head_sha(project_dir, pr)
     if head_sha is None:
         return {"success": False, "error": f"Branch '{pr.head_ref}' could not be resolved"}
-    if pr.require_approval and not independent_approvers(pr, head_sha):
-        stale = stale_approvers(pr, head_sha)
+    if pr.require_approval and not independent_approvers(project_dir, pr, head_sha):
+        stale = stale_approvers(project_dir, pr, head_sha)
         if stale:
             msg = stale_approval_message(pr, stale)
             return {"success": False, "error": msg[0].upper() + msg[1:]}
@@ -230,54 +308,16 @@ def merge_pr(
     except Exception as e:
         logger.debug("Pre-merge snapshot skipped: %s", e)
 
-    # Remember the current branch so we can restore it on failure
-    original_branch = current_branch(project_dir)
-    checkout = git_checkout_branch(project_dir, pr.base_ref)
-    if not checkout.get("success"):
-        return {
-            "success": False,
-            "error": f"Could not checkout {pr.base_ref}: {checkout.get('error', '')}",
-        }
-
-    merge_res = _run_git(
-        project_dir,
-        "merge",
-        "--no-ff",
-        "-m",
-        f"Merge PR {pr_id}: {pr.title}",
-        # The approved commit, not the branch name: a push between the check
-        # above and this line would otherwise be merged unreviewed.
-        head_sha,
-        timeout=60,
-    )
-    if merge_res.returncode != 0:
-        # Abort the failed merge only if git is actually in a merging state.
-        # A non-merge failure (lock file, permission error, etc.) has nothing
-        # to abort, and calling `merge --abort` on a clean tree logs a noisy
-        # "There is no merge in progress" error that masks the real failure.
-        if (project_dir / ".git" / "MERGE_HEAD").exists():
-            _run_git(project_dir, "merge", "--abort")
-        if original_branch and original_branch != pr.base_ref:
-            git_checkout_branch(project_dir, original_branch)
-        return {
-            "success": False,
-            "error": merge_res.stderr.strip() or "git merge failed",
-        }
-
-    merge_commit = last_commit_hash(project_dir)
+    with _records_aside(project_dir):
+        merged = _merge_and_return(project_dir, pr, head_sha)
+    if "error" in merged:
+        return {"success": False, **merged}
+    merge_commit = merged["merge_commit"]
     pr.status = "merged"
     pr.merged_by = user or "unknown"
     pr.merged_at = _now_iso()
     pr.merge_commit = merge_commit
     _save_pr(project_dir, pr)
-
-    # Restore the original branch the user was on, so the merge doesn't
-    # silently leave them on base_ref
-    if original_branch and original_branch != pr.base_ref:
-        try:
-            git_checkout_branch(project_dir, original_branch)
-        except Exception as e:
-            logger.debug("Could not restore original branch %s: %s", original_branch, e)
 
     return {
         "success": True,

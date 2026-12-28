@@ -2,9 +2,10 @@ import { useCallback, useMemo, useRef } from "react";
 import { cartesian, fits, panelled, without, type Panel, type Series } from "./Cartesian";
 import type { Along } from "./columns";
 import { periodText, tickText, type Locale } from "./format";
+import type { Left } from "./fold";
 import Frame from "./Frame";
 import type { Input } from "./plot";
-import { coin, colorsOf, numbersOf, ownColor, textScale } from "./style";
+import { coin, colorsOf, numbersOf, restColor, textScale } from "./style";
 import type { ChartConfig } from "./types";
 import { word } from "./words";
 
@@ -34,6 +35,8 @@ export interface SeriesChartProps {
   name: string;
   /** What someone has said of its colours, lines and axes. Colours are by the name of the series. */
   config?: ChartConfig | null;
+  /** What the series called the rest is made of, with a row per place. */
+  left?: Left | null;
   caption?: string;
   locale: Locale;
   height?: number;
@@ -47,7 +50,7 @@ export interface SeriesChartProps {
 const NOTHING: ChartConfig = {};
 
 /** Several series over time or per name, for a page that knows their units. A panel for each kind of number. */
-export default function SeriesChart({ rows, series, grain, shares, marked, name, config, caption, locale, height = 240, fill = false, text: usual = 12.5, print = 680, onPick }: SeriesChartProps) {
+export default function SeriesChart({ rows, series, grain, shares, marked, name, config, left, caption, locale, height = 240, fill = false, text: usual = 12.5, print = 680, onPick }: SeriesChartProps) {
   const slots = useRef(new Map<string, number>());
   const { start, end } = marked ?? {};
   const look = config ?? NOTHING;
@@ -58,7 +61,7 @@ export default function SeriesChart({ rows, series, grain, shares, marked, name,
     const colors = colorsOf(look, slots.current, own);
     return series.map((s, i) => ({
       name: s.name,
-      color: s.rest ? (ownColor(look, s.name) ?? "var(--hv-rest)") : colors.get(s.name)!,
+      color: s.rest ? restColor(look, s.name) : colors.get(s.name)!,
       values: rows.map((r) => (r[i + 1] as number | null) ?? null),
       num: numbersOf(locale, look, s.unit),
       percent: s.unit === "%",
@@ -76,9 +79,11 @@ export default function SeriesChart({ rows, series, grain, shares, marked, name,
       num: numbersOf(locale, look, series[0]?.unit),
       name,
       text,
+      rest: series.find((s) => s.rest)?.name,
+      left,
       paint: () => (n) => drawn.find((s) => s.name === n)!.color,
     }),
-    [rows, drawn, series, grain, locale, name, text, look],
+    [rows, drawn, series, grain, locale, name, text, look, left],
   );
   const draw = useCallback(
     (width: number, tall: number) => {

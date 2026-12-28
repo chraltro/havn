@@ -2,20 +2,22 @@ import React, { useEffect, useState } from "react";
 import { api } from "./api";
 import { useAuth } from "./AuthContext";
 import { isSimplePath, rememberView, simpleConfig } from "./simple/entry";
+import { chosenLanguage } from "./simple/language";
 
 const TEXT = {
   en: {
     signIn: "Sign in",
     signInLead: "Sign in to your data platform",
+    endedLead: "You were signed out. Sign in, and your work is as you left it.",
     create: "Create account",
     createForm: "Create admin account",
     createLead: "Create your admin account",
     displayName: "Display Name",
     displayNameHint: "Your name",
     username: "Username",
-    usernameHint: "Enter username",
+    usernameHint: "Letters a to z, digits, dots and hyphens",
     password: "Password",
-    passwordHint: "Enter password",
+    passwordHint: "At least 8 characters",
     code: "Setup code",
     codeHint: "The code this server was started with",
     working: "...",
@@ -23,6 +25,7 @@ const TEXT = {
   nb: {
     signIn: "Logg inn",
     signInLead: "Logg inn for å se tallene",
+    endedLead: "Du ble logget ut. Logg inn, så er alt som du forlot det.",
     create: "Opprett konto",
     createForm: "Opprett konto",
     createLead: "Opprett den første kontoen",
@@ -38,25 +41,28 @@ const TEXT = {
   },
 };
 
-/** What went wrong, in Norwegian. The server and the request layer answer in English. */
-function errorInNorwegian(message) {
-  if (/Authentication required|Invalid credentials/.test(message)) return "Feil brukernavn eller passord.";
-  if (/setup code/i.test(message)) return "Oppsettskoden stemmer ikke.";
-  if (/\(429\)|Rate limited/.test(message)) return "For mange forsøk. Vent et minutt og prøv igjen.";
-  if (/> password:/.test(message)) return "Passordet må ha minst 8 tegn.";
-  if (/> username:/.test(message)) return "Brukernavnet kan ha bokstavene a til z, tall, punktum og strek.";
-  if (/Setup already completed/.test(message)) return "Kontoen er alt opprettet. Last siden på nytt og logg inn.";
-  if (/Network error|timed out/.test(message)) return "Fikk ikke kontakt med serveren. Prøv igjen.";
-  return "Det gikk ikke. Prøv igjen om litt.";
+const PROBLEMS = [
+  [/Authentication required|Invalid credentials/, "Wrong username or password.", "Feil brukernavn eller passord."],
+  [/setup code/i, null, "Oppsettskoden stemmer ikke."],
+  [/\(429\)|Rate limited/, "Too many attempts. Wait a minute and try again.", "For mange forsøk. Vent et minutt og prøv igjen."],
+  [/> password:/, "The password must have at least 8 characters.", "Passordet må ha minst 8 tegn."],
+  [/> username:/, "The username can have the letters a to z, digits, dots and hyphens.", "Brukernavnet kan ha bokstavene a til z, tall, punktum og strek."],
+  [/Setup already completed/, "The account has been created already. Reload the page and sign in.", "Kontoen er alt opprettet. Last siden på nytt og logg inn."],
+  [/Network error|timed out/, "The server did not answer. Try again.", "Fikk ikke kontakt med serveren. Prøv igjen."],
+];
+
+/** What went wrong with an account or a sign-in, for the person at the form. */
+export function accountProblem(message, norwegian = false) {
+  const [, en, nb] = PROBLEMS.find(([said]) => said.test(message)) ?? [];
+  return norwegian ? nb ?? "Det gikk ikke. Prøv igjen om litt." : en ?? message;
 }
 
 // A server that does not say which view it opens with gets the English page.
 const CONFIG_WAIT_MS = 1500;
 
 /**
- * The page's language and look: Norwegian on a server that opens with the
- * simple view in Norwegian, and the simple view's own look where that is the
- * view people come to. Null until the server has said which.
+ * The page's language and look: the simple view's own on an address in it and
+ * on a server that opens with it. Null until the server has said which.
  */
 function useLogin() {
   const [login, setLogin] = useState(null);
@@ -66,8 +72,8 @@ function useLogin() {
     const plainEnglish = { locale: "en", simple: false };
     simpleConfig().then(
       (c) => {
-        const simple = c.enabled && c.default_view === "simple";
-        settle({ locale: simple && c.locale === "nb" ? "nb" : "en", simple });
+        const simple = c.enabled && (c.default_view === "simple" || isSimplePath(window.location.pathname));
+        settle({ locale: simple ? chosenLanguage() ?? c.locale : "en", simple });
       },
       () => settle(plainEnglish),
     );
@@ -98,10 +104,11 @@ function Field({ st, id, label, hint, value, onChange, type, required, ...rest }
   );
 }
 
-export default function LoginPage({ onLogin, needsSetup }) {
+/** ``endedFor`` is who was at work when the session ended. */
+export default function LoginPage({ onLogin, needsSetup, endedFor }) {
   const { setupCodeRequired } = useAuth();
   const login = useLogin();
-  const [username, setUsername] = useState("");
+  const [username, setUsername] = useState(endedFor ?? "");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [setupCode, setSetupCode] = useState("");
@@ -139,15 +146,15 @@ export default function LoginPage({ onLogin, needsSetup }) {
         window.location.replace("/simple");
         return;
       }
-      onLogin(result);
+      onLogin(await api.getMe());
     } catch (err) {
-      setError(norwegian ? errorInNorwegian(err.message) : err.message);
+      setError(accountProblem(err.message, norwegian));
     }
     setLoading(false);
   }
 
-  // The Norwegian hints are rules for a new account, which nobody needs to sign in.
-  const hints = needsSetup || !norwegian;
+  // The hints are rules for a new account, which nobody needs to sign in.
+  const hints = needsSetup;
   const action = needsSetup ? t.create : t.signIn;
   return (
     <div style={st.backdrop} lang={locale}>
@@ -156,7 +163,7 @@ export default function LoginPage({ onLogin, needsSetup }) {
           <img src="/logo.svg" alt="havn" width={simple ? 40 : 48} height={simple ? 40 : 48} style={{ marginBottom: "8px" }} />
           <div>havn</div>
         </div>
-        <div style={st.subtitle}>{needsSetup ? t.createLead : t.signInLead}</div>
+        <div style={st.subtitle}>{endedFor ? t.endedLead : needsSetup ? t.createLead : t.signInLead}</div>
 
         {error && <div style={st.error} role="alert">{error}</div>}
 
@@ -174,11 +181,11 @@ export default function LoginPage({ onLogin, needsSetup }) {
         )}
         <Field
           st={st} id="login-username" label={t.username} hint={hints ? t.usernameHint : undefined}
-          value={username} onChange={setUsername} required autoFocus={!needsCode}
+          value={username} onChange={setUsername} required autoFocus={!needsCode && !endedFor}
         />
         <Field
           st={st} id="login-password" label={t.password} hint={hints ? t.passwordHint : undefined}
-          value={password} onChange={setPassword} type="password" required
+          value={password} onChange={setPassword} type="password" required autoFocus={!!endedFor}
         />
         <button type="submit" disabled={loading || (!simple && (!username || !password || (needsCode && !setupCode)))} style={st.btn} aria-label={action}>
           {loading ? t.working : action}

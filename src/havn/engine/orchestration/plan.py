@@ -24,6 +24,8 @@ class ExecutionStep:
 class ExecutionPlan:
     steps: list[ExecutionStep] = field(default_factory=list)
     total_estimated_ms: int = 0
+    #: Targets the project does not have. The other steps run, and the run is a failure.
+    problems: list[str] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -148,6 +150,7 @@ def resolve_execution_plan(
     explicit_ingest_scripts: list[str] = []
     explicit_export_scripts: list[str] = []
     model_selectors: list[str] = []
+    problems: list[str] = []
 
     for target in targets:
         up, down, inner = _parse_selector(target)
@@ -161,6 +164,9 @@ def resolve_execution_plan(
 
         if is_ingest_target or is_export_target:
             _validate_script_target(project_dir, inner)
+            if not (project_dir / inner).is_file():
+                problems.append(f"there is no file {inner}")
+                continue
 
         if is_ingest_target:
             if inner not in explicit_ingest_scripts:
@@ -208,7 +214,7 @@ def resolve_execution_plan(
         model_selectors.append(target)
 
     if model_selectors:
-        from havn.engine.selectors import select_models
+        from havn.engine.selectors import select_models, unknown_names
 
         selection = select_models(
             model_selectors,
@@ -218,6 +224,9 @@ def resolve_execution_plan(
             resolve=resolve,
             exclude=exclude,
         )
+        unknown = unknown_names(selection)
+        if unknown:
+            problems.append(f"no model is named {', '.join(unknown)}")
         needed_models.update(selection.selected)
         for warning in selection.warnings:
             logger.warning("%s", warning)
@@ -320,7 +329,7 @@ def resolve_execution_plan(
         step_num += 1
 
     total_est = sum(s.estimated_duration_ms for s in steps)
-    return ExecutionPlan(steps=steps, total_estimated_ms=total_est)
+    return ExecutionPlan(steps=steps, total_estimated_ms=total_est, problems=problems)
 
 
 # ---------------------------------------------------------------------------
@@ -350,6 +359,7 @@ def preview_plan(
             }
             for s in plan.steps
         ],
+        "problems": plan.problems,
         "total_steps": len(plan.steps),
         "total_estimated_ms": plan.total_estimated_ms,
         "ingest_count": sum(1 for s in plan.steps if s.type == "ingest"),

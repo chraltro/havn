@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from havn.engine.utils import serialize_value
 from havn.server.deps import (
+    PageLimit,
     DbConn,
     DbConnReadOnly,
     DETAILS_KEPT_BACK,
@@ -440,7 +441,7 @@ def delete_job_endpoint(name: str, request: Request):
 
 
 @router.get("/api/jobs/{name}/history")
-def get_job_history(name: str, request: Request, conn: DbConnReadOnly, limit: int = 50):
+def get_job_history(name: str, request: Request, conn: DbConnReadOnly, limit: PageLimit = 50):
     user = _require_permission(request, "read")
     from havn.engine.orchestration import ensure_job_runs_table
 
@@ -461,7 +462,7 @@ def get_job_history(name: str, request: Request, conn: DbConnReadOnly, limit: in
 def list_job_runs(
     request: Request,
     conn: DbConnReadOnly,
-    limit: int = 50,
+    limit: PageLimit = 50,
     job: str | None = None,
 ):
     user = _require_permission(request, "read")
@@ -502,7 +503,7 @@ def get_job_run(run_id: str, request: Request, conn: DbConnReadOnly):
 
 @router.get("/api/step-preview/{schema_name}/{table_name}")
 def get_step_preview(
-    schema_name: str, table_name: str, request: Request, conn: DbConnReadOnly, limit: int = 10
+    schema_name: str, table_name: str, request: Request, conn: DbConnReadOnly, limit: PageLimit = 10
 ):
     """Return a small sample of rows from a model table for inline preview.
 

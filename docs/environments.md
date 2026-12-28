@@ -23,7 +23,7 @@ environments:
       path: prod_warehouse.duckdb
   test:
     database:
-      path: ":memory:"             # In-memory database for tests
+      path: test_warehouse.duckdb
 ```
 
 Each environment can override `database.path` and `connections`. The active environment is resolved in this order:
@@ -344,15 +344,15 @@ Production:
 havn jobs run daily-etl --env prod
 ```
 
-### In-Memory Testing
+### A warehouse for tests
 
-Use `:memory:` for fast, disposable test databases:
+Give tests a file of their own, and delete it when you want to start over. `:memory:` is refused: each command opens the warehouse for itself, so a database in memory would be empty every time.
 
 ```yaml
 environments:
   test:
     database:
-      path: ":memory:"
+      path: test_warehouse.duckdb
 ```
 
 ```bash

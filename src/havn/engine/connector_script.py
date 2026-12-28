@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 _ENV_REF = re.compile(r"\$\{(.*)\}", re.DOTALL)
@@ -47,6 +48,52 @@ def comment(value: Any) -> str:
 def sql_text(value: Any) -> str:
     """``value`` for between single quotes in SQL."""
     return str(value).replace("'", "''")
+
+
+_PLAIN_DSN = re.compile(r"[\w.:/@%+-]+", re.ASCII)
+
+
+def dsn(quote: str, **settings: Any) -> str:
+    """A connection string for DuckDB's Postgres (``'``) or MySQL (``"``) extension.
+
+    A value with a space, a quote or an equals sign in it is quoted, since the
+    driver would otherwise read the rest of it as the next setting.
+    """
+    parts = []
+    for key, value in settings.items():
+        text = str(value)
+        if not _PLAIN_DSN.fullmatch(text):
+            text = quote + text.replace("\\", "\\\\").replace(quote, "\\" + quote) + quote
+        parts.append(f"{key}={text}")
+    return " ".join(parts)
+
+
+def tables_code(tables: Sequence[str] | Mapping[str, str], as_written: Callable[[str], str] = str) -> str:
+    """The ``tables = {...}`` of a script: what each is called here, and in the source."""
+    named = tables if isinstance(tables, Mapping) else landing_names(tables)
+    lines = "".join(f"    {literal(here)}: {literal(as_written(there))},\n" for here, there in named.items())
+    return "tables = {\n" + lines + "}" if lines else "tables = {}"
+
+
+def landing_names(tables: Sequence[str]) -> dict[str, str]:
+    """``{name for the warehouse: name in the source}``: ``Order Lines`` is loaded as order_lines."""
+    from havn.engine.connector import validate_identifier
+    from havn.engine.utils import plain_name
+
+    names: dict[str, str] = {}
+    for table in tables:
+        base = here = plain_name(str(table))
+        validate_identifier(base, f"table name derived from {table!r}")
+        n = 2
+        while here in names:
+            here, n = f"{base}_{n}", n + 1
+        names[here] = str(table)
+    return names
+
+
+def dsn_from_env(value: Any, default: str, quote: str) -> str:
+    """Code that reads a secret and makes it fit between ``quote`` in a :func:`dsn`."""
+    return f"{from_env(value, default)}.replace('\\\\', '\\\\\\\\').replace({quote!r}, {chr(92) + quote!r})"
 
 
 def sql_name(value: str, quote: str = '"') -> str:

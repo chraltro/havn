@@ -1,6 +1,11 @@
+import { useRef, useState } from "react";
+import Card from "./Card";
 import { numberIn } from "./columns";
+import type { Left } from "./fold";
 import { decimals, valueText, type Locale } from "./format";
-import { ownColor, scaledText, textScale } from "./style";
+import type { Stop } from "./Frame";
+import { insideOf, shareText } from "./plot";
+import { exactText, ownColor, restColor, scaledText, textScale } from "./style";
 import type { ChartConfig } from "./types";
 import { word } from "./words";
 import "./charts.css";
@@ -26,12 +31,21 @@ export interface BarsProps {
   note?: string;
   /** Names and numbers smaller or larger than they usually are. */
   textSize?: ChartConfig["textSize"];
-  /** Called with the row that was clicked, for a page that follows it. */
-  onPick?: (row: number) => void;
+  /** The numbers can be added up, and come to `whole`, so that each is a share of something. */
+  adds?: boolean;
+  whole?: number | null;
+  /** The last row is what the others come to together, and what those are. */
+  rest?: string | null;
+  left?: Left | null;
+  /** Called with the name that was clicked, for a page that follows it. */
+  onPick?: (raw: string | null) => void;
 }
 
 /** One number per name, as horizontal bars from a common zero. It is a list, so it reads as one without the bars. */
-export default function Bars({ rows, aside, caption, unit, write, name, locale, color, colors, lines, note, textSize, onPick }: BarsProps) {
+export default function Bars({ rows, aside, caption, unit, write, name, locale, color, colors, lines, note, textSize, adds, whole, rest, left, onPick }: BarsProps) {
+  const list = useRef<HTMLOListElement>(null);
+  const finger = useRef(false);
+  const [held, setHeld] = useState<{ at: number; name: string | null; focus: boolean } | null>(null);
   const against = (lines ?? []).flatMap((l) => (numberIn(l.value) === null ? [] : [{ ...l, value: numberIn(l.value)! }]));
   const numbers = rows.map((r) => r[1] ?? 0);
   const digits = decimals(numbers);
@@ -41,30 +55,58 @@ export default function Bars({ rows, aside, caption, unit, write, name, locale, 
   const span = Math.max(0, ...across) - min || 1;
   const zero = (-min / span) * 100;
   if (!rows.length) return <p className="hv-chart hv-empty">{word(locale, "no_data")}</p>;
+  const total = adds ? (whole ?? numbers.reduce((t, v) => t + v, 0)) : 0;
+  const isRest = (i: number) => !!rest && i === rows.length - 1 && rows[i][0] === rest;
+  const exact = (v: number) => exactText(locale, v, unit);
+  const stopOf = (i: number): Stop => {
+    const [label, v] = rows[i];
+    const num = { value: said, axis: said, exact };
+    return {
+      x: 0,
+      y: 0,
+      head: label ?? word(locale, "none"),
+      lines: [
+        { value: v === null ? word(locale, "no_number") : exact(v), ...(total > 0 && v !== null ? { share: shareText(locale, v / total) } : {}) },
+        ...(aside?.[i] ? [{ name: "", value: aside[i] }] : []),
+      ],
+      raw: isRest(i) ? undefined : label,
+      inside: isRest(i) ? insideOf({ locale, rest, left }, 0, num, total, true) : undefined,
+    };
+  };
+  const kept = held && rows[held.at]?.[0] === held.name && rows[held.at] ? held : null;
+  const press = (i: number, keyboard: boolean) => {
+    if (kept?.at === i) return setHeld(null);
+    if (onPick && !isRest(i) && !finger.current) return onPick(rows[i][0]);
+    setHeld({ at: i, name: rows[i][0], focus: keyboard });
+  };
   return (
     <figure className={aside ? "hv-chart hv-bars hv-bars-two" : "hv-chart hv-bars"} style={scaledText(textScale(textSize))} aria-label={name}>
       {caption && <p className="hv-bars-of">{caption}</p>}
-      <ol>
+      <ol ref={list} onPointerDown={(e) => (finger.current = e.pointerType !== "mouse" && !!e.pointerType)}>
         {rows.map(([label, v], i) => {
           const long = (Math.abs(v ?? 0) / span) * 100;
           const text = label ?? word(locale, "none");
           return (
             <li key={i}>
               <span className="hv-bar-name" title={text}>
-                {onPick ? (
-                  <button type="button" onClick={() => onPick(i)}>
-                    {text}
-                  </button>
-                ) : (
-                  text
-                )}
+                <button
+                  type="button"
+                  aria-expanded={kept?.at === i}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!e.detail) finger.current = false;
+                    press(i, !e.detail);
+                  }}
+                >
+                  {text}
+                </button>
               </span>
               <span className="hv-bar-value">{v === null ? word(locale, "no_number") : said(v)}</span>
               {aside && <span className="hv-bar-aside">{aside[i]}</span>}
               <span className="hv-bar-track" aria-hidden="true">
                 <span
                   className={(v ?? 0) < 0 ? "hv-bar-below" : undefined}
-                  style={{ left: `${(v ?? 0) < 0 ? zero - long : zero}%`, width: `${long}%`, background: ownColor({ seriesColors: colors }, text) ?? color }}
+                  style={{ left: `${(v ?? 0) < 0 ? zero - long : zero}%`, width: `${long}%`, background: isRest(i) ? restColor({ seriesColors: colors }, text) : (ownColor({ seriesColors: colors }, text) ?? color) }}
                 />
                 {against.map((l, at) => (
                   <span key={at} className="hv-bar-line" style={{ left: `${zero + (l.value / span) * 100}%`, background: l.color }} />
@@ -74,6 +116,24 @@ export default function Bars({ rows, aside, caption, unit, write, name, locale, 
           );
         })}
       </ol>
+      {kept && (
+        <Card
+          key={kept.at}
+          stop={stopOf(kept.at)}
+          owner={list}
+          at={() => {
+            const box = list.current?.children[kept.at]?.getBoundingClientRect();
+            return box ? { x: box.left + box.width / 2, top: box.top, bottom: box.bottom } : null;
+          }}
+          locale={locale}
+          onPick={onPick && ((raw) => (setHeld(null), onPick(raw as string | null)))}
+          focus={kept.focus}
+          onClose={() => {
+            if (kept.focus) list.current?.children[kept.at]?.querySelector("button")?.focus();
+            setHeld(null);
+          }}
+        />
+      )}
       {against.length > 0 && (
         <ul className="hv-keys hv-bar-lines">
           {against.map((l, i) => (

@@ -1,4 +1,6 @@
-import { useMemo, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from "react";
+import Card from "./Card";
+import { more } from "./more";
 import Tooltip, { type Line } from "./Tooltip";
 import type { Cell } from "./types";
 import { scaledText } from "./style";
@@ -6,6 +8,15 @@ import { useSize } from "./useSize";
 import { word } from "./words";
 import type { Locale } from "./format";
 import "./charts.css";
+
+/** What a piece that holds several names is made of. */
+export interface Inside {
+  name: string;
+  /** `raw` is there for a name the page can show alone. */
+  items: { name: string; value: string; share?: string; raw?: Cell }[];
+  /** How many names there are besides. */
+  more: number;
+}
 
 /** A place in a chart that can be read: with the pointer on it, or by stepping there from the keyboard. */
 export interface Stop {
@@ -16,6 +27,7 @@ export interface Stop {
   lines: Line[];
   /** The cell this place stands for, for a page that follows a click. */
   raw?: Cell;
+  inside?: Inside;
 }
 
 export interface Key {
@@ -54,8 +66,9 @@ export interface FrameProps {
   /** In pixels. With `fill` it is the least, and the chart takes the room its frame has. */
   height: number;
   fill?: boolean;
-  /** The height the marks need. More than there is room for scrolls. */
+  /** The height the marks want. Where there is less they move closer, and what is lower than `close` scrolls. */
   need?: number;
+  close?: number;
   text: number;
   /** How many times its usual size the text beside the drawing is: `text` has it already. */
   scale?: number;
@@ -68,28 +81,54 @@ export interface FrameProps {
 const MAX_ROWS = 500;
 
 /** What every chart has in common: its size, pointer and keyboard, tooltip, legend and the table behind it. */
-export default function Frame({ draw, name, locale, caption, legend, height: least, fill, need = 0, text, scale = 1, print, onPick, svg }: FrameProps) {
+export default function Frame({ draw, name, locale, caption, legend, height: least, fill, need = 0, close = need, text, scale = 1, print, onPick, svg }: FrameProps) {
   const [ref, width, room] = useSize<HTMLDivElement>(print);
   const [at, setAt] = useState<number | null>(null);
-  const height = Math.max(fill ? Math.max(least, room) : least, need);
+  // The mark whose card stays after a press, and by its name too: a new drawing may have another one in its place.
+  const [held, setHeld] = useState<{ at: number; head: string; focus: boolean } | null>(null);
+  const plot = useRef<SVGSVGElement | null>(null);
+  const finger = useRef(false);
+  const height = fill ? Math.max(least, room, Math.min(need, close)) : Math.max(least, need);
   const drawing = useMemo(() => draw(width, height), [draw, width, height]);
   const shape = fill ? "hv-chart hv-fill" : "hv-chart";
   if (typeof drawing === "string") return <p className={`${shape} hv-empty`}>{drawing}</p>;
 
   const { stops, keys, table } = drawing;
   const last = stops.length - 1;
-  const read = at !== null && at <= last ? at : null;
+  const kept = held && stops[held.at]?.head === held.head ? held : null;
+  const read = kept ? kept.at : at !== null && at <= last ? at : null;
   const stop = read === null ? null : stops[read];
-  const pick = onPick && stop && stop.raw !== undefined ? () => onPick(stop.raw) : undefined;
-  const point = (e: PointerEvent<SVGSVGElement>) => {
+  // A press on a piece that holds several names opens it, so that nobody is sent to a name that is none.
+  const picks = (s: Stop | null) => (onPick && s && s.raw !== undefined && !s.inside ? () => onPick(s.raw) : undefined);
+  const pick = picks(stop);
+  const under = (e: MouseEvent<SVGSVGElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
-    setAt(drawing.find(((e.clientX - box.left) / (box.width || 1)) * width, ((e.clientY - box.top) / (box.height || 1)) * height));
+    return drawing.find(((e.clientX - box.left) / (box.width || 1)) * width, ((e.clientY - box.top) / (box.height || 1)) * height);
+  };
+  const point = (e: PointerEvent<SVGSVGElement>) => {
+    finger.current = e.pointerType !== "mouse" && !!e.pointerType;
+    setAt(under(e));
+  };
+  const hold = (i: number, focus: boolean) => stops[i] && setHeld({ at: i, head: stops[i].head, focus });
+  const press = (e: MouseEvent<SVGSVGElement>) => {
+    // The chart is there to be read. What it stands in is opened from its title.
+    e.stopPropagation();
+    const i = under(e);
+    if (i === null || !stops[i] || kept?.at === i) return setHeld(null);
+    // A mouse has read the mark by now; a finger has not, and is shown it first.
+    const go = finger.current ? undefined : picks(stops[i]);
+    if (go) return go();
+    hold(i, false);
+  };
+  const letGo = () => {
+    if (held?.focus) plot.current?.focus();
+    setHeld(null);
   };
   const step = (e: KeyboardEvent) => {
     if (last < 0) return;
-    if (pick && (e.key === "Enter" || e.key === " ")) {
+    if (read !== null && (e.key === "Enter" || e.key === " ")) {
       e.preventDefault();
-      return pick();
+      return pick ? pick() : hold(read, true);
     }
     const next = (read ?? -1) + 1;
     const back = (read ?? last + 1) - 1;
@@ -97,6 +136,7 @@ export default function Frame({ draw, name, locale, caption, legend, height: lea
     if (to === undefined) return;
     e.preventDefault();
     e.stopPropagation();
+    setHeld(null);
     setAt(Math.max(0, Math.min(last, to)));
   };
 
@@ -105,7 +145,7 @@ export default function Frame({ draw, name, locale, caption, legend, height: lea
       {caption && <figcaption>{caption}</figcaption>}
       <div className="hv-in">
         {legend !== false && keys && keys.length > 0 && (
-          <ul className="hv-keys" aria-hidden="true">
+          <ul ref={more} className="hv-keys" aria-hidden="true">
             {keys.map((k) => (
               <li key={k.name}>
                 <span className={k.form === "line" ? "hv-key hv-key-line" : "hv-key"} style={{ background: k.color }} />
@@ -117,25 +157,46 @@ export default function Frame({ draw, name, locale, caption, legend, height: lea
         )}
         <div className="hv-plot" ref={ref} style={{ minHeight: least, overflowY: fill && height > Math.max(least, room) ? "auto" : undefined }}>
           <svg
-            ref={svg}
+            ref={(it) => {
+              plot.current = it;
+              if (typeof svg === "function") svg(it);
+              else if (svg) svg.current = it;
+            }}
             width={width}
             height={height}
             viewBox={`0 0 ${width} ${height}`}
-            style={{ fontSize: text, cursor: pick ? "pointer" : undefined }}
+            style={{ fontSize: text, cursor: stop ? "pointer" : undefined }}
             role="img"
             aria-label={drawing.label}
             tabIndex={0}
             onPointerMove={point}
             onPointerDown={point}
             onPointerLeave={() => setAt(null)}
-            onClick={pick}
+            onClick={press}
             onFocus={(e) => e.currentTarget.matches(":focus-visible") && last >= 0 && setAt(last)}
             onBlur={() => setAt(null)}
             onKeyDown={step}
           >
             {drawing.body(read)}
           </svg>
-          {stop && <Tooltip x={stop.x} y={stop.y} width={width} height={height} head={stop.head} lines={stop.lines} />}
+          {stop && !kept && <Tooltip x={stop.x} y={stop.y} width={width} height={height} head={stop.head} lines={stop.lines} />}
+          {stop && kept && (
+            <Card
+              key={kept.at}
+              stop={stop}
+              owner={plot}
+              at={() => {
+                const box = plot.current?.getBoundingClientRect();
+                if (!box) return null;
+                const y = box.top + (stop.y / height) * box.height;
+                return { x: box.left + (stop.x / width) * box.width, top: y, bottom: y + 16 };
+              }}
+              locale={locale}
+              onPick={onPick && ((raw) => (setHeld(null), onPick(raw)))}
+              focus={kept.focus}
+              onClose={letGo}
+            />
+          )}
         </div>
       </div>
       {drawing.note && <p className="hv-note">{drawing.note}</p>}

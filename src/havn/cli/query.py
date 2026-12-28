@@ -16,7 +16,7 @@ def query(
     sql: Annotated[str, typer.Argument(help="SQL query to execute")],
     csv: Annotated[bool, typer.Option("--csv", help="Output as CSV")] = False,
     json_output: Annotated[bool, typer.Option("--json", help="Output as JSON")] = False,
-    limit: Annotated[int, typer.Option("--limit", "-n", help="Max rows to return")] = 0,
+    limit: Annotated[int, typer.Option("--limit", "-n", min=0, help="Max rows to return (0 = all)")] = 0,
     env: Annotated[Optional[str], typer.Option("--env", "-e", help="Environment to use")] = None,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
@@ -38,25 +38,14 @@ def query(
     # is locked by that process (DuckDB acquires a process-level lock). Route
     # the query through the server's HTTP API so users don't have to stop
     # the server to drop into the CLI.
-    if _try_route_via_server(project_dir, sql, csv, json_output, limit):
+    if _try_route_via_server(project_dir, sql, csv, json_output, limit, config=config if env else None):
         return
 
     if not _warehouse_exists(config, project_dir):
         console.print("[yellow]No warehouse database found. Run a pipeline first.[/yellow]")
         raise typer.Exit(1)
 
-    try:
-        conn = open_warehouse(config, project_dir, read_only=True)
-    except Exception as e:
-        if "already open" in str(e) or "being used by another process" in str(e):
-            console.print(
-                "[red]Warehouse is locked by another process.[/red] "
-                "If [bold]havn serve[/bold] is running, this CLI should auto-route "
-                "through it; the lockfile at .havn/serve.json may be stale. "
-                "Stop the server and retry, or remove .havn/serve.json."
-            )
-            raise typer.Exit(1)
-        raise
+    conn = open_warehouse(config, project_dir, read_only=True)
     from havn.engine.governance.viewer import run_by_agent
 
     try:
@@ -91,9 +80,9 @@ def query(
 
 def _err_console():
     """Errors and warnings go to stderr, so they never land in piped CSV/JSON."""
-    from rich.console import Console
+    from havn.console import HavnConsole
 
-    return Console(stderr=True)
+    return HavnConsole(stderr=True)
 
 
 def _print_rows(columns: list, rows: list, csv: bool, json_output: bool, via: str | None = None) -> None:
@@ -137,8 +126,16 @@ def _print_rows(columns: list, rows: list, csv: bool, json_output: bool, via: st
 
 
 def _json_safe(v):
-    """Convert DuckDB values to JSON-safe types."""
+    """Convert DuckDB values to JSON-safe types. JSON has no word for infinity or not-a-number."""
     import datetime
+    import math
+
+    if isinstance(v, float) and not math.isfinite(v):
+        return None
+    if isinstance(v, dict):
+        return {str(k): _json_safe(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_json_safe(x) for x in v]
     if isinstance(v, (datetime.date, datetime.datetime)):
         return str(v)
     return v
@@ -190,8 +187,25 @@ def _pid_alive(pid: int) -> bool:
             return False
 
 
+def _is_held(config, project_dir: Path) -> bool:
+    """Whether another process has this configuration's warehouse open."""
+    import duckdb
+
+    from havn.engine.database import open_warehouse
+
+    if not _warehouse_exists(config, project_dir):
+        return False
+    try:
+        open_warehouse(config, project_dir, read_only=True).close()
+    except duckdb.IOException:
+        return True
+    except duckdb.Error:
+        return False
+    return False
+
+
 def _ask_server(project_dir: Path, method: str, path: str, body: dict | None = None,
-                *, what: str = "Query error") -> tuple[object, str] | None:
+                *, what: str = "Query error", config=None) -> tuple[object, str] | None:
     """``(JSON answer, server label)`` from a running ``havn serve`` for this project.
 
     None when no server is running, and the caller opens the file itself. An
@@ -200,6 +214,9 @@ def _ask_server(project_dir: Path, method: str, path: str, body: dict | None = N
 
     Stale-lockfile recovery: if ``.havn/serve.json`` references a dead PID, or
     the address does not answer, the lockfile is removed.
+
+    ``config`` is given when the command names an environment. The server may
+    have another one open, so it is asked only when it holds that warehouse.
     """
     import json as _json
     import urllib.error
@@ -222,6 +239,8 @@ def _ask_server(project_dir: Path, method: str, path: str, body: dict | None = N
     if base is None:
         if info_path.exists():
             no_server()
+        return None
+    if config is not None and not server_client.agent_server() and not _is_held(config, project_dir):
         return None
     req = urllib.request.Request(
         base + path, data=_json.dumps(body).encode("utf-8") if body is not None else None,
@@ -247,23 +266,23 @@ def _ask_server(project_dir: Path, method: str, path: str, body: dict | None = N
         return None
 
 
-def _fetch_via_server(project_dir: Path, sql: str, limit: int = 0) -> tuple[list, list, str, bool] | None:
+def _fetch_via_server(project_dir: Path, sql: str, limit: int = 0, *, config=None) -> tuple[list, list, str, bool] | None:
     """Run ``sql`` on a running ``havn serve``: ``(columns, rows, server_label, truncated)``, or None without one."""
     payload: dict = {"sql": sql}
     if limit > 0:
         # The server stops at the limit; without it, -n 10 still moved up
         # to 50,000 rows over HTTP to print ten.
         payload["limit"] = limit
-    answer = _ask_server(project_dir, "POST", "/api/query", payload)
+    answer = _ask_server(project_dir, "POST", "/api/query", payload, config=config)
     if answer is None:
         return None
     data, label = answer
     return data.get("columns", []), data.get("rows", []), label, bool(data.get("truncated", False))
 
 
-def _try_route_via_server(project_dir: Path, sql: str, csv: bool, json_output: bool, limit: int) -> bool:
+def _try_route_via_server(project_dir: Path, sql: str, csv: bool, json_output: bool, limit: int, *, config=None) -> bool:
     """Backwards-compat wrapper for the original `havn query` call site."""
-    fetched = _fetch_via_server(project_dir, sql, limit)
+    fetched = _fetch_via_server(project_dir, sql, limit, config=config)
     if fetched is None:
         return False
     columns, rows, server_label, truncated = fetched
@@ -326,7 +345,7 @@ def tables(
 
     # Prefer routing through `havn serve` if it's running, so the warehouse
     # lock doesn't bounce us out.
-    fetched = _fetch_via_server(project_dir, sql)
+    fetched = _fetch_via_server(project_dir, sql, config=config if env else None)
     if fetched is not None:
         _columns, rows, server_label, _truncated = fetched
         if not rows:

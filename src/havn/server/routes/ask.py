@@ -194,9 +194,12 @@ def ask_eval(request: Request, req: AskEvalRequest, conn: DbConnReadOnlyOptional
     files = []
     for f in expand_paths(req.paths, project_dir):
         try:
-            f.resolve().relative_to(project_dir)
+            inside = f.resolve().relative_to(project_dir)
         except ValueError:
             raise HTTPException(400, f"eval files must be inside the project: {f}")
+        # What cannot be read as YAML is quoted in the answer, and .env must not be.
+        if f.suffix not in (".yml", ".yaml") or any(part.startswith(".") for part in inside.parts):
+            raise HTTPException(400, f"eval files are .yml files: {f.name}")
         files.append(f)
     cases, errors = load_cases(files)
     if not cases:

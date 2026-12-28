@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
 from havn.engine.connector import (
     BaseConnector,
@@ -11,6 +12,11 @@ from havn.engine.connector import (
     register_connector,
     validate_identifier,
 )
+from havn.engine.utils import plain_name
+
+
+def _is_url(path: str) -> bool:
+    return path.lower().startswith(("http://", "https://"))
 
 
 @register_connector
@@ -32,7 +38,11 @@ class CSVConnector(BaseConnector):
             return {"success": False, "error": "path is required"}
 
         # URL test
-        if path.startswith("http://") or path.startswith("https://"):
+        try:
+            self._detect_format(config)
+        except ValueError as e:
+            return {"success": False, "error": str(e)}
+        if _is_url(path):
             from urllib.request import urlopen
             try:
                 with urlopen(path, timeout=15) as resp:
@@ -54,11 +64,8 @@ class CSVConnector(BaseConnector):
         path = config.get("path", "")
         table_name = config.get("table_name")
         if not table_name:
-            if path.startswith("http"):
-                table_name = path.split("/")[-1].split("?")[0].split(".")[0]
-            else:
-                table_name = Path(path).stem
-            table_name = table_name.replace("-", "_").replace(" ", "_").lower()
+            name = unquote(urlsplit(path).path) if _is_url(path) else path
+            table_name = plain_name(Path(name).name.split(".")[0] or "data")
         return [DiscoveredResource(name=table_name, description=path)]
 
     _FORMATS = ("csv", "parquet", "json")
@@ -75,21 +82,17 @@ class CSVConnector(BaseConnector):
                     f"Unknown format {fmt!r}; expected one of: {', '.join(self._FORMATS)}"
                 )
             return fmt
-        lower = config.get("path", "").lower()
+        path = config.get("path", "")
+        lower = (urlsplit(path).path if _is_url(path) else path).lower()
+        if lower.endswith((".xlsx", ".xls")):
+            raise ValueError("This is an Excel file. Use the Spreadsheet connector for it.")
+        for packed in (".gz", ".zst"):
+            lower = lower.removesuffix(packed)
         if lower.endswith(".parquet") or lower.endswith(".pq"):
             return "parquet"
         if lower.endswith(".json") or lower.endswith(".jsonl") or lower.endswith(".ndjson"):
             return "json"
         return "csv"
-
-    def _reader_call(self, fmt: str, path_var: str) -> str:
-        # path_var names a variable in the generated script that already holds
-        # the path with single quotes doubled for a SQL string literal.
-        if fmt == "parquet":
-            return f"read_parquet('{{{path_var}}}')"
-        if fmt == "json":
-            return f"read_json('{{{path_var}}}', auto_detect=true)"
-        return f"read_csv('{{{path_var}}}', auto_detect=true)"
 
     def generate_script(
         self,
@@ -104,17 +107,24 @@ class CSVConnector(BaseConnector):
         path = config.get("path", "")
         fmt = self._detect_format(config)
         table_name = tables[0] if tables else "data"
-        is_url = path.startswith("http://") or path.startswith("https://")
+        is_url = _is_url(path)
 
-        # The path is user input embedded in two languages. repr() gives a
-        # valid Python literal for any string (quotes, backslashes, newlines);
-        # the script then doubles single quotes at runtime for the SQL literal.
-        # Hand-escaping only backslashes broke on O'Brien/data.csv.
-        path_literal = repr(path)
-        sql_escape = """.replace("'", "''")"""
+        # repr() gives a valid Python literal for any path (quotes, backslashes, newlines).
+        read = {"parquet": "read_parquet('{sql_path}')", "json": "read_json('{sql_path}', auto_detect=true)"}.get(fmt)
 
+        def load(name: str) -> list[str]:
+            if not read:
+                return [f'rows = write_csv(db, {name}, "{target_schema}", "{table_name}")']
+            return [
+                f"""sql_path = {name}.replace("'", "''")""",
+                f'rows = write_rows(db, f"SELECT * FROM {read}", "{target_schema}", "{table_name}")',
+            ]
+
+        helper = f"from havn.connectors.loading import {'write_rows' if read else 'write_csv'}"
+        told = f'print(f"Loaded {{rows}} rows into {target_schema}.{table_name}")'
         if is_url:
-            reader = self._reader_call(fmt, "sql_path")
+            ending = urlsplit(path).path.lower()
+            packed = next((p for p in (".gz", ".zst") if ending.endswith(p)), "")
             lines = [
                 '"""Auto-generated CSV/file ingest script.',
                 "",
@@ -125,50 +135,39 @@ class CSVConnector(BaseConnector):
                 "import tempfile",
                 "from urllib.request import urlopen",
                 "",
-                f"url = {path_literal}",
+                helper,
+                "",
+                f"url = {path!r}",
                 "",
                 'print(f"Downloading {url}...")',
                 "with urlopen(url, timeout=60) as resp:",
                 "    data = resp.read()",
                 "",
-                f'with tempfile.NamedTemporaryFile(mode="wb", suffix=".{fmt}", delete=False) as f:',
+                f'with tempfile.NamedTemporaryFile(mode="wb", suffix=".{fmt}{packed}", delete=False) as f:',
                 "    f.write(data)",
                 "    tmp_path = f.name",
-                # The temp dir sits under the user's profile, which can hold a quote too.
-                f"sql_path = tmp_path{sql_escape}",
                 "",
-                f'db.execute("CREATE SCHEMA IF NOT EXISTS {target_schema}")',
-                'db.execute(f"""',
-                f"    CREATE OR REPLACE TABLE {target_schema}.{table_name} AS",
-                f"    SELECT * FROM {reader}",
-                '""")',
-                "",
-                "os.unlink(tmp_path)",
-                f'rows = db.execute("SELECT COUNT(*) FROM {target_schema}.{table_name}").fetchone()[0]',
-                f'print(f"Loaded {{rows}} rows into {target_schema}.{table_name}")',
+                "try:",
+                *(f"    {line}" for line in load("tmp_path")),
+                "finally:",
+                "    os.unlink(tmp_path)",
+                told,
                 "",
             ]
-            return "\n".join(lines)
         else:
-            reader = self._reader_call(fmt, "sql_path")
             lines = [
                 '"""Auto-generated CSV/file ingest script.',
                 "",
                 f"Imports data from the file below into {target_schema}.{table_name}.",
                 '"""',
                 "",
-                f"file_path = {path_literal}",
-                f"sql_path = file_path{sql_escape}",
+                helper,
+                "",
+                f"file_path = {path!r}",
                 "",
                 'print(f"Reading {file_path}...")',
-                f'db.execute("CREATE SCHEMA IF NOT EXISTS {target_schema}")',
-                'db.execute(f"""',
-                f"    CREATE OR REPLACE TABLE {target_schema}.{table_name} AS",
-                f"    SELECT * FROM {reader}",
-                '""")',
-                "",
-                f'rows = db.execute("SELECT COUNT(*) FROM {target_schema}.{table_name}").fetchone()[0]',
-                f'print(f"Loaded {{rows}} rows into {target_schema}.{table_name}")',
+                *load("file_path"),
+                told,
                 "",
             ]
-            return "\n".join(lines)
+        return "\n".join(lines)

@@ -21,11 +21,13 @@ import Link from "./Link";
 import Mark from "./Mark";
 import Picture, { useLeftOut } from "./Picture";
 import { openTile } from "./openTile";
+import ToAnswer from "./ToAnswer";
 import TileCaveat from "./TileCaveat";
 import { useNarrow } from "../motion";
 
 /** What a tile on a big screen tries first. It then shows as many rows as there is height for. */
 const ROWS_LARGE = 12;
+const LINES_LARGE = 30;
 /**
  * How many rows there is room for on the front page. The server has cut the list for a dashboard.
  * It is three on a phone, where it should fit in one look, and what fills the tile beside a chart on a wide screen.
@@ -44,8 +46,9 @@ function few<T>(items: T[], most: number | null, order?: PictureData["order"], e
 /** How many rows a tile on a big screen has height for, found by leaving out one at a time until nothing is cut. */
 function useRoom(tile: TileData, large: number | undefined): [RefObject<HTMLDivElement | null>, number] {
   const at = useRef<HTMLDivElement>(null);
-  const [found, setFound] = useState({ tile, large, rows: ROWS_LARGE });
-  const rows = found.tile === tile && found.large === large ? found.rows : ROWS_LARGE;
+  const first = tile.form === "table" ? LINES_LARGE : ROWS_LARGE;
+  const [found, setFound] = useState({ tile, large, rows: first });
+  const rows = found.tile === tile && found.large === large ? found.rows : first;
   const listed = tile.form === "bars" || tile.form === "table";
   useLayoutEffect(() => {
     const el = at.current;
@@ -54,11 +57,11 @@ function useRoom(tile: TileData, large: number | undefined): [RefObject<HTMLDivE
   // Letters of another width than those it was measured with.
   useEffect(() => {
     let here = true;
-    if (large) document.fonts?.ready.then(() => here && setFound((was) => ({ ...was, rows: ROWS_LARGE })));
+    if (large) document.fonts?.ready.then(() => here && setFound((was) => ({ ...was, rows: first })));
     return () => {
       here = false;
     };
-  }, [large]);
+  }, [large, first]);
   return [at, rows];
 }
 
@@ -210,7 +213,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
   const { form, problem } = tile;
   const name = tile.title;
   const brief = useNarrow() ? PLAIN_NARROW : PLAIN_WIDE;
-  const most = large ? rows : plain ? brief : null;
+  const most = large ? rows : plain && !tile.chosen?.rows ? brief : null;
   // Another number of rows was just chosen: what is here of them shows at once.
   const asked = tile.rows && !tile.bar_ends ? (tile.bars ?? []).slice(0, tile.rows) : (tile.bars ?? []);
   const { items: bars, ends } = few(asked, most, tile.bar_order, tile.bar_ends, !!large);
@@ -237,7 +240,10 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
   const marked = tile.mark && tile.in_period && tile.from && tile.to ? { start: tile.from.slice(0, 10), end: tile.to.slice(0, 10) } : null;
   // Another form was just chosen, and its numbers are on their way.
   const picture = tile.picture && (tile.picture.form === form || PICTURED[tile.picture.form]?.includes(form)) ? tile.picture : null;
-  const drawn = picture?.form === "bars" ? few(picture.rows, most, picture.order, picture.ends, !!large) : null;
+  const bare = picture?.form === "bars" && picture.rest ? picture.rows.slice(0, -1) : (picture?.rows ?? []);
+  const drawn = picture?.form === "bars" ? few(bare, most, picture.order, picture.ends, !!large) : null;
+  // With fewer bars than there were, the rest is more than it says.
+  const all = drawn?.items.length === bare.length;
   const own = ofOne(tile.look, tile.metric);
   const height = large ? 120 * large : plain ? 130 : 200;
   const made = tile.made && tile.chart_type === tile.made.chart_type ? tile.made : null;
@@ -287,7 +293,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
       {chart && picture && <LeftOut of={picture} />}
       {!chart && picture && (
         <Picture
-          picture={drawn ? { ...picture, rows: drawn.items, shown: drawn.items.length, ends: drawn.ends } : picture}
+          picture={drawn ? { ...picture, rows: all ? picture.rows : drawn.items, rest: picture.rest && all, left: all ? picture.left : null, shown: drawn.items.length, ends: drawn.ends } : picture}
           name={name}
           look={tile.look}
           marked={picture.split ? null : marked}
@@ -321,6 +327,8 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
           colors={tile.look?.seriesColors}
           lines={tile.look?.referenceLines}
           textSize={tile.look?.textSize}
+          adds={tile.adds}
+          whole={tile.whole}
           locale={locale}
           note={left}
         />
@@ -365,11 +373,13 @@ function SqlBody({ tile, large, rows: room }: { tile: TileData; large: number; r
         type={tile.chart_type || "bar"}
         columns={columns}
         rows={rows}
+        adds={tile.result?.adds}
         config={config}
         name={tile.title}
         locale={locale}
         height={leastOf(tile.chart_type ?? "", large, fill)}
-        fill={fill}
+        fill={fill || !!large}
+        still={!!large}
         text={large ? 20 * large : 12.5}
         print={680}
       />
@@ -424,7 +434,9 @@ export default function Tile({ tile, large, said, href, plain, children }: Props
       {children}
       {!plain && <PeriodNote tile={tile} />}
       <div ref={body} className="sv-tile-body">
-        <TileBody tile={tile} large={large} rows={rows} said={said} plain={plain} href={href} />
+        <ToAnswer href={href}>
+          <TileBody tile={tile} large={large} rows={rows} said={said} plain={plain} href={href} />
+        </ToAnswer>
       </div>
       <div className="sv-tile-foot">
         {plain && <PeriodNote tile={tile} />}

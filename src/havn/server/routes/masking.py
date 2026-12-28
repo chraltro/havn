@@ -82,7 +82,7 @@ def create_policy(request: Request, req: PolicyCreate, conn: DbConn) -> dict:
     masks for the caller.
     """
     user = _require_permission(request, MANAGE_MASKING_PERMISSION)
-    from havn.engine.masking import create_policy as _create
+    from havn.engine.masking import create_policy as _create, missing_target
     from havn.server import app as _server_app
 
     exempted = req.exempted_roles
@@ -115,7 +115,7 @@ def create_policy(request: Request, req: PolicyCreate, conn: DbConn) -> dict:
             )
         except Exception:
             pass
-        return result
+        return {**result, "warning": missing_target(conn, req.schema_name, req.table_name, req.column_name)}
     except ValueError as e:
         raise HTTPException(400, str(e))
 

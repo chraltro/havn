@@ -46,6 +46,7 @@ from .lifecycle import (
     list_prs,
     pr_changed_files,
     pr_head_sha,
+    same_code,
     request_changes,
     update_pr,
 )
@@ -72,6 +73,7 @@ __all__ = [
     "merge_pr",
     "pr_changed_files",
     "pr_head_sha",
+    "same_code",
     "pr_state_status",
     "request_changes",
     "stale_approval_message",

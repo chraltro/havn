@@ -17,10 +17,14 @@ router = APIRouter()
 
 def _validate_backup_path(path_str: str, project_dir: Path) -> Path:
     """Validate that a backup path resolves within the project directory."""
+    if not path_str.strip():
+        raise HTTPException(400, "Which backup? The path is empty.")
     resolved = Path(path_str).resolve()
     project_resolved = project_dir.resolve()
     if not resolved.is_relative_to(project_resolved):
         raise HTTPException(403, "Backup path must be within the project directory")
+    if resolved.is_dir():
+        raise HTTPException(400, f"{path_str} is a folder, not a backup file")
     return resolved
 
 
@@ -106,12 +110,14 @@ def verify_backup_endpoint(request: Request, path: str) -> dict:
     """Verify a backup file's integrity."""
     _require_permission(request, "read")
 
-    from havn.engine.backup import verify_backup
+    from havn.engine.backup import BackupError, verify_backup
 
     project_dir = _get_project_dir()
     safe_path = _validate_backup_path(path, project_dir)
-    result = verify_backup(safe_path, project_dir=project_dir)
-    return result
+    try:
+        return verify_backup(safe_path, project_dir=project_dir)
+    except BackupError as e:
+        raise HTTPException(400, str(e)) from e
 
 
 @router.post("/api/backup/restore")

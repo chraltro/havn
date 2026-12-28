@@ -1,4 +1,4 @@
-import { api, request, StatusError } from "../api";
+import { request, signedFetch, StatusError } from "../api";
 import type {
   Answer,
   ByHand,
@@ -34,8 +34,7 @@ const reportAt = (id: string) => `/simple/reports/${encodeURIComponent(id)}`;
 const exportAt = (name: string) => `/simple/exports/${encodeURIComponent(name)}`;
 
 async function fetched(path: string): Promise<Blob> {
-  const token = api.getToken();
-  const res = await fetch(`/api${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const res = await signedFetch(path);
   if (!res.ok) {
     let detail = res.statusText;
     try {

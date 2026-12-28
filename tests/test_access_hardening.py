@@ -392,3 +392,10 @@ def test_upload_of_csv_still_works(env):
     r = env["editor"].post("/api/upload", files={"file": ("ok.csv", b"a\n1\n", "text/csv")})
     assert r.status_code == 200
     assert (env["dir"] / "data" / "ok.csv").read_bytes() == b"a\n1\n"
+
+
+def test_the_only_administrator_cannot_step_down_or_be_removed(env):
+    admin = env["admin"]
+    for answer in (admin.put("/api/users/admin", json={"role": "viewer"}), admin.delete("/api/users/admin")):
+        assert answer.status_code == 409 and "the only administrator" in answer.json()["detail"]
+    assert admin.get("/api/users").status_code == 200

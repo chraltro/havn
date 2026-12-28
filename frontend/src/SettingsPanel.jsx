@@ -6,7 +6,8 @@ import { useTheme } from "./ThemeProvider";
 import { COLOR_THEMES, FONT_THEMES, getColorThemeIds, getFontThemeIds } from "./themes";
 import { useHintSettings } from "./HintSystem";
 import WideTable from "./WideTable";
-import { useCan } from "./AuthContext";
+import { useCan, useMe } from "./AuthContext";
+import { accountProblem } from "./LoginPage";
 
 function ThemeSection() {
   const { colorThemeId, fontThemeId, setColorThemeId, setFontThemeId } = useTheme();
@@ -335,6 +336,11 @@ function UsersSection({ showConfirm }) {
   const [newRole, setNewRole] = useState("viewer");
   const [error, setError] = useState(null);
   const [editingAttrs, setEditingAttrs] = useState(null);
+  const [addError, setAddError] = useState(null);
+  const me = useMe()?.username;
+  const admins = users.filter((u) => u.role === "admin").length;
+  const last = (u) => u.role === "admin" && admins === 1;
+  const LAST = "The only administrator. Make somebody else one first.";
 
   useEffect(() => { loadUsers(); }, []);
 
@@ -343,14 +349,17 @@ function UsersSection({ showConfirm }) {
   }
 
   async function addUser() {
-    if (!newUser.trim() || !newPass) return;
-    setError(null);
+    if (!newUser.trim() || !newPass) {
+      setAddError("Fill in a username and a password.");
+      return;
+    }
+    setAddError(null);
     try {
       await api.createUser(newUser.trim(), newPass, newRole);
       setNewUser("");
       setNewPass("");
       loadUsers();
-    } catch (e) { setError(e.message || "Failed to create user"); }
+    } catch (e) { setAddError(accountProblem(e.message || "Failed to create user")); }
   }
 
   async function removeUser(username) {
@@ -361,6 +370,10 @@ function UsersSection({ showConfirm }) {
   }
 
   async function changeRole(username, role) {
+    if (username === me) {
+      const said = `You will be ${role === "editor" ? "an editor" : "a viewer"} and lose access to users and secrets. Only another administrator can change it back.`;
+      if (!(showConfirm ? await showConfirm("Change your own role", said, "Change role", true) : confirm(said))) return;
+    }
     setError(null);
     try { await api.updateUser(username, { role }); loadUsers(); } catch (e) { setError(e.message || "Failed to update role"); }
   }
@@ -390,7 +403,7 @@ function UsersSection({ showConfirm }) {
               <tr>
                 <td style={sec.td}><strong>{u.username}</strong></td>
                 <td style={sec.td}>
-                  <select value={u.role} onChange={(e) => changeRole(u.username, e.target.value)} style={sec.roleSelect}>
+                  <select value={u.role} disabled={last(u)} title={last(u) ? LAST : undefined} aria-label={`Role of ${u.username}`} onChange={(e) => changeRole(u.username, e.target.value)} style={sec.roleSelect}>
                     <option value="admin">admin</option>
                     <option value="editor">editor</option>
                     <option value="viewer">viewer</option>
@@ -406,7 +419,7 @@ function UsersSection({ showConfirm }) {
                   >
                     Attributes{Object.keys(u.attributes || {}).length > 0 ? ` (${Object.keys(u.attributes).length})` : ""}
                   </button>
-                  <button data-havn-danger="" onClick={() => removeUser(u.username)} style={sec.delBtn}>Delete</button>
+                  <button data-havn-danger="" onClick={() => removeUser(u.username)} disabled={last(u)} title={last(u) ? LAST : undefined} style={last(u) ? { ...sec.delBtn, opacity: 0.4, cursor: "default" } : sec.delBtn}>Delete</button>
                 </td>
               </tr>
               {editingAttrs === u.username && (
@@ -429,6 +442,8 @@ function UsersSection({ showConfirm }) {
         </select>
         <button onClick={addUser} style={sec.addBtn} aria-label="Add user">Add user</button>
       </div>
+      {addError && <p role="alert" style={{ color: "var(--havn-red)", fontSize: "12px", margin: "4px 0" }}>{addError}</p>}
+      <p style={sec.desc}>Usernames can have the letters a to z, digits, dots and hyphens. Passwords have at least 8 characters.</p>
     </div>
   );
 }

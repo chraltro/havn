@@ -4,6 +4,8 @@ import "./editor/monacoSetup";
 import MonacoEditor from "@monaco-editor/react";
 import { useTypedText } from "./editor/useTypedText";
 import { api } from "./api";
+import { useCan } from "./AuthContext";
+import { styles } from "./shell/styles";
 import { ensureSqlLanguageSupport } from "./editor/sqlLanguageSupport";
 
 /**
@@ -13,6 +15,7 @@ import { ensureSqlLanguageSupport } from "./editor/sqlLanguageSupport";
  * Sidebar: upstream/downstream lineage with column-level details
  */
 export default function ModelNotebookView({ modelName, onClose, onSaved, showConfirm }) {
+  const can = useCan();
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
   const [sql, setSql] = useState("");
@@ -104,17 +107,17 @@ export default function ModelNotebookView({ modelName, onClose, onSaved, showCon
           {dirty && <span className="model-dirty">modified</span>}
         </div>
         <div className="model-notebook-actions">
-          <button onClick={() => setShowLineage(!showLineage)} className="btn-sm">
+          <button onClick={() => setShowLineage(!showLineage)} style={styles.btn}>
             {showLineage ? "Hide" : "Show"} Lineage
           </button>
-          <button onClick={handleSave} disabled={!dirty || saving} className="btn-sm btn-primary">
+          {can("write") && <button onClick={handleSave} disabled={!dirty || saving} style={styles.btnPrimary}>
             {saving ? "Saving..." : "Save"}
-          </button>
-          <button onClick={handleRunTransform} className="btn-sm">
+          </button>}
+          {can("execute") && <button onClick={handleRunTransform} style={styles.btn}>
             Run
-          </button>
+          </button>}
           {onClose && (
-            <button onClick={handleClose} className="btn-sm">Close</button>
+            <button onClick={handleClose} style={styles.btn}>Close</button>
           )}
         </div>
       </div>

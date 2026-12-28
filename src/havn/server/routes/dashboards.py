@@ -16,6 +16,7 @@ from havn.server.deps import (
     DbConnReadOnly,
     _get_config,
     _get_project_dir,
+    _get_user,
     _require_permission,
     _serialize,
 )
@@ -88,12 +89,31 @@ class WidgetPositionUpdate(BaseModel):
     positions: list[dict]  # [{id, position: {x, y, w, h}}]
 
 
+class WidgetDraft(BaseModel):
+    """What an open editor has set on a widget that decides which numbers it is drawn from, before it is saved."""
+
+    widget_type: str | None = Field(default=None, max_length=20)
+    chart_type: str | None = Field(default=None, max_length=40)
+    rows: int | None = Field(default=None, ge=0)
+    along: int | None = Field(default=None, ge=0)
+    rest: str | None = Field(default=None, max_length=10)
+    split: bool = False
+
+    def on(self, widget: dict) -> dict:
+        from havn.engine.dashboards import forms, store
+
+        config = store.with_along(store.with_rows({**(widget.get("config") or {}), "split": self.split}, self.rows or 0), self.along or 0)
+        return {**widget, "config": forms.with_rest(config, self.rest), "widget_type": self.widget_type or widget.get("widget_type"),
+                "chart_type": self.chart_type if self.widget_type else widget.get("chart_type")}
+
+
 class WidgetQueryRequest(BaseModel):
     filters: dict = Field(default_factory=dict)  # {column: value}
     parameters: dict = Field(default_factory=dict)  # {param_name: value}
     timeout: int | None = Field(default=None, ge=1, le=300)  # per-widget query timeout in seconds
     period: str | None = None  # last12, this_year, last_year, all or YYYY-MM; for answers and metrics
     fresh: bool = False  # read the warehouse again even when nothing in it has changed
+    draft: WidgetDraft | None = None  # how a widget that shows an answer or a metric would look
 
 
 class BatchQueryRequest(BaseModel):
@@ -137,11 +157,7 @@ def _guard_published_edit(conn, dashboard_id: str, user: dict) -> None:
 
 
 def _get_user_name(request: Request) -> str:
-    """Extract username from request, defaulting to 'anonymous'."""
-    user = getattr(request.state, "user", None)
-    if user and isinstance(user, dict):
-        return user.get("username", "anonymous")
-    return "anonymous"
+    return (_get_user(request) or {}).get("username", "anonymous")
 
 
 def _cache_key(
@@ -199,7 +215,8 @@ def _store_cache(cache_key: str, result: dict, cache_ttl: int) -> None:
         logger.debug("Dashboard cache write failed", exc_info=True)
 
 
-def _open_run(conn, dashboard: dict, identity, *, filters: dict, parameters: dict, period: str | None):
+def _open_run(conn, dashboard: dict, identity, *, filters: dict, parameters: dict, period: str | None,
+              opens_rest: bool = False):
     """The dashboard as ``identity`` reads it. A period that is not one is refused."""
     from havn.engine.dashboards.windows import valid_period
     from havn.engine.dashboards.tiles import DashboardRun
@@ -207,7 +224,7 @@ def _open_run(conn, dashboard: dict, identity, *, filters: dict, parameters: dic
     if period is not None and not valid_period(period):
         raise HTTPException(400, "Unknown period")
     return DashboardRun(conn, dashboard, identity, _get_config(), filters=filters, parameters=parameters,
-                        period=period)
+                        period=period, opens_rest=opens_rest)
 
 
 #: A result with more rows than this is not kept in memory.
@@ -621,12 +638,14 @@ def query_widget(
     widget = next((w for w in (dashboard or {}).get("widgets") or [] if w["id"] == widget_id), None)
     if widget is None:
         raise HTTPException(404, "Widget not found")
+    if req.draft is not None:
+        widget = req.draft.on(widget)
     from havn.engine.governance.catalog import pinned
 
     # One reading of the rules for all the queries of this widget.
     with pinned():
         run = _open_run(conn, dashboard, QueryIdentity.from_user(user, source="dashboard"),
-                        filters=req.filters, parameters=req.parameters, period=req.period)
+                        filters=req.filters, parameters=req.parameters, period=req.period, opens_rest=True)
         try:
             return _kept_result(run, widget, _kept_under(run), fresh=req.fresh, timeout=req.timeout)
         except (FilterValueError, GovernedQueryError) as e:
@@ -654,7 +673,7 @@ def query_batch(
     results: dict = {}
     with pinned():
         run = _open_run(conn, dashboard, QueryIdentity.from_user(user, source="dashboard"),
-                        filters=req.filters, parameters=req.parameters, period=req.period)
+                        filters=req.filters, parameters=req.parameters, period=req.period, opens_rest=True)
         under = _kept_under(run)
         for w in dashboard["widgets"]:
             if not runs_query(w) or (req.widgets is not None and w["id"] not in req.widgets):

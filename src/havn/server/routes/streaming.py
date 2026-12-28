@@ -159,7 +159,12 @@ def webhook_flush_now(request: Request) -> dict:
     """Manual flush trigger — bypasses the polling interval."""
     _require_permission(request, "execute")
     worker = _get_flush_worker()
-    count = worker.flush_once()
+    from havn.engine.streaming.webhook import WebhookFlushError
+
+    try:
+        count = worker.flush_once()
+    except WebhookFlushError as e:
+        raise HTTPException(409, f"Not all events could be written. The rest are, and these wait in staging. {e}")
     return {"rows_flushed": count}
 
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -26,6 +28,20 @@ class _KeyStaysHome(HTTPRedirectHandler):
             if old != to and not upgraded:
                 new.headers = {k: v for k, v in new.headers.items() if k.lower() in _ANYWHERE}
         return new
+
+
+def retry_after(headers: Any, attempt: int) -> float:
+    """Seconds to wait after a refusal: what the service asks for, or 1, 2, 4... At most two minutes."""
+    asked = (headers.get("Retry-After") or "").strip()
+    try:
+        wait = float(asked)
+    except ValueError:
+        wait = 2.0 ** attempt
+        try:
+            wait = (parsedate_to_datetime(asked) - datetime.now(timezone.utc)).total_seconds()
+        except (TypeError, ValueError):
+            pass
+    return round(min(max(wait, 0.0), 120.0), 1)
 
 
 def open_url(request: Request, timeout: float) -> Any:

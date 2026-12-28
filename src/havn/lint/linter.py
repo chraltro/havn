@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from rich.console import Console
+from havn.console import HavnConsole
 from rich.table import Table
 
 from havn.engine.sql_analysis import _META_PREFIXES, strip_config_comments
 
-console = Console()
+console = HavnConsole()
 
 PACKAGES_DIRNAME = "havn_packages"
 
@@ -103,7 +103,7 @@ def _lint_text(sql: str) -> str:
 # and capitalisation rules are excluded so a 9-line SQL file with aligned
 # `AS` columns doesn't produce 130 violations.
 #
-# `--style` (or a project-level `.sqlfluff`) opts back into the full SQLFluff
+# `--style` (or `rules` in a project-level `.sqlfluff`) opts back into the full SQLFluff
 # rule set for a one-off spring clean.
 #
 # NB: SQLFluff's FluffConfig.from_kwargs expects ``rules`` and ``exclude_rules``
@@ -150,7 +150,7 @@ def lint(
         fix: Whether to auto-fix violations
         dialect: SQL dialect for SQLFluff
         rules: Specific rules to check (None = correctness defaults; ignored
-            if a project ``.sqlfluff`` is present).
+            if a project ``.sqlfluff`` says which rules to run).
         style: When True, run the full SQLFluff rule set (layout, naming,
             capitalisation, etc.) instead of just the correctness subset.
 
@@ -177,6 +177,11 @@ def lint(
         if rules:
             overrides["rules"] = ",".join(rules)
         config = FluffConfig.from_path(path=str(project_dir), overrides=overrides or None)
+        # The file havn writes leaves rules out and names none to run. That must
+        # not turn on every layout rule; a file that says `rules = ...` decides.
+        if not rules and not style and str(config.get("rules") or "").lower() in ("", "none", "all"):
+            config = FluffConfig.from_path(
+                path=str(project_dir), overrides={"rules": ",".join(_CORRECTNESS_RULES)})
     else:
         config_kwargs: dict = {"dialect": dialect}
         if rules:

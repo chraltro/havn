@@ -140,6 +140,8 @@ havn jobs disable <name>
 
 `havn jobs run` exits with an error code when the job did not succeed, so cron and CI can tell.
 
+A target that names nothing in the project, such as a misspelt model, makes the run fail with the name in its error. The steps that can run still do. `havn validate` finds such targets before a run does.
+
 `havn jobs preview` resolves the targets against the current DAG. The estimates come from earlier runs, and a script that does not exist is marked `missing`:
 
 ```

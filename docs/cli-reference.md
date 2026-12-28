@@ -41,7 +41,7 @@ havn validate [--project PATH] [--bind | --no-bind] [--schema-drift | --no-schem
 | `--bind / --no-bind` | on when a warehouse exists | Resolve every model's SQL through the DuckDB binder |
 | `--schema-drift / --no-schema-drift` | `validation.schema_drift` in `project.yml` (off) | Warn when a model's output shape has moved since its last build |
 
-Checks `project.yml` parsing, directory structure, stream actions, model dependencies, circular dependencies, environment variable references and each model's `@config` header: an unknown key or materialization is an error, and a key that has no effect on the model's materialization (such as `incremental_strategy` on a table) is a warning. `havn check` runs the same header checks.
+Checks `project.yml` parsing, directory structure, stream actions, that every script and model named by a stream or a job in `orchestration/` exists, that no two jobs share a name, model dependencies, circular dependencies, environment variable references and each model's `@config` header: an unknown key or materialization is an error, and a key that has no effect on the model's materialization (such as `incremental_strategy` on a table) is a warning. `havn check` runs the same header checks.
 
 With the bind pass on, each model is also created as a view in a temporary
 database in memory, which has no access to the warehouse or to files. That
@@ -141,7 +141,7 @@ Turn the sample project into an empty one.
 havn clear [--project PATH]
 ```
 
-It asks first, and then deletes **everything** in `ingest/`, `transform/`, `export/`, `macros/`, `seeds/`, `contracts/` and `notebooks/`, files of your own included, together with the warehouse with the accounts and dashboards in it, `.havn/`, `_snapshots/` and `output/`. It also writes a new `project.yml`, so connections you have added are gone. It only runs in a project whose `project.yml` says `sample: true`.
+It asks first, and then deletes **everything** in `ingest/`, `transform/`, `export/`, `macros/`, `seeds/`, `contracts/` and `notebooks/`, files of your own included, together with the sample's jobs and unit test, the warehouse with the accounts and dashboards in it, `.havn/`, `_snapshots/` and `output/`. It also writes a new `project.yml`, so connections you have added are gone. It only runs in a project whose `project.yml` says `sample: true`.
 
 ### havn backup-restore
 
@@ -344,7 +344,7 @@ havn lint [--fix] [--style] [--project PATH]
 | `--fix` | Auto-fix violations |
 | `--style` | Also check layout, naming and capitalisation rules. Without it only the correctness rules run (ambiguity, references, unused CTEs and similar) |
 
-A `lint.rules` list in `project.yml` replaces the default set. `havn lint` does not lint `havn_packages/`.
+A `lint.rules` list in `project.yml`, or `rules` in `.sqlfluff`, replaces the default set. The other settings in `.sqlfluff`, such as `exclude_rules`, apply with and without `--style`. `havn lint` does not lint `havn_packages/`.
 
 ## Querying and Inspection
 
@@ -665,6 +665,7 @@ havn connect list              # the types there are
 | `--tables, -t` | all | Tables to fetch, separated by commas |
 | `--schema, -s` | `landing` | Schema to put them in |
 | `--schedule` | none | Cron expression |
+| `--overwrite` | false | Replace the connection that has this name; without it a taken name is refused |
 | `--test` | false | Only test the connection |
 | `--discover` | false | Only list the tables that can be fetched |
 | `--config, -c` | none | Settings as JSON, or a file with JSON |

@@ -479,3 +479,69 @@ def test_lineage_impact_finds_models_only_on_the_pr_branch(tmp_path):
     dag = [model(worktree, "new", []), model(worktree, "downstream", ["gold.new"])]
     impact = _compute_lineage_impact(["transform/gold/new.sql"], dag, project, extra_roots=[worktree])
     assert impact == {"changed": ["gold.new"], "impacted": ["gold.downstream"]}
+
+
+# --- A pull request whose record is committed, as docs/pull-requests.md says ---
+
+
+def _commit_records(project, message):
+    _git(project, "add", ".havn/prs")
+    _git(project, "commit", "-m", message)
+
+
+def test_a_shared_pull_request_can_be_merged(git_project, conn):
+    _git(git_project, "checkout", "feature/enrich")
+    pr = create_pr(git_project, "T", "", "main", "feature/enrich", "alice")
+    _commit_records(git_project, "open the PR")
+    approve_pr(git_project, pr.id, "bob")
+    _commit_records(git_project, "approve it")
+    add_comment(git_project, pr.id, "bob", "One thought, not committed")
+    result = merge_pr(git_project, pr.id, "alice", conn)
+    assert result["success"], result.get("error")
+    assert _git(git_project, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() == "feature/enrich"
+    merged = get_pr(git_project, pr.id)
+    assert (merged.status, merged.approvers, len(merged.comments)) == ("merged", ["bob"], 1)
+    assert "customers_enriched" in _git(git_project, "ls-tree", "-r", "--name-only", "main").stdout
+
+
+def test_new_code_still_needs_a_new_approval(git_project, conn):
+    _git(git_project, "checkout", "feature/enrich")
+    pr = create_pr(git_project, "T", "", "main", "feature/enrich", "alice")
+    approve_pr(git_project, pr.id, "bob")
+    (git_project / "transform/silver/customers_enriched.sql").write_text("SELECT 1 AS id\n")
+    _git(git_project, "commit", "-am", "something else")
+    result = merge_pr(git_project, pr.id, "alice", conn)
+    assert not result["success"] and "approving again" in result["error"]
+
+
+def test_a_failed_merge_keeps_the_record_and_the_branch(git_project, conn, monkeypatch):
+    from havn.engine.pr import merge
+
+    pr = create_pr(git_project, "T", "", "main", "feature/enrich", "alice")
+    approve_pr(git_project, pr.id, "bob")
+    _git(git_project, "checkout", "-b", "other")
+    monkeypatch.setattr(merge, "git_checkout_branch", lambda *_: {"success": False, "error": "locked"})
+    result = merge_pr(git_project, pr.id, "alice", conn)
+    assert not result["success"] and "locked" in result["error"]
+    assert get_pr(git_project, pr.id).approvers == ["bob"]
+
+
+def test_a_project_in_a_folder_of_its_repository(git_project, conn, tmp_path):
+    inner = git_project / "data"
+    (inner / ".havn").mkdir(parents=True)
+    (inner / "project.yml").write_text("name: inner\ndatabase:\n  path: inner.duckdb\n")
+    _git(git_project, "add", "-A")
+    _git(git_project, "commit", "-m", "inner project")
+    pr = create_pr(inner, "T", "", "main", "feature/enrich", "alice")
+    approve_pr(inner, pr.id, "bob")
+    result = merge_pr(inner, pr.id, "alice", conn)
+    assert result["success"], result.get("error")
+    assert get_pr(inner, pr.id).status == "merged"
+
+
+def test_a_pull_request_is_for_a_branch_there_is(git_project):
+    _git(git_project, "branch", "feature/å-bygge")
+    assert create_pr(git_project, "T", "", "main", "feature/å-bygge", "alice").head_ref == "feature/å-bygge"
+    for head, base in (("nope", "main"), ("feature/enrich", "nope")):
+        with pytest.raises(ValueError, match="no branch 'nope'"):
+            create_pr(git_project, "T", "", base, head, "alice")

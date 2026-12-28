@@ -280,6 +280,23 @@ describe("a wizard session", () => {
     expect(await screen.findByText(/hologram/)).toBeInTheDocument();
   });
 
+  it("says the settings are wrong when the server says so, in both languages until one is chosen", async () => {
+    window.history.replaceState(null, "", "/simple");
+    serve((at) =>
+      at === "GET /simple/config"
+        ? { status: 500, body: { detail: "project.yml: 'database' must be a mapping, not int 3" } }
+        : { body: { auth_enabled: false, needs_setup: false } },
+    );
+    const { default: SimpleApp } = await import("../SimpleApp");
+    const { AuthProvider: Auth } = await import("../../AuthContext");
+    render(
+      <Auth>
+        <SimpleApp />
+      </Auth>,
+    );
+    expect(await screen.findByText(/Innstillingene for havn har en feil.*The settings of havn have an error/)).toBeInTheDocument();
+  });
+
   it("keeps the screen and what was typed when the connection drops", async () => {
     let down = false;
     const { user } = await visit(at("goal"), () => (down ? new TypeError("Failed to fetch") : { body: payload("goal") }));
@@ -670,7 +687,7 @@ describe("the shell", () => {
         <SimpleApp />
       </Auth>,
     );
-    expect(await screen.findByRole("form", { name: "Sign in" })).toBeInTheDocument();
+    expect(await screen.findByRole("form", { name: "Logg inn" })).toBeInTheDocument();
   });
 
   it("signs out from the settings, and asks for the sign-in again", async () => {
@@ -735,7 +752,7 @@ describe("the shell", () => {
     act(() => {
       window.dispatchEvent(new Event("havn_auth_required"));
     });
-    expect(await screen.findByRole("form", { name: "Sign in" })).toBeInTheDocument();
+    expect(await screen.findByRole("form", { name: "Logg inn" })).toBeInTheDocument();
     expect(seen.has(homeKey("nb"))).toBe(false);
   });
 

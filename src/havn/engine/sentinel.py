@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from havn.engine.utils import _IDENTIFIER_RE
 from havn.textio import read_project_text
 
 import hashlib
@@ -930,15 +931,19 @@ def apply_rename_fix(
 
     Returns {"status": "success"|"error", "message": str}.
     """
-    full_path = project_dir / model_path
-    if not full_path.exists():
+    full_path = (project_dir / model_path).resolve()
+    if full_path.suffix not in (".sql", ".py") or not full_path.is_relative_to((project_dir / "transform").resolve()):
+        return {"status": "error", "message": f"Not a model: {model_path}"}
+    if not full_path.is_file():
         return {"status": "error", "message": f"File not found: {model_path}"}
+    # What is written into the model is a column name and nothing else.
+    if not _IDENTIFIER_RE.fullmatch(new_name):
+        return {"status": "error", "message": f"Not a column name: {new_name}"}
 
     content = read_project_text(full_path)
     # Word-boundary replacement to avoid partial matches
     pattern = re.compile(r'\b' + re.escape(old_name) + r'\b', re.IGNORECASE)
     new_content = pattern.sub(new_name, content)
-
     if new_content == content:
         return {"status": "error", "message": f"No occurrences of `{old_name}` found in {model_path}"}
 

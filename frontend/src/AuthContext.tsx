@@ -1,16 +1,20 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback } from "react";
 import { api, type AuthStatus, type UserInfo } from "./api";
 import { isSimplePath, lockedToSimple, rememberView } from "./simple/entry";
 
 interface AuthState {
   authChecked: boolean;
+  /** A login is due. With a ``currentUser`` too, their session ended while they were at work. */
   authRequired: boolean;
   /** The server has authentication on (authRequired only says a login is due now). */
   authEnabled: boolean;
   needsSetup: boolean;
   setupCodeRequired: boolean;
   currentUser: UserInfo | null;
-  handleLogin: (result: { username: string; role?: string }) => void;
+  /** The server did not say whether anyone must sign in. It is asked again until it does. */
+  unreachable: boolean;
+  retry: () => void;
+  handleLogin: (user: UserInfo) => void;
   handleLogout: () => void;
   isAuthenticated: boolean;
   /** Whether the role signed in may do this. The server decides; this keeps buttons it would refuse off the page. */
@@ -54,6 +58,8 @@ export function askEarly() {
   asked.status.catch(() => {});
 }
 
+const RETRY_MS = 5000;
+
 const LAST_PERSON = "havn_last_person";
 const OF_ONE_PERSON = ["havn_query_draft", "havn_query_params", "havn_query_history"];
 
@@ -88,12 +94,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [needsSetup, setNeedsSetup] = useState(false);
   const [setupCodeRequired, setSetupCodeRequired] = useState(false);
   const [currentUser, setCurrentUser] = useState<UserInfo | null>(null);
+  const [unreachable, setUnreachable] = useState(false);
 
   const checkAuth = useCallback(async () => {
     const { status: asking, me: who } = asked ?? ask();
     asked = null;
     try {
       const status = await asking;
+      setUnreachable(false);
       setAuthEnabled(!!status.auth_enabled);
       if (!status.auth_enabled) {
         setAuthChecked(true);
@@ -123,11 +131,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setAuthRequired(true);
       setAuthChecked(true);
     } catch {
-      // Server not requiring auth
-      setAuthChecked(true);
-      setCurrentUser({ username: "local", role: "admin", display_name: "Local User" });
+      setUnreachable(true);
     }
   }, []);
+
+  useEffect(() => {
+    if (!unreachable) return undefined;
+    const timer = setInterval(checkAuth, RETRY_MS);
+    return () => clearInterval(timer);
+  }, [unreachable, checkAuth]);
 
   useEffect(() => {
     checkAuth();
@@ -136,39 +148,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("havn_auth_required", handler);
   }, [checkAuth]);
 
-  const handleLogin = useCallback((result: { username: string; role?: string }) => {
-    const other = tookOver(result.username);
-    remember(result.username);
+  const handleLogin = useCallback((user: UserInfo) => {
+    const other = tookOver(user.username);
+    remember(user.username);
     if (other) {
       window.location.reload();
       return;
     }
+    if (leavesForSimple(user)) return;
     setAuthRequired(false);
     setNeedsSetup(false);
-    setCurrentUser({ username: result.username, role: result.role || "admin" });
+    setCurrentUser(user);
   }, []);
 
-  // Signing in does not say whether the account is locked to the simple view, so it is asked once.
   const signedInAs = currentUser?.username;
-  const lockKnown = !!currentUser?.attributes;
+  // Before the pages below ask for anything: what they ask for waits when this session ends.
+  useLayoutEffect(() => {
+    if (authEnabled && signedInAs && !authRequired) api.sessionOpened();
+  }, [authEnabled, signedInAs, authRequired]);
   useEffect(() => {
     if (authEnabled && signedInAs) remember(signedInAs);
   }, [authEnabled, signedInAs]);
-  useEffect(() => {
-    if (!authEnabled || !signedInAs || lockKnown || isSimplePath(window.location.pathname)) return undefined;
-    let stopped = false;
-    api.getMe().then(
-      (me) => {
-        if (!stopped) leavesForSimple(me);
-      },
-      () => {},
-    );
-    return () => {
-      stopped = true;
-    };
-  }, [authEnabled, signedInAs, lockKnown]);
-
   const handleLogout = useCallback(() => {
+    api.sessionClosed();
     api.setToken(null);
     // The tab remembers run output, the assistant's conversation and the open file, for a reload.
     // They belong to the person who leaves, and the next one may read less.
@@ -190,7 +192,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ authChecked, authRequired, authEnabled, needsSetup, setupCodeRequired, currentUser, handleLogin, handleLogout, isAuthenticated, can }}
+      value={{ authChecked, authRequired, authEnabled, needsSetup, setupCodeRequired, currentUser, unreachable, retry: checkAuth, handleLogin, handleLogout, isAuthenticated, can }}
     >
       {children}
     </AuthContext.Provider>
@@ -204,6 +206,11 @@ export function useAuth(): AuthState {
 }
 
 const everything = () => true;
+
+/** Who is signed in, or null where nobody signs in (no provider around it). */
+export function useMe(): AuthState["currentUser"] {
+  return useContext(AuthContext)?.currentUser ?? null;
+}
 
 /** ``can`` of whoever is signed in. Where nobody signs in (no provider around it), everything goes. */
 export function useCan(): AuthState["can"] {

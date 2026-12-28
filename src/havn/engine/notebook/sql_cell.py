@@ -6,6 +6,7 @@ import time
 
 import duckdb
 
+from havn.engine.secrets import redact
 from havn.engine.sql_analysis import (
     parse_config as parse_sql_config,
     strip_config_comments,
@@ -117,7 +118,7 @@ def execute_sql_cell(
                         outputs.append({"type": "text", "text": "Statement executed successfully."})
 
     except Exception as e:
-        outputs.append({"type": "error", "text": str(e)})
+        outputs.append({"type": "error", "text": redact(str(e))})
 
     duration_ms = int((time.perf_counter() - start) * 1000)
     return {"outputs": outputs, "duration_ms": duration_ms, "config": config}

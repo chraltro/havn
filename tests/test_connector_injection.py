@@ -57,10 +57,10 @@ def _names(script: str) -> set[str]:
     return {n.id for n in ast.walk(ast.parse(script)) if isinstance(n, ast.Name)}
 
 
-def _script(name: str, config: dict) -> str | None:
+def _script(name: str, config: dict, tables=()) -> str | None:
     """The script, or None when the connector refuses the value."""
     try:
-        return get_connector(name).generate_script(config, [], "landing")
+        return get_connector(name).generate_script(config, tables, "landing")
     except ValueError:
         return None
 
@@ -77,6 +77,12 @@ def test_no_value_becomes_code(name):
                 if script is None:
                     continue
                 assert "INJECTED" not in _names(script), (spec.name, payload)
+
+
+@pytest.mark.parametrize("name", ["postgres", "mysql", "redshift", "snowflake", "bigquery", "databricks"])
+def test_no_table_name_becomes_code(name):
+    script = _script(name, ORDINARY[name], [f"t{p}" for p in PAYLOADS])
+    assert "INJECTED" not in _names(script)
 
 
 def test_the_old_shopify_attack_is_refused_everywhere():
@@ -127,6 +133,7 @@ def test_a_quote_in_a_password_stays_inside_the_sql_string(name, attach, monkeyp
         monkeypatch.setenv(var, secret)
     config = {**ORDINARY[name], "database": "d", "aws_region": "eu'x"}
     db = RecordingDb()
+    monkeypatch.setattr("havn.connectors.loading.write_csv", lambda *_, **__: 1)
     exec(compile(_script(name, config), name, "exec"), {"db": db})  # noqa: S102 - the script under test
     statements = [s for s in db.sql if s.startswith(attach)]
     assert statements
@@ -138,9 +145,10 @@ def test_a_quote_in_a_password_stays_inside_the_sql_string(name, attach, monkeyp
 def test_a_database_that_needs_quoting_is_quoted():
     """It was pasted bare into the query, so `my-db` failed and `x; DROP` ran."""
     script = _script("mysql", {**ORDINARY["mysql"], "database": 'my-db"x'})
-    db = RecordingDb()
-    exec(compile(script.replace("tables = []", 'tables = ["t"]'), "s", "exec"), {"db": db})  # noqa: S102
-    assert any('mysql_src."my-db""x".t' in s for s in db.sql)
+    exec(compile(script.split("with attached")[0], "s", "exec"), made := {"src": "s"})  # noqa: S102
+    source = next(n for n in ast.walk(ast.parse(script)) if isinstance(n, ast.Lambda))
+    sql = eval(ast.unparse(source), {**made})("t", "")  # noqa: S307
+    assert sql == 'SELECT * FROM s."my-db""x"."t"'
 
 
 def test_a_sheet_name_is_encoded_in_the_address(monkeypatch):
@@ -154,6 +162,7 @@ def test_a_sheet_name_is_encoded_in_the_address(monkeypatch):
         return io.BytesIO(b"a\n1\n")
 
     monkeypatch.setattr(urllib.request, "urlopen", fake)
+    monkeypatch.setattr("havn.connectors.loading.write_csv", lambda *_, **__: 1)
     config = {"spreadsheet_id": "1Bxi", "sheet_name": "Salg & kjøp 2026", "table_name": "salg"}
     exec(compile(_script("google_sheets", config), "s", "exec"), {"db": RecordingDb()})  # noqa: S102
     get_connector("google_sheets").test_connection(config)

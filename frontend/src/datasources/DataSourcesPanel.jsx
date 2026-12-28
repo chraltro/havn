@@ -8,6 +8,7 @@ import { st } from "./styles";
 import { CDCSection } from "./CDCSection";
 import { useConnectorSetup } from "./useConnectorSetup";
 import { ConnectorSetupWizard } from "./ConnectorSetupWizard";
+import { tableName } from "../csv";
 import { FileImportForm, FilePreview } from "./FileImport";
 import { DatabaseImportForm } from "./DatabaseImportForm";
 import { NoConnectors, ConnectorList, ActiveConnectors } from "./ConnectorList";
@@ -18,7 +19,7 @@ import { MethodGrid } from "./MethodGrid";
  * into a single flow. Users pick a method (file, database, connector) and
  * can optionally make it recurring at the end.
  */
-export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged }) {
+export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged, tables = [] }) {
   const [view, setView] = useState("home"); // "home", "file", "database", "connector-catalog", "connector-setup", "manage"
   const [configured, setConfigured] = useState([]);
   const [available, setAvailable] = useState([]);
@@ -35,6 +36,8 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
   const [importing, setImporting] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadedFile, setUploadedFile] = useState(null);
+  // What went wrong last, told next to the button that was pressed.
+  const [problem, setProblem] = useState(null);
 
   // Database connection state
   const [connType, setConnType] = useState("postgres");
@@ -47,7 +50,7 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
   const [health, setHealth] = useState({});
   const [successBanner, setSuccessBanner] = useState(null);
 
-  const setup = useConnectorSetup({ addOutput, onDataChanged, setView, setHintTrigger, loadData });
+  const setup = useConnectorSetup({ showConfirm, addOutput, onDataChanged, setView, setHintTrigger, loadData, configured });
   const { selectedType, startSetup } = setup;
 
   useEffect(() => { loadData(); }, []);
@@ -94,54 +97,75 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
     }
   }
 
+  function fail(message) {
+    setProblem(message);
+    addOutput("error", message);
+  }
+
+  /** An import into a table that exists replaces all of it, so that is asked first. */
+  async function mayReplace(name) {
+    const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+    if (!tables.some((t) => same(t.schema, targetSchema) && same(t.name, name))) return true;
+    const msg = `${targetSchema}.${name} is already in the warehouse. Everything in it is replaced by what you import.`;
+    return showConfirm ? showConfirm("Replace table", msg, "Replace", true) : confirm(msg);
+  }
+
   // --- File import ---
   async function handleUpload(e) {
     const file = e.target.files[0];
     if (!file) return;
     setUploading(true);
+    setProblem(null);
+    setPreview(null);
     try {
       const result = await api.uploadFile(file);
       setUploadedFile(result);
       setFilePath(result.path);
-      setTargetTable(file.name.split(".")[0].replace(/[^a-zA-Z0-9_]/g, "_"));
+      setTargetTable(tableName(file.name));
       addOutput("info", `Uploaded ${result.name} (${(result.size / 1024).toFixed(1)}KB)`);
     } catch (e) {
-      addOutput("error", `Upload failed: ${e.message}`);
+      fail(`Upload failed: ${e.message}`);
     } finally {
       setUploading(false);
     }
   }
 
   async function doPreview() {
+    setProblem(null);
     try {
       const data = await api.previewFile(filePath, targetSchema, targetTable);
       setPreview(data);
       addOutput("info", `Preview: ${data.total_preview} rows, ${data.columns.length} columns`);
     } catch (e) {
-      addOutput("error", `Preview failed: ${e.message}`);
+      setPreview(null);
+      fail(`Preview failed: ${e.message}`);
     }
   }
 
   async function doFileImport() {
+    setProblem(null);
+    const into = targetTable || tableName(filePath.split(/[\\/]/).pop());
+    if (!(await mayReplace(into))) return;
     setImporting(true);
     try {
-      const result = await api.importFile(filePath, targetSchema, targetTable || undefined);
+      const result = await api.importFile(filePath, targetSchema, into);
       if (result.status === "success") {
         addOutput("info", `Imported ${result.rows} rows into ${result.table} (${result.duration_ms}ms)`);
         setSuccessBanner({ rows: result.rows, table: result.table });
         onDataChanged?.();
         goHome();
       } else {
-        addOutput("error", `Import failed: ${result.error}`);
+        fail(`Import failed: ${result.error}`);
       }
     } catch (e) {
-      addOutput("error", `Import error: ${e.message}`);
+      fail(`Import failed: ${e.message}`);
     }
     setImporting(false);
   }
 
   // --- Database import ---
   async function testConnection() {
+    setProblem(null);
     const params = { ...connParams, port: parseInt(connParams.port) || 5432 };
     try {
       const result = await api.testConnection(connType, params);
@@ -150,14 +174,16 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
         setConnTables(result.tables || []);
         addOutput("info", `Connected! Found ${result.tables.length} tables.`);
       } else {
-        addOutput("error", `Connection failed: ${result.error}`);
+        fail(`Connection failed: ${result.error}`);
       }
     } catch (e) {
-      addOutput("error", `Connection error: ${e.message}`);
+      fail(`Connection failed: ${e.message}`);
     }
   }
 
   async function doDbImport() {
+    setProblem(null);
+    if (!(await mayReplace(targetTable || sourceTable.split(".").pop()))) return;
     setImporting(true);
     try {
       const params = { ...connParams, port: parseInt(connParams.port) || 5432 };
@@ -168,10 +194,10 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
         onDataChanged?.();
         goHome();
       } else {
-        addOutput("error", `Import failed: ${result.error}`);
+        fail(`Import failed: ${result.error}`);
       }
     } catch (e) {
-      addOutput("error", `Import error: ${e.message}`);
+      fail(`Import failed: ${e.message}`);
     }
     setImporting(false);
   }
@@ -229,6 +255,7 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
 
   function goHome() {
     setView("home");
+    setProblem(null);
     setPreview(null);
     setUploadedFile(null);
     setFilePath("");
@@ -303,6 +330,7 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
             uploadedFile={uploadedFile} handleUpload={handleUpload} doPreview={doPreview}
             doFileImport={doFileImport}
           />
+          {problem && <p role="alert" style={st.problem}>{problem}</p>}
 
           {preview && (
             <FilePreview preview={preview} />
@@ -329,6 +357,7 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
             sourceTable={sourceTable} setSourceTable={setSourceTable}
             testConnection={testConnection} doDbImport={doDbImport}
           />
+          {problem && <p role="alert" style={st.problem}>{problem}</p>}
         </div>
       </div>
     );

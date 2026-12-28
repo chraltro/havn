@@ -27,14 +27,20 @@ describe("DiffPanel", () => {
     expect(screen.getByText("Schema Changes")).toBeInTheDocument();
   });
 
-  it("shows a dash for counts that are kept back, and keeps the model in the list", async () => {
+  it("names a model whose counts are kept back, and shows dashes when its columns changed", async () => {
     const kept = { total_before: null, total_after: null, added: null, removed: null, modified: null, counts_withheld: true };
-    const api = { runDiff: vi.fn().mockResolvedValue([{ model: "gold.people", schema_changes: [], ...kept }]) };
+    const changed = [{ column: "phone", change_type: "added", old_type: "", new_type: "VARCHAR" }];
+    const api = {
+      runDiff: vi.fn().mockResolvedValue([
+        { model: "gold.people", schema_changes: [], ...kept },
+        { model: "gold.staff", schema_changes: changed, ...kept },
+      ]),
+    };
     render(<DiffPanel api={api} addOutput={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Run diff comparison" }));
-    const row = await screen.findByRole("button", { name: "Diff details for gold.people" });
+    const row = await screen.findByRole("button", { name: "Diff details for gold.staff" });
     expect(row.textContent).toContain("–––––");
-    fireEvent.click(row);
-    expect(screen.getByText(/kept back: a row policy/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Diff details for gold.people" })).toBeNull();
+    expect(screen.getByText(/Rows not compared for 1 model, because a row policy or mask/).textContent).toContain("gold.people");
   });
 });

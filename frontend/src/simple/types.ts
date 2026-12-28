@@ -1,3 +1,4 @@
+import type { Left } from "../charts/fold";
 import type { ChartConfig } from "../charts/types";
 
 export type Locale = "nb" | "en";
@@ -159,8 +160,13 @@ export interface Picture {
   /** The same count for the names along the axis, when the series are names too. */
   along?: number | null;
   along_shown?: number | null;
-  /** The last slice is the rest. */
+  /** The last slice or bar is the rest. */
   rest?: boolean;
+  /** What the rest is made of, where the reader may open it. */
+  left?: Left | null;
+  /** The numbers are parts of a whole, and what that is. */
+  adds?: boolean;
+  whole?: number | null;
 }
 
 export interface Comparison {
@@ -571,7 +577,7 @@ export interface ExportList {
 }
 
 export interface ExportPage extends Omit<ExportCard, "schedule"> {
-  schedule: { selected: ExportSchedule | null; cron: string | null; timezone: string; options: ExportSchedule[] };
+  schedule: { selected: ExportSchedule | null; cron: string | null; timezone: string; options: ExportSchedule[]; scheduler_runs?: boolean };
   can: ExportMay;
 }
 

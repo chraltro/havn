@@ -15,7 +15,8 @@ from havn.engine.connector import (
     register_connector,
     validate_identifier,
 )
-from havn.engine.connector_script import comment, env_name, from_env, literal, sql_text
+from havn.engine.connector_script import comment, dsn, dsn_from_env, env_name, fstring, literal, sql_text, tables_code
+from havn.engine.secrets import redact
 
 
 @register_connector
@@ -24,6 +25,8 @@ class RedshiftConnector(BaseConnector):
     display_name = "Amazon Redshift"
     description = "Import tables from an Amazon Redshift cluster."
     default_schedule = "0 6 * * *"
+
+    keeps_table_names = True
 
     params = [
         ParamSpec(
@@ -48,7 +51,7 @@ class RedshiftConnector(BaseConnector):
         database = config.get("database", "dev")
         user = config.get("user", "admin")
         password = config.get("password", "")
-        return f"host={host} port={port} dbname={database} user={user} password={password}"
+        return dsn("'", host=host, port=port, dbname=database, user=user, password=password)
 
     def test_connection(self, config: dict[str, Any]) -> dict:
         host = config.get("host", "")
@@ -65,7 +68,7 @@ class RedshiftConnector(BaseConnector):
             conn.execute("SELECT 1")
             return {"success": True}
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": redact(str(e), config.get("password"))}
         finally:
             conn.close()
 
@@ -81,12 +84,10 @@ class RedshiftConnector(BaseConnector):
             conn.execute(f"ATTACH '{sql_text(conn_str)}' AS ext_db (TYPE POSTGRES, READ_ONLY)")
             rows = conn.execute(
                 "SELECT table_schema, table_name FROM information_schema.tables "
-                "WHERE table_schema = ?",
+                "WHERE table_schema = ? ORDER BY table_name",
                 [schema],
             ).fetchall()
             return [DiscoveredResource(name=r[1], schema=r[0]) for r in rows]
-        except Exception:
-            return []
         finally:
             conn.close()
 
@@ -97,8 +98,6 @@ class RedshiftConnector(BaseConnector):
         target_schema: str = "landing",
     ) -> str:
         validate_identifier(target_schema, "target schema")
-        for t in tables:
-            validate_identifier(t, "table name")
 
         host = config.get("host", "")
         port = config.get("port", 5439)
@@ -112,128 +111,38 @@ class RedshiftConnector(BaseConnector):
 
         # Resolve env var references for secrets
         user = config.get("user", "")
-        user_line = "user = " + (literal(user) if env_name(user) is None else from_env(user, ""))
+        user_line = "user = " + (
+            literal(user.replace("\\", "\\\\").replace("'", "\\'")) if env_name(user) is None else dsn_from_env(user, "", "'")
+        )
 
-        password_line = "password = " + from_env(config.get("password"), "REDSHIFT_PASSWORD")
+        password_line = "password = " + dsn_from_env(config.get("password"), "REDSHIFT_PASSWORD", "'")
 
-        table_list = ", ".join(f'"{t}"' for t in tables)
-
-        if cdc_column:
-            sync_block = _incremental_sync_block(target_schema, src_schema, cdc_column)
-        else:
-            sync_block = _full_refresh_sync_block(target_schema, src_schema)
+        conn_str = fstring(
+            dsn("'", host=host, port=int(port), dbname=database) + " user='", "user", "' password='", "password", "'",
+        )
 
         return f'''\
 """Auto-generated Redshift ingest script.
 
-Syncs tables from {comment(database)}.{src_schema} into {target_schema}.* via DuckDB's postgres extension.
+Loads tables from {comment(database)}.{src_schema} into {target_schema}.* via DuckDB's postgres extension.
 Redshift is wire-compatible with PostgreSQL, so no additional driver is needed.
 """
 
 import os
 
+from havn.connectors.loading import attached, quoted, sync_tables
+
 {user_line}
 {password_line}
+conn_str = {conn_str}
 
-host = {literal(host)}
-port = {int(port)}
-database = {literal(database)}
-src_schema = "{src_schema}"
+# What each table is called here, and in the source
+{tables_code(tables)}
 
-conn_str = f"host={{host}} port={{port}} dbname={{database}} user={{user}} password={{password}}"
-
-db.execute("INSTALL postgres; LOAD postgres;")
-sql_conn_str = conn_str.replace("'", "''")
-db.execute(f"ATTACH '{{sql_conn_str}}' AS redshift_src (TYPE POSTGRES, READ_ONLY)")
-db.execute("CREATE SCHEMA IF NOT EXISTS {target_schema}")
-
-tables = [{table_list}]
-
-{sync_block}
-
-db.execute("DETACH redshift_src")
-
-if errors:
-    print(f"\\nCompleted with {{len(errors)}} error(s):")
-    for table, err in errors:
-        print(f"  {{table}}: {{err}}")
-    raise RuntimeError(f"{{len(errors)}} table(s) failed to sync")
-else:
-    print(f"Loaded {{total_rows}} rows total from Redshift ({{len(tables)}} tables)")
+with attached(db, "postgres", conn_str) as src:
+    sync_tables(
+        db, tables, "{target_schema}",
+        lambda table, where: f'SELECT * FROM {{src}}."{src_schema}".{{quoted(table)}}{{where}}',
+        connector="redshift_sync", cdc_column="{cdc_column}",
+    )
 '''
-
-
-def _full_refresh_sync_block(
-    target_schema: str,
-    src_schema: str,
-) -> str:
-    return f'''\
-total_rows = 0
-errors = []
-for table in tables:
-    src = f"redshift_src.{src_schema}.{{table}}"
-    dest = f"{target_schema}.{{table}}"
-    try:
-        db.execute(f"CREATE OR REPLACE TABLE {{dest}} AS SELECT * FROM {{src}}")
-        rows = db.execute(f"SELECT COUNT(*) FROM {{dest}}").fetchone()[0]
-        total_rows += rows
-        print(f"Loaded {{rows}} rows into {{dest}}")
-    except Exception as e:
-        print(f"  ERROR syncing {{table}}: {{e}}")
-        errors.append((table, str(e)))'''
-
-
-def _incremental_sync_block(
-    target_schema: str,
-    src_schema: str,
-    cdc_column: str,
-) -> str:
-    return f'''\
-# Incremental sync via high-watermark on "{cdc_column}"
-from havn.engine.cdc import ensure_cdc_table, get_watermark, update_watermark
-ensure_cdc_table(db)
-
-CONNECTOR_NAME = "redshift_sync"
-
-total_rows = 0
-errors = []
-for table in tables:
-    src = f"redshift_src.{src_schema}.{{table}}"
-    dest = f"{target_schema}.{{table}}"
-    full_name = f"{target_schema}.{{table}}"
-    try:
-        watermark = get_watermark(db, CONNECTOR_NAME, full_name)
-
-        if watermark:
-            safe_wm = watermark.replace("'", "''")
-            where_clause = f"\\"{cdc_column}\\" > '{{safe_wm}}'"
-
-            exists = db.execute(
-                "SELECT COUNT(*) FROM information_schema.tables "
-                "WHERE table_schema = '{target_schema}' AND table_name = '" + table + "'"
-            ).fetchone()[0] > 0
-
-            if exists:
-                db.execute(f"INSERT INTO {{dest}} SELECT * FROM {{src}} WHERE {{where_clause}}")
-            else:
-                db.execute(f"CREATE TABLE {{dest}} AS SELECT * FROM {{src}} WHERE {{where_clause}}")
-        else:
-            db.execute(f"CREATE OR REPLACE TABLE {{dest}} AS SELECT * FROM {{src}}")
-
-        rows = db.execute(f"SELECT COUNT(*) FROM {{dest}}").fetchone()[0]
-        total_rows += rows
-
-        try:
-            new_wm = db.execute(
-                f"SELECT MAX(\\"{cdc_column}\\")::VARCHAR FROM {{dest}}"
-            ).fetchone()
-            if new_wm and new_wm[0]:
-                update_watermark(db, CONNECTOR_NAME, full_name, "high_watermark", new_wm[0], rows_synced=rows)
-        except Exception as wm_err:
-            print(f"  Warning: could not update watermark for {{table}}: {{wm_err}}")
-
-        suffix = " (incremental)" if watermark else " (full)"
-        print(f"Loaded {{rows}} rows into {{dest}}{{suffix}}")
-    except Exception as e:
-        print(f"  ERROR syncing {{table}}: {{e}}")
-        errors.append((table, str(e)))'''

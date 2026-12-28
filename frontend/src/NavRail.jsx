@@ -36,7 +36,7 @@ const CSS = `
   border-radius: 8px; background: var(--havn-red); color: var(--havn-on-red); font: 600 9.5px/16px var(--havn-font);
 }
 .havn-rail-spacer { flex: 1; }
-@media (max-width: 760px) {
+@media (max-width: 900px) {
   .havn-rail {
     position: fixed; left: 0; right: 0; bottom: 0; width: auto; height: 58px;
     flex-direction: row; justify-content: space-around; padding: 0 4px;

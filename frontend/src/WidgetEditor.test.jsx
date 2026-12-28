@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React from "react";
-import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, act, cleanup, waitFor } from "@testing-library/react";
 
 vi.mock("./api", () => ({
   api: {
@@ -236,6 +236,16 @@ describe("WidgetEditor", () => {  it("stays open with the settings intact when t
     fireEvent.keyDown(titleInput, { key: "Escape" });
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("adds nothing until there is something to show", async () => {
+    await renderEditor({ ...NEW_TEXT, widget_type: "image" });
+    expect(screen.getByRole("button", { name: "Add to dashboard" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Picture"), { target: { value: "https://example.com/logo.png" } });
+    expect(screen.getByRole("button", { name: "Add to dashboard" })).toBeEnabled();
+    cleanup();
+    await renderEditor({ ...NEW_TEXT, widget_type: "chart", chart_type: "bar" });
+    expect(screen.getByRole("button", { name: "Add to dashboard" })).toBeDisabled();
   });
 
   it("shows a note as it is written, and saves it without a title of its own making", async () => {

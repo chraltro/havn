@@ -1,8 +1,7 @@
 import { along, analyzeColumns, numberIn } from "./columns";
-import { number } from "./format";
 import type { Drawing, Stop } from "./Frame";
-import { cut, inside, pairs, roles, wedge, wide, widest, within, type Box, type Input } from "./plot";
-import { inkMixed, inkOn } from "./style";
+import { cut, inside, insideOf, pairs, roles, shareText, wedge, wide, widest, within, type Box, type Input } from "./plot";
+import { inkMixed, inkOn, ownColor, restColor, tint } from "./style";
 import type { Cell } from "./types";
 import { word } from "./words";
 
@@ -16,7 +15,22 @@ interface Part {
   raw?: Cell;
 }
 
-const percent = (input: Input, v: number) => (v > 0 && v < 0.0005 ? "<" : "") + number(input.locale, v > 0 && v < 0.0005 ? 0.001 : v, { style: "percent", maximumFractionDigits: v && Math.abs(v) < 0.1 ? 1 : 0 });
+const percent = (input: Input, v: number) => shareText(input.locale, v);
+
+/** What the pointer or a press says of one part of a whole. */
+const partOf = (input: Input, p: Part, total: number, folded?: Part[]) => {
+  const rest = isRest(input, p);
+  const names = folded && { ...input, rest: p.name, left: { names: folded.map((f) => f.name), rows: [folded.map((f) => f.value)], more: 0 } };
+  return {
+    head: p.name,
+    lines: [{ value: input.num.value(p.value), exact: (input.num.exact ?? input.num.value)(p.value), share: percent(input, p.value / total) }],
+    raw: rest ? undefined : p.raw,
+    inside: rest ? insideOf(names ?? input, 0, input.num, total, true) : undefined,
+  };
+};
+
+/** The piece the names that are not shown are added together in. */
+const isRest = (input: Input, p: Part) => p.raw === undefined || (!!input.rest && p.name === input.rest);
 
 /** One number per name, or what is missing. A number below zero is no part of a whole, and is counted instead. */
 function parts(input: Input, room = Infinity): { list: Part[]; left: number; label: number; value: number } | string {
@@ -43,20 +57,22 @@ export function pie(input: Input, width: number, height: number, hole: boolean):
   const found = parts(input);
   if (typeof found === "string") return found;
   let { list } = found;
-  if (list.length > MOST + 1) {
+  let folded: Part[] | undefined;
+  if (list.length > MOST + 1 && !config.settled) {
     const large = [...list].sort((p, q) => q.value - p.value).slice(0, MOST);
     const rest = list.filter((p) => !large.includes(p));
     list = [...large, { name: word(locale, "other"), value: rest.reduce((t, p) => t + p.value, 0) }];
+    folded = rest.sort((p, q) => q.value - p.value);
   }
   const total = list.reduce((t, p) => t + p.value, 0);
-  const paint = input.paint(list.filter((p) => p.raw !== undefined).map((p) => p.name));
+  const paint = input.paint(list.filter((p) => !isRest(input, p)).map((p) => p.name));
   // Past the colours there are, the same again and lighter. Grey is for what the rest come to.
   let past = 0;
   const own = (name: string) => {
     const color = paint(name);
-    return color === "var(--hv-rest)" ? `color-mix(in srgb, var(--hv-${(past++ % 8) + 1}) 50%, var(--hv-page))` : color;
+    return color === "var(--hv-rest)" && !ownColor(config, name) ? tint(past++) : color;
   };
-  const colors = list.map((p) => (list.length === 1 ? "var(--havn-accent)" : p.raw === undefined ? "var(--hv-rest)" : own(p.name)));
+  const colors = list.map((p) => (isRest(input, p) ? restColor(config, p.name) : list.length === 1 ? "var(--havn-accent)" : own(p.name)));
   const outer = Math.max(8, Math.min(width, height) / 2 - 4);
   const inner = hole ? outer * 0.64 : 0;
   const [cx, cy] = [width / 2, height / 2];
@@ -107,7 +123,7 @@ export function pie(input: Input, width: number, height: number, hole: boolean):
         )}
       </>
     ),
-    stops: list.map((p, i) => ({ ...middle(i, (outer + inner) / 2), head: p.name, lines: [{ value: `${num.value(p.value)} (${percent(input, p.value / total)})` }], raw: p.raw })),
+    stops: list.map((p, i) => ({ ...middle(i, (outer + inner) / 2), ...partOf(input, p, total, folded) })),
     find: (px, py) => {
       const [dx, dy] = [px - cx, py - cy];
       const far = Math.hypot(dx, dy);
@@ -174,7 +190,7 @@ export function treemap(input: Input, width: number, height: number): Drawing | 
         return (
           <g key={i} className={at !== null && at !== i ? "hv-dim" : undefined}>
             <rect className="hv-cell" x={b.left + 1} y={b.top + 1} width={Math.max(0, b.w - 2)} height={Math.max(0, b.h - 2)} rx={3} style={{ fill: color(i) }} />
-            {b.h > text * 1.8 && name.length > 2 && (
+            {b.h > text * 1.8 && (name === p.name || name.length > 4) && wide(name, text) <= b.w - 9 && (
               <text x={b.left + 8} y={b.top + text * 1.45} style={{ fill: ink(i) }}>
                 {name}
               </text>
@@ -187,7 +203,7 @@ export function treemap(input: Input, width: number, height: number): Drawing | 
           </g>
         );
       }),
-    stops: list.map((p, i) => ({ x: boxes[i].left + boxes[i].w / 2, y: boxes[i].top + boxes[i].h / 2, head: p.name, lines: [{ value: `${num.value(p.value)} (${percent(input, p.value / total)})` }], raw: p.raw })),
+    stops: list.map((p, i) => ({ x: boxes[i].left + boxes[i].w / 2, y: boxes[i].top + boxes[i].h / 2, ...partOf(input, p, total) })),
     find: (px, py) => {
       const i = boxes.findIndex((b) => inside(b, px, py));
       return i < 0 ? null : i;
@@ -256,7 +272,7 @@ export function funnel(input: Input, width: number, height: number): Drawing | s
         })}
       </>
     ),
-    stops: list.map((p, i) => ({ x: left + room / 2, y: y(i), head: p.name, lines: [{ value: num.value(p.value) }, ...(i ? [{ name: word(locale, "of_first"), value: shares[i] }] : [])].map((l, _, all) => (all.length > 1 && !("name" in l) ? { ...l, name: input.columns[found.value] } : l)), raw: p.raw })),
+    stops: list.map((p, i) => ({ x: left + room / 2, y: y(i), head: p.name, lines: [{ value: num.value(p.value), exact: (num.exact ?? num.value)(p.value) }, ...(i ? [{ name: word(locale, "of_first"), value: shares[i] }] : [])].map((l, _, all) => (all.length > 1 && !("name" in l) ? { ...l, name: input.columns[found.value] } : l)), raw: p.raw })),
     find: (_, py) => Math.max(0, Math.min(list.length - 1, Math.floor(py / band))),
     label: word(locale, "several", { name: input.name || input.columns[found.value], series: list.map((p, i) => `${p.name} ${num.value(p.value)} (${shares[i]})`).join(", ") }),
     table: { head: [input.columns[found.label], input.columns[found.value], word(locale, "of_first")], rows: list.map((p, i) => [p.name, num.value(p.value), shares[i]]) },
@@ -319,7 +335,7 @@ export function heatmap(input: Input, width: number, height: number): Drawing | 
         x: left + w * (col + 0.5),
         y: top + h * row + 2,
         head: `${up.full[row]}, ${over.full[col]}`,
-        lines: [{ value: v === null ? word(locale, "no_number") : num.value(v) }],
+        lines: [v === null ? { value: word(locale, "no_number") } : { value: num.value(v), exact: (num.exact ?? num.value)(v) }],
       });
     }),
   );
@@ -494,7 +510,7 @@ export function sankey(input: Input, width: number, height: number): Drawing | s
         })}
       </>
     ),
-    stops: drawn.map((l) => ({ x: (start(l) + l.b.x) / 2, y: (l.y1 + l.y2) / 2, head: said(l), lines: [{ value: num.value(l.value) }] })),
+    stops: drawn.map((l) => ({ x: (start(l) + l.b.x) / 2, y: (l.y1 + l.y2) / 2, head: said(l), lines: [{ value: num.value(l.value), exact: (num.exact ?? num.value)(l.value) }] })),
     find: (px, py) => {
       const i = drawn.findIndex((l) => {
         const t = (px - start(l)) / (l.b.x - start(l));

@@ -8,6 +8,7 @@ import { GRID_COLS, readingOrder } from "./gridLayout";
 import DashboardFilterBar from "./DashboardFilterBar";
 import { useTheme } from "./ThemeProvider";
 import { COLOR_THEMES } from "./themes";
+import { accountProblem } from "./LoginPage";
 
 /*
  * The published, read-only view of a dashboard at /p/<key>.
@@ -66,7 +67,6 @@ export function stackGroups(widgets) {
 
 function stackedHeight(w) {
   const h = (w.position?.h || 4) * ROW_HEIGHT;
-  if (w.widget_type === "kpi") return Math.max(130, Math.min(h, 180));
   if (w.widget_type === "divider") return 24;
   if (w.widget_type === "text") return Math.max(100, Math.min(h, 320));
   return Math.max(240, Math.min(h, 420));
@@ -297,7 +297,7 @@ export default function PublishedDashboard({ shareKey }) {
                 // Headline numbers pair up on a phone instead of each taking a screen's worth of height.
                 <div key={group.key} style={s.kpiPair}>
                   {group.kpis.map(w => (
-                    <div key={w.id} style={{ height: 124, minWidth: 0 }}>
+                    <div key={w.id} style={{ height: 148, minWidth: 0 }}>
                       <DashboardWidget widget={w} style={{ height: "100%" }} />
                     </div>
                   ))}
@@ -351,7 +351,7 @@ function SignIn({ onSignedIn }) {
       api.setToken(res.token);
       await onSignedIn();
     } catch (err) {
-      setError(err?.message?.includes("401") || err?.message === "Authentication required" ? "Wrong username or password." : (err?.message || "Sign-in failed."));
+      setError(accountProblem(err?.message || "Sign-in failed."));
     } finally {
       setBusy(false);
     }

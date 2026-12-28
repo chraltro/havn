@@ -17,6 +17,7 @@ async function open(config, status, answers = {}) {
     const given = answers[at] ?? {
       "GET /simple/config": { body: config },
       "GET /auth/status": { body: { auth_enabled: true, ...status } },
+      "GET /auth/me": { body: { username: "kari", role: "editor", display_name: "Kari", attributes: {} } },
     }[at];
     return new Response(JSON.stringify(given.body), { status: given.status ?? 200 });
   });
@@ -25,7 +26,7 @@ async function open(config, status, answers = {}) {
   function Gate() {
     const auth = useAuth();
     if (!auth.authChecked) return null;
-    return auth.authRequired ? <LoginPage onLogin={auth.handleLogin} needsSetup={auth.needsSetup} /> : <p>inside</p>;
+    return auth.authRequired ? <LoginPage onLogin={auth.handleLogin} needsSetup={auth.needsSetup} /> : <p>inside as {auth.currentUser.role}</p>;
   }
   render(<AuthProvider><Gate /></AuthProvider>);
   await screen.findByRole("form");
@@ -45,14 +46,15 @@ afterEach(() => {
 describe("the login page", () => {
   it("is in English without a code field on an ordinary server", async () => {
     await open(PLAIN, { needs_setup: true }, { "POST /auth/setup": token });
+    expect(screen.getByPlaceholderText("At least 8 characters")).toBeInTheDocument();
     const user = userEvent.setup();
     expect(screen.getByRole("form", { name: "Create admin account" })).toBeInTheDocument();
     expect(screen.queryByLabelText(/code/i)).toBeNull();
     await user.type(screen.getByLabelText("Username"), "kari");
     await user.type(screen.getByLabelText("Password"), "a-long-password");
     await user.click(screen.getByRole("button", { name: "Create account" }));
-    expect(await screen.findByText("inside")).toBeInTheDocument();
-    expect(calls.at(-1).body).toEqual({ username: "kari", password: "a-long-password", display_name: "kari" });
+    expect(await screen.findByText("inside as editor")).toBeInTheDocument();
+    expect(calls.find((c) => c.at === "POST /auth/setup").body).toEqual({ username: "kari", password: "a-long-password", display_name: "kari" });
   });
 
   it.each([
@@ -60,6 +62,7 @@ describe("the login page", () => {
     [{ ...SIMPLE_NB, locale: "en" }],
     [{ ...SIMPLE_NB, enabled: false }],
   ])("stays English for %o", async (config) => {
+    window.history.replaceState(null, "", "/build");
     await open(config, { needs_setup: false });
     expect(screen.getByRole("form", { name: "Sign in" })).toBeInTheDocument();
   });
@@ -80,7 +83,26 @@ describe("the login page", () => {
     expect(calls.at(-1).body.setup_code).toBe("feil-kode");
     answers["POST /auth/setup"] = token;
     await user.click(create);
-    expect(await screen.findByText("inside")).toBeInTheDocument();
+    expect(await screen.findByText("inside as editor")).toBeInTheDocument();
+  });
+
+  it("is in Norwegian on an address in the simple view, whichever view the server opens with", async () => {
+    await open({ ...SIMPLE_NB, default_view: "engineer" }, { needs_setup: false });
+    expect(screen.getByRole("form", { name: "Logg inn" })).toBeInTheDocument();
+  });
+
+  it("says in English that the password is wrong, and ends no session", async () => {
+    window.history.replaceState(null, "", "/build");
+    await open(PLAIN, { needs_setup: false }, { "POST /auth/login": { status: 401, body: { detail: "Invalid credentials" } } });
+    const ended = vi.fn();
+    window.addEventListener("havn_auth_required", ended);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Username"), "kari");
+    await user.type(screen.getByLabelText("Password"), "wrong");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Wrong username or password.");
+    expect(ended).not.toHaveBeenCalled();
+    window.removeEventListener("havn_auth_required", ended);
   });
 
   it("says in Norwegian that the password is wrong", async () => {

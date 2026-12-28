@@ -11,12 +11,13 @@ from pathlib import Path
 from typing import Callable
 
 import duckdb
-from rich.console import Console
+from havn.console import HavnConsole
 from rich.markup import escape
 
 from havn.engine.database import ensure_meta_table, log_run
 from havn.engine.pipeline_alerts import send_assertion_alert
 
+from .bind import with_file_line
 from .config_checks import ConfigValueError, check_config_values
 from .discovery import (
     _compute_upstream_hash,
@@ -46,7 +47,7 @@ from .quality import (
     run_assertions,
 )
 
-console = Console()
+console = HavnConsole()
 logger = logging.getLogger("havn.transform")
 
 # The pipeline engine calls ``build_one_model`` from several worker threads,
@@ -437,18 +438,19 @@ def build_one_model(
     py_output: list[str] = []
 
     def failed(e: Exception) -> ModelOutcome:
+        why = with_file_line(str(e), model.query)
         if log_runs:
             log_run(
-                conn, "transform", model.full_name, "error", error=str(e),
+                conn, "transform", model.full_name, "error", error=why,
                 log_output=getattr(e, "output", None) or "".join(py_output) or None,
                 pipeline_run_id=pipeline_run_id,
             )
-        say(f"  [red]fail[/red]  {label}: {escape(str(e))}")
+        say(f"  [red]fail[/red]  {label}: {escape(why)}")
         if echo:
             _print_python_output(py_output)
         results[model.full_name] = "error"
         blocked.add(model.full_name)
-        return ModelOutcome("error", error=str(e))
+        return ModelOutcome("error", error=why)
 
     # Before change detection: a model built before its typo was refused
     # would otherwise be skipped as unchanged.

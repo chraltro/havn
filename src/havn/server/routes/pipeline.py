@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from havn.server.deps import (
+    PageLimit,
     DbConn,
     DETAILS_KEPT_BACK,
     _checks_without_details,
@@ -969,7 +970,7 @@ def list_streams(request: Request) -> dict:
 
 
 @router.get("/api/history")
-def get_history(request: Request, conn: DbConn, limit: int = 50, skipped: bool = True) -> list[dict]:
+def get_history(request: Request, conn: DbConn, limit: PageLimit = 50, skipped: bool = True) -> list[dict]:
     """Get run history. ``skipped=false`` leaves out models that were found unchanged."""
     user = _require_permission(request, "read")
     ensure_meta_table(conn)
@@ -1010,7 +1011,7 @@ def _run_label(first: str | None, targets: list[str] | None) -> str | None:
 
 
 @router.get("/api/history/runs")
-def get_pipeline_runs(request: Request, conn: DbConn, limit: int = 50) -> list[dict]:
+def get_pipeline_runs(request: Request, conn: DbConn, limit: PageLimit = 50) -> list[dict]:
     """Get pipeline runs grouped by pipeline_run_id."""
     user = _require_permission(request, "read")
     ensure_meta_table(conn)
@@ -1221,7 +1222,7 @@ def get_scheduler_status(request: Request) -> dict:
 def get_scheduler_history(
     request: Request,
     conn: DbConn,
-    limit: int = 50,
+    limit: PageLimit = 50,
     name: str | None = None,
     status: str | None = None,
 ) -> dict:

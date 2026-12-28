@@ -382,7 +382,7 @@ def transform(
     exclude: Annotated[Optional[list[str]], typer.Option("--exclude", "-x", help="Graph selector whose matches are removed from the selection")] = None,
     force: Annotated[bool, typer.Option("--force", "-f", help="Force rebuild all models")] = False,
     sequential: Annotated[bool, typer.Option("--sequential", help="Disable parallel execution; run models one at a time")] = False,
-    workers: Annotated[int, typer.Option("--workers", "-w", help="Max parallel workers")] = 4,
+    workers: Annotated[int, typer.Option("--workers", "-w", min=1, help="Max parallel workers")] = 4,
     env: Annotated[Optional[str], typer.Option("--env", "-e", help="Environment to use (e.g. dev, prod)")] = None,
     skip_check: Annotated[bool, typer.Option("--skip-check", hidden=True, help="No effect; kept for scripts that pass it")] = False,
     event_time_start: Annotated[Optional[str], typer.Option("--event-time-start", help="Backfill microbatch models from this event time (UTC), e.g. 2024-01-01")] = None,
@@ -738,7 +738,8 @@ def _print_stream_event(event: str, data: dict) -> None:
         if data["ok"]:
             console.print(f"[green]Stream completed successfully in {data['duration_s']}s.[/green]")
         else:
-            console.print(f"[red]Stream failed after {data['duration_s']}s.[/red]")
+            why = f": {escape(str(data['error']))}" if data.get("error") else "."
+            console.print(f"[red]Stream failed after {data['duration_s']}s{why}[/red]")
     elif event == "gc":
         console.print(f"  [dim]rewind: {data['deleted']} expired snapshot(s) cleaned up[/dim]")
     elif event == "webhook":
@@ -758,8 +759,9 @@ def lint(
 
     By default, only correctness rules run (ambiguity, references, unused
     CTEs, NULL-equality, etc.). Pass ``--style`` for the full SQLFluff rule
-    set including layout, naming, and capitalisation. A project-level
-    ``.sqlfluff`` file overrides both.
+    set including layout, naming, and capitalisation. ``rules`` in a
+    project-level ``.sqlfluff`` file replaces the default set, and its other
+    settings apply to both.
     """
     from havn.config import load_project
     from havn.lint.linter import LintRefused
@@ -1077,8 +1079,10 @@ def cdc(
             if not connector:
                 console.print("[red]--connector is required for reset[/red]")
                 raise typer.Exit(1)
-            reset_watermark(conn, connector, table_name)
             target = f"{connector}.{table_name}" if table_name else connector
+            if not reset_watermark(conn, connector, table_name):
+                console.print(f"[red]There is no CDC state for {target}[/red]")
+                raise typer.Exit(1)
             console.print(f"[green]CDC state reset for {target}[/green]")
 
         else:

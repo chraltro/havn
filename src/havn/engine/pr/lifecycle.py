@@ -7,7 +7,7 @@ import logging
 import uuid
 from pathlib import Path
 
-from havn.engine.git import _run_git, _validate_branch_name
+from havn.engine.git import _run_git, _validate_branch_name, is_git_repo, project_prefix
 from havn.textio import read_project_text
 
 from .store import (
@@ -45,6 +45,10 @@ def create_pr(
         raise ValueError(f"Invalid head_ref: {head_ref}")
     if base_ref == head_ref:
         raise ValueError("base_ref and head_ref must differ")
+    if is_git_repo(project_dir):
+        for ref in (head_ref, base_ref):
+            if _run_git(project_dir, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode:
+                raise ValueError(f"There is no branch '{ref}' here")
 
     now = _now_iso()
     pr_id = f"pr-{uuid.uuid4().hex[:8]}"
@@ -173,6 +177,20 @@ def pr_changed_files(project_dir: Path, pr: PullRequest) -> list[str]:
     if pr.status == "merged" and pr.merge_commit:
         return diff_files_between(project_dir, f"{pr.merge_commit}^1", pr.merge_commit)
     return diff_files_between(project_dir, pr.base_ref, pr.head_ref)
+
+
+def same_code(project_dir: Path, a: str | None, b: str | None) -> bool:
+    """Whether two commits have the same files, not counting the pull requests' own records.
+
+    A pull request is shared by committing its record to the branch it is
+    about, so every comment and approval that is shared moves the branch.
+    """
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    records = f":(top,exclude){project_prefix(project_dir)}.havn/prs"
+    return _run_git(project_dir, "diff", "--quiet", a, b, "--", ":(top)", records).returncode == 0
 
 
 def pr_head_sha(project_dir: Path, pr: PullRequest) -> str | None:

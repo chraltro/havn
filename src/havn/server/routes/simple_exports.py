@@ -80,16 +80,18 @@ def _may_fetch(conn, user: dict) -> bool:
     return _has(user, "execute") and governed_viewer(conn, user, _get_project_dir()) is None
 
 
-def _schedule(name: str) -> dict:
+def _schedule(name: str, conn=None) -> dict:
     from havn.engine.orchestration import _find_job
     from havn.engine.wizard.flows import new_export
     from havn.engine.wizard.flows.new_question import schedule_timezone
+    from havn.engine.wizard.meeting_schedule import scheduler_runs
 
     job = _find_job(_get_project_dir(), new_export.job_name(name))
     crons = list(job.schedules or ([job.cron] if job.cron else [])) if job is not None and job.enabled else []
     known = next((sid for sid, _, c in new_export.SCHEDULES if [c] == crons or (c is None and not crons)), None)
     return {"selected": known, "cron": crons[0] if crons else None, "timezone": schedule_timezone(_get_config()),
-            "options": [sid for sid, _, _ in new_export.SCHEDULES]}
+            "options": [sid for sid, _, _ in new_export.SCHEDULES],
+            "scheduler_runs": conn is None or scheduler_runs(conn)}
 
 
 def _can(conn, user: dict) -> dict:
@@ -126,7 +128,7 @@ def get_export(name: str, request: Request, conn: DbConnReadOnly) -> dict:
     one = next((e for e in exports.list_exports(_get_project_dir(), conn) if e["name"] == name), None)
     if one is None:
         raise HTTPException(404, "Export not found")
-    return {**one, "running": _running(name), "schedule": _schedule(name), "can": _can(conn, user)}
+    return {**one, "running": _running(name), "schedule": _schedule(name, conn), "can": _can(conn, user)}
 
 
 @router.post("/api/simple/exports/{name}/preview")
@@ -173,7 +175,7 @@ def run_export(name: str, request: Request) -> dict:
 
 
 @router.put("/api/simple/exports/{name}/schedule")
-def schedule_export(name: str, body: ScheduleChange, request: Request) -> dict:
+def schedule_export(name: str, body: ScheduleChange, request: Request, conn: DbConnReadOnly) -> dict:
     _require_enabled()
     _require_permission(request, "execute")
     _require_permission(request, "write")
@@ -184,7 +186,7 @@ def schedule_export(name: str, body: ScheduleChange, request: Request) -> dict:
     if chosen is None:
         raise HTTPException(400, "Unknown schedule")
     new_export.put_on_schedule(_get_project_dir(), name, chosen[1], _get_config())
-    return _schedule(name)
+    return _schedule(name, conn)
 
 
 @router.delete("/api/simple/exports/{name}")

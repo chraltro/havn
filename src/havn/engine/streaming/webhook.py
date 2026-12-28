@@ -47,6 +47,10 @@ PURGE_INTERVAL = 600
 # ---------------------------------------------------------------------------
 
 
+class WebhookFlushError(RuntimeError):
+    """Some sources' events could not be written. They stay in staging."""
+
+
 class WebhookStaging:
     """Helpers for the single staging table shared by all webhooks."""
 
@@ -194,8 +198,15 @@ class FlushWorker:
                     return 0
 
                 total = 0
+                failed: list[str] = []
                 for source, _ in sources:
-                    flushed = self._flush_source(conn, source)
+                    # One that cannot be written must not hold back the others.
+                    try:
+                        flushed = self._flush_source(conn, source)
+                    except Exception as e:
+                        logger.warning("Webhook %s: its events could not be written: %s", source, e)
+                        failed.append(f"landing.{source}: {e}")
+                        continue
                     total += flushed
                     if flushed:
                         STREAMING_EVENTS.labels(source=source, status="flushed").inc(flushed)
@@ -203,6 +214,8 @@ class FlushWorker:
 
                 self.stats.flushes += 1
                 self.stats.rows_flushed += total
+                if failed:
+                    raise WebhookFlushError("; ".join(failed))
                 return total
         finally:
             if owns:

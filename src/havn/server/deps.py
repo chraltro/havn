@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Annotated, Any, Generator
 
 import duckdb
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Query, Request
 
 from havn.config import load_project
 
@@ -57,11 +57,17 @@ def _set_active_env(env: str) -> None:
     _app.ACTIVE_ENV = env
 
 
+# How many rows a list may be asked for. A negative or enormous number is a
+# mistake in the request and is answered as one; DuckDB fails on it.
+PageLimit = Annotated[int, Query(ge=0, le=1_000_000)]
+
 # ---------------------------------------------------------------------------
 # Config cache
 # ---------------------------------------------------------------------------
 
 _config_cache: dict[str, Any] = {"config": None, "mtime": 0.0, "path": None}
+# The last project.yml that could be read, and what is wrong with the one there now.
+_config_good: dict[str, Any] = {"config": None, "path": None, "problem": None}
 
 
 def _get_config_cached():
@@ -93,7 +99,21 @@ def _get_config_cached():
     ):
         return _config_cache["config"]
 
-    config = load_project(_get_project_dir(), env=active_env, git_head=head, use_branches=use_branches)
+    from havn.config import ProjectConfigError
+
+    try:
+        config = load_project(_get_project_dir(), env=active_env, git_head=head, use_branches=use_branches)
+    except ProjectConfigError as e:
+        # A typo in project.yml must not take down a server people are using,
+        # nor the editor it would be corrected in: the settings from before
+        # the change stay in use until the file can be read again.
+        if _config_good["config"] is None or _config_good["path"] != cache_key:
+            raise
+        config = _config_good["config"]
+        _config_good["problem"] = str(e)
+        logger.error("%s. The settings from before the change stay in use.", str(e).rstrip("."))
+    else:
+        _config_good.update(config=config, path=cache_key, problem=None)
     _config_cache["config"] = config
     _config_cache["mtime"] = mtime
     _config_cache["path"] = cache_key
@@ -102,6 +122,12 @@ def _get_config_cached():
 
 def _get_config():
     return _get_config_cached()
+
+
+def config_problem() -> str | None:
+    """Why the project.yml on disk is not the one in use, or None when it is."""
+    _get_config_cached()
+    return _config_good["problem"]
 
 
 def _clear_config_cache():

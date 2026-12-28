@@ -371,9 +371,18 @@ def test_a_metrics_yaml_mention_is_a_yaml_site_and_a_blocker(project, models, sc
     assert yaml_sites[0].line == 4
     assert "yaml_mention" in {b.reason for b in report.blocked}
 
+    # A word match may be another model's column, so it is for a person to change.
     edits = plan_rename(report, "customer_id", "cust_id", force=True, schemas=schemas)
-    body = apply_rename(project, edits, dry_run=True)["metrics/revenue.yml"]
-    assert "dimensions: [cust_id]" in body
+    assert edits and "metrics/revenue.yml" not in {e.path for e in edits}
+
+
+def test_the_words_yaml_itself_uses_are_not_columns(project, models, schemas):
+    (project / "metrics").mkdir()
+    (project / "metrics" / "revenue.yml").write_text(
+        "metrics:\n  - customer_id: x\n    customer_id : y\n    expression: sum(customer_id)\n"
+    )
+    report = index(project, models, schemas)
+    assert [s.line for s in report.sites if s.kind == "yaml"] == [4]
 
 
 def test_a_contracts_yaml_mention_is_found_too(project, models, schemas):

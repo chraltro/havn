@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Waiting from "./Waiting";
 import { api } from './api';
+import { useCan } from './AuthContext';
 import { schemaWeight } from './schemaOrder';
 import { sortData, useSortable } from './sorting';
 import { usePipeline } from './PipelineContext';
@@ -25,6 +26,7 @@ function SortTh({ label, sortKey, current, dir, onToggle, style }) {
 
 export default function QualityPanel({ addOutput: addOutputProp } = {}) {
   const pipeline = usePipeline();
+  const canRun = useCan()('execute');
   const addOutput = addOutputProp || pipeline.addOutput;
   const [tab, setTab] = useState('Freshness');
   const [freshness, setFreshness] = useState([]);
@@ -389,7 +391,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                     filteredFreshness.map((m, i) => (
                       <tr key={i}>
                         <td style={s.td}>{m.model}</td>
-                        <td style={s.td}>{m.last_run_at ? m.last_run_at.replace(/\.\d+$/, '') : '–'}</td>
+                        <td style={{ ...s.td, whiteSpace: 'nowrap' }}>{m.last_run_at ? m.last_run_at.slice(0, 16).replace('T', ' ') : '–'}</td>
                         <td style={s.td}>{m.hours_since_run != null ? m.hours_since_run.toFixed(1) : '–'}</td>
                         <td style={s.td}>{m.row_count != null ? m.row_count.toLocaleString() : '–'}</td>
                         <td style={s.td}><span style={s.badge(!m.is_stale)}>{m.is_stale ? 'STALE' : 'FRESH'}</span></td>
@@ -435,7 +437,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                             </td>
                             <td style={s.td}>{p.row_count != null ? p.row_count.toLocaleString() : '–'}</td>
                             <td style={s.td}>{p.column_count || '–'}</td>
-                            <td style={s.td}>{p.profiled_at || '–'}</td>
+                            <td style={{ ...s.td, whiteSpace: 'nowrap' }}>{p.profiled_at || '–'}</td>
                           </tr>
                           {expandedProfile === i && (
                             <tr>
@@ -547,9 +549,9 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
             {tab === 'Contracts' && !tabFailed && (
               <>
                 <div style={s.toolbar}>
-                  <button style={s.btnPrimary} onClick={handleRunContracts} disabled={runningContracts}>
+                  {canRun && <button style={s.btnPrimary} onClick={handleRunContracts} disabled={runningContracts}>
                     {runningContracts ? 'Running...' : 'Run contracts'}
-                  </button>
+                  </button>}
                   <button style={s.btn} onClick={() => { setShowHistory(!showHistory); setExpandedContract(null); }}>
                     {showHistory ? 'Show current' : 'Show run history'}
                   </button>
@@ -576,8 +578,8 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                       {filteredContracts.length === 0 ? (
                         <tr><td colSpan={6} style={s.emptyCell}><div style={s.emptyState}>
                           <div style={s.emptyTitle}>No contract runs yet</div>
-                          <div style={s.emptyText}>Run contracts to validate data quality rules against your models.</div>
-                          <button style={{ ...s.btnPrimary, marginTop: 12 }} onClick={handleRunContracts} disabled={runningContracts}>{runningContracts ? 'Running...' : 'Run contracts'}</button>
+                          <div style={s.emptyText}>{canRun ? "Run contracts to validate data quality rules against your models." : "Results show here when an editor has run the contracts."}</div>
+                          {canRun && <button style={{ ...s.btnPrimary, marginTop: 12 }} onClick={handleRunContracts} disabled={runningContracts}>{runningContracts ? 'Running...' : 'Run contracts'}</button>}
                         </div></td></tr>
                       ) : filteredContracts.map((c, i) => {
                         const detail = (() => { try { return typeof c.detail === 'string' ? JSON.parse(c.detail) : (c.detail || []); } catch { return []; } })();
@@ -621,7 +623,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                                   </span>
                                 )}
                               </td>
-                              <td style={s.td}>{c.checked_at || '–'}</td>
+                              <td style={{ ...s.td, whiteSpace: 'nowrap' }}>{c.checked_at || '–'}</td>
                             </tr>
                             {isExpanded && hasDetail && (
                               <tr>
@@ -816,7 +818,7 @@ export default function QualityPanel({ addOutput: addOutputProp } = {}) {
                                   {a.direction === 'increase' ? '\u25B2' : '\u25BC'}
                                 </span>
                               </td>
-                              <td style={s.td}>{a.detected_at || '–'}</td>
+                              <td style={{ ...s.td, whiteSpace: 'nowrap' }}>{a.detected_at || '–'}</td>
                             </tr>
                             {isExpanded && (
                               <tr>
@@ -944,7 +946,7 @@ function AnomalySparkline({ data, metric, currentValue, meanValue, stddevValue }
 const s = {
   container: { height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--havn-bg)' },
   header: { display: 'flex', flexDirection: 'column', padding: '8px 12px', borderBottom: '1px solid var(--havn-border)' },
-  cards: { display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 10, marginBottom: 16 },
+  cards: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(104px, 1fr))', gap: 10, marginBottom: 16 },
   card: { background: 'var(--havn-bg-secondary)', border: '1px solid var(--havn-border)', borderRadius: 8, padding: '10px 14px' },
   cardAlert: { borderColor: 'color-mix(in srgb, var(--havn-red) 40%, var(--havn-border))' },
   cardLabel: { fontSize: 10, color: 'var(--havn-text-dim)', textTransform: 'uppercase', letterSpacing: '0.5px', fontWeight: 600, marginBottom: 2 },

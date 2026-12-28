@@ -7,6 +7,7 @@ contract: a class that can test, discover, and generate scripts.
 
 from __future__ import annotations
 
+import ast
 import json
 import logging
 import re
@@ -14,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from havn.textio import read_project_text
 
 logger = logging.getLogger("havn.connector")
 
@@ -156,6 +158,8 @@ class BaseConnector:
     description: str = ""
     params: list[ParamSpec] = []
     default_schedule: str | None = None  # cron expression or None
+    #: The script gets table names as the source writes them, and names its own tables from them.
+    keeps_table_names: bool = False
 
     def test_connection(self, config: dict[str, Any]) -> dict:
         """Test the connection.
@@ -199,7 +203,7 @@ def _ensure_connectors_loaded() -> None:
         return
     # One registered from outside, under a built-in's name too, stays.
     outside = dict(CONNECTORS)
-    import havn.connectors  # noqa: F401
+    import havn.connectors.builtin  # noqa: F401
 
     CONNECTORS.update(outside)
     _builtins_loaded = True
@@ -279,6 +283,48 @@ def _sanitize_name(raw: str) -> str:
     return s
 
 
+def _filled(connector: BaseConnector, config: dict[str, Any]) -> dict[str, Any]:
+    """``config`` without the fields left blank, which then have their default."""
+    given = {k: v for k, v in config.items() if v is not None and v != ""}
+    defaults = {p.name: p.default for p in connector.params if p.default is not None}
+    return {**defaults, **given}
+
+
+def _discover(connector: BaseConnector, config: dict[str, Any]) -> list[DiscoveredResource]:
+    """What the source has. Raises ValueError with a message for the reader when it cannot say."""
+    from havn.engine.secrets import redact
+
+    try:
+        return connector.discover(config)
+    except Exception as e:
+        secrets = [config.get(p.name) for p in connector.params if p.secret]
+        raise ValueError(redact(str(e), *secrets)) from None
+
+
+def _checked_names(connector: BaseConnector, tables: list[str]) -> list[str]:
+    """The table names for the script. Raises ValueError for one that cannot be used."""
+    from havn.engine.connector_script import landing_names
+
+    if connector.keeps_table_names:
+        landing_names(tables)
+        return list(dict.fromkeys(tables))
+    names = [_sanitize_name(t) for t in tables]
+    for table, name in zip(tables, names):
+        validate_identifier(name, f"table name derived from '{table}'")
+    return names
+
+
+def _test(connector: BaseConnector, config: dict[str, Any]) -> dict[str, Any]:
+    """The connector's own test, its message without the secrets just typed in."""
+    from havn.engine.secrets import redact
+
+    result = connector.test_connection(config)
+    if result.get("error"):
+        secrets = [config.get(p.name) for p in connector.params if p.secret]
+        result["error"] = redact(str(result["error"]), *secrets)
+    return result
+
+
 def setup_connector(
     project_dir: Path,
     connector_type: str,
@@ -287,8 +333,13 @@ def setup_connector(
     tables: list[str] | None = None,
     target_schema: str = "landing",
     schedule: str | None = None,
+    *,
+    replace: bool = False,
 ) -> dict[str, Any]:
     """Full connector setup: test, discover, generate script, update project.yml.
+
+    A connection that has the name already is left alone, unless ``replace``
+    is given; the answer then has ``exists``.
 
     Returns a summary dict with keys: status, connection_name, script_path,
     tables, schedule.
@@ -302,6 +353,22 @@ def setup_connector(
     except ValueError as e:
         return {"status": "error", "error": str(e)}
 
+    from havn.config import read_raw_project
+    from havn.engine.cron import is_valid_cron
+
+    if schedule and not is_valid_cron(schedule):
+        return {"status": "error", "error": f"{schedule!r} is not a valid cron expression, such as 0 6 * * *"}
+    project_file = project_dir / "project.yml"
+    raw = read_raw_project(project_file) if project_file.exists() else {}
+    for other in raw.get("connections") or {}:
+        if other == connection_name:
+            if not replace:
+                return {"status": "error", "exists": True,
+                        "error": f"There is already a connection named '{connection_name}'"}
+        elif _sanitize_name(str(other)) == _sanitize_name(connection_name):
+            return {"status": "error", "error": f"The name '{connection_name}' is too close to '{other}': "
+                                                "both would use the same script and secrets. Choose another name."}
+
     # 0b. Validate connector config parameters
     validation_errors = validate_connector_config(connector, config)
     if validation_errors:
@@ -311,8 +378,10 @@ def setup_connector(
             "validation_errors": validation_errors,
         }
 
+    asked, config = config, _filled(connector, config)
+
     # 1. Test connection
-    test_result = connector.test_connection(config)
+    test_result = _test(connector, config)
     if not test_result.get("success"):
         return {
             "status": "error",
@@ -321,8 +390,10 @@ def setup_connector(
 
     # 2. Discover resources if no tables specified
     if not tables:
-        discovered = connector.discover(config)
-        tables = [r.name for r in discovered]
+        try:
+            tables = [r.name for r in _discover(connector, config)]
+        except ValueError as e:
+            return {"status": "error", "error": str(e)}
 
     if not tables:
         return {
@@ -331,15 +402,12 @@ def setup_connector(
         }
 
     # 3. Validate all table names are safe identifiers
-    sanitized_tables = []
-    for t in tables:
-        safe = _sanitize_name(t)
-        try:
-            validate_identifier(safe, f"table name derived from '{t}'")
-        except ValueError as e:
-            return {"status": "error", "error": str(e)}
-        sanitized_tables.append(safe)
-    tables = sanitized_tables
+    try:
+        tables = _checked_names(connector, tables)
+    except ValueError as e:
+        return {"status": "error", "error": str(e)}
+
+    from havn.engine.secrets import one_line
 
     # 4. Separate secrets BEFORE generating script so the script gets
     #    env-var references (${CONN_NAME_PARAM}) instead of raw values.
@@ -348,12 +416,15 @@ def setup_connector(
     yml_params: dict[str, Any] = {"type": connector_type}
     script_config = dict(config)
     for pspec in connector.params:
-        val = config.get(pspec.name)
-        if val is None:
+        val = asked.get(pspec.name)
+        if val is None or val == "":
             continue
         if pspec.secret:
             env_key = f"{safe_name.upper()}_{pspec.name.upper()}"
-            secret_params[env_key] = str(val)
+            try:
+                secret_params[env_key] = one_line(str(val))
+            except ValueError as e:
+                return {"status": "error", "error": f"{pspec.name}: {e}"}
             yml_params[pspec.name] = f"${{{env_key}}}"
             script_config[pspec.name] = f"${{{env_key}}}"
         else:
@@ -364,6 +435,9 @@ def setup_connector(
         script_content = connector.generate_script(script_config, tables, target_schema)
     except ValueError as e:
         return {"status": "error", "error": str(e)}
+    taken = _taken_by_another(project_dir, raw.get("connections") or {}, connection_name, script_content)
+    if taken:
+        return {"status": "error", "error": taken}
     script_filename = f"connector_{safe_name}.py"
     ingest_dir = project_dir / "ingest"
     ingest_dir.mkdir(parents=True, exist_ok=True)
@@ -414,7 +488,7 @@ def test_connector(
             "error": "Configuration validation failed:\n" + "\n".join(f"  - {e}" for e in validation_errors),
             "validation_errors": validation_errors,
         }
-    return connector.test_connection(config)
+    return _test(connector, _filled(connector, config))
 
 
 def discover_connector(
@@ -423,7 +497,7 @@ def discover_connector(
 ) -> list[dict[str, str]]:
     """Discover available resources for a connector."""
     connector = get_connector(connector_type)
-    resources = connector.discover(config)
+    resources = _discover(connector, _filled(connector, config))
     return [
         {"name": r.name, "schema": r.schema, "description": r.description}
         for r in resources
@@ -456,6 +530,57 @@ def sync_connector(
         conn.close()
 
 
+def _loaded_by(script_path: Path) -> tuple[list[str], str]:
+    """``(tables, schema here)`` of a script a connector wrote; no tables when it does not say.
+
+    The tables are named as the connector takes them: as in the source for a
+    database, as here for the others.
+    """
+    return _tables_in(read_project_text(script_path)) if script_path.exists() else ([], "landing")
+
+
+def _taken_by_another(project_dir: Path, connections: dict, name: str, script: str) -> str | None:
+    """What to tell when ``script`` fills a table that another connection fills. Each would empty it for the other."""
+    tables, schema = _tables_in(script, here=True)
+    ours = {(schema.lower(), t.lower()) for t in tables}
+    for other in connections:
+        path = project_dir / "ingest" / f"connector_{_sanitize_name(str(other))}.py"
+        if other == name or not path.exists():
+            continue
+        tables, schema = _tables_in(read_project_text(path), here=True)
+        both = sorted(ours & {(schema.lower(), t.lower()) for t in tables})
+        if both:
+            return (f"{'.'.join(both[0])} is filled by the connection '{other}' already, and each would replace the "
+                    "rows of the other. Choose another schema or another name for the table.")
+    return None
+
+
+def _tables_in(text: str, here: bool = False) -> tuple[list[str], str]:
+    """:func:`_loaded_by` for the text of a script. With ``here``, the tables as the warehouse names them."""
+    one = (re.search(r'write_(?:rows|csv)\(.*?"(\w+)", "(\w+)"[,)]', text, re.DOTALL)
+           or re.search(r"CREATE OR REPLACE TABLE (\w+)\.(\w+)", text))
+    where = re.search(r'db, tables, "(\w+)"|write_rows\(db, \w+, "(\w+)"|CREATE SCHEMA IF NOT EXISTS (\w+)', text)
+    schema = one.group(1) if one else next((g for g in where.groups() if g), "landing") if where else "landing"
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return [], schema
+    for node in tree.body:
+        name = getattr(node.targets[0], "id", None) if isinstance(node, ast.Assign) else None
+        if name not in ("tables", "RESOURCES", "OBJECTS"):
+            continue
+        try:
+            value = ast.literal_eval(node.value)
+        except ValueError:
+            continue
+        if name == "tables":
+            return [str(t) for t in (value.values() if isinstance(value, dict) and not here else value)], schema
+        service = re.search(rf'{schema}(?:\.|", f")(\w+?_)\{{', text)
+        return [f"{service.group(1)}{key}" for key in value] if service else [], schema
+    created = re.findall(rf"CREATE OR REPLACE TABLE {schema}\.(\w+)", text)
+    return created or ([one.group(2)] if one else []), schema
+
+
 def regenerate_connector(
     project_dir: Path,
     connection_name: str,
@@ -467,73 +592,46 @@ def regenerate_connector(
     and rewrites the ingest script.  Useful after connector code is
     updated or when config values change.
     """
-    from havn.config import load_project
+    from havn.config import read_raw_project
+    from havn.engine.secrets import load_env
 
-    project_config = load_project(project_dir)
-
-    # Find the connection in project.yml
-    conn_config = project_config.connections.get(connection_name)
-    if conn_config is None:
+    # Read as written: with ${NAME} filled in, the script would not know which secret to ask for.
+    raw = read_raw_project(project_dir / "project.yml")
+    entry = (raw.get("connections") or {}).get(connection_name)
+    if not isinstance(entry, dict):
         return {"status": "error", "error": f"Connection '{connection_name}' not found in project.yml"}
 
-    connector_type = conn_config.type
+    connector_type = str(entry.get("type", ""))
     try:
         connector = get_connector(connector_type)
     except ValueError as e:
         return {"status": "error", "error": str(e)}
 
-    # Build config from stored params, overlaying overrides
-    config: dict[str, Any] = dict(conn_config.params)
-    config.pop("type", None)
-    if config_overrides:
-        config.update(config_overrides)
-
-    # Resolve env-var references for discovery (needs real values to connect),
-    # but keep ${...} references for script generation.
-    from havn.engine.secrets import load_env
+    config: dict[str, Any] = {k: v for k, v in entry.items() if k != "type"}
+    config.update(config_overrides or {})
+    config = _filled(connector, config)
 
     env_vars = load_env(project_dir)
-    resolved_config: dict[str, Any] = {}
-    for key, val in config.items():
-        if isinstance(val, str) and val.startswith("${") and val.endswith("}"):
-            env_key = val[2:-1]
-            resolved_config[key] = env_vars.get(env_key, val)
-        else:
-            resolved_config[key] = val
+    resolved_config = {
+        key: env_vars.get(val[2:-1], val) if isinstance(val, str) and val.startswith("${") and val.endswith("}") else val
+        for key, val in config.items()
+    }
 
-    # Discover resources for regeneration (uses resolved secrets)
-    try:
-        discovered = connector.discover(resolved_config)
-        tables = [r.name for r in discovered]
-    except Exception as e:
-        logger.warning("Failed to discover connector tables: %s", e)
-        tables = []
-
-    if not tables:
-        # Fallback: extract tables from existing script if possible
-        tables = []
-
-    # Determine target schema from existing stream or default
-    target_schema = "landing"
+    # The tables and the schema chosen at setup are in the script and nowhere else.
     safe_name = _sanitize_name(connection_name)
-
-    # Validate
+    tables, target_schema = _loaded_by(project_dir / "ingest" / f"connector_{safe_name}.py")
+    if not tables:
+        try:
+            tables = [r.name for r in _discover(connector, resolved_config)]
+        except ValueError as e:
+            return {"status": "error", "error": f"The script was left as it was. The source could not be read: {e}"}
+    if not tables:
+        return {"status": "error", "error": "The script was left as it was: the source has no tables."}
     try:
         validate_identifier(target_schema, "target schema")
+        tables = _checked_names(connector, tables)
     except ValueError as e:
         return {"status": "error", "error": str(e)}
-
-    # Sanitize tables
-    if tables:
-        sanitized = []
-        for t in tables:
-            safe = _sanitize_name(t)
-            try:
-                validate_identifier(safe, f"table name derived from '{t}'")
-            except ValueError as e:
-                return {"status": "error", "error": str(e)}
-            sanitized.append(safe)
-        tables = sanitized
 
     # Generate new script
     try:

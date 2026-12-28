@@ -213,7 +213,7 @@ def update_user_endpoint(
 ) -> dict:
     """Update a user (admin only)."""
     admin = _require_permission(request, "manage_users")
-    from havn.engine.auth import update_user
+    from havn.engine.auth import LastAdminError, update_user
     from havn.server.deps import invalidate_token_cache
 
     # A password change ends every session of that user (update_user does
@@ -255,6 +255,8 @@ def update_user_endpoint(
         except Exception:
             pass
         return {"status": "updated"}
+    except LastAdminError as e:
+        raise HTTPException(409, str(e)) from e
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -263,10 +265,13 @@ def update_user_endpoint(
 def delete_user_endpoint(request: Request, username: str, conn: DbConn) -> dict:
     """Delete a user (admin only)."""
     admin = _require_permission(request, "manage_users")
-    from havn.engine.auth import delete_user
+    from havn.engine.auth import LastAdminError, delete_user
     from havn.server.deps import invalidate_token_cache
 
-    found = delete_user(conn, username)
+    try:
+        found = delete_user(conn, username)
+    except LastAdminError as e:
+        raise HTTPException(409, str(e)) from e
     if not found:
         raise HTTPException(404, f"User '{username}' not found")
     invalidate_token_cache()
@@ -305,7 +310,10 @@ def set_secret(request: Request, req: SetSecretRequest, conn: DbConn) -> dict:
     admin = _require_permission(request, "manage_secrets")
     from havn.engine.secrets import set_secret as _set_secret
 
-    _set_secret(_get_project_dir(), req.key, req.value)
+    try:
+        _set_secret(_get_project_dir(), req.key, req.value)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
     try:
         from havn.engine.audit import log_audit
 

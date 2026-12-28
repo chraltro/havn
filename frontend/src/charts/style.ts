@@ -30,6 +30,15 @@ export function ownColor(config: ChartConfig, name: string | undefined): string 
   return key === undefined ? undefined : own[key];
 }
 
+/** The colour of the piece the names that are not shown are added together in. It is grey until someone chooses one. */
+export const restColor = (config: ChartConfig, name?: string): string => ownColor(config, name) ?? ownColor(config, "Other") ?? ownColor(config, "Andre") ?? "var(--hv-rest)";
+
+/** A colour past those there are, for someone who asked for that many: the same again, first lighter and then darker. */
+export function tint(past: number): string {
+  const [share, into] = [[52, "var(--hv-page)"], [62, "var(--havn-text)"], [30, "var(--hv-page)"]][Math.floor(past / 8) % 3];
+  return `color-mix(in srgb, var(--hv-${(past % 8) + 1}) ${share}%, ${into})`;
+}
+
 /** Colour for the series in `slot`. Past the end of the palette they share one grey: a made-up ninth hue looks like another. */
 export function slotColor(config: ChartConfig, slot: number, name?: string): string {
   const own = ownColor(config, name);
@@ -71,10 +80,13 @@ export function colorsOf(config: ChartConfig, slots: Map<string, number>, names:
   const taken = new Set([...out.values()].map((c) => c.toLowerCase()));
   const wanted = left.map((n) => slotColor(config, slots.get(n) ?? names.length));
   const free = PALETTES.default.filter((c) => !taken.has(c) && !wanted.includes(c));
+  let past = 0;
+  // Where someone chose how many to show, each of them is told apart.
+  const beyond = () => (config.settled ? tint(past++) : "var(--hv-rest)");
   left.forEach((n, i) => {
     const color = wanted[i];
     const used = color !== "var(--hv-rest)" && taken.has(color.toLowerCase());
-    const mine = used ? (free.shift() ?? "var(--hv-rest)") : color;
+    const mine = used ? (free.shift() ?? beyond()) : color === "var(--hv-rest)" ? beyond() : color;
     taken.add(mine.toLowerCase());
     out.set(n, mine);
   });
@@ -151,7 +163,13 @@ export interface Numbers {
   value: (v: number) => string;
   /** Short, on an axis with this step. */
   axis: (v: number, step?: number) => string;
+  /** With every decimal that says something, where someone asks for one of them. */
+  exact?: (v: number) => string;
 }
+
+/** A number in full, whatever is rounded or shortened elsewhere. */
+export const exactText = (locale: Locale, v: number, unit?: string | null): string =>
+  valueText(locale, v, unit, Number.isInteger(Math.round(v * 1e6) / 1e6) ? 0 : 2);
 
 export function numbers(locale: Locale, config: ChartConfig): Numbers {
   const { numberFormat: format, decimalPrecision: decimals = null, currency } = config;
@@ -159,8 +177,10 @@ export function numbers(locale: Locale, config: ChartConfig): Numbers {
     return {
       value: (v) => (decimals === null ? valueText(locale, v) : formatNumber(v, "plain", decimals, null, locale)),
       axis: (v, step) => axisText(locale, v, step),
+      exact: (v) => exactText(locale, v),
     };
   return {
+    exact: (v) => formatNumber(v, format === "compact" ? "plain" : format, format === "compact" && Number.isInteger(v) ? 0 : 2, currency, locale),
     value: (v) => formatNumber(v, format, decimals, currency, locale),
     // The code of a currency on every tick says the same thing five times over.
     axis: (v, step) => (format === "currency" || format === "compact" ? axisText(locale, v, step) : formatNumber(v, format, decimals, currency, locale)),
@@ -171,7 +191,7 @@ export function numbers(locale: Locale, config: ChartConfig): Numbers {
 export function numbersOf(locale: Locale, config: ChartConfig, unit?: string | null, usual?: number): Numbers {
   const { numberFormat: format, decimalPrecision: digits } = config;
   if (unit !== "%" && format && format !== "auto") return numbers(locale, config);
-  return { value: (v) => valueText(locale, v, unit, digits ?? usual), axis: (v, step) => axisText(locale, v, step) };
+  return { value: (v) => valueText(locale, v, unit, digits ?? usual), axis: (v, step) => axisText(locale, v, step), exact: (v) => exactText(locale, v, unit) };
 }
 
 /** Black or white, whichever is easier to read on this colour. */

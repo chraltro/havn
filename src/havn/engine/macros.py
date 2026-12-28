@@ -18,6 +18,7 @@ import importlib.util
 import json
 import logging
 import sys
+import threading
 import types
 from dataclasses import dataclass
 from inspect import signature
@@ -579,6 +580,10 @@ def _next_reload_id(conn: duckdb.DuckDBPyConnection) -> int:
 # macros would never exist (see the get_rows nightly flake).
 _conn_macros_registered: "WeakSet[duckdb.DuckDBPyConnection]" = WeakSet()
 
+# The workers of a parallel build each register the macros of the same files on
+# their own connection, and two CREATE OR REPLACEs of one name at once conflict.
+_sql_macro_lock = threading.Lock()
+
 
 # Strong references to every Python function we have ever handed to
 # ``conn.create_function``.  DuckDB's UDF storage on the DuckLake backend
@@ -911,7 +916,8 @@ def register_macros(
                 sql,
                 flags=_re.IGNORECASE,
             )
-            conn.execute(sql)
+            with _sql_macro_lock:
+                conn.execute(sql)
             count += 1
             logger.debug("Registered SQL macro from %s", entry["source_file"])
         except Exception as exc:
@@ -1052,16 +1058,17 @@ def list_macros(project_dir: Path) -> list[dict[str, Any]]:
 
     for entry in pkg_sql_macros + _discover_sql_macros(macros_dir):
         sql = entry["sql"]
-        m = re.search(r"CREATE\s+(?:OR\s+REPLACE\s+)?MACRO\s+(\w+)\s*\(", sql, re.IGNORECASE)
-        name = m.group(1) if m else Path(entry["source_file"]).stem
-        results.append({
-            "name": name,
-            "params": [],
-            "return_type": "SQL",
-            "docstring": "",
-            "source_file": entry["source_file"],
-            "kind": "sql",
-            "package": entry.get("package", ""),
-        })
+        names = re.findall(r"CREATE\s+(?:OR\s+REPLACE\s+)?MACRO\s+(?:IF\s+NOT\s+EXISTS\s+)?([\w.]+)\s*\(",
+                           re.sub(r"--[^\n]*", "", sql), re.IGNORECASE)
+        for name in names or [Path(entry["source_file"]).stem]:
+            results.append({
+                "name": name,
+                "params": [],
+                "return_type": "SQL",
+                "docstring": "",
+                "source_file": entry["source_file"],
+                "kind": "sql",
+                "package": entry.get("package", ""),
+            })
 
     return results

@@ -140,7 +140,7 @@ def metric_query(
     sql = _compile(project_dir, name, by or [], grain, start, end, limit)
 
     # Route through a running `havn serve` (it holds the warehouse lock).
-    fetched = _fetch_via_server(project_dir, sql)
+    fetched = _fetch_via_server(project_dir, sql, config=config if env else None)
     if fetched is not None:
         columns, rows, _label, _truncated = fetched
     else:

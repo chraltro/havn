@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { along, type Along, type Column } from "./columns";
-import type { Locale } from "./format";
+import type { Left } from "./fold";
+import { number, type Locale } from "./format";
+import type { Inside } from "./Frame";
 import type { Scale } from "./scale";
 import type { Numbers } from "./style";
 import type { ChartConfig, Row } from "./types";
@@ -21,7 +23,27 @@ export interface Input {
   text: number;
   /** Colours for these names, the same for a name from one drawing to the next. */
   paint: (names: string[]) => (name: string) => string;
+  /** The word for the piece that holds the names not shown, and what it is made of. */
+  rest?: string | null;
+  left?: Left | null;
 }
+
+/** What the piece called Other holds at place `at`, with how much of `whole` each name is. `places` when they are names along the axis. */
+export function insideOf(input: Pick<Input, "left" | "rest" | "locale">, at: number, num: Numbers, whole?: number | null, places = false): Inside | undefined {
+  const { left, rest, locale } = input;
+  const row = left?.rows[at];
+  if (!left || !rest || !row) return undefined;
+  const items = left.names.flatMap((name, i) => {
+    const v = row[i];
+    if (v === null || v === undefined) return [];
+    return [{ name: name === null || name === "" ? word(locale, "none") : String(name), value: (num.exact ?? num.value)(v), share: whole ? shareText(locale, v / whole) : undefined, raw: places ? name : undefined }];
+  });
+  items.length = Math.min(items.length, 200);
+  return items.length ? { name: rest, items, more: left.more } : undefined;
+}
+
+export const shareText = (locale: Locale, v: number): string =>
+  (v > 0 && v < 0.0005 ? "<" : "") + number(locale, v > 0 && v < 0.0005 ? 0.001 : v, { style: "percent", maximumFractionDigits: v && Math.abs(v) < 0.1 ? 1 : 0 });
 
 export const wide = (text: string, size: number) => text.length * size * 0.56;
 export const widest = (texts: string[], size: number) => texts.reduce((most, t) => Math.max(most, wide(t, size)), 0);

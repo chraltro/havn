@@ -31,6 +31,9 @@ def diff(
     from havn.engine.database import ensure_meta_table, open_warehouse
     from havn.engine.diff import diff_models
 
+    if format not in ("table", "json"):
+        console.print(f"[red]Unknown format '{format}'. Use table or json.[/red]")
+        raise typer.Exit(1)
     project_dir = _resolve_project(project_dir)
     config = load_project(project_dir)
     transform_dir = project_dir / "transform"
@@ -48,7 +51,7 @@ def diff(
                 console.print(f"[red]Snapshot '{snapshot}' not found.[/red]")
                 raise typer.Exit(1)
             if format == "json":
-                console.print(json_mod.dumps(snap_results, indent=2, default=str))
+                typer.echo(json_mod.dumps(snap_results, indent=2, default=str))
             else:
                 _print_snapshot_diff(snap_results)
         finally:
@@ -58,10 +61,13 @@ def diff(
     # Git-aware diff: only diff models whose SQL files changed
     filter_targets = None
     if against:
-        from havn.engine.git import diff_files_between, is_git_repo
+        from havn.engine.git import _run_git, diff_files_between, is_git_repo
         from havn.engine.transform import discover_models as _discover
         if not is_git_repo(project_dir):
             console.print("[red]Not a git repository. Cannot use --against.[/red]")
+            raise typer.Exit(1)
+        if _run_git(project_dir, "rev-parse", "--verify", "--quiet", f"{against}^{{commit}}").returncode != 0:
+            console.print(f"[red]There is no branch, tag or commit '{against}'.[/red]")
             raise typer.Exit(1)
         changed_files = diff_files_between(project_dir, against, "HEAD")
         # Map changed .sql files to model targets
@@ -72,7 +78,10 @@ def diff(
             if f in model_by_path:
                 filter_targets.append(model_by_path[f])
         if not filter_targets:
-            console.print(f"[green]No model SQL files changed vs {against}. Nothing to diff.[/green]")
+            if format == "json":
+                typer.echo("[]")
+            else:
+                console.print(f"[green]No model SQL files changed vs {against}. Nothing to diff.[/green]")
             return
 
     conn = open_warehouse(config, project_dir)
@@ -102,12 +111,15 @@ def diff(
         )
 
         if not results:
-            console.print("[yellow]No models found to diff.[/yellow]")
+            if format == "json":
+                typer.echo("[]")
+            else:
+                console.print("[yellow]No models found to diff.[/yellow]")
             return
 
         if format == "json":
             json_out = [_diff_result_to_dict(r) for r in results]
-            console.print(json_mod.dumps(json_out, indent=2, default=str))
+            typer.echo(json_mod.dumps(json_out, indent=2, default=str))
         else:
             _print_diff_summary(results)
             # Detailed output for a single model; an error is only in the

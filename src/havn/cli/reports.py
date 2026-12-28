@@ -26,39 +26,32 @@ def _server(project_dir: Path) -> tuple[str, dict] | None:
     The server holds the warehouse lock, so commands go through its API
     instead. With auth enabled, set HAVN_TOKEN to an API token.
     """
-    import json
     import os
 
-    from havn.cli.query import _pid_alive
+    from havn.engine import server_client
     from havn.textio import read_project_text
 
-    info_path = project_dir / ".havn" / "serve.json"
-    if not info_path.exists():
+    base = server_client.find(project_dir)
+    if base is None:
         return None
-    try:
-        info = json.loads(read_project_text(info_path))
-    except Exception:
-        return None
-    pid = info.get("pid")
-    if pid is not None and not _pid_alive(int(pid)):
-        return None
-    headers = {"Content-Type": "application/json"}
-    token = os.environ.get("HAVN_TOKEN")
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    elif info.get("auth"):
-        console.print("[red]The running server has auth enabled: set HAVN_TOKEN to an API token.[/red]")
-        raise typer.Exit(1)
-    return f"http://{info.get('host', '127.0.0.1')}:{int(info.get('port', 3000))}", headers
+    if not os.environ.get("HAVN_TOKEN") and not server_client.agent_server():
+        import json
+
+        if json.loads(read_project_text(project_dir / ".havn" / "serve.json")).get("auth"):
+            console.print("[red]The running server has auth enabled: set HAVN_TOKEN to an API token.[/red]")
+            raise typer.Exit(1)
+    return base, server_client.headers()
 
 
 def _http(base: str, headers: dict, method: str, path: str) -> tuple[bytes, str]:
     import urllib.error
     import urllib.request
 
+    from havn.engine import server_client
+
     req = urllib.request.Request(base + path, data=b"{}" if method == "POST" else None, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=300) as resp:  # noqa: S310 - local server
+        with server_client.open_request(req, 300) as resp:
             return resp.read(), resp.headers.get("Content-Type", "")
     except urllib.error.HTTPError as e:
         try:

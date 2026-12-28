@@ -31,11 +31,32 @@ def address(project_dir: Path) -> tuple[str, int] | None:
 
     try:
         info = json.loads(read_project_text(Path(project_dir) / ".havn" / "serve.json"))
+        if info.get("project", str(Path(project_dir).resolve())) != str(Path(project_dir).resolve()):
+            return None  # copied from a project that has a server
         pid = info.get("pid")
         if pid is not None and not _pid_alive(int(pid)):
             return None
         return info.get("host") or "127.0.0.1", int(info.get("port", 3000))
     except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def running(project_dir: Path) -> dict | None:
+    """The serve.json of a ``havn serve`` that answers now, other than this process, or None.
+
+    The process id alone does not say so: after a crash in a container the
+    next process often gets the same one.
+    """
+    found = address(project_dir)
+    if found is None:
+        return None
+    try:
+        info = json.loads(read_project_text(Path(project_dir) / ".havn" / "serve.json"))
+        if info.get("pid") == os.getpid():
+            return None
+        with open_request(urllib.request.Request(base_url(*found) + "/api/health"), 3) as answer:
+            return info if "boot" in json.loads(answer.read()) else None
+    except (OSError, ValueError, AttributeError):
         return None
 
 

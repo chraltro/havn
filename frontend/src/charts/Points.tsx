@@ -94,8 +94,8 @@ export function scatter(input: Input, width: number, height: number): Drawing | 
         name: other.length ? String(r[other[0]] ?? "") : columns[yi],
         color: paint(columns[yi]),
         lines: [
-          { name: columns[x], value: num.value(vx) },
-          { name: columns[yi], value: num.value(vy) },
+          { name: columns[x], value: num.value(vx), exact: (num.exact ?? num.value)(vx) },
+          { name: columns[yi], value: num.value(vy), exact: (num.exact ?? num.value)(vy) },
         ],
       };
     }),
@@ -139,6 +139,35 @@ const said = (input: Input, v: unknown) => {
   return n === null ? (v === null || v === undefined || v === "" ? word(input.locale, "no_number") : String(v)) : input.num.value(n);
 };
 
+type Tag = { i: number; x: number; y: number; end: "start" | "end" | "middle" };
+
+/** A place beside each named point, the largest first. One whose name would stand over another's is named by its card alone. */
+function tagged(dots: Dot[], spots: { x: number; y: number }[], radius: (d: Dot) => number, box: Plane["box"], text: number): Tag[] {
+  const taken: [number, number, number, number][] = [];
+  const out: Tag[] = [];
+  dots.forEach((d, i) => {
+    if (!d.name) return;
+    const { x, y } = spots[i];
+    const r = radius(d) + 5;
+    const long = wide(d.name, text);
+    const tries: (Omit<Tag, "i"> & { left: number })[] = [
+      { x: x + r, y, end: "start", left: x + r },
+      { x: x - r, y, end: "end", left: x - r - long },
+      { x, y: y - r - text * 0.4, end: "middle", left: x - long / 2 },
+      { x, y: y + r + text * 0.4, end: "middle", left: x - long / 2 },
+    ];
+    const free = tries.find(({ left, y: at }) => {
+      const [top, bottom] = [at - text * 0.55, at + text * 0.55];
+      if (left < box.left || left + long > box.left + box.w || top < box.top || bottom > box.top + box.h) return false;
+      return !taken.some(([l, t, w, b]) => left < w && left + long > l && top < b && bottom > t);
+    });
+    if (!free) return;
+    taken.push([free.left, free.y - text * 0.55, free.left + long, free.y + text * 0.55]);
+    out.push({ i, x: free.x, y: free.y, end: free.end });
+  });
+  return out;
+}
+
 function finish(input: Input, p: Plane, dots: Dot[], radius: (d: Dot) => number, total: number, keys: Key[] | undefined, head: string[], table: string[][], named = false): Drawing {
   const { text, locale, name } = input;
   const spots = dots.map((d) => ({ x: p.x(d.x), y: p.y(d.y) }));
@@ -153,17 +182,11 @@ function finish(input: Input, p: Plane, dots: Dot[], radius: (d: Dot) => number,
           <circle key={i} className={at !== null && order[at] === i ? "hv-point hv-on" : "hv-point"} style={{ "--hv-c": d.color } as object} cx={spots[i].x} cy={spots[i].y} r={radius(d)} />
         ))}
         {named &&
-          dots.map((d, i) => {
-            if (!d.name) return null;
-            const r = radius(d);
-            const right = spots[i].x + r + 5;
-            const over = right + wide(d.name, text) > p.box.left + p.box.w;
-            return (
-              <text key={i} x={over ? spots[i].x - r - 5 : right} y={spots[i].y} dy="0.32em" textAnchor={over ? "end" : "start"} className="hv-name hv-halo">
-                {d.name}
-              </text>
-            );
-          })}
+          tagged(dots, spots, radius, p.box, text).map(({ i, x, y, end }) => (
+            <text key={i} x={x} y={y} dy="0.32em" textAnchor={end} className="hv-name hv-halo">
+              {dots[i].name}
+            </text>
+          ))}
       </>
     ),
     stops: order.map((i) => ({ x: spots[i].x, y: spots[i].y - radius(dots[i]), head: dots[i].name ?? "", lines: dots[i].lines })),

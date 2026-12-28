@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from havn.server.deps import (
+    PageLimit,
     DbConnReadOnlyOptional,
     _get_config,
     _get_project_dir,
@@ -77,7 +78,7 @@ def verify_now(cs_id: str, conn, role: str):
 
 
 @router.get("/api/changesets")
-def list_changesets(request: Request, open: bool = False, limit: int = 50) -> dict:
+def list_changesets(request: Request, open: bool = False, limit: PageLimit = 50) -> dict:
     _require_permission(request, "write")
     from havn.engine.changesets import list_change_sets
 

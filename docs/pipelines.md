@@ -204,13 +204,16 @@ Ingest scripts are plain Python files. A DuckDB connection is pre-injected as `d
 
 ```python
 # ingest/customers.py
-import requests
+import json
+from urllib.request import urlopen
 
-response = requests.get("https://api.example.com/customers")
-data = response.json()
+import pyarrow as pa
+
+with urlopen("https://api.example.com/customers") as response:
+    customers = pa.Table.from_pylist(json.load(response))
 
 db.execute("CREATE SCHEMA IF NOT EXISTS landing")
-db.execute("CREATE OR REPLACE TABLE landing.customers AS SELECT * FROM ?", [data])
+db.execute("CREATE OR REPLACE TABLE landing.customers AS SELECT * FROM customers")
 ```
 
 ### Legacy Format

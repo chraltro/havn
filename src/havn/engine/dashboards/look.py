@@ -39,7 +39,7 @@ PAGES = ("#ffffff", "#0c1014")
 #: Contrast to the page below which a mark is not seen, and what one gets that takes its place.
 UNSEEN, SEEN = 1.4, 3.0
 
-MAX_COLOURS, MAX_LINES, MAX_TEXT = 20, 5, 80
+MAX_COLOURS, MAX_LINES, MAX_TEXT = 200, 5, 80
 
 #: Words of a look, each with the setting it stands for.
 SETTINGS = {"colors": "seriesColors", "palette": "palette", "values": "showDataLabels", "grid": "showGridlines",

@@ -91,7 +91,7 @@ class SpreadsheetConnector(BaseConnector):
 
         try:
             self._read(config)
-        except FileNotFoundError:
+        except (FileNotFoundError, IsADirectoryError):
             return {"success": False, "error": "File not found"}
         except (SheetError, OSError) as e:
             return {"success": False, "error": str(e)}

@@ -197,8 +197,13 @@ def discover_jobs(
             raw_exclude = data.get("exclude", []) or []
             if not isinstance(raw_exclude, list):
                 raw_exclude = [raw_exclude]
+            name = data.get("name", yml_file.stem)
+            if (taken := next((j.file_path.name for j in jobs if j.name == name), None)) is not None:
+                # Runs, schedules and history go by name, so this one would never run.
+                _skip(yml_file, f"the job name '{name}' is taken by orchestration/{taken}")
+                continue
             jobs.append(Job(
-                name=data.get("name", yml_file.stem),
+                name=name,
                 target=targets[0],
                 targets=targets,
                 resolve=data.get("resolve", "upstream"),

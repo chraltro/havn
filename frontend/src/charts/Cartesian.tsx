@@ -2,9 +2,10 @@ import type { ReactNode } from "react";
 import { along, analyzeColumns, numberIn, type Along } from "./columns";
 import { number } from "./format";
 import type { Drawing, Key, Stop } from "./Frame";
-import { bar, cut, gridStyle, height as heightIn, lying, names, pairs, roles, under, Values, wide, widest, within, type Box, type Input } from "./plot";
+import { bar, cut, gridStyle, height as heightIn, lying, names, pairs, roles, insideOf, shareText, under, Values, wide, widest, within, type Box, type Input } from "./plot";
+import type { Line } from "./Tooltip";
 import { niceScale, zeroScale, type Scale } from "./scale";
-import { coin, inkOn, named, ownColor, type Numbers } from "./style";
+import { coin, inkOn, named, ownColor, restColor, type Numbers } from "./style";
 import type { ChartConfig } from "./types";
 import { word } from "./words";
 
@@ -180,7 +181,7 @@ interface Marks {
   text: number;
 }
 
-function Columns({ series, band, x, y, at, about, text }: Marks) {
+function Columns({ series, band, x, y, at, about, text, tone }: Marks & { tone?: (i: number) => string | undefined }) {
   const { thick } = thickness(series.length, band, text);
   return series.map((s, si) =>
     s.values.map((v, i) => {
@@ -192,7 +193,7 @@ function Columns({ series, band, x, y, at, about, text }: Marks) {
         <path
           key={`${si} ${i}`}
           className={quiet ? "hv-mark hv-quiet" : "hv-mark"}
-          style={{ "--hv-c": s.color } as object}
+          style={{ "--hv-c": tone?.(i) ?? s.color } as object}
           d={bar(left, top, series.length > 1 ? Math.max(1, thick - 1.5) : thick, Math.max(1, Math.abs(y(v) - y(0))), v < 0)}
         />
       );
@@ -370,10 +371,29 @@ const tableOf = (input: Input, a: Along, series: Series[]) => ({
 });
 
 /** What is read at place `i`. */
-function reading(input: Input, series: Series[], i: number) {
-  const text = (s: Series) => (s.values[i] === null ? word(input.locale, "no_number") : numOf(input, s).value(s.values[i]!));
-  if (series.length === 1) return [{ value: text(series[0]) }];
-  return series.map((s) => ({ name: s.name, value: text(s), color: s.color }));
+function reading(input: Input, series: Series[], i: number): Line[] {
+  const { locale, config } = input;
+  const of = (s: Series) => {
+    const v = s.values[i];
+    if (v === null) return { value: word(locale, "no_number"), none: true };
+    const num = numOf(input, s);
+    return { value: num.value(v), exact: (num.exact ?? num.value)(v) };
+  };
+  if (series.length === 1) {
+    const [{ values }] = series;
+    // One name of several, of a number that can be added up.
+    const whole = config.adds ? (config.whole ?? values.reduce<number>((t, v) => t + (v ?? 0), 0)) : 0;
+    return [{ ...of(series[0]), ...(whole && values[i] !== null ? { share: shareText(locale, values[i]! / whole) } : {}) }];
+  }
+  return series.map((s) => ({ name: s.name, ...of(s), color: s.color }));
+}
+
+/** What the rest is made of at place `i`: a series of its own, or the last place along the axis. */
+function restAt(input: Input, a: Along, series: Series[], i: number, whole?: number): Pick<Stop, "inside" | "raw"> {
+  const own = !!input.rest && !series.some((s) => s.name === input.rest) && a.full[i] === input.rest;
+  if (own) return { raw: undefined, inside: insideOf(input, 0, numOf(input, series[0]), input.config.adds ? input.config.whole : null, true) };
+  const held = series.find((s) => s.name === input.rest);
+  return { raw: a.raw[i], inside: held ? insideOf(input, i, numOf(input, held), whole) : undefined };
 }
 
 /** Columns, lines and areas, side by side or on top of each other. */
@@ -422,10 +442,14 @@ export function cartesian(input: Input, kind: Kind, width: number, height: numbe
   const stops: Stop[] = a.full.map((head, i) => {
     const lines = reading(input, series, i);
     if (whole) lines.forEach((l, si) => series[si].values[i] !== null && (l.value = `${share(input, series[si].values[i]!, sums[i])} (${l.value})`));
-    if (stacks && !whole && series.length > 1) lines.push({ name: word(locale, "total"), value: num.value(series.reduce((t, s) => t + (s.values[i] ?? 0), 0)), color: "" });
+    // Pieces below zero are no part of a whole.
+    const parts = stacks && series.length > 1 && !!sums[i] && series.every((s) => (s.values[i] ?? 0) >= 0);
+    if (parts && whole) lines.forEach((l, si) => series[si].values[i] !== null && (l.of = share(input, series[si].values[i]!, sums[i])));
+    else if (parts) lines.forEach((l, si) => series[si].values[i] !== null && (l.share = share(input, series[si].values[i]!, sums[i])));
+    if (stacks && !whole && series.length > 1) lines.push({ name: word(locale, "total"), value: num.value(series.reduce((t, s) => t + (s.values[i] ?? 0), 0)), exact: (num.exact ?? num.value)(series.reduce((t, s) => t + (s.values[i] ?? 0), 0)), color: "" });
     const tops = stacks ? pieces.map((p) => p[i][1]) : series.flatMap((s) => s.values[i] ?? []);
     const high = tops.length ? Math.max(...tops) : scale.max;
-    return { x: x(i), y: tops.length ? Math.min(y(high), columns ? y(0) : Infinity) : box.top, head, lines, raw: a.raw[i] };
+    return { x: x(i), y: tops.length ? Math.min(y(high), columns ? y(0) : Infinity) : box.top, head, lines, ...restAt(input, a, series, i, parts ? sums[i] : undefined) };
   });
 
   const marks = { series, box, band, x, y, about: options.about, text };
@@ -435,7 +459,7 @@ export function cartesian(input: Input, kind: Kind, width: number, height: numbe
       <Values box={box} scale={scale} labels={labels} y={y} config={config} text={text} />
       {below.draw(x, box.top + box.h, width)}
       <Titles input={input} box={box} width={width} height={height} title={title} />
-      {kind === "bar" && <Columns {...marks} at={at} />}
+      {kind === "bar" && <Columns {...marks} at={at} tone={(i) => (series.length === 1 && input.rest && a.full[i] === input.rest ? restColor(config, input.rest) : undefined)} />}
       {kind === "area" &&
         series.map((s, si) => (
           <path key={si} className="hv-area" style={{ "--hv-c": s.color } as object} d={areas(s.values, x, (_, v) => [y(v), y(0)])} />
@@ -648,7 +672,7 @@ export function panelled(input: Input, panels: Panel[], width: number, height: n
       y: Math.min(ys[0](Math.max(0, scales[0].min)), ...first.flatMap((s) => (s.values[i] === null ? [] : [ys[0](s.values[i]!)]))),
       head,
       lines: reading(input, all, i),
-      raw: a.raw[i],
+      ...restAt(input, a, all, i),
     })),
     find: (px) => (n ? Math.max(0, Math.min(n - 1, Math.floor((px - box.left) / band))) : null),
     label: describe(input, a, all, options.label),
@@ -687,16 +711,26 @@ export function combo(input: Input, width: number, height: number): Drawing | st
 
 const ROW = 22;
 
-/** The height the bars need before they run together. */
 /** Where a text `long` pixels wide with its middle at `at` stays within the drawing. */
 const inside = (at: number, long: number, width: number) => ({ x: Math.max(long / 2, Math.min(width - long / 2, at)), textAnchor: "middle" as const });
 
-export const lyingHeight = (input: Input): number => {
-  const each = Math.max(ROW, input.y.length * 9 + 8);
+/** The height bars that lie down want, or with `close` the least they can be read in. */
+export const lyingHeight = (input: Input, close = false): number => {
+  const each = close ? Math.max(input.text * 1.15, input.y.length * 7 + 4) : Math.max(ROW, input.y.length * 9 + 8);
   const { xAxisLabel, yAxisLabel, referenceLines, referenceBands } = input.config;
   const told = [xAxisLabel, yAxisLabel, referenceLines?.length || referenceBands?.length].filter(Boolean).length;
   return input.rows.length * each + (input.y.length > 1 ? 30 : 8) + told * input.text * 1.5;
 };
+
+/** Bars that lie down where nobody can scroll: the rows there is height for, and how many there are. */
+export function lyingStill(input: Input, width: number, height: number): Drawing | string {
+  const total = input.rows.length;
+  let shown = total;
+  while (shown > 1 && lyingHeight({ ...input, rows: input.rows.slice(0, shown) }, true) > height) shown--;
+  if (shown === total) return lyingBars(input, width, height);
+  const drawing = lyingBars({ ...input, rows: input.rows.slice(0, shown) }, width, height);
+  return typeof drawing === "string" ? drawing : { ...drawing, note: word(input.locale, "more_rows", { shown, total }) };
+}
 
 /** Bars that lie down, a row per name, so long names can be read. One series has its numbers at the bars and needs no axis. */
 export function lyingBars(input: Input, width: number, height: number): Drawing | string {
@@ -810,7 +844,7 @@ export function lyingBars(input: Input, width: number, height: number): Drawing 
           ))}
       </>
     ),
-    stops: a.full.map((head, i) => ({ x: (x(0) + x(Math.max(...series.map((s) => s.values[i] ?? 0)))) / 2, y: box.top + band * i + 2, head, lines: reading(input, series, i), raw: a.raw[i] })),
+    stops: a.full.map((head, i) => ({ x: (x(0) + x(Math.max(...series.map((s) => s.values[i] ?? 0)))) / 2, y: box.top + band * i + 2, head, lines: reading(input, series, i), ...restAt(input, a, series, i) })),
     find: (_, py) => Math.max(0, Math.min(a.full.length - 1, Math.floor((py - box.top) / band))),
     label: describe({ ...input, cols: input.cols.map((c) => ({ ...c, isTemporal: false })) }, a, series),
     table: tableOf(input, a, series),
@@ -870,7 +904,7 @@ export function waterfall(input: Input, width: number, height: number): Drawing 
         <References config={config} box={box} y={y} text={text} lines width={width} />
       </>
     ),
-    stops: a.full.map((head, i) => ({ x: x(i), y: Math.min(y(steps[i][0]), y(steps[i][1])), head, lines: [{ value: signed[i] }], raw: a.raw[i] })),
+    stops: a.full.map((head, i) => ({ x: x(i), y: Math.min(y(steps[i][0]), y(steps[i][1])), head, lines: [{ value: signed[i], exact: (i < n - 1 && values[i] > 0 ? "+" : "") + (num.exact ?? num.value)(values[i]) }], raw: a.raw[i] })),
     find: (px) => Math.max(0, Math.min(n - 1, Math.floor((px - box.left) / band))),
     label: word(locale, "several", { name: input.name || input.columns[found.value], series: a.full.map((s, i) => `${s} ${signed[i]}`).join(", ") }),
     table: { head: [input.columns[found.label], input.columns[found.value]], rows: a.full.map((s, i) => [s, signed[i]]) },
@@ -990,7 +1024,7 @@ export function boxes(input: Input, width: number, height: number): Drawing | st
       y: y(g.high),
       head: a.full[i],
       lines: [
-        { name: word(locale, "median"), value: num.value(g.median) },
+        { name: word(locale, "median"), value: num.value(g.median), exact: (num.exact ?? num.value)(g.median) },
         { name: word(locale, "middle_half"), value: word(locale, "zero_to", { from: num.value(g.q1), to: num.value(g.q3) }) },
         { name: word(locale, "range"), value: word(locale, "zero_to", { from: num.value(g.low), to: num.value(g.high) }) },
       ],

@@ -41,6 +41,18 @@ def serve(
     setup_logging()
     project_dir = _resolve_project(project_dir)
 
+    from havn.engine import server_client
+
+    other = server_client.running(project_dir)
+    if other is not None and other.get("env") == env:
+        console.print(
+            f"[red]havn serve already runs for this project at "
+            f"{server_client.base_url(other.get('host') or '127.0.0.1', int(other.get('port', 3000)))} "
+            f"(PID {other.get('pid')}). Only one process can have the warehouse open: stop that one first.[/red]",
+            soft_wrap=True,
+        )
+        raise typer.Exit(1)
+
     import havn.server.app as server_app
 
     from havn.server import setup_guard
@@ -183,12 +195,21 @@ def serve(
     serve_info = project_dir / ".havn" / "serve.json"
     serve_info.parent.mkdir(parents=True, exist_ok=True)
     import json as _json, os as _os
-    serve_info.write_text(_json.dumps({
-        "host": host,
-        "port": port,
-        "pid": _os.getpid(),
-        "auth": auth,
-    }), encoding="utf-8")
+    if other is None:
+        serve_info.write_text(_json.dumps({
+            "host": host,
+            "port": port,
+            # A copy of this folder brings the file along, and has no server.
+            "project": str(project_dir.resolve()),
+            "pid": _os.getpid(),
+            "auth": auth,
+            "env": env,
+        }), encoding="utf-8")
+    else:
+        console.print(
+            f"[yellow]Commands such as havn query keep going to the server at port {other.get('port')}, "
+            "which was here first.[/yellow]"
+        )
     import signal
 
     terminated = False
@@ -208,7 +229,8 @@ def serve(
         # From here a second SIGTERM ends the process at once.
         signal.signal(signal.SIGTERM, default_sigterm)
         try:
-            serve_info.unlink()
+            if _json.loads(serve_info.read_text(encoding="utf-8")).get("pid") == _os.getpid():
+                serve_info.unlink()
         except Exception:
             pass
         if pg_settings is not None:
@@ -483,7 +505,11 @@ def secrets_set(
     from havn.engine.secrets import set_secret
 
     project_dir = _resolve_project(project_dir)
-    set_secret(project_dir, key, value)
+    try:
+        set_secret(project_dir, key, value)
+    except ValueError as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1) from e
     console.print(f"[green]Secret '{key}' set.[/green]")
 
 
@@ -620,7 +646,7 @@ def users_delete(
 ) -> None:
     """Delete a user."""
     from havn.config import load_project
-    from havn.engine.auth import delete_user
+    from havn.engine.auth import LastAdminError, delete_user
     from havn.engine.database import open_warehouse
 
     project_dir = _resolve_project(project_dir)
@@ -632,5 +658,8 @@ def users_delete(
         else:
             console.print(f"[red]User '{username}' not found.[/red]")
             raise typer.Exit(1)
+    except LastAdminError as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1) from e
     finally:
         conn.close()

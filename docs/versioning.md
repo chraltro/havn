@@ -38,7 +38,7 @@ havn rewind sample --run <run_id> --model gold.orders  # some rows from it
 havn rewind gc                                         # delete expired files now
 ```
 
-Restoring is done in the web UI or with the API.
+`havn restore gold.orders --run <run_id>` puts the rows back. The web UI and the API can do the same.
 
 ### Settings
 

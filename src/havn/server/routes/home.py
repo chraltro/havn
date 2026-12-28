@@ -28,6 +28,7 @@ from havn.server.deps import (
     _get_db_path,
     _get_project_dir,
     _holds_accounts,
+    config_problem,
     _require_permission,
     ensure_meta_table,
 )
@@ -43,7 +44,7 @@ router = APIRouter()
 _META_SCHEMAS = ("_havn", "information_schema", "main", "pg_catalog")
 _LAYER_ORDER = {"landing": 0, "bronze": 1, "silver": 2, "gold": 3}
 # Ranking for the attention queue: errors first, then by kind, newest first.
-_KIND_ORDER = {"deploy": 0, "build": 1, "assertion": 2, "contract": 3, "freshness": 4, "anomaly": 5}
+_KIND_ORDER = {"config": -1, "deploy": 0, "build": 1, "assertion": 2, "contract": 3, "freshness": 4, "anomaly": 5}
 ATTENTION_LIMIT = 25
 
 
@@ -97,6 +98,20 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
         "runs": [],
         "layers": [],
     }
+    problem = config_problem()
+    if problem:
+        result["attention"] = [{
+            "kind": "config",
+            "severity": "error",
+            "title": "project.yml cannot be read",
+            "subject": "project.yml",
+            "detail": f"{problem.rstrip('.')}. The settings from before the change are in use, "
+                      "and havn does not start again until it is corrected.",
+            "at": None,
+            "path": "project.yml",
+            "sql": None,
+        }]
+        result["attention_total"] = 1
     tiles = result["tiles"]
     # On a branch warehouse a model the branch has not built is not missing:
     # it is read from the base. Say so instead of "not built".
@@ -157,7 +172,7 @@ def get_home(request: Request, conn: DbConnReadOnlyOptional = None) -> dict:
         else:
             tiles["models"]["up_to_date"] += 1
 
-    attention: list[dict] = []
+    attention: list[dict] = list(result["attention"])
 
     # --- Assertions: latest result per (model, expression) -----------------
     failing_models: set[str] = set()

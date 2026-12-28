@@ -1243,7 +1243,7 @@ def _record(ctx: Ctx, handle: jobs.JobHandle, src: library.SourceDef | None, bef
     config = spreadsheet.config(ctx) if is_sheet else _resolve(ctx.data.get("config") or {}, rt.project_dir)
     tables = [t["name"] for t in ctx.data["loaded"]]
     secret = {p.name for p in _connector(ctx.data["source"]).params if p.secret}
-    result = setup_connector(rt.project_dir, ctx.data["source"], name, config, tables=tables, schedule=None)
+    result = setup_connector(rt.project_dir, ctx.data["source"], name, config, tables=tables, schedule=None, replace=True)
     if result.get("status") != "success":
         message = _without_secrets(str(result.get("error") or ""), config, secret)
         raise WizardProblem(ctx.t("problem.run_failed", message=placing._scrub(message)))

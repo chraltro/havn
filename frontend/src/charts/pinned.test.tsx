@@ -1,0 +1,96 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import SavedChart from "./SavedChart";
+import { ChartActions } from "./Card";
+import type { ChartConfig, Row } from "./types";
+
+const plain = (s: string | null | undefined) => (s ?? "").replace(/[\u00a0\u202f]/g, " ");
+afterEach(cleanup);
+
+const cities: Row[] = [["Oslo", 50], ["Moss", 30], ["Bodø", 15], ["Voss", 5]];
+const show = (type: string, config: Record<string, unknown> = {}, rows = cities, columns = ["city", "n"]) =>
+  render(<SavedChart type={type} columns={columns} rows={rows} config={config as ChartConfig} name="Sales" />);
+const card = () => document.querySelector(".hv-card");
+
+/** Steps to a place in the chart with the keyboard and presses it: jsdom gives marks no place to point at. */
+const press = (steps: number) => {
+  const chart = screen.getByRole("img");
+  chart.focus();
+  for (let i = 0; i < steps; i++) fireEvent.keyDown(chart, { key: "ArrowRight" });
+  fireEvent.keyDown(chart, { key: "Enter" });
+};
+
+describe("a mark that was pressed", () => {
+  it.each(["donut", "pie", "treemap", "bar", "funnel"])("keeps its name and its number on a %s until something else is pressed", (type) => {
+    show(type);
+    press(1);
+    expect(plain(card()?.textContent)).toMatch(/Oslo.*50/);
+    fireEvent.click(document.body);
+    expect(card()).toBeNull();
+  });
+
+  it("says how much of the whole it is", () => {
+    show("donut");
+    press(1);
+    expect(plain(card()?.textContent)).toContain("50%");
+  });
+
+  it("opens what the others are made of", () => {
+    show("donut", { rows: 2 });
+    press(3);
+    expect(plain(card()?.textContent)).toMatch(/Other.*20.*Bodø.*15.*Voss.*5/);
+  });
+
+  it("offers what the page can do with it", () => {
+    const run = vi.fn();
+    render(
+      <ChartActions.Provider value={() => [{ label: "Open the answer", run }]}>
+        <SavedChart type="donut" columns={["city", "n"]} rows={cities} config={{}} name="Sales" />
+      </ChartActions.Provider>,
+    );
+    press(1);
+    fireEvent.click(screen.getByRole("button", { name: "Open the answer" }));
+    expect(run).toHaveBeenCalled();
+  });
+
+  it("leaves out the names that have no number there", () => {
+    const rows: Row[] = [["a", "A1", 5], ["a", "A2", 4], ["b", "B1", 3], ["b", "B2", 2], ["b", "B3", 1]];
+    show("stacked", { columnEncoding: { x: "area", y: "n", color: "who" } }, rows, ["area", "who", "n"]);
+    press(1);
+    const said = plain(card()?.textContent);
+    expect(said).toMatch(/A1.*5.*A2.*4/);
+    expect(said).not.toMatch(/B1|no number/i);
+  });
+});
+
+it("draws the others grey, or in the colour they were given", () => {
+  const { container, unmount } = show("donut", { rows: 2 });
+  expect(container.innerHTML).toContain("var(--hv-rest)");
+  unmount();
+  expect(show("donut", { rows: 2, seriesColors: { Andre: "#aa0000" } }).container.innerHTML).toContain("#aa0000");
+});
+
+describe("a chart of a query", () => {
+  it("says the share of numbers that are parts of one sum, of all of them and not only those shown", () => {
+    render(<SavedChart type="bar" columns={["city", "n"]} rows={cities} adds={["n"]} config={{ rows: 2 }} name="Sales" />);
+    press(2);
+    expect(plain(card()?.textContent)).toContain("30%");
+  });
+
+  it("says none where they are not", () => {
+    show("bar");
+    press(1);
+    expect(plain(card()?.textContent)).not.toContain("%");
+  });
+
+  it("keeps the rows as they are for a type without series, whatever another type was given", () => {
+    const rows: Row[] = [["2026-01-01", "a", 1], ["2026-01-01", "b", 2], ["2026-02-01", "a", 3], ["2026-02-01", "b", 4]];
+    const encoding = { columnEncoding: { x: "month", y: "n", color: "who" } };
+    const { container, unmount } = show("heatmap", encoding, rows, ["month", "who", "n"]);
+    expect(container.querySelectorAll(".hv-cell").length).toBeGreaterThanOrEqual(4);
+    unmount();
+    show("donut", encoding, rows, ["month", "who", "n"]);
+    press(1);
+    expect(plain(card()?.textContent)).toMatch(/3 ?\(?.*30%/);
+  });
+});

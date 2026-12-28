@@ -47,7 +47,11 @@ def promote(
         sql_source = read_project_text(file)
     elif sql_source:
         source_path = Path(sql_source)
-        if source_path.exists() and source_path.suffix in (".sql", ".dpnb"):
+        is_file_name = source_path.suffix in (".sql", ".dpnb") and len(sql_source.split()) == 1
+        if is_file_name and not source_path.exists():
+            console.print(f"[red]File not found: {sql_source}[/red]")
+            raise typer.Exit(1)
+        if is_file_name:
             if source_path.suffix == ".dpnb":
                 import json as _json
                 nb_data = _json.loads(read_project_text(source_path))
@@ -255,7 +259,7 @@ def impact(
         result = impact_analysis(models, model, column=column, conn=conn)
 
         if json_output:
-            console.print(json_mod.dumps(result, indent=2))
+            typer.echo(json_mod.dumps(result, indent=2))
             return
 
         console.print(f"[bold]Impact analysis for {model}[/bold]")
@@ -343,7 +347,7 @@ def lineage(
             conn.close()
 
     if json_output:
-        console.print(json_mod.dumps(lineage_map, indent=2))
+        typer.echo(json_mod.dumps(lineage_map, indent=2))
         return
 
     console.print(f"[bold]Column lineage for {target.full_name}:[/bold]\n")
@@ -434,7 +438,7 @@ def explain(
         plan_dict = enrich_plan_dict(plan_dict)
 
     if json_output:
-        console.print(json_mod.dumps(plan_dict, indent=2))
+        typer.echo(json_mod.dumps(plan_dict, indent=2))
         return
 
     from rich.tree import Tree

@@ -12,6 +12,8 @@ from typing import Any
 
 import duckdb
 
+from havn.engine.secrets import redact_result
+
 from .formatting import _format_result
 from .sandbox import (
     CELL_TIMEOUT_SECONDS,
@@ -149,4 +151,4 @@ def execute_cell(
         error_text = augment_import_error(error_text, e)
         outputs.append({"type": "error", "text": error_text})
     duration_ms = int((time.perf_counter() - start) * 1000)
-    return {"outputs": outputs, "namespace": namespace, "duration_ms": duration_ms}
+    return redact_result({"outputs": outputs, "namespace": namespace, "duration_ms": duration_ms})

@@ -3,6 +3,7 @@ import "./editor/monacoSetup";
 import MonacoEditor from "@monaco-editor/react";
 import { useTypedText } from "./editor/useTypedText";
 import { api } from "./api";
+import { useCan } from "./AuthContext";
 import { drafts } from "./notebookDrafts";
 import { ensureSqlLanguageSupport } from "./editor/sqlLanguageSupport";
 
@@ -10,7 +11,7 @@ const LINE_HEIGHT = 19;
 const MIN_CELL_LINES = 3;
 const MAX_CELL_LINES = 40;
 
-function CodeArea({ value, onChange, onKeyDown, minLines = 3, language = "plaintext" }) {
+function CodeArea({ value, onChange, onKeyDown, minLines = 3, language = "plaintext", readOnly = false }) {
   const lineCount = (value || "").split("\n").length;
   const editorLines = Math.max(minLines || MIN_CELL_LINES, Math.min(lineCount + 1, MAX_CELL_LINES));
   const [height, setHeight] = useState(editorLines * LINE_HEIGHT + 8);
@@ -59,6 +60,7 @@ function CodeArea({ value, onChange, onKeyDown, minLines = 3, language = "plaint
         onMount={handleMount}
         theme="vs-dark"
         options={{
+          readOnly,
           minimap: { enabled: false },
           lineNumbers: "on",
           lineNumbersMinChars: 3,
@@ -584,6 +586,25 @@ function NotebookCell({ cell, notebookName, onUpdate, onDelete, externalRunning 
   );
 }
 
+/** A cell for somebody who may not change the notebook. */
+function ReadCell({ cell }) {
+  if (cell.type === "markdown") {
+    return <div style={{ padding: "4px 0", flex: 1, minWidth: 0, fontSize: 14, lineHeight: 1.6 }}>{renderCellMarkdown(cell.source)}</div>;
+  }
+  const [name, language] = { sql: ["SQL", "sql"], ingest: ["INGEST", "json"] }[cell.type] ?? ["PY", "python"];
+  return (
+    <div style={cs.codeCell}>
+      <div style={cs.cellHeader}>
+        <span style={cs.cellType}>{name}</span>
+        <span style={{ flex: 1 }} />
+        {cell.duration_ms != null && <span style={cs.duration}>{cell.duration_ms}ms</span>}
+      </div>
+      <CodeArea value={cell.source || ""} language={language} readOnly />
+      <CellOutput outputs={cell.outputs} />
+    </div>
+  );
+}
+
 function mdInlineFormat(text) {
   const parts = [];
   let remaining = text;
@@ -594,7 +615,7 @@ function mdInlineFormat(text) {
   while ((match = re.exec(remaining)) !== null) {
     if (match.index > lastIndex) parts.push(remaining.slice(lastIndex, match.index));
     if (match[2]) parts.push(<strong key={key++}>{match[2]}</strong>);
-    else if (match[4]) parts.push(<em key={key++}>{match[4]}</em>);
+    else if (match[4]) parts.push(<strong key={key++} style={{ fontWeight: 500 }}>{match[4]}</strong>);
     else if (match[6]) parts.push(<code key={key++} style={{ background: "var(--havn-bg-secondary)", padding: "1px 4px", borderRadius: 3, fontSize: "0.9em" }}>{match[6]}</code>);
     else if (match[8]) parts.push(<a key={key++} href={match[9]} target="_blank" rel="noopener noreferrer" style={{ color: "var(--havn-accent)" }}>{match[8]}</a>);
     lastIndex = match.index + match[0].length;
@@ -691,6 +712,7 @@ function MarkdownCell({ cell, onUpdate, onDelete }) {
 }
 
 export default function NotebookPanel({ openPath }) {
+  const canEdit = useCan()("write");
   const [active, setActive] = useState(null);
   const [notebook, setNotebook] = useState(null);
   const [runningAll, setRunningAll] = useState(false);
@@ -860,7 +882,8 @@ export default function NotebookPanel({ openPath }) {
         <span role="status" style={dirty && saveState !== "saving" ? s.unsaved : s.saveStatus}>
           {saveState === "saving" ? "Saving..." : dirty ? "Unsaved changes" : saveState === "saved" ? "Saved" : ""}
         </span>
-        <div style={s.nbActions}>
+        {!canEdit && <span style={s.saveStatus}>Read only</span>}
+        {canEdit && <div style={s.nbActions}>
           <button onClick={() => addCell("sql")} style={s.btn}>+ SQL</button>
           <button onClick={() => addCell("code")} style={s.btn}>+ Code</button>
           <button onClick={() => addCell("ingest")} style={s.btn}>+ Ingest</button>
@@ -869,7 +892,7 @@ export default function NotebookPanel({ openPath }) {
           <button onClick={runAll} disabled={runningAll} style={s.runAllBtn}>
             {runningAll ? "Running..." : "Run all"}
           </button>
-        </div>
+        </div>}
       </div>
       {nbError && (
         <div style={s.errorBanner} role="alert">
@@ -937,7 +960,7 @@ export default function NotebookPanel({ openPath }) {
         />
         <div style={{ maxWidth: cellsWidth, margin: "0 auto" }}>
         {notebook.cells.length === 0 && (
-          <div style={s.empty}>No cells yet. Add a SQL, code, ingest, or markdown cell above.</div>
+          <div style={s.empty}>{canEdit ? "No cells yet. Add a SQL, code, ingest, or markdown cell above." : "This notebook has no cells."}</div>
         )}
         {notebook.cells.map((cell, i) => (
           <React.Fragment key={cell.id || i}>
@@ -950,22 +973,22 @@ export default function NotebookPanel({ openPath }) {
               onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (dragOver !== i) setDragOver(i); }}
               onDrop={(e) => { e.preventDefault(); if (dragFrom != null && dragFrom !== i) moveCell(dragFrom, i); setDragFrom(null); setDragOver(null); }}
             >
-              <div
+              {canEdit && <div
                 draggable
                 onDragStart={(e) => { setDragFrom(i); e.dataTransfer.effectAllowed = "move"; }}
                 onDragEnd={() => { setDragFrom(null); setDragOver(null); }}
                 style={cs.dragHandle}
                 title="Drag to reorder"
-              >⠿</div>
-              <NotebookCell
+              >⠿</div>}
+              {!canEdit ? <ReadCell cell={cell} /> : <NotebookCell
                 cell={cell}
                 notebookName={active}
                 onUpdate={(patch) => updateCell(cell.id, patch)}
                 onDelete={() => deleteCell(cell.id)}
                 externalRunning={runningCellId === cell.id}
-              />
+              />}
             </div>
-            <CellInsertButton onInsert={(type) => addCell(type, i)} />
+            {canEdit && <CellInsertButton onInsert={(type) => addCell(type, i)} />}
           </React.Fragment>
         ))}
         </div>

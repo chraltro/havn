@@ -42,7 +42,7 @@ function Result({ widget, data, onPick }) {
     const { series, labels, grain, rest, unit, usual } = data.tile ?? {};
     return (
       <div style={st.chart}>
-        <WidgetChart type={form} data={{ columns: data.columns, rows: data.rows, series, labels, grain, rest, unit, usual }} config={config} name={widget.title || data.tile?.title || ""} fill onPick={onPick} />
+        <WidgetChart type={form} data={{ columns: data.columns, rows: data.rows, series, labels, grain, rest, left: data.tile?.left, adds: data.tile?.adds, whole: data.tile?.whole, sums: data.adds, unit, usual }} config={config} name={widget.title || data.tile?.title || ""} fill onPick={onPick} />
       </div>
     );
   }

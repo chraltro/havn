@@ -100,6 +100,8 @@ def _small(headline: dict | None) -> tuple[dict | None, list[list]]:
     # Newest first, and as far back as the month the figure is about and the one before it.
     own = next((i for i, p in enumerate(periods) if p[0] == headline["period"]), 0)
     room = max(TILE_PERIODS, own + 2)
+    if drawn:
+        drawn = {k: v for k, v in drawn.items() if k != "left"}
     if drawn and drawn["grain"]:
         drawn = {**drawn, "rows": drawn["rows"][-room:]}
     elif drawn and drawn["form"] == "bars":

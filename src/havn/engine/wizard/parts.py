@@ -73,24 +73,25 @@ def is_ratio(tree: exp.Expression) -> bool:
 def is_sum(measure: str) -> bool:
     """Whether the number for a whole is the sum of the numbers for its parts: sums and counts of rows,
     added, subtracted or times a fixed number."""
-
-    def adds(node: exp.Expression) -> bool:
-        node = node.unnest()
-        if isinstance(node, exp.Filter):
-            return adds(node.this)
-        if isinstance(node, (exp.Sum, exp.Count)):
-            return node.find(exp.Distinct) is None
-        if isinstance(node, (exp.Add, exp.Sub)):
-            return adds(node.this) and adds(node.expression)
-        if isinstance(node, exp.Mul):
-            return (adds(node.this) and _is_fixed(node.expression)) or (_is_fixed(node.this) and adds(node.expression))
-        if isinstance(node, exp.Div):
-            return adds(node.this) and _is_fixed(node.expression)
-        # Rounding and an empty sum written as 0 do not change what the number is.
-        return isinstance(node, (exp.Neg, exp.Cast, exp.Round, exp.Coalesce)) and adds(node.this)
-
     tree = expression(measure)
     return tree is not None and adds(tree)
+
+
+def adds(node: exp.Expression) -> bool:
+    """`is_sum` of an expression that is read already."""
+    node = node.unnest()
+    if isinstance(node, exp.Filter):
+        return adds(node.this)
+    if isinstance(node, (exp.Sum, exp.Count)):
+        return node.find(exp.Distinct) is None
+    if isinstance(node, (exp.Add, exp.Sub)):
+        return adds(node.this) and adds(node.expression)
+    if isinstance(node, exp.Mul):
+        return (adds(node.this) and _is_fixed(node.expression)) or (_is_fixed(node.this) and adds(node.expression))
+    if isinstance(node, exp.Div):
+        return adds(node.this) and _is_fixed(node.expression)
+    # Rounding and an empty sum written as 0 do not change what the number is.
+    return isinstance(node, (exp.Neg, exp.Cast, exp.Round, exp.Coalesce)) and adds(node.this)
 
 
 def _is_fixed(tree: exp.Expression) -> bool:

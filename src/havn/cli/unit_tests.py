@@ -60,6 +60,13 @@ def run_and_report(
 
     if not result.results:
         if not quiet_when_empty and not result.load_errors:
+            if model:
+                from havn.cli import _exit_model_not_found
+                from havn.engine.transform import discover_all_models
+
+                known = discover_all_models(project_dir, config)
+                if not any(model in (m.full_name, m.name) for m in known):
+                    _exit_model_not_found(model, known)
             target = f" for {model}" if model else ""
             console.print(f"[yellow]No unit tests found{target}.[/yellow]")
             console.print(

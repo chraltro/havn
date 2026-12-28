@@ -5,7 +5,7 @@ import { api } from "./api";
 import WidgetContent, { isStill } from "./WidgetContent";
 import { surface } from "./charts/style";
 import { csvText, fileName, saveFile } from "./csv";
-import { datesOf, describedBy, hasQuery, drawnInstead, widgetName } from "./widgetSource";
+import { datesOf, describedBy, hasQuery, drawnInstead, plainError, widgetName } from "./widgetSource";
 
 function exportWidgetCSV(widget, data) {
   if (!data?.columns || !data?.rows) return;
@@ -245,7 +245,7 @@ export default function DashboardWidget({
 
         {hasError && !isLoading && (
           <div style={st.center}>
-            <div style={{ color: "var(--havn-red)", fontSize: 13 }}>{data.error}</div>
+            <div style={{ ...st.error, fontSize: 13 }}>{plainError(data.error)}</div>
             <button
               style={st.retryBtn}
               onClick={() => refreshWidget(widget.id, { fresh: true })}
@@ -326,7 +326,7 @@ export default function DashboardWidget({
             )}
             {hasError && !isLoading && (
               <div style={st.center}>
-                <div style={{ color: "var(--havn-red)", fontSize: 14 }}>{data.error}</div>
+                <div style={{ ...st.error, fontSize: 14 }}>{plainError(data.error)}</div>
               </div>
             )}
             {!isLoading && !hasError && !hasData && isStill(widget) && <WidgetContent widget={widget} />}
@@ -474,7 +474,11 @@ const st = {
     justifyContent: "center",
     flex: 1,
     gap: 8,
+    minHeight: 0,
+    padding: 12,
+    overflow: "auto",
   },
+  error: { color: "var(--havn-red)", textAlign: "center", overflowWrap: "anywhere" },
   retryBtn: {
     background: "none",
     border: "1px solid var(--havn-border)",

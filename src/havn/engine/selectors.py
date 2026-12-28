@@ -511,6 +511,17 @@ def is_state_only(selector: str) -> bool:
     return bool(pieces) and all(_parse_atom(p).core == "state:modified" for p in pieces)
 
 
+def unknown_names(selection: SelectionResult) -> list[str]:
+    """The selectors that name one model, and there is no such model.
+
+    A wildcard, a tag or ``state:modified`` may match nothing and be right.
+    """
+    return [
+        selector for selector, matched in selection.matched.items()
+        if not matched and (name := strip_graph_operators(selector)[2]) and not any(c in name for c in "*?[:,")
+    ]
+
+
 def select_models(
     selectors: list[str] | str | None,
     models: list[SQLModel],

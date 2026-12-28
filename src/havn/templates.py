@@ -106,6 +106,12 @@ SAMPLE_FILES = frozenset({
     "contracts/quality.yml",
     "notebooks/explore.dpnb",
 })
+# What it writes where a project keeps files of its own from the start.
+SAMPLE_JOBS_AND_TESTS = frozenset({
+    "orchestration/full-refresh.yml",
+    "orchestration/incremental.yml",
+    "tests/unit/top_earthquakes.yml",
+})
 SAMPLE_CLEARED_DIRS = ("ingest", "transform", "export", "macros", "seeds", "contracts", "notebooks")
 
 

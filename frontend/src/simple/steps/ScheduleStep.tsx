@@ -4,7 +4,7 @@ import StepShell, { type StepProps } from "./StepShell";
 
 export default function ScheduleStep(p: StepProps) {
   const { t } = useCopy();
-  const { options, timezone } = p.step.props;
+  const { options, timezone, scheduler_runs } = p.step.props;
   const [selected, setSelected] = useState<string>(p.step.props.selected);
   return (
     <StepShell {...p} notReady={!selected} answer={() => ({ values: { selected } })}>
@@ -19,6 +19,7 @@ export default function ScheduleStep(p: StepProps) {
       </fieldset>
       {p.fieldErrors.selected && <p className="sv-field-error">{p.fieldErrors.selected}</p>}
       <p className="sv-small">{t("schedule.zone", { zone: timezone })}</p>
+      {scheduler_runs === false && selected !== "manual" && <p className="sv-small">{t("auto.asleep")}</p>}
     </StepShell>
   );
 }

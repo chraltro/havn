@@ -695,6 +695,54 @@ const RETRY_BACKOFF = [1000, 2000, 4000];
 
 let authToken: string | null = localStorage.getItem("havn_token") || null;
 
+const SIGNED_OUT = "Authentication required";
+/** ``ended``: somebody was signed in, and the server no longer knows them. */
+let session: "none" | "open" | "ended" = "none";
+let back: { again: Promise<void>; signedIn: () => void } | null = null;
+
+/** Resolves when the person whose session ended has signed in again. Rejects when the caller gives up first. */
+function signedInAgain(signal?: AbortSignal | null): Promise<void> {
+  if (!back) {
+    let signedIn = () => {};
+    back = { again: new Promise<void>((resolve) => (signedIn = resolve)), signedIn };
+  }
+  const { again } = back;
+  if (!signal) return again;
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(new DOMException("Aborted", "AbortError"));
+    if (signal.aborted) return stop();
+    signal.addEventListener("abort", stop, { once: true });
+    again.then(() => {
+      signal.removeEventListener("abort", stop);
+      resolve();
+    });
+  });
+}
+
+/** The server refused ``sent``. Whoever signed in after it was sent keeps their session. */
+function refused(sent: string | null) {
+  if (authToken !== sent) return;
+  authToken = null;
+  localStorage.removeItem("havn_token");
+  if (session === "open") session = "ended";
+  window.dispatchEvent(new Event("havn_auth_required"));
+}
+
+/** ``fetch`` of a path under /api as whoever is signed in. A session that ends holds it until they are back. */
+export async function signedFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  for (;;) {
+    if (session === "ended") await signedInAgain(init.signal);
+    const sent = authToken;
+    const res = await fetch(`${BASE}${path}`, {
+      ...init,
+      headers: { ...(init.headers as Record<string, string>), ...(sent ? { Authorization: `Bearer ${sent}` } : {}) },
+    });
+    if (res.status !== 401) return res;
+    refused(sent);
+    if (session === "none") throw new Error(SIGNED_OUT);
+  }
+}
+
 /** Parse an error response into a human-readable message */
 async function parseErrorResponse(res: Response, path: string): Promise<string> {
   const status = res.status;
@@ -771,9 +819,17 @@ interface RequestOptions extends RequestInit {
 /** Endpoints that need a longer timeout (e.g. diff can scan many models). */
 const LONG_TIMEOUT_PATHS = ["/diff", "/transform", "/stream/", "/query", "/contracts", "/docs/", "/unit-tests", "/ask", "/changesets"];
 
-function getTimeoutForPath(path: string): number {
+const LONG_TIMEOUT_MS = 300000; // 5 minutes
+
+/**
+ * How long to wait for an answer. What changes something is waited for: the
+ * server goes on with an import or a sync whether or not anyone listens, and
+ * "timed out" would be told of work that then succeeds.
+ */
+function timeoutFor(method: string | undefined, path: string): number {
+  if (!isRetryable(method, undefined) && !path.startsWith("/auth/")) return LONG_TIMEOUT_MS;
   if (LONG_TIMEOUT_PATHS.some((p) => path.startsWith(p) || path === p)) {
-    return 300000; // 5 minutes
+    return LONG_TIMEOUT_MS;
   }
   return REQUEST_TIMEOUT_MS;
 }
@@ -840,7 +896,36 @@ export async function request<T = unknown>(path: string, options: RequestOptions
   return asked<T>(path, options).finally(tell);
 }
 
-async function asked<T>(path: string, options: RequestOptions): Promise<T> {
+/* Reads asked for while nobody is signed in. A page that asks every few seconds is to ask once when they are back. */
+const held = new Map<string, Promise<unknown>>();
+
+function asked<T>(path: string, options: RequestOptions): Promise<T> {
+  const own = path.startsWith("/auth/") || path === "/simple/config";
+  const reads = !options.method || options.method.toUpperCase() === "GET";
+  if (session !== "ended" || own || !reads || options.signal) return whileSignedIn<T>(path, options, own);
+  let waiting = held.get(path);
+  if (!waiting) {
+    waiting = whileSignedIn<T>(path, options, own);
+    held.set(path, waiting);
+    const done = () => held.delete(path);
+    waiting.then(done, done);
+  }
+  return waiting as Promise<T>;
+}
+
+/** Ask, and where the session ends meanwhile, ask again when the same person is back. ``own`` is for what the sign-in itself asks. */
+async function whileSignedIn<T>(path: string, options: RequestOptions, own: boolean): Promise<T> {
+  for (;;) {
+    if (session === "ended" && !own) await signedInAgain(options.signal);
+    try {
+      return await askedOnce<T>(path, options);
+    } catch (e) {
+      if (own || session === "none" || (e as Error).message !== SIGNED_OUT) throw e;
+    }
+  }
+}
+
+async function askedOnce<T>(path: string, options: RequestOptions): Promise<T> {
   if (!options.signal && !options.accept && (!options.method || options.method.toUpperCase() === "GET")) {
     const early = takeAhead(path);
     if (early) {
@@ -856,13 +941,14 @@ async function asked<T>(path: string, options: RequestOptions): Promise<T> {
     "Content-Type": "application/json",
     ...(fetchOptions.headers as Record<string, string> || {}),
   };
+  const sentToken = authToken;
   if (authToken) {
     headers["Authorization"] = `Bearer ${authToken}`;
   }
 
   const canRetry = isRetryable(fetchOptions.method, retryable);
   let lastError: Error | null = null;
-  const timeoutMs = ownTimeout ?? getTimeoutForPath(path);
+  const timeoutMs = ownTimeout ?? timeoutFor(fetchOptions.method, path);
 
   for (let attempt = 0; attempt <= (canRetry ? MAX_RETRIES : 0); attempt++) {
     // Wait before retry (skip first attempt)
@@ -897,10 +983,10 @@ async function asked<T>(path: string, options: RequestOptions): Promise<T> {
 
       // 401 — auth required, don't retry
       if (res.status === 401) {
-        authToken = null;
-        localStorage.removeItem("havn_token");
-        window.dispatchEvent(new Event("havn_auth_required"));
-        throw new Error("Authentication required");
+        // A wrong password ends no session.
+        if (path === "/auth/login") throw new Error(await parseErrorResponse(res, path));
+        refused(sentToken);
+        throw new Error(SIGNED_OUT);
       }
 
       if (accept?.includes(res.status)) {
@@ -915,9 +1001,11 @@ async function asked<T>(path: string, options: RequestOptions): Promise<T> {
 
       // 5xx — server error, retry if allowed
       if (res.status >= 500) {
+        const told = (res.headers.get("content-type") || "").includes("json");
         const msg = await parseErrorResponse(res, path);
         lastError = Object.assign(new Error(msg), { status: res.status });
-        if (canRetry && attempt < MAX_RETRIES) continue;
+        // A server that says what is wrong says the same again in a second.
+        if (canRetry && attempt < MAX_RETRIES && !(told && res.status === 500)) continue;
         throw lastError;
       }
 
@@ -931,7 +1019,7 @@ async function asked<T>(path: string, options: RequestOptions): Promise<T> {
       if (existingSignal?.aborted) throw error;
 
       // Don't retry auth errors or client errors
-      if (error.message === "Authentication required" ||
+      if (error.message === SIGNED_OUT || error.message === "Invalid credentials" ||
           (error.message && error.message.startsWith("Validation error")) ||
           (error.message && error.message.startsWith("Not found:")) ||
           (error.message && error.message.startsWith("Rate limited"))) {
@@ -973,6 +1061,15 @@ export const api = {
     else localStorage.removeItem("havn_token");
   },
   getToken: () => authToken,
+  /** Somebody is signed in: what waited for them goes on. */
+  sessionOpened: () => {
+    session = "open";
+    back?.signedIn();
+    back = null;
+  },
+  sessionClosed: () => {
+    session = "none";
+  },
   getAuthStatus: () => request<AuthStatus>("/auth/status"),
   login: (username: string, password: string) =>
     request<LoginResult>("/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
@@ -1141,11 +1238,8 @@ export const api = {
     onEvent: (event: string, data: Record<string, unknown>) => void,
   ): { abort: () => void; done: Promise<void> } => {
     const controller = new AbortController();
-    const url = `${BASE}/stream/events?from_event=${fromEvent}`;
-    const headers: Record<string, string> = {};
-    if (authToken) headers["Authorization"] = `Bearer ${authToken}`;
 
-    const done = fetch(url, { signal: controller.signal, headers })
+    const done = signedFetch(`/stream/events?from_event=${fromEvent}`, { signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) {
           const text = await res.text();
@@ -1211,19 +1305,11 @@ export const api = {
       body: JSON.stringify({ sql, ...(params && Object.keys(params).length ? { params } : {}) }),
     }),
   exportCsv: async (sql: string, params?: QueryParams) => {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (authToken) headers["Authorization"] = `Bearer ${authToken}`;
-    const res = await fetch("/api/query/export-csv", {
+    const res = await signedFetch("/query/export-csv", {
       method: "POST",
-      headers,
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ sql, ...(params && Object.keys(params).length ? { params } : {}) }),
     });
-    if (res.status === 401) {
-      authToken = null;
-      localStorage.removeItem("havn_token");
-      window.dispatchEvent(new Event("havn_auth_required"));
-      throw new Error("Authentication required");
-    }
     // The same readable message as every other call, not the raw JSON body.
     if (!res.ok) throw new Error(await parseErrorResponse(res, "/query/export-csv"));
     // The mark in front tells Excel the letters are UTF-8.
@@ -1343,10 +1429,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ connector_type, config }),
     }),
-  setupConnector: (connector_type: string, connection_name: string, config: Record<string, unknown>, tables: string[], target_schema: string, schedule?: string) =>
+  setupConnector: (connector_type: string, connection_name: string, config: Record<string, unknown>, tables: string[], target_schema: string, schedule?: string, replace = false) =>
     request("/connectors/setup", {
       method: "POST",
-      body: JSON.stringify({ connector_type, connection_name, config, tables, target_schema, schedule }),
+      body: JSON.stringify({ connector_type, connection_name, config, tables, target_schema, schedule, replace }),
     }),
   regenerateConnector: (connection_name: string, config?: Record<string, unknown>) =>
     request(`/connectors/regenerate/${connection_name}`, {
@@ -1410,21 +1496,13 @@ export const api = {
   uploadFile: async (file: File) => {
     const formData = new FormData();
     formData.append("file", file);
-    const headers: Record<string, string> = {};
-    if (authToken) headers["Authorization"] = `Bearer ${authToken}`;
 
     const timeoutController = new AbortController();
-    const timeoutId = setTimeout(() => timeoutController.abort(), REQUEST_TIMEOUT_MS);
+    const timeoutId = setTimeout(() => timeoutController.abort(), LONG_TIMEOUT_MS);
 
     try {
-      const res = await fetch(`${BASE}/upload`, { method: "POST", body: formData, headers, signal: timeoutController.signal });
+      const res = await signedFetch("/upload", { method: "POST", body: formData, signal: timeoutController.signal });
       clearTimeout(timeoutId);
-      if (res.status === 401) {
-        authToken = null;
-        localStorage.removeItem("havn_token");
-        window.dispatchEvent(new Event("havn_auth_required"));
-        throw new Error("Authentication required");
-      }
       if (!res.ok) {
         const msg = await parseErrorResponse(res, "/upload");
         throw new Error(msg);
@@ -1434,7 +1512,7 @@ export const api = {
       clearTimeout(timeoutId);
       const error = err as Error;
       if (error.name === "AbortError") {
-        throw new Error("Request timed out after 30 seconds");
+        throw new Error(`Request timed out after ${LONG_TIMEOUT_MS / 1000} seconds`);
       }
       if (error instanceof TypeError) {
         throw new Error("Network error: Unable to reach the server. Check that havn is running.");
@@ -1496,9 +1574,7 @@ export const api = {
 
   /** A PDF, picture or web page an export preview made, as the signed-in user. */
   exportKeptFile: async (token: string, file: string) => {
-    const headers: Record<string, string> = {};
-    if (authToken) headers["Authorization"] = `Bearer ${authToken}`;
-    const res = await fetch(`${BASE}/exports/previews/${encodeURIComponent(token)}/${encodeURIComponent(file)}`, { headers });
+    const res = await signedFetch(`/exports/previews/${encodeURIComponent(token)}/${encodeURIComponent(file)}`);
     if (!res.ok) throw new Error(await parseErrorResponse(res, "/exports/previews"));
     return res.blob();
   },
@@ -1724,10 +1800,10 @@ export const api = {
 
   // Dashboard widget queries
   // `period` is the dashboard's period for widgets that follow one: last12, this_year, last_year, all or YYYY-MM.
-  queryWidget: (dashboardId: string, widgetId: string, filters: Record<string, unknown> = {}, parameters: Record<string, unknown> = {}, period?: string | null): Promise<WidgetQueryResult> =>
+  queryWidget: (dashboardId: string, widgetId: string, filters: Record<string, unknown> = {}, parameters: Record<string, unknown> = {}, period?: string | null, draft?: Record<string, unknown>): Promise<WidgetQueryResult> =>
     request(`/dashboards/${dashboardId}/widgets/${widgetId}/query`, {
       method: "POST",
-      body: JSON.stringify({ filters, parameters, ...(period ? { period } : {}) }),
+      body: JSON.stringify({ filters, parameters, ...(period ? { period } : {}), ...(draft ? { draft } : {}) }),
     }),
   queryDashboardBatch: (dashboardId: string, filters: Record<string, unknown> = {}, parameters: Record<string, unknown> = {}, period?: string | null, { widgets, fresh }: { widgets?: string[]; fresh?: boolean } = {}) =>
     request<{ results: Record<string, WidgetQueryResult> }>(`/dashboards/${dashboardId}/query-batch`, {
@@ -1775,9 +1851,7 @@ export const api = {
   previewReport: (id: string) =>
     request<ReportPreview>(`/reports/${encodeURIComponent(id)}/preview`, { method: "POST" }),
   downloadReport: async (id: string, format: "pdf" | "png" | "html") => {
-    const headers: Record<string, string> = {};
-    if (authToken) headers["Authorization"] = `Bearer ${authToken}`;
-    const res = await fetch(`${BASE}/reports/${encodeURIComponent(id)}/render?format=${format}`, { headers });
+    const res = await signedFetch(`/reports/${encodeURIComponent(id)}/render?format=${format}`);
     if (!res.ok) {
       let detail = res.statusText;
       try { detail = (await res.json()).detail || detail; } catch { /* not JSON */ }
@@ -1888,9 +1962,7 @@ export const api = {
     ),
   getPrReviewPrompt: async (id: string): Promise<string> => {
     // Plain-text endpoint — bypass the JSON wrapper
-    const res = await fetch(`/api/prs/${encodeURIComponent(id)}/review-prompt`, {
-      headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
-    });
+    const res = await signedFetch(`/prs/${encodeURIComponent(id)}/review-prompt`);
     if (!res.ok) throw new Error(`Failed to load review prompt: ${res.status}`);
     return await res.text();
   },
@@ -1935,15 +2007,11 @@ export const api = {
   cancelResourceTask: (taskId: string) =>
     request(`/resources/cancel/${encodeURIComponent(taskId)}`, { method: "POST" }),
   streamResources: (onSnapshot: (snap: ResourceSnapshot) => void, signal?: AbortSignal) => {
-    const url = `${BASE}/resources/stream`;
-    const headers: Record<string, string> = {};
-    const token = authToken;
-    if (token) headers["Authorization"] = `Bearer ${token}`;
     const ctrl = new AbortController();
     if (signal) signal.addEventListener("abort", () => ctrl.abort());
     (async () => {
       try {
-        const resp = await fetch(url, { headers, signal: ctrl.signal });
+        const resp = await signedFetch("/resources/stream", { signal: ctrl.signal });
         if (!resp.body) return;
         const reader = resp.body.getReader();
         const decoder = new TextDecoder();
@@ -1983,8 +2051,6 @@ export const api = {
     request(`/live/models/${encodeURIComponent(model)}/refresh`, { method: "POST" }),
   /** Follow GET /live/events (SSE). Calls onEvent(type, data); returns a stop function. */
   streamLiveEvents: (onEvent: (type: string, data: any, id?: number) => void, signal?: AbortSignal) => {
-    const headers: Record<string, string> = {};
-    if (authToken) headers["Authorization"] = `Bearer ${authToken}`;
     const ctrl = new AbortController();
     if (signal) signal.addEventListener("abort", () => ctrl.abort());
     (async () => {
@@ -1993,7 +2059,7 @@ export const api = {
       // server restarts, and a live view should simply carry on.
       for (let attempt = 0; !ctrl.signal.aborted; attempt++) {
         try {
-          const resp = await fetch(`${BASE}/live/events?after=${after}`, { headers, signal: ctrl.signal });
+          const resp = await signedFetch(`/live/events?after=${after}`, { signal: ctrl.signal });
           if (!resp.body) return;
           attempt = 0;
           const reader = resp.body.getReader();

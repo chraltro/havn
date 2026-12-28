@@ -410,12 +410,16 @@ puts it on the one there is, or asks which when there are several. The rest is
 done on the dashboard itself, after "Change": show a tile as a figure, a line,
 columns, bars, a pie or a table, or split by name over time, among the forms its
 answer can be drawn in. Choose whether it is per day, week, month, quarter or
-year and how many rows it shows, make it narrow or wide, give it another name,
+year and how many rows a table shows, make it narrow or wide, give it another name,
 remove it, and move it by dragging or with the arrow buttons. Bars, a pie and a
 table can be put in order: largest first, smallest first or by name.
-"Appearance" opens a list of what the chart shows, with a colour to choose for
-each, a box for writing the numbers in the chart, and smaller or larger text. Every change is saved as
-it is made. A form the numbers cannot take is drawn as the nearest one, and the
+Press a mark in a chart to keep its label on the page: the name, the number in
+full and its share of the total. Press "Other" to see what is in it.
+Choose how many names a chart shows: as many as fit, any number, or all.
+"Customize" opens the rest: whether the names not shown are added together as
+"Other" or left out, the order, a colour for each name and for "Other", a box
+for writing the numbers in the chart, and smaller or larger text. Every change
+is saved as it is made. A form the numbers cannot take is drawn as the nearest one, and the
 tile says why: a pie of numbers below zero stands as bars. A dashboard that
 starts empty stays open for the next answer until "Done".
 
@@ -902,8 +906,9 @@ that report.
 days. It shows the frozen report and runs no query. Only a hash of the key is
 stored, so copy the link when it is made. A link can be withdrawn at any time,
 and the report lists every link with how many times it was opened. A name from a
-column that is hidden from the language model is masked for whoever has a link,
-in the tables and in what is written.
+column that has a mask, or is hidden from the language model, is masked for
+whoever has a link, in the tables and in what is written. A chart with one bar or
+line per name is left out, and the table is shown instead.
 `sharing.public_links: false` in `project.yml` turns these links off together
 with public dashboards, and `sharing.max_public_link_days` caps how long they
 last. Set `reports.base_url` when havn is behind another address than the one

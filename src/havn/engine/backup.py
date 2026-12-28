@@ -559,6 +559,8 @@ def verify_backup(backup_path: Path, project_dir: Path | None = None) -> dict[st
     """
     if not backup_path.exists():
         raise BackupError(f"Backup file not found: {backup_path}")
+    if not backup_path.is_file():
+        raise BackupError(f"{backup_path} is a folder. Name the backup file in it.")
 
     sha256 = _compute_sha256(backup_path)
     entry = _manifest_entry_for(backup_path, project_dir)

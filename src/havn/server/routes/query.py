@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from havn.server.deps import (
+    PageLimit,
     DbConnReadOnly,
     _govern,
     _require_permission,
@@ -139,7 +140,7 @@ def profile_query(request: Request, req: ExplainRequest, conn: DbConnReadOnly) -
 
 
 @router.get("/api/metrics/slow-queries")
-def get_slow_queries(request: Request, conn: DbConnReadOnly, limit: int = 50) -> list[dict]:
+def get_slow_queries(request: Request, conn: DbConnReadOnly, limit: PageLimit = 50) -> list[dict]:
     """Return recent slow queries from _havn.slow_queries.
 
     For an administrator: the list is of everybody's queries, with the values they typed.

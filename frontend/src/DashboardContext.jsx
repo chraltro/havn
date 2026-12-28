@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { api } from "./api";
+import { choosePeriod, chosenPeriod } from "./chosenPeriod";
 import { hasQuery } from "./widgetSource";
 
 const DashboardContext = createContext(null);
@@ -41,6 +42,10 @@ export function DashboardProvider({ children }) {
   const [parameters, setParameters] = useState({});
   // The dates widgets that follow a period are read in; empty is the dashboard's own.
   const [period, setPeriod] = useState("");
+  const choose = useCallback((id, next) => {
+    choosePeriod(id, next);
+    setPeriod(next);
+  }, []);
   const [autoRefresh, setAutoRefresh] = useState(0);
   const refreshTimerRef = useRef(null);
 
@@ -109,7 +114,10 @@ export function DashboardProvider({ children }) {
         defaults[p.name] = p.default ?? "";
       }
       // The same dashboard read again keeps its widgets mounted, and they are filled by the batch.
-      if (shownRef.current?.id !== full.id) setPeriod("");
+      if (shownRef.current?.id !== full.id) {
+        const last = chosenPeriod(full.id);
+        setPeriod(!last || last === (full.settings?.period || "last12") ? "" : last);
+      }
       openedWithRef.current = shownRef.current?.id === full.id ? null : defaults;
       setParameters(defaults);
       // Initialize saved views
@@ -475,6 +483,7 @@ export function DashboardProvider({ children }) {
       name,
       filters: { ...globalFilters },
       parameters: { ...parameters },
+      period,
       created_at: new Date().toISOString(),
     };
     const updated = [...savedViews, view];
@@ -486,7 +495,7 @@ export function DashboardProvider({ children }) {
       setSavedViews(prev => prev.filter(v => v.id !== view.id));
       reportError("Couldn't save the view", e);
     }
-  }, [dashboard, globalFilters, parameters, savedViews, reportError, write]);
+  }, [dashboard, globalFilters, parameters, period, savedViews, reportError, write]);
 
   const loadView = useCallback((viewId) => {
     const view = savedViews.find(v => v.id === viewId);
@@ -497,7 +506,9 @@ export function DashboardProvider({ children }) {
     if (view.parameters) {
       setParameters(view.parameters);
     }
-  }, [savedViews]);
+    // Views saved before they had a period leave it as it is.
+    if (view.period !== undefined) choose(dashboard.id, view.period);
+  }, [dashboard, savedViews, choose]);
 
   const deleteView = useCallback(async (viewId) => {
     if (!dashboard) return;
@@ -525,7 +536,7 @@ export function DashboardProvider({ children }) {
     widgetData,
     parameters,
     period,
-    setPeriod,
+    setPeriod: (next) => choose(dashboard.id, next),
     autoRefresh,
     setAutoRefresh,
     loadDashboard,

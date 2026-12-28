@@ -116,7 +116,7 @@ export default function Home() {
           onAsk={(ask) => start("new_question", { ask })}
         />
       ) : (
-        <Heading name={t("home.title")} hidden={!data.answers.length} tab="havn">
+        <Heading name={t("home.title")} hidden={!!data.answers.length} tab="havn">
           {data.answers.length ? undefined : t("home.no_answers_reader")}
         </Heading>
       )}

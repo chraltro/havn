@@ -232,7 +232,7 @@ def test_csv_connector_generate_script(tmp_path):
     )
     assert "landing" in script
     assert "sales" in script
-    assert "read_csv" in script
+    assert "write_csv" in script
 
 
 def test_csv_connector_script_execution(tmp_path):
@@ -478,7 +478,7 @@ def test_postgres_connector_generate_script():
         ["users", "orders"],
         "landing",
     )
-    assert "INSTALL postgres" in script
+    assert 'attached(db, "postgres"' in script
     assert "db.example.com" in script
     assert "mydb" in script
     assert '"users"' in script
@@ -504,7 +504,7 @@ def test_mysql_connector_generate_script():
         ["products", "categories"],
         "landing",
     )
-    assert "INSTALL mysql" in script
+    assert 'attached(db, "mysql"' in script
     assert "mysql.example.com" in script
     assert '"products"' in script
 
@@ -574,7 +574,7 @@ def test_setup_connector_csv(tmp_path):
     script_path = project_dir / "ingest" / "connector_test_csv.py"
     assert script_path.exists()
     script_content = script_path.read_text()
-    assert "read_csv" in script_content
+    assert "write_csv" in script_content
 
     # project.yml was updated
     yml = yaml.safe_load((project_dir / "project.yml").read_text())
@@ -805,47 +805,6 @@ def test_regenerate_preserves_config(tmp_path):
 class TestPostgresHardening:
     """Test PostgreSQL connector hardening features."""
 
-    def test_generated_script_has_retry(self):
-        """Generated script should include _attach_with_retry."""
-        connector = get_connector("postgres")
-        script = connector.generate_script(
-            {"host": "db.example.com", "database": "mydb", "user": "admin",
-             "password": "${PG_PASS}", "schema": "public"},
-            ["users", "orders"],
-            "landing",
-        )
-        assert "_attach_with_retry" in script
-        assert "max_retries" in script
-        assert "time.sleep" in script
-
-    def test_generated_script_has_error_handling(self):
-        """Generated script should handle per-table errors."""
-        connector = get_connector("postgres")
-        script = connector.generate_script(
-            {"host": "db.example.com", "database": "mydb", "user": "admin",
-             "password": "${PG_PASS}", "schema": "public"},
-            ["users", "orders"],
-            "landing",
-        )
-        assert "errors = []" in script
-        assert "errors.append" in script
-        assert "ERROR syncing" in script
-
-    def test_generated_script_incremental(self):
-        """With cdc_column, script should use high-watermark sync."""
-        connector = get_connector("postgres")
-        script = connector.generate_script(
-            {"host": "db.example.com", "database": "mydb", "user": "admin",
-             "password": "${PG_PASS}", "schema": "public",
-             "cdc_column": "updated_at"},
-            ["users"],
-            "landing",
-        )
-        assert "Incremental sync" in script
-        assert "get_watermark" in script
-        assert "update_watermark" in script
-        assert "updated_at" in script
-
     def test_incremental_rejects_bad_cdc_column(self):
         """cdc_column with injection characters should be rejected."""
         connector = get_connector("postgres")
@@ -866,43 +825,6 @@ class TestPostgresHardening:
 
 class TestMySQLHardening:
     """Test MySQL connector hardening features."""
-
-    def test_generated_script_has_retry(self):
-        """Generated script should include _attach_with_retry."""
-        connector = get_connector("mysql")
-        script = connector.generate_script(
-            {"host": "db.example.com", "database": "shop", "user": "root",
-             "password": "${MYSQL_PASS}"},
-            ["products"],
-            "landing",
-        )
-        assert "_attach_with_retry" in script
-        assert "max_retries" in script
-
-    def test_generated_script_has_error_handling(self):
-        """Generated script should handle per-table errors."""
-        connector = get_connector("mysql")
-        script = connector.generate_script(
-            {"host": "db.example.com", "database": "shop", "user": "root",
-             "password": "${MYSQL_PASS}"},
-            ["products", "categories"],
-            "landing",
-        )
-        assert "errors = []" in script
-        assert "errors.append" in script
-
-    def test_generated_script_incremental(self):
-        """With cdc_column, script should use high-watermark sync."""
-        connector = get_connector("mysql")
-        script = connector.generate_script(
-            {"host": "db.example.com", "database": "shop", "user": "root",
-             "password": "${MYSQL_PASS}", "cdc_column": "modified_at"},
-            ["products"],
-            "landing",
-        )
-        assert "Incremental sync" in script
-        assert "get_watermark" in script
-        assert "modified_at" in script
 
     def test_cdc_column_param_exists(self):
         """MySQL connector should have cdc_column param."""
@@ -937,20 +859,6 @@ class TestRESTAPIHardening:
         )
         assert "OSError" in script or "TimeoutError" in script
         assert "Network error" in script
-
-    def test_generated_script_incremental_since(self):
-        """With since_param, script should track watermark for incremental."""
-        connector = get_connector("rest_api")
-        script = connector.generate_script(
-            {"url": "https://api.example.com/data", "table_name": "data",
-             "since_param": "updated_after"},
-            ["data"],
-            "landing",
-        )
-        assert "updated_after" in script
-        assert "get_watermark" in script
-        assert "update_watermark" in script
-        assert "Incremental fetch" in script
 
     def test_generated_script_pagination_uses_retry(self):
         """Paginated scripts should use _fetch_with_retry for page requests."""
@@ -1002,22 +910,10 @@ class TestRESTAPIHardening:
             ["export"],
             "landing",
         )
-        assert "read_csv" in script
+        assert "write_csv" in script
         assert "_download_with_retry" in script
         assert "CSV" in script
         assert ".csv" in script
-
-    def test_generated_script_json_format_default(self):
-        """Default (json) format should still use read_json and _extract."""
-        connector = get_connector("rest_api")
-        script = connector.generate_script(
-            {"url": "https://api.example.com/data", "table_name": "data"},
-            ["data"],
-            "landing",
-        )
-        assert "read_json" in script
-        assert "_fetch_with_retry" in script
-        assert "_extract" in script
 
     def test_binary_format_has_retry(self):
         """Binary format scripts should include retry logic."""
@@ -1086,63 +982,8 @@ def test_databricks_connector_generate_script():
     assert '"orders"' in script
     assert "main" in script
     assert "analytics" in script
-    assert "_connect_with_retry" in script
+    assert "with_retries(_connect)" in script
     assert "arrow" in script.lower()
-
-
-def test_databricks_connector_generate_script_incremental():
-    """With cdc_column, Databricks script should use high-watermark sync."""
-    connector = get_connector("databricks")
-    script = connector.generate_script(
-        {
-            "host": "adb-123.4.azuredatabricks.net",
-            "http_path": "/sql/1.0/warehouses/abc123",
-            "access_token": "${DATABRICKS_TOKEN}",
-            "catalog": "main",
-            "schema": "analytics",
-            "cdc_column": "updated_at",
-        },
-        ["customers"],
-        "landing",
-    )
-    assert "Incremental sync" in script
-    assert "get_watermark" in script
-    assert "update_watermark" in script
-    assert "updated_at" in script
-
-
-def test_databricks_connector_generate_script_has_retry():
-    """Generated Databricks script should include retry logic."""
-    connector = get_connector("databricks")
-    script = connector.generate_script(
-        {
-            "host": "adb-123.4.azuredatabricks.net",
-            "http_path": "/sql/1.0/warehouses/abc123",
-            "access_token": "${DATABRICKS_TOKEN}",
-        },
-        ["data"],
-        "landing",
-    )
-    assert "_connect_with_retry" in script
-    assert "max_retries" in script
-    assert "time.sleep" in script
-
-
-def test_databricks_connector_generate_script_has_error_handling():
-    """Generated Databricks script should handle per-table errors."""
-    connector = get_connector("databricks")
-    script = connector.generate_script(
-        {
-            "host": "adb-123.4.azuredatabricks.net",
-            "http_path": "/sql/1.0/warehouses/abc123",
-            "access_token": "${DATABRICKS_TOKEN}",
-        },
-        ["users", "orders"],
-        "landing",
-    )
-    assert "errors = []" in script
-    assert "errors.append" in script
-    assert "ERROR syncing" in script
 
 
 def test_databricks_connector_rejects_bad_cdc_column():

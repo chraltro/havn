@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useRef, type Ref } from "react";
-import { cartesian, combo, boxes, fits, histogram, lyingBars, lyingHeight, waterfall } from "./Cartesian";
+import { cartesian, combo, boxes, fits, histogram, lyingBars, lyingHeight, lyingStill, waterfall } from "./Cartesian";
 import { analyzeColumns, plotted } from "./columns";
 import type { Locale } from "./format";
+import type { Left } from "./fold";
 import Frame, { type Drawing } from "./Frame";
 import { bullet, gauge, progress, radar, sparkline } from "./Meters";
 import type { Input } from "./plot";
@@ -51,12 +52,17 @@ export interface ChartProps {
   x?: number;
   y?: number[];
   config?: ChartConfig | null;
+  /** The word for the piece that holds the names not shown, and what it is made of. */
+  rest?: string | null;
+  left?: Left | null;
   /** What the numbers are, for a reader who cannot see the chart. */
   name?: string;
   locale?: Locale;
   /** In pixels. With `fill` it is the least, and the chart takes the room its frame has. */
   height?: number;
   fill?: boolean;
+  /** On a screen nobody scrolls: a list too long for its room is cut there, and says so. */
+  still?: boolean;
   /** Size of the text in pixels, before the widget's own `textSize` makes it smaller or larger. */
   text?: number;
   print?: number;
@@ -68,7 +74,7 @@ export interface ChartProps {
 const NOTHING: ChartConfig = {};
 
 /** Any chart a dashboard can hold, from the rows of its query. */
-export default function Chart({ type, columns, rows, x, y, config, name = "", locale = "en", height = 240, fill = false, text: usual = 12.5, print, onPick, svg }: ChartProps) {
+export default function Chart({ type, columns, rows, x, y, config, rest, left, name = "", locale = "en", height = 240, fill = false, still, text: usual = 12.5, print, onPick, svg }: ChartProps) {
   const slots = useRef(new Map<string, number>());
   const look = config ?? NOTHING;
   const scale = textScale(look.textSize);
@@ -90,14 +96,18 @@ export default function Chart({ type, columns, rows, x, y, config, name = "", lo
       num: numbers(locale, look),
       name,
       text,
+      rest,
+      left,
       paint: (names) => {
         if (names.length === 1) return (n) => oneColor(look, n);
         const colors = colorsOf(look, slots.current, names);
         return (n) => colors.get(n) ?? "var(--hv-rest)";
       },
     };
-  }, [columns, rows, x, y, kind, look, locale, name, text]);
-  const draw = useCallback((w: number, h: number) => (columns.length && rows.length ? DRAW[kind](input, w, h) : word(locale, "no_data")), [columns, rows, kind, input, locale]);
+  }, [columns, rows, x, y, kind, look, locale, name, text, rest, left]);
+  const lies = kind === "hbar";
+  const how = lies && still && fill ? lyingStill : DRAW[kind];
+  const draw = useCallback((w: number, h: number) => (columns.length && rows.length ? how(input, w, h) : word(locale, "no_data")), [columns, rows, how, input, locale]);
   return (
     <Frame
       draw={draw}
@@ -106,7 +116,8 @@ export default function Chart({ type, columns, rows, x, y, config, name = "", lo
       legend={look.showLegend}
       height={height}
       fill={fill}
-      need={kind === "hbar" ? lyingHeight(input) : 0}
+      need={lies ? lyingHeight(input) : 0}
+      close={lies && how !== lyingStill ? lyingHeight(input, true) : 0}
       text={text}
       scale={scale}
       print={print}

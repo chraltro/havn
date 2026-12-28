@@ -101,6 +101,8 @@ def _safe_project_path(project_dir: Path, rel_path: str) -> Path:
     """
     if not rel_path or rel_path.strip() in ("", ".", ".."):
         raise HTTPException(400, "Invalid file path")
+    if "\x00" in rel_path:
+        raise HTTPException(400, "Invalid file path")
     project_root = project_dir.resolve()
     full = (project_dir / rel_path).resolve()
     try:
@@ -111,6 +113,18 @@ def _safe_project_path(project_dir: Path, rel_path: str) -> Path:
     if any(part.startswith(".") for part in rel_parts):
         raise HTTPException(403, "Access to dotfiles is not allowed")
     return full
+
+
+def _refuse_broken_project_file(project_dir: Path, full_path: Path, content: str) -> None:
+    """400 for a project.yml havn could not start with, saying what is wrong in it."""
+    from havn.config import ProjectConfigError, check_project_text
+
+    if full_path != project_dir.resolve() / "project.yml":
+        return
+    try:
+        check_project_text(project_dir, content)
+    except ProjectConfigError as e:
+        raise HTTPException(400, f"Not saved. {e}") from e
 
 
 # A DuckDB database or its WAL by name: warehouse.duckdb, x.duckdb.wal,
@@ -314,6 +328,9 @@ def save_files(request: Request, req: BatchSaveRequest) -> dict:
             },
         )
 
+    for resolved, path in seen.items():
+        _refuse_broken_project_file(project_dir, resolved, next(i.content for i in req.files if i.path == path))
+
     from havn.engine.rename import RenameError, write_files_atomically
 
     contents = {item.path: item.content for item in req.files}
@@ -419,6 +436,7 @@ def save_file(request: Request, file_path: str, req: SaveFileRequest) -> dict:
                     "current_hash": current_hash,
                 },
             )
+    _refuse_broken_project_file(project_dir, full_path, req.content)
     full_path.parent.mkdir(parents=True, exist_ok=True)
     full_path.write_text(req.content, encoding="utf-8")
     _audit_file_action(request, user, "file_edit", file_path)
@@ -440,6 +458,8 @@ def move_file(request: Request, file_path: str, req: MoveFileRequest) -> dict:
         raise HTTPException(404, f"File not found: {file_path}")
     if not src.is_file():
         raise HTTPException(400, "Not a file")
+    if src == project_dir.resolve() / "project.yml":
+        raise HTTPException(400, "project.yml has to stay where it is: it is what makes this folder a project")
     if dst.exists():
         raise HTTPException(409, f"Destination already exists: {req.destination}")
     # Moving the warehouse or a backup away loses data as surely as deleting

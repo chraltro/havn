@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from havn.server.deps import (
+    PageLimit,
     DbConn,
     DbConnReadOnly,
     _get_config,
@@ -105,7 +106,7 @@ def run_check(request: Request, conn: DbConn) -> dict:
 
 
 @router.get("/api/sentinel/diffs")
-def get_diffs(request: Request, limit: int = 50) -> list[dict]:
+def get_diffs(request: Request, limit: PageLimit = 50) -> list[dict]:
     """Get recent schema diffs."""
     _require_permission(request, "read")
     from havn.engine.sentinel import get_recent_diffs
@@ -125,7 +126,7 @@ def get_impacts(request: Request, diff_id: str) -> list[dict]:
 
 
 @router.get("/api/sentinel/history/{source_name:path}")
-def get_history(request: Request, source_name: str, limit: int = 20) -> list[dict]:
+def get_history(request: Request, source_name: str, limit: PageLimit = 20) -> list[dict]:
     """Get schema snapshot history for a source."""
     _require_permission(request, "read")
     from havn.engine.sentinel import get_schema_history

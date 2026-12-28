@@ -280,7 +280,7 @@ def test_jobs_run_prints_the_failed_step_and_its_error(jobs_project):
 
     out = flat(result)
     assert result.exit_code == 1
-    assert "fail ingest/missing.py: Script not found:" in out
+    assert "fail broken_targets: there is no file ingest/missing.py" in out
     assert "failure" in out
 
 
@@ -312,7 +312,7 @@ def test_jobs_preview_flags_a_script_that_does_not_exist(jobs_project):
     real = next(line for line in out.splitlines() if "ingest/real.py" in line)
     gone = next(line for line in out.splitlines() if "ingest/missing.py" in line)
     assert "missing" not in real
-    assert "missing: no such file" in gone
+    assert "missing" in gone and "there is no file" in gone
 
 
 # ---------------------------------------------------------------------------

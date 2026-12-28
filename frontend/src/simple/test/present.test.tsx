@@ -72,10 +72,13 @@ describe("on a big screen", () => {
   it("gives a long list, and a chart of several numbers, more than a third", () => {
     const [, second, third] = seven;
     const names = (n: number, series = 1) => ({ form: series > 1 ? "grouped" : "bars", grain: null, rows: Array.from({ length: n }, (_, i) => [`N${i}`, ...Array(series).fill(i)]), series: Array(series).fill({ name: null, metric: "m", unit: null, panel: 0, mark: "column", rest: false }), names: n, shown: n, order: "desc" });
-    const with_ = (picture: object) => screens([{ ...seven[0], form: "bars", picture } as Tile, second, third])[0][0][0][1];
+    const with_ = (picture: object, form = "bars") => screens([{ ...seven[0], form, picture } as Tile, second, third])[0][0][0][1];
     expect(with_(names(3))).toBe(1);
     expect(with_(names(8))).toBe(2);
     expect(with_(names(3, 3))).toBe(2);
+    // Over time a few names fit under each other, seven do not.
+    expect(with_({ ...names(12, 2), grain: "month" }, "lines")).toBe(1);
+    expect(with_({ ...names(12, 7), grain: "month" }, "lines")).toBe(2);
   });
 
   it("goes to the next tiles and back with the keys, and leaves with Escape", async () => {

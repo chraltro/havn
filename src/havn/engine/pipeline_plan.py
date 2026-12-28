@@ -164,6 +164,29 @@ def _select(selectors: list[str], all_models: list, conn: Any, project_dir: Path
     return set(selection.selected)
 
 
+def unknown_targets(step: Step, project_dir: Path, models: list) -> list[str]:
+    """The targets of ``step`` that name something the project does not have.
+
+    A run used to leave them out and report success, so a renamed script or a
+    misspelt model stopped being loaded without anybody hearing of it.
+    """
+    targets = list(step.targets or ["all"])
+    if "all" in targets:
+        return []
+    if step.action == "seed":
+        found = {n for s in _seeds(project_dir, targets) for n in (s["name"], s["full_name"])}
+        return [t for t in targets if t.removesuffix(".csv") not in found]
+    if step.action in ("ingest", "export"):
+        found = {s.stem for s in _scripts(project_dir / step.action, targets)}
+        return [t for t in targets if t.removesuffix(".py").removesuffix(".dpnb") not in found]
+    if step.action == "transform":
+        from havn.engine.selectors import select_models, unknown_names
+
+        # Only names are looked at here; what state: matches needs no answer.
+        return unknown_names(select_models(targets, models, conn=None, project_dir=project_dir))
+    return []
+
+
 def _nearest_selected(model_map: dict, selected: set[str]) -> Callable[[str], set[str]]:
     """``nearest(name)``: the selected models closest above ``name``."""
     memo: dict[str, set[str]] = {}
@@ -287,6 +310,14 @@ def _plan_run(spec: RunSpec, project_dir: Path, config: Any, conn: Any) -> list[
                 f"{step.action!r} (expected seed, ingest, transform or export)"
             )
     discovered: dict = {}
+    for step in spec.steps:
+        if step.action == "transform" and "all" not in (step.targets or ["all"]):
+            from havn.engine.transform.discovery import discover_all_models
+
+            discovered.setdefault("models", discover_all_models(project_dir, config))
+        unknown = unknown_targets(step, project_dir, discovered.get("models", []))
+        if unknown:
+            raise RunSpecError(f"There is no {step.action} target named {', '.join(unknown)}")
     if spec.ordered:
         return [
             _plan_phase(i, step.action, {step.action: list(step.targets or ["all"])},

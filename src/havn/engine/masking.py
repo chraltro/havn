@@ -319,7 +319,7 @@ def load_policies(conn: duckdb.DuckDBPyConnection) -> list[dict]:
     try:
         rows = conn.execute(
             "SELECT id, schema_name, table_name, column_name, method, method_config, "
-            f"condition_column, condition_value, exempted_roles, {origin} AS origin "
+            f"condition_column, condition_value, exempted_roles, {origin} AS origin, created_at "
             "FROM _havn.masking_policies ORDER BY origin IS NULL, created_at"
         ).fetchall()
     except duckdb.Error:
@@ -340,6 +340,7 @@ def load_policies(conn: duckdb.DuckDBPyConnection) -> list[dict]:
             "condition_value": r[7],
             "exempted_roles": exempted,
             "origin": r[9],
+            "created_at": str(r[10]) if r[10] else None,
         })
     return policies
 
@@ -431,6 +432,24 @@ def apply_masking(
 # ---------------------------------------------------------------------------
 # CRUD helpers
 # ---------------------------------------------------------------------------
+
+
+def missing_target(conn: duckdb.DuckDBPyConnection, schema_name: str, table_name: str,
+                   column_name: str | None = None) -> str | None:
+    """What a policy names that the warehouse does not have, as a sentence, or None.
+
+    Such a policy is allowed, so that a table can be covered before it is
+    built, and it protects nothing if the name is a typing mistake.
+    """
+    columns = [r[0].lower() for r in conn.execute(
+        "SELECT column_name FROM information_schema.columns WHERE table_catalog = current_database() "
+        "AND lower(table_schema) = lower(?) AND lower(table_name) = lower(?)", [schema_name, table_name],
+    ).fetchall()]
+    if not columns:
+        return f"There is no table {schema_name}.{table_name} yet. The policy applies once there is."
+    if column_name and column_name.lower() not in columns:
+        return f"{schema_name}.{table_name} has no column {column_name}. The policy applies once it has."
+    return None
 
 
 def create_policy(

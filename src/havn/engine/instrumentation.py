@@ -243,9 +243,9 @@ def _report_regressions(regs: list) -> None:
     if not regs:
         return
     try:
-        from rich.console import Console
+        from havn.console import HavnConsole
 
-        console = Console()
+        console = HavnConsole()
         for r in regs:
             console.print(f"         [yellow]slower[/yellow]  {r.message}")
     except Exception:

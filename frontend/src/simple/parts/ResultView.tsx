@@ -1,4 +1,6 @@
 import { useState, type ReactNode } from "react";
+import { ChartActions } from "../../charts/Card";
+import type { Stop } from "../../charts/Frame";
 import { useCopy } from "../context";
 import type { StringId } from "../strings";
 import { fileName, saveFile, tableFile } from "../download";
@@ -82,6 +84,14 @@ export default function ResultView({ title, headline, explained, caveat, table, 
         .join(", "),
     });
 
+  // The row behind a mark, when the mark stands for one row and no more.
+  const behind = ({ raw }: Stop) => {
+    if (raw === undefined) return [];
+    const cut = (v: unknown) => (v === null || v === undefined ? "" : /^\d{4}-\d\d-\d\d/.test(String(v)) ? String(v).slice(0, 10) : String(v));
+    const found = table.rows.filter((row) => canOpen(row) && from.some((f) => cut(row[f.at]) === cut(raw)));
+    return found.length === 1 ? [{ label: t("answer.behind"), run: () => open(found[0]) }] : [];
+  };
+
   const rows = (
     <>
       {table.rows.some(canOpen) && <p className="sv-small sv-hint">{t("answer.drill_hint")}</p>}
@@ -127,7 +137,11 @@ export default function ResultView({ title, headline, explained, caveat, table, 
       {shownAs?.form === "pie" && headline?.picture && headline.picture.form !== "pie" && !headline.impossible && (
         <p className="sv-small sv-hint">{t("tile.no_pie")}</p>
       )}
-      {asTable ? <div className="sv-chart">{rows}</div> : !headline?.impossible && <ResultChart headline={headline} table={table} chart={chart} />}
+      {asTable ? <div className="sv-chart">{rows}</div> : !headline?.impossible && (
+        <ChartActions.Provider value={behind}>
+          <ResultChart headline={headline} table={table} chart={chart} />
+        </ChartActions.Provider>
+      )}
       {headline?.covers && <p className="sv-small">{headline.covers}</p>}
       {headline?.unfinished && !headline.covers && <p className="sv-small sv-hint">{unfinishedText(locale, headline.unfinished, headline.grain)}</p>}
       {headline?.comparison && <Change headline={headline} />}

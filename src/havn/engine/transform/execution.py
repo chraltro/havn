@@ -12,6 +12,7 @@ from havn.engine.database import ensure_meta_table, log_run
 from havn.engine.perf.capture import run_build_statement
 from havn.engine.utils import validate_identifier
 
+from .bind import with_file_line
 from .build_helpers import (
     _begin_transaction,
     _drop_conflicting,
@@ -731,14 +732,15 @@ def _execute_single_model(
 
     except Exception as e:
         printed = "".join(py_output)
+        why = with_file_line(str(e), model.query)
         try:
             log_run(
-                conn, "transform", model.full_name, "error", error=str(e),
+                conn, "transform", model.full_name, "error", error=why,
                 log_output=getattr(e, "output", None) or printed or None,
                 pipeline_run_id=pipeline_run_id,
             )
         except Exception as e2:
             logger.debug("Failed to log run error: %s", e2)
-        return model.full_name, ModelResult(status="error", error=str(e), output=printed)
+        return model.full_name, ModelResult(status="error", error=why, output=printed)
     finally:
         conn.close()

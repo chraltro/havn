@@ -38,6 +38,7 @@ back to a model.
 from __future__ import annotations
 
 import random
+import re
 from dataclasses import replace
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
@@ -132,6 +133,15 @@ def _check(cid: str, label: str | dict, status: str, detail: str | dict, summary
     return out
 
 
+def _stopped(cid: str, label: str | dict, error: Exception) -> dict:
+    """A check whose query failed: what happened for the person, and the database's own words for a repair."""
+    from havn.engine.ai.gate import scrub_text
+
+    gone = re.search(r"Table with name (\S+) does not exist", str(error))
+    return _check(cid, label, "fail", _t("check.no_table", name=gone[1]) if gone else _t("check.stopped"),
+                  scrub_text(f"{type(error).__name__}: {error}", []))
+
+
 def answer_sql(plan: dict, metrics: dict) -> str:
     from havn.engine.ai.spec import QuerySpec, compile_spec
 
@@ -166,7 +176,6 @@ def _f(value: Decimal | None) -> dict[str, str]:
 
 
 def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | None) -> list[dict]:
-    from havn.engine.ai.gate import scrub_text
     from havn.engine.ai.spec import QuerySpec
     from havn.engine.wizard.plan import column_labels
 
@@ -183,8 +192,7 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | 
         columns = [d[0] for d in cur.description]
         rows = cur.fetchall()
     except Exception as e:  # noqa: BLE001 - the summary is scrubbed below
-        checks.append(_check("answer_runs", _t("check.answer_runs"), "fail",
-                             scrub_text(f"{type(e).__name__}: {e}", [])))
+        checks.append(_stopped("answer_runs", _t("check.answer_runs"), e))
         return checks
     if not rows:
         checks.append(_check("answer_runs", _t("check.answer_runs"), "fail", _t("check.empty"),
@@ -246,7 +254,7 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | 
                 raise ValueError("a control must return one row with one column named value")
             value = _dec(got[0][0])
         except Exception as e:  # noqa: BLE001
-            checks.append(_check(cid, clabel, "fail", scrub_text(f"{type(e).__name__}: {e}", [])))
+            checks.append(_stopped(cid, clabel, e))
             continue
         diff = (total or Decimal(0)) - (value or Decimal(0))
         if _same(total, value):
@@ -287,7 +295,6 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | 
 
 def _comparison_check(conn, answer: dict, metrics: dict) -> dict:
     """Whether both periods have a number, and the parts named for the change give it in each of them."""
-    from havn.engine.ai.gate import scrub_text
     from havn.engine.wizard import compare
 
     label = _t("check.comparison")
@@ -295,7 +302,7 @@ def _comparison_check(conn, answer: dict, metrics: dict) -> dict:
         found = compare.read(answer, metrics, lambda sql: conn.execute(sql).fetchall())
         by = answer["comparison"].get("by")
     except Exception as e:  # noqa: BLE001
-        return _check("comparison", label, "fail", scrub_text(f"{type(e).__name__}: {e}", []))
+        return _stopped("comparison", label, e)
     if found["missing"]:
         return _check("comparison", label, "fail", _t("check.comparison_missing"),
                       "the answer has no number for answer.comparison.period or for the period it is compared with")
@@ -523,7 +530,6 @@ def _link_check(conn, i: int, link: dict, sources: SourceMap | None) -> dict:
     Only the left side is held to :data:`LINK_SHARE`: every order should have a
     customer, but a customer without an order is no error.
     """
-    from havn.engine.ai.gate import scrub_text
     from havn.engine.wizard.copy import pick
 
     def name(table: str, locale: str) -> str:
@@ -536,7 +542,7 @@ def _link_check(conn, i: int, link: dict, sources: SourceMap | None) -> dict:
         rows, found, lost, share = _matched(conn, "left", "right", link)
         others, other_found, other_lost, _ = _matched(conn, "right", "left", link)
     except Exception as e:  # noqa: BLE001
-        return _check(f"link_{i + 1}", label, "fail", scrub_text(f"{type(e).__name__}: {e}", []))
+        return _stopped(f"link_{i + 1}", label, e)
     share = min(share, Decimal(found) / rows if rows else Decimal(0))
     number = {k: _f(Decimal(v)) for k, v in {"rows": rows, "found": found, "others": others, "back": other_found}.items()}
     parts = [_t("check.link_found", all=number["rows"], found=number["found"],
@@ -635,9 +641,18 @@ def _bounds_check(conn, columns: list[str], rows: list, answer: dict, metric, sp
     return _check(BOUNDS_CHECK, label, "pass", detail)
 
 
+def _place(spec, row, keys: dict[str, int], locale: str) -> str:
+    """What one row of an answer is about, as a reader says it: its month and its names."""
+    from havn.engine.wizard.copy import t
+    from havn.engine.wizard.figures import say_period
+
+    words = [t("check.no_name", locale) if row[i] is None else (p == "period" and say_period(row[i], spec.grain, locale)) or str(row[i])
+             for p, i in keys.items()]
+    return ", ".join(words) or t("check.the_whole", locale)
+
+
 def _drill_check(conn, columns, rows, spec, metric_name, drill, seed, label, always: set[str], *,
                  slack: Decimal = TOLERANCE) -> dict:
-    from havn.engine.ai.gate import scrub_text
 
     lower = [c.lower() for c in columns]
     if metric_name.lower() not in lower:
@@ -678,11 +693,11 @@ def _drill_check(conn, columns, rows, spec, metric_name, drill, seed, label, alw
                               "the drill query does not select its measure column")
             got = drill_value(names, cur.fetchall(), drill)
         except Exception as e:  # noqa: BLE001
-            return _check("drill_sums_match", label, "fail", scrub_text(f"{type(e).__name__}: {e}", []))
+            return _stopped("drill_sums_match", label, e)
         shown = _dec(row[value_at])
         # A missing sum is zero; a missing ratio is not.
         if abs((shown or Decimal(0)) - (got or Decimal(0))) > slack or (ratio and (shown is None) != (got is None)):
-            where = ", ".join(f"{p}={row[i]}" for p, i in keys.items())
+            where = {lo: _place(spec, row, keys, lo) for lo in LOCALES}
             return _check("drill_sums_match", label, "fail",
                           _t("check.drill_differs", where=where, left=_f(shown), right=_f(got)),
                           "for at least one answer row the drill rows do not add up to the number shown",

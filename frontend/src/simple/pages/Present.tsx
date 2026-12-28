@@ -26,17 +26,19 @@ const ALONE = 1.4;
 const FEW_NAMES = 3;
 const FEW_SLICES = 6;
 const PIES = ["pie", "donut"];
-/** Whether a drawn chart holds several numbers: bars side by side, or one chart over the other. */
+/** Whether a drawn chart holds several numbers: bars side by side, one chart over the other, or more names over time than one line holds. */
 const several = (picture: TileData["picture"], made: TileData["made"]) =>
-  picture ? (!picture.grain && picture.series.length > 1 && !["pie", "bars"].includes(picture.form)) || picture.series.some((s) => s.panel > 0) : made?.widget_type === "chart" && made.columns.length > 2 && !PIES.includes(made.chart_type ?? "");
+  picture ? (picture.series.length > (picture.grain ? FEW_NAMES : 1) && !["pie", "bars"].includes(picture.form)) || picture.series.some((s) => s.panel > 0) : made?.widget_type === "chart" && made.columns.length > 2 && !PIES.includes(made.chart_type ?? "");
 
 /** Whether a third of the screen is too little: a paragraph, a chart with a note above it, many names, or several numbers. */
-const needsWidth = ({ form, chart_type, image, caveat, picture, made, bars }: TileData) =>
+const needsWidth = ({ form, chart_type, image, caveat, picture, made, bars, source, result }: TileData) =>
   (form === "text" && !image) ||
   (form === "bars" && (picture?.rows ?? bars ?? []).length > FEW_NAMES) ||
   (!!caveat && !!(picture || made?.widget_type === "chart")) ||
   (PIES.includes(made?.chart_type ?? chart_type ?? form) && (made?.rows ?? picture?.rows ?? []).length > FEW_SLICES) ||
-  several(picture, made);
+  several(picture, made) ||
+  // A name to each colour takes a third column.
+  (source === "sql" && form === "chart" && (result?.columns.length ?? 0) > 2 && !PIES.includes(chart_type ?? ""));
 
 /** Rows of three columns, two to a screen: `[tile, columns it takes]`. */
 export function screens(tiles: TileData[]): [TileData, number][][][] {

@@ -131,8 +131,13 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
   }, [sql]);
   // Unmounting cancels the debounce above, which dropped the last 400ms of
   // typing whenever the user switched tabs straight away. Save on the way out.
-  useEffect(() => () => {
-    try { localStorage.setItem("havn_query_draft", sqlRef.current); } catch { /* ignore */ }
+  // A reload or a closed tab does not unmount, so the page going away saves too.
+  useEffect(() => {
+    const keep = () => {
+      try { localStorage.setItem("havn_query_draft", sqlRef.current); } catch { /* ignore */ }
+    };
+    window.addEventListener("pagehide", keep);
+    return () => { window.removeEventListener("pagehide", keep); keep(); };
   }, []);
 
   // Mirror the UI state that should survive a remount. Results and errors are

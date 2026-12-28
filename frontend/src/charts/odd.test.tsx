@@ -192,3 +192,22 @@ describe("a key figure", () => {
     expect(said(["last"], ["2026-01-05 00:00:00"])).toBe("5. jan. 2026");
   });
 });
+
+test("a long list of lying bars moves closer, then scrolls, and where nobody scrolls says how many there are", () => {
+  const rows = Array.from({ length: 40 }, (_, i): Row => [`c${i}`, 100 - i]);
+  const high = (n: number, extra: object = {}) => Number(draw("hbar", ["who", "n"], rows.slice(0, n), { height: 200, fill: true, ...extra }).box.querySelector("svg")!.getAttribute("height"));
+  expect(high(5)).toBe(200);
+  expect(high(12)).toBe(200);
+  expect(high(40)).toBeGreaterThan(500);
+  expect(high(40, { still: true })).toBe(200);
+  const { box } = draw("hbar", ["who", "n"], rows, { height: 200, fill: true, still: true, locale: "nb" });
+  expect(box.querySelectorAll("path.hv-mark")).toHaveLength(13);
+  expect(box.querySelector(".hv-note")!.textContent).toBe("13 av 40 rader er tegnet.");
+});
+
+test("the names beside bubbles that stand together are not written over each other", () => {
+  const { box, texts } = draw("bubble", ["city", "a", "b", "c"], [["Molde", 100, 100, 9], ["Oslo", 20, 20, 5], ["Bodø", 20, 20, 4], ["Hamar", 20, 20, 3], ["Tromsø", 20, 20, 2], ["Narvik", 20, 20, 1]]);
+  expect(texts).toEqual(expect.arrayContaining(["Molde", "Oslo"]));
+  expect(texts).not.toContain("Narvik");
+  expect(box.querySelectorAll("circle")).toHaveLength(6);
+});

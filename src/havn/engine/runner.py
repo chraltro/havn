@@ -20,10 +20,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 import duckdb
-from rich.console import Console
+from havn.console import HavnConsole
 
 from havn.engine import script_supervisor
 from havn.engine.database import ensure_meta_table, log_run
+from havn.engine.secrets import redact, redact_result
 from havn.engine.script_supervisor import (
     SCRIPT_TIMEOUT_SECONDS,
     _capture_thread_output,
@@ -34,7 +35,7 @@ from havn.engine.script_supervisor import (
 from havn.textio import read_project_text
 
 logger = logging.getLogger("havn.runner")
-console = Console()
+console = HavnConsole()
 
 # Lazy import to avoid circular deps; actual instance lives in circuit_breaker module
 _circuit_breaker = None
@@ -395,7 +396,8 @@ def run_script(
         task = current_task()
         if task is not None:
             manager.register_cancel(task.task_id, conn.interrupt)
-        return _run_script_body(
+        # Whoever may see the run may not be allowed to see the secrets it used.
+        return redact_result(_run_script_body(
             conn,
             script_path,
             script_type=script_type,
@@ -405,7 +407,7 @@ def run_script(
             force=force,
             run_as=run_as,
             cancel=cancel,
-        )
+        ))
 
 
 def _project_dir_of(script_path: Path) -> Path | None:
@@ -587,7 +589,7 @@ def _run_script_body(
             e = sup["error"]
             error_msg = _traceback_of(e, script_path)
             log_run(conn, script_type, script_path.name, "error", duration_ms, error=str(e), log_output=error_msg, pipeline_run_id=pipeline_run_id)
-            console.print(f"  [red]fail[/red] {label}: {e}")
+            console.print(f"  [red]fail[/red] {label}: {redact(str(e))}")
             if use_circuit_breaker:
                 _get_circuit_breaker()._record_failure(script_path.name)
             return {"script": script_path.name, "status": "error", "duration_ms": duration_ms, "log_output": error_msg, "error": str(e)}
@@ -605,7 +607,7 @@ def _run_script_body(
             if use_circuit_breaker:
                 _get_circuit_breaker()._record_success(script_path.name)
         else:
-            console.print(f"  [red]fail[/red] {label}: {result['error']}")
+            console.print(f"  [red]fail[/red] {label}: {redact(result['error'] or '')}")
             if use_circuit_breaker:
                 _get_circuit_breaker()._record_failure(script_path.name)
         return result
@@ -685,7 +687,7 @@ def _run_script_body(
         error_summary = augment_import_error(str(e), e)
 
         log_run(conn, script_type, script_path.name, "error", duration_ms, error=error_summary, log_output=log_output, pipeline_run_id=pipeline_run_id)
-        console.print(f"  [red]fail[/red] {label}: {error_summary}")
+        console.print(f"  [red]fail[/red] {label}: {redact(error_summary)}")
 
         if use_circuit_breaker:
             _get_circuit_breaker()._record_failure(script_path.name)

@@ -40,7 +40,12 @@ def check(
 
     if targets and targets != ["all"]:
         target_set = set(targets)
-        models = [m for m in models if m.full_name in target_set or m.name in target_set]
+        known = {name for m in models for name in (m.full_name, m.name)}
+        for name in targets:
+            if name != "all" and name not in known:
+                _exit_model_not_found(name, models)
+        if "all" not in target_set:
+            models = [m for m in models if m.full_name in target_set or m.name in target_set]
 
     # Gather known table names from seeds and sources
     known_tables: set[str] = set()
@@ -450,6 +455,16 @@ def contracts(
             console.print("[yellow]No contracts/ directory found.[/yellow]")
             console.print("Create contracts/my_contract.yml to get started.")
             return
+
+        if targets:
+            contracts = discover_contracts(contracts_dir)
+            known = {name for c in contracts for name in (c.name, c.model)}
+            missing = [t for t in targets if t not in known]
+            if missing:
+                console.print(f"[red]No contract is named {', '.join(missing)}, and none is for a model of that name.[/red]")
+                if contracts:
+                    console.print(f"[dim]Contracts: {', '.join(c.name for c in contracts)}[/dim]")
+                raise typer.Exit(1)
 
         results = run_contracts(conn, contracts_dir, targets=targets)
         if not results:

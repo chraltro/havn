@@ -8,7 +8,7 @@ import HomePanel from "./HomePanel";
 import NavRail from "./NavRail";
 import { SECTIONS, TAB_TO_SECTION, SECTION_DEFAULT, placeForAgent, sectionsFor, tabAllowed } from "./navigation";
 import RunSummary from "./RunSummary";
-import LoginPage from "./LoginPage";
+import SessionGate from "./SessionGate";
 import ResizeHandle from "./ResizeHandle";
 import useResizable from "./useResizable";
 import Onboarding from "./Onboarding";
@@ -20,7 +20,7 @@ import CommandPalette from "./CommandPalette";
 import { useAuth, useCan } from "./AuthContext";
 import { WarehouseProvider, useWarehouse } from "./WarehouseContext";
 import { PipelineProvider, usePipeline } from "./PipelineContext";
-import { isModelFile } from "./modelFiles";
+import { isModelFile, isRunnable } from "./modelFiles";
 import { preloadAll, whenIdle, PanelFallback } from "./lazyLoad";
 import { preloadEverything, prepareSection, NewModelDialog, prepareTab, Editor, ShipPanel, DashboardsPage, NotebookPanel, ModelWorkbench, QueryPanel, TablesPanel, ReportsPanel, DataSourcesPanel, DAGPanel, GitReviewsPanel, OrchestrationPanel, SentinelPanel, DiffPanel, DocsPanel, QualityPanel, UnitTestsPanel, PerformancePanel, LivePanel, AskPanel, MaskingPanel, GovernancePanel, WikiPanel, HistoryPanel, ResourcePanel, SettingsPanel, AgentSidebar, ModelNotebookView } from "./shell/pages";
 import { styles } from "./shell/styles";
@@ -92,8 +92,10 @@ function AppContent() {
   // drawn, not even for the moment before the address changes.
   const shownTab = tabAllowed(activeTab, can) ? activeTab : "Overview";
   useEffect(() => {
-    if (!tabAllowed(activeTab, can)) setActiveTab("Overview");
-  }, [activeTab, can, setActiveTab]);
+    if (tabAllowed(activeTab, can)) return;
+    addOutput("warn", `${activeTab} is not open to your role. This is Home.`);
+    setActiveTab("Overview");
+  }, [activeTab, can, setActiveTab, addOutput]);
 
   // Resizable panels
   const [sidebarWidth, onSidebarResize, onSidebarResizeStart] = useResizable("havn_sidebar_width", 240, 150, 500);
@@ -108,9 +110,9 @@ function AppContent() {
   }, []);
   const phone = usePhone();
   const subTabsRef = useRef(null);
-  // The row of tabs is wider than a phone, so the open one may be out of sight.
+  // The row of tabs may be wider than the page, with the open one out of sight.
   useEffect(() => {
-    if (phone) subTabsRef.current?.querySelector('[data-havn-active="true"]')?.scrollIntoView?.({ block: "nearest", inline: "center" });
+    subTabsRef.current?.querySelector('[data-havn-active="true"]')?.scrollIntoView?.({ block: "nearest", inline: "center" });
   }, [phone, activeTab]);
   // On a phone the output is one line over the bottom bar until it is opened,
   // and the choice made on a desktop is left alone.
@@ -238,6 +240,7 @@ function AppContent() {
         setDirty(true);
       }}
       activeFile={activeFile}
+      readOnly={!can("write")}
       dirty={dirty}
       onReloadFile={(path, text) => {
         // A column rename wrote this file. The buffer is
@@ -250,7 +253,7 @@ function AppContent() {
       }}
       onMount={(editor) => { editorRef.current = editor; setEditorInstance(editor); }}
       goToLine={goToLine}
-      onFormat={activeFile?.endsWith(".sql") ? formatCurrentFile : undefined}
+      onFormat={can("write") && activeFile?.endsWith(".sql") ? formatCurrentFile : undefined}
       onPreview={activeFile?.endsWith(".sql") || isPythonModel ? previewCurrentFile : isExportScript(activeFile) ? previewExport : undefined}
       onStatus={setBindStatus}
       onOpenModel={(path, line, col) => openFileAtLine(path, line || 1, col || 1)}
@@ -274,7 +277,7 @@ function AppContent() {
       sections={sections}
       activeSection={activeSection}
       onNavigate={(id) => goTo(SECTION_DEFAULT[id])}
-      onPreload={prepareSection}
+      onPreload={(id) => prepareSection(id, can)}
       agentOpen={agentSidebarOpen}
       onToggleAgent={() => { setFilesOpen(false); setAgentSidebarOpen((v) => !v); }}
       onOpenFiles={() => { setAgentSidebarOpen(false); setFilesOpen(true); }}
@@ -330,9 +333,9 @@ function AppContent() {
                   data-havn-tab=""
                   data-havn-active={shownTab === tab ? "true" : "false"}
                   onClick={() => navigateToTab(tab)}
-                  onMouseEnter={() => prepareTab(tab)}
-                  onTouchStart={() => prepareTab(tab)}
-                  onFocus={() => prepareTab(tab)}
+                  onMouseEnter={() => prepareTab(tab, can)}
+                  onTouchStart={() => prepareTab(tab, can)}
+                  onFocus={() => prepareTab(tab, can)}
                   style={shownTab === tab ? styles.subTabActive : styles.subTab}
                 >
                   {tab === "Editor" && dirty ? tab + " *" : tab}
@@ -347,7 +350,7 @@ function AppContent() {
                   running={running} bindStatus={bindStatus} activeFile={activeFile} dirty={dirty}
                   setGoToLine={setGoToLine} runOnSave={runOnSave} setRunOnSave={setRunOnSave}
                   saveFile={saveFile} runCurrentFile={runCurrentFile}
-                  isTransformFile={isTransformFile} bindStatusText={bindStatusText}
+                  isTransformFile={isTransformFile} runnable={isRunnable(activeFile, fileContent)} bindStatusText={bindStatusText}
                   previewExport={isExportScript(activeFile) ? previewExport : undefined} previewRunning={previewRunning}
                 />
               )}
@@ -467,7 +470,7 @@ function AppContent() {
             {shownTab === "Query" && <ErrorBoundary name="Query"><QueryPanel addOutput={addOutput} onOpenModel={async (key) => { openFile(await resolveModelPath(key)); }} /></ErrorBoundary>}
             {shownTab === "Tables" && <ErrorBoundary name="Tables"><TablesPanel waiting={!known.tables} loadError={loadErrors.tables} onRetry={refreshAll} selectedTable={selectedTable} onQueryTable={queryTable} tables={tables} onSelectTable={handleSelectTable} onShowAll={() => setSelectedTable(null)} /></ErrorBoundary>}
             {shownTab === "Reports" && <ErrorBoundary name="Reports"><ReportsPanel showConfirm={showConfirm} /></ErrorBoundary>}
-            {shownTab === "Data Sources" &&<ErrorBoundary name="Data Sources"><DataSourcesPanel addOutput={addOutput} showConfirm={showConfirm} onDataChanged={refreshAll} /></ErrorBoundary>}
+            {shownTab === "Data Sources" &&<ErrorBoundary name="Data Sources"><DataSourcesPanel tables={tables} addOutput={addOutput} showConfirm={showConfirm} onDataChanged={refreshAll} /></ErrorBoundary>}
 
             {shownTab === "DAG" && <ErrorBoundary name="DAG"><DAGPanel onOpenFile={openFile} showConfirm={showConfirm} /></ErrorBoundary>}
             {shownTab === "Git" && <ErrorBoundary name="Git"><GitReviewsPanel showConfirm={showConfirm} /></ErrorBoundary>}
@@ -629,7 +632,7 @@ function isEmbedMode() {
 
 /** Root App: wraps inner content with Warehouse + Pipeline providers */
 export default function App() {
-  const { authChecked, authRequired, needsSetup, handleLogin, isAuthenticated } = useAuth();
+  const { authChecked, isAuthenticated, unreachable, retry } = useAuth();
 
   const setHintTrigger = useHintTriggerFn();
   const onPipelineComplete = useCallback(() => {
@@ -637,18 +640,22 @@ export default function App() {
     setHintTrigger("pipelineRanThisSession", true);
   }, [setHintTrigger]);
 
+  if (!authChecked && unreachable) {
+    return (
+      <div style={{ ...styles.loading, flexDirection: "column", gap: "12px" }} role="alert">
+        <div>The server does not answer. This page tries again by itself.</div>
+        <button onClick={retry} style={styles.btn}>Try now</button>
+      </div>
+    );
+  }
   if (!authChecked) {
     return <div style={styles.loading}><Waiting /></div>;
-  }
-
-  if (authRequired) {
-    return <LoginPage onLogin={handleLogin} needsSetup={needsSetup} />;
   }
 
   // Embed mode: render only the dashboard with no chrome
   if (isEmbedMode()) {
     return (
-      <WarehouseProvider enabled={isAuthenticated}>
+      <SessionGate><WarehouseProvider enabled={isAuthenticated}>
         <div style={{ height: "100vh", background: "var(--havn-bg)", color: "var(--havn-text)", fontFamily: "var(--havn-font)" }}>
           <ErrorBoundary name="Dashboard">
             <Suspense fallback={<PanelFallback fullScreen />}>
@@ -656,15 +663,17 @@ export default function App() {
             </Suspense>
           </ErrorBoundary>
         </div>
-      </WarehouseProvider>
+      </WarehouseProvider></SessionGate>
     );
   }
 
   return (
-    <WarehouseProvider enabled={isAuthenticated}>
-      <WarehouseConsumerBridge onPipelineComplete={onPipelineComplete}>
-        <AppContent />
-      </WarehouseConsumerBridge>
-    </WarehouseProvider>
+    <SessionGate>
+      <WarehouseProvider enabled={isAuthenticated}>
+        <WarehouseConsumerBridge onPipelineComplete={onPipelineComplete}>
+          <AppContent />
+        </WarehouseConsumerBridge>
+      </WarehouseProvider>
+    </SessionGate>
   );
 }

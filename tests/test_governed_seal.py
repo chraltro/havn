@@ -297,3 +297,39 @@ def test_a_path_is_looked_for_from_where_the_server_runs_too(tmp_path, monkeypat
         with pytest.raises(GovernanceError):
             check_paths(sql, protected, cwd=project)
     check_paths("SELECT * FROM read_csv('proj/data.csv')", protected, cwd=project)
+
+
+def test_a_connector_script_runs_for_somebody_masks_apply_to(conn, tmp_path):
+    """What the scripts import must not need DuckDB, which that process refuses."""
+    from havn.engine.connector import get_connector
+    from havn.engine.runner import run_script
+
+    (tmp_path / "project.yml").write_text("name: t\ndatabase:\n  path: w.duckdb\n")
+    (tmp_path / "good.csv").write_text("id;navn\n1;a\n2;b\n")
+    (tmp_path / "bad.csv").write_text("id;navn\n1;a\n2;b;c\n3;d\n")
+    results = {}
+    for name in ("good", "bad"):
+        script = tmp_path / f"{name}.py"
+        script.write_text(get_connector("csv").generate_script({"path": str(tmp_path / f"{name}.csv")}, [name], "landing"))
+        results[name] = run_script(conn, script, "ingest", run_as=NORTH)
+    assert results["good"]["status"] == "success", results["good"]
+    assert conn.execute("SELECT count(*) FROM landing.good").fetchall() == [(2,)]
+    assert results["bad"]["status"] == "error" and "Line 3 has 3 values" in results["bad"]["error"]
+
+
+def test_nothing_a_connector_script_imports_loads_duckdb():
+    code = (
+        "import sys, havn.connectors.loading, havn.connectors.web, havn.connectors.tripletex_client, "
+        "havn.connectors.spreadsheet_reader, havn.connectors.demo_accounting_data; sys.exit('duckdb' in sys.modules)"
+    )
+    assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
+
+
+def test_only_new_rows_is_refused_with_a_reason(conn, tmp_path):
+    from havn.engine.runner import run_script
+
+    (tmp_path / "project.yml").write_text("name: t\ndatabase:\n  path: w.duckdb\n")
+    script = tmp_path / "s.py"
+    script.write_text("from havn.connectors.loading import last_sync\nlast_sync(db, 'rest_api', 'landing', 't')\n")
+    result = run_script(conn, script, "ingest", run_as=NORTH)
+    assert result["status"] == "error" and "fetches only new rows" in result["error"]

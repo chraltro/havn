@@ -807,8 +807,8 @@ def test_cli_test_model_filter(project, runner):
     result = runner.invoke(
         app, ["test", "--project", str(project), "--model", "silver.nope"]
     )
-    assert result.exit_code == 0
-    assert "No unit tests" in result.output
+    assert result.exit_code == 1
+    assert "silver.nope" in result.output
 
 
 def test_cli_check_runs_unit_tests(project, runner):

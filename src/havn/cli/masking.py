@@ -44,6 +44,7 @@ def mask(
         delete_policy,
         ensure_masking_table,
         list_policies,
+        missing_target,
     )
 
     project_dir = _resolve_project(project_dir)
@@ -110,6 +111,9 @@ def mask(
                 )
                 console.print(f"[green]Policy created:[/green] {policy['id'][:8]}... "
                               f"({schema}.{table}.{column} -> {method})")
+                missing = missing_target(conn, schema, table, column)
+                if missing:
+                    console.print(f"[yellow]Warning:[/yellow] {missing}")
             except ValueError as e:
                 console.print(f"[red]{e}[/red]")
                 raise typer.Exit(1)

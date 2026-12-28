@@ -29,6 +29,9 @@ def list_command(
         return
     from havn.engine.pr import list_prs
 
+    if status is not None and status not in ("open", "merged", "closed"):
+        console.print(f"[red]Unknown status '{status}'. Use open, merged or closed.[/red]")
+        raise typer.Exit(1)
     project_dir = _resolve_project(project_dir)
     prs = list_prs(project_dir, status=status)
     if not prs:
@@ -52,7 +55,7 @@ def list_command(
         from havn.engine.pr import independent_approvers, pr_head_sha, stale_approvers
 
         head = pr_head_sha(project_dir, pr)
-        current, stale = independent_approvers(pr, head), stale_approvers(pr, head)
+        current, stale = independent_approvers(project_dir, pr, head), stale_approvers(project_dir, pr, head)
         approvers = ", ".join(current) if current else "-"
         if stale:
             approvers += f" [dim](stale: {', '.join(stale)})[/dim]"
@@ -128,7 +131,7 @@ def show(
     from havn.engine.pr import independent_approvers, pr_head_sha, stale_approval_message, stale_approvers
 
     head = pr_head_sha(project_dir, pr)
-    current, stale = independent_approvers(pr, head), stale_approvers(pr, head)
+    current, stale = independent_approvers(project_dir, pr, head), stale_approvers(project_dir, pr, head)
     if current:
         console.print(f"\n[green]Approved by:[/green] {', '.join(current)}")
     if stale:
@@ -238,6 +241,9 @@ def build(
     try:
         console.print(f"[bold]Building PR {pr_id}...[/bold]")
         record = build_pr(project_dir, pr_id, conn)
+    except (RuntimeError, ValueError) as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(1)
     finally:
         conn.close()
 

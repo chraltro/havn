@@ -61,6 +61,7 @@ havn connect postgres --config ./postgres.json
 | `--tables`, `-t` | Tables to load, separated by commas. All of them if you leave it out |
 | `--schema`, `-s` | Target schema (default: `landing`) |
 | `--schedule` | Cron schedule for the sync |
+| `--overwrite` | Replace the connection that has this name. Without it, a name that is taken is refused |
 | `--test` | Only test the connection |
 | `--discover` | Only list what the source has |
 
@@ -81,7 +82,7 @@ havn connectors regenerate prod_postgres   # write the ingest script again
 havn connectors remove prod_postgres       # delete the script, the connection and the stream
 ```
 
-`regenerate` reads the parameters from `project.yml`, asks the source for its tables again and loads all of them into `landing`. If you chose certain tables or another schema at setup, correct the script afterwards.
+`regenerate` reads the parameters from `project.yml` and keeps the tables and the schema of the script that is there. Anything else you changed in the script by hand is lost. Run it once for each connection made before 0.8.6: scripts written since then keep passwords out of the run log and do not lose rows when a load fails halfway.
 
 ## Loading Only New Rows
 
@@ -95,23 +96,21 @@ havn connect postgres --name crm --host db.example.com --database crm --user ro 
 ## Webhook Connector
 
 ```bash
-havn connect webhook --name orders_webhook --set table_name=orders
+havn connect webhook --name orders_webhook --set table_name=orders --set secret=change-me
 ```
 
 Other services can now send JSON to the server. The last part of the address names the table, so it must be the same as `table_name`. A request without the shared secret is refused:
 
 ```bash
-export HAVN_WEBHOOK_SECRET=change-me      # set where `havn serve` runs
-
 curl -X POST http://localhost:3000/api/webhook/orders \
   -H "Content-Type: application/json" \
   -H "X-Havn-Webhook-Secret: change-me" \
   -d '{"order_id": 123, "amount": 99.99}'
 ```
 
-The data arrives in `landing.orders_inbox` with the columns `id`, `received_at` and `payload` (JSON). The connector's ingest script moves it on to `landing.orders`.
+The data arrives in `landing.orders_inbox` with the columns `id`, `received_at` and `payload` (JSON). The connector's ingest script moves it on to `landing.orders`, with a column for each field. An object becomes one row, a list of objects one row each. Lists and objects inside a field stay JSON. A field nobody sent before gets a new column.
 
-`HAVN_WEBHOOK_SECRET_ORDERS` sets a secret for this webhook only. `HAVN_WEBHOOK_OPEN=true` turns the check off, for development on your own machine. One request can hold up to 5 MB.
+Without a secret on the connector, set `HAVN_WEBHOOK_SECRET` where `havn serve` runs, or `HAVN_WEBHOOK_SECRET_ORDERS` for this webhook only. `HAVN_WEBHOOK_OPEN=true` turns the check off, for development on your own machine. One request can hold up to 5 MB.
 
 For many small events there is a second endpoint that collects them in batches; see [Streaming Ingestion](streaming.md#webhooks).
 

@@ -213,9 +213,7 @@ class TestScriptGeneration:
             "schema": "PUBLIC",
             "cdc_column": "UPDATED_AT",
         }, ["orders"])
-        assert "get_watermark" in script
-        assert "update_watermark" in script
-        assert "UPDATED_AT" in script
+        assert 'cdc_column="UPDATED_AT"' in script
 
     def test_snowflake_with_role(self):
         script = self._generate_and_parse("snowflake", {
@@ -247,8 +245,7 @@ class TestScriptGeneration:
             "credentials_json": "${CREDS}",
             "cdc_column": "updated_at",
         }, ["orders"])
-        assert "get_watermark" in script
-        assert "updated_at" in script
+        assert 'cdc_column="updated_at"' in script
 
     def test_redshift_full_refresh(self):
         script = self._generate_and_parse("redshift", {
@@ -260,7 +257,7 @@ class TestScriptGeneration:
             "schema": "public",
         }, ["orders", "products"])
         assert "postgres" in script.lower()
-        assert "ATTACH" in script
+        assert "attached(" in script
         assert "orders" in script
         assert "products" in script
 
@@ -272,8 +269,7 @@ class TestScriptGeneration:
             "password": "${PW}",
             "cdc_column": "updated_at",
         }, ["orders"])
-        assert "get_watermark" in script
-        assert "updated_at" in script
+        assert 'cdc_column="updated_at"' in script
 
     def test_redshift_no_extra_dependencies(self):
         """Redshift uses DuckDB's postgres extension, no pip install needed."""

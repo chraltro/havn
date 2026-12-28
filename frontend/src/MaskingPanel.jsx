@@ -60,7 +60,7 @@ function MethodBadge({ method, methods }) {
   const category = info?.category || 'general';
   const colors = CATEGORY_COLORS[category] || CATEGORY_COLORS.general;
   return (
-    <span style={{ padding: '2px 8px', borderRadius: 4, fontSize: 11, fontWeight: 500, background: colors.bg, color: colors.color }}>
+    <span style={{ padding: '2px 8px', whiteSpace: 'nowrap', borderRadius: 4, fontSize: 11, fontWeight: 500, background: colors.bg, color: colors.color }}>
       {info?.name || method}
     </span>
   );
@@ -530,7 +530,7 @@ export default function MaskingPanel({ showConfirm }) {
                 <th style={s.th}>Config</th>
                 <th style={s.th}>Exempted Roles</th>
                 <SortTh label="Created" sortKey="created_at" current={sort.sortKey} dir={sort.sortDir} onToggle={sort.toggle} style={s.th} />
-                <th style={{ ...s.th, textAlign: 'right' }}>Actions</th>
+                <th style={{ ...s.th, ...s.stays, zIndex: 2 }}>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -594,7 +594,7 @@ export default function MaskingPanel({ showConfirm }) {
                         {p.created_at ? p.created_at.slice(0, 16).replace('T', ' ') : '–'}
                       </span>
                     </td>
-                    <td style={{ ...s.td, textAlign: 'right' }}>
+                    <td style={{ ...s.td, ...s.stays }}>
                       {canManage && <div style={{ display: 'flex', gap: 4, justifyContent: 'flex-end' }}>
                         <button style={s.actionBtn} onClick={() => handleEdit(p)} disabled={formMode != null} title={formMode != null ? 'Finish the open form first' : 'Edit'}>Edit</button>
                         <button style={s.actionBtnDanger} onClick={() => handleDelete(p.id)} disabled={formMode != null} title={formMode != null ? 'Finish the open form first' : 'Delete'}>Delete</button>
@@ -634,6 +634,8 @@ const s = {
   // Header sort controls and the Condition toggle: buttons that look like the
   // text around them.
   sortBtn: { background: 'none', border: 'none', padding: 0, font: 'inherit', color: 'inherit', cursor: 'pointer', textAlign: 'left', textTransform: 'inherit', letterSpacing: 'inherit', userSelect: 'none' },
+  // The buttons stay in view while a wide table scrolls under them.
+  stays: { textAlign: 'right', position: 'sticky', right: 0, background: 'var(--havn-bg)' },
   td: { padding: '8px 12px', borderBottom: '1px solid var(--havn-border)', color: 'var(--havn-text)' },
   row: {},
   code: { background: 'color-mix(in srgb, var(--havn-accent) 8%, transparent)', padding: '1px 5px', borderRadius: 3, fontSize: 12, fontFamily: 'var(--havn-font-mono)', color: 'var(--havn-accent)' },

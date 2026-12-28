@@ -84,15 +84,14 @@ def _diff_across_attached(
 
     Enumerates the union of tables from both databases so newly-added tables
     on the PR branch show up as ``status='added'`` and tables removed on the
-    PR branch show up as ``status='removed'``. The ``dag`` parameter is kept
-    for backward compatibility but is not used — the table list comes from
-    DuckDB's catalog directly.
+    PR branch show up as ``status='removed'``. ``dag`` is the models of both
+    sides: a view is compared when it is one of them, since a view of somebody
+    else's was never copied to the PR database.
 
     Returns a mapping of ``schema.name`` to a diff record with status, row
     counts, added/removed counts, and schema column changes. System schemas
     (``_havn``, ``information_schema``, ``main``) are skipped.
     """
-    _ = dag  # unused — kept for backward compat
     results: dict[str, dict] = {}
 
     main_db = main_conn.execute("SELECT current_database()").fetchone()[0]
@@ -115,6 +114,14 @@ def _diff_across_attached(
 
     main_set = {(s, n) for s, n in main_tables if s not in skip_schemas}
     pr_set = {(s, n) for s, n in pr_tables if s not in skip_schemas}
+    models = {m.full_name.lower() for m in dag or []}
+    for database, found in ((main_db, main_set), (attached_alias, pr_set)):
+        for s, n in main_conn.execute(
+            "SELECT schema_name, view_name FROM duckdb_views() WHERE database_name = ? AND internal = false",
+            [database],
+        ).fetchall():
+            if f"{s}.{n}".lower() in models:
+                found.add((s, n))
     all_tables = sorted(main_set | pr_set)
 
     for schema, name in all_tables:

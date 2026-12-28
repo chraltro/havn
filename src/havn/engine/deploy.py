@@ -220,9 +220,13 @@ class _Checkout:
     """The ref checked out into ``.havn/deploy/<id>``, removed on exit."""
 
     def __init__(self, project_dir: Path, ref: str, name: str):
+        from havn.engine.git import project_prefix
+
         self.project_dir = project_dir
         self.ref = ref
-        self.path = project_dir.joinpath(*DEPLOY_ROOT, name)
+        self.root = project_dir.joinpath(*DEPLOY_ROOT, name)
+        #: The project in it, which may be a folder in its repository.
+        self.path = self.root / project_prefix(project_dir)
         self.sha: str | None = None
 
     def __enter__(self) -> _Checkout:
@@ -244,19 +248,22 @@ class _Checkout:
                 )
             raise DeployError(f"Unknown ref {self.ref!r}: {res.stderr.strip()}")
         self.sha = res.stdout.strip()
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.root.parent.mkdir(parents=True, exist_ok=True)
         add = _run_git(
             self.project_dir, "worktree", "add", "--detach", "--force",
-            str(self.path), self.sha, timeout=60,
+            str(self.root), self.sha, timeout=60,
         )
         if add.returncode != 0:
             raise DeployError(f"git worktree add failed: {add.stderr.strip() or add.stdout.strip()}")
+        if not self.path.is_dir():
+            self.__exit__()
+            raise DeployError(f"{self.ref!r} does not have this project's folder")
         return self
 
     def __exit__(self, *exc) -> None:
         from havn.engine.pr import _worktree_cleanup
 
-        _worktree_cleanup(self.project_dir, self.path)
+        _worktree_cleanup(self.project_dir, self.root)
 
 
 # ---------------------------------------------------------------------------

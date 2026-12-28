@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import React from "react";
-import { render, screen, act } from "@testing-library/react";
+import { render, screen, act, cleanup } from "@testing-library/react";
+import { choosePeriod, chosenPeriod, datesOf } from "./chosenPeriod";
 
 const getDashboard = vi.fn();
 const updateDashboard = vi.fn();
@@ -63,6 +64,24 @@ describe("asking for the widgets' data", () => {
     await later();
     expect(queryDashboardBatch).toHaveBeenCalledTimes(1);
     expect(queryDashboardBatch.mock.calls[0][1]).toEqual({ region: "nord" });
+  });
+
+  it("opens in the period last chosen, in either view, and reads it once", async () => {
+    choosePeriod("d1", "2026-05");
+    getDashboard.mockResolvedValue({ ...structuredClone(DASH), widgets: [CHART] });
+    await open();
+    await act(() => ctx.refreshWidget("w2"));
+    await later();
+    expect(ctx.period).toBe("2026-05");
+    expect(queryDashboardBatch.mock.calls.map((c) => c[3])).toEqual(["2026-05"]);
+    await act(async () => ctx.setPeriod("all"));
+    expect(chosenPeriod("d1")).toBe("all");
+    // The dashboard's own is nothing chosen.
+    choosePeriod("d1", "last12");
+    cleanup();
+    await open();
+    expect(ctx.period).toBe("");
+    localStorage.clear();
   });
 
   it("puts what the widgets ask for as they mount in one request, a screenful at a time from the top", async () => {
@@ -228,4 +247,8 @@ describe("failed writes", () => {
     expect(ctx.dashboard.name).toBe("Sales");
     expect(ctx.canUndo).toBe(false);
   });
+});
+
+it("says dates chosen in the simple view in words", () => {
+  expect(["2025", "2026-Q1", "2026-05", "2026-01-03_2026-02-09"].map(datesOf)).toEqual(["2025", "Q1 2026", "May 2026", "3 Jan 2026 to 9 Feb 2026"]);
 });

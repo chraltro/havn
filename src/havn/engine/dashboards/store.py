@@ -358,6 +358,12 @@ def with_rows(config: dict, rows: int) -> dict:
     return {**kept, "rows": min(rows, MAX_ROWS)} if rows > 0 else kept
 
 
+def with_along(config: dict, along: int) -> dict:
+    """``config`` with the number of names along the axis of a chart that also splits them; 0 leaves it to the question."""
+    kept = {k: v for k, v in config.items() if k != "along"}
+    return {**kept, "along": min(along, MAX_ROWS)} if along > 0 else kept
+
+
 def answer_widget(answer: dict, form: Any = None, size: Any = None, title: str = "", step: Any = None,
                   rows: Any = None, settings: dict | None = None) -> dict:
     """A widget that shows a saved answer. ``title``, ``step`` and ``rows`` only when they are to differ from the

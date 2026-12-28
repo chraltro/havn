@@ -7,6 +7,7 @@ Shared dependencies (DB injection, auth, caching) live in havn.server.deps.
 
 from __future__ import annotations
 
+import errno
 import logging
 import re
 
@@ -19,6 +20,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, Response
 
 from havn import setup_logging
+from havn.config import ProjectConfigError
+from havn.engine.pr.store import InvalidPrId
 
 setup_logging()
 
@@ -158,6 +161,52 @@ from havn import __version__ as _havn_version
 
 app = FastAPI(title="havn", version=_havn_version, lifespan=_lifespan)
 
+
+def _config_answer(e: Exception) -> Response:
+    """What every page says while project.yml cannot be read.
+
+    With sign-in on nobody can be recognised yet, so the reason stays in the
+    log: it quotes the setting that is wrong.
+    """
+    from starlette.responses import JSONResponse
+
+    said = "project.yml cannot be read. The server's log says why." if AUTH_ENABLED else str(e)
+    return JSONResponse(status_code=500, content={"detail": said})
+
+
+@app.exception_handler(ProjectConfigError)
+def _config_unreadable(request: Request, e: ProjectConfigError) -> Response:
+    logger.error("%s", e)
+    return _config_answer(e)
+
+
+@app.exception_handler(InvalidPrId)
+def _no_such_pr(request: Request, e: InvalidPrId) -> Response:
+    from starlette.responses import JSONResponse
+
+    return JSONResponse(status_code=404, content={"detail": "PR not found"})
+
+
+@app.exception_handler(OSError)
+def _name_too_long(request: Request, e: OSError) -> Response:
+    """A name in the request that no file can have is the request's mistake."""
+    from starlette.responses import JSONResponse
+
+    if e.errno != errno.ENAMETOOLONG:
+        raise e
+    return JSONResponse(status_code=400, content={"detail": "That name is too long"})
+
+
+@app.exception_handler(ValueError)
+def _null_in_name(request: Request, e: ValueError) -> Response:
+    """The same for a name with a null character in it."""
+    from starlette.responses import JSONResponse
+
+    if "embedded null" not in str(e):
+        raise e
+    return JSONResponse(status_code=400, content={"detail": "That name cannot be used"})
+
+
 # Added first so it is the innermost middleware: it must see a route's own
 # body messages, before the @app.middleware("http") layers re-send every body
 # as a stream. It gzips complete API bodies only; streams (SSE, NDJSON, CSV,
@@ -206,6 +255,9 @@ async def simple_only_lock(request, call_next):
 
     try:
         user = await run_in_threadpool(_get_user, request)
+    except ProjectConfigError as e:
+        logger.error("%s", e)
+        return _config_answer(e)
     except Exception:  # the warehouse is busy or gone
         # The API would look the user up again, and must not succeed there for
         # someone this check could not recognise. Other paths take no havn

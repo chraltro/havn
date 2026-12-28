@@ -21,11 +21,11 @@ def flight(
     ),
 ) -> None:
     """Start the Flight SQL server against the active project warehouse."""
-    from rich.console import Console
+    from havn.console import HavnConsole
 
     from havn.server.flight import serve_flight
 
-    console = Console()
+    console = HavnConsole()
     effective_token = token or os.environ.get("HAVN_FLIGHT_TOKEN")
     if effective_token is None:
         console.print("[yellow]Warning:[/yellow] no token set — Flight server is unauthenticated")

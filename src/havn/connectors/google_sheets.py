@@ -13,6 +13,7 @@ from havn.engine.connector import (
     validate_identifier,
 )
 from havn.engine.connector_script import comment, literal
+from havn.engine.utils import plain_name
 
 
 _LINK = re.compile(r"docs\.google\.com/spreadsheets/d/([A-Za-z0-9_-]+)")
@@ -74,7 +75,7 @@ class GoogleSheetsConnector(BaseConnector):
 
     def discover(self, config: dict[str, Any]) -> list[DiscoveredResource]:
         sheet = config.get("sheet_name", "Sheet1")
-        table_name = config.get("table_name") or sheet.lower().replace(" ", "_")
+        table_name = config.get("table_name") or plain_name(sheet)
         return [DiscoveredResource(name=table_name, description=f"Sheet: {sheet}")]
 
     def generate_script(
@@ -88,7 +89,7 @@ class GoogleSheetsConnector(BaseConnector):
             validate_identifier(t, "table name")
 
         spreadsheet_id, by, sheet = _address(config)
-        table_name = tables[0] if tables else config.get("table_name") or sheet.lower().replace(" ", "_")
+        table_name = tables[0] if tables else config.get("table_name") or plain_name(sheet)
         validate_identifier(table_name, "table name")
 
         return f'''\
@@ -102,6 +103,8 @@ import os
 import tempfile
 from urllib.parse import quote
 from urllib.request import urlopen
+
+from havn.connectors.loading import write_csv
 
 spreadsheet_id = {literal(spreadsheet_id)}
 sheet_name = {literal(sheet)}
@@ -122,13 +125,9 @@ with tempfile.NamedTemporaryFile(mode="wb", suffix=".csv", delete=False) as f:
     f.write(csv_data)
     tmp_path = f.name
 
-db.execute("CREATE SCHEMA IF NOT EXISTS {target_schema}")
-db.execute(f"""
-    CREATE OR REPLACE TABLE {target_schema}.{table_name} AS
-    SELECT * FROM read_csv('{{tmp_path}}', auto_detect=true)
-""")
-
-os.unlink(tmp_path)
-rows = db.execute("SELECT COUNT(*) FROM {target_schema}.{table_name}").fetchone()[0]
+try:
+    rows = write_csv(db, tmp_path, "{target_schema}", "{table_name}")
+finally:
+    os.unlink(tmp_path)
 print(f"Loaded {{rows}} rows into {target_schema}.{table_name}")
 '''

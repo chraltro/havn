@@ -4,7 +4,14 @@ export interface Line {
   /** Left out where the chart shows one number per place. */
   name?: string;
   value: string;
+  /** The same in full, and how much of the whole it is. */
+  exact?: string;
+  share?: string;
+  /** How much of the whole it is, where `value` says that already. */
+  of?: string;
   color?: string;
+  /** There is no number for this one here. */
+  none?: boolean;
 }
 
 interface Props {
@@ -17,9 +24,14 @@ interface Props {
 }
 
 const GAP = 10;
+const said = (l: Line) => (l.share ? `${l.value} (${l.share})` : l.value);
+
+/** The ones with a number, where there are any: a name that is not in this place says nothing about it. */
+export const told = (lines: Line[]) => (lines.length > 3 && lines.some((l) => !l.none && l.color) ? lines.filter((l) => !l.none) : lines);
 
 /** The box at the pointer. It stays inside the drawing, and out from under the finger. */
-export default function Tooltip({ x, y, width, height, head, lines }: Props) {
+export default function Tooltip({ x, y, width, height, head, lines: all }: Props) {
+  const lines = told(all);
   const lone = lines.length === 1 && !lines[0].name;
   const tall = lone ? 52 : 34 + lines.length * 19;
   const over = y - tall - GAP >= 0;
@@ -37,7 +49,7 @@ export default function Tooltip({ x, y, width, height, head, lines }: Props) {
     <div ref={box} className="hv-tip" style={{ maxWidth: Math.max(width, 120), ...(over ? { bottom: `calc(100% - ${y - GAP}px)` } : { top }) }} aria-hidden="true">
       {lone ? (
         <>
-          <b>{lines[0].value}</b>
+          <b>{said(lines[0])}</b>
           <span>{head}</span>
         </>
       ) : (
@@ -48,7 +60,7 @@ export default function Tooltip({ x, y, width, height, head, lines }: Props) {
               <div key={i}>
                 {l.color && <i style={{ background: l.color }} />}
                 <dt>{l.name}</dt>
-                <dd>{l.value}</dd>
+                <dd>{said(l)}</dd>
               </div>
             ))}
           </dl>

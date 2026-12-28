@@ -4,7 +4,7 @@ import type { Along } from "./columns";
 import { periodText, tickText, valueText, axisText, type Locale } from "./format";
 import Frame from "./Frame";
 import type { Input } from "./plot";
-import { oneColor, textScale } from "./style";
+import { exactText, oneColor, textScale } from "./style";
 import type { ChartConfig } from "./types";
 import { word } from "./words";
 
@@ -79,7 +79,7 @@ export default function TimeChart({ points: given, form, grain, unit, marked, na
       y: [1],
       config: config ?? {},
       locale,
-      num: { value: (v) => valueText(locale, v, unit), axis: (v, step) => axisText(locale, v, step) },
+      num: { value: (v) => valueText(locale, v, unit), axis: (v, step) => axisText(locale, v, step), exact: (v) => exactText(locale, v, unit) },
       name,
       text,
       paint: () => () => oneColor(config ?? {}),

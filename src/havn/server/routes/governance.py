@@ -72,6 +72,7 @@ def list_row_policies(request: Request, conn: DbConn) -> list[dict]:
 @router.post("/api/governance/row-policies")
 def create_row_policy_endpoint(request: Request, req: RowPolicyCreate, conn: DbConn) -> dict:
     user = _require_permission(request, MANAGE_MASKING_PERMISSION)
+    from havn.engine.masking import missing_target
     from havn.engine.row_policies import create_row_policy
 
     try:
@@ -80,7 +81,7 @@ def create_row_policy_endpoint(request: Request, req: RowPolicyCreate, conn: DbC
         raise HTTPException(400, str(e))
     _audit(conn, request, user, "row_policy_create", f"{req.schema_name}.{req.table_name}",
            f"filter={req.filter_sql[:200]}")
-    return policy
+    return {**policy, "warning": missing_target(conn, req.schema_name, req.table_name)}
 
 
 @router.put("/api/governance/row-policies/{policy_id}")

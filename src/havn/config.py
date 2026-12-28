@@ -4,14 +4,43 @@ from __future__ import annotations
 
 from havn.textio import read_project_text
 
+import functools
 import logging
 import os
 import re
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Callable, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, field_validator, model_validator
+
+
+_MEMORY = re.compile(r"(\d+(?:\.\d+)?)\s*(%|[kmgt](?:i?b)?)", re.IGNORECASE)
+_MEMORY_FACTOR = {"k": 1000, "m": 1000**2, "g": 1000**3, "t": 1000**4}
+_MEMORY_LEAST = 16 * 1000**2
+
+
+def check_memory_limit(value: str) -> str:
+    """``value`` as DuckDB can use it; ValueError when no warehouse would open with it.
+
+    DuckDB takes ``0GB`` and ``10KB`` without a word and fails at the first
+    query, so a limit is checked before anything connects.
+    """
+    text = value.strip()
+    if text.lower() == "none":
+        return text
+    found = _MEMORY.fullmatch(text)
+    if not found:
+        raise ValueError(f"memory_limit is {text!r}. Write a size, such as 4GB or 512MB, or a share, such as 75%")
+    number, unit = float(found[1]), found[2].lower()
+    if unit == "%":
+        if number < 1:
+            raise ValueError(f"memory_limit is {text!r}. The smallest share is 1%")
+    elif number * _MEMORY_FACTOR[unit[0]] < _MEMORY_LEAST:
+        raise ValueError(f"memory_limit is {text!r}. DuckDB needs at least 16MB")
+    elif number * _MEMORY_FACTOR[unit[0]] > 1000 * _MEMORY_FACTOR["t"]:
+        raise ValueError(f"memory_limit is {text!r}. The most that can be set is 1000TB")
+    return text
 
 
 class DatabaseConfig(BaseModel):
@@ -24,6 +53,22 @@ class DatabaseConfig(BaseModel):
     encrypted: bool = False                   # ducklake: Parquet encryption
     memory_limit: str | None = None           # e.g. "4GB", "75%", "512MB"
     threads: int | None = None                # max DuckDB threads
+
+    @field_validator("path")
+    @classmethod
+    def _validate_path(cls, value: str) -> str:
+        # Every command and every worker opens the warehouse for itself, so a
+        # database in memory would be a new empty one each time.
+        if value.strip().startswith(":memory:"):
+            raise ValueError("the warehouse is a file, and ':memory:' is not one. Use a name such as test_warehouse.duckdb")
+        return value
+
+    @field_validator("memory_limit", mode="before")
+    @classmethod
+    def _validate_memory_limit(cls, value: Any) -> Any:
+        if value is None or not str(value).strip():
+            return None
+        return check_memory_limit(str(value))
 
     @model_validator(mode="after")
     def _validate_ducklake(self) -> "DatabaseConfig":
@@ -788,6 +833,10 @@ def _mapping(value: Any, name: str) -> dict[str, Any]:
     return value
 
 
+def _text(value: Any, default: str) -> str:
+    return default if value is None or isinstance(value, (list, dict)) else str(value)
+
+
 def _yaml_kind(value: Any) -> str:
     if isinstance(value, list):
         return "a list"
@@ -835,6 +884,27 @@ def _parse_section(model: type[BaseModel], raw_section: Any, name: str) -> BaseM
         return model()
 
 
+def _parse_database(raw_section: dict[str, Any]) -> DatabaseConfig:
+    """The ``database:`` section; ProjectConfigError with one line per wrong value."""
+    try:
+        return DatabaseConfig(**raw_section)
+    except ValidationError as e:
+        raise ProjectConfigError(f"project.yml: {_wrong_values(e, 'database')}") from e
+
+
+def _wrong_values(e: ValidationError, section: str = "") -> str:
+    """What is wrong, setting by setting, without the library's own preamble."""
+    problems = []
+    for error in e.errors():
+        where = ".".join(part for part in (section, *(str(at) for at in error["loc"])) if part)
+        what = error["msg"].removeprefix("Value error, ")
+        if error["type"] == "value_error":
+            problems.append(what if error["loc"] else f"{where}: {what}")
+        else:
+            problems.append(f"{where} is {error['input']!r}. {what}")
+    return "; ".join(problems)
+
+
 def _expand_env_vars(value: Any) -> Any:
     """Expand ${ENV_VAR} references in string values."""
     if isinstance(value, str):
@@ -851,9 +921,11 @@ def _expand_env_vars(value: Any) -> Any:
 
 
 def _parse_stream_steps(raw_steps: list[dict]) -> list[StreamStep]:
+    if raw_steps is not None and not isinstance(raw_steps, list):
+        raise ProjectConfigError(f"project.yml: 'steps' of a stream must be a list, not {_yaml_kind(raw_steps)}")
     steps = []
-    for step_dict in raw_steps:
-        for action, targets in step_dict.items():
+    for step_dict in raw_steps or []:
+        for action, targets in _mapping(step_dict, "a step of a stream").items():
             if isinstance(targets, str):
                 targets = [targets]
             steps.append(StreamStep(action=action, targets=targets))
@@ -1028,6 +1100,36 @@ def _parse_branches(raw: dict[str, Any], environments: dict[str, EnvironmentConf
     return cfg
 
 
+def _readable(load: Callable[..., ProjectConfig]) -> Callable[..., ProjectConfig]:
+    """Every value project.yml can hold wrongly is told as a ProjectConfigError."""
+
+    @functools.wraps(load)
+    def told(*args: Any, **kwargs: Any) -> ProjectConfig:
+        try:
+            return load(*args, **kwargs)
+        except (ProjectConfigError, UnknownEnvironmentError):
+            raise
+        except ValidationError as e:
+            raise ProjectConfigError(f"project.yml: {_wrong_values(e)}") from e
+        except (ValueError, TypeError) as e:
+            raise ProjectConfigError(f"project.yml: {e}") from e
+
+    return told
+
+
+def check_project_text(project_dir: Path, text: str) -> None:
+    """ProjectConfigError when a project.yml with this content could not be read."""
+    import tempfile
+
+    from havn.engine.secrets import load_env
+
+    load_env(project_dir)
+    with tempfile.TemporaryDirectory(prefix="havn-config-") as at:
+        (Path(at) / "project.yml").write_text(text, encoding="utf-8")
+        load_project(Path(at), use_branches=False)
+
+
+@_readable
 def load_project(
     project_dir: Path | None = None,
     env: str | None = None,
@@ -1070,7 +1172,7 @@ def load_project(
 
     # Database
     db_raw = _mapping(raw.get("database"), "database")
-    database = DatabaseConfig(**db_raw)
+    database = _parse_database(db_raw)
 
     # Connections (make a deep copy of each dict to avoid mutating raw)
     connections = {}
@@ -1238,12 +1340,12 @@ def load_project(
         git_head=git_head,
     )
     if branch_state.active:
-        database = DatabaseConfig(**{**db_raw, "path": branch_state.path})
+        database = _parse_database({**db_raw, "path": branch_state.path})
         active_env = None
     elif active_env and active_env in environments:
         env_cfg = environments[active_env]
         if env_cfg.database:
-            database = DatabaseConfig(**{**db_raw, **env_cfg.database})
+            database = _parse_database({**db_raw, **env_cfg.database})
         for conn_name, conn_overrides in env_cfg.connections.items():
             if conn_name in connections:
                 connections[conn_name].params.update(conn_overrides)
@@ -1261,8 +1363,9 @@ def load_project(
     packages = _parse_packages(raw)
 
     config = ProjectConfig(
-        name=raw.get("name", project_dir.name),
-        description=raw.get("description", ""),
+        # A project may be called 2026, which YAML reads as a number.
+        name=_text(raw.get("name"), project_dir.name),
+        description=_text(raw.get("description"), ""),
         sample=bool(raw.get("sample", False)),
         database=database,
         connections=connections,

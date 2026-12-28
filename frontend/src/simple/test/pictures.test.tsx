@@ -195,6 +195,9 @@ describe("a tile", () => {
     expect(screen.getByText("De 8 minste av 40")).toBeInTheDocument();
     rerender(<Tile plain tile={{ ...asked, bars: bars.slice(0, 12), rows: null }} />);
     expect(screen.getByText("De 6 minste av 40")).toBeInTheDocument();
+    // Unless somebody chose how many.
+    rerender(<Tile plain tile={{ ...asked, chosen: { rows: 20, along: null, rest: null } }} />);
+    expect(screen.getByText("De 20 minste av 40")).toBeInTheDocument();
     rerender(<Tile plain tile={{ ...asked, bars: bars.slice(0, 5), bar_count: 5, rows: null }} />);
     expect(screen.getByText("Kunde 5")).toBeInTheDocument();
     expect(screen.queryByText(/av 5/)).not.toBeInTheDocument();

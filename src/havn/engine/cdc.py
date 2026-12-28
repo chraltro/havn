@@ -27,6 +27,8 @@ from pathlib import Path
 
 import duckdb
 
+from havn.engine.csv_reader import csv_problem, csv_reader
+from havn.engine.secrets import redact
 from havn.engine.database import ensure_meta_table
 from havn.engine.utils import validate_identifier
 
@@ -174,7 +176,7 @@ def sync_table_high_watermark(
             table=table_name,
             status="error",
             cdc_mode="high_watermark",
-            error=str(e),
+            error=redact(str(e)),
         )
 
     # Get current watermark
@@ -272,7 +274,7 @@ def sync_table_high_watermark(
             status="error",
             duration_ms=duration_ms,
             cdc_mode="high_watermark",
-            error=str(e),
+            error=redact(str(e)),
         )
 
 
@@ -314,7 +316,7 @@ def sync_table_file(
             table=table_name,
             status="error",
             cdc_mode="file_tracking",
-            error=str(e),
+            error=redact(str(e)),
         )
 
     try:
@@ -325,7 +327,7 @@ def sync_table_file(
         ext = file_path.suffix.lower()
         safe_path = str(file_path).replace("'", "''")
         if ext == ".csv":
-            reader = f"read_csv('{safe_path}', auto_detect=true)"
+            reader = csv_reader(conn, str(file_path))
         elif ext in (".parquet", ".pq"):
             reader = f"read_parquet('{safe_path}')"
         elif ext in (".json", ".jsonl", ".ndjson"):
@@ -365,7 +367,7 @@ def sync_table_file(
             status="error",
             duration_ms=duration_ms,
             cdc_mode="file_tracking",
-            error=str(e),
+            error=redact(csv_problem(e)),
         )
 
 

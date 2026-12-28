@@ -11,11 +11,12 @@ import hashlib
 from pathlib import Path
 
 import duckdb
-from rich.console import Console
+from havn.console import HavnConsole
 
+from havn.engine.csv_reader import load_csv
 from havn.engine.database import ensure_meta_table, log_run
 
-console = Console()
+console = HavnConsole()
 
 
 def _hash_file(path: Path) -> str:
@@ -155,12 +156,7 @@ def load_seed(
             "duration_ms": duration_ms,
         }
 
-    # Use DuckDB's read_csv_auto with quoting for the table name
-    csv_str = str(csv_path).replace("'", "''")
-    conn.execute(
-        f"CREATE OR REPLACE TABLE {full_name} AS "
-        f"SELECT * FROM read_csv_auto('{csv_str}', header=true, all_varchar=false)"
-    )
+    load_csv(conn, str(csv_path), full_name, header=True)
 
     result = conn.execute(f"SELECT COUNT(*) FROM {full_name}").fetchone()
     row_count = result[0] if result else 0

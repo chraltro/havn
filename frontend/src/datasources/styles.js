@@ -150,6 +150,7 @@ export const st = {
     marginBottom: "16px",
     cursor: "pointer",
   },
+  problem: { color: "var(--havn-red)", fontSize: "13px", margin: "12px 0 0", overflowWrap: "anywhere", whiteSpace: "pre-wrap" },
   // Health info
   healthInfo: { fontSize: "11px", marginLeft: "auto" },
 };

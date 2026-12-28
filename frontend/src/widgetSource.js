@@ -93,3 +93,6 @@ export function describedBy(widget, tile, failed = false) {
     },
   };
 }
+
+/** What the database said went wrong, without the piece of SQL it points at. */
+export const plainError = (error) => String(error ?? "").replace(/\s*\n\s*LINE \d+:[\s\S]*$/, "");

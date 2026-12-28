@@ -421,6 +421,8 @@ const st = {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: 12,
     marginBottom: 20,
   },
   heading: {
@@ -434,7 +436,7 @@ const st = {
     gap: 8,
   },
   searchInput: {
-    flex: 1,
+    flex: "1 1 160px",
     maxWidth: 280,
     padding: "7px 12px",
     border: "1px solid var(--havn-border)",

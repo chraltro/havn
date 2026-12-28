@@ -69,6 +69,18 @@ describe("one export", () => {
   const server = (over: Partial<ExportPage> = {}, more: Handler = () => ({ body: {} })): Handler => (at, init) =>
     at === "GET /simple/exports/kundeliste" ? { body: page(over) } : more(at, init);
 
+  it("says so when nothing on the server starts the schedule", async () => {
+    const weekly = { ...page({}).schedule, scheduler_runs: false };
+    serve(server({ schedule: weekly }));
+    const { unmount } = show(<Export name="kundeliste" />);
+    expect(await screen.findByText(/Serveren starter ingen jobber av seg selv nå/)).toBeInTheDocument();
+    unmount();
+    serve(server({ schedule: { ...weekly, selected: "manual" } }));
+    show(<Export name="kundeliste" />);
+    await screen.findByText(/Klokkeslett|Europe/);
+    expect(screen.queryByText(/Serveren starter ingen jobber/)).toBeNull();
+  });
+
   it("previews what it would make as files with their rows, and never as a script", async () => {
     const calls = serve(server({}, (at) => (at.startsWith("POST /simple/exports/kundeliste/preview") ? { body: shownFile } : { body: {} })));
     show(<Export name="kundeliste" />);

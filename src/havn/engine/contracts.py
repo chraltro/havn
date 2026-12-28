@@ -336,11 +336,13 @@ def discover_contracts(contracts_dir: Path) -> list[Contract]:
                             f"Supported: {', '.join(ON_WIDEN_POLICIES)}."
                         )
                         on_widen = "warn"
+                    if not c_raw.get("model"):
+                        errors.append(f"contract '{name}' names no model")
                     for message in errors:
                         logger.warning("%s: %s", yml_file, message)
                     contracts.append(Contract(
                         name=name,
-                        model=c_raw.get("model", ""),
+                        model=c_raw.get("model") or "",
                         assertions=c_raw.get("assertions", []),
                         description=c_raw.get("description", ""),
                         severity=c_raw.get("severity", "error"),
@@ -353,7 +355,14 @@ def discover_contracts(contracts_dir: Path) -> list[Contract]:
                         errors=errors,
                     ))
             except Exception as e:
-                logger.warning("Failed to parse contract file %s: %s", yml_file, e)
+                # A contract that fails, rather than one that is not there: a typo in
+                # the file must not switch off the checks in it.
+                problem = " ".join(str(e).split())
+                logger.warning("Failed to parse contract file %s: %s", yml_file, problem)
+                contracts.append(Contract(
+                    name=yml_file.stem, model="", assertions=[], path=yml_file,
+                    errors=[f"contracts/{yml_file.name} cannot be read, so its checks do not run: {problem}"],
+                ))
     finally:
         checker.close()
 
@@ -809,6 +818,11 @@ def evaluate_contract(
 
     # Check table exists
     parts = contract.model.split(".")
+    if not contract.model and contract.errors:
+        return ContractResult(
+            contract_name=contract.name, model="", passed=False, severity=contract.severity, results=[],
+            error="; ".join(contract.errors),
+        )
     if len(parts) != 2:
         return ContractResult(
             contract_name=contract.name,

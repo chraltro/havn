@@ -301,7 +301,7 @@ See [Streaming](streaming.md) and [CDC](cdc.md).
 | GET | `/api/cdc/{connector_name}` | read | The same for one connector |
 | POST | `/api/cdc/{connector_name}/reset` | write | Forget it, so the next sync starts over |
 
-`/api/webhook/{webhook_name}` has no user, but needs a shared secret in the header `X-Havn-Webhook-Secret`. Set it as `HAVN_WEBHOOK_SECRET_<NAME>` for one webhook, or `HAVN_WEBHOOK_SECRET` for all. `HAVN_WEBHOOK_OPEN=true` turns the check off; use it only on your own computer. A body can have 5 MB.
+`/api/webhook/{webhook_name}` has no user, but needs a shared secret in the header `X-Havn-Webhook-Secret`. It is the secret of the webhook connector for that table, or set it as `HAVN_WEBHOOK_SECRET_<NAME>` for one webhook, or `HAVN_WEBHOOK_SECRET` for all. `HAVN_WEBHOOK_OPEN=true` turns the check off; use it only on your own computer. A body can have 5 MB.
 
 ## Live Models
 
@@ -351,7 +351,7 @@ See [Dashboards and Sharing](dashboards-sharing.md).
 | PUT | `/api/dashboards/{dashboard_id}/widgets/{widget_id}` | write | Change a widget. The same fields |
 | DELETE | `/api/dashboards/{dashboard_id}/widgets/{widget_id}` | write | Remove a widget |
 | PATCH | `/api/dashboards/{dashboard_id}/widgets/positions` | write | Move widgets. Body: `positions` |
-| POST | `/api/dashboards/{dashboard_id}/widgets/{widget_id}/query` | read | Run the query of one widget. Body: `filters?`, `parameters?`, `timeout?` |
+| POST | `/api/dashboards/{dashboard_id}/widgets/{widget_id}/query` | read | Run the query of one widget. Body: `filters?`, `parameters?`, `timeout?`, `draft?` (`widget_type`, `chart_type`, `rows`, `along`, `rest`, `split`: the widget as it would be with these, without saving them). `adds` in the result names the columns whose rows are parts of one sum |
 | POST | `/api/dashboards/{dashboard_id}/query-batch` | read | Run all of them, or those in `widgets?`. Body: `filters?`, `parameters?`, `fresh?`. Each result has `duration_ms` and `read_at` |
 | DELETE | `/api/dashboards/{dashboard_id}/cache` | write | Forget saved results |
 

@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import Bars from "../../charts/Bars";
 import Chart from "../../charts/Chart";
 import SeriesChart from "../../charts/SeriesChart";
+import { restColor } from "../../charts/style";
 import type { ChartConfig } from "../../charts/types";
 import { periodText } from "../../charts/format";
 import { useCopy } from "../context";
@@ -70,7 +71,8 @@ export default function Picture({ picture: p, name, look, marked, caption, heigh
   );
   const config = useMemo(() => ofSeveral(look, p.split || p.form === "pie" ? [] : p.series.map((s, i) => [s.metric, series[i].name]), p.series[0]?.metric), [look, p, series]);
   const other = t("chart.other");
-  const pie = useMemo(() => ({ ...config, seriesColors: { [other]: "var(--hv-rest)", ...config?.seriesColors } }), [config, other]);
+  const rest = p.rest || p.series.some((s) => s.rest) ? other : null;
+  const pie = useMemo(() => ({ ...config, seriesColors: { [other]: restColor(config ?? {}, other), ...config?.seriesColors }, settled: true, adds: p.adds, whole: p.whole }), [config, other, p]);
   if (p.form === "pie")
     return (
       <>
@@ -81,6 +83,8 @@ export default function Picture({ picture: p, name, look, marked, caption, heigh
           x={0}
           y={[1]}
           config={pie}
+          rest={rest}
+          left={p.left}
           name={name}
           locale={locale}
           height={height}
@@ -108,6 +112,10 @@ export default function Picture({ picture: p, name, look, marked, caption, heigh
           colors={config?.seriesColors}
           lines={config?.referenceLines}
           textSize={config?.textSize}
+          adds={p.adds}
+          whole={p.whole}
+          rest={rest}
+          left={p.left}
           name={name}
           locale={locale}
           note={note}
@@ -122,7 +130,9 @@ export default function Picture({ picture: p, name, look, marked, caption, heigh
           rows={rows.map((r) => r.slice(0, alike + 1))}
           x={0}
           y={series.slice(0, alike).map((_, i) => i + 1)}
-          config={config}
+          config={pie}
+          rest={rest}
+          left={p.left}
           name={name}
           locale={locale}
           height={120}
@@ -133,6 +143,7 @@ export default function Picture({ picture: p, name, look, marked, caption, heigh
       </>
     );
   }
+  const split = { ...config, settled: true };
   const panels = new Set(p.series.map((s) => s.panel)).size;
   return (
     <>
@@ -143,7 +154,8 @@ export default function Picture({ picture: p, name, look, marked, caption, heigh
         shares={p.form === "stacked100"}
         marked={marked}
         name={name}
-        config={config}
+        config={split}
+        left={p.left}
         caption={caption}
         locale={locale}
         height={height * (1 + 0.35 * (panels - 1))}

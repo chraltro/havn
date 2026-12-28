@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from havn.server.deps import (
+    PageLimit,
     DbConn,
     DbConnReadOnlyOptional,
     _counts_withheld,
@@ -55,7 +56,7 @@ def _rows_withheld(user: dict, conn, model_name: str) -> bool:
 
 
 @router.get("/api/rewind/runs")
-def get_rewind_runs(request: Request, limit: int = 100) -> list[dict]:
+def get_rewind_runs(request: Request, limit: PageLimit = 100) -> list[dict]:
     """Get pipeline runs for the rewind slider."""
     _require_permission(request, "read")
     from havn.engine.snapshots import get_runs
@@ -96,7 +97,7 @@ def _shown_snapshots(user: dict, conn, snapshots: list) -> list[dict]:
 
 
 @router.get("/api/rewind/snapshots")
-def get_rewind_snapshots(request: Request, limit: int = 5000, conn: DbConnReadOnlyOptional = None) -> list[dict]:
+def get_rewind_snapshots(request: Request, limit: PageLimit = 5000, conn: DbConnReadOnlyOptional = None) -> list[dict]:
     """Get all snapshot metadata for the DAG time slider.
 
     Returns all snapshots in one batch for fast client-side rendering.
@@ -120,7 +121,7 @@ def get_run_snapshots(request: Request, run_id: str, conn: DbConnReadOnlyOptiona
 
 @router.get("/api/rewind/sample/{run_id}/{model_name:path}")
 def get_snapshot_sample_endpoint(
-    request: Request, run_id: str, model_name: str, limit: int = 100,
+    request: Request, run_id: str, model_name: str, limit: PageLimit = 100,
     conn: DbConnReadOnlyOptional = None,
 ) -> dict:
     """Preview data from a snapshot."""

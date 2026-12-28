@@ -3,9 +3,24 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any
 
 _IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+_PLAIN_LETTERS = str.maketrans({"æ": "ae", "ø": "o", "å": "a", "ß": "ss", "đ": "d", "ł": "l"})
+
+
+def plain_name(text: str) -> str:
+    """A name SQL takes as it stands: ``2024 kjøp`` is _2024_kjop.
+
+    The same rule as ``tableName`` in frontend/src/csv.ts.
+    """
+    text = unicodedata.normalize("NFC", text).lower().translate(_PLAIN_LETTERS)
+    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+    text = re.sub(r"[^a-z0-9_]+", "_", text).strip("_")
+    return text if text[:1].isalpha() else f"_{text or 'file'}"
 
 
 def validate_identifier(value: str, label: str = "identifier") -> str:
@@ -17,7 +32,7 @@ def validate_identifier(value: str, label: str = "identifier") -> str:
     This is the single validation point for SQL identifiers used across the
     engine (transform model discovery, notebook cells, API endpoints).
     """
-    if not _IDENTIFIER_RE.match(value):
+    if not _IDENTIFIER_RE.fullmatch(value):
         raise ValueError(f"Invalid {label}: {value!r} (must match [A-Za-z_][A-Za-z0-9_]*)")
     return value
 

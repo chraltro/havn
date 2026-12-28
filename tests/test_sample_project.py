@@ -150,7 +150,33 @@ def test_the_command_line_says_which_of_your_own_files_would_go(sample, monkeypa
     with pytest.raises(BaseException):
         app(args=["clear", "--project", str(sample)], standalone_mode=False)
     assert asked == [
-        f"This will delete all sample files, 1 file of your own ({OWN}) and the warehouse database, "
-        "with the accounts and dashboards in it. Continue?"
+        f"This will delete all sample files, 1 file of your own ({OWN}), the warehouse with the accounts and "
+        "dashboards in it, and .havn/, _snapshots/ and output/, with the pull requests, sources and exports in them. "
+        "project.yml is written anew, without its connections. Continue?"
     ]
     assert (sample / OWN).exists()
+
+
+def test_starting_fresh_takes_the_sample_jobs_and_leaves_yours(sample):
+    from havn.config import load_project
+    from havn.engine.sample import clear_sample
+    from havn.templates import SAMPLE_JOBS_AND_TESTS
+
+    mine = sample / "orchestration" / "mine.yml"
+    mine.write_text("name: mine\ntarget: gold.x\n")
+    assert all((sample / name).exists() for name in SAMPLE_JOBS_AND_TESTS)
+    clear_sample(sample, load_project(sample))
+    assert not any((sample / name).exists() for name in SAMPLE_JOBS_AND_TESTS)
+    assert mine.exists()
+
+
+def test_the_command_line_does_not_clear_under_a_running_server(sample, monkeypatch):
+    from typer.testing import CliRunner
+
+    from havn.cli import app
+    from havn.engine import server_client
+
+    monkeypatch.setattr(server_client, "running", lambda *_a, **_k: True)
+    result = CliRunner().invoke(app, ["clear", "-p", str(sample)])
+    assert result.exit_code != 0 and "Stop it first" in result.output
+    assert (sample / "transform").exists()

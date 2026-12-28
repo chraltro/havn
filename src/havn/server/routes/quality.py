@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from havn.server.deps import (
+    PageLimit,
     DbConn,
     DbConnReadOnly,
     DETAILS_KEPT_BACK,
@@ -162,7 +163,7 @@ def get_profile(
 
 @router.get("/api/assertions")
 def get_assertions(
-    request: Request, conn: DbConnReadOnly, limit: int = 100
+    request: Request, conn: DbConnReadOnly, limit: PageLimit = 100
 ) -> list[dict]:
     """The current result of every check: the latest run of each one the
     project still declares.
@@ -230,7 +231,7 @@ def get_model_assertions(
 
 @router.get("/api/alerts")
 def get_alert_history(
-    request: Request, conn: DbConnReadOnly, limit: int = 50
+    request: Request, conn: DbConnReadOnly, limit: PageLimit = 50
 ) -> list[dict]:
     """Get alert history."""
     user = _require_permission(request, "read")
@@ -395,7 +396,7 @@ def get_contract_model_history(
 def get_anomalies(
     request: Request,
     conn: DbConnReadOnly,
-    limit: int = 100,
+    limit: PageLimit = 100,
     model: str | None = None,
 ) -> list[dict]:
     """List recent anomalies, optionally filtered by model."""
@@ -495,7 +496,7 @@ def update_anomaly_config(request: Request, req: AnomalyConfigUpdate) -> dict:
 
 @router.get("/api/anomalies/{model_name}")
 def get_model_anomalies(
-    request: Request, model_name: str, conn: DbConnReadOnly, limit: int = 50
+    request: Request, model_name: str, conn: DbConnReadOnly, limit: PageLimit = 50
 ) -> list[dict]:
     """Get anomalies for a specific model."""
     user = _require_permission(request, "read")
@@ -516,7 +517,7 @@ def get_model_anomalies(
 
 @router.get("/api/anomalies/{model_name}/history")
 def get_model_profile_history(
-    request: Request, model_name: str, conn: DbConnReadOnly, limit: int = 30
+    request: Request, model_name: str, conn: DbConnReadOnly, limit: PageLimit = 30
 ) -> list[dict]:
     """Get profile history for a model (for sparkline/trend visualization)."""
     user = _require_permission(request, "read")

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 
 /** State and actions of the connector setup wizard: configure, test, pick resources, create. */
-export function useConnectorSetup({ addOutput, onDataChanged, setView, setHintTrigger, loadData }) {
+export function useConnectorSetup({ showConfirm, addOutput, onDataChanged, setView, setHintTrigger, loadData, configured = [] }) {
   // Connector setup state
   const [selectedType, setSelectedType] = useState(null);
   const [step, setStep] = useState(1);
@@ -44,7 +44,10 @@ export function useConnectorSetup({ addOutput, onDataChanged, setView, setHintTr
       defaults[p.name] = p.default != null ? String(p.default) : "";
     }
     setConfigValues(defaults);
-    setConnectionName(connector.name + "_1");
+    const taken = new Set(configured.map((c) => c.name));
+    let n = 1;
+    while (taken.has(`${connector.name}_${n}`)) n += 1;
+    setConnectionName(`${connector.name}_${n}`);
     setConnTargetSchema("landing");
     setSchedule(connector.default_schedule || "");
     setView("connector-setup");
@@ -87,12 +90,21 @@ export function useConnectorSetup({ addOutput, onDataChanged, setView, setHintTr
 
   async function doSetup() {
     setSetting(true);
+    const send = (replace) => api.setupConnector(
+      selectedType.name, connectionName, configValues,
+      selectedResources.length > 0 ? selectedResources : null,
+      connTargetSchema, schedule || null, replace,
+    );
     try {
-      const result = await api.setupConnector(
-        selectedType.name, connectionName, configValues,
-        selectedResources.length > 0 ? selectedResources : null,
-        connTargetSchema, schedule || null,
-      );
+      let result;
+      try {
+        result = await send(false);
+      } catch (e) {
+        if (e.status !== 409) throw e;
+        const msg = `There is already a connection named "${connectionName}". Replacing it writes its settings and its ingest script anew.`;
+        if (!(await (showConfirm ? showConfirm("Replace connection", msg, "Replace", true) : confirm(msg)))) return;
+        result = await send(true);
+      }
       addOutput("info", `Connector "${result.connection_name}" set up: ${result.tables.length} tables, script: ${result.script_path}`);
       setHintTrigger("firstConnectorDone", true);
       onDataChanged?.();

@@ -18,7 +18,7 @@ import { BlockerDialog, TargetDialog } from "./RenameDialogs";
 const JUMP_SETTLE_MS = 1500;
 const shownJumps = new WeakSet();
 
-export default function Editor({ content, language, onChange, activeFile, dirty, onReloadFile, onMount, goToLine, onFormat, onPreview, onOpenModel, onPreviewCte, onStatus }) {
+export default function Editor({ content, language, onChange, activeFile, dirty, onReloadFile, onMount, goToLine, onFormat, onPreview, onOpenModel, onPreviewCte, onStatus, readOnly = false }) {
   const phone = usePhone();
   const { themeId } = useTheme();
   const monacoTheme = `havn-${themeId}`;
@@ -401,6 +401,7 @@ export default function Editor({ content, language, onChange, activeFile, dirty,
       onMount={(editor, monaco) => handleEditorMount(editor, monaco)}
       wrapperProps={{ "aria-label": "Code editor" }}
       options={{
+        readOnly,
         minimap: { enabled: !disableMinimap },
         hover: { above: false },
         fontSize: 13,

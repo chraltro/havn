@@ -7,7 +7,7 @@ import logging
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from havn.server.deps import _get_project_dir, _require_permission
+from havn.server.deps import PageLimit, _get_project_dir, _require_permission
 
 router = APIRouter()
 logger = logging.getLogger("havn.server")
@@ -91,7 +91,7 @@ def get_git_status(request: Request) -> dict:
 
 
 @router.get("/api/git/log")
-def get_git_log(request: Request, limit: int = 20) -> list[dict]:
+def get_git_log(request: Request, limit: PageLimit = 20) -> list[dict]:
     """Get commit history."""
     _require_permission(request, "read")
     from havn.engine.git import git_log, is_git_repo

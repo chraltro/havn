@@ -94,3 +94,33 @@ describe("what is read before its page opens", () => {
     await expect(request("/ahead/four")).resolves.toEqual([]);
   });
 });
+
+describe("a server error", () => {
+  const answer = (body: string, type: string) => vi.fn(async () => new Response(body, { status: 500, headers: { "Content-Type": type } }));
+
+  it("is told at once when the server says what is wrong", async () => {
+    const fetchMock = answer(JSON.stringify({ detail: "project.yml: memory_limit is 'nope'" }), "application/json");
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(request("/home")).rejects.toThrow("memory_limit is 'nope'");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for work that changes something, and not for a page", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+        init.signal!.addEventListener("abort", () => reject(new DOMException("stop", "AbortError")));
+      }));
+      vi.stubGlobal("fetch", fetchMock);
+      let settled = "";
+      request("/import/file", { method: "POST" }).catch(() => { settled += "import"; });
+      request("/home", { retryable: false }).catch(() => { settled += "home"; });
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(settled).toBe("home");
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(settled).toBe("homeimport");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

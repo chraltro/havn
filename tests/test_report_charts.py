@@ -319,3 +319,65 @@ def test_a_bar_towards_a_goal_goes_down_from_zero_when_there_is_a_loss():
     wide, x, width = bar(-1500)
     assert width > wide / 2 and x + width == pytest.approx(wide)
     assert bar(1500) == pytest.approx((wide, 0, width))
+
+
+def chosen(kind: str, columns: list[str], data: list[list], **config) -> dict:
+    return {**widget(kind, columns, data), "config": config}
+
+
+CITIES = [["Oslo", 50], ["Moss", 30], ["Bodø", 20], ["Lom", 15], ["Voss", 10]]
+
+
+@pytest.mark.parametrize("kind,config,names,rest", [
+    ("donut", {}, ["Oslo", "Moss", "Bodø", "Lom", "Voss"], None),
+    ("donut", {"rows": 2}, ["Oslo", "Moss", "Other"], 45),
+    ("hbar", {"rows": 2}, ["Oslo", "Moss"], None),
+    ("hbar", {"rows": 2, "rest": "together"}, ["Oslo", "Moss", "Other"], 45),
+    ("treemap", {"rows": 3, "rest": "out"}, ["Oslo", "Moss", "Bodø"], None),
+    ("bar", {"rows": 500}, ["Oslo", "Moss", "Bodø", "Lom", "Voss"], None),
+])
+def test_a_report_has_as_many_names_as_was_chosen(kind, config, names, rest):
+    found = charts.read(chosen(kind, ["city", "n"], CITIES, **config))
+    assert [r[0] for r in found.rows] == names
+    assert rest is None or found.rows[-1][1] == rest
+
+
+def test_a_split_in_a_report_adds_the_others_together_at_every_place():
+    rows = [[m, c, n + i] for i, m in enumerate(MONTHS[:2]) for c, n in CITIES]
+    found = charts.read(chosen("stacked", ["month", "city", "n"], rows, rows=2), "nb")
+    assert found.columns[1:] == ["Moss", "Oslo", "Andre"]
+    assert [r[1:] for r in found.rows] == [[30, 50, 45], [31, 51, 48]]
+    alone = charts.read(chosen("line", ["month", "city", "n"], rows, rows=2))
+    assert alone.columns[1:] == ["Moss", "Oslo"]
+
+
+def test_a_pie_nobody_chose_a_number_for_stops_at_twelve_and_one_with_a_choice_does_not():
+    many = [[f"N{i:02d}", 100 - i] for i in range(20)]
+    assert [r[0] for r in charts.read(chosen("pie", ["name", "n"], many)).rows][11:] == ["N11", "Other"]
+    found = charts.read(chosen("pie", ["name", "n"], many, rows=500))
+    colors = charts.colors_of(found.cfg, [r[0] for r in found.rows])
+    assert len(found.rows) == 20 and len(set(colors)) == 20 and charts.REST_COLOR not in colors
+
+
+@pytest.mark.parametrize("config,color", [({}, charts.REST_COLOR), ({"seriesColors": {"Andre": "#aa0000"}}, "#aa0000")])
+def test_the_others_are_grey_until_someone_gives_them_a_colour(config, color):
+    from matplotlib.colors import to_hex
+
+    fig = drawn(chosen("donut", ["city", "n"], CITIES, rows=2, **config))
+    assert to_hex(fig.axes[0].patches[-1].get_facecolor()) == color
+
+
+def test_a_column_that_gave_another_type_its_series_does_not_reshape_a_heatmap():
+    rows = [["2026-01-01", "a", 1], ["2026-01-01", "b", 2], ["2026-02-01", "a", 3]]
+    found = charts.read(chosen("heatmap", ["month", "who", "n"], rows, columnEncoding={"x": "month", "y": "n", "color": "who"}))
+    assert found.rows == rows and found.columns == ["Month", "Who", "N"]
+
+
+def test_the_names_of_bubbles_that_stand_together_are_not_written_over_each_other():
+    rows = [["Molde", 13000, 610, 330], ["Oslo", 3700, 160, 330], ["Kristiansand", 3200, 140, 330], ["Bodø", 2700, 120, 330], ["Hamar", 2600, 150, 330], ["Stavanger", 2400, 130, 330]]
+    fig = drawn(widget("bubble", ["city", "revenue", "invoices", "months"], rows))
+    fig.canvas.draw()
+    named = [t for t in fig.axes[0].texts if t.get_text() in {r[0] for r in rows}]
+    assert {"Molde", "Oslo"} <= {t.get_text() for t in named}
+    boxes = [t.get_window_extent() for t in named]
+    assert not [(a, b) for i, a in enumerate(boxes) for b in boxes[i + 1:] if a.overlaps(b)]

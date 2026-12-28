@@ -214,6 +214,8 @@ export default function Dashboard({ id }: { id: string }) {
     step: (tile, step) => save(null, () => dashboards.changeTile(id, tile, { step }, locale), true),
     size: (tile, size) => save(tileNow(tile, { size }), () => dashboards.changeTile(id, tile, { size }, locale)),
     rows: (tile, rows) => save(null, () => dashboards.changeTile(id, tile, { rows }, locale), true),
+    along: (tile, along) => save(null, () => dashboards.changeTile(id, tile, { along }, locale), true),
+    rest: (tile, rest) => save(null, () => dashboards.changeTile(id, tile, { rest }, locale), true),
     order: (tile, order) => save(null, () => dashboards.changeTile(id, tile, { order }, locale), true),
     look: (tile, look) => save(null, () => dashboards.changeTile(id, tile, { look }, locale), true),
     // Without a name of its own the tile takes its answer's back, which the server knows.

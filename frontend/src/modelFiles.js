@@ -67,3 +67,10 @@ export function pythonModelTemplate(path) {
     '    return db.sql("SELECT 1 AS placeholder")\n'
   );
 }
+
+/** Whether there is something to run in this file by itself. A helper module only runs inside the models that import it. */
+export function isRunnable(path, content) {
+  if (!path) return false;
+  return isModelFile(path, content) || path.endsWith(".sql") || (path.endsWith(".py") && !path.startsWith("transform/")) ||
+    (path.endsWith(".yml") && path.startsWith("contracts/"));
+}

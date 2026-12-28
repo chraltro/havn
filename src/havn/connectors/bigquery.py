@@ -12,7 +12,7 @@ from havn.engine.connector import (
     register_connector,
     validate_identifier,
 )
-from havn.engine.connector_script import from_env, literal
+from havn.engine.connector_script import from_env, literal, tables_code
 
 
 @register_connector
@@ -21,6 +21,8 @@ class BigQueryConnector(BaseConnector):
     display_name = "Google BigQuery"
     description = "Import tables from Google BigQuery."
     default_schedule = "0 6 * * *"
+
+    keeps_table_names = True
 
     params = [
         ParamSpec("project", "GCP project ID", example="my-project-123"),
@@ -108,8 +110,6 @@ class BigQueryConnector(BaseConnector):
             return resources
         except ImportError:
             return []
-        except Exception:
-            return []
 
     def generate_script(
         self,
@@ -118,8 +118,6 @@ class BigQueryConnector(BaseConnector):
         target_schema: str = "landing",
     ) -> str:
         validate_identifier(target_schema, "target schema")
-        for t in tables:
-            validate_identifier(t, "table name")
 
         project = config.get("project", "")
         # It stands between backticks in the query. Older projects have a
@@ -137,23 +135,18 @@ class BigQueryConnector(BaseConnector):
         # Credentials env var
         creds_line = "credentials_b64 = " + from_env(config.get("credentials_json"), "BIGQUERY_CREDENTIALS_JSON")
 
-        table_list = ", ".join(f'"{t}"' for t in tables)
-
-        if cdc_column:
-            sync_block = _incremental_sync_block(target_schema, project, dataset, cdc_column)
-        else:
-            sync_block = _full_refresh_sync_block(target_schema, project, dataset)
-
         return f'''\
 """Auto-generated BigQuery ingest script.
 
-Syncs tables from {project}.{dataset} into {target_schema}.* via google-cloud-bigquery.
+Loads tables from {project}.{dataset} into {target_schema}.* via google-cloud-bigquery.
 Data is fetched as Arrow tables for efficient columnar transfer to DuckDB.
 """
 
 import base64
 import json
 import os
+
+from havn.connectors.loading import quoted, sync_tables
 
 try:
     from google.cloud import bigquery
@@ -167,7 +160,6 @@ except ImportError:
 {creds_line}
 
 project = {literal(project)}
-dataset = "{dataset}"
 location = {literal(location)}
 
 
@@ -183,120 +175,17 @@ def _get_client():
     return bigquery.Client(project=project, credentials=credentials, location=location)
 
 
-def _fetch_table_as_arrow(client, table_ref, where_clause=""):
-    """Fetch a BigQuery table as a PyArrow table."""
-    query = f"SELECT * FROM `{{table_ref}}`"
-    if where_clause:
-        query += f" WHERE {{where_clause}}"
-    return client.query(query).to_arrow()
+def _read(table, where):
+    """The rows of a table as an Arrow table."""
+    return bq.query(f"SELECT * FROM {{quoted(f'{project}.{dataset}.{{table}}', '`')}}{{where}}").to_arrow()
 
+
+# What each table is called here, and in the source
+{tables_code(tables)}
 
 bq = _get_client()
-db.execute("CREATE SCHEMA IF NOT EXISTS {target_schema}")
-
-tables = [{table_list}]
-
-{sync_block}
-
-bq.close()
-
-if errors:
-    print(f"\\nCompleted with {{len(errors)}} error(s):")
-    for table, err in errors:
-        print(f"  {{table}}: {{err}}")
-    raise RuntimeError(f"{{len(errors)}} table(s) failed to sync")
-else:
-    print(f"Loaded {{total_rows}} rows total from BigQuery ({{len(tables)}} tables)")
+try:
+    sync_tables(db, tables, "{target_schema}", _read, connector="bigquery_sync", cdc_column="{cdc_column}", quote="`")
+finally:
+    bq.close()
 '''
-
-
-def _full_refresh_sync_block(
-    target_schema: str,
-    project: str,
-    dataset: str,
-) -> str:
-    return f'''\
-total_rows = 0
-errors = []
-for table in tables:
-    src = f"{project}.{dataset}.{{table}}"
-    dest = f"{target_schema}.{{table}}"
-    try:
-        arrow_table = _fetch_table_as_arrow(bq, src)
-        if arrow_table is not None and len(arrow_table) > 0:
-            db.execute(f"CREATE OR REPLACE TABLE {{dest}} AS SELECT * FROM arrow_table")
-            rows = db.execute(f"SELECT COUNT(*) FROM {{dest}}").fetchone()[0]
-        else:
-            print(f"  No data returned for {{table}}, skipping")
-            continue
-        total_rows += rows
-        print(f"Loaded {{rows}} rows into {{dest}}")
-    except Exception as e:
-        print(f"  ERROR syncing {{table}}: {{e}}")
-        errors.append((table, str(e)))'''
-
-
-def _incremental_sync_block(
-    target_schema: str,
-    project: str,
-    dataset: str,
-    cdc_column: str,
-) -> str:
-    return f'''\
-# Incremental sync via high-watermark on "{cdc_column}"
-from havn.engine.cdc import ensure_cdc_table, get_watermark, update_watermark
-ensure_cdc_table(db)
-
-CONNECTOR_NAME = "bigquery_sync"
-
-total_rows = 0
-errors = []
-for table in tables:
-    src = f"{project}.{dataset}.{{table}}"
-    dest = f"{target_schema}.{{table}}"
-    full_name = f"{target_schema}.{{table}}"
-    try:
-        watermark = get_watermark(db, CONNECTOR_NAME, full_name)
-
-        if watermark:
-            safe_wm = watermark.replace("'", "''")
-            where_clause = f"`{cdc_column}` > '{{safe_wm}}'"
-            arrow_table = _fetch_table_as_arrow(bq, src, where_clause)
-
-            exists = db.execute(
-                "SELECT COUNT(*) FROM information_schema.tables "
-                "WHERE table_schema = '{target_schema}' AND table_name = '" + table + "'"
-            ).fetchone()[0] > 0
-
-            if exists and arrow_table is not None and len(arrow_table) > 0:
-                db.execute(f"INSERT INTO {{dest}} SELECT * FROM arrow_table")
-            elif not exists and arrow_table is not None and len(arrow_table) > 0:
-                db.execute(f"CREATE TABLE {{dest}} AS SELECT * FROM arrow_table")
-            else:
-                print(f"  No new rows for {{table}}")
-                continue
-        else:
-            arrow_table = _fetch_table_as_arrow(bq, src)
-            if arrow_table is not None and len(arrow_table) > 0:
-                db.execute(f"CREATE OR REPLACE TABLE {{dest}} AS SELECT * FROM arrow_table")
-            else:
-                print(f"  No data returned for {{table}}, skipping")
-                continue
-
-        rows = db.execute(f"SELECT COUNT(*) FROM {{dest}}").fetchone()[0]
-        total_rows += rows
-
-        try:
-            new_wm = db.execute(
-                f"SELECT MAX(\\"{cdc_column}\\")::VARCHAR FROM {{dest}}"
-            ).fetchone()
-            if new_wm and new_wm[0]:
-                update_watermark(db, CONNECTOR_NAME, full_name, "high_watermark", new_wm[0], rows_synced=rows)
-        except Exception as wm_err:
-            print(f"  Warning: could not update watermark for {{table}}: {{wm_err}}")
-
-        suffix = " (incremental)" if watermark else " (full)"
-        print(f"Loaded {{rows}} rows into {{dest}}{{suffix}}")
-    except Exception as e:
-        print(f"  ERROR syncing {{table}}: {{e}}")
-        errors.append((table, str(e)))'''

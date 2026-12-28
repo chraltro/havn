@@ -188,7 +188,7 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
   const done = (prs || []).filter((p) => p.status !== "open").slice(0, 8);
 
   return (
-    <div style={selected === BRANCH_VIEW ? { ...s.layout, gridTemplateColumns: "250px minmax(0, 1fr)" } : s.layout} className="havn-ship">
+    <div style={!selected || selected === BRANCH_VIEW ? { ...s.layout, gridTemplateColumns: "250px minmax(0, 1fr)" } : s.layout} className="havn-ship">
       <aside style={s.list} aria-label="Changes">
         <div style={s.listHead}>
           <h2 style={s.h2}>Changes</h2>
@@ -217,14 +217,14 @@ export default function ShipPanel({ running, showConfirm, addOutput, onOpenFile,
       <section style={s.center} aria-label="Change">
         {!selected && prs && (
           <div style={s.emptyHero}>
-            <h1 style={s.h1}>Ship a change</h1>
-            <p style={s.dim}>
+            <h1 style={{ ...s.h1, marginBottom: 10 }}>Ship a change</h1>
+            <p style={{ ...s.dim, marginBottom: 14 }}>
               A change is a branch you want to merge. havn builds it in isolation, shows how the
               data moves, and checks it can merge cleanly before anything reaches {`main`}.
             </p>
             {isRepo === false ? (
               <>
-                <p style={s.dim}>This project is not a git repository yet, so there are no branches to ship or deploy.</p>
+                <p style={{ ...s.dim, marginBottom: 14 }}>This project is not a git repository yet, so there are no branches to ship or deploy.</p>
                 <button style={s.btnPrimary} onClick={initGit}>Initialize git</button>
                 {gitInitError && <div style={{ ...s.err, marginTop: 12 }}>{gitInitError}</div>}
               </>

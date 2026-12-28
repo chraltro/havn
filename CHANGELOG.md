@@ -4,6 +4,126 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **You decide how many names a chart shows.** A pie of eleven cities showed
+  six and "Other", with no way to change it. That is still how it starts. In
+  both views you can now choose any number or all of them, whether the others
+  are added together as "Other" or left out, and the colour of "Other". A chart
+  with names both along the axis and in colours has a number for each. It holds
+  for every chart with names, also in reports, on published pages and in PDFs.
+- **Press a mark once and its label stays.** It gives the name, the number in
+  full and the share of the total, until you press somewhere else. Pressing
+  "Other" lists what is in it. From the label you go on to the answer, to the
+  rows behind the number, or show only that name on the dashboard. It works
+  with mouse, finger and keyboard on every chart type.
+- **One line for each name** can be chosen in the widget editor for a line or
+  an area chart of a saved answer. Before, it drew their sum.
+
+### Security
+
+- **Passwords of a database no longer end up in the run log.** When a
+  connection to PostgreSQL or MySQL failed, DuckDB repeated the whole
+  connection string in its error, password included, and havn stored that text
+  in the run log, where every reader can see it. Passwords, tokens and
+  everything in `.env` are now taken out before an error is stored or shown,
+  and an update of the warehouse cleans the rows already there. Backups made
+  earlier may still hold them. If others could read the run log, change the
+  password. Run `havn connectors regenerate NAME` for each connection you have.
+- **The link to a meeting report follows the masks.** A report sent as a link
+  showed names that a mask keeps from readers. It now shows them masked, also
+  through links that are already sent. Whoever opened one before has seen them.
+
+### Fixed
+
+- **An empty widget can no longer be added.** The button waits until there is a
+  table, a query or a picture.
+- **The widget editor has the same space between everything.** Some settings
+  stood further in than others or touched the line below. All the names of a
+  chart can be given a colour there, and no longer only the first twelve.
+- **"Customize" on a tile in the simple view** holds its order, colours and
+  text size with a word beside each, so the row of buttons above the tile is
+  shorter. Each colour is shown as it is on the chart.
+- **A chart changed from one type to another keeps its rows.** A heatmap,
+  a pie and a few others drew nothing or only the first series when the widget
+  had been a chart split by colour before.
+- **A chart of a long query shows the same total in both views.** The simple
+  view added up the first 1,000 rows of it, and the engineer view 10,000.
+- **The period you choose for a dashboard is the same in both views** and still
+  there after a reload. The engineer view forgot it. A saved view there keeps
+  its period too.
+- **A presentation leaves nothing out without saying so.** Long lists of bars,
+  tables and colour keys ran past the edge of their tile, on a screen nobody
+  scrolls. Rows move closer first, and what still does not fit is counted under
+  the chart. A chart with many names takes two columns.
+- **Names in a bubble chart no longer stand on top of each other.** Each finds a
+  free side of its bubble, and one with none is named when you point at it.
+- **The front page shows the number of names you chose for a tile**, and no
+  longer six at most.
+- **A check that fails names the row in words**, "mai 2026, Drammen", and no
+  longer by the names of its columns.
+- **Lists that scroll inside a tile fade at the edge** when there is more below.
+- **A table that is gone is said in words** on a tile, and no longer with the
+  error of the database.
+- **A key figure made in the engineer view can be read in the simple view.**
+  Its lines were printed on top of each other. In a low or narrow card in the
+  engineer view, on a published page and on a phone the figure was cut in half;
+  the card now makes its lines smaller, and leaves out the last ones first.
+- **No row of a CSV file disappears silently.** Lines that did not fit were
+  skipped, and a file whose first lines looked different could lose them. The
+  load now stops and gives the number of the line.
+- **Connectors.** The webhook connector never received anything, and does now.
+  A REST connector that fetched only new rows replaced the old ones with them,
+  and now adds to them. Regenerating a script no longer drops the name of the
+  secret, the chosen tables or the schema. MySQL no longer lists its own system
+  tables. A load that fails halfway leaves the table as it was.
+- **Setting up a connection never replaces another unasked.** `havn connect`
+  and the web UI refuse or ask when the name is taken, and suggest one that is
+  free. A bad schedule or a setting the connector does not have is refused.
+- **Two connections never fill the same table.** A second REST connection, or
+  a second database with a table of the same name, replaced the rows of the
+  first on every run. Setting it up is now refused, with the name of the
+  connection that has the table.
+- **People whom masks apply to can run connector scripts.** Those that fetch
+  from an address, Tripletex and spreadsheets among them, were refused. A script
+  that fetches only new rows still is, and says why.
+- **Your own role is shown after signing in.** The page called everybody an
+  administrator until it was loaded again, and offered buttons that the server
+  refused.
+- **A session that ends does not take your work with it.** The sign-in form
+  opens over the page, and what you were writing is there afterwards.
+- **The only administrator cannot be deleted or given another role.**
+- **A run that could not do all it was asked says so.** A stream or a job that
+  names a model or a script that does not exist finished as a success. It now
+  fails and names what is missing. `havn check`, `havn contracts` and
+  `havn test` do the same, and `havn validate` finds it beforehand.
+- **Pull requests.** One could not be merged after a review or a build had
+  written its record. For a project in a subfolder of its repository, the build
+  and a deploy found no models and reported success. Views are now compared too.
+- **Files with letters such as ø in the name, and projects in a subfolder,
+  are found in git.** They were missing from the list of changes, from
+  `havn diff --against` and from what a pull request affects.
+- **`havn jobs preview` lists the scripts and models a job names that do not
+  exist**, and `havn stream` prints why it failed.
+- **Two job files with the same name.** Only the first ever ran. `havn jobs` and
+  `havn jobs run` now say that the other is skipped, and why.
+- **One webhook that cannot be written no longer holds back the others.**
+- **Commands while the server runs.** They ended in a Python error, and now say
+  which server has the warehouse open. `havn query --env` was answered by the
+  server of another environment, and a copied project folder by the server of
+  the original.
+- **The error of a failed model gives the line in your file**, and no longer
+  the one below it.
+- **Start fresh takes the sample's jobs and test with it**, and leaves yours.
+- **The first `havn checkpoint` leaves `.env` out of the commit.**
+- **A project.yml that cannot be read** no longer stops the web UI. The page
+  says what is wrong, and the last settings that worked are used meanwhile.
+- **`:memory:` is refused as the warehouse.** Each command got its own empty
+  one, so nothing worked after the first.
+- **Automatic updates in the simple view** say so when the server was not
+  started with `--schedule`, since nothing starts them then.
+- **A tablet gets the layout made for touch.**
+
 ## [0.8.5] - 2026-12-28
 
 ### Security

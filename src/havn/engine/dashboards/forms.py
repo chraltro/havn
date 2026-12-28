@@ -339,12 +339,39 @@ def ordered(shape: dict, order: str | None) -> dict:
     return {**shape, "spec": {**spec, "order_by": [term]}}
 
 
+#: What becomes of the names a chart does not show one by one: added together as one piece, or left out.
+RESTS = ("together", "out")
+
+
+def rest_of(widget: dict) -> str | None:
+    """What someone chose for the names that are not shown; None leaves it to the chart."""
+    chosen = (widget.get("config") or {}).get("rest")
+    return chosen if chosen in RESTS else None
+
+
+def with_rest(config: dict, rest: Any) -> dict:
+    """``config`` with what becomes of the rest; anything that is none of :data:`RESTS` leaves it to the chart again."""
+    kept = {k: v for k, v in config.items() if k != "rest"}
+    return {**kept, "rest": rest} if rest in RESTS else kept
+
+
+def _count(value: Any) -> int | None:
+    return min(value, MAX_ROWS) if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
+
+
+def along_of(widget: dict) -> int | None:
+    """How many names someone chose to have along the axis of a chart that also splits them."""
+    return _count((widget.get("config") or {}).get("along"))
+
+
+def chosen_rows(widget: dict) -> int | None:
+    """How many rows, bars, slices or series someone chose, whatever the question named."""
+    return _count((widget.get("config") or {}).get("rows"))
+
+
 def rows_of(widget: dict, shape: dict) -> int | None:
     """How many rows a widget shows of its answer: what someone chose, else what the question named."""
-    chosen = (widget.get("config") or {}).get("rows")
-    if isinstance(chosen, int) and not isinstance(chosen, bool) and chosen > 0:
-        return min(chosen, MAX_ROWS)
-    return asked_rows(shape)
+    return chosen_rows(widget) or asked_rows(shape)
 
 
 def size_of(position: dict | None) -> str:

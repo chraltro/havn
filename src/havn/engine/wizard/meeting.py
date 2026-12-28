@@ -196,7 +196,10 @@ def _picture(conn, answer: dict, metrics: dict, user: dict, p: Period | None, ch
             return None
         r, grain = Range(chart["points"][0][0], p.end if p else None), chart["grain"]
     try:
-        return pictures.label(pictures.picture(reader, form, r, grain, together=bool(of_answer(answer).get("oneChart"))), answer, locale)
+        drawn = pictures.picture(reader, form, r, grain, together=bool(of_answer(answer).get("oneChart")))
+        # A report is handed on, and says no more names than its chart shows.
+        drawn = drawn and {k: v for k, v in drawn.items() if k not in ("left", "adds", "whole")}
+        return pictures.label(drawn, answer, locale)
     except Unreadable:
         return None
 
@@ -449,29 +452,29 @@ def for_link(conn, project_dir: Path, content: dict, metrics: dict) -> dict:
 
 
 def masked_for_link(conn, project_dir: Path, s: dict, metrics: dict) -> dict:
-    """A section as whoever has a link to the report gets it: with the masks made in the simple view.
+    """A section as whoever has a link to the report gets it: with every mask that a viewer without a name has.
 
-    The simple view shows people the columns a language model may not see. A
-    link leaves it, and there they are masked as everywhere else. A number
-    calculated from such a column takes the section with it.
+    The figures were read by whoever prepared the report, who may be exempt
+    from a mask, and the simple view shows people the columns a language model
+    may not see. A chart by a masked name goes, since all its bars would have
+    the same one. A number calculated from a masked column takes the section
+    with it.
     """
     import sqlglot
     from sqlglot import exp
 
-    from havn.engine.masking import SIMPLE_VIEW, load_policies
-
-    if not any(p["origin"] == SIMPLE_VIEW for p in load_policies(conn)) or "relations" not in s:
+    if "relations" not in s:
         return s
-    who = {"username": "link", "role": "viewer"}
     relations = {str(r).lower() for r in s["relations"]}
-    masked, already = ({(f"{p['schema_name']}.{p['table_name']}".lower(), p["column_name"].lower())
-                        for p in answers.policies_for(conn, project_dir, {**who, "simple_view": simple}).masks}
-                       for simple in (False, True))
-    masked = {(r, c) for r, c in masked - already if r in relations}
+    masks = answers.policies_for(conn, project_dir, {"username": "link", "role": "viewer"}).masks
+    masked = {(r, c) for r, c in ((f"{p['schema_name']}.{p['table_name']}".lower(), p["column_name"].lower()) for p in masks)
+              if r in relations}
+    if not masked:
+        return s
     metric = metrics.get(s.get("metric") or "")
     if s.get("value") is not None:
         if metric is None:
-            return public_section(s, hide=True) if masked else s
+            return public_section(s, hide=True)
         read = {c.name.lower() for c in sqlglot.parse_one(metric.measure, read="duckdb").find_all(exp.Column)}
         if any((metric.model.lower(), c) in masked for c in read):
             return public_section(s, hide=True)
@@ -480,7 +483,10 @@ def masked_for_link(conn, project_dir: Path, s: dict, metrics: dict) -> dict:
         return s
     names = {c for _, c in masked}
     at = {i for i, c in enumerate(table["columns"]) if c["name"].lower() in names}
-    return {**s, "table": {**table,
+    if not at:
+        return s
+    # The colours a chart was asked for are kept by the names they are for.
+    return {**s, "picture": None, "look": None, "table": {**table,
                            "columns": [{**c, "hidden": True} if i in at else c for i, c in enumerate(table["columns"])],
                            "rows": [["***" if i in at and v is not None else v for i, v in enumerate(r)] for r in table["rows"]]}}
 

@@ -18,7 +18,7 @@ def version(
     table: Annotated[Optional[str], typer.Option("--table", "-t", help="Table name (for timeline)")] = None,
     description: Annotated[Optional[str], typer.Option("--desc", "-d", help="Description (for create)")] = None,
     from_version: Annotated[Optional[str], typer.Option("--from", help="From version (for diff)")] = None,
-    keep: Annotated[int, typer.Option("--keep", help="Versions to keep (for cleanup)")] = 10,
+    keep: Annotated[int, typer.Option("--keep", min=1, help="Versions to keep (for cleanup)")] = 10,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory")] = None,
 ) -> None:
     """Manage warehouse versions with Parquet-based time travel.
@@ -53,6 +53,9 @@ def version(
     try:
         if action == "create":
             result = create_version(conn, project_dir, description=description or "")
+            if result.get("error"):
+                console.print(f"[red]No version was made: {result['error']}[/red]")
+                raise typer.Exit(1)
             console.print(f"[green]Version created:[/green] {result['version_id']}")
             console.print(f"  Tables: {result['table_count']}")
             if result.get("description"):

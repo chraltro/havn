@@ -219,6 +219,8 @@ class TestReady:
             assert table["row_count"] > 100
 
             body = step_to(c, body, "confirm", expect="schedule")
+            # Nothing runs the jobs here, and the page has to say so.
+            assert body["step"]["props"]["scheduler_runs"] is False
             saved = yaml.safe_load((project / "simple/answers/revenue-per-customer-per-month.yml").read_text())
             assert saved["origin"] == "playbook:revenue_per_customer_month"
             assert saved["models"] == ["silver.sales_invoices", "gold.revenue_by_customer_month"]

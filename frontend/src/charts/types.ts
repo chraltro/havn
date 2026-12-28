@@ -64,6 +64,15 @@ export interface ChartConfig {
   textSize?: "small" | "large" | null;
   /** The rows are periods that follow each other, so the axis starts at 0 and columns there is no room for become a line. */
   overTime?: boolean;
+  /** How many names it shows, how many along the axis of a chart that splits them too, and what becomes of the others. */
+  rows?: number | null;
+  along?: number | null;
+  rest?: "together" | "out" | null;
+  /** The names in the rows are the ones to show, each with a colour of its own. */
+  settled?: boolean;
+  /** The numbers are parts of a whole, which is `whole` when it is more than what is drawn. */
+  adds?: boolean;
+  whole?: number | null;
   [key: string]: unknown;
 }
 

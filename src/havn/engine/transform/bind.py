@@ -267,6 +267,31 @@ def extract_position(
     return file_line, col0 + 1, file_line, col0 + 1 + width
 
 
+def with_file_line(message: str, sql: str) -> str:
+    """A build's error with the line of the model's file in its ``LINE n:`` echo.
+
+    DuckDB counts the ``CREATE ... AS`` line havn puts above the model. The
+    number is changed only when the line it echoes is there in ``sql``, so an
+    error about another statement keeps its own.
+    """
+    lines = message.split("\n")
+    source = sql.split("\n")
+    for i, line in enumerate(lines):
+        m = _LINE_ECHO.match(line)
+        if not m:
+            continue
+        there = int(m.group(1)) - _STATEMENT_LINE_OFFSET
+        echoed = m.group(2).strip().strip(".").strip()
+        if not 1 <= there <= len(source) or not echoed or echoed not in source[there - 1]:
+            return message
+        lines[i] = f"LINE {there}: {m.group(2)}"
+        shorter = len(line) - len(lines[i])
+        if shorter and i + 1 < len(lines) and lines[i + 1].startswith(" " * shorter) and "^" in lines[i + 1]:
+            lines[i + 1] = lines[i + 1][shorter:]
+        return "\n".join(lines)
+    return message
+
+
 def _classify(exc: Exception) -> str:
     name = type(exc).__name__
     if "Parser" in name:

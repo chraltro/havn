@@ -13,6 +13,19 @@ export function fileName(title: string, ending = "csv"): string {
   return `${name || "havn"}.${ending}`;
 }
 
+/** A table name SQL takes as it stands: `2024 kjøp.csv` is _2024_kjop. */
+export function tableName(file: string): string {
+  const name = file
+    .replace(/\.[^.]*$/, "")
+    .replace(/[æøåÆØÅ]/g, (c) => PLAIN[c])
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9_]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .toLowerCase();
+  return /^[a-z]/.test(name) ? name : `_${name || "file"}`;
+}
+
 export function saveFile(name: string, data: BlobPart, type = "text/csv;charset=utf-8") {
   const url = URL.createObjectURL(new Blob([data], { type }));
   const a = document.createElement("a");

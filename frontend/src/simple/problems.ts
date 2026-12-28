@@ -8,12 +8,18 @@ import type { Locale } from "./types";
 const NETWORK = /^(Network error|Request timed out|Failed to fetch|Load failed)/;
 const DOWN = /^Server error|^Error \(5\d\d\)/;
 
+const SETTINGS = /\bproject\.yml\b/;
+
 const GENERAL = {
   network: {
     nb: "Fikk ikke kontakt med serveren. Prøv igjen om litt.",
     en: "Could not reach the server. Try again in a moment.",
   },
   down: { nb: "Noe gikk galt på serveren. Prøv igjen.", en: "Something went wrong on the server. Try again." },
+  settings: {
+    nb: "Innstillingene for havn har en feil. Den som har satt opp havn, må rette den.",
+    en: "The settings of havn have an error. Whoever set up havn has to correct it.",
+  },
   refused: { nb: "Brukeren din har ikke lov til dette.", en: "Your user is not allowed to do this." },
   gone: { nb: "Det finnes ikke lenger. Last siden på nytt.", en: "It no longer exists. Reload the page." },
   invalid: { nb: "Noe i skjemaet er ikke gyldig.", en: "Something in the form is not valid." },
@@ -31,6 +37,7 @@ export const SENTENCES: [RegExp, string][] = [
   [/^This tile cannot be shown that way$/, "Figuren kan ikke vises slik."],
   [/^This tile cannot be shown per that length of time$/, "Figuren kan ikke vises med den inndelingen."],
   [/^This tile cannot be put in that order$/, "Figuren kan ikke sorteres slik."],
+  [/^The rest is shown together or left out$/, "Resten kan vises samlet eller utelates."],
   [/^Not a colour: (.+)$/, "Dette er ikke en farge: $1."],
   [/^The look of this tile is changed where it was made$/, "Utseendet på denne figuren endres der den ble laget."],
   [/^A tile is small or wide$/, "Figuren kan være smal eller bred."],
@@ -87,6 +94,7 @@ export const SENTENCES: [RegExp, string][] = [
 export function problem(locale: Locale, e: unknown): string {
   const said = String((e as Error | null)?.message ?? "").trim();
   if (!said || NETWORK.test(said)) return GENERAL.network[locale];
+  if (DOWN.test(said) && SETTINGS.test(said)) return GENERAL.settings[locale];
   if (DOWN.test(said)) return GENERAL.down[locale];
   if (said === "Authentication required") return GENERAL.signed_out[locale];
   if (said.startsWith("Rate limited")) return GENERAL.many[locale];

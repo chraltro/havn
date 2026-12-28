@@ -180,12 +180,9 @@ def preview(
             "export": "[magenta]EXP[/magenta]",
         }.get(s["type"], s["type"])
         est = f" (~{s['estimated_duration_ms']}ms)" if s["estimated_duration_ms"] else ""
-        missing = (
-            "  [red]missing: no such file[/red]"
-            if s["type"] in ("ingest", "export") and not (project_dir / s["target"]).exists()
-            else ""
-        )
-        console.print(f"  {s['step']:>3}. {icon}  {s['target']}{est}{missing}")
+        console.print(f"  {s['step']:>3}. {icon}  {s['target']}{est}")
+    for problem in plan["problems"]:
+        console.print(f"  [red]missing[/red]  {escape(problem)}")
 
 
 @jobs_app.command()

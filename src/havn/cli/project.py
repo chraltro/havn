@@ -99,7 +99,6 @@ def _init_from_remote(name: str, directory: Optional[Path], url: str) -> None:
     if target.exists() and any(target.iterdir()):
         console.print(f"[red]Target {target} is not empty. Refusing to overwrite.[/red]")
         raise typer.Exit(code=1)
-    target.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
@@ -120,6 +119,8 @@ def _init_from_remote(name: str, directory: Optional[Path], url: str) -> None:
         staging.mkdir()
         project_root = _extract_archive(archive_path, staging)
 
+        # Not before there is something to put in it.
+        target.mkdir(parents=True, exist_ok=True)
         for item in project_root.iterdir():
             dest = target / item.name
             if item.is_dir():
@@ -312,7 +313,7 @@ def init(
     gitignore_text = "\n".join([
         # Every environment's warehouse (warehouse.duckdb, prod.duckdb, ...).
         "*.duckdb", "*.duckdb.wal",
-        "__pycache__/", "*.pyc", ".venv/", ".env", "output/", "_snapshots/",
+        "__pycache__/", "*.pyc", ".venv/", ".env", ".havn-env", "output/", "_snapshots/",
         *root_gitignore_lines(),
         # Installed package sources are reproducible from havn_packages.lock,
         # which IS committed. Only the checkout is ignored.
@@ -454,6 +455,24 @@ def _deny_rule_warnings(config, project_dir: Path, models: list, warehouse_ready
     return unmatched_rules(config.policies.deny, models, columns=columns, schemas=schemas)
 
 
+def _job_errors(project_dir: Path, models: list) -> list[str]:
+    """Job files that cannot be read, share a name, or run something the project does not have."""
+    from havn.engine.orchestration import discover_jobs, resolve_execution_plan
+
+    unread: list = []
+    jobs = discover_jobs(project_dir, unread)
+    errors = [f"orchestration/{file.name}: {reason}" for file, reason in unread]
+    for job in jobs:
+        where = f"orchestration/{job.file_path.name}"
+        try:
+            plan = resolve_execution_plan(job.targets or [job.target], models, project_dir, resolve=job.resolve,
+                                          exclude=job.exclude or None)
+            errors.extend(f"{where}: {problem}" for problem in plan.problems)
+        except ValueError as e:
+            errors.append(f"{where}: {e}")
+    return errors
+
+
 @app.command()
 def validate(
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
@@ -517,6 +536,15 @@ def validate(
     # 4. Discover and validate SQL models
     models = discover_all_models(project_dir, config)
     model_names = {m.full_name for m in models}
+
+    # What the streams and jobs run has to be there.
+    from havn.engine.pipeline_plan import unknown_targets
+
+    for name, stream in config.streams.items():
+        for step in stream.steps:
+            for target in unknown_targets(step, project_dir, models):
+                errors.append(f"Stream '{name}': there is no {step.action} target named '{target}'")
+    errors.extend(_job_errors(project_dir, models))
 
     # Check for duplicate model names
     seen: dict[str, str] = {}
@@ -837,14 +865,14 @@ def checkpoint(
         )
         if ".env" in (staged.stdout or ""):
             console.print("[yellow]Warning: .env is staged. Unstaging to prevent committing secrets.[/yellow]")
-            subprocess.run(["git", "reset", "HEAD", ".env"], cwd=project_dir, capture_output=True)
+            subprocess.run(["git", "reset", "--", ".env"], cwd=project_dir, capture_output=True)
     except Exception:
         pass
 
-    # Stage everything except .env
-    subprocess.run(["git", "add", "--all"], cwd=project_dir, capture_output=True)
-    # Unstage .env if it got added
-    subprocess.run(["git", "reset", "HEAD", ".env"], cwd=project_dir, capture_output=True, check=False)
+    # Everything in the project except .env. Not `reset HEAD`: before the first
+    # commit there is no HEAD, and .env went along with the rest.
+    subprocess.run(["git", "add", "--all", "."], cwd=project_dir, capture_output=True)
+    subprocess.run(["git", "reset", "--", ".env"], cwd=project_dir, capture_output=True, check=False)
 
     # Check if there's anything to commit
     result = subprocess.run(
@@ -1345,9 +1373,9 @@ def clear(
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
 ) -> None:
     """Clear sample project files and start fresh with an empty project."""
-    import shutil
-
     from havn.config import load_project
+    from havn.engine.sample import clear_sample
+    from havn.engine.server_client import running
 
     project_dir = _resolve_project(project_dir)
     config = load_project(project_dir)
@@ -1356,64 +1384,25 @@ def clear(
         console.print("[red]This is not a sample project (no sample: true in project.yml).[/red]")
         raise typer.Exit(1)
 
+    if running(project_dir):
+        console.print("[red]havn serve runs for this project. Stop it first.[/red]")
+        raise typer.Exit(1)
+
     from havn.templates import files_beside_the_sample, name_a_few
 
     own = files_beside_the_sample(project_dir)
     mine = f", {len(own)} file{'s' if len(own) != 1 else ''} of your own ({name_a_few(own)})" if own else ""
     confirm = typer.confirm(
-        f"This will delete all sample files{mine} and the warehouse database, with the accounts and dashboards in it. "
-        "Continue?"
+        f"This will delete all sample files{mine}, the warehouse with the accounts and dashboards in it, "
+        "and .havn/, _snapshots/ and output/, with the pull requests, sources and exports in them. "
+        "project.yml is written anew, without its connections. Continue?"
     )
     if not confirm:
         raise typer.Abort()
 
-    # Delete warehouse database
-    if config.database.backend == "duckdb":
-        db_path = project_dir / config.database.path
-        if db_path.exists():
-            db_path.unlink()
-            console.print(f"  Deleted {config.database.path}")
-        wal_path = Path(str(db_path) + ".wal")
-        if wal_path.exists():
-            wal_path.unlink()
-    else:
-        # DuckLake: remove catalog and data_path (if local)
-        catalog = config.database.catalog or ""
-        if catalog and not catalog.startswith(("postgres:", "s3://")):
-            cp = project_dir / catalog if not Path(catalog).is_absolute() else Path(catalog)
-            if cp.exists():
-                cp.unlink()
-                console.print(f"  Deleted {catalog}")
-            wp = Path(str(cp) + ".wal")
-            if wp.exists():
-                wp.unlink()
-        data_path = config.database.data_path or ""
-        if data_path and not data_path.startswith("s3://"):
-            dp = project_dir / data_path if not Path(data_path).is_absolute() else Path(data_path)
-            if dp.exists():
-                shutil.rmtree(dp)
-                console.print(f"  Deleted {data_path}")
-
-    # Delete snapshot/rewind data
-    for meta_dir in [".havn", "_snapshots", "output"]:
-        meta_path = project_dir / meta_dir
-        if meta_path.exists():
-            shutil.rmtree(meta_path)
-
-    # Clear content directories (keep the dirs, delete contents)
-    for subdir in ["ingest", "transform", "export", "macros", "seeds", "contracts", "notebooks"]:
-        dir_path = project_dir / subdir
-        if dir_path.exists():
-            shutil.rmtree(dir_path)
-            dir_path.mkdir(parents=True, exist_ok=True)
-            console.print(f"  Cleared {subdir}/")
-
-    # Recreate transform subdirectories
-    for layer in ["bronze", "silver", "gold"]:
-        (project_dir / "transform" / layer).mkdir(parents=True, exist_ok=True)
-
-    # Rewrite project.yml: remove sample flag and sample-specific config
-    _rewrite_project_yml_clean(project_dir, config.name)
+    for name in clear_sample(project_dir, config):
+        console.print(f"  Deleted {name}")
+    console.print("  Wrote a new project.yml")
 
     console.print()
     console.print("[green]Sample project cleared. You're starting fresh.[/green]")
@@ -1421,11 +1410,3 @@ def clear(
     console.print("Next steps:")
     console.print("  havn connect              # connect a data source")
     console.print("  havn serve                # open web UI")
-
-
-def _rewrite_project_yml_clean(project_dir: Path, name: str) -> None:
-    """Rewrite project.yml without sample flag and sample-specific content."""
-    from havn.templates import PROJECT_YML_EMPTY_TEMPLATE, yaml_dq
-
-    (project_dir / "project.yml").write_text(PROJECT_YML_EMPTY_TEMPLATE.format(name=yaml_dq(name)), encoding="utf-8")
-    console.print("  Updated project.yml")

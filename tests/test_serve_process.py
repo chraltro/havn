@@ -294,3 +294,66 @@ def test_an_open_server_does_not_offer_the_endpoint_to_other_machines(serve):
 def test_an_endpoint_without_encryption_says_so(serve):
     server = serve("--auth", "--pg-port", str(_free_port()), "--pg-tls", "off", host="0.0.0.0")
     assert "not encrypted" in server.output()
+
+
+# --- one server, and what other commands say meanwhile ------------------------
+
+
+def _havn(project: Path, *args: str) -> subprocess.CompletedProcess:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("HAVN_")}
+    return subprocess.run(
+        [sys.executable, "-c", "from havn.cli import app; app()", *args, "-p", str(project)],
+        env={**env, "PYTHONPATH": str(SRC), "COLUMNS": "200"}, cwd=project, capture_output=True, text=True, timeout=60,
+    )
+
+
+def test_a_command_that_needs_the_warehouse_says_who_has_it(serve, project):
+    server = serve()
+    server.request("/api/tables")
+    done = _havn(project, "transform")
+    out = done.stdout + done.stderr
+    assert done.returncode == 1 and "Traceback" not in out, out
+    assert f"havn serve (PID {server.proc.pid}) has the warehouse" in out
+
+
+def test_a_second_server_is_refused_and_leaves_the_first_alone(serve, project):
+    serve()
+    sidecar = project / ".havn" / "serve.json"
+    before = sidecar.read_text()
+    done = _havn(project, "serve", "--port", str(_free_port()))
+    assert done.returncode == 1 and "already runs for this project" in done.stdout
+    assert sidecar.read_text() == before
+
+
+def test_a_copy_of_a_served_project_is_not_answered_by_its_server(serve, project, tmp_path_factory):
+    import shutil
+
+    server = serve()
+    server.request("/api/tables")
+    copy = tmp_path_factory.mktemp("other") / "copy"
+    shutil.copytree(project, copy)
+    done = _havn(copy, "query", "SELECT current_setting('access_mode') AS here", "--json")
+    assert done.returncode == 0, done.stdout + done.stderr
+    from havn.engine import server_client
+
+    assert server_client.address(project) and server_client.address(copy) is None
+
+
+def test_a_left_over_sidecar_file_does_not_stop_a_server(serve, project):
+    (project / ".havn").mkdir(exist_ok=True)
+    # The process id is alive, as it can be after a crash in a container, but no server answers.
+    (project / ".havn" / "serve.json").write_text(json.dumps({"host": "127.0.0.1", "port": _free_port(), "pid": os.getppid()}))
+    server = serve()
+    assert json.loads((project / ".havn" / "serve.json").read_text())["pid"] == server.proc.pid
+
+
+def test_query_with_an_environment_is_not_answered_by_the_server_of_another(serve, project):
+    (project / "project.yml").write_text(
+        (project / "project.yml").read_text() + "\nenvironments:\n  prod:\n    database:\n      path: prod.duckdb\n"
+    )
+    conn = duckdb.connect(str(project / "prod.duckdb"))
+    conn.execute("CREATE TABLE only_in_prod AS SELECT 42 AS n")
+    conn.close()
+    serve()
+    done = _havn(project, "query", "SELECT n FROM only_in_prod", "--csv", "--env", "prod")
+    assert done.stdout.strip() == "n\n42", done.stderr

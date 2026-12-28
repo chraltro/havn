@@ -1639,6 +1639,8 @@ def _fed_by(ctx: Ctx) -> str:
 
 
 def _schedule_step(ctx: Ctx) -> dict:
+    from havn.engine.wizard.meeting_schedule import scheduler_runs
+
     zone = schedule_timezone(ctx.rt.config())
     options = [{"id": sid, "label": ctx.t(key)} for sid, key, _ in SCHEDULES]
     selected, fed_by = "daily", _fed_by(ctx)
@@ -1646,10 +1648,12 @@ def _schedule_step(ctx: Ctx) -> dict:
         selected = _cron_now(ctx)[0] or "as_is"
         if selected == "as_is":
             options.append({"id": "as_is", "label": ctx.t("schedule.as_is")})
+    with ctx.rt.read_cursor() as cur:
+        runs = scheduler_runs(cur)
     return make_step(
         "schedule", "schedule", ctx.t("schedule.title"),
         body=ctx.t("schedule.concerns", sources=fed_by) if fed_by else None,
-        props={"options": options, "selected": selected, "timezone": zone},
+        props={"options": options, "selected": selected, "timezone": zone, "scheduler_runs": runs},
         actions=[action("save", ctx.t("schedule.save"), "primary")],
     )
 

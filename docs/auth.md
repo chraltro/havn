@@ -51,7 +51,9 @@ Two more things decide what somebody sees: [masking](masking.md) hides the value
 
 ## Users
 
-Administrators manage users under **Settings > Settings**, in the section **Users**. There you can add and delete users, change their role, and set their attributes, which row policies can read. To change a display name or a password, use the API.
+Administrators manage users under **Settings > Settings**, in the section **Users**. There you can add and delete users, change their role, and set their attributes, which row policies can read. To change a display name or somebody else's password, use the API. Everybody can change their own password in the simple view, under **Settings**.
+
+The only administrator cannot be deleted or given another role. Make somebody else an administrator first.
 
 ```bash
 havn users create analyst 'a-long-passphrase' --role viewer

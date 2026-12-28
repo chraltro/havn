@@ -38,6 +38,10 @@ _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 # Directories whose YAML files name columns in plain text.
 _YAML_DIRS = ("metrics", "contracts")
 
+# What stands before and after a key in block YAML: ``name:``, ``- name:``.
+_YAML_BEFORE_KEY = re.compile(r"\s*(?:-\s+)*")
+_YAML_AFTER_KEY = re.compile(r"\s*:(?:\s|$)")
+
 # Directive lines that name columns in text ``strip_config_comments`` blanks
 # before anything parses it, so no AST node ever points at them. They are
 # scanned as plain file text instead, which needs no offset map: a match in
@@ -424,9 +428,9 @@ def _yaml_sites(
     """Plain-text mentions of ``column`` in metrics/ and contracts/ YAML.
 
     A YAML file names columns in expressions havn never parses, so a match
-    here is a word match, nothing stronger. It is reported as an editable site
-    and as a blocker at the same time: precise enough to splice, too weak to
-    apply without someone looking at it.
+    here is a word match, nothing stronger: ``amount`` may be another model's
+    column, or a word in a description. It is listed and it blocks, and no
+    rename rewrites it, ``force`` or not.
     """
     if project_dir is None:
         return [], []
@@ -452,6 +456,10 @@ def _yaml_sites(
             hits = 0
             for match in pattern.finditer(text):
                 line = bisect_right(starts, match.start())
+                # ``name:`` is the file's own word, whatever the columns are called.
+                before = text[starts[line - 1]:match.start()]
+                if _YAML_BEFORE_KEY.fullmatch(before) and _YAML_AFTER_KEY.match(text, match.end()):
+                    continue
                 sites.append(
                     RenameSite(
                         model="",
@@ -474,7 +482,7 @@ def _yaml_sites(
                         "",
                         rel,
                         f"names the column in {hits} place{'' if hits == 1 else 's'}; "
-                        "YAML is matched as text, so check each one",
+                        "YAML is matched as text, so change it there by hand",
                     )
                 )
     return sites, blocked

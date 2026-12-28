@@ -1,5 +1,5 @@
 /* What both views need to send someone into Power BI, Tableau or Excel. */
-import { api, request } from "./api";
+import { request, signedFetch } from "./api";
 import { saveFile } from "./csv";
 
 export interface BiPostgres {
@@ -66,8 +66,7 @@ export const tableauPath = (schema: string, table: string) => `/bi/tableau.tds?$
 
 /** Fetch a file as the signed-in user and hand it to the browser under the name the server gave it. */
 export async function downloadBiFile(path: string, fallbackName: string): Promise<void> {
-  const token = api.getToken();
-  const res = await fetch(`/api${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const res = await signedFetch(path);
   if (!res.ok) {
     let detail = res.statusText;
     try {

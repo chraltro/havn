@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from havn.connectors.loading import quoted
 from havn.engine.connector import (
     BaseConnector,
     DiscoveredResource,
@@ -11,7 +12,8 @@ from havn.engine.connector import (
     register_connector,
     validate_identifier,
 )
-from havn.engine.connector_script import comment, from_env, fstring, sql_name, sql_text
+from havn.engine.connector_script import comment, dsn, dsn_from_env, fstring, sql_text, tables_code
+from havn.engine.secrets import redact
 
 
 @register_connector
@@ -20,6 +22,8 @@ class MySQLConnector(BaseConnector):
     display_name = "MySQL"
     description = "Import tables from a MySQL database."
     default_schedule = "0 6 * * *"
+
+    keeps_table_names = True
 
     params = [
         ParamSpec("host", "Database host", default="localhost", example="db.example.com"),
@@ -36,7 +40,7 @@ class MySQLConnector(BaseConnector):
         database = config.get("database", "")
         user = config.get("user", "root")
         password = config.get("password", "")
-        return f"host={host} port={port} database={database} user={user} password={password}"
+        return dsn('"', host=host, port=port, database=database, user=user, password=password)
 
     def test_connection(self, config: dict[str, Any]) -> dict:
         import duckdb
@@ -52,7 +56,7 @@ class MySQLConnector(BaseConnector):
             )
             return {"success": True}
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            return {"success": False, "error": redact(str(e), config.get("password"))}
         finally:
             conn.close()
 
@@ -66,13 +70,12 @@ class MySQLConnector(BaseConnector):
             conn.execute(f"ATTACH '{sql_text(conn_str)}' AS ext_db (TYPE MYSQL, READ_ONLY)")
             rows = conn.execute(
                 "SELECT table_schema, table_name FROM information_schema.tables "
-                "WHERE table_catalog = 'ext_db'"
+                "WHERE table_catalog = 'ext_db' AND table_schema = ? ORDER BY table_name",
+                [config.get("database", "")],
             ).fetchall()
             return [
                 DiscoveredResource(name=r[1], schema=r[0]) for r in rows
             ]
-        except Exception:
-            return []
         finally:
             conn.close()
 
@@ -83,8 +86,6 @@ class MySQLConnector(BaseConnector):
         target_schema: str = "landing",
     ) -> str:
         validate_identifier(target_schema, "target schema")
-        for t in tables:
-            validate_identifier(t, "table name")
 
         host = config.get("host", "localhost")
         port = config.get("port", 3306)
@@ -95,142 +96,32 @@ class MySQLConnector(BaseConnector):
         if cdc_column:
             validate_identifier(cdc_column, "cdc_column")
 
-        password_line = "password = " + from_env(config.get("password"), "MYSQL_PASSWORD")
-        conn_str = fstring(f"host={host} port={port} database={database} user={user} password=", "password")
+        password_line = "password = " + dsn_from_env(config.get("password"), "MYSQL_PASSWORD", '"')
+        conn_str = fstring(
+            dsn('"', host=host, port=port, database=database, user=user) + ' password="', "password", '"',
+        )
 
-        table_list = ", ".join(f'"{t}"' for t in tables)
-
-        if cdc_column:
-            sync_block = _incremental_sync_block(
-                target_schema, database, cdc_column, "mysql_src",
-            )
-        else:
-            sync_block = _full_refresh_sync_block(
-                target_schema, database, "mysql_src",
-            )
-
+        source = fstring("SELECT * FROM ", "src", f".{quoted(database)}.", "quoted(table)", "", "where")
         return f'''\
 """Auto-generated MySQL ingest script.
 
-Syncs tables from {comment(database)} into {target_schema}.* via DuckDB's mysql extension.
-Includes retry logic and per-table error handling.
+Loads tables from {comment(database)} into {target_schema}.* via DuckDB's mysql extension.
 """
 
 import os
-import time
+
+from havn.connectors.loading import attached, quoted, sync_tables
 
 {password_line}
 conn_str = {conn_str}
 
-db.execute("INSTALL mysql; LOAD mysql;")
+# What each table is called here, and in the source
+{tables_code(tables)}
 
-
-def _attach_with_retry(conn_str, max_retries=3):
-    """Attach MySQL with retry and exponential backoff."""
-    sql_conn_str = conn_str.replace("'", "''")
-    for attempt in range(max_retries + 1):
-        try:
-            db.execute(f"ATTACH '{{sql_conn_str}}' AS mysql_src (TYPE MYSQL, READ_ONLY)")
-            return
-        except Exception as e:
-            if attempt == max_retries:
-                raise
-            wait = 2 ** attempt
-            print(f"  Connection failed ({{e}}), retrying in {{wait}}s... ({{attempt + 1}}/{{max_retries}})")
-            time.sleep(wait)
-
-
-_attach_with_retry(conn_str)
-db.execute("CREATE SCHEMA IF NOT EXISTS {target_schema}")
-
-tables = [{table_list}]
-
-{sync_block}
-
-db.execute("DETACH mysql_src")
-
-if errors:
-    print(f"\\nCompleted with {{len(errors)}} error(s):")
-    for table, err in errors:
-        print(f"  {{table}}: {{err}}")
-    raise RuntimeError(f"{{len(errors)}} table(s) failed to sync")
-else:
-    print(f"Loaded {{total_rows}} rows total from MySQL ({{len(tables)}} tables)")
+with attached(db, "mysql", conn_str) as src:
+    sync_tables(
+        db, tables, "{target_schema}",
+        lambda table, where: {source},
+        connector="mysql_sync", cdc_column="{cdc_column}",
+    )
 '''
-
-
-def _full_refresh_sync_block(
-    target_schema: str,
-    database: str,
-    attach_alias: str,
-) -> str:
-    src = fstring(f"{attach_alias}.{sql_name(database)}.", "table")
-    return f'''\
-total_rows = 0
-errors = []
-for table in tables:
-    src = {src}
-    dest = f"{target_schema}.{{table}}"
-    try:
-        db.execute(f"CREATE OR REPLACE TABLE {{dest}} AS SELECT * FROM {{src}}")
-        rows = db.execute(f"SELECT COUNT(*) FROM {{dest}}").fetchone()[0]
-        total_rows += rows
-        print(f"Loaded {{rows}} rows into {{dest}}")
-    except Exception as e:
-        print(f"  ERROR syncing {{table}}: {{e}}")
-        errors.append((table, str(e)))'''
-
-
-def _incremental_sync_block(
-    target_schema: str,
-    database: str,
-    cdc_column: str,
-    attach_alias: str,
-) -> str:
-    src = fstring(f"{attach_alias}.{sql_name(database)}.", "table")
-    return f'''\
-# Incremental sync via high-watermark on "{cdc_column}"
-from havn.engine.cdc import ensure_cdc_table, get_watermark, update_watermark
-ensure_cdc_table(db)
-
-CONNECTOR_NAME = "mysql_sync"
-
-total_rows = 0
-errors = []
-for table in tables:
-    src = {src}
-    dest = f"{target_schema}.{{table}}"
-    full_name = f"{target_schema}.{{table}}"
-    try:
-        watermark = get_watermark(db, CONNECTOR_NAME, full_name)
-
-        if watermark:
-            safe_wm = watermark.replace("'", "''")
-            query = f"SELECT * FROM {{src}} WHERE \\"{cdc_column}\\" > '{{safe_wm}}'"
-
-            exists = db.execute(
-                "SELECT COUNT(*) FROM information_schema.tables "
-                "WHERE table_schema = '{target_schema}' AND table_name = '" + table + "'"
-            ).fetchone()[0] > 0
-
-            if exists:
-                db.execute(f"INSERT INTO {{dest}} {{query}}")
-            else:
-                db.execute(f"CREATE TABLE {{dest}} AS {{query}}")
-        else:
-            db.execute(f"CREATE OR REPLACE TABLE {{dest}} AS SELECT * FROM {{src}}")
-
-        rows = db.execute(f"SELECT COUNT(*) FROM {{dest}}").fetchone()[0]
-        total_rows += rows
-
-        new_wm = db.execute(
-            f'SELECT MAX(\\"{cdc_column}\\")::VARCHAR FROM {{dest}}'
-        ).fetchone()
-        if new_wm and new_wm[0]:
-            update_watermark(db, CONNECTOR_NAME, full_name, "high_watermark", new_wm[0], rows_synced=rows)
-
-        suffix = " (incremental)" if watermark else " (full)"
-        print(f"Loaded {{rows}} rows into {{dest}}{{suffix}}")
-    except Exception as e:
-        print(f"  ERROR syncing {{table}}: {{e}}")
-        errors.append((table, str(e)))'''

@@ -30,6 +30,8 @@ QUALIFY row_number() OVER (PARTITION BY customer_id ORDER BY updated_at DESC) = 
 
 Rows deleted in the source are not noticed. Load the table in full now and then if that matters, by resetting the watermark.
 
+If the source gets a new column, the table gets it too, and older rows have no value in it. If one table fails, the others are still loaded and the run fails at the end.
+
 Without a `cdc_column` the script replaces the whole table on every run. That is the simplest choice for small tables.
 
 ## REST APIs

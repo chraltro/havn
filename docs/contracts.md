@@ -84,7 +84,7 @@ reported where you wrote it.
 
 A mistake in a declaration (an unknown type, a name that is not an identifier, a
 duplicate column) does not stop the rest of the contract. It is reported in `havn contracts`,
-`havn validate` and `GET /api/contracts`.
+`havn validate` and `GET /api/contracts`. A contract file that cannot be read at all counts as a contract that failed.
 
 ### What each difference costs
 

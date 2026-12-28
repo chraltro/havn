@@ -77,8 +77,8 @@ def _pr_to_dict(pr) -> dict:
 
     data = pr.to_dict()
     head = pr_head_sha(_get_project_dir(), pr)
-    data["current_approvers"] = independent_approvers(pr, head)
-    data["stale_approvers"] = stale_approvers(pr, head)
+    data["current_approvers"] = independent_approvers(_get_project_dir(), pr, head)
+    data["stale_approvers"] = stale_approvers(_get_project_dir(), pr, head)
     return data
 
 
@@ -441,6 +441,7 @@ def pr_review_endpoint(pr_id: str, request: Request, conn: DbConnReadOnly):
         merge_ignored_paths,
         pr_changed_files,
         pr_head_sha,
+        same_code,
         stale_approval_message,
         stale_approvers,
     )
@@ -513,7 +514,7 @@ def pr_review_endpoint(pr_id: str, request: Request, conn: DbConnReadOnly):
         check("build", "Built and checked", "pending", "Build running…", False)
     elif build.get("status") == "error":
         check("build", "Built and checked", "fail", build.get("error") or "Build failed", False)
-    elif head_sha and build.get("branch_head") and build["branch_head"] != head_sha:
+    elif head_sha and build.get("branch_head") and not same_code(project_dir, build["branch_head"], head_sha):
         check("build", "Built and checked", "warn",
               f"Built {build['branch_head'][:7]}; the branch is now at {head_sha[:7]}. Rebuild to check the latest commit.",
               False)
@@ -532,8 +533,8 @@ def pr_review_endpoint(pr_id: str, request: Request, conn: DbConnReadOnly):
         check("changes", "No changes requested", "pass", "No reviewer has requested changes.", True)
 
     head_sha = pr_head_sha(project_dir, pr)
-    approvals = independent_approvers(pr, head_sha)
-    stale = stale_approvers(pr, head_sha)
+    approvals = independent_approvers(project_dir, pr, head_sha)
+    stale = stale_approvers(project_dir, pr, head_sha)
     if not pr.require_approval:
         check("approval", "Approved", "pass", "This change does not require approval.", True)
     elif approvals:

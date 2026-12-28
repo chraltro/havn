@@ -117,10 +117,12 @@ Syncs Shopify data from {store}.myshopify.com into {target_schema}.shopify_* tab
 
 import json
 import os
-import tempfile
 import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+
+from havn.connectors.loading import json_rows, write_rows
+from havn.connectors.web import retry_after
 
 {token_line}
 
@@ -143,15 +145,15 @@ def _fetch_with_retry(url, headers, max_retries=3):
             return json.loads(resp.read()), resp.headers
         except HTTPError as e:
             if e.code == 429 or e.code >= 500:
-                retry_after = float(e.headers.get("Retry-After", 2 ** attempt))
-                print(f"  Rate limited ({{e.code}}), retrying in {{retry_after}}s...")
-                time.sleep(retry_after)
+                if attempt == max_retries:
+                    raise
+                wait = retry_after(e.headers, attempt)
+                print(f"  HTTP {{e.code}}, retrying in {{wait}}s...")
+                time.sleep(wait)
             else:
                 raise
     raise RuntimeError(f"Failed after {{max_retries}} retries: {{url}}")
 
-
-db.execute("CREATE SCHEMA IF NOT EXISTS {target_schema}")
 
 total_rows = 0
 for resource_name, endpoint in RESOURCES.items():
@@ -184,17 +186,8 @@ for resource_name, endpoint in RESOURCES.items():
             time.sleep(PAGE_DELAY)
 
     if all_records:
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
-            json.dump(all_records, f)
-            tmp_path = f.name
-
-        db.execute(f"""
-            CREATE OR REPLACE TABLE {{table}} AS
-            SELECT * FROM read_json('{{tmp_path}}', auto_detect=true)
-        """)
-        os.unlink(tmp_path)
-
-        rows = db.execute(f"SELECT COUNT(*) FROM {{table}}").fetchone()[0]
+        with json_rows(all_records) as records:
+            rows = write_rows(db, records, "{target_schema}", f"shopify_{{resource_name}}")
         total_rows += rows
         print(f"Loaded {{rows}} rows into {{table}}")
     else:

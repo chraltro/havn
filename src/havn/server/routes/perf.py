@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from havn.server.deps import (
+    PageLimit,
     DbConn,
     DbConnReadOnlyOptional,
     DETAILS_KEPT_BACK,
@@ -112,7 +113,7 @@ def _enriched(plan: dict | None) -> dict | None:
 
 
 @router.get("/api/perf/summary")
-def perf_summary(request: Request, conn: DbConnReadOnlyOptional, days: int = 7) -> dict:
+def perf_summary(request: Request, conn: DbConnReadOnlyOptional, days: PageLimit = 7) -> dict:
     """Everything the Performance page opens with."""
     user = _require_permission(request, "read")
     cfg = _perf_config()
@@ -147,7 +148,7 @@ def perf_summary(request: Request, conn: DbConnReadOnlyOptional, days: int = 7) 
 
 
 @router.get("/api/perf/slowest")
-def perf_slowest(request: Request, conn: DbConnReadOnlyOptional, days: int = 7, limit: int = 20) -> list[dict]:
+def perf_slowest(request: Request, conn: DbConnReadOnlyOptional, days: PageLimit = 7, limit: PageLimit = 20) -> list[dict]:
     user = _require_permission(request, "read")
     if conn is None:
         return []
@@ -159,7 +160,7 @@ def perf_slowest(request: Request, conn: DbConnReadOnlyOptional, days: int = 7, 
 
 
 @router.get("/api/perf/trend")
-def perf_trend(request: Request, conn: DbConnReadOnlyOptional, models: str = "", days: int = 30) -> dict:
+def perf_trend(request: Request, conn: DbConnReadOnlyOptional, models: str = "", days: PageLimit = 30) -> dict:
     user = _require_permission(request, "read")
     if conn is None:
         return {}
@@ -171,7 +172,7 @@ def perf_trend(request: Request, conn: DbConnReadOnlyOptional, models: str = "",
 
 @router.get("/api/perf/regressions")
 def perf_regressions(
-    request: Request, conn: DbConnReadOnlyOptional, days: int = 7, model: str | None = None,
+    request: Request, conn: DbConnReadOnlyOptional, days: PageLimit = 7, model: str | None = None,
 ) -> list[dict]:
     user = _require_permission(request, "read")
     if conn is None:
@@ -222,7 +223,7 @@ def perf_advice_state(request: Request, req: AdviceStateRequest, conn: DbConn) -
 
 
 @router.get("/api/perf/models/{model}")
-def perf_model(request: Request, model: str, conn: DbConnReadOnlyOptional, limit: int = 60) -> dict:
+def perf_model(request: Request, model: str, conn: DbConnReadOnlyOptional, limit: PageLimit = 60) -> dict:
     """One model: build history, its latest captured plan, regressions and advice."""
     _require_permission(request, "write")  # plans and build errors carry literal values
     model = model.lower()
@@ -288,7 +289,7 @@ def perf_diff(request: Request, fast: str, slow: str, conn: DbConnReadOnlyOption
 
 
 @router.get("/api/perf/runs")
-def perf_runs(request: Request, conn: DbConnReadOnlyOptional, limit: int = 20) -> list[dict]:
+def perf_runs(request: Request, conn: DbConnReadOnlyOptional, limit: PageLimit = 20) -> list[dict]:
     _require_permission(request, "write")  # plans and build errors carry literal values
     if conn is None:
         return []

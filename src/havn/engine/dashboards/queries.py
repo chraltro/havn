@@ -17,6 +17,7 @@ import datetime as _dt
 import json
 import logging
 import re
+from functools import lru_cache
 from typing import Any
 
 import duckdb
@@ -345,6 +346,26 @@ def build_widget_sql(
     return f"SELECT * FROM ({base}\n) AS _w WHERE {predicate}", params
 
 
+@lru_cache(maxsize=512)
+def _sums(sql: str) -> tuple[bool, ...]:
+    """For each column of ``sql``, whether its rows are parts of one sum, so that a row can be said as a share of it."""
+    import sqlglot
+    from sqlglot import exp
+
+    from havn.engine.wizard.parts import adds
+
+    try:
+        tree = sqlglot.parse_one(sql, read="duckdb")
+    except sqlglot.errors.SqlglotError:
+        return ()
+    if not isinstance(tree, exp.Select) or tree.is_star or any(tree.args.get(k) for k in ("limit", "offset", "having", "qualify")):
+        return ()
+    group = tree.args.get("group")
+    if group is None or any(group.args.get(k) for k in ("rollup", "cube", "grouping_sets")):
+        return ()
+    return tuple(adds(e.unalias()) for e in tree.expressions)
+
+
 def run_widget_query(
     conn: duckdb.DuckDBPyConnection,
     sql: str,
@@ -358,7 +379,8 @@ def run_widget_query(
 ) -> dict:
     """Run one widget's saved SQL through the governed read path.
 
-    Returns ``{columns, column_types, rows, row_count, truncated}``.
+    Returns ``{columns, column_types, rows, row_count, truncated, adds}``; ``adds`` names the columns whose rows are
+    parts of one sum.
     Raises :class:`~havn.engine.governed_query.GovernedQueryError` or
     :class:`FilterValueError`.
     """
@@ -374,12 +396,14 @@ def run_widget_query(
         row_cap=row_cap,
         task_label=f"widget:{identity.source}",
     )
+    sums = () if result["truncated"] else _sums(sql)
     return {
         "columns": result["columns"],
         "column_types": result["column_types"],
         "rows": result["rows"],
         "row_count": result["row_count"],
         "truncated": result["truncated"],
+        "adds": [c for c, whole in zip(result["columns"], sums) if whole] if len(sums) == len(result["columns"]) else [],
     }
 
 

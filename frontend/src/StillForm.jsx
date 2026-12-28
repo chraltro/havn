@@ -59,12 +59,12 @@ export default function StillForm({ type, config, setConfig, title, setTitle, st
   if (type === "divider") return <div style={st.formSection}><p style={{ margin: 0, fontSize: 13 }}>{tr("A line across the page has no settings.")}</p></div>;
   return (
     <>
-      <div style={{ ...st.section, paddingBottom: 14 }}>
+      <div style={st.section}>
         <label style={st.sectionTitle2} htmlFor="havn-still-title">{tr("Title")}</label>
         <input id="havn-still-title" style={st.input} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={tr("No title")} />
       </div>
       {type === "text" && (
-        <div style={{ ...st.section, paddingBottom: 14 }}>
+        <div style={st.section}>
           <label style={st.sectionTitle2} htmlFor="havn-still-text">{tr("Content")}</label>
           <textarea
             id="havn-still-text"
@@ -76,9 +76,9 @@ export default function StillForm({ type, config, setConfig, title, setTitle, st
         </div>
       )}
       {type === "image" && (
-        <div style={{ ...st.section, paddingBottom: 14 }}>
+        <div style={st.section}>
           <label style={st.sectionTitle2} htmlFor="havn-still-image">{tr("Picture")}</label>
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, padding: "0 16px" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
             <button type="button" style={st.addSmallBtn} onClick={() => picker.current.click()}>{own ? tr("Choose another file") : tr("Choose a file")}</button>
             {own && <button type="button" style={st.addSmallBtn} onClick={() => upd({ image_url: undefined })}>{tr("Remove")}</button>}
             <input ref={picker} type="file" accept="image/*" hidden onChange={choose} data-testid="havn-still-file" />
@@ -93,7 +93,7 @@ export default function StillForm({ type, config, setConfig, title, setTitle, st
               placeholder={tr("or its address: https://...")}
             />
           )}
-          {problem && <p role="alert" style={{ margin: "8px 16px 0", fontSize: 12, color: "var(--havn-red)" }}>{problem}</p>}
+          {problem && <p role="alert" style={{ margin: "8px 0 0", fontSize: 12, color: "var(--havn-red)" }}>{problem}</p>}
           <label style={{ ...st.fieldLabel, display: "block", marginTop: 12 }} htmlFor="havn-still-fit">{tr("Size")}</label>
           <select id="havn-still-fit" style={st.select} value={config.fit || "contain"} onChange={(e) => upd({ fit: e.target.value })}>
             <option value="contain">{tr("The whole picture")}</option>

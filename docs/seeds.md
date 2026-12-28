@@ -64,6 +64,8 @@ LEFT JOIN seeds.magnitude_scale AS m
 
 havn sees the reference in the `JOIN`. In the **DAG** the seed is one of the tables at the start of the graph.
 
+Every line of the file becomes a row or stops the load: a line with too many or too few values is reported with its number, and nothing is loaded. Files saved by Excel on Windows (Windows-1252) and UTF-16 files are read as they are.
+
 In the web UI you can edit the CSV file in the **Editor**, and look at the loaded table under **Tables**.
 
 ## API

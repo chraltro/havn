@@ -692,14 +692,21 @@ COPY: dict[str, dict[str, str]] = {
         "en": "The query for the rows behind does not select the column it adds up",
     },
     "check.drill_differs": {
-        "nb": "Raden {where} viser {left}, men radene bak gir {right}",
-        "en": "The row {where} shows {left}, but the rows behind it give {right}",
+        "nb": "Svaret har {left} for {where}, men radene bak gir {right}",
+        "en": "The answer has {left} for {where}, but the rows behind it give {right}",
     },
+    "check.no_name": {"nb": "rader uten verdi", "en": "rows without a value"},
+    "check.the_whole": {"nb": "hele svaret", "en": "all of it"},
     "check.control_pass": {"nb": "Begge gir {value}", "en": "Both give {value}"},
     "check.warn_both": {
         "nb": "Totalen avviker fra kontrollen med {difference}. Svaret gir {left}, kontrollen gir {right}.",
         "en": "The total differs from the control by {difference}. The answer gives {left}, the control gives {right}.",
     },
+    "check.no_table": {
+        "nb": "Tabellen {name} finnes ikke. Kjør oppdateringen på nytt, eller lag svaret på nytt om tabellen er borte for godt.",
+        "en": "The table {name} does not exist. Run the update again, or make the answer again if the table is gone for good.",
+    },
+    "check.stopped": {"nb": "Beregningen stoppet med en feil", "en": "The calculation stopped with an error"},
     "check.empty": {"nb": "Svaret er tomt", "en": "The answer is empty"},
     "check.empty_column": {"nb": "{name} er tom på alle rader", "en": "{name} is empty on every row"},
     "check.within_bounds": {"nb": "Tallet er mulig", "en": "The number is possible"},

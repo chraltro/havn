@@ -11,9 +11,12 @@ const MODES = [
   { id: "full", label: "Full database" },
 ];
 
-/** Whether a model belongs in the list of changes; one whose counts are kept back might. */
+/** Whether a model belongs in the list of changes. */
 const differs = (r) =>
-  r.added || r.removed || r.modified || r.is_new || r.error || r.counts_withheld || r.schema_changes?.length > 0;
+  r.added || r.removed || r.modified || r.is_new || r.error || r.schema_changes?.length > 0;
+/** Whether nothing is known of a model's rows, because some of them are not this reader's to count. */
+const unknown = (r) => r.counts_withheld && !differs(r);
+const models = (n) => `${n} model${n === 1 ? "" : "s"}`;
 
 export default function DiffPanel({ api, addOutput }) {
   const [results, setResults] = useState(null);
@@ -55,9 +58,9 @@ export default function DiffPanel({ api, addOutput }) {
       const changes = data.filter(
         differs
       );
-      const skipped = data.filter(
-        (r) => !differs(r)
-      );
+      const skipped = data.filter((r) => !differs(r) && !unknown(r));
+      const kept = data.filter(unknown);
+      if (kept.length) addOutput("info", `Rows not compared for ${kept.map((r) => r.model).join(", ")}: a row policy or mask keeps some of them from you.`);
       if (changes.length === 0) {
         addOutput("info", `Diff complete: no changes detected${skipped.length ? ` (${skipped.length} model(s) unchanged)` : ""}.`);
       } else {
@@ -88,8 +91,9 @@ export default function DiffPanel({ api, addOutput }) {
     ? results.filter(differs)
     : [];
   const skippedResults = results
-    ? results.filter((r) => !differs(r))
+    ? results.filter((r) => !differs(r) && !unknown(r))
     : [];
+  const unknownResults = results ? results.filter(unknown) : [];
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
@@ -286,7 +290,14 @@ export default function DiffPanel({ api, addOutput }) {
 
           {changedResults.length === 0 && (
             <div style={{ padding: "16px 12px", color: "var(--havn-text-secondary)", fontSize: 13 }}>
-              No changes detected.
+              No changes detected{unknownResults.length > 0 ? " in the models you can compare" : ""}.
+            </div>
+          )}
+
+          {unknownResults.length > 0 && (
+            <div style={{ padding: "8px 12px", borderTop: "1px solid var(--havn-border)", color: "var(--havn-text-secondary)", fontSize: 12 }}>
+              Rows not compared for {models(unknownResults.length)}, because a row policy or mask keeps some of them from
+              you: {unknownResults.map((r) => r.model).join(", ")}.
             </div>
           )}
 

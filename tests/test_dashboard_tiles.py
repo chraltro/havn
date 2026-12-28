@@ -1149,3 +1149,76 @@ def test_how_far_an_update_has_come(c, shop, monkeypatch):
     monkeypatch.setitem(pipeline._pipeline_state, "operation_label", "Job: a, b")
     assert simple_dashboards._refresh(conn, ["a, b"], "en")["running"] is True
     assert simple_dashboards._refresh(conn, ["c"], "en")["running"] is False
+
+
+def test_how_many_names_and_what_becomes_of_the_others_is_chosen_by_hand(c):
+    d = made(c, "by-customer", "split")
+    by, split = seen(c, d)["tiles"]
+
+    def change(tile, **body):
+        return c.patch(f"/api/simple/dashboards/{d}/tiles/{tile['id']}", json=body)
+
+    ok(change(by, form="pie", rows=1))
+    pie = seen(c, d)["tiles"][0]
+    p = pie["picture"]
+    assert (p["names"], p["shown"], p["rest"]) == (3, 1, True) and pie["chosen"] == {"rows": 1, "along": None, "rest": None}
+    # The page of the dashboard can open the others.
+    assert p["left"]["names"] == ["Bo", "Al"] and sum(r[1] for r in p["rows"]) == pie["value"]
+    ok(change(by, rest="out"))
+    p = seen(c, d)["tiles"][0]["picture"]
+    assert [r[0] for r in p["rows"]] == ["Cy"] and not p["rest"]
+    ok(change(by, rows=500, rest="together"))
+    assert [r[0] for r in seen(c, d)["tiles"][0]["picture"]["rows"]] == ["Cy", "Bo", "Al"]
+
+    ok(change(split, rows=2))
+    p = seen(c, d)["tiles"][1]["picture"]
+    assert [s["name"] for s in p["series"] if not s["rest"]] == ["Cy", "Bo"] and any(s["rest"] for s in p["series"])
+    assert change(split, rest="gone").status_code == 400 and change(split, rows=-1).status_code in (400, 422)
+
+
+def test_the_editor_sees_a_draft_and_saves_nothing(c):
+    d = made(c, "by-customer")
+    at = f"/api/dashboards/{d}/widgets/{seen(c, d)['tiles'][0]['id']}/query"
+    draft = {"widget_type": "chart", "chart_type": "donut", "rows": 1, "along": 0, "rest": "together"}
+    got = ok(c.post(at, json={"draft": draft}))
+    assert [r[0] for r in got["rows"]] == ["Cy", got["tile"]["rest"]] and got["tile"]["counts"]["names"] == 3
+    assert len(ok(c.post(at, json={}))["rows"]) == 3
+    assert not ok(c.get(f"/api/dashboards/{d}"))["widgets"][0]["config"].get("rows")
+
+
+def test_a_published_page_does_not_say_what_the_others_are_made_of(c):
+    d = made(c, "by-customer")
+    ok(c.patch(f"/api/simple/dashboards/{d}/tiles/{seen(c, d)['tiles'][0]['id']}", json={"form": "pie", "rows": 1}))
+    share = ok(c.post(f"/api/dashboards/{d}/shares", json={"mode": "public", "view_as_role": "viewer"}))
+    inside = json.dumps(ok(c.post(f"/api/dashboards/{d}/query-batch", json={}))["results"])
+    c.headers.pop("Authorization")
+    public = json.dumps(ok(c.post(f"/api/published/{share['token']}/query", json={}))["results"])
+    assert "Bo" in inside and "Cy" in public and "Bo" not in public and "Al" not in public
+
+
+@pytest.mark.parametrize("sql,adds", [
+    ("SELECT customer, SUM(revenue) AS r, COUNT(*) AS n FROM gold.sales GROUP BY 1 ORDER BY 2", ["r", "n"]),
+    ("SELECT customer, ROUND(SUM(revenue) / 1000, 1) AS r, AVG(revenue) AS a FROM gold.sales GROUP BY 1", ["r"]),
+    ("SELECT customer, COUNT(DISTINCT month) AS n FROM gold.sales GROUP BY 1", []),
+    ("SELECT customer, SUM(revenue) AS r FROM gold.sales GROUP BY 1 LIMIT 2", []),
+    ("SELECT customer, SUM(revenue) AS r FROM gold.sales GROUP BY 1 HAVING r > 1", []),
+    ("SELECT customer, SUM(revenue) AS r FROM gold.sales GROUP BY ROLLUP (customer)", []),
+    ("SELECT customer, revenue AS r FROM gold.sales", []),
+])
+def test_a_query_says_which_of_its_numbers_are_parts_of_one_sum(c, sql, adds):
+    d = ok(c.post("/api/dashboards", json={"name": "Own"}))["id"]
+    w = ok(c.post(f"/api/dashboards/{d}/widgets", json={"widget_type": "chart", "chart_type": "bar", "sql_query": sql,
+                                                            "position": {"x": 1, "y": 1, "w": 12, "h": 6}}))["id"]
+    assert ok(c.post(f"/api/dashboards/{d}/widgets/{w}/query", json={}))["adds"] == adds
+    assert seen(c, d)["tiles"][0]["result"]["adds"] == adds
+
+
+def test_a_chart_adds_up_as_many_rows_here_as_in_the_engineer_view(c):
+    d = ok(c.post("/api/dashboards", json={"name": "Long"}))["id"]
+    for kind, y in (("chart", 1), ("table", 8)):
+        ok(c.post(f"/api/dashboards/{d}/widgets", json={
+            "widget_type": kind, "chart_type": "pie", "position": {"x": 1, "y": y, "w": 12, "h": 6},
+            "sql_query": "SELECT 'n' || (i % 3) AS name, 1 AS n FROM range(2500) t(i)"}))
+    chart, table = seen(c, d)["tiles"]
+    assert (len(chart["result"]["rows"]), chart["result"]["truncated"]) == (2500, False)
+    assert (len(table["result"]["rows"]), table["result"]["truncated"]) == (1000, True)

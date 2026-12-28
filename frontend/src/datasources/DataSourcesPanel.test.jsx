@@ -4,6 +4,7 @@ import { render, screen, fireEvent, waitFor, act } from "@testing-library/react"
 
 const listConfiguredConnectors = vi.fn();
 const uploadFile = vi.fn();
+const importFile = vi.fn();
 const regenerateConnector = vi.fn();
 const resetCDCWatermark = vi.fn();
 const getCDCStatus = vi.fn();
@@ -14,6 +15,7 @@ vi.mock("../api", () => ({
     listConfiguredConnectors: (...args) => listConfiguredConnectors(...args),
     getConnectorHealth: () => Promise.resolve([]),
     uploadFile: (...args) => uploadFile(...args),
+    importFile: (...args) => importFile(...args),
     regenerateConnector: (...args) => regenerateConnector(...args),
     getCDCStatus: (...args) => getCDCStatus(...args),
     resetCDCWatermark: (...args) => resetCDCWatermark(...args),
@@ -53,6 +55,39 @@ describe("DataSourcesPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Regenerate" }));
 
     await waitFor(() => expect(regenerateConnector).toHaveBeenCalledWith("pg"));
+  });
+
+  it("proposes a table name SQL takes, and says next to the button why an import failed", async () => {
+    uploadFile.mockResolvedValue({ name: "2024 kjøp.csv", path: "/p/data/2024 kjøp.csv", size: 10 });
+    importFile.mockResolvedValue({ status: "error", error: "Error when sniffing file" });
+    const { container } = render(<DataSourcesPanel addOutput={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Upload file" }));
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(["a"], "2024 kjøp.csv")] } });
+    await waitFor(() => expect(screen.getByPlaceholderText("auto")).toHaveValue("_2024_kjop"));
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Import failed: Error when sniffing file");
+    expect(importFile).toHaveBeenCalledWith("/p/data/2024 kjøp.csv", "landing", "_2024_kjop");
+  });
+
+  it("asks before an import replaces a table that is there", async () => {
+    uploadFile.mockResolvedValue({ name: "Sales.csv", path: "/p/data/Sales.csv", size: 10 });
+    importFile.mockReset();
+    importFile.mockResolvedValue({ status: "success", rows: 2, table: "landing.sales" });
+    const showConfirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    const { container } = render(
+      <DataSourcesPanel addOutput={vi.fn()} showConfirm={showConfirm} tables={[{ schema: "landing", name: "sales" }]} />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Upload file" }));
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(["a"], "Sales.csv")] } });
+    await waitFor(() => expect(screen.getByPlaceholderText("auto")).not.toHaveValue(""));
+
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(showConfirm).toHaveBeenCalledTimes(1));
+    expect(showConfirm.mock.calls[0][1]).toContain("landing.");
+    expect(importFile).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(importFile).toHaveBeenCalledTimes(1));
   });
 
   it("disables the file input and Import while a file uploads", async () => {

@@ -9,6 +9,8 @@ from pathlib import Path
 
 import duckdb
 
+from havn.engine.csv_reader import load_csv
+from havn.engine.secrets import redact
 from havn.engine.utils import serialize_value, validate_identifier as _validate_identifier
 
 
@@ -71,11 +73,7 @@ def execute_ingest_cell(
             return v.replace("'", "''")
 
         if source_type == "csv":
-            resolved = _esc(_resolve_path(source_path, project_dir))
-            conn.execute(
-                f"CREATE OR REPLACE TABLE {full_table} AS "
-                f"SELECT * FROM read_csv_auto('{resolved}')"
-            )
+            load_csv(conn, _resolve_path(source_path, project_dir), full_table)
         elif source_type == "parquet":
             resolved = _esc(_resolve_path(source_path, project_dir))
             conn.execute(
@@ -102,10 +100,7 @@ def execute_ingest_cell(
                     f"SELECT * FROM read_json_auto('{safe_url}')"
                 )
             else:
-                conn.execute(
-                    f"CREATE OR REPLACE TABLE {full_table} AS "
-                    f"SELECT * FROM read_csv_auto('{safe_url}')"
-                )
+                load_csv(conn, source_path, full_table)
         elif source_type == "database":
             # Use connection from project.yml
             if not connection_name:
@@ -154,7 +149,7 @@ def execute_ingest_cell(
             logger.debug("SQL cell logging error: %s", e)
 
     except Exception as e:
-        outputs.append({"type": "error", "text": str(e)})
+        outputs.append({"type": "error", "text": redact(str(e))})
 
     duration_ms = int((time.perf_counter() - start) * 1000)
     return {"outputs": outputs, "duration_ms": duration_ms}

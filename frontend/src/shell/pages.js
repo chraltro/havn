@@ -99,16 +99,20 @@ const TAB_READS = {
   Dashboards: ["/dashboards", "/dashboards/templates"],
 };
 
+/** What only some roles may read. */
+const NEEDS = { "/masking/policies": "write", "/governance/row-policies": "manage_users" };
+
 /** Start fetching what `tab` shows and what it will ask for: the pointer or the focus is on its way there. */
-export function prepareTab(tab) {
-  readAhead(TAB_READS[String(tab || "").split(":")[0]] || []);
+export function prepareTab(tab, can) {
+  const reads = TAB_READS[String(tab || "").split(":")[0]] || [];
+  readAhead(reads.filter((path) => !NEEDS[path] || can?.(NEEDS[path])));
   return preloadTab(tab);
 }
 
 /** Start fetching the page a nav-rail destination opens on, with its contents. */
-export function prepareSection(id) {
+export function prepareSection(id, can) {
   if (id === "agent") preloadAll([AgentSidebar]);
-  else prepareTab(SECTION_DEFAULT[id]);
+  else prepareTab(SECTION_DEFAULT[id], can);
 }
 
 /** Start fetching every page's code. */

@@ -61,6 +61,7 @@ export const styles = {
 
   // File actions (inline in sub-tab bar)
   fileActions: { marginLeft: "auto", display: "flex", alignItems: "center", gap: "8px", paddingLeft: "16px" },
+  fileNote: { fontSize: "11px", color: "var(--havn-text-secondary)", whiteSpace: "nowrap" },
   fileName: { fontSize: "11px", color: "var(--havn-text-dim)", fontFamily: "var(--havn-font-mono)", maxWidth: "280px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   bindStatus: { fontSize: "11px", fontFamily: "var(--havn-font-mono)", whiteSpace: "nowrap" },
   bindStatusButton: {

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../AuthContext";
-import LoginPage from "../LoginPage";
+import SessionGate from "../SessionGate";
 import { BarContext, EngineerContext, LocaleContext, useCopy } from "./context";
-import { useLanguage } from "./language";
+import { chosenLanguage, LANGUAGES, useLanguage } from "./language";
 import { lockedToSimple, rememberView, simpleConfig, type SimpleConfig } from "./entry";
 import Heading from "./parts/Heading";
 import Link from "./parts/Link";
@@ -23,6 +23,7 @@ import ReportSetup from "./pages/ReportSetup";
 import Settings from "./pages/Settings";
 import Sources from "./pages/Sources";
 import Wizard from "./pages/Wizard";
+import { problem } from "./problems";
 import { readBefore, useRoute } from "./route";
 import { readPage } from "./early";
 import { seen } from "./seen";
@@ -158,11 +159,11 @@ function Shell({ off }: { off: boolean }) {
 export default function SimpleApp() {
   const auth = useAuth();
   const [config, setConfig] = useState<SimpleConfig | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<unknown>(null);
   const locale = useLanguage(config?.locale);
   const load = useCallback(() => {
-    setFailed(false);
-    simpleConfig().then(setConfig, () => setFailed(true));
+    setFailed(null);
+    simpleConfig().then(setConfig, (e) => setFailed(e ?? new Error()));
   }, []);
   useEffect(load, [load]);
   // What one person read is not shown to the next one to sign in here.
@@ -184,11 +185,14 @@ export default function SimpleApp() {
     };
   }, [locale]);
 
-  if (failed)
+  const chosen = chosenLanguage();
+  const down = failed ?? (auth.unreachable && !auth.authChecked ? new Error("Network error") : null);
+  if (down)
     return (
       <div className="sv">
-        <Notice title="havn" retry={load}>
-          Fikk ikke kontakt med serveren. Could not reach the server.
+        <Notice title="havn" retry={failed ? load : auth.retry}>
+          {/* Which language to use is part of what could not be read, unless it was chosen here. */}
+          {(chosen ? [chosen] : LANGUAGES.map((l) => l.id)).map((l) => problem(l, down)).join(" ")}
         </Notice>
       </div>
     );
@@ -202,10 +206,10 @@ export default function SimpleApp() {
         </main>
       </div>
     );
-  if (auth.authRequired && config.enabled) return <LoginPage onLogin={auth.handleLogin} needsSetup={auth.needsSetup} />;
-  return (
+  const shell = (
     <LocaleContext.Provider value={locale}>
       <Shell off={!config.enabled} />
     </LocaleContext.Provider>
   );
+  return config.enabled ? <SessionGate>{shell}</SessionGate> : shell;
 }

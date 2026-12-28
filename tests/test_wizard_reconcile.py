@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import json
 from decimal import Decimal
 
@@ -289,6 +290,17 @@ def test_a_drill_that_cannot_be_checked_says_so_in_the_readers_language(conn):
     assert drill["summary"] == "drill param region has no column in the answer"
 
 
+def test_a_row_that_does_not_add_up_is_named_as_a_reader_says_it():
+    from types import SimpleNamespace
+
+    from havn.engine.wizard.reconcile import _place
+
+    row, spec = (dt.date(2026, 5, 1), "Drammen", None), SimpleNamespace(grain="month")
+    assert _place(spec, row, {"period": 0, "city": 1}, "nb") == "mai 2026, Drammen"
+    assert _place(spec, row, {"city": 1, "customer": 2}, "en") == "Drammen, rows without a value"
+    assert _place(spec, row, {}, "nb") == "hele svaret"
+
+
 def test_aggregate_none_is_a_warning(conn):
     plan = built_plan()
     plan["drill"]["aggregate"] = "none"
@@ -561,3 +573,12 @@ def test_an_uploaded_file_is_called_what_the_user_called_it(tmp_path):
     _record_connection(tmp_path, "sheet_mal", {"connector": "spreadsheet", "tables": ["sheet_mal"], "label": "Salgsmål"})
     known = source_map(tmp_path, [], {"landing.sheet_mal": {"belop"}})
     assert known.name(known.source_of["landing.sheet_mal"], "nb") == "Salgsmål"
+
+
+def test_a_table_that_is_gone_is_said_in_words_and_the_repair_gets_the_error(conn):
+    plan = built_plan()
+    metrics = build(conn, plan)
+    conn.execute("DROP TABLE gold.wz_revenue_by_customer")
+    [check] = reconcile(conn, plan, metrics, seed="ws_1", locale="en")
+    assert check["status"] == "fail" and check["detail"].startswith("The table wz_revenue_by_customer does not exist.")
+    assert "LINE" not in check["detail"] and "CatalogException" in check["summary"]

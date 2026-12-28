@@ -12,6 +12,7 @@ import Picture from "./Picture";
 import { openTile } from "./openTile";
 import { Figure } from "./ResultView";
 import TileCaveat from "./TileCaveat";
+import ToAnswer from "./ToAnswer";
 
 /** Room for a year, and for the month the figure is about when that is further back. */
 const POINTS = 13;
@@ -72,7 +73,9 @@ export default function AnswerTile({ answer, pending, checking }: { answer: Answ
           <p className="sv-cap">{headline?.period && !headline.impossible ? headlineSentence(locale, headline, []) : t(headline?.impossible ? "figure.impossible" : preview ? "home.no_figure" : "home.unreadable")}</p>
         )}
         <TileCaveat text={answer.caveat} href={href} />
-        <SmallChart answer={answer} />
+        <ToAnswer href={href}>
+          <SmallChart answer={answer} />
+        </ToAnswer>
         {headline?.covers && <p className="sv-tile-note">{headline.covers}</p>}
         {preview && (
           <p className="sv-line sv-tile-foot">

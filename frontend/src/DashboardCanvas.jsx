@@ -2,6 +2,7 @@ import React, { useState, useCallback, useRef, useEffect, useMemo } from "react"
 import { flushSync } from "react-dom";
 import { api } from "./api";
 import { useCan } from "./AuthContext";
+import { datesOf } from "./chosenPeriod";
 import { useDashboard } from "./DashboardContext";
 import DashboardWidget from "./DashboardWidget";
 import DashboardFilterManager from "./DashboardFilterManager";
@@ -496,7 +497,9 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
               aria-label="Period"
               title="The dates read by widgets that follow the dashboard's period"
             >
-              {!PERIODS.some(([id]) => id === (dashboard.settings?.period || "last12")) && <option value="">{dashboard.settings.period}</option>}
+              {!PERIODS.some(([id]) => id === (dashboard.settings?.period || "last12")) && <option value="">{datesOf(dashboard.settings.period)}</option>}
+              {/* Chosen in the simple view. */}
+              {period && !PERIODS.some(([id]) => id === period) && <option value={period}>{datesOf(period)}</option>}
               {PERIODS.map(([id, label]) => (
                 <option key={id} value={id === (dashboard.settings?.period || "last12") ? "" : id}>{label}</option>
               ))}

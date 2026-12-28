@@ -6,12 +6,13 @@ Every function returns None/empty gracefully if not a git repo or git is not ins
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from pathlib import Path
 
 # Pattern for validating branch names (reject shell metacharacters and git-unsafe chars)
-_SAFE_BRANCH_RE = re.compile(r"^[A-Za-z0-9._/\-]+$")
+_SAFE_BRANCH_RE = re.compile(r"^[\w./#+\-]+$")
 
 
 def _validate_branch_name(name: str) -> bool:
@@ -58,19 +59,43 @@ def _git_root(project_dir: Path) -> Path:
     return project_dir
 
 
-def _run_git(project_dir: Path, *args: str, timeout: int = 10) -> subprocess.CompletedProcess:
-    """Run a git command from the repository root."""
-    root = _git_root(project_dir)
+def _run_git(project_dir: Path, *args: str, timeout: int = 10, here: bool = False) -> subprocess.CompletedProcess:
+    """Run a git command from the repository root, or from the project with ``here``."""
+    root = project_dir if here else _git_root(project_dir)
     try:
         return subprocess.run(
             ["git", *args],
             cwd=root,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
         )
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return subprocess.CompletedProcess(args=["git", *args], returncode=1, stdout="", stderr="")
+
+
+def project_prefix(project_dir: Path) -> str:
+    """Where the project is in its repository, ending in a slash; empty when it is the repository."""
+    try:
+        inside = project_dir.resolve().relative_to(_git_root(project_dir).resolve()).as_posix()
+    except ValueError:
+        return ""
+    return "" if inside == "." else f"{inside}/"
+
+
+def _listed(project_dir: Path, output: str) -> list[str]:
+    """The files of a ``-z`` listing, relative to the project.
+
+    Git lists from the root of the repository, and the project may be a folder
+    in it; a file outside the project comes out as ``../name``. Without ``-z``
+    git writes a name such as ``kjøp.sql`` with its letters escaped.
+    """
+    names = [n for n in output.split("\0") if n]
+    root, here = _git_root(project_dir).resolve(), project_dir.resolve()
+    if root == here:
+        return names
+    return [Path(os.path.relpath(root / n, here)).as_posix() for n in names]
 
 
 def is_git_repo(project_dir: Path) -> bool:
@@ -119,20 +144,14 @@ def changed_files(project_dir: Path, ref: str = "HEAD") -> list[str]:
     # Combine staged + unstaged + untracked
     files: set[str] = set()
 
-    # Modified/added/deleted vs ref
-    result = _run_git(project_dir, "diff", "--name-only", ref)
-    if result.returncode == 0:
-        files.update(f for f in result.stdout.strip().split("\n") if f)
-
-    # Staged changes
-    result = _run_git(project_dir, "diff", "--cached", "--name-only")
-    if result.returncode == 0:
-        files.update(f for f in result.stdout.strip().split("\n") if f)
-
-    # Untracked files
-    result = _run_git(project_dir, "ls-files", "--others", "--exclude-standard")
-    if result.returncode == 0:
-        files.update(f for f in result.stdout.strip().split("\n") if f)
+    for args in (
+        ("diff", "--name-only", "-z", ref),                       # modified, added or deleted since ref
+        ("diff", "--cached", "--name-only", "-z"),                # staged
+        ("ls-files", "--others", "--exclude-standard", "-z"),     # untracked
+    ):
+        result = _run_git(project_dir, *args)
+        if result.returncode == 0:
+            files.update(_listed(project_dir, result.stdout))
 
     return sorted(files)
 
@@ -161,13 +180,13 @@ def diff_files_between(project_dir: Path, base_ref: str, head_ref: str) -> list[
     """Get files changed between two refs."""
     if not is_git_repo(project_dir):
         return []
-    result = _run_git(project_dir, "diff", "--name-only", f"{base_ref}...{head_ref}")
+    result = _run_git(project_dir, "diff", "--name-only", "-z", f"{base_ref}...{head_ref}")
     if result.returncode != 0:
         # Fall back to two-dot diff
-        result = _run_git(project_dir, "diff", "--name-only", base_ref, head_ref)
+        result = _run_git(project_dir, "diff", "--name-only", "-z", base_ref, head_ref)
         if result.returncode != 0:
             return []
-    return [f for f in result.stdout.strip().split("\n") if f]
+    return _listed(project_dir, result.stdout)
 
 
 # ---------------------------------------------------------------------------
@@ -214,7 +233,7 @@ def git_diff(project_dir: Path, file: str | None = None, staged: bool = False) -
             return ""
         args.append("--")
         args.append(file)
-    result = _run_git(project_dir, *args)
+    result = _run_git(project_dir, *args, here=file is not None)
     if result.returncode != 0:
         return ""
     return result.stdout
@@ -229,7 +248,7 @@ def git_stage(project_dir: Path, files: list[str]) -> bool:
     for f in files:
         if not _validate_file_path(f):
             return False
-    result = _run_git(project_dir, "add", "--", *files)
+    result = _run_git(project_dir, "add", "--", *files, here=True)
     return result.returncode == 0
 
 
@@ -242,7 +261,7 @@ def git_unstage(project_dir: Path, files: list[str]) -> bool:
     for f in files:
         if not _validate_file_path(f):
             return False
-    result = _run_git(project_dir, "reset", "HEAD", "--", *files)
+    result = _run_git(project_dir, "reset", "HEAD", "--", *files, here=True)
     return result.returncode == 0
 
 
@@ -426,7 +445,7 @@ def git_discard_changes(project_dir: Path, files: list[str]) -> bool:
     for f in files:
         if not _validate_file_path(f):
             return False
-    result = _run_git(project_dir, "checkout", "--", *files)
+    result = _run_git(project_dir, "checkout", "--", *files, here=True)
     return result.returncode == 0
 
 
@@ -486,20 +505,20 @@ def git_status_detailed(project_dir: Path) -> list[dict]:
     """
     if not is_git_repo(project_dir):
         return []
-    result = _run_git(project_dir, "status", "--porcelain", "-u")
+    result = _run_git(project_dir, "status", "--porcelain", "-u", "-z")
     if result.returncode != 0:
         return []
     files: list[dict] = []
     seen: set[str] = set()
-    for line in result.stdout.split("\n"):
-        if not line or len(line) < 4:
+    entries = iter(result.stdout.split("\0"))
+    for line in entries:
+        if len(line) < 4:
             continue
         index_status = line[0]
         work_status = line[1]
-        path = line[3:]
-        # Handle renames: "R  old -> new"
-        if " -> " in path:
-            path = path.split(" -> ")[-1]
+        path = _listed(project_dir, line[3:])[0]
+        if index_status in "RC" or work_status in "RC":
+            next(entries, None)  # the name it had before
         # Staged changes
         if index_status not in (" ", "?"):
             key = f"staged:{path}"

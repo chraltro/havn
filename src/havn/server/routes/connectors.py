@@ -15,6 +15,7 @@ from havn.server.deps import (
     DbConn,
     DbConnAutoCreate,
     DbConnReadOnly,
+    _get_config,
     _get_project_dir,
     _require_permission,
     _validate_identifier,
@@ -69,6 +70,8 @@ class ConnectorSetupRequest(BaseModel):
     tables: list[str] | None = None
     target_schema: str = Field(default="landing", min_length=1, max_length=100)
     schedule: str | None = None
+    #: Take the place of a connection with the same name.
+    replace: bool = False
 
     _validate_schema = field_validator("target_schema")(_check_target_schema)
 
@@ -105,13 +108,13 @@ def _validate_import_path(file_path: str) -> Path:
 def preview_file_endpoint(request: Request, req: ImportFileRequest) -> dict:
     """Preview data from a file before importing."""
     _require_permission(request, "execute")
-    from havn.engine.importer import preview_file
+    from havn.engine.importer import preview_file, told
 
     validated_path = _validate_import_path(req.file_path)
     try:
         return preview_file(str(validated_path))
     except Exception as e:
-        raise HTTPException(400, str(e))
+        raise HTTPException(400, told(e)) from e
 
 
 @router.post("/api/import/file")
@@ -123,7 +126,12 @@ def import_file_endpoint(
     from havn.engine.importer import import_file
 
     validated_path = _validate_import_path(req.file_path)
-    return import_file(conn, str(validated_path), req.target_schema, req.target_table)
+    try:
+        return import_file(conn, str(validated_path), req.target_schema, req.target_table)
+    except FileNotFoundError as e:
+        raise HTTPException(404, str(e)) from e
+    except ValueError as e:  # a schema or table name SQL cannot use
+        raise HTTPException(400, str(e)) from e
 
 
 @router.post("/api/import/test-connection")
@@ -145,14 +153,17 @@ def import_from_connection_endpoint(
     _require_permission(request, "execute")
     from havn.engine.importer import import_from_connection
 
-    return import_from_connection(
-        conn,
-        req.connection_type,
-        req.params,
-        req.source_table,
-        req.target_schema,
-        req.target_table,
-    )
+    try:
+        return import_from_connection(
+            conn,
+            req.connection_type,
+            req.params,
+            req.source_table,
+            req.target_schema,
+            req.target_table,
+        )
+    except ValueError as e:  # a schema or table name SQL cannot use
+        raise HTTPException(400, str(e)) from e
 
 
 # --- Upload ---
@@ -260,7 +271,10 @@ def setup_connector_endpoint(
             tables=req.tables,
             target_schema=req.target_schema,
             schedule=req.schedule,
+            replace=req.replace,
         )
+        if result.get("exists"):
+            raise HTTPException(409, result["error"])
         if result["status"] == "error":
             raise HTTPException(400, result.get("error", "Setup failed"))
         try:
@@ -383,27 +397,50 @@ def connector_health_endpoint(
 # --- Webhook receive ---
 
 
+def _connector_webhook_secret(webhook_name: str) -> str | None:
+    """The secret given when the webhook connector of this table was set up."""
+    from havn.engine.secrets import load_env
+
+    for connection in _get_config().connections.values():
+        if connection.type != "webhook":
+            continue
+        params = connection.params
+        if str(params.get("table_name", "")).lower() != webhook_name.lower() or not params.get("secret"):
+            continue
+        secret = str(params["secret"])
+        if secret.startswith("${") and secret.endswith("}"):
+            # Read from the file: a reference with nothing behind it must refuse, not match itself.
+            secret = load_env(_get_project_dir()).get(secret[2:-1], "")
+            if not secret:
+                raise HTTPException(401, "The secret of this webhook is not set.")
+        return secret
+    return None
+
+
 def _verify_webhook_secret(request: Request, webhook_name: str) -> None:
     """Verify webhook secret via header. Fails closed unless explicitly opened."""
     import hmac
     import os as _os
 
     secret_env = f"HAVN_WEBHOOK_SECRET_{webhook_name.upper()}"
-    expected = _os.environ.get(secret_env) or _os.environ.get("HAVN_WEBHOOK_SECRET")
-    if expected:
+    own = _os.environ.get(secret_env)
+    accepted = [own] if own else [
+        s for s in (_connector_webhook_secret(webhook_name), _os.environ.get("HAVN_WEBHOOK_SECRET")) if s
+    ]
+    if accepted:
         provided = (
             request.headers.get("x-havn-webhook-secret")
             or request.headers.get("x-webhook-secret")
             or ""
         )
-        if not provided or not hmac.compare_digest(provided, expected):
+        if not any(hmac.compare_digest(provided.encode(), s.encode()) for s in accepted):
             raise HTTPException(401, "Invalid or missing webhook secret")
         return
     if _os.environ.get("HAVN_WEBHOOK_OPEN", "").lower() in ("1", "true", "yes"):
         return
     raise HTTPException(
         401,
-        f"Webhook authentication required. Set {secret_env} or HAVN_WEBHOOK_SECRET, "
+        f"Webhook authentication required. Give the webhook connector a secret, set {secret_env} or HAVN_WEBHOOK_SECRET, "
         "or set HAVN_WEBHOOK_OPEN=true to allow unauthenticated webhooks.",
     )
 

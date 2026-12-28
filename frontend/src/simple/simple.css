@@ -572,6 +572,10 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-tile-figure small { display: block; margin-top: var(--sv-1); font-size: 14px; line-height: 1.5; font-weight: 400; letter-spacing: 0; color: var(--sv-soft); }
 .sv-tile-change { font-size: 14px; font-variant-numeric: tabular-nums; }
 .sv-tile .hv-chart, .sv-tile .sv-table-scroll { margin-top: var(--sv-4); }
+/* The page gives a card no height to fit itself in, so it takes what its lines need. */
+.sv-tile:not(.sv-present:not(.sv-present-list) *) .hv-kpi { flex: none; align-items: flex-start; container-type: inline-size; overflow: visible; margin-top: 0; padding: 0; text-align: left; }
+.sv-tile .hv-kpi p { font-size: 14px; }
+.sv-tile .hv-kpi p.hv-kpi-value { font-size: 36px; font-weight: 500; line-height: 1.05; letter-spacing: -0.02em; }
 .sv-tile .sv-table { min-width: 100%; }
 .sv-tile .sv-table td, .sv-tile .sv-table th { height: 32px; padding-right: var(--sv-4); }
 .sv-tile-text { font-size: 16.5px; line-height: 1.55; max-width: 62ch; }
@@ -602,11 +606,13 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-preview h2 { margin-bottom: var(--sv-3); }
 .sv-preview-old { opacity: 0.55; transition: opacity 120ms; }
 .sv-tile-acts { display: contents; }
-.sv-tile-look { display: grid; gap: var(--sv-2); margin: 0 0 var(--sv-4); padding: var(--sv-3); border: 1px solid var(--havn-border); border-radius: var(--havn-radius); }
-.sv-tile-look > label { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: var(--sv-2); align-items: center; font-size: 14px; }
+.sv-tile-look { display: grid; align-content: start; max-height: 440px; overflow-y: auto; gap: var(--sv-2); margin: 0 0 var(--sv-4); padding: var(--sv-3); border: 1px solid var(--havn-border); border-radius: var(--havn-radius); }
+.sv-tile-look > label { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sv-2); align-items: center; font-size: 14px; }
+.sv-tile-look > label > select { max-width: 200px; }
+.sv-tile-look > label.sv-tile-look-colour { grid-template-columns: 14px minmax(0, 1fr) auto; }
 .sv-tile-look > label.sv-check { grid-template-columns: auto 1fr; }
 .sv-tile-look-of { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sv-swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--havn-border); }
+.sv-swatch { width: 14px; height: 14px; border-radius: 3px; }
 .sv-dragged { z-index: 5; opacity: 0.9; pointer-events: none; transform-origin: 24px 24px; }
 .sv-dragged .sv-tile { border-color: var(--havn-accent); }
 .sv-drop-before::before, .sv-drop-after::before { content: ""; position: absolute; z-index: 4; top: 0; bottom: 0; width: 3px; background: var(--havn-accent); left: -10px; }
@@ -698,6 +704,8 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 .sv-present .sv-tile-figure small { font-size: calc(22 * var(--u)); line-height: 1.4; margin-top: 0; }
 .sv-present .sv-tile-change { font-size: calc(22 * var(--u)); line-height: 1.4; }
 .sv-present .hv-chart, .sv-present .sv-table-scroll { margin-top: calc(12 * var(--u)); }
+/* As high as its rows, so that the tile can tell how many there is room for. */
+.sv-present:not(.sv-present-list) .sv-table-scroll { flex: none; }
 .sv-present .sv-tile-foot { flex: none; padding-top: calc(8 * var(--u)); font-size: calc(18 * var(--u)); line-height: 1.4; }
 .sv-present .sv-tile-note, .sv-present .sv-tile-apart, .sv-present .hv-chart figcaption, .sv-present .sv-cap, .sv-present .sv-message, .sv-present .sv-tile-text { font-size: calc(20 * var(--u)); }
 .sv-present .sv-mark { width: calc(14 * var(--u)); height: calc(14 * var(--u)); }
@@ -724,13 +732,15 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 /* A pie under its key has no height left on a small screen. */
 .sv-present:not(.sv-present-list) .hv-beside .hv-in { flex-direction: row-reverse; align-items: stretch; gap: calc(28 * var(--u)); }
 .sv-present:not(.sv-present-list) .hv-beside .hv-plot { flex: 1; }
-.sv-present:not(.sv-present-list) .hv-beside .hv-keys { flex: 0 1 auto; flex-flow: column nowrap; align-self: center; gap: calc(4 * var(--u)); max-width: 60%; max-height: 100%; line-height: 1.25; }
+.sv-present:not(.sv-present-list) .hv-beside .hv-keys { flex: 0 1 auto; flex-flow: column nowrap; align-self: center; gap: 0; max-width: 60%; max-height: 100%; line-height: 1.1; }
+/* Lines that move closer before the last ones would be out of sight: nobody scrolls a screen on the wall. */
+.sv-present:not(.sv-present-list) .hv-beside .hv-keys li { flex: 0 1 calc(28 * var(--u)); min-height: 1.1em; }
 .sv-present .sv-tile-body:has(> .hv-beside) .sv-tile-figure { font-size: calc(52 * var(--u)); }
 .sv-present .sv-tile-body:has(> .hv-beside) .sv-caveat { margin-top: calc(6 * var(--u)); line-height: 1.3; }
 .sv-present .hv-empty, .sv-present .hv-kpi p { font-size: calc(20 * var(--u)); }
 .sv-present .hv-note { font-size: calc(18 * var(--u)); }
 .sv-present .hv-kpi .hv-kpi-change { font-size: calc(22 * var(--u)); }
-.sv-present .hv-kpi .hv-kpi-value { font-size: clamp(calc(40 * var(--u)), min(34cqh, 13cqw), calc(110 * var(--u))); }
+.sv-present .hv-kpi p.hv-kpi-value { font-size: clamp(calc(40 * var(--u)), min(34cqh, 13cqw), calc(110 * var(--u))); }
 .sv-present .hv-line { stroke-width: calc(3 * var(--u)); }
 .sv-present .sv-table { font-size: calc(20 * var(--u)); }
 .sv-present .sv-table :is(td, th) { height: calc(36 * var(--u)); }

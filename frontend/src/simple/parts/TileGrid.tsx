@@ -2,8 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { useCopy } from "../context";
 import type { Form, Grain, Order, Size, Tile as TileData } from "../dashboards";
 import type { StringId } from "../strings";
-import { UNSIZED, coloured } from "../tileLook";
+import { UNSIZED, coloured, counted } from "../tileLook";
 import { animate, reducedMotion, TRAVEL_MS } from "../motion";
+import HowMany from "../../charts/HowMany";
 import { surface } from "../../charts/style";
 import Button, { ButtonLink } from "./Button";
 import Tile, { PeriodNote, TileBody, TrustLine } from "./Tile";
@@ -15,6 +16,8 @@ export interface Edits {
   step: (id: string, step: Grain) => void;
   size: (id: string, size: Size) => void;
   rows: (id: string, rows: number) => void;
+  along: (id: string, along: number) => void;
+  rest: (id: string, rest: "together" | "out") => void;
   rename: (id: string, title: string) => void;
   order: (id: string, order: Order | "") => void;
   /** What to say of its chart, in the words of engine/dashboards/look.py. */
@@ -88,10 +91,6 @@ interface Drag {
   over: string | null;
   after: boolean;
 }
-
-const ROW_CHOICES = [5, 10, 20];
-/** As many as the server gives a tile. */
-const ALL_ROWS = 500;
 
 const EDGE = 80;
 
@@ -168,6 +167,7 @@ function EditedTile({ tile, at, total, edits, handle, editor }: { tile: TileData
   const [sure, setSure] = useState(false);
   const [look, setLook] = useState(false);
   const title = tileName(tile, t);
+  const count = counted(tile, locale);
   return (
     <article className="sv-tile" style={surface(tile.background)}>
       <div className="sv-tile-head">
@@ -209,37 +209,20 @@ function EditedTile({ tile, at, total, edits, handle, editor }: { tile: TileData
             </select>
           </label>
         )}
-        {/* A pie and bars over time have no rows to choose between. */}
-        {(tile.form === "bars" ? (tile.bar_count ?? 0) : tile.form === "table" ? (tile.table?.row_count ?? 0) : 0) > ROW_CHOICES[0] && (
-          <label>
-            <span className="sv-sr">{t("tile.rows")}</span>
-            <select className="sv-btn sv-btn-row" value={tile.rows ?? 0} onChange={(e) => edits.rows(tile.id, Number(e.target.value))}>
-              <option value={0}>{t("tile.rows_auto")}</option>
-              {[...new Set([...ROW_CHOICES, ...(tile.rows && tile.rows < ALL_ROWS ? [tile.rows] : [])])]
-                .sort((a, b) => a - b)
-                .map((n) => (
-                  <option key={n} value={n}>
-                    {t("tile.rows_some", { count: n })}
-                  </option>
-                ))}
-              <option value={ALL_ROWS}>{t("tile.rows_all")}</option>
-            </select>
-          </label>
+        {count && count.total > 1 && (
+          <HowMany
+            label={t(`tile.${count.of}`)}
+            labelClass="sv-sr"
+            className="sv-btn sv-btn-row"
+            value={count.chosen}
+            total={count.total}
+            auto={t(`tile.${count.of}_auto`)}
+            some={(n) => t(`tile.${count.of}_some`, { count: n })}
+            all={t(`tile.${count.of}_all`, { count: count.total })}
+            onChange={(n) => edits.rows(tile.id, n)}
+          />
         )}
-        {!!tile.orders?.length && (
-          <label>
-            <span className="sv-sr">{t("tile.order")}</span>
-            <select className="sv-btn sv-btn-row" value={tile.order ?? ""} onChange={(e) => edits.order(tile.id, e.target.value as Order | "")}>
-              <option value="">{t("tile.order_own")}</option>
-              {tile.orders.map((o) => (
-                <option key={o} value={o}>
-                  {t(`tile.order_${o}`)}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {(coloured(tile, locale).length > 0 || (!!tile.form && !UNSIZED.includes(tile.form) && tile.source !== "sql")) && (
+        {(!!count?.along || !!count?.rest || !!tile.orders?.length || coloured(tile, locale).length > 0 || (!!tile.form && !UNSIZED.includes(tile.form) && tile.source !== "sql")) && (
           <Button small aria-expanded={look} onClick={() => setLook(!look)}>
             {t("tile.look")}
           </Button>
@@ -274,7 +257,7 @@ function EditedTile({ tile, at, total, edits, handle, editor }: { tile: TileData
         )}
         </div>
       </div>
-      {look && <TileLook tile={tile} change={edits.look} />}
+      {look && <TileLook tile={tile} change={edits.look} edits={edits} />}
       <PeriodNote tile={tile} />
       <TileBody tile={tile} />
       <div className="sv-tile-foot">

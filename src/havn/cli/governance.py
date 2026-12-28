@@ -93,6 +93,7 @@ def rls(
         havn rls add -t silver.customers -f "region = havn_attr('region')" --roles viewer,editor
         havn rls remove --id <policy-id>
     """
+    from havn.engine.masking import missing_target
     from havn.engine.row_policies import (
         create_row_policy,
         delete_row_policy,
@@ -136,6 +137,9 @@ def rls(
                 console.print(f"[red]{e}[/red]")
                 raise typer.Exit(1)
             console.print(f"[green]Row policy created[/green] {p['id']}")
+            missing = missing_target(conn, schema, rel)
+            if missing:
+                console.print(f"[yellow]Warning:[/yellow] {missing}")
         elif action == "remove":
             if not policy_id:
                 console.print("[red]remove needs --id[/red]")

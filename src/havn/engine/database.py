@@ -346,6 +346,9 @@ def log_run(
     it started after the steps that followed it, and a pipeline's span came
     out wrong on Home.
     """
+    from havn.engine.secrets import redact
+
+    error, log_output = (text and redact(text) for text in (error, log_output))
     conn.execute(
         """
         INSERT INTO _havn.run_log

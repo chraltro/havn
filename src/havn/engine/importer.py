@@ -11,11 +11,16 @@ Workflow: test connection -> preview data -> land into table.
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 
 import duckdb
 
+from havn.engine.csv_reader import csv_problem, csv_reader
 from havn.engine.database import ensure_meta_table, log_run
+from havn.engine.connector import _sanitize_name
+from havn.engine.connector_script import dsn
+from havn.engine.secrets import redact
 from havn.engine.utils import serialize_value, validate_identifier
 
 logger = logging.getLogger("havn.importer")
@@ -26,6 +31,31 @@ def _sql_literal(value: str) -> str:
     return value.replace("'", "''")
 
 
+def told(e: Exception, params: dict | None = None) -> str:
+    """DuckDB's error for the person importing: no password, and none of the SQL havn wrote."""
+    message = redact(csv_problem(e), (params or {}).get("password"))
+    return re.split(r"\n\s*\nLINE \d+:", message)[0].strip()
+
+
+def _source(conn: duckdb.DuckDBPyConnection, path: Path) -> str:
+    """The table function that reads ``path``. Raises ValueError for a file nothing here reads."""
+    ext = path.suffix.lower()
+    read = {
+        ".csv": "csv",
+        ".parquet": "read_parquet('{}')", ".pq": "read_parquet('{}')",
+        **dict.fromkeys((".json", ".jsonl", ".ndjson"), "read_json('{}', auto_detect=true)"),
+    }.get(ext)
+    if read is None:
+        if ext in (".xlsx", ".xls"):
+            raise ValueError("An Excel file is read by the Spreadsheet connector: Recurring Connector, then Spreadsheet.")
+        raise ValueError(f"Unsupported file type: {ext or path.name}")
+    if path.stat().st_size == 0:
+        raise ValueError(f"{path.name} is empty.")
+    if ext == ".csv":
+        return csv_reader(conn, str(path))
+    return read.replace("{}", _sql_literal(str(path)))
+
+
 def preview_file(file_path: str, limit: int = 100) -> dict:
     """Preview data from a local file (CSV, Parquet, JSON)."""
     path = Path(file_path)
@@ -34,19 +64,8 @@ def preview_file(file_path: str, limit: int = 100) -> dict:
 
     conn = duckdb.connect(":memory:")
     try:
-        ext = path.suffix.lower()
-        safe_path = _sql_literal(str(path))
         safe_limit = int(limit)
-        if ext == ".csv":
-            query = f"SELECT * FROM read_csv('{safe_path}', auto_detect=true) LIMIT {safe_limit}"
-        elif ext in (".parquet", ".pq"):
-            query = f"SELECT * FROM read_parquet('{safe_path}') LIMIT {safe_limit}"
-        elif ext in (".json", ".jsonl", ".ndjson"):
-            query = f"SELECT * FROM read_json('{safe_path}', auto_detect=true) LIMIT {safe_limit}"
-        elif ext in (".xlsx", ".xls"):
-            query = f"SELECT * FROM st_read('{safe_path}') LIMIT {safe_limit}"
-        else:
-            raise ValueError(f"Unsupported file type: {ext}")
+        query = f"SELECT * FROM {_source(conn, path)} LIMIT {safe_limit}"
 
         result = conn.execute(query)
         columns = [desc[0] for desc in result.description]
@@ -65,7 +84,7 @@ def preview_file(file_path: str, limit: int = 100) -> dict:
             "rows": [[serialize_value(v) for v in row] for row in rows],
             "total_preview": len(rows),
             "source": file_path,
-            "source_type": ext.lstrip("."),
+            "source_type": path.suffix.lower().lstrip("."),
         }
     finally:
         conn.close()
@@ -100,7 +119,7 @@ def test_connection(connection_type: str, params: dict) -> dict:
             "tables": [{"schema": t[0], "name": t[1]} for t in tables],
         }
     except Exception as e:
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": told(e, params)}
     finally:
         conn.close()
 
@@ -118,7 +137,7 @@ def import_file(
     if not path.exists():
         raise FileNotFoundError(f"File not found: {file_path}")
 
-    table_name = target_table or path.stem.replace("-", "_").replace(" ", "_")
+    table_name = target_table or _sanitize_name(path.stem)
     validate_identifier(target_schema, "target_schema")
     validate_identifier(table_name, "target_table")
     full_name = f"{target_schema}.{table_name}"
@@ -127,28 +146,10 @@ def import_file(
     ensure_meta_table(db_conn)
     db_conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{target_schema}"')
 
-    ext = path.suffix.lower()
     start = time.perf_counter()
-    safe_path = _sql_literal(str(path))
 
     try:
-        if ext == ".csv":
-            db_conn.execute(
-                f"CREATE OR REPLACE TABLE {quoted_name} AS "
-                f"SELECT * FROM read_csv('{safe_path}', auto_detect=true)"
-            )
-        elif ext in (".parquet", ".pq"):
-            db_conn.execute(
-                f"CREATE OR REPLACE TABLE {quoted_name} AS "
-                f"SELECT * FROM read_parquet('{safe_path}')"
-            )
-        elif ext in (".json", ".jsonl", ".ndjson"):
-            db_conn.execute(
-                f"CREATE OR REPLACE TABLE {quoted_name} AS "
-                f"SELECT * FROM read_json('{safe_path}', auto_detect=true)"
-            )
-        else:
-            raise ValueError(f"Unsupported file type: {ext}")
+        db_conn.execute(f"CREATE OR REPLACE TABLE {quoted_name} AS SELECT * FROM {_source(db_conn, path)}")
 
         row_count = db_conn.execute(f"SELECT COUNT(*) FROM {quoted_name}").fetchone()[0]
         duration_ms = int((time.perf_counter() - start) * 1000)
@@ -163,8 +164,9 @@ def import_file(
         }
     except Exception as e:
         duration_ms = int((time.perf_counter() - start) * 1000)
-        log_run(db_conn, "import", full_name, "error", duration_ms, error=str(e), log_output=path.name)
-        return {"status": "error", "table": full_name, "error": str(e)}
+        error = told(e)
+        log_run(db_conn, "import", full_name, "error", duration_ms, error=error, log_output=path.name)
+        return {"status": "error", "table": full_name, "error": error}
 
 
 def import_from_connection(
@@ -238,8 +240,9 @@ def import_from_connection(
             db_conn.execute("DETACH _import_src")
         except Exception as e2:
             logger.debug("Failed to detach import source: %s", e2)
-        log_run(db_conn, "import", full_name, "error", duration_ms, error=str(e))
-        return {"status": "error", "table": full_name, "error": str(e)}
+        error = told(e, params)
+        log_run(db_conn, "import", full_name, "error", duration_ms, error=error)
+        return {"status": "error", "table": full_name, "error": error}
 
 
 def _build_connection_string(connection_type: str, params: dict) -> str:
@@ -250,14 +253,14 @@ def _build_connection_string(connection_type: str, params: dict) -> str:
         database = params.get("database", "postgres")
         user = params.get("user", "postgres")
         password = params.get("password", "")
-        return f"host={host} port={port} dbname={database} user={user} password={password}"
+        return dsn("'", host=host, port=port, dbname=database, user=user, password=password)
     elif connection_type == "mysql":
         host = params.get("host", "localhost")
         port = params.get("port", 3306)
         database = params.get("database", "")
         user = params.get("user", "root")
         password = params.get("password", "")
-        return f"host={host} port={port} database={database} user={user} password={password}"
+        return dsn('"', host=host, port=port, database=database, user=user, password=password)
     elif connection_type == "sqlite":
         return params.get("path", params.get("database", ""))
     return ""

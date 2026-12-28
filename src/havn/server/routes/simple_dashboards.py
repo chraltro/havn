@@ -71,6 +71,10 @@ class TileChange(BaseModel):
     step: str | None = None
     #: How many rows or bars it shows; 0 leaves it to the question and the size.
     rows: int | None = Field(default=None, ge=0)
+    #: How many names stand along the axis of a chart that also splits them; 0 leaves it to the question.
+    along: int | None = Field(default=None, ge=0)
+    #: What becomes of the names it does not show: together or out; an empty one leaves it to the chart.
+    rest: str | None = Field(default=None, max_length=10)
     #: An empty title gives the tile its answer's own back.
     title: str | None = Field(default=None, max_length=200)
     #: The order of its names: desc, asc or name; an empty one gives the answer's own back.
@@ -183,7 +187,7 @@ def get_dashboard(dashboard_id: str, request: Request, conn: DbConnReadOnly) -> 
         raise HTTPException(400, "Unknown period")
     locale = _locale(request)
     run = DashboardRun(conn, d, QueryIdentity.from_user(user, source="simple view"), _get_config(), period=period,
-                       locale=locale)
+                       locale=locale, opens_rest=True)
     with pinned():
         key = remembered.key_for(conn, _get_project_dir(), run.identity, "dashboard", d, run.period_id, locale,
                                  run.today) if remembered.enabled() else None
@@ -393,6 +397,12 @@ def change_tile(dashboard_id: str, tile_id: str, body: TileChange, request: Requ
         config = store.with_step(config, answer, body.step)
     if body.rows is not None:
         config = store.with_rows(config, body.rows)
+    if body.along is not None:
+        config = store.with_along(config, body.along)
+    if body.rest is not None:
+        if body.rest and body.rest not in forms.RESTS:
+            raise HTTPException(400, "The rest is shown together or left out")
+        config = forms.with_rest(config, body.rest)
     if body.order is not None:
         answer = _answer_or_404(w["source_ref"]) if store.source_of(w) == "answer" else {}
         form = body.form or run_form(w, answer)

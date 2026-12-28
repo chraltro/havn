@@ -46,6 +46,12 @@
 .hv-in .hv-plot { min-width: 0; }
 /* --hv-scale is what a chart with small or large text sets: the text beside the drawing follows the text in it. */
 .hv-keys { display: flex; flex-wrap: wrap; gap: 3px 14px; max-height: calc(4.7em * var(--hv-scale, 1)); margin: 0; padding: 0; overflow: auto; list-style: none; font-size: 12.5px; line-height: 1.4; }
+.hv-chart:not(.hv-fill) .hv-keys { max-height: calc(9.9em * var(--hv-scale, 1)); }
+.hv-list { flex: 1; min-height: 0; overflow-y: auto; }
+/* However low the chart is, one line of names is whole. */
+.hv-fill:not(.hv-beside) .hv-keys { min-height: 1.45em; }
+.hv-keys[data-more], .hv-list[data-more] { -webkit-mask: linear-gradient(#000 calc(100% - 18px), transparent); mask: linear-gradient(#000 calc(100% - 18px), transparent); }
+.hv-keys[data-more] { -webkit-mask: linear-gradient(#000 calc(100% - 0.6em), transparent); mask: linear-gradient(#000 calc(100% - 0.6em), transparent); }
 /* A pie's legend holds its numbers, so all of it is always there. */
 .hv-beside .hv-keys { max-height: none; }
 .hv-keys li { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: calc(1em * var(--hv-scale, 1)); }
@@ -113,10 +119,65 @@
 .hv-tip dt { overflow: hidden; min-width: 0; max-width: 200px; text-overflow: ellipsis; }
 .hv-tip dd { margin: 0 0 0 auto; padding-left: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
 
-.hv-kpi { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 6px 12px; text-align: center; container-type: size; }
-.hv-kpi p { margin: 0; font-size: 12.5px; color: var(--hv-ink); }
+.hv-card {
+  position: fixed;
+  z-index: 10002;
+  box-sizing: border-box;
+  display: grid;
+  gap: 8px;
+  width: max-content;
+  min-width: 180px;
+  max-width: min(340px, calc(100vw - 16px));
+  padding: 10px 12px 12px;
+  border: 1px solid var(--havn-border);
+  border-radius: var(--havn-radius);
+  background: var(--havn-bg);
+  color: var(--havn-text);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+  font: 400 13.5px/1.4 var(--havn-font);
+  text-align: left;
+  cursor: default;
+}
+.hv-card p, .hv-card dl, .hv-card dd { margin: 0; }
+.hv-card button { border: 0; padding: 0; background: none; color: var(--havn-accent); font: inherit; text-align: left; cursor: pointer; }
+.hv-card button:hover { text-decoration: underline; }
+.hv-card-head { display: flex; align-items: start; justify-content: space-between; gap: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.hv-card .hv-card-close { flex: none; width: 28px; height: 28px; min-height: 0; margin: -5px -7px -5px 0; border-radius: 6px; color: var(--havn-text-secondary); font-size: 18px; line-height: 1; text-align: center; }
+.hv-card .hv-card-close:hover { background: var(--havn-bg-secondary); text-decoration: none; }
+.hv-card-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; font-variant-numeric: tabular-nums; }
+.hv-card-value b { font-size: 20px; font-weight: 600; }
+.hv-card-value span, .hv-card-of, .hv-card-share { color: var(--hv-ink, var(--havn-text-secondary)); }
+.hv-card dl { display: grid; gap: 5px; }
+.hv-card dl > div { display: flex; align-items: baseline; gap: 8px; }
+.hv-card dl i { flex: none; align-self: center; width: 9px; height: 9px; border-radius: 2px; }
+.hv-card dt { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.hv-card dd { flex: none; padding-left: 8px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.hv-card dd.hv-card-share { min-width: 42px; font-weight: 400; text-align: right; }
+.hv-card-of { font-size: 12.5px; }
+.hv-card .hv-card-inside { max-height: min(240px, 34vh); overflow-y: auto; overscroll-behavior: contain; }
+.hv-card-acts { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-top: 8px; border-top: 1px solid var(--havn-border); }
+@media (pointer: coarse) {
+  .hv-card .hv-card-close { width: 40px; height: 40px; margin: -9px -10px -9px 0; font-size: 22px; }
+  .hv-card .hv-card-acts button { min-height: 40px; }
+  .hv-card .hv-card-inside { gap: 0; }
+  .hv-card .hv-card-inside > div { align-items: center; min-height: 32px; }
+  .hv-card .hv-card-inside button { min-height: 40px; }
+  .hv-card-acts { padding-top: 2px; }
+}
+
+.hv-kpi { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: safe center; gap: 4px; overflow: hidden; padding: 6px min(12px, 4%); text-align: center; container-type: size; }
+.hv-kpi p { flex: none; max-width: 100%; margin: 0; font-size: 12.5px; color: var(--hv-ink); }
 .hv-kpi .hv-kpi-value { font-size: clamp(24px, min(34cqh, 13cqw), 56px); font-weight: 600; line-height: 1.1; color: var(--havn-text); font-variant-numeric: tabular-nums; }
 .hv-kpi .hv-kpi-change { font-size: 14px; font-weight: 500; }
+/* A low or narrow card: one short line each, and the least important ones go first. */
+@container (max-height: 130px) or (max-width: 130px) {
+  .hv-kpi p { overflow: hidden; margin-top: -3px; font-size: 11.5px; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+  .hv-kpi .hv-kpi-change { font-size: 12.5px; }
+  .hv-kpi .hv-kpi-value { margin-top: 0; font-size: clamp(16px, min(34cqh, 20cqw), 40px); }
+}
+@container (max-height: 72px) { .hv-kpi p:nth-of-type(n + 4) { display: none; } }
+@container (max-height: 54px) { .hv-kpi p:nth-of-type(n + 3) { display: none; } }
+@container (max-height: 36px) { .hv-kpi p:nth-of-type(n + 2) { display: none; } }
 .hv-kpi .hv-up { color: var(--havn-green); }
 .hv-kpi .hv-down { color: var(--havn-red); }
 
@@ -173,7 +234,7 @@
 }
 @media print {
   .hv-chart { break-inside: avoid; print-color-adjust: exact; }
-  .hv-tip { display: none; }
+  .hv-tip, .hv-card { display: none; }
   .hv-chart svg { position: static; width: 100%; height: auto; }
 }
 

@@ -22,8 +22,8 @@ class WebhookConnector(BaseConnector):
 
     params = [
         ParamSpec("table_name", "Target table name for incoming data", example="webhook_events"),
-        ParamSpec("secret", "Shared secret for webhook verification", required=False, secret=True),
-        ParamSpec("append", "Append to table instead of replace (true/false)", required=False, default="true", param_type="boolean", example="true"),
+        ParamSpec("secret", "Shared secret, sent in the header X-Havn-Webhook-Secret", required=False, secret=True),
+        ParamSpec("append", "Add to the table (true), or keep only what the latest run brought (false)", required=False, default="true", param_type="boolean", example="true"),
     ]
 
     def test_connection(self, config: dict[str, Any]) -> dict:
@@ -50,60 +50,74 @@ class WebhookConnector(BaseConnector):
         validate_identifier(target_schema, "target schema")
         table_name = tables[0] if tables else config.get("table_name", "webhook_data")
         validate_identifier(table_name, "table name")
-        append = config.get("append", "true").lower() == "true"
+        append = str(config.get("append", "true")).strip().lower() not in ("false", "0", "no")
+        return (
+            _SCRIPT.replace("__SCHEMA__", target_schema)
+            .replace("__TABLE__", table_name)
+            .replace("__APPEND__", str(append))
+        )
 
-        return f'''\
+
+_SCRIPT = '''\
 """Auto-generated webhook ingest script.
 
-Processes webhook data stored in {target_schema}.{table_name}_inbox.
-The havn server receives POSTs at /api/webhook/{table_name} and stores
-them in the inbox table. This script processes the inbox into the
-final table.
-
-To send data: POST JSON to http://localhost:3000/api/webhook/{table_name}
+What is sent to /api/webhook/__TABLE__ waits in landing.__TABLE___inbox. This
+script moves it to __SCHEMA__.__TABLE__, with a column per field: one row for an
+object, one for each object in a list.
 """
 
 import json
 
-db.execute("CREATE SCHEMA IF NOT EXISTS {target_schema}")
+from havn.connectors.loading import write_rows
 
-# Create inbox table if it doesn\'t exist (the webhook endpoint creates rows here)
-db.execute("""
-    CREATE TABLE IF NOT EXISTS {target_schema}.{table_name}_inbox (
+APPEND = __APPEND__  # False: keep only what the latest run brought
+
+INBOX = 'landing."__TABLE___inbox"'
+TYPES = {"UBIGINT": "BIGINT", "BIGINT": "BIGINT", "DOUBLE": "DOUBLE", "BOOLEAN": "BOOLEAN", "VARCHAR": "VARCHAR"}
+
+db.execute("CREATE SCHEMA IF NOT EXISTS landing")
+db.execute(f"""
+    CREATE TABLE IF NOT EXISTS {INBOX} (
         id VARCHAR DEFAULT gen_random_uuid()::VARCHAR,
         received_at TIMESTAMP DEFAULT current_timestamp,
         payload JSON
     )
 """)
 
-# Check for new data
-count = db.execute(
-    "SELECT COUNT(*) FROM {target_schema}.{table_name}_inbox"
-).fetchone()[0]
+# What arrives while this runs waits for the next run.
+db.execute(f"CREATE OR REPLACE TEMP TABLE webhook_waiting AS SELECT * FROM {INBOX}")
+db.execute("""
+    CREATE OR REPLACE TEMP TABLE webhook_items AS
+    SELECT webhook_id, webhook_received_at,
+           CASE WHEN json_type(item) = 'OBJECT' THEN item ELSE json_object('value', item) END AS item
+    FROM (
+        SELECT id AS webhook_id, received_at AS webhook_received_at,
+               unnest(CASE WHEN json_type(payload) = 'ARRAY' THEN payload->'$[*]' ELSE [payload] END) AS item
+        FROM webhook_waiting
+    )
+""")
+waiting = db.execute("SELECT COUNT(*) FROM webhook_waiting").fetchone()[0]
 
-if count == 0:
+if waiting == 0:
     print("No new webhook data to process")
 else:
-    print(f"Processing {{count}} webhook records...")
-
-    # Flatten JSON payloads into a table
-    {"" if append else "db.execute('DROP TABLE IF EXISTS {target_schema}.{table_name}')"}
-    db.execute("""
-        {"INSERT INTO" if append else "CREATE OR REPLACE TABLE"} {target_schema}.{table_name}
-        {"" if not append else "SELECT * FROM ("}
-        SELECT
-            id,
-            received_at,
-            unnest(from_json(payload, \'[{{"dummy": true}}]\'::JSON), recursive := true)
-        FROM {target_schema}.{table_name}_inbox
-        {")" if append else ""}
-    """)
-
-    # Clear processed inbox
-    db.execute("DELETE FROM {target_schema}.{table_name}_inbox")
-
-    rows = db.execute(
-        "SELECT COUNT(*) FROM {target_schema}.{table_name}"
-    ).fetchone()[0]
-    print(f"Loaded {{rows}} rows into {target_schema}.{table_name}")
+    print(f"Processing {waiting} webhook records...")
+    found = db.execute("SELECT json_group_structure(item) FROM webhook_items").fetchone()[0]
+    # Lists and objects inside a field stay JSON. A field that is always null says nothing yet.
+    fields = {
+        name: TYPES.get(kind, "JSON") if isinstance(kind, str) else "JSON"
+        for name, kind in (json.loads(found) if found else {}).items()
+        if kind != "NULL"
+    }
+    shape = json.dumps(fields, ensure_ascii=False).replace("'", "''")
+    rows = write_rows(
+        db,
+        f"""
+            SELECT webhook_id, webhook_received_at{f", unnest(from_json(item, '{shape}'))" if fields else ""}
+            FROM webhook_items
+        """,
+        "__SCHEMA__", "__TABLE__", append=APPEND,
+        then=f"DELETE FROM {INBOX} WHERE id IN (SELECT id FROM webhook_waiting)",
+    )
+    print(f"Loaded {rows} rows into __SCHEMA__.__TABLE__")
 '''

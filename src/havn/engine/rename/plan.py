@@ -114,7 +114,7 @@ def plan_rename(
     for site in site_list:
         if site.kind == "alias":
             continue
-        if not site.resolved and site.kind != "yaml":
+        if not site.resolved:
             continue
         if is_package_path(site.path):
             # Also checked here, not only in the index: a caller may pass a

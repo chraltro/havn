@@ -77,7 +77,7 @@ describe("reading a chart", () => {
   it("reads every series at a place, and the sum of a stack", () => {
     const { container } = render(<Chart type="stacked" columns={["region", "a", "b"]} rows={[["North", 10, 5], ["South", 4, 6]]} />);
     fireEvent.keyDown(screen.getByRole("img"), { key: "Home" });
-    expect(tip(container)).toBe("Northa10b5Total15");
+    expect(tip(container)).toBe("Northa10 (67%)b5 (33%)Total15");
   });
 
   it("gives the cell that was clicked, as it came", () => {

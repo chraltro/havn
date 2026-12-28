@@ -4,6 +4,8 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 const setSecret = vi.fn();
 const runStream = vi.fn();
+const listUsers = vi.fn();
+const updateUser = vi.fn();
 
 vi.mock("./api", () => ({
   api: {
@@ -22,12 +24,14 @@ vi.mock("./api", () => ({
     runStream: (...args) => runStream(...args),
     listSecrets: () => Promise.resolve([{ key: "DB_PASSWORD", masked_value: "****" }]),
     setSecret: (...args) => setSecret(...args),
-    listUsers: () => Promise.resolve([]),
+    listUsers: () => listUsers(),
+    updateUser: (...args) => updateUser(...args),
     getAlertHistory: () => Promise.resolve([]),
     getLintConfig: () => Promise.resolve({ exists: false }),
     getDatabaseConfig: () => Promise.resolve({}),
   },
 }));
+vi.mock("./AuthContext", async (original) => ({ ...(await original()), useMe: () => ({ username: "kari", role: "admin" }) }));
 vi.mock("./ThemeProvider", () => ({
   useTheme: () => ({ colorThemeId: "havn-dark", fontThemeId: "outfit-jetbrains", setColorThemeId: () => {}, setFontThemeId: () => {} }),
 }));
@@ -41,6 +45,8 @@ const { default: SettingsPanel } = await import("./SettingsPanel");
 beforeEach(() => {
   setSecret.mockReset().mockResolvedValue({});
   runStream.mockReset();
+  listUsers.mockReset().mockResolvedValue([]);
+  updateUser.mockReset().mockResolvedValue({});
 });
 
 function addSecret(key) {
@@ -98,5 +104,27 @@ describe("SettingsPanel", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("nightly");
     expect(alert.textContent).toContain("a pipeline is already running");
+  });
+
+  it("does not let the only administrator be changed or deleted", async () => {
+    listUsers.mockResolvedValue([{ username: "kari", role: "admin" }, { username: "ola", role: "viewer" }]);
+    render(<SettingsPanel showConfirm={vi.fn()} />);
+    expect(await screen.findByLabelText("Role of kari")).toBeDisabled();
+    expect(screen.getByLabelText("Role of ola")).toBeEnabled();
+    const remove = screen.getAllByRole("button", { name: "Delete" }).filter((b) => b.closest("tr")?.textContent.includes("kari"));
+    expect(remove[0]).toBeDisabled();
+  });
+
+  it("asks before administrators change their own role", async () => {
+    listUsers.mockResolvedValue([{ username: "kari", role: "admin" }, { username: "ola", role: "admin" }]);
+    const ask = vi.fn().mockResolvedValue(false);
+    render(<SettingsPanel showConfirm={ask} />);
+    fireEvent.change(await screen.findByLabelText("Role of kari"), { target: { value: "viewer" } });
+    await waitFor(() => expect(ask).toHaveBeenCalled());
+    expect(ask.mock.calls[0][1]).toContain("You will be a viewer and lose access");
+    expect(updateUser).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Role of ola"), { target: { value: "viewer" } });
+    await waitFor(() => expect(updateUser).toHaveBeenCalledWith("ola", { role: "viewer" }));
+    expect(ask).toHaveBeenCalledTimes(1);
   });
 });

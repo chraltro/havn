@@ -10,6 +10,7 @@ import pytest
 from havn.engine.streaming.webhook import (
     FlushWorker,
     STAGING_TABLE,
+    WebhookFlushError,
     WebhookStaging,
     append_event,
 )
@@ -143,7 +144,7 @@ def test_an_event_whose_flush_fails_is_kept(tmp_path):
         prep.close()
 
     worker = FlushWorker(connection_factory=lambda: duckdb.connect(path))
-    with pytest.raises(duckdb.Error):
+    with pytest.raises(WebhookFlushError, match="landing.ev"):
         worker.flush_once()
     assert worker.purge_flushed(older_than_seconds=0) == 0
     assert _staged(path) == [("1", False)]
@@ -182,3 +183,21 @@ def test_rejects_bad_source_identifier(conn):
 
     with _pytest.raises(ValueError):
         append_event(conn, "drop table; --", {"hi": "there"})
+
+
+def test_one_source_that_cannot_be_written_does_not_hold_back_the_others(tmp_path):
+    path = str(tmp_path / "wh.duckdb")
+    prep = duckdb.connect(path)
+    prep.execute("CREATE SCHEMA landing")
+    prep.execute("CREATE TABLE landing.a (something_else INTEGER)")
+    for source in ("a", "b", "c"):
+        append_event(prep, source, {"n": source})
+    prep.close()
+
+    worker = FlushWorker(connection_factory=lambda: duckdb.connect(path))
+    with pytest.raises(WebhookFlushError, match="landing.a"):
+        worker.flush_once()
+    assert worker.stats.rows_flushed == 2
+    with duckdb.connect(path) as conn:
+        assert WebhookStaging.backlog(conn) == 1
+        assert conn.execute("SELECT count(*) FROM landing.c").fetchall() == [(1,)]

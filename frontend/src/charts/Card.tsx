@@ -1,0 +1,190 @@
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject, type SyntheticEvent } from "react";
+import { createPortal } from "react-dom";
+import type { Locale } from "./format";
+import type { Stop } from "./Frame";
+import { told } from "./Tooltip";
+import type { Cell } from "./types";
+import { word } from "./words";
+
+export interface Action {
+  label: string;
+  run: () => void;
+}
+
+/** What a page lets its reader do with a mark they have pressed, besides reading it. */
+export const ChartActions = createContext<((stop: Stop) => Action[]) | null>(null);
+
+interface Props {
+  stop: Stop;
+  /** Where the mark is on the screen, asked again each time the page moves. */
+  at: () => { x: number; top: number; bottom: number } | null;
+  /** The chart the card belongs to. */
+  owner: RefObject<Element | null>;
+  locale: Locale;
+  /** Follows a name, where the page can show that one alone. */
+  onPick?: (raw: Cell) => void;
+  /** Opened from the keyboard: then the keyboard goes along. */
+  focus?: boolean;
+  onClose: () => void;
+}
+
+const GAP = 10;
+const EDGE = 8;
+
+/** What stands under the card in the page's own tree hears nothing of what is done in it. */
+const hush = (e: SyntheticEvent) => e.stopPropagation();
+const STAYS = { onClick: hush, onKeyDown: hush, onMouseDown: hush, onPointerDown: hush, onTouchStart: hush };
+
+/** Where a card can stand and still be seen: in front of what covers the page, when something does. */
+function holderOf(owner: Element | null): HTMLElement {
+  const full = document.fullscreenElement as HTMLElement | null;
+  if (full && owner && full.contains(owner)) return full;
+  return owner?.closest<HTMLElement>("[role=dialog], .sv") ?? document.body;
+}
+
+/**
+ * What a mark says, kept on the page after a press until the reader presses somewhere else. The numbers are in full
+ * here, and a piece that holds several names can be opened.
+ */
+export default function Card({ stop, at, owner, locale, onPick, focus, onClose }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  const [holder] = useState(() => holderOf(owner.current));
+  const act = useContext(ChartActions);
+  const more = act?.(stop) ?? [];
+  /** What a name out of the rest leads to, when it leads to something of its own. */
+  const alone = (raw: Cell | undefined): (() => void) | undefined => {
+    if (raw === undefined) return undefined;
+    if (onPick) return () => onPick(raw);
+    const [own] = act?.({ ...stop, inside: undefined, raw }) ?? [];
+    return own && !more.some((m) => m.label === own.label) ? () => (onClose(), own.run()) : undefined;
+  };
+  const close = useRef(onClose);
+  close.current = onClose;
+
+  // The mark moves with the page and with whatever it scrolls in.
+  useLayoutEffect(() => {
+    const place = () => {
+      const it = box.current;
+      const mark = at();
+      if (!it || !mark) return;
+      // A holder with a transform of its own is what "fixed" is measured from.
+      const here = it.offsetParent?.getBoundingClientRect();
+      const [dx, dy] = here && it.offsetParent !== document.body ? [here.left, here.top] : [0, 0];
+      const { offsetWidth: wide, offsetHeight: tall } = it;
+      const over = mark.top - GAP - tall >= EDGE;
+      const top = over ? mark.top - GAP - tall : Math.min(mark.bottom + GAP, window.innerHeight - EDGE - tall);
+      it.style.left = `${Math.max(EDGE, Math.min(mark.x - wide / 2, window.innerWidth - EDGE - wide)) - dx}px`;
+      it.style.top = `${Math.max(EDGE, top) - dy}px`;
+      it.style.visibility = mark.bottom < 0 || mark.top > window.innerHeight ? "hidden" : "";
+    };
+    place();
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+    };
+  });
+
+  useEffect(() => {
+    if (focus) box.current?.querySelector("button")?.focus();
+  }, [focus]);
+
+  // The press that puts the card away does nothing else, unless it was on something to press.
+  useEffect(() => {
+    const away = (e: MouseEvent) => {
+      const on = e.target as HTMLElement;
+      if (box.current?.contains(on) || owner.current?.contains(on)) return;
+      close.current();
+      if (on.closest?.("a, button, input, select, textarea, label, summary, [role=button], .hv-plot svg")) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      close.current();
+    };
+    document.addEventListener("click", away, true);
+    document.addEventListener("keydown", key, true);
+    return () => {
+      document.removeEventListener("click", away, true);
+      document.removeEventListener("keydown", key, true);
+    };
+  }, [owner]);
+
+  const { head, raw, inside } = stop;
+  const lines = told(stop.lines);
+  const lone = lines.length === 1 && !lines[0].name;
+  const actions: Action[] = [
+    ...(onPick && raw !== undefined ? [{ label: word(locale, "only", { name: head }), run: () => onPick(raw) }] : []),
+    ...more,
+  ];
+  return createPortal(
+    <div ref={box} className="hv-card" role="group" aria-label={head} {...STAYS}>
+      <div className="hv-card-head">
+        <span>{head}</span>
+        <button type="button" className="hv-card-close" aria-label={word(locale, "close")} onClick={onClose}>
+          ×
+        </button>
+      </div>
+      {lone ? (
+        <p className="hv-card-value">
+          <b>{lines[0].exact ?? lines[0].value}</b>
+          {lines[0].share && <span>{word(locale, "of_total", { share: lines[0].share })}</span>}
+        </p>
+      ) : (
+        <dl>
+          {lines.map((l, i) => (
+            <div key={i}>
+              {l.color && <i style={{ background: l.color }} />}
+              <dt>{l.name}</dt>
+              <dd>{l.exact ?? l.value}</dd>
+              {lines.some((o) => o.share ?? o.of) && <dd className="hv-card-share">{l.share ?? l.of}</dd>}
+            </div>
+          ))}
+        </dl>
+      )}
+      {inside && (
+        <>
+          <p className="hv-card-of">{word(locale, "made_of", { name: inside.name, count: inside.items.length + inside.more })}</p>
+          <dl className="hv-card-inside" tabIndex={0}>
+            {inside.items.map((p, i) => (
+              <div key={i}>
+                <dt>
+                  {alone(p.raw) ? (
+                    <button type="button" onClick={alone(p.raw)}>
+                      {p.name}
+                    </button>
+                  ) : (
+                    p.name
+                  )}
+                </dt>
+                <dd>{p.value}</dd>
+                {p.share && <dd className="hv-card-share">{p.share}</dd>}
+              </div>
+            ))}
+          </dl>
+          {inside.more > 0 && <p className="hv-card-of">{word(locale, "others", { count: inside.more })}</p>}
+        </>
+      )}
+      {actions.length > 0 && (
+        <div className="hv-card-acts">
+          {actions.map((a) => (
+            <button
+              key={a.label}
+              type="button"
+              onClick={() => {
+                onClose();
+                a.run();
+              }}
+            >
+              {a.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>,
+    holder,
+  );
+}

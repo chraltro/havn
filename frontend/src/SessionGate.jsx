@@ -1,0 +1,24 @@
+import React from "react";
+import { useAuth } from "./AuthContext";
+import LoginPage from "./LoginPage";
+
+/**
+ * The app behind the login page.
+ *
+ * When a session ends while somebody works, the app stays where it is under
+ * the login page: what they had typed is there when they are back.
+ */
+export default function SessionGate({ children }) {
+  const { authRequired, currentUser, needsSetup, handleLogin } = useAuth();
+  if (authRequired && !currentUser) return <LoginPage onLogin={handleLogin} needsSetup={needsSetup} />;
+  return (
+    <>
+      {authRequired && (
+        <div style={{ position: "fixed", inset: 0, zIndex: 20000, overflow: "auto" }}>
+          <LoginPage onLogin={handleLogin} endedFor={currentUser.username} />
+        </div>
+      )}
+      <div style={{ display: "contents" }} inert={authRequired}>{children}</div>
+    </>
+  );
+}

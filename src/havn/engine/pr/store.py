@@ -135,9 +135,13 @@ class PullRequest:
 _VALID_PR_ID = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
 
 
+class InvalidPrId(ValueError):
+    """An id no pull request can have."""
+
+
 def _validate_pr_id(pr_id: str) -> None:
     if not pr_id or not _VALID_PR_ID.match(pr_id):
-        raise ValueError(f"Invalid PR id: {pr_id!r}")
+        raise InvalidPrId(f"Invalid PR id: {pr_id!r}")
 
 
 def _pr_dir(project_dir: Path) -> Path:

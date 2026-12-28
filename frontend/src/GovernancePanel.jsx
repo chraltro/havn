@@ -57,7 +57,7 @@ function FunctionHelp() {
   );
 }
 
-function PolicyForm({ initial, tables, onSave, onCancel, saving }) {
+function PolicyForm({ initial, tables, onSave, onCancel, saving, error }) {
   const [f, setF] = useState(initial);
   const isEdit = !!initial.id;
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
@@ -123,6 +123,7 @@ function PolicyForm({ initial, tables, onSave, onCancel, saving }) {
         <label style={s.checkLabel}><input type="checkbox" checked={f.enabled} onChange={(e) => set('enabled', e.target.checked)} /> Enabled</label>
         <label style={s.checkLabel}><input type="checkbox" checked={f.follow_lineage} onChange={(e) => set('follow_lineage', e.target.checked)} /> Follow lineage into downstream models</label>
       </div>
+      {error && <div style={{ ...s.error, marginBottom: 0 }} role="alert">{error}</div>}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
         <button style={s.btnCancel} onClick={onCancel}>Cancel</button>
         <button style={s.btnPrimary} onClick={submit} disabled={!canSave}>{saving ? 'Saving...' : isEdit ? 'Save' : 'Create'}</button>
@@ -182,11 +183,11 @@ function RowPolicies({ canManage, showConfirm, summary, onChanged }) {
           <div style={s.h2}>Row policies</div>
           <div style={s.desc}>Filter the rows a viewer sees in a table. They follow lineage into downstream models and apply on every surface: queries, exports, dashboards and the API.</div>
         </div>
-        {canManage && !form && <button style={s.btnPrimary} onClick={() => setForm(emptyPolicy())}>Add row policy</button>}
+        {canManage && !form && <button style={s.btnPrimary} onClick={() => { setError(null); setForm(emptyPolicy()); }}>Add row policy</button>}
       </div>
-      {error && <div style={s.error}>{error}</div>}
+      {error && !form && <div style={s.error}>{error}</div>}
       {loadError && <LoadError what="row policies" error={loadError} onRetry={load} style={{ marginBottom: 12 }} />}
-      {form && <PolicyForm initial={form} tables={tables} onSave={save} onCancel={() => setForm(null)} saving={saving} />}
+      {form && <PolicyForm initial={form} tables={tables} onSave={save} onCancel={() => { setForm(null); setError(null); }} saving={saving} error={error} />}
       {canManage && !known && !form && <Waiting label="Loading row policies" />}
       {canManage && known && policies.length === 0 && !form && !loadError && (
         <div style={s.empty}>No row policies yet. Everyone who can read a table sees all of its rows.</div>
@@ -212,7 +213,7 @@ function RowPolicies({ canManage, showConfirm, summary, onChanged }) {
                 </td>
                 <td style={{ ...s.td, textAlign: 'right', whiteSpace: 'nowrap' }}>
                   <button style={s.actionBtn} onClick={() => toggle(p)} disabled={!!form}>{p.enabled ? 'Disable' : 'Enable'}</button>{' '}
-                  <button style={s.actionBtn} onClick={() => setForm(fromPolicy(p))} disabled={!!form}>Edit</button>{' '}
+                  <button style={s.actionBtn} onClick={() => { setError(null); setForm(fromPolicy(p)); }} disabled={!!form}>Edit</button>{' '}
                   <button style={s.actionBtnDanger} onClick={() => remove(p)} disabled={!!form}>Delete</button>
                 </td>
               </tr>

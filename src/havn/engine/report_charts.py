@@ -43,6 +43,12 @@ OLDER = {"column": "bar", "stacked_bar": "stacked", "grouped_bar": "grouped", "h
 
 #: Names the parts of a whole have before the rest are added together: a slice per month of a year.
 MOST_PARTS = 12
+#: Charts with a mark or a place per name, those that are a whole, and those that are piled up.
+COUNTED = BY_NAME | {"pie", "donut", "treemap", "combo", "funnel", "radar"}
+WHOLE = {"pie", "donut", "treemap"}
+#: Drawn from the rows as the query gives them: a column that gave another type its series is one of theirs here.
+AS_THEY_ARE = {*OF_ONE, "heatmap", "sankey", "bubble", "histogram", "gauge", "progress", "bullet"}
+PILED = {"stacked", "stacked100", "stacked_area"}
 #: Columns there is room for in the width of a report.
 MOST_COLUMNS = 60
 
@@ -356,6 +362,11 @@ def colors_of(cfg: dict, names: list[str]) -> list[str]:
     free = [c for c in SERIES_COLORS if c.lower() not in taken | {w.lower() for w in wanted.values()}]
     for i, color in wanted.items():
         out[i] = (free.pop(0) if free else REST_COLOR) if color != REST_COLOR and color.lower() in taken else color
+    if cfg.get("_settled"):
+        # Where someone chose how many to show, each of them is told apart: the same colours again, lighter and then darker.
+        for past, i in enumerate(i for i in left if out[i] == REST_COLOR):
+            into, at = ((SURFACE, 0.48), (INK, 0.38), (SURFACE, 0.7))[past // len(SERIES_COLORS) % 3]
+            out[i] = mix(SERIES_COLORS[past % len(SERIES_COLORS)], into, at)
     return [str(c) for c in out]
 
 
@@ -402,7 +413,7 @@ def plotted(cols: list[Column]) -> tuple[int, list[int]]:
 
 def split_by(kind: str, columns: list[str], rows: list[list], encoding: dict | None) -> dict | None:
     """The encoding with the column that names a series filled in, where the rows can only be read that way."""
-    given = encoding or None
+    given = None if kind in AS_THEY_ARE else encoding or None
     if (given or {}).get("color") or kind not in BY_NAME or len(columns) < 3:
         return given
     cols, given_ = columns_of(columns, rows), given or {}
@@ -455,6 +466,53 @@ def pivot(columns: list[str], rows: list[list], encoding: dict | None) -> tuple[
         if order not in (sorted(order), sorted(order, reverse=True)):
             places.sort(key=lambda p: str(p[0]))
     return [columns[x], *names], [[at, *(values.get(n) for n in names)] for at, values in places]
+
+
+def _largest(sizes: list[float], most: int) -> list[int]:
+    """The places of the ``most`` largest, in the order they stand."""
+    return sorted(sorted(range(len(sizes)), key=lambda i: -sizes[i])[:most])
+
+
+def folded(kind: str, columns: list[str], rows: list[list], split: bool, cfg: dict, locale: str) -> tuple[list[str], list[list], str | None]:
+    """The rows with as many names as someone has chosen, and the word for the piece the others are added together in.
+
+    As frontend/src/charts/fold.ts does it on a screen. With ``split`` every column after the first is a name.
+    """
+    def chosen(key: str) -> int | None:
+        v = cfg.get(key)
+        return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
+
+    def size(cells: list) -> float:
+        return sum(abs(number_in(v) or 0.0) for v in cells)
+
+    def total(cells: list) -> float | None:
+        known = [n for v in cells if (n := number_in(v)) is not None]
+        return sum(known) if known else None
+
+    places = chosen("along")
+    most = chosen("rows") or (MOST_PARTS if kind in ("pie", "donut") and not split and len(rows) > MOST_PARTS + 1 else None)
+    if not (most or places) or kind not in COUNTED or not rows:
+        return columns, rows, None
+    other, rest, word_ = word(locale, "other"), cfg.get("rest"), None
+    cols = columns_of(columns, rows)
+    x, drawn = (0, list(range(1, len(columns)))) if split else plotted(cols)
+    if split and most and len(drawn) > most:
+        kept = [drawn[i] for i in _largest([size([r[c] for r in rows]) for c in drawn], most)]
+        gone = [c for c in drawn if c not in kept]
+        together = rest == "together" if rest else kind in PILED
+        columns = [columns[0], *(columns[c] for c in kept), *([other] if together else [])]
+        rows = [[r[0], *(r[c] for c in kept), *([total([r[c] for c in gone])] if together else [])] for r in rows]
+        drawn, word_ = list(range(1, len(columns))), other if together else None
+    along = places if split else most
+    if not along or cols[x].numeric or cols[x].temporal or len(rows) <= along:
+        return columns, rows, word_
+    by = drawn if split else drawn[:1]
+    kept = list(range(along)) if kind == "funnel" else _largest([size([r[c] for c in by]) for r in rows], along)
+    shown = [rows[i] for i in kept]
+    if split or kind == "funnel" or not (rest == "together" if rest else kind in WHOLE):
+        return columns, shown, word_
+    gone = [r for i, r in enumerate(rows) if i not in set(kept)]
+    return columns, [*shown, [other if c == x else total([r[c] for r in gone]) if c in drawn else None for c in range(len(columns))]], other
 
 
 def readable(name: str) -> str:
@@ -579,6 +637,9 @@ def read(w: dict, locale: str = "en") -> Input | None:
     turned = None if about else pivot(columns, rows, split_by(kind, columns, rows, cfg.get("columnEncoding")))
     if turned:
         columns, rows = turned
+    rest = tile.get("rest")
+    if not about:
+        columns, rows, rest = folded(kind, columns, rows, bool(turned), cfg, locale)
     if cfg.get("nullHandling") == "zero":
         rows = [[0 if v is None else v for v in r] for r in rows]
     visual = cfg.get("_visual") or {}
@@ -587,8 +648,11 @@ def read(w: dict, locale: str = "en") -> Input | None:
     # Colours and columns are saved under the names the query gives.
     called = {c.lower(): n for c, n in zip(columns, names)}
     cfg["seriesColors"] = {called.get(str(k).lower(), k): v for k, v in (cfg.get("seriesColors") or {}).items()}
-    if tile.get("rest"):
-        cfg["seriesColors"].setdefault(tile["rest"], REST_COLOR)
+    if rest:
+        own = {str(k).lower(): v for k, v in cfg["seriesColors"].items()}
+        cfg["seriesColors"][rest] = next((own[k] for k in (rest.lower(), "other", "andre") if own.get(k)), REST_COLOR)
+    cfg["_rest"] = rest
+    cfg["_settled"] = bool((tile.get("chosen") or {}).get("rows") or (not about and cfg.get("rows")))
     cfg["comboBarColumns"] = [called.get(str(c).lower(), c) for c in cfg.get("comboBarColumns") or []]
     for s in about:
         s["name"] = called.get(str(s.get("name")).lower(), s.get("name"))
@@ -818,7 +882,7 @@ def _key(ax: Any, c: Input, series: list[Series], lines: set[str] | None = None)
     drawn = lines or set()
     named = [s for s in series if s.color != REST_COLOR]
     rest = [s for s in series if s.color == REST_COLOR]
-    if len(rest) > 1:
+    if len(rest) > 1 and not c.cfg.get("_rest"):
         rest = [Series(word(c.locale, "other"), [])]
     marks = [Line2D([], [], color=s.color, linewidth=2.5, label=_cut(s.name, 28)) if s.name in drawn else Patch(color=s.color, label=_cut(s.name, 28)) for s in [*named, *rest]]
     per = max(1, int(c.size[0] / (max(len(_cut(s.name, 28)) for s in [*named, *rest]) * c.text * 0.56 / 72 + 0.45)))
@@ -1294,10 +1358,32 @@ def _bubble(ax: Any, c: Input) -> None:
     most = dots[0][2] if dots else 1
     _style(ax, c)
     ax.scatter([d[0] for d in dots], [d[1] for d in dots], s=[12 + 500 * d[2] / (most or 1) for d in dots], color=[d[3] for d in dots], alpha=0.55, linewidths=0, zorder=3)
-    if label is not None and len(dots) <= 12:
-        for d in dots:
-            ax.annotate(_cut(d[4], 18), (d[0], d[1]), ha="center", va="center", fontsize=c.text - 1, color=INK, zorder=5)
     _plane(ax, c, [(d[0], d[1]) for d in dots], c.columns[yi], xi)
+    if label is not None and len(dots) <= 15:
+        _tag(ax, c, [(d[0], d[1], ((12 + 500 * d[2] / (most or 1)) / math.pi) ** 0.5, _cut(d[4], 18)) for d in dots])
+
+
+def _tag(ax: Any, c: Input, dots: list[tuple[float, float, float, str]]) -> None:
+    """Names beside ``(x, y, radius in points, name)``, the first ones first. One with no free side goes without, as on the page."""
+    size = c.text - 1
+    (left, right), (low, high) = ax.get_xlim(), ax.get_ylim()
+    # In points, and somewhat less than now: the numbers along the axes take their part later.
+    room = ax.get_window_extent()
+    wide, tall = (0.88 * 72 * pixels / ax.figure.dpi for pixels in (room.width, room.height))
+    taken: list[tuple[float, float, float, float]] = []
+    for x, y, r, name in dots:
+        px, py = wide * (x - left) / ((right - left) or 1), tall * (y - low) / ((high - low) or 1)
+        long, half, away = 0.56 * size * len(name), 0.65 * size, r + 3
+        for dx, dy, ha in ((away, 0, "left"), (-away, 0, "right"), (0, r + 2 + half, "center"), (0, -r - 2 - half, "center")):
+            start = px + dx - {"left": 0, "right": long, "center": long / 2}[ha]
+            box = (start, py + dy - half, start + long, py + dy + half)
+            if box[0] < 0 or box[2] > wide or box[1] < 0 or box[3] > tall:
+                continue
+            if any(box[0] < b[2] and box[2] > b[0] and box[1] < b[3] and box[3] > b[1] for b in taken):
+                continue
+            taken.append(box)
+            ax.annotate(name, (x, y), xytext=(dx, dy), textcoords="offset points", ha=ha, va="center", fontsize=size, color=INK, zorder=5)
+            break
 
 
 # ---------------------------------------------------------------------------
@@ -1323,19 +1409,12 @@ def _parts(c: Input) -> tuple[list[tuple[str, float]], int]:
 def _pie(hole: bool) -> Callable[[Any, Input], None]:
     def go(ax: Any, c: Input) -> None:
         parts, _ = _parts(c)
-        rest = 0.0
-        if len(parts) > MOST_PARTS + 1:
-            large = sorted(parts, key=lambda p: -p[1])[:MOST_PARTS]
-            rest = sum(p[1] for p in parts if p not in large)
-            parts = large
         colors = colors_of(c.cfg, [t for t, _ in parts]) if len(parts) > 1 else [colors_of(c.cfg, [parts[0][0]])[0]]
         past = 0
         for i, color in enumerate(colors):
             # Past the colours there are, the same again and lighter. Grey is for what the rest come to.
-            if color == REST_COLOR:
+            if color == REST_COLOR and parts[i][0] != c.cfg.get("_rest"):
                 colors[i], past = mix(SERIES_COLORS[past % len(SERIES_COLORS)], SURFACE, 0.5), past + 1
-        if rest:
-            parts, colors = [*parts, (word(c.locale, "other"), rest)], [*colors, REST_COLOR]
         total = sum(v for _, v in parts)
         style = c.cfg.get("dataLabelFormat")
 
@@ -1382,7 +1461,7 @@ def _treemap(ax: Any, c: Input) -> None:
         color = on_paper(own.get(name.lower())) or (named[i] if several else mix(base, SURFACE, 0.65 - 0.65 * math.sqrt(v / parts[0][1])))
         ax.bar([left + 0.7], [max(0, h - 1.4)], bottom=[top + 0.7], width=max(0, w - 1.4), align="edge", color=color)
         most = int((w - 10) / (c.text * 0.56))
-        if h > c.text * 1.8 and most > 2:
+        if h > c.text * 1.8 and (most > 4 or len(name) <= most):
             ax.text(left + 5, top + 4, _cut(name, most), fontsize=c.text, color=ink_on(color), va="top")
             if h > c.text * 3.2 and len(c.tick(v)) <= most:
                 ax.text(left + 5, top + 5 + c.text * 1.3, c.tick(v), fontsize=c.text, fontweight="bold", color=ink_on(color), va="top")

@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 import typer
-from rich.console import Console
+from havn.console import HavnConsole
 from rich.markup import escape
 
 # Force UTF-8 for stdout/stderr so non-ASCII data (Norwegian, German, Asian
@@ -54,7 +54,37 @@ class _HavnTyper(typer.Typer):
             ):
                 console.print(f"[red]{escape(str(e))}[/red]")
                 raise SystemExit(1) from None
+            held = _held_warehouse(e)
+            if held:
+                console.print(f"[red]{escape(held)}[/red]", soft_wrap=True)
+                raise SystemExit(1) from None
             raise
+
+
+def _held_warehouse(error: BaseException) -> str:
+    """What to say when a command failed because another process has the warehouse open, or ""."""
+    import re
+
+    text = str(error)
+    if type(error).__name__ not in ("IOException", "WarehouseLockedError") or not re.search(
+        r"set lock on file|being used by another process|already open", text
+    ):
+        return ""
+    file = re.search(r'file "([^"]+)"', text)
+    pid = re.search(r"PID (\d+)", text)
+    who = f"Another process{f' (PID {pid[1]})' if pid else ''}"
+    if file:
+        from havn.engine import server_client
+
+        for folder in Path(file[1]).resolve().parents:
+            if (folder / "project.yml").exists():
+                if server_client.address(folder):
+                    who = f"havn serve{f' (PID {pid[1]})' if pid else ''}"
+                break
+    return (
+        f"{who} has the warehouse{f' {file[1]}' if file else ''} open, and only one process can. "
+        "Stop it and try again, or do this in the web UI."
+    )
 
 
 app = _HavnTyper(
@@ -62,7 +92,7 @@ app = _HavnTyper(
     help="havn — self-hosted data platform. Data in safe waters.",
     no_args_is_help=True,
 )
-console = Console()
+console = HavnConsole()
 
 
 @app.callback(invoke_without_command=True)

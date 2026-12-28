@@ -55,9 +55,9 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from rich.console import Console
+from havn.console import HavnConsole
 
-console = Console()
+console = HavnConsole()
 logger = logging.getLogger("havn.scheduler")
 
 UTC = datetime.timezone.utc

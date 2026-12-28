@@ -17,6 +17,7 @@ from havn.engine.git import (
     _validate_branch_name,
     diff_files_between,
     is_git_repo,
+    project_prefix,
 )
 
 from .diffing import _compute_lineage_impact, _diff_across_attached
@@ -289,10 +290,15 @@ def _build_pr_locked(
                 f"git worktree add failed: {wt_result.stderr.strip() or wt_result.stdout.strip()}"
             )
 
+        # The project may be a folder in its repository.
+        checkout = worktree_path / project_prefix(project_dir)
+        if not checkout.is_dir():
+            raise RuntimeError(f"{pr.head_ref!r} does not have this project's folder")
+
         # Clone the main warehouse into the worktree. DuckDB forbids two
         # handles to the same file within one process, so we use the caller's
         # connection to write the clone via ATTACH rather than copying bytes.
-        pr_warehouse = worktree_path / "warehouse.duckdb"
+        pr_warehouse = checkout / "warehouse.duckdb"
         if main_warehouse.exists():
             from havn.engine.defer import _warehouse_key
 
@@ -310,17 +316,17 @@ def _build_pr_locked(
 
         # Discover the PR branch's DAG from the worktree BEFORE teardown so
         # new-on-PR models are available for the lineage impact computation.
-        pr_branch_dag = _build_dag(_discover_models(worktree_path / "transform"))
+        pr_branch_dag = _build_dag(_discover_models(checkout / "transform"))
 
         # Open a connection on the PR warehouse and run the PR branch's transforms
-        pr_conn = _connect(pr_warehouse, project_dir=worktree_path)
+        pr_conn = _connect(pr_warehouse, project_dir=checkout)
         _ensure_meta_table(pr_conn)
         try:
             transform_results = _run_transform(
                 pr_conn,
-                worktree_path / "transform",
+                checkout / "transform",
                 db_path=str(pr_warehouse),
-                project_dir=worktree_path,
+                project_dir=checkout,
                 assertion_alerts=False,
             )
         finally:
@@ -348,9 +354,6 @@ def _build_pr_locked(
         source.execute(f"ATTACH '{attach_path}' AS pr_db (READ_ONLY)")
         attached = True
 
-        data_diff = _diff_across_attached(source, attached_alias="pr_db")
-        record["data_diff"] = data_diff
-
         # Union of main DAG + PR-branch DAG so new-on-PR models show up as
         # changed in the lineage impact result
         main_dag = _build_dag(_discover_models(project_dir / "transform"))
@@ -359,13 +362,16 @@ def _build_pr_locked(
             dag_by_fqn.setdefault(m.full_name, m)
         union_dag = list(dag_by_fqn.values())
 
+        data_diff = _diff_across_attached(source, union_dag, attached_alias="pr_db")
+        record["data_diff"] = data_diff
+
         changed_files = diff_files_between(project_dir, pr.base_ref, pr.head_ref)
         record["lineage_impact"] = _compute_lineage_impact(
-            changed_files, union_dag, project_dir, extra_roots=[worktree_path]
+            changed_files, union_dag, project_dir, extra_roots=[checkout]
         )
         # Semantic-layer metrics that read an affected model, on both sides.
         touched = set(record["lineage_impact"]["changed"]) | set(record["lineage_impact"]["impacted"])
-        record["metric_diff"] = _metric_diff(source, worktree_path, "pr_db", touched)
+        record["metric_diff"] = _metric_diff(source, checkout, "pr_db", touched)
 
         record["status"] = "success"
     except Exception as e:

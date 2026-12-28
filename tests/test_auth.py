@@ -773,3 +773,20 @@ def test_cli_creates_a_user_with_attributes_and_a_password_from_stdin(api):
     me = client.get("/api/auth/me", headers=_bearer(token)).json()
     assert (me["role"], me["attributes"]) == ("admin", {"simple_only": "true", "region": "nord=vest"})
     assert client.get("/api/files", headers=_bearer(token)).status_code == 403
+
+
+def test_the_only_administrator_stays_one():
+    from havn.engine.auth import LastAdminError
+
+    conn = _get_conn()
+    create_user(conn, "kari", "long-enough", "admin")
+    create_user(conn, "ola", "long-enough", "editor")
+    with pytest.raises(LastAdminError, match="kari is the only administrator"):
+        update_user(conn, "kari", role="viewer")
+    with pytest.raises(LastAdminError):
+        delete_user(conn, "kari")
+    assert update_user(conn, "kari", role="admin", display_name="Kari")
+    assert update_user(conn, "ola", role="admin")
+    assert update_user(conn, "kari", role="viewer")
+    assert delete_user(conn, "kari")
+    conn.close()

@@ -174,6 +174,7 @@ export default function Export({ name }: { name: string }) {
             </select>
           </div>
           <p className="sv-small">{t("schedule.zone", { zone: data.schedule.timezone })}</p>
+          {data.schedule.scheduler_runs === false && data.schedule.selected !== "manual" && <p className="sv-small">{t("auto.asleep")}</p>}
         </section>
       )}
 

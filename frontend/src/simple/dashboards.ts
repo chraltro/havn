@@ -6,6 +6,8 @@ import { safeGetItem, safeSetItem } from "../safeStorage";
 import { seen } from "./seen";
 import type { Check, FigureOf, Locale, Picture, Table, Unfinished } from "./types";
 
+export { choosePeriod, chosenPeriod } from "../chosenPeriod";
+
 /* Dashboards as the server gives them, and the calls that change them. */
 
 export type Form = "figure" | "line" | "column" | "combo" | "stacked" | "grouped" | "stacked100" | "lines" | "bars" | "pie" | "table";
@@ -101,7 +103,7 @@ export interface Tile {
   empty_text?: string | null;
   /** How the engineer view draws it, where that is another chart or by settings this view has no words for. */
   made?: Made | null;
-  result?: { columns: string[]; column_types?: string[]; rows: any[][]; truncated: boolean } | null;
+  result?: { columns: string[]; column_types?: string[]; rows: any[][]; truncated: boolean; adds?: string[] } | null;
   metric?: string;
   label?: string;
   unit?: string | null;
@@ -124,6 +126,11 @@ export interface Tile {
   bar_count?: number;
   bar_order?: Picture["order"];
   bar_ends?: [number, number] | null;
+  /** The figures of the bars are parts of a whole, and what that is. */
+  adds?: boolean;
+  whole?: number | null;
+  /** What someone chose of how much is shown, whatever the question said. */
+  chosen?: { rows: number | null; along: number | null; rest: "together" | "out" | null };
   /** What the figure is of when it stands above a list, and whether it is all or nothing of a whole. */
   of?: FigureOf | null;
   share?: "all" | "none" | null;
@@ -188,7 +195,7 @@ export const dashboards = {
   refresh: (id: string) => request(`${at(id)}/refresh`, { method: "POST", accept: [409] }),
   add: (id: string, tile: { answer: string; form?: string; step?: Grain | null; size?: Size; title?: string; at?: number }, locale: Locale) =>
     request<DashboardCard & { added: string }>(`${at(id)}/tiles?locale=${locale}`, send("POST", tile)),
-  changeTile: (id: string, tile: string, data: { form?: Form; step?: Grain; size?: Size; rows?: number; title?: string; order?: Order | ""; look?: Record<string, unknown> }, locale: Locale) =>
+  changeTile: (id: string, tile: string, data: { form?: Form; step?: Grain; size?: Size; rows?: number; along?: number; rest?: "together" | "out" | ""; title?: string; order?: Order | ""; look?: Record<string, unknown> }, locale: Locale) =>
     request<DashboardCard>(`${tileAt(id, tile)}?locale=${locale}`, send("PATCH", data)),
   restoreTile: (id: string, tile: string, locale: Locale) =>
     request<DashboardCard>(`${tileAt(id, tile)}/restore?locale=${locale}`, send("POST", {})),
@@ -197,12 +204,6 @@ export const dashboards = {
 };
 
 export const PERIODS = ["last12", "this_year", "last_year", "all"] as const;
-
-const KEY = "havn_simple_period_";
-
-/** The period this reader last chose, which is theirs alone: the next one to open the dashboard chooses for themselves. */
-export const chosenPeriod = (id: string): string | null => safeGetItem(KEY + id);
-export const choosePeriod = (id: string, period: string) => safeSetItem(KEY + id, period);
 
 /** What a dashboard read in one period is kept under, on every page that shows it. */
 export const dashboardKey = (id: string, period: string | null, locale: Locale) => `dashboard\n${id}\n${period ?? ""}\n${locale}`;

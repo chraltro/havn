@@ -6,6 +6,8 @@ vi.mock("./api", () => ({
   api: {
     getToken: vi.fn(() => "t"),
     setToken: vi.fn(),
+    sessionOpened: vi.fn(),
+    sessionClosed: vi.fn(),
     getMe: vi.fn(),
     getAuthStatus: vi.fn(() => Promise.resolve({ auth_enabled: true, needs_setup: false })),
   },
@@ -19,7 +21,7 @@ const free = { username: "kari", role: "admin", attributes: {} };
 
 function Shell() {
   const { isAuthenticated, authRequired, handleLogin } = useAuth();
-  if (authRequired) return <button onClick={() => handleLogin({ username: "ola", role: "viewer" })}>Sign in</button>;
+  if (authRequired) return <button onClick={() => handleLogin(locked)}>Sign in</button>;
   return isAuthenticated ? <p>engineer view</p> : <p>loading</p>;
 }
 
@@ -136,5 +138,22 @@ describe("signing out", () => {
     await act(async () => button.click());
     await screen.findByText("sign in");
     expect(sessionStorage.length).toBe(0);
+  });
+});
+
+describe("a server that does not answer", () => {
+  function Page() {
+    const { authChecked, unreachable, currentUser, retry } = useAuth();
+    if (!authChecked) return unreachable ? <button onClick={retry}>Try now</button> : <p>loading</p>;
+    return <p>{currentUser.username}</p>;
+  }
+
+  it("makes nobody an administrator, and lets them in when it is back", async () => {
+    api.getAuthStatus.mockRejectedValueOnce(new Error("Network error"));
+    api.getMe.mockResolvedValue(free);
+    render(<AuthProvider><Page /></AuthProvider>);
+    const button = await screen.findByText("Try now");
+    await act(async () => button.click());
+    expect(await screen.findByText("kari")).toBeInTheDocument();
   });
 });

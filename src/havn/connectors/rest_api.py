@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import ast
 import json
-import textwrap
 from typing import Any
+from urllib.parse import quote
 
 from havn.engine.connector import (
     BaseConnector,
@@ -52,6 +52,7 @@ class RESTAPIConnector(BaseConnector):
         ParamSpec("timeout", "Request timeout in seconds", required=False, param_type="integer", min_value=1, max_value=300, default=30, example="30"),
         ParamSpec("pagination_key", "Key for next-page URL in response (links.next.href for a nested one, header:Link for the Link header)", required=False, example="next"),
         ParamSpec("since_param", "Query param for incremental fetch (e.g. since, updated_after)", required=False, example="since"),
+        ParamSpec("record_key", "With since_param: the field that tells records apart. One fetched again replaces the old one", required=False, default="id", example="id"),
         # --- Polling config (used by APIPollConsumer) ---
         ParamSpec("poll_interval_seconds", "Seconds between scheduled polls", required=False, param_type="integer", min_value=1, default=60, example="60"),
         ParamSpec("watermark_field", "Response field whose max value becomes the next poll watermark (enables incremental mode)", required=False, example="updated_at"),
@@ -138,6 +139,8 @@ class RESTAPIConnector(BaseConnector):
         validate_identifier(table_name, "table name")
         pagination_key = config.get("pagination_key", "")
         since_param = config.get("since_param", "")
+        record_key = config.get("record_key") or "id"
+        timeout = int(config.get("timeout") or 30)
 
         auth = config.get("auth_header", "")
         auth_line = 'auth_header = ""' if env_name(auth) is None else "auth_header = " + from_env(auth, "")
@@ -185,27 +188,19 @@ while next_url and next_url not in seen_pages:
 
         # Incremental fetch block
         incremental_block = ""
-        incremental_update = ""
+        write_options = ""
         if since_param:
             incremental_block = f'''
-# Incremental: append {comment(since_param)}=<last_value> to URL
-from havn.engine.cdc import ensure_cdc_table, get_watermark, update_watermark
-ensure_cdc_table(db)
+# Only what is new or changed since the last run is asked for, in the parameter {comment(since_param)}
+from datetime import datetime, timezone
+from urllib.parse import quote
 
-_watermark = get_watermark(db, "rest_api", "{target_schema}.{table_name}")
-if _watermark:
-    _sep = "&" if "?" in url else "?"
-    url = {fstring("", "url", "", "_sep", f"{since_param}=", "_watermark")}
-    print({fstring(f"Incremental fetch: {since_param}=", "_watermark")})
+started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+since = last_sync(db, "rest_api", "{target_schema}", "{table_name}")
+if since:
+    url += ("&" if "?" in url else "?") + {fstring(f"{quote(since_param)}=", "quote(since, safe='')")}
 '''
-            incremental_update = f'''
-    # Update watermark for next incremental fetch
-    from datetime import datetime, timezone
-    update_watermark(
-        db, "rest_api", "{target_schema}.{table_name}",
-        "high_watermark", datetime.now(timezone.utc).isoformat(),
-        rows_synced=rows,
-    )'''
+            write_options = f'append=bool(since), key={literal(record_key)}, synced=("rest_api", started)'
 
         # Binary formats (parquet, csv) use a simpler download-and-load pattern
         if response_format in ("parquet", "csv"):
@@ -219,8 +214,8 @@ if _watermark:
                 table_name=table_name,
                 target_schema=target_schema,
                 incremental_block=incremental_block,
-                # Written for the inside of an `if`; here it stands on its own.
-                incremental_update=textwrap.dedent(incremental_update),
+                write_options=write_options,
+                timeout=timeout,
             )
 
         return f'''\
@@ -236,7 +231,8 @@ import time
 from urllib.error import HTTPError
 from urllib.request import Request
 
-from havn.connectors.web import open_url
+from havn.connectors.loading import json_rows, last_sync, write_rows
+from havn.connectors.web import open_url, retry_after
 
 {auth_line}
 
@@ -258,13 +254,15 @@ def _fetch_with_retry(fetch_url, method, headers, max_retries=3):
     for attempt in range(max_retries + 1):
         try:
             req = Request(fetch_url, method=method, headers=headers)
-            with open_url(req, timeout=30) as resp:
+            with open_url(req, timeout={timeout}) as resp:
                 return json.loads(resp.read()), resp.headers
         except HTTPError as e:
             if e.code == 429 or e.code >= 500:
-                retry_after = int(e.headers.get("Retry-After", 2 ** attempt))
-                print(f"  HTTP {{e.code}}, retrying in {{retry_after}}s... ({{attempt + 1}}/{{max_retries}})")
-                time.sleep(retry_after)
+                if attempt == max_retries:
+                    raise
+                wait = retry_after(e.headers, attempt)
+                print(f"  HTTP {{e.code}}, retrying in {{wait}}s... ({{attempt + 1}}/{{max_retries}})")
+                time.sleep(wait)
             else:
                 raise
         except (OSError, TimeoutError) as e:
@@ -298,21 +296,9 @@ all_records = _extract(data, json_path)
 print(f"Got {{len(all_records)}} records")
 
 if all_records:
-    db.execute("CREATE SCHEMA IF NOT EXISTS {target_schema}")
-    import tempfile
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
-        json.dump(all_records, f)
-        tmp_path = f.name
-
-    db.execute(f"""
-        CREATE OR REPLACE TABLE {target_schema}.{table_name} AS
-        SELECT * FROM read_json('{{tmp_path}}', auto_detect=true)
-    """)
-
-    os.unlink(tmp_path)
-    rows = db.execute("SELECT COUNT(*) FROM {target_schema}.{table_name}").fetchone()[0]
-    print(f"Loaded {{rows}} rows into {target_schema}.{table_name}")
-{incremental_update}
+    with json_rows(all_records) as rows:
+        count = write_rows(db, rows, "{target_schema}", "{table_name}"{", " + write_options if write_options else ""})
+    print(f"Loaded {{count}} rows into {target_schema}.{table_name}")
 else:
     print("No records found")
 '''
@@ -329,14 +315,15 @@ else:
         table_name: str,
         target_schema: str,
         incremental_block: str,
-        incremental_update: str,
+        write_options: str,
+        timeout: int,
     ) -> str:
         """Generate ingest script for binary response formats (Parquet, CSV)."""
         if response_format == "parquet":
-            reader = f"read_parquet('{{tmp_path}}')"
+            load = "write_rows(db, f\"SELECT * FROM read_parquet('{sql_path}')\""
             suffix = ".parquet"
         else:  # csv
-            reader = f"read_csv('{{tmp_path}}', auto_detect=true)"
+            load = "write_csv(db, tmp_path"
             suffix = ".csv"
 
         return f'''\
@@ -352,7 +339,8 @@ import time
 from urllib.error import HTTPError
 from urllib.request import Request
 
-from havn.connectors.web import open_url
+from havn.connectors.loading import last_sync, write_csv, write_rows
+from havn.connectors.web import open_url, retry_after
 
 {auth_line}
 
@@ -373,13 +361,15 @@ def _download_with_retry(fetch_url, method, headers, max_retries=3):
     for attempt in range(max_retries + 1):
         try:
             req = Request(fetch_url, method=method, headers=headers)
-            with open_url(req, timeout=60) as resp:
+            with open_url(req, timeout={timeout}) as resp:
                 return resp.read()
         except HTTPError as e:
             if e.code == 429 or e.code >= 500:
-                retry_after = int(e.headers.get("Retry-After", 2 ** attempt))
-                print(f"  HTTP {{e.code}}, retrying in {{retry_after}}s... ({{attempt + 1}}/{{max_retries}})")
-                time.sleep(retry_after)
+                if attempt == max_retries:
+                    raise
+                wait = retry_after(e.headers, attempt)
+                print(f"  HTTP {{e.code}}, retrying in {{wait}}s... ({{attempt + 1}}/{{max_retries}})")
+                time.sleep(wait)
             else:
                 raise
         except (OSError, TimeoutError) as e:
@@ -399,17 +389,13 @@ raw_data = _download_with_retry(url, {literal(method)}, req_headers)
 with tempfile.NamedTemporaryFile(mode="wb", suffix="{suffix}", delete=False) as f:
     f.write(raw_data)
     tmp_path = f.name
+sql_path = tmp_path.replace("'", "''")
 
 print(f"Downloaded {{len(raw_data)}} bytes")
 
-db.execute("CREATE SCHEMA IF NOT EXISTS {target_schema}")
-db.execute(f"""
-    CREATE OR REPLACE TABLE {target_schema}.{table_name} AS
-    SELECT * FROM {reader}
-""")
-
-os.unlink(tmp_path)
-rows = db.execute("SELECT COUNT(*) FROM {target_schema}.{table_name}").fetchone()[0]
-print(f"Loaded {{rows}} rows into {target_schema}.{table_name}")
-{incremental_update}
+try:
+    count = {load}, "{target_schema}", "{table_name}"{", " + write_options if write_options else ""})
+finally:
+    os.unlink(tmp_path)
+print(f"Loaded {{count}} rows into {target_schema}.{table_name}")
 '''

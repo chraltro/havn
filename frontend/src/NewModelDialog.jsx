@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { api } from "./api";
 import FocusTrap from "./FocusTrap";
+import { styles } from "./shell/styles";
 
 /**
  * Dialog for creating new SQL or Python models, notebooks, or ingest scripts.
@@ -115,8 +116,8 @@ export default function NewModelDialog({ onClose, onCreated }) {
         {error && <div role="alert" style={{ color: "var(--havn-red)", fontSize: "12px", marginBottom: "8px" }}>{error}</div>}
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
-          <button onClick={onClose} className="btn-sm">Cancel</button>
-          <button onClick={handleCreate} disabled={creating} className="btn-sm btn-primary">
+          <button onClick={onClose} style={styles.btn}>Cancel</button>
+          <button onClick={handleCreate} disabled={creating} style={styles.btnPrimary}>
             {creating ? "Creating..." : "Create"}
           </button>
         </div>

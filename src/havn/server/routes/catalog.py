@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from havn.config import ProjectConfigError, check_memory_limit
 from havn.engine.database import ensure_meta_table
 from havn.server.deps import (
     DbConn,
@@ -213,7 +213,7 @@ def get_database_config(request: Request) -> dict:
 
 class DatabaseConfigUpdate(BaseModel):
     memory_limit: str | None = None
-    threads: int | None = None
+    threads: int | None = Field(default=None, ge=0, le=1024)
 
 
 @router.put("/api/config/database")
@@ -226,6 +226,12 @@ def update_database_config(request: Request, body: DatabaseConfigUpdate) -> dict
     yml_path = project_dir / "project.yml"
     if not yml_path.exists():
         raise HTTPException(404, "project.yml not found")
+
+    if body.memory_limit and body.memory_limit.strip():
+        try:
+            check_memory_limit(body.memory_limit)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
 
     # Edited in place (comments kept), written atomically.
     try:
@@ -325,10 +331,17 @@ def switch_environment(request: Request, env_name: str) -> dict:
         raise HTTPException(404, f"Environment '{env_name}' not found")
     _set_active_env(env_name)
     invalidate_config_cache()
+    try:
+        new_config = _get_config()
+    except ProjectConfigError as e:
+        # Staying on an environment that cannot be read would answer every
+        # request with an error, the one that switches back included.
+        _set_active_env(config.active_environment)
+        invalidate_config_cache()
+        raise HTTPException(400, str(e)) from e
     # Reset DB connection so it reconnects to the new environment's database
     from havn.server.deps import reset_shared_conn
     reset_shared_conn()
-    new_config = _get_config()
     return {
         "active": new_config.active_environment,
         "database_path": new_config.database.path,
@@ -499,8 +512,6 @@ def clear_sample_project(request: Request) -> dict:
 
 
 def _clear_sample(config) -> dict:
-    import shutil
-
     from havn.server.deps import _get_backend, _get_read_pool, invalidate_config_cache, reset_shared_conn
 
     project_dir = _get_project_dir()
@@ -521,54 +532,12 @@ def _clear_sample(config) -> dict:
             "Delete the sample files you no longer want from the file list.",
         )
 
-    # Close shared DB connection before deleting the file
+    # Before the file goes.
     reset_shared_conn()
 
-    # Delete warehouse (backend-aware)
-    if config.database.backend == "duckdb":
-        db_path = project_dir / config.database.path
-        if db_path.exists():
-            db_path.unlink()
-        wal_path = Path(str(db_path) + ".wal")
-        if wal_path.exists():
-            wal_path.unlink()
-    else:
-        catalog = config.database.catalog or ""
-        if catalog and not catalog.startswith(("postgres:", "s3://")):
-            cp = project_dir / catalog if not Path(catalog).is_absolute() else Path(catalog)
-            if cp.exists():
-                cp.unlink()
-            wp = Path(str(cp) + ".wal")
-            if wp.exists():
-                wp.unlink()
-        data_path = config.database.data_path or ""
-        if data_path and not data_path.startswith("s3://"):
-            dp = project_dir / data_path if not Path(data_path).is_absolute() else Path(data_path)
-            if dp.exists():
-                shutil.rmtree(dp)
+    from havn.engine.sample import clear_sample
 
-    # Delete snapshot/rewind data
-    for meta_dir in [".havn", "_snapshots", "output"]:
-        meta_path = project_dir / meta_dir
-        if meta_path.exists():
-            shutil.rmtree(meta_path)
-
-    # Clear content directories (keep the dirs, delete contents)
-    for subdir in ["ingest", "transform", "export", "macros", "seeds", "contracts", "notebooks"]:
-        dir_path = project_dir / subdir
-        if dir_path.exists():
-            shutil.rmtree(dir_path)
-            dir_path.mkdir(parents=True, exist_ok=True)
-
-    # Recreate transform subdirectories
-    for layer in ["bronze", "silver", "gold"]:
-        (project_dir / "transform" / layer).mkdir(parents=True, exist_ok=True)
-
-    # Rewrite project.yml without sample flag
-    from havn.templates import PROJECT_YML_EMPTY_TEMPLATE, yaml_dq
-
-    (project_dir / "project.yml").write_text(
-        PROJECT_YML_EMPTY_TEMPLATE.format(name=yaml_dq(config.name)), encoding="utf-8")
+    clear_sample(project_dir, config)
 
     # Invalidate caches
     invalidate_config_cache()

@@ -16,6 +16,19 @@ from havn.cli import _resolve_project, app, console
 # --- connect ---
 
 
+def _what_it_reads(config: dict) -> str:
+    """The part of a connection's name that tells it from others of its kind."""
+    from havn.engine.utils import plain_name
+
+    for key in ("database", "store", "table_name"):
+        if config.get(key):
+            return str(config[key])
+    if config.get("path") or config.get("file"):
+        # The last part, without its ending: exports/2024 kjøp.csv is 2024_kjop.
+        last = str(config.get("path") or config["file"]).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+        return plain_name(last.rsplit(".", 1)[0] or last).strip("_")
+    return "default"
+
 @app.command()
 def connect(
     connector_type: Annotated[str, typer.Argument(help="Connector type (e.g. postgres, stripe, google-sheets)")],
@@ -23,6 +36,7 @@ def connect(
     tables: Annotated[Optional[str], typer.Option("--tables", "-t", help="Comma-separated tables to sync")] = None,
     target_schema: Annotated[str, typer.Option("--schema", "-s", help="Target schema")] = "landing",
     schedule: Annotated[Optional[str], typer.Option("--schedule", help="Cron schedule")] = None,
+    overwrite: Annotated[bool, typer.Option("--overwrite", help="Replace the connection that has this name")] = False,
     test_only: Annotated[bool, typer.Option("--test", help="Only test the connection")] = False,
     discover_only: Annotated[bool, typer.Option("--discover", help="Only discover available tables")] = False,
     project_dir: Annotated[Optional[Path], typer.Option("--project", "-p", help="Project directory (default: current dir)")] = None,
@@ -119,16 +133,24 @@ def connect(
         "password": password, "url": url, "api_key": api_key,
         "access_token": token, "path": path,
     }
-    for k, v in _shortcuts.items():
-        if v is not None:
-            config[k] = v
-
     # Validate connector exists
     try:
         connector = get_connector(connector_type)
     except ValueError as e:
         console.print(f"[red]{e}[/red]")
         raise typer.Exit(1)
+
+    known = {p.name for p in connector.params}
+    if "path" not in known and "file" in known:
+        _shortcuts["file"] = _shortcuts.pop("path")
+    for k, v in _shortcuts.items():
+        if v is None:
+            continue
+        if k not in known:
+            console.print(f"[red]{connector.display_name} has no setting named {k}.[/red]")
+            console.print(f"[dim]It has: {', '.join(p.name for p in connector.params)}[/dim]")
+            raise typer.Exit(1)
+        config[k] = v
 
     # Fill defaults from param spec
     for pspec in connector.params:
@@ -162,7 +184,7 @@ def connect(
             console.print(f"  [red]\u2718[/red] {err}")
         raise typer.Exit(1)
 
-    connection_name = name or f"{connector_type}_{config.get('database', config.get('store', config.get('table_name', 'default')))}"
+    connection_name = name or f"{connector_type}_{_what_it_reads(config)}"
 
     # Test only
     if test_only:
@@ -178,7 +200,11 @@ def connect(
     # Discover only
     if discover_only:
         console.print(f"[bold]Discovering {connector.display_name} resources...[/bold]")
-        resources_list = discover_connector(connector_type, config)
+        try:
+            resources_list = discover_connector(connector_type, config)
+        except ValueError as e:
+            console.print("[red]Could not read the source:[/red]", Text(str(e)))
+            raise typer.Exit(1)
         if not resources_list:
             console.print("[yellow]No resources found.[/yellow]")
             return
@@ -207,8 +233,13 @@ def connect(
         tables=table_list,
         target_schema=target_schema,
         schedule=schedule,
+        replace=overwrite,
     )
 
+    if result.get("exists"):
+        console.print(f"  [red]fail[/red]  {result['error']}")
+        console.print("Give this one another name with [bold]--name[/bold], or replace it with [bold]--overwrite[/bold].")
+        raise typer.Exit(1)
     if result["status"] == "error":
         console.print(f"  [red]fail[/red]  {result.get('error')}")
         raise typer.Exit(1)

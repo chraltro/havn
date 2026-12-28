@@ -160,6 +160,9 @@ def execute_job(
         attributes={"havn.job.trigger": trigger, "havn.job.steps": len(plan.steps)},
     ))
 
+    for problem in plan.problems:
+        _print_failure(job.name, problem)
+
     try:
         # Build model map for transform steps
         models = discover_all_models(project_dir)
@@ -447,7 +450,9 @@ def execute_job(
 
         # Final status
         if result.status == "running":
-            result.status = "failure" if result.steps_failed > 0 else "success"
+            result.status = "failure" if result.steps_failed > 0 or plan.problems else "success"
+        if plan.problems:
+            result.error = "; ".join(x for x in (result.error, *plan.problems) if x)
         run_after_job(job, result, conn, project_dir)
         result.duration_ms = int((time.perf_counter() - start) * 1000)
 

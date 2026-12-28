@@ -60,6 +60,7 @@ from . import (
     _0005_dashboard_sources,
     _0006_simple_view_masks,
     _0007_meeting_drafts,
+    _0008_passwords_in_logs,
 )
 
 logger = logging.getLogger("havn.migrations")
@@ -87,6 +88,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(5, "dashboard_sources", _0005_dashboard_sources.up),
     Migration(6, "simple_view_masks", _0006_simple_view_masks.up),
     Migration(7, "meeting_drafts", _0007_meeting_drafts.up),
+    Migration(8, "passwords_in_logs", _0008_passwords_in_logs.up),
 )
 
 CURRENT_VERSION = MIGRATIONS[-1].version

@@ -1,12 +1,16 @@
 /*
- * The engineer view on a phone. Same width as PHONE_QUERY in usePhone.js.
- * Nothing in this file applies above it, except that what is only for a
- * phone is hidden there. The components carry their styles
+ * The engineer view on a phone or an upright tablet. Same width as PHONE_QUERY
+ * in usePhone.js. Above it only the first rules apply. The components carry their styles
  * inline, which is why the rules here need !important.
  */
 .havn-phone-only { display: none; }
 
-@media (max-width: 760px) {
+/* Tab rows scroll sideways when they do not fit. */
+.havn-subtabs, .havn-tabs { overflow-x: auto; scrollbar-width: none; flex-shrink: 0; min-width: 0; }
+.havn-subtabs::-webkit-scrollbar, .havn-tabs::-webkit-scrollbar { display: none; }
+.havn-subtabs > button, .havn-tabs > * { flex-shrink: 0; }
+
+@media (max-width: 900px) {
   /* 100vh is the height without the browser's address bar, so the bottom bar
      would sit under the fold until the page is scrolled. */
   .havn-frame, .havn-shell { height: 100vh !important; height: 100dvh !important; }
@@ -47,11 +51,7 @@
   .havn-phone-page { display: block !important; overflow-y: auto !important; }
   .havn-phone-page > * { overflow: visible !important; height: auto !important; }
 
-  /* Tab rows scroll sideways when they do not fit. */
-  .havn-subtabs, .havn-tabs { overflow-x: auto; scrollbar-width: none; flex-shrink: 0; min-width: 0; }
   .havn-tabs { flex-shrink: 1; min-height: 40px; }
-  .havn-subtabs::-webkit-scrollbar, .havn-tabs::-webkit-scrollbar { display: none; }
-  .havn-subtabs > button, .havn-tabs > * { flex-shrink: 0; }
   .havn-subtabs { padding: 4px 8px 0 !important; }
   .havn-subtabs > [data-havn-tab] { font-size: 13px !important; }
   .havn-subtabs:has(.havn-file-actions) { flex-wrap: wrap; }
@@ -188,7 +188,6 @@
   .havn-wb-actions > button { flex: 1 1 auto; padding: 0 8px !important; }
 
   /* Dashboards */
-  .havn-dash-head { flex-wrap: wrap; gap: 10px; }
   .havn-dash-toolbar { flex-wrap: wrap !important; height: auto !important; gap: 8px; }
   .havn-dash-tools { flex: 1 1 100% !important; min-width: 0; flex-wrap: wrap; }
   .havn-dash-tools select { flex: 1 1 150px; min-width: 150px; }

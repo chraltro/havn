@@ -140,10 +140,10 @@ export default function HomePanel({
               : "No pipeline runs yet"}
           </div>
         </div>
-        <button style={s.btnPrimary} onClick={onRunPipeline} disabled={running}
+        {can("execute") && <button style={s.btnPrimary} onClick={onRunPipeline} disabled={running}
                 title={running ? "A run is already in progress" : "Run every ingest, transform and export step"}>
           {running ? "Running…" : "▶ Run pipeline"}
-        </button>
+        </button>}
       </div>
 
       {/* Tiles */}

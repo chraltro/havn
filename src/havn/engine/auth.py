@@ -461,6 +461,16 @@ def list_users(conn: duckdb.DuckDBPyConnection) -> list[dict]:
     ]
 
 
+class LastAdminError(ValueError):
+    """The change would leave a server where people sign in without anyone who can manage it."""
+
+
+def _keep_an_admin(conn: duckdb.DuckDBPyConnection, username: str) -> None:
+    rows = conn.execute("SELECT username FROM _havn.users WHERE role = 'admin'").fetchall()
+    if rows == [(username,)]:
+        raise LastAdminError(f"{username} is the only administrator. Make somebody else an administrator first.")
+
+
 def update_user(
     conn: duckdb.DuckDBPyConnection,
     username: str,
@@ -488,6 +498,8 @@ def update_user(
     if role:
         if role not in ("admin", "editor", "viewer"):
             raise ValueError(f"Invalid role: {role}")
+        if role != "admin":
+            _keep_an_admin(conn, username)
         conn.execute(
             "UPDATE _havn.users SET role = ? WHERE username = ?",
             [role, username],
@@ -543,6 +555,7 @@ def delete_user(conn: duckdb.DuckDBPyConnection, username: str) -> bool:
     ).fetchone()
     if not existing:
         return False
+    _keep_an_admin(conn, username)
     conn.execute("DELETE FROM _havn.tokens WHERE username = ?", [username])
     conn.execute("DELETE FROM _havn.users WHERE username = ?", [username])
     return True

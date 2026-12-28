@@ -187,7 +187,11 @@ def test_a_link_shows_the_frozen_report_without_a_login(c, team):
     assert set(r.json()) == KEYS_SHARED
     (shown,), (own,) = r.json()["sections"], ready["sections"]
     # The names were turned off for the model, and are masked outside the simple view.
-    assert {k: v for k, v in shown.items() if k != "table"} == {k: v for k, v in own.items() if k != "table"}
+    changed = ("table", "picture", "look")
+    assert {k: v for k, v in shown.items() if k not in changed} == {k: v for k, v in own.items() if k not in changed}
+    names = [row[0] for row in own["table"]["rows"]]
+    assert names[0] in json.dumps(own["picture"], ensure_ascii=False), "the chart has the names too"
+    assert not [n for n in names if n in r.text]
     assert [c["name"] for c in shown["table"]["columns"] if c.get("hidden")] == ["customer_name"]
     assert [[v for v in row if v != "***"] for row in shown["table"]["rows"]] == [row[1:] for row in own["table"]["rows"]]
     assert r.headers["cache-control"] == "no-store" and "noindex" in r.headers["x-robots-tag"]
@@ -196,6 +200,27 @@ def test_a_link_shows_the_frozen_report_without_a_login(c, team):
     links = read(c, ed, rid)["links"]
     assert [(x["status"], x["view_count"], x["token_hint"]) for x in links] == [("active", 1, key[-4:])]
     assert key not in json.dumps(links)
+
+
+def test_an_ordinary_mask_does_not_lift_the_one_for_links(c, team):
+    """The person who prepares the report is exempt from it, and froze the names in the figures."""
+    from havn.server.deps import _get_shared_conn
+
+    ed = h(team, "ed")
+    cur = _get_shared_conn().cursor()
+    before = make(c, ed)
+    names = [row[0] for row in prepare(c, ed, before)["sections"][0]["table"]["rows"]]
+    create_policy(cur, schema_name="bronze", table_name="acc_customer", column_name="customer_name", method="redact",
+                  exempted_roles=["admin", "editor"])
+    try:
+        after = make(c, ed)
+        assert prepare(c, ed, after)["sections"][0]["table"]["rows"][0][0] == names[0]
+        for rid in (before, after):
+            _, key = share(c, ed, rid)
+            text = c.get(f"/api/simple/shared/{key}").text
+            assert not [n for n in names if n in text] and "***" in text
+    finally:
+        cur.execute("DELETE FROM _havn.masking_policies WHERE table_name = 'acc_customer' AND origin <> 'simple_view'")
 
 
 def test_a_draft_is_nobodys_words_until_it_is_saved(c, team, monkeypatch):

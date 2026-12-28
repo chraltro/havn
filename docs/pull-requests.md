@@ -2,7 +2,7 @@
 
 havn has its own pull requests, for reviewing a change to the models together with the data it produces. A PR is a JSON file in `.havn/prs/`, committed to git next to your SQL, so the review history travels with the repository and needs no hosted service.
 
-havn can **build** the PR: it copies your warehouse, runs the branch's models on the copy, and compares every table with the original. Reviewers then see which rows change, as well as which lines of SQL.
+havn can **build** the PR: it copies your warehouse, runs the branch's models on the copy, and compares every table, and every view that is a model, with the original. Reviewers then see which rows change, as well as which lines of SQL.
 
 If your team reviews on GitHub, `havn ci generate` puts the same kind of data diff on GitHub pull requests instead; see [Branches](branches.md).
 
@@ -128,10 +128,10 @@ havn pr merge <pr-id> --user alice
 Preconditions checked before merge:
 
 1. PR status is `open`.
-2. Unless the PR was created with `--no-approval`, someone other than the author has approved the latest commit. A new commit on the branch makes earlier approvals stale.
+2. Unless the PR was created with `--no-approval`, someone other than the author has approved the latest commit. New code on the branch makes earlier approvals stale; committing the PR file does not.
 3. No reviewer has an outstanding change request.
 4. `git merge-tree` reports no conflicts (virtual merge, does not touch the working tree).
-5. The working tree must be clean.
+5. The working tree must be clean. PR files that are not committed yet are fine.
 
 If all checks pass:
 
