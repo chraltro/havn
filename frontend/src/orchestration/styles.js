@@ -157,6 +157,8 @@ export const s = {
     color: "var(--havn-text)",
     verticalAlign: "top",
   },
+  // The column with the buttons, which stays in view while a wide table scrolls under it.
+  stays: { textAlign: "right", position: "sticky", right: 0, background: "var(--havn-bg)" },
   chip: {
     display: "inline-block",
     padding: "2px 8px",
@@ -350,7 +352,6 @@ export const s = {
   cronExprDesc: {
     fontSize: 13,
     color: "var(--havn-text)",
-    fontStyle: "italic",
     marginTop: 4,
   },
   cronNextRuns: {

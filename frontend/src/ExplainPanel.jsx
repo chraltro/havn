@@ -328,10 +328,10 @@ export default function ExplainPanel({ plan, raw, isAnalyze = false }) {
           </span>
         )}
         <div style={st.viewToggle}>
-          <button onClick={() => setViewMode("visual")} style={viewMode === "visual" ? st.viewBtnActive : st.viewBtn}>
+          <button aria-pressed={viewMode === "visual"} onClick={() => setViewMode("visual")} style={viewMode === "visual" ? st.viewBtnActive : st.viewBtn}>
             Visual
           </button>
-          <button onClick={() => setViewMode("raw")} style={viewMode === "raw" ? st.viewBtnActive : st.viewBtn}>
+          <button aria-pressed={viewMode === "raw"} onClick={() => setViewMode("raw")} style={viewMode === "raw" ? st.viewBtnActive : st.viewBtn}>
             Raw
           </button>
         </div>

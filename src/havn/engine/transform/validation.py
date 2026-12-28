@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import duckdb
 
-from havn.engine.sql_analysis import fetch_column_catalog
+from havn.engine.sql_analysis import commented_directives, fetch_column_catalog
 
 from .config_checks import unbounded_incremental, validate_model_config
 from .models import SQLModel, ValidationError
@@ -150,6 +150,13 @@ def validate_models(
 
             errors.extend(python_validation_errors(model))
             continue
+
+        for directive in commented_directives(model.sql):
+            errors.append(ValidationError(
+                model=model.full_name,
+                severity="warning",
+                message=f"`-- {directive}` is a comment and has no effect. Remove the `--` in front of {directive}.",
+            ))
 
         # 1. Parse check. ``model.ast`` is the tree discovery already parsed.
         parsed = model.ast

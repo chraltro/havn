@@ -320,6 +320,7 @@ export const STRINGS = {
     en: "Your password has been changed. Anywhere else you were logged in, you have to log in again.",
   },
   "settings.copy": { nb: "Kopier", en: "Copy" },
+  "settings.copy_refused": { nb: "Teksten er merket", en: "Text selected" },
   "settings.copied": { nb: "Kopiert", en: "Copied" },
   "settings.model": { nb: "Språkmodellen", en: "The language model" },
   "settings.model_ready": { nb: "havn bruker {name}.", en: "havn uses {name}." },

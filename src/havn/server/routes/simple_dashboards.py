@@ -147,7 +147,7 @@ def list_dashboards(request: Request, conn: DbConnReadOnly) -> dict:
     found = [d for d in store.list_dashboards(conn) if may_open_dashboard(d, user)]
     return {
         "dashboards": [_summary(d, titles) for d in found],
-        "front": _front(conn, user, titles),
+        "front": (store.front_of(found, set(titles)) or {}).get("id"),
         "answers": [{"slug": slug, "title": title} for slug, title in titles.items()],
         "can": {"change": _has(user, "write"), "build": _has(user, "write", "execute")},
     }
@@ -431,9 +431,22 @@ def remove_tile(dashboard_id: str, tile_id: str, request: Request, conn: DbConn)
 
     d = _for_change(conn, dashboard_id, user)
     _tile(d, tile_id)
-    order = store.in_reading_order(d)
-    store.delete_widget(conn, dashboard_id, tile_id)
-    if d["settings"].get("simple"):
-        # Close the gap. A page an engineer laid out keeps the places it has.
-        store.save_order(conn, dashboard_id, [w for w in order if w["id"] != tile_id])
+    # A page an engineer laid out keeps the places it has.
+    store.take_away(conn, d, tile_id, close_up=bool(d["settings"].get("simple")))
+    return _changed(conn, dashboard_id, user, _locale(request))
+
+
+@router.post("/api/simple/dashboards/{dashboard_id}/tiles/{tile_id}/restore")
+def restore_tile(dashboard_id: str, tile_id: str, request: Request, conn: DbConn) -> dict:
+    """Put a removed tile back as it was: its form, order, look, name and place."""
+    user = _user(request, "write")
+    from havn.engine.dashboards import store
+
+    d = _for_change(conn, dashboard_id, user)
+    try:
+        store.put_back(conn, d, tile_id, close_up=bool(d["settings"].get("simple")))
+    except KeyError:
+        raise HTTPException(404, "The tile can no longer be brought back. Add it again.")
+    except store.DashboardError as e:
+        raise HTTPException(400, str(e))
     return _changed(conn, dashboard_id, user, _locale(request))

@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, configure, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Dashboard from "../pages/Dashboard";
 import Dashboards from "../pages/Dashboards";
 import type { Dashboard as DashboardData } from "../dashboards";
 import { dashboardKey, readAhead, rememberFront } from "../dashboards";
-import { readFirstPage } from "../early";
+import { readFirstPage, readPage } from "../early";
+import Link from "../parts/Link";
+import { navigate, readBefore, useRoute } from "../route";
 import { seen } from "../seen";
 import { api } from "../../api";
 import { serve, show } from "./helpers";
@@ -111,6 +113,59 @@ describe("what the pages have read", () => {
     expect(calls).toHaveLength(0);
   });
 
+  describe("on the way to another page", () => {
+    const answered = (gate?: Promise<unknown>) =>
+      serve(async (at) => {
+        if (at.startsWith("GET /simple/dashboards?")) await gate;
+        return at === "GET /simple/exports" ? { body: { exports: [], can: { ask: false } } } : { body: { dashboards: [{ id: ID, title: "Salg", answers: [], contents: [] }], front: ID, answers: [], can: { change: false, build: false } } };
+      });
+    const Where = () => <p>{useRoute().page}</p>;
+    let stop = () => {};
+    afterEach(() => {
+      stop();
+      window.history.replaceState(null, "", "/");
+    });
+
+    it("keeps the page that is left until the next one has its data, and asks once", async () => {
+      let go = () => {};
+      const calls = answered(new Promise<void>((done) => (go = done)));
+      window.history.replaceState(null, "", "/simple/exports");
+      stop = readBefore((url) => readPage(url, "nb"));
+      show(<><Where /><Link href="/simple/d">Dashbord</Link></>);
+      const link = screen.getByRole("link", { name: "Dashbord" });
+      fireEvent.pointerEnter(link);
+      expect(calls).toHaveLength(1);
+      fireEvent.click(link);
+      expect(window.location.pathname).toBe("/simple/d");
+      expect(screen.getByText("exports")).toBeInTheDocument();
+      await act(async () => go());
+      expect(await screen.findByText("dashboards")).toBeInTheDocument();
+      cleanup();
+      show(<Dashboards />);
+      // There on the first drawing, with no moment of an empty page.
+      expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
+      expect(calls).toHaveLength(1);
+    });
+
+    it("goes on without the data when it takes too long", async () => {
+      answered(new Promise(() => {}));
+      window.history.replaceState(null, "", "/simple/exports");
+      stop = readBefore((url) => readPage(url, "nb"));
+      show(<Where />);
+      act(() => navigate("/simple/d"));
+      expect(screen.getByText("exports")).toBeInTheDocument();
+      expect(await screen.findByText("dashboards")).toBeInTheDocument();
+    });
+
+    it("waits for a new answer when something was changed since the last", async () => {
+      answered();
+      await act(async () => void (await readPage("/simple/d", "nb")));
+      expect(readPage("/simple/d", "nb")).toBeNull();
+      seen.written();
+      expect(readPage("/simple/d", "nb")).not.toBeNull();
+    });
+  });
+
   describe("before the page's code has loaded", () => {
     const CONFIG = { enabled: true, default_view: "simple", locale: "nb" };
     const answered = () =>
@@ -139,13 +194,14 @@ describe("what the pages have read", () => {
       expect(calls.filter((c) => c.at === "GET /simple/dashboards?locale=nb")).toHaveLength(1);
     });
 
-    it("asks for the dashboard or nothing, by the address", async () => {
+    it("asks for what the address names, and for nothing where the page reads it itself", async () => {
       api.setToken("t");
       const calls = answered();
       readFirstPage(`/simple/d/${ID}`);
       readFirstPage("/simple/settings");
+      readFirstPage("/simple/new/abc");
       await settled();
-      expect(calls.map((c) => c.at).filter((at) => at !== "GET /simple/config")).toEqual([`GET ${AT}?locale=nb`]);
+      expect(calls.map((c) => c.at).filter((at) => at !== "GET /simple/config")).toEqual([`GET ${AT}?locale=nb`, "GET /simple/settings"]);
     });
 
     it("asks for nothing when nobody is signed in", async () => {

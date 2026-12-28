@@ -192,6 +192,7 @@ export default function EnvironmentSwitcher({ showConfirm, onBranchChange }) {
           <div style={st.dropdown}>
             {env.available.map((e) => (
               <button
+                aria-pressed={e === env.active}
                 key={e}
                 onClick={() => handleSwitch(e)}
                 style={e === env.active ? st.itemActive : st.item}

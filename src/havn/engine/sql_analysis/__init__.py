@@ -9,6 +9,7 @@ complex expressions.
 from __future__ import annotations
 
 from .directives import (
+    commented_directives,
     ASSERT_PATTERN,
     BATCH_SIZES,
     CDC_DELETE_POLICIES,
@@ -66,6 +67,7 @@ from .lineage import (
 )
 
 __all__ = [
+    "commented_directives",
     "ASSERT_PATTERN",
     "BATCH_SIZES",
     "CDC_DELETE_POLICIES",

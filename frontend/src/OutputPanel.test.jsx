@@ -34,6 +34,15 @@ describe("OutputPanel file links", () => {
     expect(onOpenFile).toHaveBeenLastCalledWith("transform/silver/orders.sql", 1, 1);
   });
 
+  it("opens the line a traceback names, and leaves files outside the project as text", () => {
+    const onOpenFile = vi.fn();
+    const said = 'Sync error\n  File "ingest/orders.py", line 14, in <module>\n  File "/usr/lib/python3/json/decoder.py", line 3, in decode';
+    render(<OutputPanel output={output(said)} onOpenFile={onOpenFile} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open ingest/orders.py" }));
+    expect(onOpenFile).toHaveBeenCalledWith("ingest/orders.py", 14, 1);
+    expect(screen.queryByRole("button", { name: /decoder/ })).not.toBeInTheDocument();
+  });
+
   it("opens a path inside a message from the keyboard", () => {
     const onOpenFile = vi.fn();
     render(<OutputPanel output={output("Exported 31 rows to output/report.csv")} onOpenFile={onOpenFile} />);

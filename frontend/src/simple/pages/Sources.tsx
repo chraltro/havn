@@ -9,14 +9,17 @@ import Heading from "../parts/Heading";
 import LoadState from "../parts/LoadState";
 import Mark from "../parts/Mark";
 import type { Decisions, Home, ReviewTable, Source, SourceTable } from "../types";
+import { homeKey, pageKey } from "../seen";
 import { useLoad } from "./useLoad";
 import { useStart } from "./useStart";
 
 function Visibility({ source, label }: { source: string; label: string }) {
-  const { locale, t } = useCopy();
+  const { locale, t, why } = useCopy();
   const { data, setData, failure, reload } = useLoad<{ tables: ReviewTable[] }>(
     () => simple.visibility(source, locale),
     [source, locale],
+    () => pageKey("visibility", locale, source),
+    { once: true },
   );
   const [decisions, setDecisions] = useState<Decisions | null>(null);
   const [saving, setSaving] = useState(false);
@@ -36,7 +39,7 @@ function Visibility({ source, label }: { source: string; label: string }) {
       setData(await simple.saveVisibility(source, decisions, locale));
       setSaved(true);
     } catch (e) {
-      setProblem((e as Error).message);
+      setProblem(why(e));
     } finally {
       setSaving(false);
     }
@@ -120,8 +123,8 @@ function LoadNow({ source, starting, start }: { source: Source; starting: boolea
 
 export default function Sources({ source }: { source: string | null }) {
   const { locale, t } = useCopy();
-  const { data, failure, reload } = useLoad<Home>(() => simple.home(locale), [locale]);
-  const all = useLoad(() => simple.tables(), [source]);
+  const { data, failure, reload } = useLoad<Home>(() => simple.home(locale), [locale], () => homeKey(locale));
+  const all = useLoad(() => simple.tables(), [source], () => pageKey("tables", locale));
   const loose = (all.data?.tables ?? []).filter((x) => !x.source);
   const { start, starting, problem } = useStart(data);
   if (!data) return <LoadState failure={failure} retry={reload} />;

@@ -188,6 +188,8 @@ export const dashboards = {
     request<DashboardCard & { added: string }>(`${at(id)}/tiles?locale=${locale}`, send("POST", tile)),
   changeTile: (id: string, tile: string, data: { form?: Form; step?: Grain; size?: Size; rows?: number; title?: string; order?: Order | ""; look?: Record<string, unknown> }, locale: Locale) =>
     request<DashboardCard>(`${tileAt(id, tile)}?locale=${locale}`, send("PATCH", data)),
+  restoreTile: (id: string, tile: string, locale: Locale) =>
+    request<DashboardCard>(`${tileAt(id, tile)}/restore?locale=${locale}`, send("POST", {})),
   removeTile: (id: string, tile: string, locale: Locale) =>
     request<DashboardCard>(`${tileAt(id, tile)}?locale=${locale}`, send("DELETE")),
 };
@@ -202,6 +204,8 @@ export const choosePeriod = (id: string, period: string) => safeSetItem(KEY + id
 
 /** What a dashboard read in one period is kept under, on every page that shows it. */
 export const dashboardKey = (id: string, period: string | null, locale: Locale) => `dashboard\n${id}\n${period ?? ""}\n${locale}`;
+/** Forget the other periods of a dashboard that is being changed; they show it as it was. */
+export const dropOthers = (id: string, period: string | null, locale: Locale) => seen.drop(`dashboard\n${id}\n`, dashboardKey(id, period, locale));
 export const listKey = (locale: Locale) => `dashboards\n${locale}`;
 
 const FRONT = "havn_simple_front";
@@ -225,8 +229,9 @@ export function readAhead(shown: Dashboard, locale: Locale): () => void {
       if (stopped || document.hidden) return;
       const key = dashboardKey(id, period, locale);
       if (seen.has(key)) continue;
+      const turn = seen.turn();
       const got = await dashboards.get(id, period, locale).catch(() => null);
-      if (got && !seen.has(key)) seen.put(key, got);
+      if (got && turn === seen.turn() && !seen.has(key)) seen.put(key, got);
     }
   };
   const timer = setTimeout(next, 400);

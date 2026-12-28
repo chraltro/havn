@@ -35,6 +35,7 @@ export function CommonTab({ parts, setParts }) {
           const active = currentExpr === p.cron;
           return (
             <button
+              aria-pressed={active}
               key={p.cron}
               style={{
                 ...s.btn,
@@ -229,6 +230,7 @@ export function FieldTab({ idx, label, min, max, parts, setField }) {
               const active = specific.includes(v);
               return (
                 <button
+                  aria-pressed={active}
                   key={v}
                   type="button"
                   style={{
@@ -346,6 +348,7 @@ export function DomTab({ parts, setParts }) {
               const active = specific.includes(v);
               return (
                 <button
+                  aria-pressed={active}
                   key={v}
                   type="button"
                   style={{
@@ -428,6 +431,7 @@ export function MonthTab({ parts, setField }) {
           const active = selected.includes(m);
           return (
             <button
+              aria-pressed={active}
               key={m}
               type="button"
               style={{
@@ -488,6 +492,7 @@ export function DowTab({ parts, setField }) {
           const active = selected.includes(i);
           return (
             <button
+              aria-pressed={active}
               key={i}
               type="button"
               style={{

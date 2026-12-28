@@ -1,12 +1,12 @@
 import type { CSSProperties } from "react";
-import { axisText, number, valueText, type Locale } from "./format";
+import { axisText, isSmall, number, valueText, type Locale } from "./format";
 import type { ChartConfig } from "./types";
 
 /*
  * The colours of a chart with several series, in the order they are given out.
  * Neighbours stay apart for colour-blind readers and every one has 3:1 against
  * the page, in light and in dark; charts.css holds the pairs as --hv-1 to
- * --hv-8. E-mailed reports are drawn on the server with their own colours.
+ * --hv-8. engine/report_charts.py has the light ones too, for the charts of a report.
  */
 export const LIGHT = ["#17907a", "#d95a1a", "#257de0", "#a97a00", "#d8528f", "#4d8b12", "#7a4fd8", "#c93a3a"];
 export const DARK = ["#1fae93", "#e76624", "#338ced", "#d28e05", "#e24d8b", "#6fa82a", "#9887ef", "#eb6263"];
@@ -140,6 +140,7 @@ export function formatNumber(
         return number(locale, n, fixed);
       }
     default:
+      if (isSmall(n, 0.005) && decimals === null) return valueText(locale, n);
       if (Math.abs(n) < 1000 && format !== "compact") return Number.isInteger(n) ? number(locale, n, fixed) : number(locale, n, { maximumFractionDigits: 2, ...fixed });
       return number(locale, n, { notation: "compact", maximumFractionDigits: 1, ...fixed });
   }

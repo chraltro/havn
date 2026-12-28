@@ -10,7 +10,7 @@ import Waiting from "../Waiting";
  * Schema sidebar — lists schemas/tables. Click table name to insert
  * `schema.table` at cursor. Expand to see columns.
  */
-export function SchemaSidebar({ tables, waiting, tablesError, onRetryTables, onInsert, maskingPolicies, onOpenModel }) {
+export function SchemaSidebar({ tables, waiting, tablesError, onRetryTables, onInsert, onInsertTable = onInsert, maskingPolicies, onOpenModel }) {
   const [expanded, setExpanded] = useState({});
   const [columnErrors, setColumnErrors] = useState({});
   const [search, setSearch] = useState("");
@@ -127,7 +127,7 @@ export function SchemaSidebar({ tables, waiting, tablesError, onRetryTables, onI
                     >
                       {cols ? "\u25BE" : "\u25B8"}
                     </button>
-                    <button onClick={(e) => { if ((e.ctrlKey || e.metaKey) && onOpenModel) { e.preventDefault(); onOpenModel(key); } else { onInsert(key); } }} style={sbSt.tableName} title={`Insert ${key} (${MOD_KEY}+click to open model)`}>
+                    <button onClick={(e) => { if ((e.ctrlKey || e.metaKey) && onOpenModel) { e.preventDefault(); onOpenModel(key); } else { onInsertTable(key); } }} style={sbSt.tableName} title={`Insert ${key} (${MOD_KEY}+click to open model)`}>
                       {t.name}
                     </button>
                   </div>

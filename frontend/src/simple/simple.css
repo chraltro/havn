@@ -545,6 +545,8 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-own-dates p { flex-basis: 100%; margin: 0; }
 .sv-periods .sv-own-dates .sv-btn { border-color: var(--havn-btn-border); background: var(--havn-btn-bg); color: var(--havn-text); }
 .sv select.sv-btn { width: auto; text-align: left; }
+/* The next page is being read, and this one stays until it is there. */
+[data-going] .sv > main { opacity: 0.55; transition: opacity var(--sv-hover) var(--sv-ease) 150ms; }
 .sv-dash [data-waiting], .sv-front [data-waiting] { opacity: 0.55; transition: opacity var(--sv-hover) var(--sv-ease) 150ms; }
 
 .sv-changebox + .sv-grid-tiles { margin-top: var(--sv-8); }

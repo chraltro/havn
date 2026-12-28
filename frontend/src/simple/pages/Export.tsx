@@ -14,6 +14,7 @@ import { navigate } from "../route";
 import { start } from "../start";
 import type { ExportPage, ExportPreview } from "../types";
 import { useStanding } from "./Exports";
+import { pageKey } from "../seen";
 import { useLoad } from "./useLoad";
 
 const POLL_MS = 1500;
@@ -36,8 +37,8 @@ function size(locale: "nb" | "en", bytes: number) {
 }
 
 export default function Export({ name }: { name: string }) {
-  const { locale, t } = useCopy();
-  const { data, setData, failure, reload } = useLoad<ExportPage>(() => simple.exportPage(name), [name, locale]);
+  const { locale, t, why } = useCopy();
+  const { data, setData, failure, reload } = useLoad<ExportPage>(() => simple.exportPage(name), [name, locale], () => pageKey("export", locale, name));
   const standing = useStanding();
   const [busy, setBusy] = useState<"preview" | "run" | "change" | "remove" | "schedule" | null>(null);
   const [said, setSaid] = useState<string | null>(null);
@@ -64,7 +65,7 @@ export default function Export({ name }: { name: string }) {
     try {
       await work();
     } catch (e) {
-      setSaid((e as Error).message);
+      setSaid(why(e));
     } finally {
       setBusy(null);
     }

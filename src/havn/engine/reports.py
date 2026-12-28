@@ -444,6 +444,17 @@ def _served_config():
     return load_project(_default_project_dir())
 
 
+def _language(config) -> str:
+    """The language a report is written in: that of the simple view, and English in a project that does not use it."""
+    from havn.engine.wizard.config import WizardConfigError, load_wizard_config
+
+    try:
+        wizard = load_wizard_config(config)
+    except WizardConfigError:
+        return "en"
+    return wizard.locale if wizard.enabled else "en"
+
+
 def collect_report_data(
     conn: duckdb.DuckDBPyConnection, report: dict, identity: QueryIdentity, config=None,
 ) -> dict:
@@ -477,7 +488,9 @@ def collect_report_data(
     if cond:
         needed.add(cond.get("widget_id"))
 
-    run = DashboardRun(conn, dashboard, identity, config or _served_config(), filters=filters, parameters=params)
+    config = config or _served_config()
+    locale = _language(config)
+    run = DashboardRun(conn, dashboard, identity, config, filters=filters, parameters=params)
     results: dict[str, dict] = {}
     for w in dashboard["widgets"]:
         if w["id"] not in needed:
@@ -499,7 +512,7 @@ def collect_report_data(
         if w.get("widget_type") == "text" and not entry["config"].get("content") and w.get("sql_query"):
             entry["config"] = {**entry["config"], "content": w["sql_query"]}
         if entry["widget_type"] == "kpi" and not entry["error"]:
-            entry["kpi"] = kpi_display(entry)
+            entry["kpi"] = kpi_display(entry, locale)
         results[w["id"]] = entry
 
     return {
@@ -508,6 +521,7 @@ def collect_report_data(
         "dashboard_name": dashboard["name"],
         "dashboard_id": dashboard["id"],
         "message": report.get("message") or "",
+        "locale": locale,
         "generated_at": _now().isoformat(),
         "freshness": run.freshness([w for w in dashboard["widgets"] if w["id"] in needed]),
         "filters": filters,
@@ -522,33 +536,32 @@ def evaluate_condition(condition: dict | None, data: dict) -> tuple[bool, str | 
     if not condition:
         return True, None
     from havn.engine.dashboards.queries import kpi_value
+    from havn.engine.report_render import format_number, language, say
 
     w = data["_all_results"].get(condition["widget_id"])
     if w is None:
-        return False, "the condition's widget no longer exists"
-    title = w.get("title") or "the widget"
+        return False, say(data, "gone")
+    title = w.get("title") or say(data, "the_widget")
     if w.get("error"):
-        return False, f"{title} failed: {w['error']}"
+        return False, say(data, "broken", title=title, why=w["error"])
     op = condition["op"]
     if op == "has_rows":
-        return w["row_count"] > 0, f"{title} returned {w['row_count']} row(s)"
+        return w["row_count"] > 0, say(data, "has_rows", title=title, count=w["row_count"])
     if op == "no_rows":
-        return w["row_count"] == 0, f"{title} returned no rows"
-    col, value = kpi_value(w, condition.get("column"))
+        return w["row_count"] == 0, say(data, "has_none", title=title)
+    # Without a column of its own, a condition is about the number the card shows.
+    col, value = kpi_value(w, condition.get("column") or (w.get("config") or {}).get("value_column"))
     try:
         actual = float(value)
     except (TypeError, ValueError):
-        return False, f"{title} has no numeric value to compare"
+        return False, say(data, "not_number", title=title)
     target = float(condition["value"])
     met = {
         "gt": actual > target, "gte": actual >= target, "lt": actual < target,
         "lte": actual <= target, "eq": actual == target, "ne": actual != target,
     }[op]
-    from havn.engine.report_render import format_number
-
-    word = {"gt": "above", "gte": "at least", "lt": "below", "lte": "at most", "eq": "equal to", "ne": "other than"}[op]
-    verdict = word if met else f"not {word}"
-    return met, f"{col} is {format_number(actual)}, {verdict} {format_number(target)}"
+    return met, say(data, "met" if met else "unmet", name=col, how=say(data, op),
+                    actual=format_number(actual, language(data)), target=format_number(target, language(data)))
 
 
 def _dashboard_link(conn: duckdb.DuckDBPyConnection, dashboard_id: str, base_url: str | None) -> str | None:
@@ -577,6 +590,7 @@ def render_report(conn: duckdb.DuckDBPyConnection, report: dict, data: dict, con
         render_text,
         render_widget_png,
         safe_filename,
+        say,
         widget_csv,
     )
 
@@ -592,7 +606,7 @@ def render_report(conn: duckdb.DuckDBPyConnection, report: dict, data: dict, con
     cids: dict[str, str] = {}
     if charts:
         for w in data["widgets"]:
-            png = render_widget_png(w)
+            png = render_widget_png(w, data.get("locale") or "en")
             if png:
                 cid = f"chart-{safe_filename(w['id'])}"
                 cids[w["id"]] = cid
@@ -603,16 +617,13 @@ def render_report(conn: duckdb.DuckDBPyConnection, report: dict, data: dict, con
     if "pdf" in formats:
         attachments.append((f"{base}.pdf", "application/pdf", render_pdf(data, use_charts=charts)))
         if not charts:
-            notes.append("The PDF is text-only: install havn[reports] (matplotlib) on the server for charts.")
+            notes.append(say(data, "text_pdf"))
     if "png" in formats:
         png = render_dashboard_png(data) if charts else None
         if png:
             attachments.append((f"{base}.png", "image/png", png))
         else:
-            notes.append(
-                "No PNG snapshot: install havn[reports] (matplotlib) on the server."
-                if not charts else "No PNG snapshot: nothing in this report can be drawn as a chart."
-            )
+            notes.append(say(data, "nothing" if charts else "no_png"))
     if "csv" in formats:
         for w in data["widgets"]:
             if w.get("columns") and not w.get("error"):
@@ -621,7 +632,7 @@ def render_report(conn: duckdb.DuckDBPyConnection, report: dict, data: dict, con
                 ))
     data["notes"] = notes
     if attachments:
-        data["attachments_note"] = f"{len(attachments)} attachment{'s' if len(attachments) != 1 else ''}"
+        data["attachments_note"] = say(data, "attached", count=len(attachments))
     subject = report.get("subject") or f"{report.get('name') or data['dashboard_name']}"
     if description and report.get("condition"):
         subject = f"{subject}: {description}" if met else subject
@@ -698,13 +709,13 @@ def send_email(rendered: RenderedReport, to: list[str], smtp_cfg) -> None:
 
 def slack_payload(rendered: RenderedReport) -> dict:
     """Slack Block Kit message: title, condition, KPI fields, top rows, link."""
-    from havn.engine.report_render import format_cell
+    from havn.engine.report_render import _made, headings, language, say, table_cells
 
     data = rendered.data
     blocks: list[dict] = [{"type": "header", "text": {"type": "plain_text", "text": rendered.subject[:150]}}]
     cond = data.get("condition")
     if cond and cond.get("description"):
-        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": f":bell: Sent because {cond['description']}"}})
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": f":bell: {say(data, 'because', why=cond['description'])}"}})
     kpis = [w["kpi"] for w in data["widgets"] if w.get("kpi")]
     if kpis:
         blocks.append({
@@ -715,25 +726,21 @@ def slack_payload(rendered: RenderedReport) -> dict:
         if w.get("kpi") or w.get("widget_type") in ("text", "image", "divider"):
             continue
         if w.get("error"):
-            body = f"_could not load: {w['error'][:200]}_"
+            body = f"_{say(data, 'failed', why=w['error'][:200])}_"
         else:
-            cols = w.get("columns") or []
-            lines = [" | ".join(str(c) for c in cols)]
-            lines += [" | ".join(format_cell(v) for v in r) for r in (w.get("rows") or [])[:8]]
+            lines = [" | ".join(headings(w))]
+            lines += [" | ".join(r) for r in table_cells(w, (w.get("rows") or [])[:8], language(data))[0]]
             more = w.get("row_count", 0) - 8
-            body = "```" + "\n".join(lines)[:2500] + "```" + (f"\n…and {more} more rows" if more > 0 else "")
-        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": f"*{w.get('title') or 'Untitled'}*\n{body}"}})
+            body = "```" + "\n".join(lines)[:2500] + "```" + (f"\n{say(data, 'more_rows', more=more)}" if more > 0 else "")
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": f"*{w.get('title') or say(data, 'untitled')}*\n{body}"}})
         if len(blocks) > 45:
             break
-    fresh = (data.get("freshness") or {}).get("as_of")
-    context = f"havn report · generated {data.get('generated_at', '')[:16].replace('T', ' ')}"
-    if fresh:
-        context += f" · data as of {fresh[:16].replace('T', ' ')}"
+    context = f"{say(data, 'report')} \u00b7 {_made(data)}"
     blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": context}]})
     if data.get("link_url"):
         blocks.append({
             "type": "actions",
-            "elements": [{"type": "button", "text": {"type": "plain_text", "text": "Open dashboard"}, "url": data["link_url"]}],
+            "elements": [{"type": "button", "text": {"type": "plain_text", "text": say(data, "open")}, "url": data["link_url"]}],
         })
     return {"text": rendered.subject, "blocks": blocks}
 

@@ -30,6 +30,7 @@ export default function GitReviewsPanel({ showConfirm }) {
           { id: "reviews", label: "Reviews" },
         ].map((t) => (
           <button
+            aria-pressed={sub === t.id}
             key={t.id}
             type="button"
             style={{ ...styles.tab, ...(sub === t.id ? styles.tabActive : {}) }}

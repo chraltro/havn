@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { biState, copyText, downloadBiFile, openable, powerBiPath, tableauPath, type BiConnection } from "./bi";
+import { copyText } from "./clipboard";
+import { biState, downloadBiFile, openable, powerBiPath, tableauPath, type BiConnection } from "./bi";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -79,6 +80,23 @@ describe("copying", () => {
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     expect(await copyText("abc")).toBe(true);
     expect(writeText).toHaveBeenCalledWith("abc");
+  });
+
+  it("copies the old way on a page without a clipboard, or where it is refused", async () => {
+    const copied: string[] = [];
+    const doc = document as unknown as { execCommand?: unknown };
+    doc.execCommand = () => copied.push((document.activeElement as HTMLTextAreaElement).value) > 0;
+    const button = document.body.appendChild(document.createElement("button"));
+    button.focus();
+    vi.stubGlobal("navigator", {});
+    expect(await copyText("abc")).toBe(true);
+    vi.stubGlobal("navigator", { clipboard: { writeText: () => Promise.reject(new Error("no")) } });
+    expect(await copyText("def")).toBe(true);
+    expect(copied).toEqual(["abc", "def"]);
+    expect(document.querySelector("textarea")).toBeNull();
+    expect(document.activeElement).toBe(button);
+    button.remove();
+    delete doc.execCommand;
   });
 
   it("selects the text for the reader's own keys where there is none", async () => {

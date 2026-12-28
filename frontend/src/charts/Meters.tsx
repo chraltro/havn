@@ -20,7 +20,7 @@ const only = (input: Input, value: string, name: string): Pick<Drawing, "stops" 
 function first(input: Input) {
   const { numeric } = roles(input);
   const column = numeric.find((i) => numberIn(input.rows[0]?.[i]) !== null);
-  return column === undefined ? null : { column, value: numberIn(input.rows[0][column])!, all: input.rows.map((r) => Math.abs(numberIn(r[column]) ?? 0)) };
+  return column === undefined ? null : { column, value: numberIn(input.rows[0][column])!, all: input.rows.map((r) => numberIn(r[column]) ?? 0) };
 }
 
 const need = (input: Input) => word(input.locale, input.rows.length ? "need" : "no_data", { what: word(input.locale, "need_number") });
@@ -32,7 +32,9 @@ export function gauge(input: Input, width: number, height: number): Drawing | st
   const found = first(input);
   if (!found) return need(input);
   const low = numberIn(config.min) ?? Math.min(0, found.value);
-  const high = numberIn(config.max) ?? niceScale(low, Math.max(100, ...found.all)).max;
+  const most = Math.max(...found.all.map(Math.abs));
+  // Left alone, a share goes to one and anything else to a hundred at the least.
+  const high = numberIn(config.max) ?? niceScale(low, most && most <= 1 ? 1 : Math.max(100, most)).max;
   const name = input.columns[found.column];
   const color = input.paint([name])(name);
   const ends = [num.axis(low), num.axis(high)];
@@ -69,14 +71,18 @@ export function progress(input: Input, width: number, height: number): Drawing |
   if (!found) return need(input);
   const second = rows.length === 1 ? roles(input).numeric.find((i) => i > found.column && numberIn(rows[0][i])) : undefined;
   const set = numberIn(config.max) ?? numberIn(config.target);
-  const goal = set ?? (second === undefined ? Math.max(...found.all) || 100 : Math.abs(numberIn(rows[0][second])!));
+  const largest = found.all.reduce((m, v) => (Math.abs(v) > Math.abs(m) ? v : m), 0);
+  const goal = set ?? (second === undefined ? largest || 100 : numberIn(rows[0][second])!);
   const name = input.columns[found.column];
   const { other } = roles(input);
   const own = other.length && rows[0][other[0]] !== null ? along(locale, input.cols[other[0]], rows, config, name).full[0] : name;
   // The other number of the row is the goal, and says what it is.
   const label = set === null && second !== undefined ? `${own} ${word(locale, "against", { name: input.columns[second] })}` : own;
-  const share = goal > 0 ? Math.abs(found.value) / goal : 0;
-  const said = number(locale, share, { style: "percent", maximumFractionDigits: 0 });
+  // A loss is no progress towards a profit, while costs booked as minus amounts are towards theirs.
+  const share = goal ? found.value / goal : 0;
+  // It is 100 % when it is there and 0 % when nothing is, and not a little before.
+  const begun = share > 0 && share < 0.005;
+  const said = (begun ? "<" : "") + number(locale, begun ? 0.01 : share > 0.99 && share < 1 ? 0.99 : share, { style: "percent", maximumFractionDigits: 0 });
   const size = Math.max(text, Math.min(26, height / 4));
   const thick = Math.max(8, Math.min(14, height / 6));
   const y = height / 2 + size * 0.35;
@@ -118,10 +124,12 @@ export function bullet(input: Input, width: number, height: number): Drawing | s
   const thick = Math.max(10, Math.min(22, height / 5));
   const y = height / 2 + size * 0.2;
   const x = (v: number) => width * within(v / high);
-  const said = num.value(found.value);
-  const goal = target === null ? "" : `${numberIn(config.target) !== null || second === undefined ? word(locale, "target") : columns[second]} ${num.value(target)}`;
+  const whole = num.value(found.value);
+  const said = wide(whole, size) > width ? num.axis(found.value) : whole;
+  const against = (say: (v: number) => string) => (target === null ? "" : `${numberIn(config.target) !== null || second === undefined ? word(locale, "target") : columns[second]} ${say(target)}`);
+  const goal = wide(against(num.value), text) > width ? against(num.axis) : against(num.value);
   return {
-    ...only(input, goal ? `${said}. ${goal}` : said, name),
+    ...only(input, target === null ? whole : `${whole}. ${against(num.value)}`, name),
     body: () => (
       <>
         <text x={0} y={y - size * 0.55} className="hv-big" textAnchor="start" fontSize={size}>
@@ -190,10 +198,13 @@ export function radar(input: Input, width: number, height: number): Drawing | st
   const { numeric, other } = roles(input);
   if (numeric.length < 3) return input.rows.length ? word(locale, "need", { what: word(locale, "need_three") }) : word(locale, "no_data");
   const rows = input.rows.slice(0, other.length ? 5 : 1);
-  const label = (i: number) => (other.length ? String(rows[i][other[0]] ?? "") : input.name || columns[numeric[0]]);
+  const names = other.length ? along(locale, input.cols[other[0]], rows, input.config, word(locale, "none")).full : [];
+  const label = (i: number) => (other.length ? names[i] : input.name || columns[numeric[0]]);
   const list = rows.map((r, i) => ({ name: label(i), values: numeric.map((c) => numberIn(r[c]) ?? 0) }));
   const paint = input.paint(list.map((s) => s.name));
-  const scale = niceScale(0, Math.max(...list.flatMap((s) => s.values.map(Math.abs))) || 1, 4);
+  const scale = niceScale(0, Math.max(...list.flatMap((s) => s.values)) || 1, 4);
+  // The middle is nothing, so there is no place for less than that.
+  const left = list.reduce((t, s) => t + s.values.filter((v) => v < 0).length, 0);
   const titles = numeric.map((c) => columns[c]);
   const n = numeric.length;
   const beside = Math.min(widest(titles, text), width * 0.24) + 8;
@@ -204,7 +215,7 @@ export function radar(input: Input, width: number, height: number): Drawing | st
     return { x: cx + radius * share * Math.sin(t), y: cy - radius * share * Math.cos(t) };
   };
   const ring = (share: (i: number) => number) => `M${numeric.map((_, i) => at(i, share(i))).map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("L")}z`;
-  const spots = numeric.map((_, i) => at(i, Math.abs(list[0].values[i]) / scale.max));
+  const spots = numeric.map((_, i) => at(i, Math.max(0, list[0].values[i]) / scale.max));
   return {
     body: (read) => (
       <>
@@ -225,7 +236,7 @@ export function radar(input: Input, width: number, height: number): Drawing | st
           );
         })}
         {list.map((s, k) => (
-          <path key={k} className="hv-shape" style={{ "--hv-c": paint(s.name) } as object} d={ring((i) => Math.abs(s.values[i]) / scale.max)} />
+          <path key={k} className="hv-shape" style={{ "--hv-c": paint(s.name) } as object} d={ring((i) => Math.max(0, s.values[i]) / scale.max)} />
         ))}
         {list.length === 1 &&
           spots.map((p, i) => <circle key={i} className="hv-dot" style={{ "--hv-c": paint(list[0].name) } as object} cx={p.x} cy={p.y} r={read === i ? text * 0.45 : text * 0.32} />)}
@@ -239,5 +250,7 @@ export function radar(input: Input, width: number, height: number): Drawing | st
     label: word(locale, "several", { name: input.name, series: titles.map((t, i) => `${t} ${num.value(list[0].values[i])}`).join(", ") }),
     table: { head: [other.length ? columns[other[0]] : "", ...titles], rows: list.map((s) => [other.length ? s.name : "", ...s.values.map(num.value)]) },
     keys: list.length > 1 ? list.map((s) => ({ name: s.name, color: paint(s.name) })) : undefined,
+    note:
+      [left && word(locale, "left_out", { count: left }), rows.length < input.rows.length && word(locale, "more_rows", { shown: rows.length, total: input.rows.length })].filter(Boolean).join(" ") || undefined,
   };
 }

@@ -32,6 +32,37 @@ All notable changes to havn are documented in this file.
 
 ### Fixed
 
+- **Undo undoes.** Taking a widget or a tile off a dashboard, moving it or
+  changing it can be undone and done again in the engineer view, and a tile
+  comes back as it was in the simple view. Changes are saved in the order they
+  were made, so a slow one cannot overwrite a later one, and "Saved" stands
+  there only when everything is.
+- **Charts hold up to awkward numbers.** Numbers of twelve digits squeezed the
+  bars beside them to nothing, a ten-thousandth was written 0.000000 or 0, a
+  funnel of two hundred steps wrote its names on top of each other, a stacked
+  area of one row was empty, a loss counted as progress towards a profit, and
+  a gauge of a share always stood at nothing. A donut has a slice for each
+  month of a year, each in a colour of its own.
+- **A row per month and category is drawn as a line per category**, without
+  choosing the column that splits them. It was drawn as one line that jumped
+  between them.
+- **Number labels that are switched on are written** where the columns are
+  narrow. They were left out without a word.
+- **Errors in the simple view are written in the reader's language**, without
+  "Error (400)" in front, and a lost connection says that it was lost.
+- **`-- @pii` and the other lines at the top of a model work after a comment.**
+  Behind an ordinary comment they were ignored, and the column was not marked.
+- **Copy buttons copy on a server without a certificate.** Browsers keep the
+  clipboard from pages over plain http, and the buttons did nothing there.
+- **Pressing a table in the Query page's list with an empty editor writes a
+  query that runs.** Error messages about a query quote the query as it was
+  written and not the one havn wraps around it.
+- **An error in a script starts at the script's own line** and names files from
+  the project folder. The names in the output open the file at that line.
+- **A failed sync shows as failed at once** in the list of data sources.
+- **The buttons of a job are in view on a laptop**, and wide tables can be
+  scrolled sideways everywhere.
+- **A dashboard in the simple view holds 100 tiles.** It stopped at 24.
 - **A chart is the same picture in the engineer view and the simple view.** A
   donut picked in the engineer view was drawn as a pie in the simple view, and
   so it went for grouped, stacked, area, combo and other types: the simple
@@ -41,6 +72,20 @@ All notable changes to havn are documented in this file.
   over a saved answer lost its type when it was saved. Both views now draw with
   the same components, a chart that the numbers do not fit says what it is
   shown as, and a test compares every chart type and setting in the two.
+- **A report shows the charts of its dashboard.** The pictures in e-mails, PNG
+  and PDF files knew seven chart types: a stacked, grouped, combo or funnel
+  chart came as plain columns, a radar or gauge as a table, and an empty month
+  as a zero. Colors, axis limits, reference lines and number formats were
+  dropped. All 25 types are now drawn the way the dashboard draws them, and a
+  test holds both to the same list of numbers. Text boxes are in the PDF, which
+  has more than one widget on a page where they fit, tables say how many
+  columns there was no room for, and the PNG has every key figure and not the
+  first four. The numbers and dates of a column are written alike, where
+  "289615.0" could stand above "72,120.15". Reports from a project with the
+  simple view in Norwegian are in Norwegian.
+- **A small negative number that rounds to nothing is written 0.** It was
+  "-0", "-0.00" or "-$0". Progress towards a goal says 100 % when the goal is
+  reached; it did from 99.5 %.
 - **A donut with one slice keeps its hole**, and says whose slice it is.
 - **Clicking a bar or a column filters the dashboard in every chart** that has
   a name per mark. Charts of an answer with two numbers ignored the click.
@@ -103,6 +148,11 @@ All notable changes to havn are documented in this file.
 
 ### Changed
 
+- **A page is there when its link is pressed.** The next page is read while the
+  pointer rests on a link, the one before stays until it is ready, and going
+  back shows what was there. The list of dashboards takes a tenth of the time
+  it did, and the first page after a start no longer waits for the server to
+  warm up.
 - **Pages open without a loading text.** The code of every page is fetched
   while the browser is idle, and a page's data is asked for when the pointer
   or a finger reaches its link. What still takes a moment shows an outline

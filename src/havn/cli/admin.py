@@ -201,6 +201,7 @@ def serve(
     # uvicorn raises SIGTERM again once it has shut down. The default action
     # would end the process there, before the cleanup below.
     default_sigterm = signal.signal(signal.SIGTERM, _on_sigterm)
+    server_app.app.state.warm_up = True
     try:
         uvicorn.run(server_app.app, host=host, port=port, **forwarding)
     finally:

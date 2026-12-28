@@ -257,7 +257,7 @@ export default function ReportsPanel({ showConfirm }) {
                     <span>owner {r.owner}</span>
                   </div>
                   <div style={st.recipients} title={recipients.join(", ")}>
-                    {recipients.length ? recipients.join(", ") : <em>No recipients</em>}
+                    {recipients.length ? recipients.join(", ") : "No recipients"}
                   </div>
                 </div>
                 <div style={st.cardSide}>

@@ -24,6 +24,7 @@ export function LineagePanel({
         {Object.entries(columnLineage.columns || {}).map(([col, sources]) => (
           <div key={col}>
             <button
+              aria-pressed={highlightedColumn === col}
               onClick={() => setHighlightedColumn(highlightedColumn === col ? null : col)}
               style={{
                 ...styles.lineageColBtn,

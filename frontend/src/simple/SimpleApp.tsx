@@ -23,7 +23,8 @@ import ReportSetup from "./pages/ReportSetup";
 import Settings from "./pages/Settings";
 import Sources from "./pages/Sources";
 import Wizard from "./pages/Wizard";
-import { useRoute } from "./route";
+import { readBefore, useRoute } from "./route";
+import { readPage } from "./early";
 import { seen } from "./seen";
 import "./simple.css";
 import Waiting from "../Waiting";
@@ -111,8 +112,9 @@ function useMayEngineer(): boolean {
 }
 
 function Shell({ off }: { off: boolean }) {
-  const { t } = useCopy();
+  const { locale, t } = useCopy();
   const [bar, setBar] = useState<HTMLElement | null>(null);
+  useEffect(() => (off ? undefined : readBefore((url) => readPage(url, locale))), [off, locale]);
   const engineer = useMayEngineer();
   useEnterKey();
   return (

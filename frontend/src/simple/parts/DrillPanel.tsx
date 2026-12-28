@@ -35,7 +35,7 @@ function without(table: Drill, names: string[]): Drill {
 let sheets = 0;
 
 export default function DrillPanel({ at, load, onClose }: Props) {
-  const { locale, t } = useCopy();
+  const { locale, t, why } = useCopy();
   const title = useId();
   const [got, setGot] = useState<Drill | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -46,7 +46,7 @@ export default function DrillPanel({ at, load, onClose }: Props) {
     setError(null);
     load(at.params).then(
       (d) => !stopped && setGot(d),
-      (e) => !stopped && setError(e.message || ""),
+      (e) => !stopped && setError(why(e)),
     );
     return () => {
       stopped = true;

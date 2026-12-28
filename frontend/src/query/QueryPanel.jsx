@@ -459,6 +459,11 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
     }, 0);
   }
 
+  // With nothing written yet, a table's name alone is not a query: Run would only answer with a syntax error.
+  function insertTable(name) {
+    insertAtCursor(sqlRef.current.trim() ? name : fmt(`SELECT * FROM ${name}`));
+  }
+
   // Generate starter query suggestions from available tables
   function getSuggestions() {
     if (tables.length === 0) return [];
@@ -520,6 +525,7 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
             <SchemaSidebar
               tables={tables} waiting={!tablesKnown} tablesError={tablesError} onRetryTables={loadTables}
               onInsert={(text) => { insertAtCursor(text); setTablesOpen(false); }}
+              onInsertTable={(name) => { insertTable(name); setTablesOpen(false); }}
               maskingPolicies={maskingPolicies} onOpenModel={onOpenModel}
             />
           </div>
@@ -694,17 +700,17 @@ export default function QueryPanel({ addOutput, onOpenModel }) {
           {(results || explainResult) && (
             <div ref={resultTabsRef} style={{ display: "flex", gap: 0, borderBottom: "1px solid var(--havn-border)", padding: "0 12px" }}>
               {results && (
-                <button onClick={() => setViewMode("table")} style={{ padding: "6px 14px", fontSize: 12, fontWeight: 500, cursor: "pointer", background: "none", border: "none", borderBottom: viewMode === "table" ? "2px solid var(--havn-accent)" : "2px solid transparent", color: viewMode === "table" ? "var(--havn-accent)" : "var(--havn-text-secondary)" }}>
+                <button aria-pressed={viewMode === "table"} onClick={() => setViewMode("table")} style={{ padding: "6px 14px", fontSize: 12, fontWeight: 500, cursor: "pointer", background: "none", border: "none", borderBottom: viewMode === "table" ? "2px solid var(--havn-accent)" : "2px solid transparent", color: viewMode === "table" ? "var(--havn-accent)" : "var(--havn-text-secondary)" }}>
                   Table ({results.rows.length})
                 </button>
               )}
               {results && (
-                <button onClick={() => setViewMode("chart")} style={{ padding: "6px 14px", fontSize: 12, fontWeight: 500, cursor: "pointer", background: "none", border: "none", borderBottom: viewMode === "chart" ? "2px solid var(--havn-accent)" : "2px solid transparent", color: viewMode === "chart" ? "var(--havn-accent)" : "var(--havn-text-secondary)" }}>
+                <button aria-pressed={viewMode === "chart"} onClick={() => setViewMode("chart")} style={{ padding: "6px 14px", fontSize: 12, fontWeight: 500, cursor: "pointer", background: "none", border: "none", borderBottom: viewMode === "chart" ? "2px solid var(--havn-accent)" : "2px solid transparent", color: viewMode === "chart" ? "var(--havn-accent)" : "var(--havn-text-secondary)" }}>
                   Chart
                 </button>
               )}
               {explainResult && (
-                <button onClick={() => setViewMode("plan")} style={{ padding: "6px 14px", fontSize: 12, fontWeight: 500, cursor: "pointer", background: "none", border: "none", borderBottom: viewMode === "plan" ? "2px solid var(--havn-accent)" : "2px solid transparent", color: viewMode === "plan" ? "var(--havn-accent)" : "var(--havn-text-secondary)" }}>
+                <button aria-pressed={viewMode === "plan"} onClick={() => setViewMode("plan")} style={{ padding: "6px 14px", fontSize: 12, fontWeight: 500, cursor: "pointer", background: "none", border: "none", borderBottom: viewMode === "plan" ? "2px solid var(--havn-accent)" : "2px solid transparent", color: viewMode === "plan" ? "var(--havn-accent)" : "var(--havn-text-secondary)" }}>
                   Plan
                 </button>
               )}

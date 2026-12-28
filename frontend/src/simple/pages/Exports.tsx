@@ -7,6 +7,7 @@ import Heading from "../parts/Heading";
 import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
 import type { ExportCard, ExportList } from "../types";
+import { pageKey } from "../seen";
 import { useLoad } from "./useLoad";
 import { useStart } from "./useStart";
 
@@ -24,7 +25,7 @@ export function useStanding() {
 
 export default function Exports() {
   const { locale, t } = useCopy();
-  const { data, failure, reload } = useLoad<ExportList>(() => simple.exports(), [locale]);
+  const { data, failure, reload } = useLoad<ExportList>(() => simple.exports(), [locale], () => pageKey("exports", locale));
   const { start, starting, problem } = useStart(null);
   const standing = useStanding();
   if (!data) return <LoadState failure={failure} retry={reload} />;

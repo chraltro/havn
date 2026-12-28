@@ -7,6 +7,7 @@ import {
   chosenPeriod,
   choosePeriod,
   dashboardKey,
+  dropOthers,
   dashboards,
   readAhead,
   type Dashboard as DashboardData,
@@ -88,13 +89,13 @@ function AddTile({ list, on, add, id }: { list: DashboardList | null; on: string
 }
 
 export default function Dashboard({ id }: { id: string }) {
-  const { locale, t } = useCopy();
+  const { locale, t, why } = useCopy();
   const engineer = useEngineerLink();
   const narrow = useNarrow();
   const period = useRef(chosenPeriod(id));
   const [chosen, setChosen] = useState(period.current);
   const [waiting, setWaiting] = useState(false);
-  const { data, setData, failure, reload } = useLoad<DashboardData>(
+  const { data, setData, failure, reload, interrupt } = useLoad<DashboardData>(
     () => dashboards.get(id, period.current, locale),
     [id, locale],
     () => dashboardKey(id, period.current, locale),
@@ -105,7 +106,7 @@ export default function Dashboard({ id }: { id: string }) {
   const [starting, setStarting] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [said, setSaid] = useState("");
-  const [removed, setRemoved] = useState<{ tile: TileData; at: number } | null>(null);
+  const [removed, setRemoved] = useState<TileData | null>(null);
   const added = useRef<string | null>(null);
 
   // An empty dashboard has nothing to read, so it opens ready to be filled.
@@ -125,9 +126,9 @@ export default function Dashboard({ id }: { id: string }) {
   ahead.current = data;
   const shownPeriod = data?.period.id;
   useEffect(() => {
-    if (!ahead.current || !shownPeriod || updating || empty) return;
+    if (!ahead.current || !shownPeriod || updating || edit) return;
     return readAhead(ahead.current, locale);
-  }, [shownPeriod, updating, empty, locale]);
+  }, [shownPeriod, updating, edit, locale]);
   useProgress(updating, () => dashboards.progress(id), reload, (refresh) => setData((d) => d && { ...d, refresh }));
   // Said to whoever saw it start.
   const [fresh, setFresh] = useState(false);
@@ -146,20 +147,37 @@ export default function Dashboard({ id }: { id: string }) {
     el.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
   }, [data]);
 
-  /** Show the change at once, then save it. What could not be saved is taken back by loading again. */
+  /**
+   * Show the change at once, then save it. Changes are sent one after another,
+   * and the page is read again when the last has been: a reading asked for
+   * before a change would put the page back to how it was. What could not be
+   * saved is taken back by that reading.
+   */
+  const line = useRef<{ last: Promise<unknown>; waiting: number; read: boolean }>({ last: Promise.resolve(), waiting: 0, read: false });
   const save = useCallback(
     async (next: ((d: DashboardData) => DashboardData) | null, call: () => Promise<unknown>, again = false) => {
+      const all = line.current;
       setNote(null);
+      if (interrupt()) all.read = true;
       if (next) setData((d) => d && next(d));
+      all.waiting += 1;
+      const mine = all.last.then(call);
+      all.last = mine.catch(() => {});
       try {
-        await call();
-        if (again) await reload();
+        await mine;
+        if (again) all.read = true;
       } catch (e) {
-        setNote(t("dash.not_saved", { why: (e as Error).message }));
-        reload();
+        setNote(t("dash.not_saved", { why: why(e) }));
+        all.read = true;
       }
+      all.waiting -= 1;
+      if (all.waiting) return;
+      dropOthers(id, period.current, locale);
+      if (!all.read) return;
+      all.read = false;
+      await reload();
     },
-    [reload, setData, t],
+    [id, interrupt, locale, reload, setData, t],
   );
 
   if (!data) return <LoadState failure={failure} retry={reload} />;
@@ -202,8 +220,7 @@ export default function Dashboard({ id }: { id: string }) {
     rename: (tile, title) =>
       save(title ? tileNow(tile, { title, named: true }) : null, () => dashboards.changeTile(id, tile, { title }, locale), !title),
     remove(tile) {
-      const at = data.tiles.findIndex((x) => x.id === tile.id);
-      setRemoved(tile.source === "answer" ? { tile, at } : null);
+      setRemoved(tile);
       setSaid(t("tile.removed", { title: tile.title }));
       save((d) => ({ ...d, tiles: d.tiles.filter((x) => x.id !== tile.id) }), () => dashboards.removeTile(id, tile.id, locale));
     },
@@ -214,21 +231,15 @@ export default function Dashboard({ id }: { id: string }) {
   };
   const undo = () => {
     if (!removed) return;
-    const { tile, at } = removed;
     setRemoved(null);
-    const back = { answer: tile.answer!, form: tile.form as string, step: tile.step, size: tile.size, title: tile.named ? tile.title : "", at };
-    const put = async () => {
-      const { added } = await dashboards.add(id, back, locale);
-      if (tile.rows && added) await dashboards.changeTile(id, added, { rows: tile.rows }, locale);
-    };
-    save(null, put, true);
+    save(null, () => dashboards.restoreTile(id, removed.id, locale), true);
   };
   const remove = async () => {
     try {
       await dashboards.remove(id);
       navigate("/simple/d", { replace: true });
     } catch (e) {
-      setNote((e as Error).message);
+      setNote(why(e));
       setAsking(false);
     }
   };
@@ -241,7 +252,7 @@ export default function Dashboard({ id }: { id: string }) {
     try {
       await start("new_dashboard", locale, { dashboard: id, ask: { text } });
     } catch (e) {
-      setNote((e as Error).message);
+      setNote(why(e));
       setStarting(false);
     }
   };
@@ -253,7 +264,7 @@ export default function Dashboard({ id }: { id: string }) {
       await dashboards.refresh(id);
       setData((d) => d && { ...d, refresh: { ...d.refresh, running: true, done: 0, total: 0, failed: [] } });
     } catch (e) {
-      setNote(e instanceof StatusError && e.status === 409 ? t("answer.busy") : (e as Error).message);
+      setNote(e instanceof StatusError && e.status === 409 ? t("answer.busy") : why(e));
     }
   };
   const { refresh: load } = data;
@@ -265,7 +276,7 @@ export default function Dashboard({ id }: { id: string }) {
 
   const undoing = removed && edit && (
     <>
-      <span>{t("tile.removed", { title: removed.tile.title })}</span>
+      <span>{t("tile.removed", { title: removed.title })}</span>
       <Button small onClick={undo}>
         {t("tile.undo")}
       </Button>

@@ -1,3 +1,4 @@
+import { copyText } from "./clipboard";
 import React, { useCallback, useEffect, useState } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
@@ -33,16 +34,19 @@ function fmtDate(iso) {
 }
 
 function CopyButton({ text, label = "Copy" }) {
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState(null);
   return (
     <button
       type="button"
       style={st.secondary}
       onClick={() => {
-        navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1800); }).catch(() => {});
+        copyText(text).then((ok) => {
+          setDone(ok ? "Copied" : "Could not copy");
+          setTimeout(() => setDone(null), 1800);
+        });
       }}
     >
-      {done ? "Copied" : label}
+      {done ?? label}
     </button>
   );
 }

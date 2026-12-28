@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { biConnection, biState, biTables, copyText, downloadBiFile, powerBiPath, tableauPath, type BiConnection, type BiTable } from "../../bi";
+import { copyText } from "../../clipboard";
+import { biConnection, biState, biTables, downloadBiFile, powerBiPath, tableauPath, type BiConnection, type BiTable } from "../../bi";
 import { useCopy } from "../context";
 import ActionBar from "../parts/ActionBar";
 import Button, { ButtonLink } from "../parts/Button";
@@ -9,6 +10,7 @@ import LoadState from "../parts/LoadState";
 import Waiting from "../../Waiting";
 import Mark from "../parts/Mark";
 import type { StringId } from "../strings";
+import { pageKey } from "../seen";
 import { useLoad } from "./useLoad";
 
 /** More tables than this are too many to read through: the finished models stand first and the rest fold away. */
@@ -51,12 +53,13 @@ const DETAILS = ["server", "port", "database", "username"] as const;
 
 /** Where the numbers can be read from outside havn, and the one press that opens each tool on them. */
 export default function Connect() {
-  const { t } = useCopy();
-  const { data, failure, reload } = useLoad<BiConnection>(biConnection, []);
-  const tables = useLoad<BiTable[]>(biTables, []);
+  const { locale, t } = useCopy();
+  const { data, failure, reload } = useLoad<BiConnection>(biConnection, [], () => pageKey("connect", locale));
+  const tables = useLoad<BiTable[]>(biTables, [], () => pageKey("connect_tables", locale));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [refused, setRefused] = useState<string | null>(null);
   if (!data) return <LoadState failure={failure} retry={reload} />;
 
   const state = biState(data);
@@ -73,9 +76,11 @@ export default function Connect() {
     }
   };
   const copy = async (key: string, text: string, from: Element | null) => {
-    setCopied((await copyText(text, from as HTMLElement | null)) ? key : null);
+    const done = await copyText(text, from as HTMLElement | null);
+    setCopied(done ? key : null);
+    setRefused(done ? null : key);
   };
-  const said = (key: string, label: StringId) => t(copied === key ? "settings.copied" : label);
+  const said = (key: string, label: StringId) => t(copied === key ? "settings.copied" : refused === key ? "settings.copy_refused" : label);
 
   const all = tables.data ?? [];
   const finished = all.filter((x) => x.schema.toLowerCase() === "gold");

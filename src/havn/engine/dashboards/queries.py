@@ -54,47 +54,56 @@ def parse_json(val: Any) -> Any:
         return val
 
 
+_DASHBOARD = """
+    SELECT id, name, description, layout, filters, settings,
+           created_by, updated_by, created_at, updated_at, is_template
+    FROM _havn.dashboards
+"""
+_WIDGETS = """
+    SELECT id, widget_type, chart_type, title, sql_query, config,
+           position, filters, cache_ttl, sort_order, created_at,
+           source, source_ref, dashboard_id
+    FROM _havn.dashboard_widgets
+"""
+
+
 def load_dashboard(conn: duckdb.DuckDBPyConnection, dashboard_id: str) -> dict | None:
     """Load a dashboard row and its widgets (saved SQL included)."""
-    row = conn.execute(
-        """
-        SELECT id, name, description, layout, filters, settings,
-               created_by, updated_by, created_at, updated_at, is_template
-        FROM _havn.dashboards WHERE id = ?
-        """,
-        [dashboard_id],
-    ).fetchone()
+    row = conn.execute(f"{_DASHBOARD} WHERE id = ?", [dashboard_id]).fetchone()
     if not row:
         return None
-    widgets_raw = conn.execute(
-        """
-        SELECT id, widget_type, chart_type, title, sql_query, config,
-               position, filters, cache_ttl, sort_order, created_at,
-               source, source_ref
-        FROM _havn.dashboard_widgets
-        WHERE dashboard_id = ?
-        ORDER BY sort_order, created_at
-        """,
-        [dashboard_id],
-    ).fetchall()
-    widgets = [
-        {
-            "id": w[0],
-            "widget_type": w[1],
-            "chart_type": w[2],
-            "title": w[3],
-            "sql_query": w[4],
-            "config": parse_json(w[5]) or {},
-            "position": parse_json(w[6]) or {},
-            "filters": parse_json(w[7]) or [],
-            "cache_ttl": w[8] or 0,
-            "sort_order": w[9],
-            "created_at": w[10],
-            "source": w[11] or "sql",
-            "source_ref": w[12],
-        }
-        for w in widgets_raw
-    ]
+    widgets = conn.execute(f"{_WIDGETS} WHERE dashboard_id = ? ORDER BY sort_order, created_at", [dashboard_id])
+    return _dashboard(row, [_widget(w) for w in widgets.fetchall()])
+
+
+def load_all(conn: duckdb.DuckDBPyConnection) -> list[dict]:
+    """Every dashboard as :func:`load_dashboard` gives it, the first one made first. Templates are left out."""
+    rows = conn.execute(f"{_DASHBOARD} WHERE is_template IS NOT TRUE ORDER BY created_at, id").fetchall()
+    widgets: dict[str, list[dict]] = {}
+    for w in conn.execute(f"{_WIDGETS} ORDER BY sort_order, created_at").fetchall():
+        widgets.setdefault(w[13], []).append(_widget(w))
+    return [_dashboard(row, widgets.get(row[0], [])) for row in rows]
+
+
+def _widget(w: tuple) -> dict:
+    return {
+        "id": w[0],
+        "widget_type": w[1],
+        "chart_type": w[2],
+        "title": w[3],
+        "sql_query": w[4],
+        "config": parse_json(w[5]) or {},
+        "position": parse_json(w[6]) or {},
+        "filters": parse_json(w[7]) or [],
+        "cache_ttl": w[8] or 0,
+        "sort_order": w[9],
+        "created_at": w[10],
+        "source": w[11] or "sql",
+        "source_ref": w[12],
+    }
+
+
+def _dashboard(row: tuple, widgets: list[dict]) -> dict:
     return {
         "id": row[0],
         "name": row[1],

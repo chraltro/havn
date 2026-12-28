@@ -75,7 +75,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
     redo,
     canUndo,
     canRedo,
-    isDirty,
+    saving,
     lastSavedAt,
   } = useDashboard();
 
@@ -89,7 +89,6 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showFilterManager, setShowFilterManager] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [settingsDesc, setSettingsDesc] = useState("");
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showShareDialog, setShowShareDialog] = useState(false);
   const [temporalColumns, setTemporalColumns] = useState([]);
@@ -224,16 +223,16 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
     return () => document.removeEventListener("keydown", handler);
   }, [editMode, isFullscreen, showMoreMenu, undo, redo, canWrite]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Warn on unsaved changes before page unload
+  // Leaving while a change is on its way to the server may lose it.
   useEffect(() => {
-    if (!isDirty) return;
+    if (!saving) return;
     const handler = (e) => {
       e.preventDefault();
       e.returnValue = "";
     };
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
-  }, [isDirty]);
+  }, [saving]);
 
   function toggleFullscreen() {
     if (document.fullscreenElement) {
@@ -519,19 +518,18 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
             <h2
               style={st.dashName}
               onClick={editMode ? startEditName : undefined}
-              title={editMode ? `${dashboard.name} (click to rename)` : dashboard.name}
+              title={[editMode ? `${dashboard.name} (click to rename)` : dashboard.name, dashboard.updated_by && `edited by ${dashboard.updated_by}`].filter(Boolean).join(", ")}
             >
               {dashboard.name}
             </h2>
           )}
-          {/* Saved or not, with when and by whom on hover. */}
-          <span
-            style={st.saveIndicator}
-            title={[lastSavedAt ? `Last saved ${_relativeTime(lastSavedAt)}` : "Not yet saved", dashboard?.updated_by && `edited by ${dashboard.updated_by}`].filter(Boolean).join(", ")}
-          >
-            <span style={{ ...st.saveDot, background: isDirty ? "var(--havn-yellow, #e5c07b)" : "var(--havn-green, #98c379)" }} />
-            {isDirty ? "Unsaved" : "Saved"}
-          </span>
+          {/* Every change is saved as it is made; when the last one was, on hover. */}
+          {editMode && (
+            <span style={st.saveIndicator} title={lastSavedAt ? `Last saved ${_relativeTime(lastSavedAt)}` : "Changes are saved as you make them"}>
+              <span style={{ ...st.saveDot, background: saving ? "var(--havn-yellow, #e5c07b)" : "var(--havn-green, #98c379)" }} />
+              {saving ? "Saving" : "Saved"}
+            </span>
+          )}
         </div>
         <div className="havn-dash-tools" style={st.toolbarRight}>
           {/* The period, for widgets that follow one: saved answers, metrics, and SQL that names its date column. */}
@@ -580,13 +578,10 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
                 ...st.toolBtn,
                 ...(editMode && { background: "var(--havn-green, #16a34a)", color: "var(--havn-on-green)" }),
               }}
-              onClick={() => {
-                if (editMode) saveDashboard({});
-                setEditMode(!editMode);
-              }}
-              title={editMode ? "Save & exit edit mode (E)" : "Edit mode (E)"}
+              onClick={() => setEditMode(!editMode)}
+              title={editMode ? "Leave edit mode (E). Changes are saved already." : "Edit mode (E)"}
             >
-              {editMode ? "Save" : "Edit"}
+              {editMode ? "Done" : "Edit"}
             </button>
           )}
 
@@ -628,7 +623,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
                 {editMode && (
                   <>
                     <MenuItem onClick={() => { setShowMoreMenu(false); setShowFilterManager(true); }} title="Manage dashboard filters">Filters</MenuItem>
-                    <MenuItem onClick={() => { setShowMoreMenu(false); setSettingsDesc(dashboard?.description || ""); setShowSettings(true); }} title="Dashboard settings">Settings</MenuItem>
+                    <MenuItem onClick={() => { setShowMoreMenu(false); setShowSettings(true); }} title="Dashboard settings">Settings</MenuItem>
                   </>
                 )}
                 {canWrite && (
@@ -654,6 +649,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
         <div style={st.pageTabBar}>
           {pages.map(page => (
             <button
+              aria-current={currentPageId === page.id ? "page" : undefined}
               key={page.id}
               style={{
                 ...st.pageTab,
@@ -827,22 +823,21 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
             </div>
             <div style={st.settingsBody}>
               <label style={st.settingsLabel}>Name</label>
-              <input style={st.settingsInput} value={nameValue || dashboard?.name || ""} onChange={(e) => setNameValue(e.target.value)}
-                onBlur={() => { if (nameValue.trim() && nameValue !== dashboard?.name) saveDashboard({ name: nameValue.trim() }); }} />
+              <TypedField style={st.settingsInput} value={dashboard?.name || ""} required aria-label="Name" onSave={(name) => saveDashboard({ name })} />
 
               <label style={st.settingsLabel}>Description</label>
-              <textarea style={{ ...st.settingsInput, minHeight: 60, resize: "vertical" }} value={settingsDesc}
-                onChange={(e) => setSettingsDesc(e.target.value)}
-                onBlur={() => saveDashboard({ description: settingsDesc })}
+              <TypedField as="textarea" style={{ ...st.settingsInput, minHeight: 60, resize: "vertical" }} value={dashboard?.description || ""}
+                aria-label="Description"
+                onSave={(description) => saveDashboard({ description })}
                 placeholder="What does this dashboard show?" />
 
               <label style={st.settingsLabel}>Canvas color</label>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <input
-                  type="color"
+                <PickedColor
+                  aria-label="Canvas color"
                   value={dashboard?.settings?.canvasBgColor || "#1e1e2e"}
                   style={{ width: 36, height: 32, border: "1px solid var(--havn-border)", borderRadius: 4, padding: 1, cursor: "pointer", background: "none" }}
-                  onChange={(e) => saveDashboard({ settings: { ...dashboard.settings, canvasBgColor: e.target.value } })}
+                  onSave={(canvasBgColor) => saveDashboard({ settings: { ...dashboard.settings, canvasBgColor } })}
                 />
                 {dashboard?.settings?.canvasBgColor && (
                   <button
@@ -916,6 +911,42 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
 }
 
 // Page context menu (right-click on page tab)
+/** A text that is saved when it is left and has changed. Enter leaves a field of one line. */
+function TypedField({ as: As = "input", value, required, onSave, ...rest }) {
+  const [typed, setTyped] = useState(value);
+  useEffect(() => setTyped(value), [value]);
+  const leave = () => {
+    const text = typed.trim();
+    if (required && !text) return setTyped(value);
+    if (text !== value) onSave(text);
+  };
+  return (
+    <As
+      {...rest}
+      value={typed}
+      onChange={(e) => setTyped(e.target.value)}
+      onBlur={leave}
+      onKeyDown={(e) => { if (e.key === "Enter" && As === "input") e.currentTarget.blur(); }}
+    />
+  );
+}
+
+/** A colour that is saved when the picker is closed, not at every point the pointer passes in it. */
+function PickedColor({ value, onSave, ...rest }) {
+  const [picked, setPicked] = useState(value);
+  const ref = useRef(null);
+  const saveRef = useRef(onSave);
+  saveRef.current = onSave;
+  useEffect(() => setPicked(value), [value]);
+  useEffect(() => {
+    const input = ref.current;
+    const done = () => saveRef.current(input.value);
+    input.addEventListener("change", done);
+    return () => input.removeEventListener("change", done);
+  }, []);
+  return <input type="color" ref={ref} {...rest} value={picked} onChange={(e) => setPicked(e.target.value)} />;
+}
+
 function MenuItem({ onClick, title, children }) {
   return (
     <button

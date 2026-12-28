@@ -21,7 +21,7 @@ export function ScheduleText({ schedule: s }: { schedule: Schedule }) {
 
 /** Have the next report drafted by a job, or stop it. */
 export default function ReportSchedule({ report, onChange }: { report: Report; onChange: () => Promise<void> }) {
-  const { locale, t } = useCopy();
+  const { locale, t, why } = useCopy();
   const [day, setDay] = useState(10);
   const [hour, setHour] = useState(6);
   const [busy, setBusy] = useState(false);
@@ -33,7 +33,7 @@ export default function ReportSchedule({ report, onChange }: { report: Report; o
       await what();
       await onChange();
     } catch (e) {
-      setProblem((e as Error).message);
+      setProblem(why(e));
     } finally {
       setBusy(false);
     }

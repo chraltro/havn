@@ -250,12 +250,14 @@ export default function HistoryPanel({ onOpenFile }) {
         <div className="havn-run-filters" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
           <div style={styles.viewToggle}>
             <button
+              aria-pressed={viewMode === "grouped"}
               onClick={() => switchView("grouped")}
               style={viewMode === "grouped" ? styles.viewBtnActive : styles.viewBtn}
             >
               Grouped
             </button>
             <button
+              aria-pressed={viewMode === "all"}
               onClick={() => switchView("all")}
               style={viewMode === "all" ? styles.viewBtnActive : styles.viewBtn}
             >

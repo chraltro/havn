@@ -20,7 +20,8 @@ const DRAW: Record<ChartType, Draw> = {
   area: (i, w, h) => cartesian(i, "area", w, h),
   stacked: (i, w, h) => cartesian(i, "stacked", w, h),
   stacked100: (i, w, h) => cartesian(i, "stacked100", w, h),
-  stacked_area: (i, w, h) => cartesian(i, "stacked_area", w, h),
+  // One place has no area.
+  stacked_area: (i, w, h) => cartesian(i, i.rows.length === 1 ? "stacked" : "stacked_area", w, h),
   hbar: lyingBars,
   combo,
   waterfall,

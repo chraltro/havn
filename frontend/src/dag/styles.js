@@ -28,7 +28,7 @@ export const styles = {
   lineagePanelTitle: { fontSize: 12, fontWeight: 600, color: "var(--havn-accent)", fontFamily: "var(--havn-font-mono)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   lineagePanelLabel: { fontSize: 10, fontWeight: 600, color: "var(--havn-text-dim)", textTransform: "uppercase", letterSpacing: "0.6px", padding: "10px 12px 4px", direction: "ltr" },
   lineagePanelBody: { flex: 1, overflow: "auto", padding: "0 0 8px", direction: "ltr" },
-  lineageEmpty: { padding: "16px 12px", color: "var(--havn-text-dim)", fontSize: 11, fontStyle: "italic" },
+  lineageEmpty: { padding: "16px 12px", color: "var(--havn-text-dim)", fontSize: 11 },
   lineageColBtn: { display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", padding: "4px 12px", border: "none", cursor: "pointer", fontSize: 12, fontFamily: "var(--havn-font-mono)", fontWeight: 500, textAlign: "left" },
   lineageColArrow: { fontSize: 9, color: "var(--havn-text-dim)", flexShrink: 0, marginLeft: 4 },
   lineageSources: { padding: "2px 12px 6px 24px" },

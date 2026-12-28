@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Waiting from "./Waiting";
-import { biConnection, biState, copyText, downloadBiFile, openable, powerBiPath, tableauPath } from "./bi";
+import { copyText } from "./clipboard";
+import { biConnection, biState, downloadBiFile, openable, powerBiPath, tableauPath } from "./bi";
 import { useTr } from "./biConnectCopy";
 import FocusTrap from "./FocusTrap";
 
@@ -43,6 +44,7 @@ export default function BiConnectDialog({ table = null, tables = [], onClose }) 
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState("DirectQuery");
   const [copied, setCopied] = useState(null);
+  const [refused, setRefused] = useState(null);
   const choices = useMemo(() => openable(tables).map((t) => `${t.schema}.${t.name}`), [tables]);
   const [chosen, setChosen] = useState(table && choices.includes(table) ? table : "");
   const selected = chosen || choices[0] || "";
@@ -66,7 +68,9 @@ export default function BiConnectDialog({ table = null, tables = [], onClose }) 
   }
 
   async function copy(key, text, from) {
-    setCopied((await copyText(text, from)) ? key : null);
+    const done = await copyText(text, from);
+    setCopied(done ? key : null);
+    setRefused(done ? null : key);
   }
 
   function openTableau() {
@@ -169,7 +173,7 @@ export default function BiConnectDialog({ table = null, tables = [], onClose }) 
                   style={st.secondary}
                   onClick={() => copy("odata", connection.odata.url, document.getElementById("havn-bi-odata"))}
                 >
-                  {tr(copied === "odata" ? "Copied" : "Copy address")}
+                  {tr(copied === "odata" ? "Copied" : refused === "odata" ? "Text selected" : "Copy address")}
                 </button>
               </div>
               <div style={st.hint}>
@@ -192,7 +196,7 @@ export default function BiConnectDialog({ table = null, tables = [], onClose }) 
                       aria-label={tr("Copy the {what}", { what: tr(what) })}
                       onClick={(e) => copy(label, value(connection), e.currentTarget.previousElementSibling)}
                     >
-                      {tr(copied === label ? "Copied" : "Copy")}
+                      {tr(copied === label ? "Copied" : refused === label ? "Text selected" : "Copy")}
                     </button>
                   </div>
                 ))}

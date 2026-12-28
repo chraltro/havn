@@ -380,6 +380,7 @@ export default function TablesPanel({ selectedTable, onQueryTable, tables, waiti
             titleParts.push(`Sort by ${c.name}`);
             return (
               <button
+                aria-pressed={Boolean(isActive)}
                 key={c.name}
                 onClick={() => handleColumnClick(c.name)}
                 style={{

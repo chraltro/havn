@@ -21,7 +21,7 @@ function Contents({ card }: { card: DashboardCard }) {
 }
 
 export default function Dashboards() {
-  const { locale, t } = useCopy();
+  const { locale, t, why } = useCopy();
   const { data, failure, reload } = useLoad<DashboardList>(() => dashboards.list(locale), [locale], () => listKey(locale));
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -33,7 +33,7 @@ export default function Dashboards() {
       const made = await dashboards.create(t("dash.first_name"), null, locale);
       navigate(`/simple/d/${encodeURIComponent(made.id)}`);
     } catch (e) {
-      setNote((e as Error).message);
+      setNote(why(e));
       setBusy(false);
     }
   };
@@ -42,7 +42,7 @@ export default function Dashboards() {
     try {
       await start("new_dashboard", locale);
     } catch (e) {
-      setNote((e as Error).message);
+      setNote(why(e));
       setBusy(false);
     }
   };

@@ -121,7 +121,7 @@ describe("an answer", () => {
 
   it("names the lowest, and which number that is", () => {
     const top = { label: "Eide", value: 3.1, lowest: true, metric: "margin" };
-    expect(plain(headlineSentence("nb", head({ top }), ["customer_name", "margin"]))).toBe("40 kunder. Lavest er Eide med 3,10 %.");
+    expect(plain(headlineSentence("nb", head({ top }), ["customer_name", "margin"]))).toBe("40 kunder. Lavest er Eide med 3,1 %.");
     const other = head({ top: { ...top, metric: "income", value: 50, lowest: false }, picture: lowest });
     expect(plain(headlineSentence("nb", other, ["customer_name", "margin"]))).toContain("Salg: størst er Eide med 50.");
   });

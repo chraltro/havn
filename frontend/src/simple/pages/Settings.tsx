@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { useAuth } from "../../AuthContext";
+import { copyText } from "../../clipboard";
 import { simple, StatusError } from "../api";
 import { useCopy } from "../context";
 import { period, whole } from "../format";
@@ -12,6 +13,7 @@ import Heading from "../parts/Heading";
 import LoadState from "../parts/LoadState";
 import { navigate } from "../route";
 import type { Locale, May, Settings as Data } from "../types";
+import { pageKey } from "../seen";
 import { useLoad } from "./useLoad";
 
 const MAY: May[] = ["see", "ask", "connect"];
@@ -19,7 +21,7 @@ const MAY: May[] = ["see", "ask", "connect"];
 export default function Settings() {
   const { locale, t } = useCopy();
   const look = useLook();
-  const { data, failure, reload } = useLoad<Data>(() => simple.settings(), []);
+  const { data, failure, reload } = useLoad<Data>(() => simple.settings(), [], () => pageKey("settings", locale));
   const { authEnabled, currentUser, handleLogout } = useAuth();
   const signOut = () => {
     navigate("/simple", { replace: true });
@@ -69,7 +71,7 @@ export default function Settings() {
 }
 
 function OwnPassword() {
-  const { locale, t } = useCopy();
+  const { locale, t, why } = useCopy();
   const empty = { current: "", new: "" };
   const [passwords, setPasswords] = useState(empty);
   const [saved, setSaved] = useState(false);
@@ -86,7 +88,7 @@ function OwnPassword() {
       setSaved(true);
     } catch (e) {
       const fields = e instanceof StatusError ? e.body?.field_errors : undefined;
-      setErrors(fields ?? { form: (e as Error).message });
+      setErrors(fields ?? { form: why(e) });
     } finally {
       setBusy(false);
     }
@@ -154,11 +156,11 @@ function People({ data, onChange }: { data: Data; onChange: () => void }) {
 }
 
 function Invite({ onDone }: { onDone: () => void }) {
-  const { locale, t } = useCopy();
+  const { locale, t, why } = useCopy();
   const empty = { name: "", username: "", may: "ask" as May, simple_only: true };
   const [person, setPerson] = useState(empty);
   const [made, setMade] = useState<{ username: string; password: string } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"done" | "refused" | null>(null);
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const field = useRef<HTMLInputElement>(null);
@@ -168,20 +170,18 @@ function Invite({ onDone }: { onDone: () => void }) {
     setErrors({});
     try {
       setMade(await simple.invite(person, locale));
-      setCopied(false);
+      setCopied(null);
       setPerson(empty);
       onDone();
     } catch (e) {
       const fields = e instanceof StatusError ? e.body?.field_errors : undefined;
-      setErrors(fields ?? { form: (e as Error).message });
+      setErrors(fields ?? { form: why(e) });
     } finally {
       setBusy(false);
     }
   };
   const copy = async () => {
-    // Without a secure page there is no clipboard; the text is then selected for the reader's own keys.
-    field.current?.select();
-    await navigator.clipboard?.writeText(made!.password).then(() => setCopied(true), () => {});
+    setCopied((await copyText(made!.password, field.current)) ? "done" : "refused");
   };
 
   return (
@@ -245,7 +245,7 @@ function Invite({ onDone }: { onDone: () => void }) {
               <label htmlFor="sv-password">{t("settings.password")}</label>
               <input id="sv-password" ref={field} readOnly value={made.password} autoComplete="off" onFocus={(e) => e.target.select()} />
             </div>
-            <Button onClick={copy}>{t(copied ? "settings.copied" : "settings.copy")}</Button>
+            <Button onClick={copy}>{t(copied === "done" ? "settings.copied" : copied === "refused" ? "settings.copy_refused" : "settings.copy")}</Button>
           </div>
         </div>
       )}

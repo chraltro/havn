@@ -12,6 +12,7 @@ import ast
 import importlib.util
 import io
 import logging
+import os
 import re
 import threading
 import traceback
@@ -298,6 +299,24 @@ def _run_notebook_as_script(
     }
 
 
+def _traceback_of(e: BaseException, script_path: Path) -> str:
+    """The traceback from the script's own code on, with the project's files named from the project folder.
+
+    What havn did to start the script says nothing about what is wrong in it,
+    and a path from the project folder can be opened in the editor.
+    """
+    own = e.__traceback__
+    while own is not None and own.tb_frame.f_code.co_filename != str(script_path):
+        own = own.tb_next
+    if own is None and isinstance(e, SyntaxError):
+        lines = traceback.format_exception_only(type(e), e)
+    else:
+        lines = traceback.format_exception(type(e), e, own or e.__traceback__)
+    root = next((d for d in script_path.parents if (d / "project.yml").is_file()), None)
+    text = "".join(lines)
+    return text.replace(f'File "{root}{os.sep}', 'File "') if root else text
+
+
 def run_script(
     conn: duckdb.DuckDBPyConnection,
     script_path: Path,
@@ -566,7 +585,7 @@ def _run_script_body(
             }
         if sup["error"] is not None:
             e = sup["error"]
-            error_msg = "".join(traceback.format_exception(type(e), e, e.__traceback__))
+            error_msg = _traceback_of(e, script_path)
             log_run(conn, script_type, script_path.name, "error", duration_ms, error=str(e), log_output=error_msg, pipeline_run_id=pipeline_run_id)
             console.print(f"  [red]fail[/red] {label}: {e}")
             if use_circuit_breaker:
@@ -658,9 +677,8 @@ def _run_script_body(
     if sup["error"] is not None:
         e = sup["error"]
         duration_ms = int(sup["elapsed"] * 1000)
-        error_msg = traceback.format_exception(type(e), e, e.__traceback__)
-        error_str = "".join(error_msg)
-        log_output = stdout_capture.getvalue() + stderr_capture.getvalue() + "\n" + error_str
+        log_output = (stdout_capture.getvalue() + stderr_capture.getvalue()).rstrip("\n")
+        log_output += ("\n\n" if log_output else "") + _traceback_of(e, script_path)
 
         from havn.engine.deps import augment_import_error
         log_output = augment_import_error(log_output, e)

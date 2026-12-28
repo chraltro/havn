@@ -464,7 +464,7 @@ export function fmtMetric(v, locale) {
   if (Math.abs(v) >= 1e4) {
     return new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(v);
   }
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(v);
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 2, signDisplay: "negative" }).format(v);
 }
 
 function MetricRow({ m }) {

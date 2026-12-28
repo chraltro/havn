@@ -7,7 +7,6 @@ export function openTile(href: string | null | undefined) {
     if (!href || e.defaultPrevented || e.metaKey || e.ctrlKey) return;
     if ((e.target as HTMLElement).closest("a, button, input, select, .sv-table-scroll")) return;
     if (window.getSelection?.()?.toString()) return;
-    navigate(href);
-    window.scrollTo?.(0, 0);
+    navigate(href, { top: true });
   };
 }

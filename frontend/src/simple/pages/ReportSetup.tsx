@@ -69,7 +69,7 @@ function Describe({ busy, onSend }: { busy: boolean; onSend: (text: string) => v
 }
 
 function Form({ id, first }: { id: string | null; first: ReportChoices }) {
-  const { locale, t } = useCopy();
+  const { locale, t, why } = useCopy();
   const [value, setValue] = useState(first);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -83,7 +83,7 @@ function Form({ id, first }: { id: string | null; first: ReportChoices }) {
       await what();
       window.scrollTo?.(0, 0);
     } catch (e) {
-      setNote((e as Error).message);
+      setNote(why(e));
       setBusy(false);
     }
   };

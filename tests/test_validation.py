@@ -28,6 +28,18 @@ class TestValidation:
         errors = validate_models(db, models)
         assert len(errors) == 0
 
+    def test_a_directive_behind_a_comment_is_pointed_out(self, transform_dir):
+        (transform_dir / "bronze" / "people.sql").write_text(textwrap.dedent("""\
+            @config materialized=table
+            -- @pii email
+            --@assert row_count > 0
+            -- @pii phone
+            -- reach me @config or @pii in the chat
+            SELECT 'a@b.no' AS email
+        """))
+        found = validate_models(None, discover_models(transform_dir))
+        assert [(e.severity, e.message.split("`")[1]) for e in found] == [("warning", "-- @pii"), ("warning", "-- @assert")]
+
     def test_validate_bad_sql(self, transform_dir):
         (transform_dir / "bronze" / "bad.sql").write_text(textwrap.dedent("""\
             -- config: materialized=table, schema=bronze

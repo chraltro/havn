@@ -99,6 +99,7 @@ export default function DiffPanel({ api, addOutput }) {
         <div style={segStyles.group}>
           {MODES.map((m) => (
             <button
+              aria-pressed={mode === m.id}
               key={m.id}
               onClick={() => { setMode(m.id); setSelectedModel(null); setModelFilter(""); }}
               style={mode === m.id ? segStyles.btnActive : segStyles.btn}

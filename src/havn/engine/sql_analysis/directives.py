@@ -79,6 +79,14 @@ _META_PREFIXES = (
 )
 
 
+_COMMENTED = re.compile(r"^--[ \t]*(@(?:" + "|".join(p[1:] for p in _META_PREFIXES if p.startswith("@")) + r"))\b", re.MULTILINE)
+
+
+def commented_directives(sql: str) -> list[str]:
+    """The directives in ``sql`` that stand behind ``--``, and so do nothing: each once, as written."""
+    return list(dict.fromkeys(_COMMENTED.findall(sql)))
+
+
 def _search_patterns(patterns: tuple[re.Pattern, ...], sql: str) -> re.Match | None:
     """Try multiple patterns in order, returning the first match."""
     for p in patterns:

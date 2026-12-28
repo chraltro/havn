@@ -1,7 +1,7 @@
 import { along, analyzeColumns, numberIn } from "./columns";
 import { number } from "./format";
 import type { Drawing, Stop } from "./Frame";
-import { cut, inside, pairs, roles, wedge, wide, widest, type Box, type Input } from "./plot";
+import { cut, inside, pairs, roles, wedge, wide, widest, within, type Box, type Input } from "./plot";
 import { inkMixed, inkOn } from "./style";
 import type { Cell } from "./types";
 import { word } from "./words";
@@ -16,20 +16,26 @@ interface Part {
   raw?: Cell;
 }
 
-const percent = (input: Input, v: number) => number(input.locale, v, { style: "percent", maximumFractionDigits: v && Math.abs(v) < 0.1 ? 1 : 0 });
+const percent = (input: Input, v: number) => (v > 0 && v < 0.0005 ? "<" : "") + number(input.locale, v > 0 && v < 0.0005 ? 0.001 : v, { style: "percent", maximumFractionDigits: v && Math.abs(v) < 0.1 ? 1 : 0 });
 
 /** One number per name, or what is missing. A number below zero is no part of a whole, and is counted instead. */
-function parts(input: Input): { list: Part[]; left: number; label: number; value: number } | string {
+function parts(input: Input, room = Infinity): { list: Part[]; left: number; label: number; value: number } | string {
   const found = pairs(input);
   if (!found) return word(input.locale, "need", { what: word(input.locale, "need_number") });
-  const names = along(input.locale, input.cols[found.label], input.rows, input.config, word(input.locale, "none"));
-  const all = input.rows.map((r, i) => ({ name: found.label === found.value ? input.columns[found.value] : names.full[i], raw: names.raw[i], value: numberIn(r[found.value]) ?? 0 }));
+  const column = input.cols[found.label];
+  const names = within(along(input.locale, column, input.rows, input.config, word(input.locale, "none")), column, room, input.text);
+  const rows = input.rows.map((r, i) => ({ name: found.label === found.value ? input.columns[found.value] : names.full[i], raw: names.raw[i], value: numberIn(r[found.value]) ?? 0 }));
+  // Rows with the same name are one part: two that look the same say nothing apart.
+  const byName = new Map<string, Part>();
+  for (const r of rows) byName.set(r.name, byName.has(r.name) ? { ...r, value: byName.get(r.name)!.value + r.value } : r);
+  const all = [...byName.values()];
   const list = all.filter((p) => p.value > 0);
   if (!list.length) return word(input.locale, "no_data");
   return { list, left: all.filter((p) => p.value < 0).length, ...found };
 }
 
-const MOST = 9;
+/** A slice per month of a year. */
+const MOST = 12;
 
 /** Shares of a whole. The names stand beside the ring with their numbers, so no slice has to hold text. */
 export function pie(input: Input, width: number, height: number, hole: boolean): Drawing | string {
@@ -44,7 +50,13 @@ export function pie(input: Input, width: number, height: number, hole: boolean):
   }
   const total = list.reduce((t, p) => t + p.value, 0);
   const paint = input.paint(list.filter((p) => p.raw !== undefined).map((p) => p.name));
-  const colors = list.map((p) => (list.length === 1 ? "var(--havn-accent)" : p.raw === undefined ? "var(--hv-rest)" : paint(p.name)));
+  // Past the colours there are, the same again and lighter. Grey is for what the rest come to.
+  let past = 0;
+  const own = (name: string) => {
+    const color = paint(name);
+    return color === "var(--hv-rest)" ? `color-mix(in srgb, var(--hv-${(past++ % 8) + 1}) 50%, var(--hv-page))` : color;
+  };
+  const colors = list.map((p) => (list.length === 1 ? "var(--havn-accent)" : p.raw === undefined ? "var(--hv-rest)" : own(p.name)));
   const outer = Math.max(8, Math.min(width, height) / 2 - 4);
   const inner = hole ? outer * 0.64 : 0;
   const [cx, cy] = [width / 2, height / 2];
@@ -186,14 +198,17 @@ export function treemap(input: Input, width: number, height: number): Drawing | 
 /** What is left after each step, in the order of the rows. */
 export function funnel(input: Input, width: number, height: number): Drawing | string {
   const { locale, num, text, config } = input;
-  const found = parts(input);
+  const found = parts(input, width * 0.4);
   if (typeof found === "string") return found;
-  const { list } = found;
+  // Steps with less room than their name takes would be written on top of each other.
+  const list = found.list.slice(0, Math.max(1, Math.floor(height / (text * 1.25))));
   const most = Math.max(...list.map((p) => p.value));
   const color = input.paint([input.columns[found.value]])(input.columns[found.value]);
   const left = Math.min(widest(list.map((p) => p.name), text), width * 0.4) + 12;
   const shares = list.map((p) => percent(input, p.value / list[0].value));
-  const numbers = list.map((p) => num.value(p.value));
+  const whole = list.map((p) => num.value(p.value));
+  // Twenty digits beside every bar leave no room for the bars; the pointer gives the number in full.
+  const numbers = widest(whole, text) > (width - left) * 0.3 ? list.map((p) => num.axis(p.value)) : whole;
   const lengths = (room: number) => list.map((p) => Math.max(2, (p.value / most) * room));
   let right = widest(shares, text) + 12;
   let room = Math.max(1, width - left - right);
@@ -242,7 +257,9 @@ export function funnel(input: Input, width: number, height: number): Drawing | s
     find: (_, py) => Math.max(0, Math.min(list.length - 1, Math.floor(py / band))),
     label: word(locale, "several", { name: input.name || input.columns[found.value], series: list.map((p, i) => `${p.name} ${num.value(p.value)} (${shares[i]})`).join(", ") }),
     table: { head: [input.columns[found.label], input.columns[found.value], word(locale, "of_first")], rows: list.map((p, i) => [p.name, num.value(p.value), shares[i]]) },
-    note: found.left ? word(locale, "left_out", { count: found.left }) : undefined,
+    note:
+      [found.left && word(locale, "left_out", { count: found.left }), list.length < found.list.length && word(locale, "more_rows", { shown: list.length, total: found.list.length })].filter(Boolean).join(" ") ||
+      undefined,
   };
 }
 
@@ -266,7 +283,8 @@ export function heatmap(input: Input, width: number, height: number): Drawing | 
   const axis = (column: number) => {
     const list = [...new Map(rows.map((r) => [String(r[column] ?? ""), r[column]])).entries()];
     const cells = list.map(([, v]) => [v]);
-    const a = along(locale, analyzeColumns([input.columns[column]], cells)[0], cells, config, word(locale, "none"));
+    const shape = analyzeColumns([input.columns[column]], cells)[0];
+    const a = within(along(locale, shape, cells, config, word(locale, "none")), shape, width * 0.3, text);
     return { at: new Map(list.map(([k], i) => [k, i])), full: a.full, tick: (i: number) => a.tick(i, i ? i - 1 : undefined) };
   };
   const [up, over] = [axis(found.from), axis(found.to)];
@@ -307,7 +325,7 @@ export function heatmap(input: Input, width: number, height: number): Drawing | 
       <>
         {ticks.map((t, i) =>
           i % every ? null : (
-            <text key={i} x={left + w * (i + 0.5)} y={top - text * 0.6} textAnchor="middle">
+            <text key={i} x={Math.min(left + w * (i + 0.5), width - wide(cut(t, w * every, text), text) / 2)} y={top - text * 0.6} textAnchor="middle">
               {cut(t, w * every, text)}
             </text>
           ),
@@ -371,9 +389,10 @@ export function sankey(input: Input, width: number, height: number): Drawing | s
   const { locale, num, text, rows } = input;
   const found = flow(input);
   if (!found) return word(locale, "need", { what: word(locale, "need_flow") });
-  const links = rows.flatMap((r) => {
+  const [from, to] = [found.from, found.to].map((c) => within(along(locale, input.cols[c], rows, input.config, word(locale, "none")), input.cols[c], width * 0.24, text));
+  const links = rows.flatMap((r, i) => {
     const value = numberIn(r[found.value]) ?? 0;
-    return value > 0 ? { from: String(r[found.from] ?? word(locale, "none")), to: String(r[found.to] ?? word(locale, "none")), value } : [];
+    return value > 0 ? { from: from.full[i], to: to.full[i], value } : [];
   });
   if (!links.length) return word(locale, "no_data");
   const steps = new Map<string, number>();
@@ -421,6 +440,11 @@ export function sankey(input: Input, width: number, height: number): Drawing | s
       y += n.h + gap;
     }
   });
+  // The largest are named first; one that would be written across another is left to the pointer.
+  const written = new Set<Node>();
+  for (const layer of layers)
+    for (const n of [...layer].sort((p, q) => q.size - p.size))
+      if (!layer.some((m) => written.has(m) && Math.abs(m.y + m.h / 2 - n.y - n.h / 2) < text * 1.1)) written.add(n);
   const paint = input.paint([...new Set(drawn.map((l) => l.from))]);
   const used = new Map<string, number>();
   const take = (key: string, h: number) => {
@@ -456,9 +480,11 @@ export function sankey(input: Input, width: number, height: number): Drawing | s
           return (
             <g key={i}>
               <rect x={n.x} y={n.y} width={thick} height={Math.max(1, n.h)} rx={2} style={{ fill: n.out ? paint(n.name) : "var(--hv-ink)" }} />
-              <text x={end || n.depth ? n.x + thick + 6 : n.x - 6} y={n.y + n.h / 2} dy="0.32em" textAnchor={n.depth ? "start" : "end"} className={n.depth && !end ? "hv-name hv-halo" : "hv-name"}>
-                {cut(n.name, end ? after - 6 : n.depth ? width : before - 6, text)}
-              </text>
+              {written.has(n) && (
+                <text x={end || n.depth ? n.x + thick + 6 : n.x - 6} y={n.y + n.h / 2} dy="0.32em" textAnchor={n.depth ? "start" : "end"} className={n.depth && !end ? "hv-name hv-halo" : "hv-name"}>
+                  {cut(n.name, end ? after - 6 : n.depth ? width : before - 6, text)}
+                </text>
+              )}
             </g>
           );
         })}

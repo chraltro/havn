@@ -34,6 +34,7 @@ export const NB = {
   "There are no tables to open yet.": "Det er ingen tabeller å åpne ennå.",
   "OData address": "OData-adresse",
   "Copy address": "Kopier adressen",
+  "Text selected": "Teksten er merket",
   "In Excel: Data, Get Data, From Other Sources, From OData Feed. Paste the address, choose Basic and sign in.":
     "I Excel: Data, Hent data, Fra andre kilder, Fra OData-feed. Lim inn adressen, velg Grunnleggende og logg inn.",
   "Any PostgreSQL client": "Alle PostgreSQL-klienter",

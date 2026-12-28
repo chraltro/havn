@@ -1,3 +1,4 @@
+import { copyText } from "./clipboard";
 import React, { useState, useEffect, useCallback } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
@@ -84,13 +85,10 @@ export default function BranchDataChanges({ addOutput }) {
 
   async function copyMarkdown() {
     if (!report?.markdown) return;
-    try {
-      await navigator.clipboard.writeText(report.markdown);
+    if (await copyText(report.markdown)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
-    } catch {
-      addOutput?.("warn", "Could not copy to the clipboard");
-    }
+    } else addOutput?.("warn", "Could not copy to the clipboard");
   }
 
   if (!status) {

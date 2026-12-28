@@ -230,6 +230,45 @@ def box(i, w=8, h=5, x=1, y=1, page=None):
     return {"id": i, "position": {"x": x, "y": y, "w": w, "h": h}, "config": {"page_id": page} if page else {}}
 
 
+def test_a_removed_tile_comes_back_as_it_was(c):
+    d = made(c, "margin", "revenue", "owed")
+    tile = seen(c, d)["tiles"][1]
+    at = f"/api/simple/dashboards/{d}/tiles/{tile['id']}"
+    ok(c.patch(at, json={"form": "column", "look": {"colour": "#ff0000", "values": True}, "title": "In"}))
+    was = seen(c, d)
+    raw = {w["id"]: w for w in ok(c.get(f"/api/dashboards/{d}"))["widgets"]}[tile["id"]]
+    ok(c.delete(at))
+    assert len(seen(c, d)["tiles"]) == 2
+    ok(c.post(f"{at}/restore"))
+    now = seen(c, d)
+    assert [(t["id"], t["form"], t["title"], t.get("look")) for t in now["tiles"]] == [
+        (t["id"], t["form"], t["title"], t.get("look")) for t in was["tiles"]]
+    back = {w["id"]: w for w in ok(c.get(f"/api/dashboards/{d}"))["widgets"]}[tile["id"]]
+    assert (back["config"], back["position"]) == (raw["config"], raw["position"])
+    assert c.post(f"{at}/restore").status_code == 404
+
+
+def test_the_editor_puts_a_deleted_widget_back_under_its_id(c):
+    d = made(c, "revenue")
+    w = ok(c.get(f"/api/dashboards/{d}"))["widgets"][0]
+    at = f"/api/dashboards/{d}/widgets"
+    ok(c.delete(f"{at}/{w['id']}"))
+    fields = ("id", "widget_type", "chart_type", "title", "sql_query", "config", "position", "filters", "cache_ttl",
+              "sort_order", "source", "source_ref")
+    sent = {k: w.get(k) for k in fields}
+    ok(c.post(at, json=sent))
+    back = ok(c.get(f"/api/dashboards/{d}"))["widgets"][0]
+    assert {k: back.get(k) for k in fields} == sent
+    assert c.post(at, json=sent).status_code == 400
+    assert c.post(at, json={**sent, "id": "x"}).status_code == 422
+
+    # A widget of its own SQL that showed an answer before goes back to it, with nothing left of the SQL.
+    ok(c.put(f"{at}/{w['id']}", json={"source": "sql", "sql_query": "SELECT 1 AS n", "chart_type": "bar"}))
+    ok(c.put(f"{at}/{w['id']}", json={k: w.get(k) for k in ("source", "source_ref", "sql_query", "chart_type")}))
+    back = ok(c.get(f"/api/dashboards/{d}"))["widgets"][0]
+    assert {k: back.get(k) for k in fields} == sent
+
+
 def test_tiles_are_laid_out_row_by_row():
     places = store.lay_out([box("a", 16), box("b", 8), box("c", 16, h=7), box("d", 16), box("e")])
     assert {k: (p["x"], p["y"]) for k, p in places.items()} == {

@@ -325,6 +325,7 @@ function AppContent() {
             <div ref={subTabsRef} className="havn-subtabs" style={styles.subTabBar} data-havn-hint="tab-bar" data-havn-guide="sub-tab-bar">
               {subTabs.map((tab) => (
                 <button
+                  aria-current={shownTab === tab ? "page" : undefined}
                   key={tab}
                   data-havn-tab=""
                   data-havn-active={shownTab === tab ? "true" : "false"}

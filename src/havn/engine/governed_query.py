@@ -225,9 +225,17 @@ def _unwrap_error_context(message: str, wrapped: str, original: str) -> str:
     A failing query is reported against the paging wrapper, so the error
     quoted ``SELECT * FROM (`` in front of the user's own first line, and the
     caret under it was shifted by as much. Both are taken back out.
+
+    SQL that does not parse is parsed again on its own: inside the wrapper an
+    unfinished query is reported at the wrapper's closing parenthesis.
     """
     if wrapped == original or not wrapped.startswith(_WRAP_PREFIX):
         return message
+    if message.startswith("Parser Error"):
+        try:
+            duckdb.extract_statements(original)
+        except duckdb.ParserException as e:
+            return str(e)
     lines = message.split("\n")
     out: list[str] = []
     i = 0

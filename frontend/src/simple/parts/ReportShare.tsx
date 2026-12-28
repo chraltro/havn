@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { copyText } from "../../clipboard";
 import { simple } from "../api";
 import { useCopy } from "../context";
 import { dateText } from "../format";
@@ -10,11 +11,11 @@ export const SHARE_ID = "sv-share";
 
 /** Make a link to the prepared report, and take back one that was made. */
 export default function ReportShare({ report, onChange }: { report: Report; onChange: () => Promise<void> }) {
-  const { locale, t } = useCopy();
+  const { locale, t, why } = useCopy();
   const { sharing, links } = report;
   const [days, setDays] = useState(sharing.days.includes(30) ? 30 : sharing.days[0]);
   const [made, setMade] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"done" | "refused" | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -26,7 +27,7 @@ export default function ReportShare({ report, onChange }: { report: Report; onCh
       await what();
       await onChange();
     } catch (e) {
-      setProblem((e as Error).message);
+      setProblem(why(e));
     } finally {
       setBusy(false);
     }
@@ -35,12 +36,10 @@ export default function ReportShare({ report, onChange }: { report: Report; onCh
     run(async () => {
       const got = await simple.shareReport(report.id, days);
       setMade(got.url ?? window.location.origin + got.path);
-      setCopied(false);
+      setCopied(null);
     });
   const copy = async () => {
-    // Without a secure page there is no clipboard; the text is then selected for the reader's own keys.
-    field.current?.select();
-    await navigator.clipboard?.writeText(made!).then(() => setCopied(true), () => {});
+    setCopied((await copyText(made!, field.current)) ? "done" : "refused");
   };
   const revoke = (id: string, hint: string) =>
     run(async () => {
@@ -85,7 +84,7 @@ export default function ReportShare({ report, onChange }: { report: Report; onCh
               </label>
               <input id="sv-share-new" ref={field} readOnly value={made} onFocus={(e) => e.target.select()} />
             </div>
-            <Button onClick={copy}>{t(copied ? "share.copied" : "share.copy")}</Button>
+            <Button onClick={copy}>{t(copied === "done" ? "share.copied" : copied === "refused" ? "settings.copy_refused" : "share.copy")}</Button>
           </div>
         </div>
       )}

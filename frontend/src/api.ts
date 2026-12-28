@@ -829,9 +829,18 @@ function takeAhead(path: string): Promise<unknown> | undefined {
   return waiting && Date.now() - waiting.at < READ_AHEAD_MS ? waiting.got : undefined;
 }
 
+/** Called around every request that may change something: what was read before it may no longer be so. */
+export const onWrite = new Set<() => void>([() => ahead.clear()]);
+
 export async function request<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
-  if (options.method && options.method.toUpperCase() !== "GET") ahead.clear(); // what was read is from before the change
-  else if (!options.signal && !options.accept) {
+  if (!options.method || options.method.toUpperCase() === "GET") return asked<T>(path, options);
+  const tell = () => onWrite.forEach((f) => f());
+  tell();
+  return asked<T>(path, options).finally(tell);
+}
+
+async function asked<T>(path: string, options: RequestOptions): Promise<T> {
+  if (!options.signal && !options.accept && (!options.method || options.method.toUpperCase() === "GET")) {
     const early = takeAhead(path);
     if (early) {
       try {

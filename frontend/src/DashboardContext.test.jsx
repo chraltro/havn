@@ -4,6 +4,8 @@ import { render, screen, act } from "@testing-library/react";
 
 const getDashboard = vi.fn();
 const updateDashboard = vi.fn();
+const addWidget = vi.fn();
+const updateWidgetPositions = vi.fn();
 const deleteWidget = vi.fn();
 const updateWidget = vi.fn();
 const queryDashboardBatch = vi.fn();
@@ -12,6 +14,8 @@ vi.mock("./api", () => ({
   api: {
     getDashboard: (...a) => getDashboard(...a),
     updateDashboard: (...a) => updateDashboard(...a),
+    addWidget: (...a) => addWidget(...a),
+    updateWidgetPositions: (...a) => updateWidgetPositions(...a),
     deleteWidget: (...a) => deleteWidget(...a),
     updateWidget: (...a) => updateWidget(...a),
     queryDashboardBatch: (...a) => queryDashboardBatch(...a),
@@ -20,6 +24,7 @@ vi.mock("./api", () => ({
 
 const { DashboardProvider, useDashboard } = await import("./DashboardContext");
 
+const CHART = { id: "w2", widget_type: "chart", title: "Sales", sql_query: "SELECT 1", config: {}, position: { x: 1, y: 3, w: 6, h: 4 } };
 const DASH = {
   id: "d1", name: "Sales", description: "", layout: {}, filters: [], settings: {},
   widgets: [{ id: "w1", widget_type: "text", title: "Note", config: {}, position: { x: 1, y: 1, w: 6, h: 2 } }],
@@ -46,7 +51,6 @@ beforeEach(() => {
 });
 
 describe("asking for the widgets' data", () => {
-  const CHART = { id: "w2", widget_type: "chart", title: "Sales", sql_query: "SELECT 1", config: {}, position: { x: 1, y: 3, w: 6, h: 4 } };
   const later = () => act(() => new Promise((done) => setTimeout(done, 400)));
 
   it("leaves a dashboard that has just opened to its widgets, and asks for all of them when a filter changes", async () => {
@@ -106,23 +110,62 @@ describe("asking for the widgets' data", () => {
 });
 
 describe("undo", () => {
-  it("says a widget change can't be undone instead of pretending to restore it", async () => {
+  const asSaved = () => {
+    addWidget.mockImplementation((_id, w) => Promise.resolve({ ...w, id: w.id ?? "new" }));
+    updateWidget.mockImplementation((_id, wid, u) => Promise.resolve({ id: wid, ...u }));
+  };
+
+  it("brings a deleted widget back as it was, under its own id, and deletes it again", async () => {
+    asSaved();
     await open();
+    const was = ctx.dashboard.widgets[0];
     await act(() => ctx.removeWidget("w1"));
-    expect(ctx.canUndo).toBe(true);
-
-    await act(() => ctx.undo());
-
-    // PUT /api/dashboards has no widgets field: nothing may claim to bring the widget back.
-    expect(updateDashboard).not.toHaveBeenCalled();
     expect(ctx.dashboard.widgets).toEqual([]);
-    expect(screen.getByRole("status")).toHaveTextContent("can't be undone");
-    expect(ctx.canUndo).toBe(false);
+    await act(() => ctx.undo());
+    expect(addWidget.mock.lastCall[1]).toMatchObject({ id: "w1", widget_type: was.widget_type, config: was.config ?? null, position: was.position ?? null });
+    expect(ctx.dashboard.widgets.map((w) => w.id)).toEqual(["w1"]);
+    expect([ctx.canUndo, ctx.canRedo]).toEqual([false, true]);
+    await act(() => ctx.redo());
+    expect(ctx.dashboard.widgets).toEqual([]);
+    expect([ctx.canUndo, ctx.canRedo]).toEqual([true, false]);
   });
 
-  it("writes back only dashboard fields, keeping the widgets and views saved since", async () => {
+  it("takes changes to widgets back in turn: a move, an edit and an added one", async () => {
+    asSaved();
+    getDashboard.mockResolvedValue({ ...structuredClone(DASH), widgets: [{ ...CHART, title: "Before", position: { x: 1, y: 1, w: 6, h: 4 } }] });
     await open();
-    await act(() => ctx.saveDashboard({ name: "Revenue" }));
+    await act(() => ctx.updatePositions([{ id: "w2", position: { x: 7, y: 1, w: 6, h: 4 } }]));
+    await act(() => ctx.updateWidget("w2", { title: "After" }));
+    await act(() => ctx.addWidget({ widget_type: "text", position: { x: 1, y: 9, w: 6, h: 2 } }));
+    expect(ctx.dashboard.widgets).toHaveLength(2);
+
+    await act(() => ctx.undo());
+    expect(ctx.dashboard.widgets.map((w) => w.id)).toEqual(["w2"]);
+    await act(() => ctx.undo());
+    expect(ctx.dashboard.widgets[0]).toMatchObject({ title: "Before", position: { x: 7 } });
+    await act(() => ctx.undo());
+    expect(ctx.dashboard.widgets[0].position.x).toBe(1);
+    await act(() => ctx.redo());
+    expect(ctx.dashboard.widgets[0].position.x).toBe(7);
+  });
+
+  it("sends changes one after another", async () => {
+    await open();
+    let first;
+    updateDashboard.mockReturnValueOnce(new Promise((done) => (first = done)));
+    let both;
+    act(() => { both = Promise.all([ctx.saveDashboard({ name: "One" }), ctx.saveDashboard({ name: "Two" })]); });
+    await act(async () => {});
+    expect(updateDashboard.mock.calls.map((c) => c[1].name)).toEqual(["One"]);
+    expect(ctx.saving).toBe(true);
+    await act(async () => { first({}); await both; });
+    expect(updateDashboard.mock.calls.map((c) => c[1].name)).toEqual(["One", "Two"]);
+    expect([ctx.saving, ctx.dashboard.name]).toEqual([false, "Two"]);
+  });
+
+  it("writes back only what the change touched, keeping the views saved since", async () => {
+    await open();
+    await act(() => ctx.saveDashboard({ settings: { darkMode: true } }));
     await act(() => ctx.saveView("Q3"));
     updateDashboard.mockClear();
 
@@ -130,10 +173,9 @@ describe("undo", () => {
 
     const [id, body] = updateDashboard.mock.calls[0];
     expect(id).toBe("d1");
-    expect(body.name).toBe("Sales");
-    expect(body).not.toHaveProperty("widgets");
+    expect(Object.keys(body)).toEqual(["settings"]);
+    expect(body.settings.darkMode).toBeUndefined();
     expect(body.settings.saved_views.map(v => v.name)).toEqual(["Q3"]);
-    expect(ctx.dashboard.name).toBe("Sales");
     expect(ctx.dashboard.widgets).toHaveLength(1);
     expect(ctx.canRedo).toBe(true);
   });

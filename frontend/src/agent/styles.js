@@ -95,7 +95,6 @@ export const st = {
   },
   placeholder: {
     color: "var(--havn-text-dim)",
-    fontStyle: "italic",
     padding: "8px 0",
     fontSize: "12px",
   },
@@ -369,7 +368,6 @@ export const st = {
 
   systemText: {
     color: "var(--havn-text-dim)",
-    fontStyle: "italic",
     fontSize: "11px",
   },
   errorText: {
@@ -484,6 +482,5 @@ export const st = {
     color: "var(--havn-text-dim)",
     fontSize: "11px",
     fontFamily: "var(--havn-font-mono)",
-    fontStyle: "italic",
   },
 };

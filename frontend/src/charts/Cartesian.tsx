@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { along, analyzeColumns, numberIn, type Along } from "./columns";
 import { number } from "./format";
 import type { Drawing, Key, Stop } from "./Frame";
-import { bar, cut, gridStyle, height as heightIn, lying, names, pairs, roles, under, Values, wide, widest, type Box, type Input } from "./plot";
+import { bar, cut, gridStyle, height as heightIn, lying, names, pairs, roles, under, Values, wide, widest, within, type Box, type Input } from "./plot";
 import { niceScale, zeroScale, type Scale } from "./scale";
 import { inkOn, ownColor, type Numbers } from "./style";
 import type { ChartConfig } from "./types";
@@ -226,6 +226,16 @@ function Lines({ series, x, y, at, about, text, box }: Marks) {
 }
 
 const labelSize = (text: number) => text * 0.9;
+/** The smallest a number over a column gets before it is left out. */
+const LEAST_LABEL = 8;
+
+/** The size of the numbers over marks with `each` pixels for one: upright ones shrink a little to stand side by side. */
+function sizeOver(input: Input, long: (size: number) => number, each: number, turns: boolean): { size: number; upright: boolean } | null {
+  const size = labelSize(input.text);
+  if (!turns || long(size) <= each) return { size, upright: false };
+  const fits = Math.min(size, each / 0.9);
+  return fits < LEAST_LABEL ? null : { size: fits, upright: true };
+}
 
 /** What is written at mark `i` of `s`, short, as on the axis. */
 function labelOf(input: Input, series: Series[], s: Series, i: number): string {
@@ -247,11 +257,10 @@ function placeOf(input: Input, each: number, long: number, turns: boolean): stri
 /** How much of the top the numbers over the marks take. Upright ones on narrow columns reach further. */
 function overhead(input: Input, series: Series[], each: number, turns: boolean): number {
   if (!input.config.showDataLabels) return 0;
-  const size = labelSize(input.text);
-  const most = widest(written(input, series), size);
-  if (placeOf(input, each, most, turns) !== "above") return 0;
-  if (!turns || most + 4 <= each) return Math.ceil(size * 0.6);
-  return each < size * 0.9 ? 0 : most + 4;
+  const all = written(input, series);
+  if (placeOf(input, each, widest(all, labelSize(input.text)) + 4, turns) !== "above") return 0;
+  const as = sizeOver(input, (size) => widest(all, size) + 4, each, turns);
+  return !as ? 0 : as.upright ? widest(all, as.size) + 4 : Math.ceil(as.size * 0.6);
 }
 
 /** Numbers inside columns and the pieces of a stack, when the page asks for them and there is room. */
@@ -282,12 +291,12 @@ function dataLabels(input: Input, series: Series[], band: number, place: (si: nu
  */
 function Written({ input, series, each, x, y, turns, end }: { input: Input; series: Series[]; each: number; /** Where the drawing stops: the newest number must not run out over it. */ end: number; x: (si: number, i: number) => number; y: (v: number) => number; turns: boolean }) {
   if (!input.config.showDataLabels) return null;
-  const size = labelSize(input.text);
-  const long = widest(written(input, series), size) + 4;
-  const place = placeOf(input, each, long, turns);
-  const upright = turns && long > each;
-  if (upright && each < size * 0.9) return null;
-  const every = upright ? 1 : Math.max(1, Math.ceil(long / each));
+  const all = written(input, series);
+  const place = placeOf(input, each, widest(all, labelSize(input.text)) + 4, turns);
+  const as = sizeOver(input, (size) => widest(all, size) + 4, each, turns);
+  if (!as) return null;
+  const { size, upright } = as;
+  const every = upright ? 1 : Math.max(1, Math.ceil((widest(all, size) + 4) / each));
   return series.map((s, si) =>
     s.values.map((v, i) => {
       if (v === null || (s.values.length - 1 - i) % every) return null;
@@ -388,13 +397,16 @@ export function cartesian(input: Input, kind: Kind, width: number, height: numbe
 
   const spread = stacks ? pieces.flatMap((p) => p.flat()) : known;
   const scale = whole
-    ? zeroScale([...spread.map((v) => Math.round(v * 1e6) / 1e6)], 4)
+    ? zeroScale(spread.some((v) => v) ? spread.map((v) => Math.round(v * 1e6) / 1e6) : [100], 4)
     : scaleFor(spread, config, height, (kind !== "line" && kind !== "dots") || !!options.zero || !!config.overTime);
   const labels = scale.ticks.map((v) => (whole ? number(locale, v / 100, { style: "percent" }) : num.axis(v, scale.step)));
   const title = config.yAxisLabel || (series.length === 1 && !options.along ? named(input, series[0].name) : undefined);
   /** The width one number over a mark has. */
   const room = (band: number) => (kind === "bar" && series.length > 1 ? thickness(series.length, band, text).thick : band);
-  const { box, band, x, below } = frame(input, width, height, labels, n, a, title, stacks ? 0 : overhead(input, series, room(Math.max(1, width - 60) / n), kind === "bar"));
+  const framed = (over: number) => frame(input, width, height, labels, n, a, title, over);
+  // How wide each column gets says whether the numbers over them stand upright, and so what they take of the top.
+  const over = stacks ? 0 : overhead(input, series, room(framed(0).band), kind === "bar");
+  const { box, band, x, below } = framed(over);
   const y = heightIn(box, scale);
   const thick = Math.max(1, Math.min(((config.showDataLabels ? 1.5 : 1) * THICKEST * text) / 12.5, band * 0.72));
 
@@ -557,9 +569,10 @@ export function panelled(input: Input, panels: Panel[], width: number, height: n
   const aside = rights.some(Boolean) ? (input.config.hideYLabels ? 2 : Math.ceil(widest(rightLabels.flat(), text)) + 10) : 0;
   const labels = scales.map((s, i) => s.ticks.map((v) => (numOf(input, [...panels[i].bars, ...panels[i].lines][0])).axis(v, s.step)));
   const heads = panels.map((p) => (p.title ? Math.ceil(text * 1.7) : 0));
-  const about = Math.max(1, width - 60) / n;
+  const framed = frame(input, width, height, labels.flat(), n, a, undefined, 0, aside, height / panels.length);
+  const about = framed.band;
   const overs = panels.map((p) => Math.max(p.lines.length ? 0 : overhead(input, p.bars, p.bars.length > 1 ? thickness(p.bars.length, about, text).thick : about, true), overhead(input, [...p.lines, ...(p.right?.lines ?? [])], about, false)));
-  const { box, band, x, below } = frame(input, width, height, labels.flat(), n, a, undefined, 0, aside, height / panels.length);
+  const { box, band, x, below } = framed;
   const between = text * 1.7 * (panels.length - 1) + [...heads, ...overs].reduce((sum, h) => sum + h, 0);
   let top = box.top;
   const boxes: Box[] = panels.map((_, i) => {
@@ -673,23 +686,31 @@ export const lyingHeight = (input: Input): number => {
 /** Bars that lie down, a row per name, so long names can be read. One series has its numbers at the bars and needs no axis. */
 export function lyingBars(input: Input, width: number, height: number): Drawing | string {
   const { locale, num, text, config } = input;
-  const long = names(input);
-  // "Dec 2025" where "December 2025" would lose its year.
-  const a: Along = input.cols[input.x]?.isTemporal && widest(long.full, text) > width * 0.36 ? { ...long, full: long.full.map((_, i) => long.tick(i)) } : long;
+  const a = within(names(input), input.cols[input.x], width * 0.36, text);
   const series = seriesOf(input);
   const known = series.flatMap((s) => s.values.filter((v) => v !== null));
   if (!known.length) return a.full.length ? word(locale, "need", { what: word(locale, "need_number") }) : word(locale, "no_data");
   const one = series.length === 1;
-  const values = one ? series[0].values.map((v) => (v === null ? word(locale, "no_number") : num.value(v))) : [];
+  const saying = (say: (v: number) => string) => (one ? series[0].values.map((v) => (v === null ? word(locale, "no_number") : say(v))) : []);
+  const whole = saying(num.value);
+  // Numbers so long that they leave no room for the bars are written short; the pointer gives them in full.
+  const values = widest(whole, text) > width * 0.3 ? saying(num.axis) : whole;
   const scale = zeroScale(known, 4);
   const labels = scale.ticks.map((v) => num.axis(v, scale.step));
   const min = one ? Math.min(0, ...known) : scale.min;
   const max = one ? Math.max(0, ...known) : scale.max;
   const left = Math.min(widest(a.full, text), width * 0.36) + 12;
-  // A number stands past the end of its bar, on the side the bar points to.
-  const past = one ? widest(values, text) + 10 : Math.max(14, Math.ceil(wide(labels[labels.length - 1], text) / 2) + 2);
-  const before = min < 0 && one ? past : 0;
-  const box: Box = { left: left + before, top: 4, w: Math.max(1, width - left - before - (max > 0 || !one ? past : 4)), h: Math.max(1, height - 4 - (one ? 4 : text * 2)) };
+  // A number stands past the end of its bar, on the side the bar points to: the bars are as long as leaves room for every one.
+  const ends = one ? series[0].values.map((v, i) => ({ v: v ?? 0, past: wide(values[i], text) + 10 })) : [];
+  const reach = (per: number, side: number) => ends.reduce((m, e) => (e.v * side > 0 || (!e.v && side > 0) ? Math.max(m, Math.abs(e.v) * per + e.past) : m), 0);
+  let [low, high] = [0, (width - left) / (max - min || 1)];
+  for (let i = 0; i < 30; i++) {
+    const per = (low + high) / 2;
+    if (Math.max(4, reach(per, -1)) + Math.max(4, reach(per, 1)) > width - left) high = per;
+    else low = per;
+  }
+  const before = one && min < 0 ? reach(low, -1) + min * low : 0;
+  const box: Box = { left: left + before, top: 4, w: Math.max(1, one ? (max - min) * low : width - left - Math.max(14, Math.ceil(wide(labels[labels.length - 1], text) / 2) + 2)), h: Math.max(1, height - 4 - (one ? 4 : text * 2)) };
   const x = (v: number) => box.left + (box.w * (v - min)) / (max - min || 1);
   const band = box.h / a.full.length;
   const each = Math.min(16, (band * (one ? 0.6 : 0.8)) / series.length);
@@ -819,7 +840,7 @@ export function histogram(input: Input, width: number, height: number): Drawing 
   // A count comes in whole numbers.
   const ticks = scale.ticks.filter(Number.isInteger);
   const labels = ticks.map((v) => number(locale, v));
-  const edges = bins.ticks.map((v) => num.axis(v, bins.step));
+  const edges = bins.ticks.map((v) => num.axis(v, lowest === highest ? 0.5 : bins.step));
   const color = input.paint([input.columns[column]])(input.columns[column]);
   const n = count.length;
   const title = config.yAxisLabel || word(locale, "count");

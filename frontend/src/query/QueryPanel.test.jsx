@@ -259,4 +259,12 @@ describe("QueryPanel editor actions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Export failed: Error (400): Catalog Error");
   });
+
+  it("makes a query of a table pressed in the sidebar while nothing is written", async () => {
+    listTables.mockResolvedValue([{ schema: "gold", name: "orders" }]);
+    const QueryPanel = await freshPanel();
+    await mount(QueryPanel);
+    fireEvent.click(await screen.findByTitle(/^Insert gold\.orders/));
+    expect(editor().value.replace(/\s+/g, " ")).toBe("SELECT * FROM gold.orders");
+  });
 });

@@ -1,4 +1,5 @@
 import { createContext, useContext, useMemo } from "react";
+import { problem } from "./problems";
 import { tr, type StringId } from "./strings";
 import type { Locale } from "./types";
 
@@ -7,7 +8,12 @@ export const LocaleContext = createContext<Locale>("nb");
 export function useCopy() {
   const locale = useContext(LocaleContext);
   return useMemo(
-    () => ({ locale, t: (id: StringId, values?: Record<string, string | number>) => tr(locale, id, values) }),
+    () => ({
+      locale,
+      t: (id: StringId, values?: Record<string, string | number>) => tr(locale, id, values),
+      /** What went wrong, as a sentence for the reader. */
+      why: (e: unknown) => problem(locale, e),
+    }),
     [locale],
   );
 }

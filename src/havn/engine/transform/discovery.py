@@ -7,7 +7,8 @@ from havn.textio import read_project_text
 import hashlib
 import logging
 import re
-from dataclasses import replace
+from copy import deepcopy
+from dataclasses import fields, replace
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -96,136 +97,165 @@ def discover_models(transform_dir: Path) -> list[SQLModel]:
             models.append(py_model)
             continue
 
-        sql = read_project_text(sql_file)
-        config = parse_config(sql)
-        depends = parse_depends(sql)
-        description = parse_description(sql)
-        column_docs = parse_column_docs(sql)
-        assertions = parse_assertions(sql)
-        assertion_specs = parse_assertion_specs(sql)
-        grain = parse_grain(sql)
-        owner = parse_owner(sql)
-        source_freshness = parse_source_freshness(sql)
-        query = strip_config_comments(sql)
-        # Parsed once here and handed to the model below, so validation, the
-        # deny-rule check and column lineage reuse this tree instead of
-        # parsing the same SQL again.
-        ast = parse_sql(query)
-        folder_schema_tmp = sql_file.relative_to(transform_dir).parent.name or "public"
-        own_schema_tmp = config.get("schema", folder_schema_tmp).lower()
-        own_name_tmp = sql_file.stem.lower()
-        auto_refs = extract_table_refs(
-            query, exclude=f"{own_schema_tmp}.{own_name_tmp}", ast=ast
-        )
-        if depends:
-            merged = list(depends)
-            seen = set(depends)
-            for ref in auto_refs:
-                if ref not in seen:
-                    merged.append(ref)
-                    seen.add(ref)
-            depends = merged
-        else:
-            depends = auto_refs
-
-        # Schema from folder name (convention) or config override
-        rel = sql_file.relative_to(transform_dir)
-        folder_schema = rel.parent.name if rel.parent.name else "public"
-        # Lowercased, because DuckDB identifiers are case-insensitive and every
-        # reference is compared lowercased (extract_table_refs, parse_depends):
-        # ``transform/silver/Customers.sql`` read as ``silver.Customers`` while
-        # ``FROM silver.Customers`` was recorded as ``silver.customers``, so
-        # the edge between them was lost and the order came out wrong.
-        schema = config.get("schema", folder_schema).lower()
-        name = sql_file.stem.lower()
-        # Validate identifiers at discovery time to prevent SQL injection downstream
-        validate_identifier(schema, f"schema for {sql_file.name}")
-        validate_identifier(name, f"model name for {sql_file.name}")
-
-        full_name = f"{schema}.{name}"
-        claim(full_name, sql_file)
-
-        materialized = config.get("materialized", "view")
-        unique_key = config.get("unique_key")
-        incremental_strategy = config.get("incremental_strategy", "delete+insert")
-        incremental_filter = config.get("incremental_filter")
-        partition_by = config.get("partition_by")
-        watermark = config.get("watermark")
-        on_schema_change = config.get("on_schema_change", "append_new_columns")
-        tags = [t.strip() for t in config.get("tags", "").split(",") if t.strip()]
-        # Snapshot (SCD2) settings. Read for every model so `validate_models`
-        # can complain about them on a model that is not a snapshot; execution
-        # only looks at them when materialized=snapshot.
-        strategy = config.get("strategy", "check")
-        updated_at = config.get("updated_at")
-        check_cols = config.get("check_cols")
-        hard_deletes = config.get("hard_deletes", "ignore")
-        # Microbatch settings. `lookback` is kept as an int here so the model
-        # carries a usable value; a non-numeric one is reported by
-        # `validate_models` rather than crashing discovery.
-        event_time = config.get("event_time")
-        batch_size = config.get("batch_size")
-        begin = config.get("begin")
-        raw_lookback = config.get("lookback")
-        try:
-            lookback = int(raw_lookback) if raw_lookback is not None else 1
-        except ValueError:
-            lookback = 1
-        # Live settings. A malformed value is kept off the model (not live, no
-        # interval) and reported by `validate_models`, never a discovery crash.
-        live = parse_live_flag(config.get("live"))
-        try:
-            live_interval = parse_duration(config.get("live_interval") or 0)
-        except ValueError:
-            live_interval = 0.0
-        cdc_op = config.get("cdc_op") or None
-        cdc_seq = config.get("cdc_seq") or None
-        cdc_deletes = (config.get("cdc_deletes") or "hard").lower()
-
-        model = SQLModel(
-            path=sql_file,
-            name=name,
-            schema=schema,
-            full_name=full_name,
-            sql=sql,
-            query=query,
-            materialized=materialized,
-            depends_on=depends,
-            description=description,
-            column_docs=column_docs,
-            assertions=assertions,
-            assertion_specs=assertion_specs,
-            unique_key=unique_key,
-            incremental_strategy=incremental_strategy,
-            incremental_filter=incremental_filter,
-            partition_by=partition_by,
-            watermark=watermark,
-            on_schema_change=on_schema_change,
-            strategy=strategy,
-            updated_at=updated_at,
-            check_cols=check_cols,
-            hard_deletes=hard_deletes,
-            event_time=event_time,
-            batch_size=batch_size,
-            begin=begin,
-            lookback=lookback,
-            live=live,
-            live_interval=live_interval,
-            cdc_op=cdc_op,
-            cdc_seq=cdc_seq,
-            cdc_deletes=cdc_deletes,
-            grain=grain,
-            owner=owner,
-            source_freshness=source_freshness,
-            tags=tags,
-            pii=parse_pii(sql),
-            declassified=parse_declassify(sql),
-        )
-        if ast is not None:
-            model.ast = ast
+        model = _sql_model(sql_file, read_project_text(sql_file), transform_dir)
+        claim(model.full_name, sql_file)
         models.append(model)
 
     return models
+
+
+#: What each SQL file said the last time it was read, by its path: reading every model of a project
+#: is part of a good many requests, and parsing the SQL is nearly all of the work.
+_read_before: dict[Path, tuple[Path, str, SQLModel]] = {}
+_MOST_READ = 5000
+
+
+def _sql_model(sql_file: Path, sql: str, transform_dir: Path) -> SQLModel:
+    """The model ``sql_file`` defines. The same text again gives the same model without parsing it again."""
+    before = _read_before.get(sql_file)
+    if before is None or before[:2] != (transform_dir, sql):
+        model = _parsed_sql_model(sql_file, sql, transform_dir)
+        if len(_read_before) >= _MOST_READ:
+            _read_before.clear()
+        _read_before[sql_file] = (transform_dir, sql, _own_copy(model))
+        return model
+    return _own_copy(before[2])
+
+
+def _own_copy(model: SQLModel) -> SQLModel:
+    """A copy the caller may change. It parses its SQL when asked for the tree: trees are not shared,
+    since whoever holds one may rewrite it."""
+    return replace(model, **{f.name: deepcopy(v) for f in fields(model)
+                             if isinstance(v := getattr(model, f.name), (list, dict))})
+
+
+def _parsed_sql_model(sql_file: Path, sql: str, transform_dir: Path) -> SQLModel:
+    config = parse_config(sql)
+    depends = parse_depends(sql)
+    description = parse_description(sql)
+    column_docs = parse_column_docs(sql)
+    assertions = parse_assertions(sql)
+    assertion_specs = parse_assertion_specs(sql)
+    grain = parse_grain(sql)
+    owner = parse_owner(sql)
+    source_freshness = parse_source_freshness(sql)
+    query = strip_config_comments(sql)
+    # Parsed once here and handed to the model below, so validation, the
+    # deny-rule check and column lineage reuse this tree instead of
+    # parsing the same SQL again.
+    ast = parse_sql(query)
+    folder_schema_tmp = sql_file.relative_to(transform_dir).parent.name or "public"
+    own_schema_tmp = config.get("schema", folder_schema_tmp).lower()
+    own_name_tmp = sql_file.stem.lower()
+    auto_refs = extract_table_refs(
+        query, exclude=f"{own_schema_tmp}.{own_name_tmp}", ast=ast
+    )
+    if depends:
+        merged = list(depends)
+        seen = set(depends)
+        for ref in auto_refs:
+            if ref not in seen:
+                merged.append(ref)
+                seen.add(ref)
+        depends = merged
+    else:
+        depends = auto_refs
+
+    # Schema from folder name (convention) or config override
+    rel = sql_file.relative_to(transform_dir)
+    folder_schema = rel.parent.name if rel.parent.name else "public"
+    # Lowercased, because DuckDB identifiers are case-insensitive and every
+    # reference is compared lowercased (extract_table_refs, parse_depends):
+    # ``transform/silver/Customers.sql`` read as ``silver.Customers`` while
+    # ``FROM silver.Customers`` was recorded as ``silver.customers``, so
+    # the edge between them was lost and the order came out wrong.
+    schema = config.get("schema", folder_schema).lower()
+    name = sql_file.stem.lower()
+    # Validate identifiers at discovery time to prevent SQL injection downstream
+    validate_identifier(schema, f"schema for {sql_file.name}")
+    validate_identifier(name, f"model name for {sql_file.name}")
+
+    full_name = f"{schema}.{name}"
+
+    materialized = config.get("materialized", "view")
+    unique_key = config.get("unique_key")
+    incremental_strategy = config.get("incremental_strategy", "delete+insert")
+    incremental_filter = config.get("incremental_filter")
+    partition_by = config.get("partition_by")
+    watermark = config.get("watermark")
+    on_schema_change = config.get("on_schema_change", "append_new_columns")
+    tags = [t.strip() for t in config.get("tags", "").split(",") if t.strip()]
+    # Snapshot (SCD2) settings. Read for every model so `validate_models`
+    # can complain about them on a model that is not a snapshot; execution
+    # only looks at them when materialized=snapshot.
+    strategy = config.get("strategy", "check")
+    updated_at = config.get("updated_at")
+    check_cols = config.get("check_cols")
+    hard_deletes = config.get("hard_deletes", "ignore")
+    # Microbatch settings. `lookback` is kept as an int here so the model
+    # carries a usable value; a non-numeric one is reported by
+    # `validate_models` rather than crashing discovery.
+    event_time = config.get("event_time")
+    batch_size = config.get("batch_size")
+    begin = config.get("begin")
+    raw_lookback = config.get("lookback")
+    try:
+        lookback = int(raw_lookback) if raw_lookback is not None else 1
+    except ValueError:
+        lookback = 1
+    # Live settings. A malformed value is kept off the model (not live, no
+    # interval) and reported by `validate_models`, never a discovery crash.
+    live = parse_live_flag(config.get("live"))
+    try:
+        live_interval = parse_duration(config.get("live_interval") or 0)
+    except ValueError:
+        live_interval = 0.0
+    cdc_op = config.get("cdc_op") or None
+    cdc_seq = config.get("cdc_seq") or None
+    cdc_deletes = (config.get("cdc_deletes") or "hard").lower()
+
+    model = SQLModel(
+        path=sql_file,
+        name=name,
+        schema=schema,
+        full_name=full_name,
+        sql=sql,
+        query=query,
+        materialized=materialized,
+        depends_on=depends,
+        description=description,
+        column_docs=column_docs,
+        assertions=assertions,
+        assertion_specs=assertion_specs,
+        unique_key=unique_key,
+        incremental_strategy=incremental_strategy,
+        incremental_filter=incremental_filter,
+        partition_by=partition_by,
+        watermark=watermark,
+        on_schema_change=on_schema_change,
+        strategy=strategy,
+        updated_at=updated_at,
+        check_cols=check_cols,
+        hard_deletes=hard_deletes,
+        event_time=event_time,
+        batch_size=batch_size,
+        begin=begin,
+        lookback=lookback,
+        live=live,
+        live_interval=live_interval,
+        cdc_op=cdc_op,
+        cdc_seq=cdc_seq,
+        cdc_deletes=cdc_deletes,
+        grain=grain,
+        owner=owner,
+        source_freshness=source_freshness,
+        tags=tags,
+        pii=parse_pii(sql),
+        declassified=parse_declassify(sql),
+    )
+    if ast is not None:
+        model.ast = ast
+    return model
 
 
 def _python_model_files(transform_dir: Path) -> list[Path]:

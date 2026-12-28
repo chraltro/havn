@@ -93,14 +93,16 @@ function renderMessage(message, style, onOpenFile) {
     }
   }
 
-  // Try inline file paths anywhere in the message (e.g. "Exported 31 rows to output/file.csv")
-  const INLINE_PATH_RE = /([\w-]+[/\\][\w./\\-]+\.\w+)/g;
+  // Try inline file paths anywhere in the message (e.g. "Exported 31 rows to output/file.csv").
+  // One that starts at the root of the disk is outside the project and cannot be opened here.
+  // A Python traceback names the line after the path.
+  const INLINE_PATH_RE = /(?<![\w./\\:-])([\w-]+[/\\][\w./\\-]+\.\w+)(?=", line (\d+)|)/g;
   const parts = [];
   let lastIndex = 0;
   let m;
   while ((m = INLINE_PATH_RE.exec(message)) !== null) {
     if (m.index > lastIndex) parts.push({ text: message.slice(lastIndex, m.index) });
-    parts.push({ text: m[1], isLink: true });
+    parts.push({ text: m[1], isLink: true, line: Number(m[2]) || 1 });
     lastIndex = m.index + m[0].length;
   }
   if (parts.length > 0) {
@@ -111,7 +113,7 @@ function renderMessage(message, style, onOpenFile) {
           <span
             key={i}
             style={styles.fileLink}
-            {...linkProps(() => onOpenFile(p.text, 1, 1), `Open ${p.text}`)}
+            {...linkProps(() => onOpenFile(p.text, p.line, 1), `Open ${p.text}`)}
             onMouseEnter={(e) => { e.currentTarget.style.color = "var(--havn-accent)"; e.currentTarget.style.textDecoration = "underline"; }}
             onMouseLeave={(e) => { e.currentTarget.style.color = ""; e.currentTarget.style.textDecoration = ""; }}
           >
@@ -186,7 +188,7 @@ export default function OutputPanel({ output, onClear, height = 80, onOpenFile, 
                 : entry.type === "success" ? "var(--havn-accent)"
                 : "var(--havn-accent)",
             }} />
-            {renderMessage(entry.message, typeStyles[entry.type] || typeStyles.info, onOpenFile)}
+            {renderMessage(entry.message.trimEnd(), { ...(typeStyles[entry.type] || typeStyles.info), whiteSpace: "pre-wrap", minWidth: 0, overflowWrap: "anywhere" }, onOpenFile)}
           </div>
         ))}
         {running && activeTasks.length > 0 && (

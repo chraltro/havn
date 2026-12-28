@@ -347,7 +347,7 @@ See [Dashboards and Sharing](dashboards-sharing.md).
 | DELETE | `/api/dashboards/{dashboard_id}` | write | Delete it |
 | POST | `/api/dashboards/{dashboard_id}/clone` | write | Copy it. `?name=` |
 | GET | `/api/dashboards/{dashboard_id}/export` | read | The dashboard as JSON |
-| POST | `/api/dashboards/{dashboard_id}/widgets` | write | Add a widget. Body: `widget_type`, `position`, `chart_type?`, `title?`, `sql_query?`, `config?`, `filters?`, `cache_ttl?`, `sort_order?` |
+| POST | `/api/dashboards/{dashboard_id}/widgets` | write | Add a widget. Body: `widget_type`, `position`, `chart_type?`, `title?`, `sql_query?`, `config?`, `filters?`, `cache_ttl?`, `sort_order?`, `source?`, `source_ref?`, and `id?` to bring a deleted widget back under its old id |
 | PUT | `/api/dashboards/{dashboard_id}/widgets/{widget_id}` | write | Change a widget. The same fields |
 | DELETE | `/api/dashboards/{dashboard_id}/widgets/{widget_id}` | write | Remove a widget |
 | PATCH | `/api/dashboards/{dashboard_id}/widgets/positions` | write | Move widgets. Body: `positions` |

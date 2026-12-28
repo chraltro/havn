@@ -43,7 +43,7 @@ function makeCtx(dashboard) {
     redo: vi.fn(),
     canUndo: false,
     canRedo: false,
-    isDirty: false,
+    saving: false,
     lastSavedAt: null,
     widgetData: {},
     refreshWidget: vi.fn(),
@@ -96,11 +96,30 @@ describe("DashboardCanvas", () => {
     expect(ctx.setEditMode).not.toHaveBeenCalled();
   });
 
-  it("says who edited the dashboard last where it says that it is saved", () => {
+  it("says who edited the dashboard last on its name, and that changes are saved as they are made", () => {
     ctx.dashboard.updated_by = "kari";
     renderCanvas();
-    expect(screen.getByText("Saved")).toHaveAttribute("title", "Not yet saved, edited by kari");
+    expect(screen.getByText("Saved")).toHaveAttribute("title", "Changes are saved as you make them");
+    expect(screen.getByRole("heading", { level: 2 })).toHaveAttribute("title", expect.stringContaining("edited by kari"));
     expect(screen.queryByText(/Edited by/)).toBeNull();
+  });
+
+  it("lets the name be cleared and typed anew in the settings, and saves only what changed", async () => {
+    renderCanvas();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
+    const name = screen.getByRole("textbox", { name: "Name" });
+    const was = name.value;
+    fireEvent.change(name, { target: { value: "" } });
+    expect(name).toHaveValue("");
+    fireEvent.blur(name);
+    expect(name).toHaveValue(was);
+    fireEvent.blur(screen.getByRole("textbox", { name: "Description" }));
+    expect(ctx.saveDashboard).not.toHaveBeenCalled();
+    fireEvent.change(name, { target: { value: " Orders " } });
+    fireEvent.blur(name);
+    expect(ctx.saveDashboard).toHaveBeenCalledTimes(1);
+    expect(ctx.saveDashboard).toHaveBeenCalledWith({ name: "Orders" });
   });
 
   it("closes the settings dialog on Escape without leaving edit mode", async () => {

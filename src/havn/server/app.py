@@ -126,6 +126,11 @@ async def _lifespan(app: FastAPI):
     except Exception as e:
         logger.warning("Webhook flush worker not started: %s", e)
 
+    if getattr(app.state, "warm_up", False):
+        from havn.server import warm
+
+        warm.start()
+
     yield
 
     try:

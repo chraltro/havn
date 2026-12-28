@@ -198,7 +198,34 @@ describe("changing a dashboard", () => {
     await user.click(screen.getByRole("button", { name: `Fjern ${b.title}` }));
     expect(names()).not.toContain(b.title);
     await user.click(screen.getByRole("button", { name: "Angre" }));
-    await waitFor(() => expect(last(calls)).toEqual([`POST ${AT}/tiles`, { answer: b.answer, form: b.form, size: b.size, title: "", at: 1 }]));
+    await waitFor(() => expect(last(calls)).toEqual([`POST ${AT}/tiles/${b.id}/restore`, {}]));
+    // It is the page as the server has it that shows it again.
+    await waitFor(() => expect(names()[1]).toBe(b.title));
+  });
+
+  it("sends changes one after another, and reads the page again after the last and not before", async () => {
+    const d = board();
+    d.tiles[0] = { ...d.tiles[0], step: "month", steps: ["month", "quarter", "year"] };
+    const [a, b] = d.tiles;
+    const gates: (() => void)[] = [];
+    const calls = serve(async (at, init) => {
+      if (at.startsWith("PATCH")) await new Promise<void>((go) => gates.push(go));
+      return at.startsWith(`GET ${AT}`) ? { body: d } : answers()(at, init);
+    });
+    show(<Dashboard id={ID} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Endre" }));
+    const reads = () => calls.filter((c) => c.at.startsWith(`GET ${AT}`) && !c.at.includes("period=")).length;
+    const before = reads();
+    await user.selectOptions(screen.getAllByLabelText("Vis per")[0], "Per år");
+    await user.click(screen.getByRole("button", { name: `Flytt ${a.title} bakover` }));
+    expect(sent(calls)).toEqual([[`PATCH ${AT}/tiles/${a.id}`, { step: "year" }]]);
+    await act(async () => gates[0]());
+    await waitFor(() => expect(sent(calls)).toHaveLength(2));
+    expect(reads()).toBe(before);
+    expect(names().slice(0, 2)).toEqual([b.title, a.title]);
+    await act(async () => gates[1]());
+    await waitFor(() => expect(reads()).toBe(before + 1));
   });
 
   it("draws a tile from the engineer view in the form it has there", async () => {

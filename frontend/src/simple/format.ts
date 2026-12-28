@@ -1,4 +1,4 @@
-import { dateFormat, decimals as shared, spanText, valueText } from "../charts/format";
+import { UNSIGNED_ZERO, dateFormat, decimals as shared, spanText, valueText } from "../charts/format";
 import { tr } from "./strings";
 import type { Column, Locale, ReportPeriod } from "./types";
 
@@ -8,7 +8,7 @@ const cache = new Map<string, Intl.NumberFormat>();
 function numberFormat(locale: Locale, min: number, max: number) {
   const key = `${locale}${min}${max}`;
   let f = cache.get(key);
-  if (!f) cache.set(key, (f = new Intl.NumberFormat(TAG[locale], { minimumFractionDigits: min, maximumFractionDigits: max })));
+  if (!f) cache.set(key, (f = new Intl.NumberFormat(TAG[locale], { ...UNSIGNED_ZERO, minimumFractionDigits: min, maximumFractionDigits: max })));
   return f;
 }
 
@@ -54,7 +54,7 @@ export function signed(locale: Locale, v: number): string {
 
 /** A figure with what it counts. Give `beside` for a number that is read together with others. */
 export const measured = (locale: Locale, v: number, unit?: string | null, beside: number[] = [v]): string =>
-  valueText(locale, v, unit, shared(beside));
+  valueText(locale, v, unit, shared(beside, unit));
 
 // Dates without an offset are calendar dates: read and written in UTC, so no
 // reader's time zone can move them to the day before.

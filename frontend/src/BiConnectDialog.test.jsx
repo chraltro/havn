@@ -11,8 +11,8 @@ vi.mock("./bi", async (original) => ({
   ...(await original()),
   biConnection: (...a) => biConnection(...a),
   downloadBiFile: (...a) => downloadBiFile(...a),
-  copyText: (...a) => copyText(...a),
 }));
+vi.mock("./clipboard", () => ({ copyText: (...a) => copyText(...a) }));
 
 const { default: BiConnectDialog } = await import("./BiConnectDialog");
 const { default: TablesPanel } = await import("./TablesPanel");

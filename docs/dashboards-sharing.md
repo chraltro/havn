@@ -245,8 +245,11 @@ Reports are rendered on the server without a browser.
   (KPIs and tables) and the PNG is left out with a note in the email. The
   Reports page says which mode the server is in.
 
-Bar, column, line, area, pie, donut and scatter charts are drawn; other chart
-types appear as tables.
+Every chart type is drawn as the dashboard draws it, with the settings, colors
+and number formats of the widget. A chart that the rows hold too little for, such
+as a radar of one row, appears as a table. A report follows the language of the
+simple view (`simple_view.locale`) where that is turned on, and is in English
+otherwise.
 
 ## CLI
 

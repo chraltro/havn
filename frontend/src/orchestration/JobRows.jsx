@@ -55,7 +55,7 @@ export function JobTableRow({ job, onRun, onEdit, onClone, onDelete, onToggle, o
   return (
     <tr>
       <td style={s.td}>
-        <div style={{ fontWeight: 500 }}>{job.name}</div>
+        <div style={{ fontWeight: 500, overflowWrap: "anywhere", minWidth: 110 }}>{job.name}</div>
         {job.description && (
           <div style={{ fontSize: 11, color: "var(--havn-text-dim)", marginTop: 2 }}>
             {job.description}
@@ -78,9 +78,9 @@ export function JobTableRow({ job, onRun, onEdit, onClone, onDelete, onToggle, o
         )}
       </td>
       <td style={s.td}>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 4, minWidth: 190 }}>
           {targets.slice(0, 4).map((t) => (
-            <code key={t} style={s.codeSm}>{t}</code>
+            <code key={t} style={{ ...s.codeSm, overflowWrap: "anywhere" }}>{t}</code>
           ))}
           {targets.length > 4 && (
             <span style={{ fontSize: 11, color: "var(--havn-text-dim)" }}>
@@ -96,7 +96,7 @@ export function JobTableRow({ job, onRun, onEdit, onClone, onDelete, onToggle, o
           <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
             {schedules.map((sched, i) => (
               <div key={i}>
-                <code style={s.codeSm}>{sched}</code>
+                <code style={{ ...s.codeSm, whiteSpace: "nowrap" }}>{sched}</code>
                 <div style={{ fontSize: 10, color: "var(--havn-text-dim)", marginTop: 1 }}>
                   {describeCron(sched)}
                 </div>
@@ -123,7 +123,7 @@ export function JobTableRow({ job, onRun, onEdit, onClone, onDelete, onToggle, o
         {job.last_run ? (
           <div>
             <StatusBadge status={job.last_run.status} />
-            <div style={{ fontSize: 10, color: "var(--havn-text-dim)", marginTop: 2 }}>
+            <div style={{ fontSize: 10, color: "var(--havn-text-dim)", marginTop: 2, whiteSpace: "nowrap" }}>
               {timeAgoSeconds(job.last_run.started_at)}
             </div>
           </div>
@@ -132,14 +132,14 @@ export function JobTableRow({ job, onRun, onEdit, onClone, onDelete, onToggle, o
       <td style={s.td}>
         {job.next_run ? (
           <div title={formatAbsolute(job.next_run)}>
-            <div style={{ fontSize: 12 }}>{formatIn(job.next_run)}</div>
-            <div style={{ fontSize: 10, color: "var(--havn-text-dim)", marginTop: 2 }}>
+            <div style={{ fontSize: 12, whiteSpace: "nowrap" }}>{formatIn(job.next_run)}</div>
+            <div style={{ fontSize: 10, color: "var(--havn-text-dim)", marginTop: 2, minWidth: 80 }}>
               {formatAbsolute(job.next_run)}
             </div>
           </div>
         ) : <span style={{ color: "var(--havn-text-dim)", fontSize: 11 }}>–</span>}
       </td>
-      <td style={{ ...s.td, textAlign: "right" }}>
+      <td style={{ ...s.td, ...s.stays }}>
         <div style={{ display: "flex", gap: 4, justifyContent: "flex-end" }}>
           <button style={s.btn} onClick={onRun} disabled={disabled || startingJob != null}>
             {startingJob === job.name ? "Starting…" : "Run"}

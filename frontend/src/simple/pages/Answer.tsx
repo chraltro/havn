@@ -17,7 +17,7 @@ import { useLoad } from "./useLoad";
 import { useProgress } from "./useProgress";
 
 export default function Answer({ slug }: { slug: string }) {
-  const { locale, t } = useCopy();
+  const { locale, t, why } = useCopy();
   const { data, setData, failure, reload } = useLoad<AnswerData>(() => simple.getAnswer(slug, locale), [slug, locale], () => answerKey(slug, locale));
   const [busy, setBusy] = useState<"check" | "refresh" | "delete" | "form" | null>(null);
   const [asking, setAsking] = useState(false);
@@ -35,7 +35,7 @@ export default function Answer({ slug }: { slug: string }) {
       const got = await simple.check(slug, locale);
       setData((now) => now && { ...now, checks: got.checks, against: got.against, checked_at: got.checked_at, stale: false });
     } catch (e) {
-      setNote((e as Error).message);
+      setNote(why(e));
     } finally {
       setBusy(null);
     }
@@ -84,7 +84,7 @@ export default function Answer({ slug }: { slug: string }) {
       await simple.refresh(slug);
       setData((now) => now && { ...now, refresh: { running: true, failed: false } });
     } catch (e) {
-      setNote(e instanceof StatusError ? t("answer.busy") : (e as Error).message);
+      setNote(e instanceof StatusError ? t("answer.busy") : why(e));
     } finally {
       setBusy(null);
     }
@@ -95,7 +95,7 @@ export default function Answer({ slug }: { slug: string }) {
       await simple.remove(slug);
       navigate("/simple", { replace: true });
     } catch (e) {
-      setNote((e as Error).message);
+      setNote(why(e));
       setBusy(null);
     }
   };
@@ -120,7 +120,7 @@ export default function Answer({ slug }: { slug: string }) {
       await simple.reform(slug, form, locale);
       await reload();
     } catch (e) {
-      setNote((e as Error).message);
+      setNote(why(e));
     } finally {
       setBusy(null);
     }

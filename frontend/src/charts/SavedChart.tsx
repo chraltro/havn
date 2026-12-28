@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import Chart, { type ChartProps } from "./Chart";
-import { builtLabel, pivotByColor } from "./columns";
+import { builtLabel, pivotByColor, splitBy } from "./columns";
 import type { Locale } from "./format";
 import type { ChartConfig, Row } from "./types";
 
@@ -29,9 +29,9 @@ type Props = Omit<ChartProps, "x" | "y" | "config"> & {
 };
 
 /** The chart of a saved widget, from the rows its query gives. `onPick` gets the column as the query names it. */
-export default function SavedChart({ columns, rows, config, every, onPick, ...rest }: Props) {
+export default function SavedChart({ type, columns, rows, config, every, onPick, ...rest }: Props) {
   const shown = useMemo(() => {
-    const pivoted = pivotByColor(columns, rows, config?.columnEncoding);
+    const pivoted = every ? null : pivotByColor(columns, rows, splitBy(type, columns, rows, config?.columnEncoding));
     const data = pivoted ?? { columns, rows };
     const names = displayNames(data.columns, config, rest.locale);
     const named = new Map(data.columns.map((c, i) => [c, names[i]]));
@@ -49,10 +49,11 @@ export default function SavedChart({ columns, rows, config, every, onPick, ...re
         comboBarColumns: config?.comboBarColumns?.map((c) => named.get(c) ?? c),
       },
     };
-  }, [columns, rows, config, every, rest.locale]);
+  }, [type, columns, rows, config, every, rest.locale]);
   return (
     <Chart
       {...rest}
+      type={type}
       columns={shown.columns}
       rows={shown.rows}
       x={shown.y && 0}

@@ -22,29 +22,76 @@ import html
 import io
 import logging
 import math
+import re
 import unicodedata
+from collections.abc import Callable
 from typing import Any
+
+from havn.engine.report_charts import (
+    GRID, INK, INK_SECONDARY, SERIES_COLORS, SURFACE, date_text, day_in, decimals, grain_of, kpi_of, literal, read, readable,
+    rows_tall, value_text,
+)
+from havn.engine.report_charts import draw as draw_chart
+from havn.engine.report_charts import format_number as number_as
 
 logger = logging.getLogger("havn.engine.report_render")
 
-# Categorical slots, light surface (validated reference palette; reports are
-# read on white mail and paper backgrounds). Assigned in order, never cycled:
-# series past the eighth fold into the last slot's table instead.
-SERIES_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#4a3aa7", "#e34948"]
-REST_COLOR = "#7b8088"
-INK = "#0b0b0b"
-INK_SECONDARY = "#52514e"
-INK_MUTED = "#8a8984"
-GRID = "#e4e3df"
-SURFACE = "#fcfcfb"
+INK_MUTED = "#6f6e6a"
 
 HTML_TABLE_ROWS = 25
 PDF_TABLE_ROWS = 40
+PDF_LINE = 0.018  # of the page's height
 
-_LINE_TYPES = {"line", "area", "stacked_area", "sparkline"}
-_BAR_TYPES = {"bar", "column", "stacked_bar", "grouped_bar", "horizontal_bar", "histogram", "waterfall", "combo"}
-_PIE_TYPES = {"pie", "donut"}
-_SCATTER_TYPES = {"scatter", "bubble"}
+TEXT = {
+    "report": {"en": "havn report", "nb": "Rapport fra havn"},
+    "generated": {"en": "Generated {at}", "nb": "Laget {at}"},
+    "as_of": {"en": "data as of {at}", "nb": "tall per {at}"},
+    "because": {"en": "Sent because {why}", "nb": "Sendt fordi {why}"},
+    "untitled": {"en": "Untitled", "nb": "Uten tittel"},
+    "failed": {"en": "Could not load: {why}", "nb": "Kunne ikke hentes: {why}"},
+    "no_rows": {"en": "No rows", "nb": "Ingen rader"},
+    "no_chart": {"en": "Too few numbers for this chart", "nb": "For f\u00e5 tall til dette diagrammet"},
+    "html_rows": {"en": "Showing {shown} of {total} rows (all rows in the CSV attachment)",
+                  "nb": "Viser {shown} av {total} rader (alle radene er i CSV-vedlegget)"},
+    "rows": {"en": "{shown} of {total} rows shown; see the CSV attachment", "nb": "Viser {shown} av {total} rader; resten er i CSV-vedlegget"},
+    "columns": {"en": "{shown} of {total} columns shown; see the CSV attachment",
+                "nb": "Viser {shown} av {total} kolonner; resten er i CSV-vedlegget"},
+    "total_rows": {"en": "{total} rows in total", "nb": "{total} rader i alt"},
+    "more_rows": {"en": "and {more} more rows", "nb": "og {more} rader til"},
+    "attached": {"en": "Attachments: {count}", "nb": "Vedlegg: {count}"},
+    "text_pdf": {"en": "The PDF is text-only: install havn[reports] (matplotlib) on the server for charts.",
+                 "nb": "PDF-en har bare tekst: installer havn[reports] (matplotlib) p\u00e5 serveren for \u00e5 f\u00e5 diagrammer."},
+    "no_png": {"en": "No PNG snapshot: install havn[reports] (matplotlib) on the server.",
+               "nb": "Ikke noe PNG-bilde: installer havn[reports] (matplotlib) p\u00e5 serveren."},
+    "nothing": {"en": "No PNG snapshot: nothing in this report can be drawn as a chart.",
+                "nb": "Ikke noe PNG-bilde: ingenting i rapporten kan tegnes som et diagram."},
+    "the_widget": {"en": "the widget", "nb": "diagrammet"},
+    "gone": {"en": "the condition's widget no longer exists", "nb": "diagrammet vilk\u00e5ret gjelder, finnes ikke lenger"},
+    "broken": {"en": "{title} failed: {why}", "nb": "{title} kunne ikke hentes: {why}"},
+    "has_rows": {"en": "{title} returned {count} row(s)", "nb": "{title} har {count} rad(er)"},
+    "has_none": {"en": "{title} returned no rows", "nb": "{title} har ingen rader"},
+    "not_number": {"en": "{title} has no numeric value to compare", "nb": "{title} har ikke noe tall \u00e5 sammenligne"},
+    "met": {"en": "{name} is {actual}, {how} {target}", "nb": "{name} er {actual}, {how} {target}"},
+    "unmet": {"en": "{name} is {actual}, not {how} {target}", "nb": "{name} er {actual}, ikke {how} {target}"},
+    "gt": {"en": "above", "nb": "over"},
+    "gte": {"en": "at least", "nb": "minst"},
+    "lt": {"en": "below", "nb": "under"},
+    "lte": {"en": "at most", "nb": "h\u00f8yst"},
+    "eq": {"en": "equal to", "nb": "lik"},
+    "ne": {"en": "other than", "nb": "ulik"},
+    "against": {"en": "vs {name}", "nb": "mot {name}"},
+    "open": {"en": "Open the dashboard", "nb": "\u00c5pne dashbordet"},
+    "sent": {"en": "Sent by havn", "nb": "Sendt av havn"},
+}
+
+
+def say(data: dict, name: str, /, **values: Any) -> str:
+    """A text of a report in the language of its project."""
+    return TEXT[name].get(language(data), TEXT[name]["en"]).format(**values)
+
+
+def language(data: dict) -> str:
+    return "nb" if data.get("locale") == "nb" else "en"
 
 
 def charts_available(setting: str = "auto") -> bool:
@@ -96,55 +143,70 @@ def _num(v: Any) -> float | None:
     return None
 
 
-def format_number(v: Any) -> str:
+def format_number(v: Any, locale: str = "en") -> str:
     """Compact display of a headline number (1.2K, 3.4M), like the dashboard KPI tile."""
-    n = _num(v)
-    if n is None:
-        return "—" if v is None else str(v)
-    a = abs(n)
-    if a >= 1e9:
-        return f"{n / 1e9:.1f}B"
-    if a >= 1e6:
-        return f"{n / 1e6:.1f}M"
-    if a >= 1e4:
-        return f"{n / 1e3:.1f}K"
-    if float(n).is_integer():
-        return f"{int(n):,}"
-    return f"{n:,.2f}"
+    return "\u2013" if v is None else number_as(v, "auto", None, None, locale)
 
 
-def format_cell(v: Any) -> str:
-    if v is None:
-        return ""
-    n = _num(v) if not isinstance(v, str) else None
-    if n is not None and not float(n).is_integer():
-        return f"{n:,.4g}" if abs(n) < 1 else f"{n:,.2f}"
-    return str(v)
+# What says which row it is, and not how much of something there is: 20260114 is no amount.
+_IDENTIFIER = re.compile(r"(^|_)(id|number|no|nr|code|year|aar|\u00e5r)$", re.IGNORECASE)
 
 
-def kpi_display(widget: dict) -> dict | None:
-    """Headline value of a KPI widget: {label, value, display, comparison, delta_pct}."""
-    columns, rows = widget.get("columns") or [], widget.get("rows") or []
-    if not columns or not rows:
+def headings(w: dict) -> list[str]:
+    """What the columns of a widget are called: the names it was given, else readable words for the ones in the query."""
+    given = {**((w.get("tile") or {}).get("labels") or {}), **(((w.get("config") or {}).get("_visual") or {}).get("columnDisplayNames") or {})}
+    return [str(given.get(c) or readable(str(c))) for c in w.get("columns") or []]
+
+
+def table_cells(w: dict, rows: list[list], locale: str = "en") -> tuple[list[list[str]], list[bool]]:
+    """``rows`` of a widget in words, and which of its columns are numbers. The cells of a column are all written the same way."""
+    names = [str(c) for c in w.get("columns") or []]
+    ways = [_way_of(w, i, name, [r[i] for r in rows], locale) for i, name in enumerate(names)]
+    return [["" if v is None else way(v) for v, way in zip(r, ways)] for r in rows], [
+        all(r[i] is None or _num(r[i]) is not None for r in rows) for i in range(len(names))]
+
+
+def _way_of(w: dict, at: int, name: str, cells: list, locale: str) -> Callable[[Any], str]:
+    """How the cells of one column are written."""
+    known = [v for v in cells if v is not None]
+    numbers = [_num(v) for v in known]
+    if known and not any(isinstance(v, str) for v in known) and None not in numbers:
+        if _IDENTIFIER.search(name) or (all(float(n).is_integer() for n in numbers) and max(map(abs, numbers)) < 10000):
+            return lambda v: str(int(v)) if float(v).is_integer() else str(v)
+        unit = next((s.get("unit") for s in (w.get("tile") or {}).get("series") or [] if s.get("name") == name), None)
+        whole = all(float(n).is_integer() for n in numbers)
+        digits = 0 if whole else 1 if unit == "%" and decimals(numbers, unit) == 1 else 2
+        return lambda v: value_text(_num(v), locale, None, digits)
+    days = [day_in(v) for v in known]
+    if known and None not in days:
+        grain = (w.get("tile") or {}).get("grain") if at == 0 else None
+        if not grain and len(set(days)) > 2 and grain_of(days) == "month":
+            grain = "month"
+        if grain in ("month", "quarter", "year"):
+            return lambda v: date_text(day_in(v), grain, locale)
+        timed = any(d.hour or d.minute for d in days)
+        return lambda v: _day(day_in(v), timed, locale)
+    if locale == "nb":
+        return lambda v: {True: "Ja", False: "Nei"}[v] if isinstance(v, bool) else str(v)
+    return lambda v: {True: "Yes", False: "No"}[v] if isinstance(v, bool) else str(v)
+
+
+def _day(d: _dt.datetime, timed: bool, locale: str) -> str:
+    day = f"{d.day}.{d.month}.{d.year}" if locale == "nb" else f"{d:%Y-%m-%d}"
+    return f"{day} {'kl. ' if locale == 'nb' else ''}{d:%H:%M}" if timed else day
+
+
+def kpi_display(widget: dict, locale: str = "en") -> dict | None:
+    """Headline value of a KPI widget: {label, value, display, subtitle, comparison, delta_pct}."""
+    return kpi_of(widget, locale)
+
+
+def _delta(k: dict, locale: str) -> str | None:
+    """How far a KPI is from what it is held against: "+4.2%"."""
+    change = k.get("delta_pct")
+    if change is None:
         return None
-    cfg = widget.get("config") or {}
-    vcol = cfg.get("value_column") if cfg.get("value_column") in columns else columns[0]
-    value = rows[0][columns.index(vcol)]
-    ccol = cfg.get("comparison_column") if cfg.get("comparison_column") in columns else None
-    comparison = rows[0][columns.index(ccol)] if ccol else None
-    delta = None
-    nv, nc = _num(value), _num(comparison)
-    if nv is not None and nc not in (None, 0):
-        delta = (nv - nc) / abs(nc) * 100
-    return {
-        "label": widget.get("title") or vcol,
-        "column": vcol,
-        "value": value,
-        "display": f"{cfg.get('prefix', '')}{format_number(value)}{cfg.get('suffix', '')}",
-        "comparison_column": ccol,
-        "comparison": comparison,
-        "delta_pct": delta,
-    }
+    return ("+" if change > 0 else "") + number_as(change / 100, "percent", None, None, locale)
 
 
 def widget_csv(widget: dict) -> bytes:
@@ -174,13 +236,21 @@ def safe_filename(name: str, default: str = "widget") -> str:
 _e = html.escape
 
 
-def _fmt_time(value: str | None) -> str:
+def _fmt_time(value: str | None, locale: str = "en") -> str:
     if not value:
-        return "unknown"
+        return "ukjent tid" if locale == "nb" else "unknown"
     try:
-        return _dt.datetime.fromisoformat(value).strftime("%Y-%m-%d %H:%M")
+        at = _dt.datetime.fromisoformat(value)
     except ValueError:
         return value
+    return _day(at, True, locale)
+
+
+def _made(data: dict, between: str = " \u00b7 ") -> str:
+    """When a report was made, and how new its data are."""
+    fresh = (data.get("freshness") or {}).get("as_of")
+    said = [say(data, "generated", at=_fmt_time(data.get("generated_at"), language(data)))]
+    return between.join([*said, *([say(data, "as_of", at=_fmt_time(fresh, language(data)))] if fresh else [])])
 
 
 def render_html(data: dict, image_cids: dict[str, str] | None = None) -> str:
@@ -199,22 +269,18 @@ def render_html(data: dict, image_cids: dict[str, str] | None = None) -> str:
     )
     # Header
     out.append(f'<tr><td style="padding:24px 24px 8px">')
-    out.append(f'<div style="font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:{INK_MUTED}">havn report</div>')
+    out.append(f'<div style="font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:{INK_MUTED}">{_e(say(data, "report"))}</div>')
     out.append(f'<div style="font-size:22px;font-weight:600;margin-top:4px">{_e(data.get("title") or "")}</div>')
     if data.get("dashboard_name") and data.get("dashboard_name") != data.get("title"):
         out.append(f'<div style="font-size:14px;color:{INK_SECONDARY};margin-top:2px">{_e(data["dashboard_name"])}</div>')
     if data.get("message"):
         out.append(f'<p style="font-size:14px;line-height:1.5;margin:12px 0 0">{_e(data["message"])}</p>')
-    meta = [f"Generated {_fmt_time(data.get('generated_at'))}"]
-    fresh = (data.get("freshness") or {}).get("as_of")
-    if fresh:
-        meta.append(f"data as of {_fmt_time(fresh)}")
-    out.append(f'<div style="font-size:12px;color:{INK_MUTED};margin-top:10px">{_e(" · ".join(meta))}</div>')
+    out.append(f'<div style="font-size:12px;color:{INK_MUTED};margin-top:10px">{_e(_made(data))}</div>')
     cond = data.get("condition")
     if cond and cond.get("description"):
         out.append(
             f'<div style="font-size:13px;margin-top:12px;padding:8px 12px;border-left:3px solid {SERIES_COLORS[1]};'
-            f'background:#fbf1ec">Sent because {_e(cond["description"])}</div>'
+            f'background:#fbf1ec">{_e(say(data, "because", why=cond["description"]))}</div>'
         )
     out.append("</td></tr>")
 
@@ -228,11 +294,14 @@ def render_html(data: dict, image_cids: dict[str, str] | None = None) -> str:
                 out.append("</tr><tr>")
             delta = ""
             if k.get("delta_pct") is not None:
-                arrow = "▲" if k["delta_pct"] > 0 else ("▼" if k["delta_pct"] < 0 else "–")
+                arrow = "\u25b2 " if k["delta_pct"] > 0 else "\u25bc " if k["delta_pct"] < 0 else ""
+                against = say(data, "against", name=k.get("comparison_column") or "")
                 delta = (
                     f'<div style="font-size:12px;color:{INK_SECONDARY};margin-top:2px">'
-                    f'{arrow} {abs(k["delta_pct"]):.1f}% vs {_e(str(k.get("comparison_column") or ""))}</div>'
+                    f"{arrow}{_e(_delta(k, language(data)) or '')} {_e(against)}</div>"
                 )
+            if k.get("subtitle"):
+                delta += f'<div style="font-size:12px;color:{INK_SECONDARY};margin-top:2px">{_e(str(k["subtitle"]))}</div>'
             out.append(
                 f'<td valign="top" style="border:1px solid {GRID};border-radius:6px;padding:12px;width:33%">'
                 f'<div style="font-size:12px;color:{INK_SECONDARY}">{_e(str(k["label"]))}</div>'
@@ -246,19 +315,19 @@ def render_html(data: dict, image_cids: dict[str, str] | None = None) -> str:
         if w.get("kpi") or w.get("widget_type") in ("divider", "image"):
             continue
         out.append(f'<tr><td style="padding:16px 24px 4px">')
-        out.append(f'<div style="font-size:15px;font-weight:600">{_e(w.get("title") or "Untitled")}</div>')
+        out.append(f'<div style="font-size:15px;font-weight:600">{_e(w.get("title") or say(data, "untitled"))}</div>')
         if w.get("widget_type") == "text":
             text = (w.get("config") or {}).get("content") or ""
             out.append(f'<p style="font-size:14px;line-height:1.5;white-space:pre-wrap;margin:6px 0">{_e(text)}</p>')
         elif w.get("error"):
-            out.append(f'<div style="font-size:13px;color:#b42318;margin-top:6px">Could not load: {_e(w["error"])}</div>')
+            out.append(f'<div style="font-size:13px;color:#b42318;margin-top:6px">{_e(say(data, "failed", why=w["error"]))}</div>')
         elif w["id"] in image_cids:
             out.append(
                 f'<img src="cid:{_e(image_cids[w["id"]])}" alt="{_e(w.get("title") or "chart")}" '
                 'width="632" style="width:100%;max-width:632px;height:auto;margin-top:8px;display:block">'
             )
         else:
-            out.append(_html_table(w))
+            out.append(_html_table(w, data))
         out.append("</td></tr>")
 
     if data.get("notes"):
@@ -268,23 +337,23 @@ def render_html(data: dict, image_cids: dict[str, str] | None = None) -> str:
     footer = []
     if data.get("link_url"):
         footer.append(
-            f'<a href="{_e(data["link_url"], quote=True)}" style="color:{SERIES_COLORS[0]}">Open the dashboard</a>'
+            f'<a href="{_e(data["link_url"], quote=True)}" style="color:{SERIES_COLORS[0]}">{_e(say(data, "open"))}</a>'
         )
     if data.get("attachments_note"):
         footer.append(_e(data["attachments_note"]))
     out.append(
         f'<tr><td style="padding:16px 24px 24px;font-size:12px;color:{INK_MUTED};border-top:1px solid {GRID}">'
-        f'{" · ".join(footer) or "Sent by havn"}</td></tr>'
+        f'{" · ".join(footer) or _e(say(data, "sent"))}</td></tr>'
     )
     out.append("</table></td></tr></table></body></html>")
     return "".join(out)
 
 
-def _html_table(w: dict) -> str:
-    columns, rows = w.get("columns") or [], w.get("rows") or []
+def _html_table(w: dict, data: dict) -> str:
+    columns, rows = headings(w), (w.get("rows") or [])[:HTML_TABLE_ROWS]
     if not rows:
-        return f'<div style="font-size:13px;color:{INK_MUTED};margin-top:6px">No rows</div>'
-    numeric = [all(_num(r[i]) is not None or r[i] is None for r in rows[:50]) for i in range(len(columns))]
+        return f'<div style="font-size:13px;color:{INK_MUTED};margin-top:6px">{_e(say(data, "no_rows"))}</div>'
+    cells, numeric = table_cells(w, rows, language(data))
     parts = [
         '<table role="presentation" cellpadding="0" cellspacing="0" width="100%" '
         'style="border-collapse:collapse;font-size:13px;margin-top:8px">',
@@ -297,54 +366,52 @@ def _html_table(w: dict) -> str:
             f'color:{INK_SECONDARY};font-weight:600">{_e(str(c))}</th>'
         )
     parts.append("</tr>")
-    for r in rows[:HTML_TABLE_ROWS]:
+    for r in cells:
         parts.append("<tr>")
-        for i, v in enumerate(r):
+        for i, text in enumerate(r):
             align = "right" if numeric[i] else "left"
             parts.append(
-                f'<td align="{align}" style="padding:5px 8px;border-bottom:1px solid {GRID}">{_e(format_cell(v))}</td>'
+                f'<td align="{align}" style="padding:5px 8px;border-bottom:1px solid {GRID}">{_e(text)}</td>'
             )
         parts.append("</tr>")
     parts.append("</table>")
     total = w.get("row_count", len(rows))
     if total > HTML_TABLE_ROWS:
-        parts.append(
-            f'<div style="font-size:12px;color:{INK_MUTED};margin-top:4px">'
-            f"Showing {HTML_TABLE_ROWS} of {total}{'+' if w.get('truncated') else ''} rows (all rows in the CSV attachment)</div>"
-        )
+        said = say(data, "html_rows", shown=HTML_TABLE_ROWS, total=f"{total}{'+' if w.get('truncated') else ''}")
+        parts.append(f'<div style="font-size:12px;color:{INK_MUTED};margin-top:4px">{_e(said)}</div>')
     return "".join(parts)
 
 
 def render_text(data: dict) -> str:
     """Plain-text alternative (and Slack/CLI summary)."""
-    lines = [data.get("title") or "havn report"]
+    lines = [data.get("title") or say(data, "report")]
     if data.get("message"):
         lines += ["", data["message"]]
-    fresh = (data.get("freshness") or {}).get("as_of")
-    lines.append(f"Generated {_fmt_time(data.get('generated_at'))}" + (f", data as of {_fmt_time(fresh)}" if fresh else ""))
+    lines.append(_made(data, ", "))
     cond = data.get("condition")
     if cond and cond.get("description"):
-        lines.append(f"Sent because {cond['description']}")
+        lines.append(say(data, "because", why=cond["description"]))
     lines.append("")
     for w in data.get("widgets", []):
         if w.get("kpi"):
             k = w["kpi"]
-            delta = f" ({k['delta_pct']:+.1f}%)" if k.get("delta_pct") is not None else ""
+            delta = f" ({_delta(k, language(data))})" if k.get("delta_pct") is not None else ""
             lines.append(f"{k['label']}: {k['display']}{delta}")
     for w in data.get("widgets", []):
-        if w.get("kpi") or w.get("widget_type") in ("divider", "image", "text"):
+        if w.get("kpi") or w.get("widget_type") in ("divider", "image"):
             continue
         lines.append("")
-        lines.append(w.get("title") or "Untitled")
-        if w.get("error"):
-            lines.append(f"  could not load: {w['error']}")
+        if w.get("widget_type") == "text":
+            lines += [t for t in (w.get("title"), (w.get("config") or {}).get("content")) if t]
             continue
-        cols = w.get("columns") or []
-        lines.append("  " + " | ".join(str(c) for c in cols))
-        for r in (w.get("rows") or [])[:10]:
-            lines.append("  " + " | ".join(format_cell(v) for v in r))
+        lines.append(w.get("title") or say(data, "untitled"))
+        if w.get("error"):
+            lines.append("  " + say(data, "failed", why=w["error"]))
+            continue
+        lines.append("  " + " | ".join(headings(w)))
+        lines += ["  " + " | ".join(r) for r in table_cells(w, (w.get("rows") or [])[:10], language(data))[0]]
         if w.get("row_count", 0) > 10:
-            lines.append(f"  … {w['row_count']} rows in total")
+            lines.append("  " + say(data, "total_rows", total=w["row_count"]))
     if data.get("link_url"):
         lines += ["", data["link_url"]]
     return "\n".join(lines)
@@ -355,199 +422,8 @@ def render_text(data: dict) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _chart_series(w: dict) -> tuple[list[str], list[tuple[str, list[float]]]] | None:
-    """(x labels, [(series name, values)]) from a widget result: first column is x, numeric columns are series."""
-    columns, rows = w.get("columns") or [], w.get("rows") or []
-    if len(columns) < 2 or not rows:
-        return None
-    numeric_idx = [i for i in range(1, len(columns)) if any(_num(r[i]) is not None for r in rows)]
-    if not numeric_idx:
-        return None
-    labels = [format_cell(r[0]) for r in rows]
-    series = [(str(columns[i]), [(_num(r[i]) or 0.0) for r in rows]) for i in numeric_idx[: len(SERIES_COLORS) + 1]]
-    return labels, series
-
-
 def is_chartable(w: dict) -> bool:
-    return w.get("widget_type") == "chart" and not w.get("error") and _chart_series(w) is not None
-
-
-def _style_axes(ax) -> None:
-    ax.set_facecolor(SURFACE)
-    for side in ("top", "right"):
-        ax.spines[side].set_visible(False)
-    for side in ("left", "bottom"):
-        ax.spines[side].set_color(GRID)
-    ax.tick_params(colors=INK_SECONDARY, labelsize=8, length=0)
-    ax.grid(axis="y", color=GRID, linewidth=0.8)
-    ax.set_axisbelow(True)
-
-
-def _colors(cfg: dict, names: list[str]) -> list[str]:
-    """A colour for each name: the one the widget gives it, else the one it has here."""
-    from havn.engine.dashboards.look import on_paper
-
-    own = {str(k).lower(): c for k, c in (cfg.get("seriesColors") or {}).items()}
-    listed = [on_paper(c) for c in cfg["palette"]] if isinstance(cfg.get("palette"), list) else []
-    out: list[str | None] = [on_paper(own.get(str(name).lower())) for name in names]
-    left = [i for i, c in enumerate(out) if c is None]
-    if len(listed) == 1 and listed[0] and len(names) > 1:
-        for at, i in enumerate(left):
-            out[i] = _shade(listed[0], at / (len(left) - 1) * 0.9 - 0.4 if len(left) > 1 else 0)
-        return [str(c) for c in out]
-    # A colour someone gave one of them is not also what another happens to have.
-    taken = {c.lower() for c in out if c}
-    wanted = {i: (listed[i] if i < len(listed) else None)
-              # Past the last colour comes what is left, added together.
-              or (SERIES_COLORS[i] if i < len(SERIES_COLORS) else REST_COLOR) for i in left}
-    free = [c for c in SERIES_COLORS if c.lower() not in taken | {w.lower() for w in wanted.values()}]
-    for i, color in wanted.items():
-        out[i] = (free.pop(0) if free else REST_COLOR) if color != REST_COLOR and color.lower() in taken else color
-    return [str(c) for c in out]
-
-
-def _shade(color: str, at: float) -> str:
-    """``color`` that far on the way to the ink, below zero, or to the page."""
-    def parts(code: str) -> list[int]:
-        return [int(code[i:i + 2], 16) for i in (1, 3, 5)]
-
-    there = parts(INK if at < 0 else SURFACE)
-    return "#" + "".join(f"{round(c + (t - c) * abs(at)):02x}" for c, t in zip(parts(color), there))
-
-
-def _as_asked(ax, cfg: dict, ctype: str, series: list) -> None:
-    """The grid, axes, lines and numbers a widget's settings ask for."""
-    from havn.engine.dashboards.look import on_paper
-
-    lying = ctype == "horizontal_bar"
-    if cfg.get("showGridlines") is False:
-        ax.grid(visible=False)
-    if cfg.get("xAxisLabel"):
-        ax.set_xlabel(str(cfg["xAxisLabel"]), fontsize=8, color=INK_SECONDARY)
-    if cfg.get("yAxisLabel"):
-        ax.set_ylabel(str(cfg["yAxisLabel"]), fontsize=8, color=INK_SECONDARY)
-    low, high = _num(cfg.get("yMin")), _num(cfg.get("yMax"))
-    if (low is not None or high is not None) and (low is None or high is None or low < high):
-        (ax.set_xlim if lying else ax.set_ylim)(low, high)
-    for line in cfg.get("referenceLines") or []:
-        at = _num(line.get("value"))
-        if at is not None:
-            (ax.axvline if lying else ax.axhline)(
-                at, color=on_paper(line.get("color")) or INK_SECONDARY, linewidth=1.2,
-                linestyle="-" if line.get("style") == "solid" else "--")
-            if line.get("label"):
-                ax.annotate(str(line["label"]), (at, 1) if lying else (1, at), xycoords=(
-                    ("data", "axes fraction") if lying else ("axes fraction", "data")), fontsize=8, color=INK_SECONDARY,
-                    ha="right", va="bottom")
-    if cfg.get("showDataLabels"):
-        for bars in ax.containers:
-            ax.bar_label(bars, fmt=format_number, fontsize=7, color=INK_SECONDARY, padding=2,
-                         rotation=90 if len(series) > 1 and not lying else 0)
-        if not ax.containers:
-            for _, values in series:
-                for i, v in list(enumerate(values))[:: max(1, len(values) // 12)]:
-                    ax.annotate(format_number(v), (i, v), fontsize=7, color=INK_SECONDARY, ha="center",
-                                xytext=(0, 4), textcoords="offset points")
-
-
-def _read_right(w: dict, series: list) -> set[int]:
-    """Which of ``series`` someone asked to have in the same chart although it counts something else."""
-    about = (w.get("tile") or {}).get("series") or []
-    right = {str(s["name"]) for s in about if s.get("axis") == "right"}
-    found = {i for i, (name, _) in enumerate(series) if name in right}
-    return found if len(found) < len(series) else set()
-
-
-def _right_axis(ax, x: list, lines: list) -> None:
-    """Lines against a scale of their own on the right, named and written in their own colour."""
-    from matplotlib.ticker import FuncFormatter
-
-    beside = ax.twinx()
-    for name, values, color in lines:
-        beside.plot(x, values, color=color, linewidth=2, marker="o", markersize=3, label=name)
-        # The key is the chart's own, and holds what is read on both sides.
-        ax.plot([], [], color=color, linewidth=2, label=name)
-    held = [v for _, values, _ in lines for v in values]
-    beside.set_ylim(min(0, *held) * 1.05, max(0, *held) * 1.1 or 1)
-    beside.set_ylabel(", ".join(name for name, _, _ in lines), fontsize=8, color=lines[0][2])
-    beside.tick_params(axis="y", labelsize=8, length=0, labelcolor=lines[0][2])
-    beside.yaxis.set_major_formatter(FuncFormatter(lambda v, _pos: format_number(v).replace(".0K", "K").replace(".0M", "M")))
-    for side in beside.spines.values():
-        side.set_visible(False)
-
-
-def _draw_chart(ax, w: dict) -> bool:
-    parsed = _chart_series(w)
-    if parsed is None:
-        return False
-    labels, series = parsed
-    ctype = (w.get("chart_type") or "bar").lower()
-    # Bars that lie down have two names: the one every saved widget has, and an older one.
-    ctype = "horizontal_bar" if ctype == "hbar" else ctype
-    max_points = 60
-    if len(labels) > max_points and ctype not in _LINE_TYPES:
-        labels = labels[:max_points]
-        series = [(n, v[:max_points]) for n, v in series]
-    x = list(range(len(labels)))
-    cfg = w.get("config") or {}
-    colors = _colors(cfg, [name for name, _ in series])
-    if ctype in _PIE_TYPES:
-        name, values = series[0]
-        vals = [max(v, 0.0) for v in values[: len(SERIES_COLORS) + 1]]
-        if not any(vals):
-            return False
-        ax.pie(
-            vals, labels=labels[: len(vals)], colors=_colors(cfg, labels[: len(vals)]),
-            wedgeprops={"linewidth": 2, "edgecolor": SURFACE, "width": 0.45 if ctype == "donut" else 1},
-            textprops={"fontsize": 8, "color": INK_SECONDARY},
-        )
-        ax.set_aspect("equal")
-        return True
-    _style_axes(ax)
-    if ctype in _LINE_TYPES:
-        for i, (name, values) in enumerate(series):
-            ax.plot(x, values, color=colors[i], linewidth=2, label=name)
-            if ctype in ("area", "stacked_area"):
-                ax.fill_between(x, values, color=colors[i], alpha=0.12)
-    elif ctype in _SCATTER_TYPES:
-        if len(series) >= 1 and all(_num(l) is not None for l in labels):
-            xs = [float(_num(l)) for l in labels]
-            for i, (name, values) in enumerate(series[:3]):
-                ax.scatter(xs, values, s=24, color=colors[i], edgecolors=SURFACE, linewidths=1, label=name)
-        else:
-            return False
-    else:
-        horizontal = ctype == "horizontal_bar"
-        aside = _read_right(w, series) if not horizontal else set()
-        n = len(series) - len(aside)
-        width = 0.8 / n
-        if aside:
-            _right_axis(ax, x, [(*series[i], colors[i]) for i in sorted(aside)])
-        own = [i for i in range(len(series)) if i not in aside]
-        columns, colors = [series[i] for i in own], [colors[i] for i in own]
-        for i, (name, values) in enumerate(columns):
-            pos = [xi - 0.4 + width * (i + 0.5) for xi in x]
-            if horizontal:
-                ax.barh(pos, values, height=width * 0.92, color=colors[i], label=name)
-            else:
-                ax.bar(pos, values, width=width * 0.92, color=colors[i], label=name)
-    from matplotlib.ticker import FuncFormatter
-
-    value_axis = ax.xaxis if ctype == "horizontal_bar" else ax.yaxis
-    value_axis.set_major_formatter(FuncFormatter(lambda v, _pos: format_number(v).replace(".0K", "K").replace(".0M", "M")))
-    if ctype != "horizontal_bar":
-        step = max(1, len(labels) // 12)
-        ax.set_xticks(x[::step])
-        ax.set_xticklabels([l[:14] for l in labels[::step]], rotation=30 if len(labels) > 6 else 0, ha="right" if len(labels) > 6 else "center")
-    else:
-        ax.set_yticks(x)
-        ax.set_yticklabels([l[:18] for l in labels])
-        ax.grid(axis="x", color=GRID, linewidth=0.8)
-        ax.grid(axis="y", visible=False)
-    _as_asked(ax, cfg, ctype, series)
-    if len(series) >= 2 and cfg.get("showLegend") is not False:
-        ax.legend(frameon=False, fontsize=8, labelcolor=INK_SECONDARY, loc="upper left", bbox_to_anchor=(0, 1.12), ncol=min(4, len(series)))
-    return True
+    return w.get("widget_type") == "chart" and not w.get("error") and read(w) is not None
 
 
 def _figure(width_in: float, height_in: float):
@@ -559,61 +435,78 @@ def _figure(width_in: float, height_in: float):
     return fig
 
 
-def render_widget_png(w: dict) -> bytes | None:
+def render_widget_png(w: dict, locale: str = "en") -> bytes | None:
     """One chart widget as a PNG, or None when it cannot be drawn."""
     if not is_chartable(w):
         return None
     try:
-        fig = _figure(6.4, 3.2)
-        ax = fig.add_subplot(1, 1, 1)
-        if not _draw_chart(ax, w):
+        fig = _figure(6.4, min(12.0, max(3.2, 0.7 + rows_tall(w) * 0.2)))
+        if not draw_chart(fig, w, (0.015, 0.02, 0.97, 0.95), locale):
             return None
-        fig.tight_layout()
-        buf = io.BytesIO()
-        fig.savefig(buf, format="png", facecolor=SURFACE)
-        return buf.getvalue()
+        return _png(fig)
     except Exception:
         logger.warning("Chart rendering failed for widget %s", w.get("id"), exc_info=True)
         return None
 
 
+def _png(fig) -> bytes:
+    literal(fig)
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", facecolor=SURFACE)
+    return buf.getvalue()
+
+
 def render_dashboard_png(data: dict) -> bytes | None:
-    """A single image of the report: KPI row on top, then charts two per row."""
-    charts = [w for w in data.get("widgets", []) if is_chartable(w)]
+    """A single image of the report: KPIs on top, four to a row, then charts two per row."""
+    charts = [w for w in data.get("widgets", []) if w.get("widget_type") == "chart"]
     kpis = [w["kpi"] for w in data.get("widgets", []) if w.get("kpi")]
-    if not charts and not kpis:
+    if not any(map(is_chartable, charts)) and not kpis:
         return None
+    locale = language(data)
     try:
-        rows_of_charts = math.ceil(len(charts) / 2)
-        kpi_h = 1.1 if kpis else 0
-        height = 0.9 + kpi_h + rows_of_charts * 3.0
+        each, kpi_h, top = 3.2, 1.15, 0.9
+        height = top + math.ceil(len(kpis) / 4) * kpi_h + math.ceil(len(charts) / 2) * each + 0.1
         fig = _figure(10, height)
-        fig.text(0.03, 1 - 0.35 / height, data.get("title") or "", fontsize=15, fontweight="bold", color=INK, va="top")
-        sub = f"Generated {_fmt_time(data.get('generated_at'))}"
-        if (data.get("freshness") or {}).get("as_of"):
-            sub += f" · data as of {_fmt_time(data['freshness']['as_of'])}"
-        fig.text(0.03, 1 - 0.68 / height, sub, fontsize=8, color=INK_MUTED, va="top")
-        top = 0.9
-        if kpis:
-            n = min(len(kpis), 4)
-            for i, k in enumerate(kpis[:4]):
-                xk = 0.03 + i * (0.94 / n)
-                fig.text(xk, 1 - (top + 0.25) / height, str(k["label"])[:28], fontsize=8, color=INK_SECONDARY, va="top")
-                fig.text(xk, 1 - (top + 0.5) / height, k["display"], fontsize=18, fontweight="bold", color=INK, va="top")
-            top += kpi_h
+        fig.text(0.03, 1 - 0.35 / height, _fit(data.get("title") or "", 9.4, 15), fontsize=15, fontweight="bold", color=INK, va="top")
+        fig.text(0.03, 1 - 0.68 / height, _made(data), fontsize=8, color=INK_MUTED, va="top")
+        for i, k in enumerate(kpis):
+            row, at = divmod(i, 4)
+            x, y = 0.03 + at * 0.94 / min(4, len(kpis)), top + row * kpi_h
+            wide = 9.4 / min(4, len(kpis)) - 0.15
+            fig.text(x, 1 - (y + 0.2) / height, _fit(str(k["label"]), wide, 8), fontsize=8, color=INK_SECONDARY, va="top")
+            size = max(9, min(18, wide * 72 / max(1, len(k["display"])) / 0.62))
+            fig.text(x, 1 - (y + 0.42) / height, k["display"], fontsize=size, fontweight="bold", color=INK, va="top")
+            fig.text(x, 1 - (y + 0.78) / height, _fit(_under(k, data), wide, 8), fontsize=8, color=INK_SECONDARY, va="top")
+        top += math.ceil(len(kpis) / 4) * kpi_h
         for idx, w in enumerate(charts):
             r, c = divmod(idx, 2)
-            left = 0.07 + c * 0.5
-            bottom_in = height - (top + (r + 1) * 3.0) + 0.45
-            ax = fig.add_axes([left, bottom_in / height, 0.4, 2.1 / height])
-            _draw_chart(ax, w)
-            ax.set_title((w.get("title") or "")[:48], fontsize=9, color=INK, loc="left", pad=14)
-        buf = io.BytesIO()
-        fig.savefig(buf, format="png", facecolor=SURFACE)
-        return buf.getvalue()
+            left, bottom = 0.03 + c * 0.485, (height - top - (r + 1) * each + 0.15) / height
+            fig.text(left, bottom + (each - 0.3) / height, _fit(w.get("title") or "", 4.5, 9.5), fontsize=9.5, fontweight="bold", color=INK, va="top")
+            if w.get("error"):
+                said = say(data, "failed", why=w["error"])
+            elif not w.get("rows"):
+                said = say(data, "no_rows")
+            else:
+                said = "" if draw_chart(fig, w, (left, bottom, 0.455, (each - 0.6) / height), locale) else say(data, "no_chart")
+            fig.text(left, bottom + (each - 0.65) / height, _fit(said, 4.5, 8.5), fontsize=8.5, color=INK_SECONDARY, va="top")
+        return _png(fig)
     except Exception:
         logger.warning("Dashboard image rendering failed", exc_info=True)
         return None
+
+
+def _fit(text: str, inches: float, size: float) -> str:
+    """``text`` cut where that many inches end."""
+    most = max(3, int(inches * 72 / size / 0.55))
+    text = " ".join(text.split())
+    return text if len(text) <= most else text[: most - 1].rstrip() + "\u2026"
+
+
+def _under(k: dict, data: dict) -> str:
+    """The small print of a KPI: what it is held against, and what was written below it."""
+    change = _delta(k, language(data))
+    held = f"{change} {say(data, 'against', name=k.get('comparison_column') or '')}" if change else ""
+    return ", ".join(t for t in (held, str(k.get("subtitle") or "")) if t)
 
 
 def render_pdf(data: dict, use_charts: bool = True) -> bytes:
@@ -629,65 +522,108 @@ def render_pdf(data: dict, use_charts: bool = True) -> bytes:
 def _render_pdf_matplotlib(data: dict) -> bytes:
     from matplotlib.backends.backend_pdf import PdfPages
 
-    buf = io.BytesIO()
+    buf, locale = io.BytesIO(), language(data)
     with PdfPages(buf) as pdf:
-        # Cover: title, freshness, KPIs
-        fig = _figure(8.27, 11.69)
-        y = 0.94
-        fig.text(0.08, y, data.get("title") or "havn report", fontsize=18, fontweight="bold", color=INK)
-        y -= 0.03
-        meta = f"Generated {_fmt_time(data.get('generated_at'))}"
-        if (data.get("freshness") or {}).get("as_of"):
-            meta += f" · data as of {_fmt_time(data['freshness']['as_of'])}"
-        fig.text(0.08, y, meta, fontsize=9, color=INK_MUTED)
-        y -= 0.04
-        if (data.get("condition") or {}).get("description"):
-            fig.text(0.08, y, "Sent because " + data["condition"]["description"], fontsize=10, color=INK)
-            y -= 0.04
-        for k in [w["kpi"] for w in data.get("widgets", []) if w.get("kpi")]:
-            fig.text(0.08, y, str(k["label"])[:60], fontsize=10, color=INK_SECONDARY)
-            fig.text(0.62, y, k["display"], fontsize=14, fontweight="bold", color=INK)
-            y -= 0.04
-            if y < 0.1:
-                break
-        pdf.savefig(fig)
-        for w in data.get("widgets", []):
-            if w.get("kpi") or w.get("widget_type") in ("divider", "image", "text"):
-                continue
-            fig = _figure(8.27, 11.69)
-            fig.text(0.08, 0.95, (w.get("title") or "Untitled")[:80], fontsize=13, fontweight="bold", color=INK)
-            if w.get("error"):
-                fig.text(0.08, 0.91, "Could not load: " + str(w["error"])[:200], fontsize=9, color="#b42318")
-            elif is_chartable(w):
-                ax = fig.add_axes([0.1, 0.55, 0.82, 0.33])
-                _draw_chart(ax, w)
-                _pdf_table(fig, w, top=0.47, max_rows=18)
-            else:
-                _pdf_table(fig, w, top=0.92, max_rows=PDF_TABLE_ROWS)
+
+        def add(fig) -> None:
+            literal(fig)
             pdf.savefig(fig)
+
+        # Cover: title, freshness, message, KPIs
+        fig, y = _figure(8.27, 11.69), 0.94
+        for line in _lines(data.get("title") or say(data, "report"), 6.9, 18):
+            fig.text(0.08, y, line, fontsize=18, fontweight="bold", color=INK)
+            y -= 0.028
+        fig.text(0.08, y, _made(data), fontsize=9, color=INK_MUTED)
+        y -= 0.035
+        said = [data["message"]] if data.get("message") else []
+        if (data.get("condition") or {}).get("description"):
+            said.append(say(data, "because", why=data["condition"]["description"]))
+        for text in said:
+            for line in _lines(text, 6.9, 10):
+                fig.text(0.08, y, line, fontsize=10, color=INK)
+                y -= 0.018
+            y -= 0.012
+        for k in [w["kpi"] for w in data.get("widgets", []) if w.get("kpi")]:
+            if y < 0.08:
+                add(fig)
+                fig, y = _figure(8.27, 11.69), 0.94
+            fig.text(0.08, y, _fit(str(k["label"]), 4.2, 10), fontsize=10, color=INK_SECONDARY)
+            fig.text(0.62, y, k["display"], fontsize=min(14, 2.5 * 72 / max(1, len(k["display"])) / 0.62), fontweight="bold", color=INK)
+            if _under(k, data):
+                y -= 0.016
+                fig.text(0.62, y, _fit(_under(k, data), 2.5, 8), fontsize=8, color=INK_SECONDARY)
+            y -= 0.04
+        y -= 0.02
+        for w in data.get("widgets", []):
+            if w.get("kpi") or w.get("widget_type") in ("divider", "image"):
+                continue
+            rows = 0 if w.get("error") else min(PDF_TABLE_ROWS, len(w.get("rows") or []))
+            tall = min(0.55, max(0.26, (0.7 + rows_tall(w) * 0.2) / 11.69)) if is_chartable(w) else 0
+            # A widget starts where the last one ended when there is room for the whole of it, and on a new page otherwise.
+            if y < 0.9 and y - 0.05 - tall - (rows + 2) * PDF_LINE < 0.05:
+                add(fig)
+                fig, y = _figure(8.27, 11.69), 0.95
+            title = w.get("title") or ("" if w.get("widget_type") == "text" else say(data, "untitled"))
+            fig.text(0.08, y, _fit(title, 6.9, 13), fontsize=13, fontweight="bold", color=INK)
+            y -= 0.025 if title else 0
+            if w.get("widget_type") == "text" or w.get("error"):
+                error = bool(w.get("error"))
+                said = say(data, "failed", why=w["error"]) if error else (w.get("config") or {}).get("content") or ""
+                for line in _lines(said, 6.9, 10)[: 20 if error else None]:
+                    if y < 0.05:
+                        add(fig)
+                        fig, y = _figure(8.27, 11.69), 0.95
+                    fig.text(0.08, y, line, fontsize=10, color="#b42318" if error else INK)
+                    y -= PDF_LINE
+            else:
+                if tall and draw_chart(fig, w, (0.08, y - tall, 0.84, tall), locale):
+                    y -= tall + 0.03
+                y = _pdf_table(fig, w, data, y, rows)
+            y -= 0.045
+        add(fig)
     return buf.getvalue()
 
 
-def _pdf_table(fig, w: dict, top: float, max_rows: int) -> None:
-    columns, rows = w.get("columns") or [], (w.get("rows") or [])[:max_rows]
-    if not columns:
-        return
-    line_h = 0.018
-    ncol = min(len(columns), 6)
-    col_w = 0.84 / ncol
-    y = top
-    for i, c in enumerate(columns[:ncol]):
-        fig.text(0.08 + i * col_w, y, str(c)[:22], fontsize=8, fontweight="bold", color=INK_SECONDARY)
-    y -= line_h
-    for r in rows:
-        for i, v in enumerate(r[:ncol]):
-            fig.text(0.08 + i * col_w, y, format_cell(v)[:24], fontsize=8, color=INK)
-        y -= line_h
-        if y < 0.05:
-            break
+def _lines(text: str, inches: float, size: float) -> list[str]:
+    """``text`` in lines of that width."""
+    import textwrap
+
+    most = max(10, int(inches * 72 / size / 0.52))
+    return [line for para in text.splitlines() for line in textwrap.wrap(para, most) or [""]]
+
+
+def _pdf_table(fig, w: dict, data: dict, top: float, most: int) -> float:
+    """Draw up to ``most`` rows from ``top`` and down, and return where they end."""
+    columns, rows, size = headings(w), w.get("rows") or [], 8
+    if not columns or not rows:
+        fig.text(0.08, top, say(data, "no_rows"), fontsize=9, color=INK_MUTED)
+        return top
     total = w.get("row_count", len(rows))
-    if total > len(rows):
-        fig.text(0.08, max(y, 0.03), f"{len(rows)} of {total} rows shown; see the CSV attachment", fontsize=7, color=INK_MUTED)
+    rows = rows[: max(1, min(most, int((top - 0.05) / PDF_LINE) - 1))]
+    cells, numeric = table_cells(w, rows, language(data))
+    # Each column as wide as what it holds, and as many of them as the page has room for.
+    letters = [min(34, max(len(columns[i]), *(len(r[i]) for r in cells))) + 2 for i in range(len(columns))]
+    room = 0.84 * 8.27 * 72 / size / 0.55
+    shown = 1
+    while shown < len(columns) and sum(letters[: shown + 1]) <= room:
+        shown += 1
+    each = 0.84 / max(room * 0.6, sum(letters[:shown]))
+    y, x = top, [0.08 + sum(letters[:i]) * each for i in range(shown)]
+    for at, line in enumerate([columns, *cells]):
+        for i in range(shown):
+            text = line[i] if len(line[i]) <= letters[i] else line[i][: letters[i] - 1] + "\u2026"
+            right = x[i] + (letters[i] - 2) * each
+            fig.text(right if numeric[i] else x[i], y, text, fontsize=size, ha="right" if numeric[i] else "left",
+                     fontweight="normal" if at else "bold", color=INK if at else INK_SECONDARY)
+        y -= PDF_LINE
+    left = [say(data, "rows", shown=len(rows), total=total)] if total > len(rows) else []
+    if shown < len(columns):
+        left.append(say(data, "columns", shown=shown, total=len(columns)))
+    if left:
+        fig.text(0.08, max(y, 0.03), ". ".join(left), fontsize=7, color=INK_MUTED)
+        y -= PDF_LINE
+    return y
 
 
 # ---------------------------------------------------------------------------
@@ -696,20 +632,17 @@ def _pdf_table(fig, w: dict, top: float, max_rows: int) -> None:
 
 
 def _pdf_escape(text: str) -> str:
-    text = text.encode("cp1252", errors="replace").decode("cp1252")
+    text = text.replace("\u2212", "-").encode("cp1252", errors="replace").decode("cp1252")
     return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
 
 def _render_pdf_text(data: dict) -> bytes:
     """A plain A4 PDF of the report's text (Helvetica, cp1252), one or more pages."""
     lines: list[tuple[int, bool, str]] = []  # (size, bold, text)
-    lines.append((16, True, data.get("title") or "havn report"))
-    meta = f"Generated {_fmt_time(data.get('generated_at'))}"
-    if (data.get("freshness") or {}).get("as_of"):
-        meta += f" - data as of {_fmt_time(data['freshness']['as_of'])}"
-    lines.append((9, False, meta))
+    lines.append((16, True, data.get("title") or say(data, "report")))
+    lines.append((9, False, _made(data, " - ")))
     if (data.get("condition") or {}).get("description"):
-        lines.append((10, False, "Sent because " + data["condition"]["description"]))
+        lines.append((10, False, say(data, "because", why=data["condition"]["description"])))
     lines.append((9, False, ""))
     for w in data.get("widgets", []):
         if w.get("kpi"):
@@ -719,26 +652,24 @@ def _render_pdf_text(data: dict) -> bytes:
         if w.get("kpi") or w.get("widget_type") in ("divider", "image"):
             continue
         lines.append((9, False, ""))
-        lines.append((12, True, w.get("title") or "Untitled"))
+        lines.append((12, True, w.get("title") or say(data, "untitled")))
         if w.get("widget_type") == "text":
-            for para in ((w.get("config") or {}).get("content") or "").splitlines():
-                lines.append((9, False, para[:110]))
+            lines += [(9, False, line) for line in _lines((w.get("config") or {}).get("content") or "", 6.9, 9)]
             continue
         if w.get("error"):
-            lines.append((9, False, f"Could not load: {w['error']}"[:110]))
+            lines.append((9, False, say(data, "failed", why=w["error"])[:110]))
             continue
-        cols = w.get("columns") or []
-        widths = [max([len(str(c))] + [len(format_cell(r[i])) for r in (w.get("rows") or [])[:PDF_TABLE_ROWS]]) for i, c in enumerate(cols)]
+        cols, cells = headings(w), table_cells(w, (w.get("rows") or [])[:PDF_TABLE_ROWS], language(data))[0]
+        widths = [max(len(c), *(len(r[i]) for r in cells)) if cells else len(c) for i, c in enumerate(cols)]
         widths = [min(max(wd, 4), 24) for wd in widths]
 
         def _row(vals):
             return "  ".join(str(v)[: widths[i]].ljust(widths[i]) for i, v in enumerate(vals))[:110]
 
         lines.append((8, True, _row([str(c) for c in cols])))
-        for r in (w.get("rows") or [])[:PDF_TABLE_ROWS]:
-            lines.append((8, False, _row([format_cell(v) for v in r])))
+        lines += [(8, False, _row(r)) for r in cells]
         if w.get("row_count", 0) > PDF_TABLE_ROWS:
-            lines.append((8, False, f"{PDF_TABLE_ROWS} of {w['row_count']} rows shown; see the CSV attachment"))
+            lines.append((8, False, say(data, "rows", shown=PDF_TABLE_ROWS, total=w["row_count"])))
 
     page_w, page_h, margin = 595, 842, 50
     pages: list[list[str]] = [[]]

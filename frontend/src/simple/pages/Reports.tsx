@@ -9,6 +9,7 @@ import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
 import { ScheduleText } from "../parts/ReportSchedule";
 import type { ReportCard, ReportList } from "../types";
+import { pageKey } from "../seen";
 import { useLoad } from "./useLoad";
 
 function useStateText(r: ReportCard) {
@@ -36,14 +37,14 @@ function Row({ report }: { report: ReportCard }) {
 }
 
 export default function Reports() {
-  const { locale, t } = useCopy();
-  const { data, failure, reload } = useLoad<ReportList>(() => simple.reports(), [locale]);
+  const { locale, t, why } = useCopy();
+  const { data, failure, reload } = useLoad<ReportList>(() => simple.reports(), [locale], () => pageKey("reports", locale));
   const [problem, setProblem] = useState<string | null>(null);
   if (!data) return <LoadState failure={failure} retry={reload} />;
 
   const stop = async (id: string) => {
     setProblem(null);
-    await simple.deleteSchedule(id).catch((e) => setProblem((e as Error).message));
+    await simple.deleteSchedule(id).catch((e) => setProblem(why(e)));
     reload();
   };
   const { edit } = data.can;

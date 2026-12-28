@@ -71,6 +71,10 @@ export function pairs(input: Input): { label: number; value: number } | null {
   return { label: input.x, value: input.y[0] === input.x ? numeric[0] : input.y[0] };
 }
 
+/** The names of a column of dates shorter where they do not fit: "Dec 2025" where "December 2025" would lose its year. */
+export const within = (a: Along, column: Column | undefined, room: number, text: number): Along =>
+  column?.isTemporal && widest(a.full, text) > room ? { ...a, full: a.full.map((_, i) => a.tick(i)) } : a;
+
 const DASH: Record<string, string> = { dashed: "3 3", dotted: "1 3" };
 
 export function gridStyle(config: ChartConfig) {

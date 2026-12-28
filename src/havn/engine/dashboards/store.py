@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections import OrderedDict
 from collections.abc import Callable
 from typing import Any, TypeVar
 
@@ -26,7 +27,7 @@ from havn.engine.dashboards.forms import (
     stored_as,
     with_form,
 )
-from havn.engine.dashboards.queries import load_dashboard
+from havn.engine.dashboards.queries import load_all, load_dashboard
 
 __all__ = ["DashboardError", "load_dashboard"]
 
@@ -34,10 +35,14 @@ SOURCES = ("sql", "answer", "metric")
 WIDGET_TYPES = ("chart", "kpi", "table", "text", "filter", "image", "divider")
 MAX_TITLE = 80
 #: More than this on one page is a report, and slow to open.
-MAX_ANSWER_TILES = 24
+MAX_ANSWER_TILES = 100
 
 #: How often a write is tried when someone else is writing to the same dashboard, and the wait between.
 ATTEMPTS, PAUSE_S = 5, 0.1
+
+#: Widgets taken away in the simple view, with the place each had, until they are put back or as many again have been.
+MOST_TAKEN = 200
+_taken: OrderedDict[tuple[str, str], tuple[dict, int]] = OrderedDict()
 
 _T = TypeVar("_T")
 _REF_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,119}")
@@ -71,8 +76,12 @@ def check_source(source: Any, ref: Any) -> tuple[str, str | None]:
 # ---------------------------------------------------------------------------
 
 
-def insert_widget(conn: duckdb.DuckDBPyConnection, dashboard_id: str, widget: dict) -> tuple[str, Any]:
-    """Add ``widget`` (the keys of ``load_dashboard``'s widgets); returns its id and when it was made."""
+def insert_widget(conn: duckdb.DuckDBPyConnection, dashboard_id: str, widget: dict, *,
+                  as_id: str | None = None) -> tuple[str, Any]:
+    """Add ``widget`` (the keys of ``load_dashboard``'s widgets); returns its id and when it was made.
+
+    One that was taken away comes back ``as_id``, the id it had.
+    """
     if widget.get("widget_type", "chart") not in WIDGET_TYPES:
         raise DashboardError(f"Invalid widget_type: {widget.get('widget_type')}")
     source, ref = check_source(widget.get("source"), widget.get("source_ref"))
@@ -83,11 +92,16 @@ def insert_widget(conn: duckdb.DuckDBPyConnection, dashboard_id: str, widget: di
         **{k: json.dumps(default if widget.get(k) is None else widget[k]) for k, default in _JSON.items()},
         "source": source, "source_ref": ref,
     }
+    columns = ["dashboard_id", *_WIDGET_COLUMNS]
+    params = [dashboard_id, *(values[c] for c in _WIDGET_COLUMNS)]
+    if as_id:
+        if conn.execute("SELECT 1 FROM _havn.dashboard_widgets WHERE id = ?", [as_id]).fetchone():
+            raise DashboardError("the widget is there already")
+        columns.append("id")
+        params.append(as_id)
     row = conn.execute(
-        f"INSERT INTO _havn.dashboard_widgets (dashboard_id, {', '.join(_WIDGET_COLUMNS)}) "
-        f"VALUES ({', '.join('?' for _ in range(len(_WIDGET_COLUMNS) + 1))}) RETURNING id, created_at",
-        [dashboard_id, *(values[c] for c in _WIDGET_COLUMNS)],
-    ).fetchone()
+        f"INSERT INTO _havn.dashboard_widgets ({', '.join(columns)}) "
+        f"VALUES ({', '.join('?' for _ in columns)}) RETURNING id, created_at", params).fetchone()
     return row[0], row[1]
 
 
@@ -142,8 +156,7 @@ def create(conn: duckdb.DuckDBPyConnection, name: str, *, user: str, description
 
 def list_dashboards(conn: duckdb.DuckDBPyConnection) -> list[dict]:
     """Every dashboard with its widgets, the first one made first. Templates are left out."""
-    ids = conn.execute("SELECT id FROM _havn.dashboards WHERE is_template IS NOT TRUE ORDER BY created_at, id").fetchall()
-    return [d for (i,) in ids if (d := load_dashboard(conn, i)) is not None]
+    return load_all(conn)
 
 
 def delete(conn: duckdb.DuckDBPyConnection, dashboard_id: str) -> None:
@@ -304,6 +317,33 @@ def reorder(conn: duckdb.DuckDBPyConnection, d: dict, order: list[str]) -> None:
     now = placed(list(was), order)
     if now != list(was):
         save_order(conn, d["id"], [was[i] for i in now])
+
+
+def take_away(conn: duckdb.DuckDBPyConnection, d: dict, widget_id: str, *, close_up: bool) -> None:
+    """Delete a widget and remember it for :func:`put_back`. ``close_up`` moves the others together."""
+    order = in_reading_order(d)
+    at = next((i for i, w in enumerate(order) if w["id"] == widget_id), None)
+    if at is None:
+        raise KeyError(widget_id)
+    delete_widget(conn, d["id"], widget_id)
+    if close_up:
+        save_order(conn, d["id"], order[:at] + order[at + 1:])
+    _taken[(d["id"], widget_id)] = (order[at], at)
+    while len(_taken) > MOST_TAKEN:
+        _taken.popitem(last=False)
+
+
+def put_back(conn: duckdb.DuckDBPyConnection, d: dict, widget_id: str, *, close_up: bool) -> None:
+    """Undo :func:`take_away`: the widget as it was, where it stood. KeyError when it is no longer remembered."""
+    widget, at = _taken[(d["id"], widget_id)]
+    if source_of(widget) == "answer" and sum(source_of(w) == "answer" for w in d["widgets"]) >= MAX_ANSWER_TILES:
+        raise DashboardError(f"a dashboard holds at most {MAX_ANSWER_TILES} answers")
+    insert_widget(conn, d["id"], widget, as_id=widget_id)
+    if close_up:
+        order = in_reading_order(d)
+        order.insert(at, widget)
+        save_order(conn, d["id"], order)
+    del _taken[(d["id"], widget_id)]
 
 
 def with_step(config: dict, answer: dict, step: Any) -> dict:

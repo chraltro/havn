@@ -705,3 +705,20 @@ def test_notebook_idle_message_gives_notebook_advice(tmp_path, fast_timeouts):
     while runner_mod.orphaned_script(conn):
         time.sleep(0.05)
     conn.close()
+
+
+def test_a_failing_script_is_traced_from_its_own_code(tmp_path):
+    (tmp_path / "project.yml").write_text("name: t\n")
+    folder = tmp_path / "ingest"
+    folder.mkdir()
+    script = folder / "orders.py"
+    script.write_text("def load():\n    raise ValueError('no such order')\n\nload()\n")
+    con = duckdb.connect()
+    log = run_script(con, script, "ingest")["log_output"]
+    assert log.startswith("Traceback (most recent call last):\n  File \"ingest/orders.py\", line 4"), log
+    assert log.rstrip().endswith("ValueError: no such order")
+    assert "script_supervisor" not in log and str(tmp_path) not in log
+
+    script.write_text("def load(:\n")
+    log = run_script(con, script, "ingest")["log_output"]
+    assert log.startswith('  File "ingest/orders.py", line 1') and "SyntaxError" in log, log

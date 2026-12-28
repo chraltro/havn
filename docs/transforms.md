@@ -694,7 +694,7 @@ havn check
 
 This validates:
 
-- SQL syntax and `@config` keys
+- SQL syntax and `@config` keys, with a warning for a directive behind `--`: `-- @pii email` is a comment and protects nothing
 - Extracted and explicit `@depends_on` references resolve to known models, seeds, or sources
 - Column references against known upstream table schemas
 - Inline assertions against live data (if a warehouse exists)

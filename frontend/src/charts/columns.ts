@@ -60,6 +60,34 @@ export function plotted(columns: Column[]): { x: number; y: number[] } {
   return { x: 0, y: [numeric[0] ?? Math.min(1, columns.length - 1)] };
 }
 
+/** The charts that can draw a series per name. */
+const BY_NAME = new Set(["bar", "grouped", "hbar", "line", "area", "stacked", "stacked100", "stacked_area"]);
+
+/**
+ * The encoding with the column that names a series filled in, where the widget says nothing of it and the rows can
+ * only be read that way: a row per month and category would otherwise be drawn as one line that jumps between them.
+ */
+export function splitBy<E extends { x?: string; y?: string; color?: string }>(type: string, columns: string[], rows: Row[], encoding?: E | null): E | null {
+  const given = encoding ?? null;
+  if (given?.color || !BY_NAME.has(type) || columns.length < 3) return given;
+  const cols = analyzeColumns(columns, rows);
+  const x = given?.x ? columns.indexOf(given.x) : plotted(cols).x;
+  const numbers = cols.filter((c) => c.isNumeric && c.index !== x);
+  const y = given?.y ? columns.indexOf(given.y) : numbers.length === 1 ? numbers[0].index : -1;
+  const names = cols.filter((c) => !c.isNumeric && c.index !== x && c.index !== y);
+  if (x < 0 || y < 0 || names.length !== 1 || cols[x].isNumeric) return given;
+  const color = names[0].index;
+  const places = new Set(rows.map((r) => String(r[x])));
+  const pairs = new Set(rows.map((r) => JSON.stringify([String(r[x]), String(r[color] ?? "")])));
+  if (places.size === rows.length || pairs.size < rows.length) return given;
+  return { ...given, x: columns[x], y: columns[y], color: columns[color] } as E;
+}
+
+const inOrder = (values: Cell[]) => values.every((v, i) => !i || String(values[i - 1]) <= String(v)) || values.every((v, i) => !i || String(values[i - 1]) >= String(v));
+
+/** More series than there are colours: the largest are the ones to tell apart. */
+const MANY = 8;
+
 /** One column per value of the `color` column. Null when the encoding does not fit the result. */
 export function pivotByColor(columns: string[], rows: Row[], encoding?: { x?: string; y?: string; color?: string } | null) {
   if (!encoding?.color) return null;
@@ -74,16 +102,23 @@ export function pivotByColor(columns: string[], rows: Row[], encoding?: { x?: st
   const x = encoding.x ? find(encoding.x) : columns.findIndex((_, i) => i !== color);
   const y = encoding.y ? find(encoding.y) : columns.findIndex((_, i) => i !== color && i !== x);
   if (x < 0 || y < 0) return null;
-  const names = [...new Set(rows.map((r) => String(r[color] ?? "")))].sort();
+  const sizes = new Map<string, number>();
+  for (const r of rows) sizes.set(String(r[color] ?? ""), (sizes.get(String(r[color] ?? "")) ?? 0) + Math.abs(numberIn(r[y]) ?? 0));
+  const names = [...sizes.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  if (names.length > MANY) names.sort((a, b) => sizes.get(b)! - sizes.get(a)!);
   const found = new Map<string, { at: Cell; values: Map<string, Cell> }>();
   for (const row of rows) {
     const key = String(row[x]);
     if (!found.has(key)) found.set(key, { at: row[x], values: new Map() });
     found.get(key)!.values.set(String(row[color] ?? ""), row[y]);
   }
+  const places = [...found.values()];
+  // A date the first name has no row for would otherwise come after the last one it has.
+  const dates = places.map((p) => p.at);
+  if (dates.every(isDate) && !inOrder(dates)) places.sort((a, b) => (String(a.at) < String(b.at) ? -1 : 1));
   return {
     columns: [columns[x], ...names],
-    rows: [...found.values()].map(({ at, values }) => [at, ...names.map((n) => values.get(n) ?? null)] as Row),
+    rows: places.map(({ at, values }) => [at, ...names.map((n) => values.get(n) ?? null)] as Row),
   };
 }
 

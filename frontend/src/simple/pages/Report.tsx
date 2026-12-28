@@ -14,6 +14,7 @@ import { reducedMotion } from "../motion";
 import { navigate } from "../route";
 import type { Report as ReportData, ReportWords } from "../types";
 import { useSaving } from "../useSaving";
+import { pageKey } from "../seen";
 import { useLoad } from "./useLoad";
 
 type Words = Record<string, ReportWords & { text: string }>;
@@ -32,8 +33,8 @@ function written(report: ReportData, box: string, text: string): ReportData {
 }
 
 export default function Report({ id }: { id: string }) {
-  const { locale, t } = useCopy();
-  const { data, setData, failure, reload } = useLoad<ReportData>(() => simple.report(id, locale), [id, locale]);
+  const { locale, t, why } = useCopy();
+  const { data, setData, failure, reload } = useLoad<ReportData>(() => simple.report(id, locale), [id, locale], () => pageKey("report", locale, id), { once: true });
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   /** "Prepare" was pressed while drafts nobody had taken were on the page. */
@@ -88,7 +89,7 @@ export default function Report({ id }: { id: string }) {
         setData(await what());
         window.scrollTo?.(0, 0);
       } catch (e) {
-        if (!(e instanceof StatusError && e.status === 409)) return setNote((e as Error).message);
+        if (!(e instanceof StatusError && e.status === 409)) return setNote(why(e));
         // Either the figures moved or another window prepared it. The page shows which.
         await reload();
         setNote(t("report.figures_changed"));
@@ -120,7 +121,7 @@ export default function Report({ id }: { id: string }) {
       await simple.deleteReport(id);
       navigate("/simple/reports", { replace: true });
     } catch (e) {
-      setNote((e as Error).message);
+      setNote(why(e));
       setBusy(false);
     }
   };

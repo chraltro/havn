@@ -12,6 +12,7 @@ import { Figure as FigureLine } from "../parts/ResultView";
 import { navigate } from "../route";
 import { columnLabel, type StringId } from "../strings";
 import type { ByHand, Locale, NumberChoice, NumberPreview } from "../types";
+import { pageKey } from "../seen";
 import { useLoad } from "./useLoad";
 
 /** Names shown before the rest are asked for: a page that is all checkboxes hides what they are for. */
@@ -39,8 +40,8 @@ export function nameOf(number: NumberChoice, split: string, step: string, per: (
 
 /** A figure put together by hand from the numbers there are. No language model takes part. */
 export default function Figure({ to }: { to: string | null }) {
-  const { locale, t } = useCopy();
-  const { data, failure, reload } = useLoad(() => simple.numbers(locale), [locale]);
+  const { locale, t, why } = useCopy();
+  const { data, failure, reload } = useLoad(() => simple.numbers(locale), [locale], () => pageKey("numbers", locale), { once: true });
   const [metric, setMetric] = useState("");
   const [split, setSplit] = useState("");
   const [step, setStep] = useState("");
@@ -79,7 +80,7 @@ export default function Figure({ to }: { to: string | null }) {
         setProblem(null);
       } catch (e) {
         if (mine !== run.current) return;
-        setProblem(e instanceof StatusError && e.status === 403 ? t("figure.hidden") : (e as Error).message);
+        setProblem(e instanceof StatusError && e.status === 403 ? t("figure.hidden") : why(e));
       } finally {
         if (mine === run.current) setReading(false);
       }
@@ -119,7 +120,7 @@ export default function Figure({ to }: { to: string | null }) {
         navigate(back);
       } else navigate(`/simple/a/${encodeURIComponent(slug)}`);
     } catch (e) {
-      setProblem((e as Error).message);
+      setProblem(why(e));
       setSaving(false);
     }
   };

@@ -13,7 +13,7 @@ interface Props {
 
 /** One press puts the answer on the only dashboard there is; with several, a second press chooses. */
 export default function AddToDashboard({ slug, disabled, say }: Props) {
-  const { locale, t } = useCopy();
+  const { locale, t, why } = useCopy();
   const [list, setList] = useState<DashboardList | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -55,7 +55,7 @@ export default function AddToDashboard({ slug, disabled, say }: Props) {
       done(got.id, t("dash.added", { title: got.title }));
       setList((now) => now && { ...now, dashboards: [...now.dashboards.filter((d) => d.id !== got.id), got] });
     } catch (e) {
-      say((e as Error).message);
+      say(why(e));
     } finally {
       setBusy(false);
     }

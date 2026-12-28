@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Chart from "./charts/Chart";
-import { analyzeColumns, detectBestChart } from "./charts/columns";
+import { analyzeColumns, detectBestChart, pivotByColor, splitBy } from "./charts/columns";
 import { png, svgMarkup } from "./charts/export";
 import { PALETTES } from "./charts/style";
 import { CHART_TYPES } from "./charts/types";
@@ -78,6 +78,12 @@ export default function ChartPanel({ columns, rows, forcedType, compact, wide, o
   const x = chosen.x ?? best.x;
   const y = useMemo(() => chosen.y ?? best.y.filter((i) => i !== x), [chosen.y, best, x]);
 
+  // A row per month and category becomes a line per category.
+  const split = useMemo(
+    () => (wide || y.length > 1 ? null : pivotByColor(columns, rows, splitBy(type, columns, rows, pick && y.length ? { x: columns[x], y: columns[y[0]] } : null))),
+    [wide, type, columns, rows, pick, x, y],
+  );
+
   if (columns.length === 0 || rows.length === 0 || (columns.length < 2 && best.type !== "histogram")) {
     return <div style={st.empty}>Need at least 2 columns and 1 row to chart.</div>;
   }
@@ -85,7 +91,7 @@ export default function ChartPanel({ columns, rows, forcedType, compact, wide, o
     <div style={st.container}>
       {!compact && <Toolbar columns={columns} rows={rows} type={type} x={x} y={y} choose={(more) => setChosen({ ...chosen, ...more })} onExport={(format) => exportChart(svg.current, format)} />}
       <div style={compact ? st.area : { ...st.area, padding: "12px 16px" }}>
-        <Chart type={type} columns={columns} rows={rows} x={pick ? x : undefined} y={pick && y.length ? y : undefined} config={config} onPick={onDataClick} height={80} fill svg={svg} />
+        <Chart type={type} columns={split?.columns ?? columns} rows={split?.rows ?? rows} x={split ? 0 : pick ? x : undefined} y={split ? split.columns.slice(1).map((_, i) => i + 1) : pick && y.length ? y : undefined} config={config} onPick={onDataClick} height={80} fill svg={svg} />
       </div>
     </div>
   );

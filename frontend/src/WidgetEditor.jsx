@@ -4,7 +4,7 @@ import { api } from "./api";
 import { useDashboard } from "./DashboardContext";
 import { describedBy, isLinked } from "./widgetSource";
 import { amountColumn, categoryColumn, periodColumn, tablesBySchema } from "./widgetPresets";
-import { analyzeColumns, detectBestChart, pivotByColor, readable } from "./charts/columns";
+import { analyzeColumns, detectBestChart, pivotByColor, readable, splitBy } from "./charts/columns";
 import { DARK, LIGHT, ownColor, plainColor, surface } from "./charts/style";
 import { CHART_TYPES } from "./charts/types";
 import WidgetContent from "./WidgetContent";
@@ -600,12 +600,14 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
             <h3 id="havn-widget-editor-title" style={st.heading}>{isNew ? tr("Add Widget") : tr("Edit Widget")}</h3>
             <div style={st.modeToggle}>
               <button
+                aria-pressed={mode === "visual"}
                 style={{ ...st.modeBtn, ...(mode === "visual" ? st.modeBtnActive : {}) }}
                 onClick={() => setMode("visual")}
               >
                 {tr("Visual")}
               </button>
               <button
+                aria-pressed={mode === "sql"}
                 style={{ ...st.modeBtn, ...(mode === "sql" ? st.modeBtnActive : {}) }}
                 onClick={() => {
                   if (mode === "visual") setSqlQuery(getFinalSQL());
@@ -808,6 +810,7 @@ function VisualBuilder({
               <div style={st.schemaLabel}>{schema}</div>
               {tables.map(t => (
                 <button
+                  aria-pressed={selectedTable?.name === t.name && selectedTable?.schema === t.schema}
                   key={`${t.schema}.${t.name}`}
                   style={{
                     ...st.tableItem,
@@ -1111,6 +1114,7 @@ function VisualBuilder({
           <div style={st.limitRow}>
             {[10, 25, 50, 100, 500, 1000].map(n => (
               <button
+                aria-pressed={rowLimit === n}
                 key={n}
                 style={{ ...st.limitBtn, ...(rowLimit === n ? st.limitBtnActive : {}) }}
                 onClick={() => setRowLimit(n)}
@@ -1119,6 +1123,7 @@ function VisualBuilder({
               </button>
             ))}
             <button
+              aria-pressed={rowLimit === 0}
               style={{ ...st.limitBtn, ...(rowLimit === 0 ? st.limitBtnActive : {}) }}
               onClick={() => setRowLimit(0)}
             >
@@ -1330,7 +1335,7 @@ function ChartStylePanel({ widgetConfig, setWidgetConfig, previewData }) {
       {/* Series Colors */}
       {previewData?.columns?.length > 1 && (() => {
         // One column per series: the values of the colour column, or the columns after the first.
-        const drawn = pivotByColor(previewData.columns, previewData.rows, widgetConfig.columnEncoding) || previewData;
+        const drawn = pivotByColor(previewData.columns, previewData.rows, splitBy(chartType, previewData.columns, previewData.rows, widgetConfig.columnEncoding)) || previewData;
         const yCols = drawn.columns.slice(1, 11);
         const palette = document.documentElement.style.colorScheme === "light" ? LIGHT : DARK;
         if (yCols.length === 0) return null;
@@ -1703,6 +1708,7 @@ function ChartAndTypeConfig({
             { id: "text", label: "Text", icon: "📝" },
           ].map(t => (
             <button
+              aria-pressed={widgetType === t.id}
               key={t.id}
               style={{ ...st.typeBtn, ...(widgetType === t.id ? st.typeBtnActive : {}) }}
               onClick={() => setWidgetType(t.id)}
@@ -1725,7 +1731,8 @@ function ChartAndTypeConfig({
               {suggestions.map(s => {
                 const info = CHART_TYPES.find(t => t.id === s);
                 return (
-                  <button key={s} style={{ ...st.suggChip, ...(chartType === s ? st.suggChipActive : {}) }}
+                  <button
+                    aria-pressed={chartType === s} key={s} style={{ ...st.suggChip, ...(chartType === s ? st.suggChipActive : {}) }}
                     onClick={() => (s === "kpi" ? setWidgetType(s) : setChartType(s))}
                     title={info?.desc ? tr(info.desc) : s}>
                     {info ? tr(info.label) : tr("KPI card")}
@@ -1740,6 +1747,7 @@ function ChartAndTypeConfig({
               <div style={st.chartTypeGrid}>
                 {types.map(t => (
                   <button
+                    aria-pressed={chartType === t.id}
                     key={t.id}
                     style={{ ...st.chartTypeBtn, ...(chartType === t.id ? st.chartTypeBtnActive : {}) }}
                     onClick={() => setChartType(t.id)}

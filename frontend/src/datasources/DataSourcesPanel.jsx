@@ -190,6 +190,8 @@ export default function DataSourcesPanel({ addOutput, showConfirm, onDataChanged
     } catch (e) {
       addOutput("error", `Sync error: ${e.message}`);
     } finally {
+      // The list says when each was synced, and whether that failed.
+      await loadData();
       setSyncing(null);
     }
   }

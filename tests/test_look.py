@@ -7,7 +7,7 @@ from jsonschema import validate
 
 from havn.engine.dashboards import look, store
 from havn.engine.dashboards.tiles import Reader
-from havn.engine.report_render import _colors
+from havn.engine.report_charts import colors_of
 from havn.engine.wizard import registry
 from havn.engine.wizard.copy import COPY
 from tests.test_pictures import USER, shop  # noqa: F401 - fixture
@@ -76,7 +76,7 @@ def test_one_colour_for_every_piece_of_a_split_is_shades_of_it():
     settings, why = settle({"colors": [{"of": None, "color": "purple"}]}, SPLIT, "stacked")
     assert (settings, why) == ({"palette": [look.colour("purple")]}, [])
     assert look.said(settings, SPLIT, "nb") and look.told(settings) == {"palette": ["purple"]}
-    paper = _colors(settings, ["a", "b", "c"])
+    paper = colors_of(settings, ["a", "b", "c"])
     assert len(set(paper)) == 3
 
 
@@ -105,10 +105,10 @@ def test_one_chart_for_two_kinds_of_numbers_only_where_it_was_asked_for():
 
 
 def test_two_series_on_paper_never_share_a_colour():
-    paper = _colors({"seriesColors": {"I år": "var(--hv-2)"}}, ["I år", "I fjor", "Budsjett"])
+    paper = colors_of({"seriesColors": {"I år": "var(--hv-2)"}}, ["I år", "I fjor", "Budsjett"])
     assert paper[0] == "#d95a1a" and len(set(paper)) == 3
-    first = _colors({}, ["I år", "I fjor"])
-    assert len(set(_colors({"seriesColors": {"I år": first[1]}}, ["I år", "I fjor"]))) == 2
+    first = colors_of({}, ["I år", "I fjor"])
+    assert len(set(colors_of({"seriesColors": {"I år": first[1]}}, ["I år", "I fjor"]))) == 2
 
 
 def test_a_name_that_is_not_in_the_data_is_said(shop):  # noqa: F811
@@ -154,8 +154,8 @@ def test_an_answer_takes_its_look_with_it_to_a_dashboard():
 
 def test_colours_on_paper():
     cfg = {"seriesColors": {"Cost": "var(--hv-8)"}, "palette": ["light-dark(#8c8c8c, #ffffff)"]}
-    assert _colors(cfg, ["income", "cost"]) == ["#8c8c8c", "#c93a3a"]
-    assert _colors({}, ["income"]) == _colors({"palette": "default"}, ["income"])
+    assert colors_of(cfg, ["income", "cost"]) == ["#8c8c8c", "#c93a3a"]
+    assert colors_of({}, ["income"]) == colors_of({"palette": "default"}, ["income"])
 
 
 def test_a_ready_question_made_of_an_answer_has_none_of_its_colours():

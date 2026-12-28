@@ -46,6 +46,8 @@ class DashboardUpdate(BaseModel):
 
 
 class WidgetCreate(BaseModel):
+    #: Only for a widget that was deleted and comes back.
+    id: str | None = Field(default=None, pattern=r"^[0-9a-fA-F-]{36}$")
     widget_type: str = Field(..., pattern=r"^(chart|kpi|table|text|filter|image|divider)$")
     chart_type: str | None = None
     title: str = Field(default="", max_length=500)
@@ -516,11 +518,11 @@ def add_widget(request: Request, dashboard_id: str, req: WidgetCreate, conn: DbC
 
     _load_or_404(conn, dashboard_id)
     try:
-        widget_id, created_at = store.insert_widget(conn, dashboard_id, req.model_dump())
+        widget_id, created_at = store.insert_widget(conn, dashboard_id, req.model_dump(), as_id=req.id)
     except store.DashboardError as e:
         raise HTTPException(400, str(e))
-    store.touch(conn, dashboard_id)
-    return _widget_json({"id": widget_id, **req.model_dump(), "created_at": created_at})
+    store.touch(conn, dashboard_id, _get_user_name(request))
+    return _widget_json({**req.model_dump(), "id": widget_id, "created_at": created_at})
 
 
 @router.put("/api/dashboards/{dashboard_id}/widgets/{widget_id}")
@@ -533,10 +535,14 @@ def update_widget(
 
     from havn.engine.dashboards import store
 
-    changes = {k: v for k, v in req.model_dump().items() if v is not None}
+    # These three can be empty, and are when a widget goes back to what it was.
+    changes = {k: v for k, v in req.model_dump(exclude_unset=True).items()
+               if v is not None or k in ("chart_type", "sql_query", "source_ref")}
     if not changes:
         raise HTTPException(400, "No fields to update")
     try:
+        if req.source is None:
+            changes = {k: v for k, v in changes.items() if k != "source_ref" or v is not None}
         if "source" in changes or "source_ref" in changes:
             changes["source"], changes["source_ref"] = store.check_source(req.source, req.source_ref)
         store.update_widget(conn, dashboard_id, widget_id, changes)
@@ -544,7 +550,7 @@ def update_widget(
         raise HTTPException(400, str(e))
     except KeyError:
         raise HTTPException(404, "Widget not found")
-    store.touch(conn, dashboard_id)
+    store.touch(conn, dashboard_id, _get_user_name(request))
     return _widget_json(next(w for w in _load_or_404(conn, dashboard_id)["widgets"] if w["id"] == widget_id))
 
 
@@ -554,6 +560,8 @@ def update_widget_positions(
 ) -> dict:
     """Batch-update widget positions (after drag/resize)."""
     _require_permission(request, "write")
+
+    from havn.engine.dashboards import store
 
     for item in req.positions:
         wid = item.get("id")
@@ -568,10 +576,7 @@ def update_widget_positions(
                 [json.dumps(pos), dashboard_id, wid],
             )
 
-    conn.execute(
-        "UPDATE _havn.dashboards SET updated_at = current_timestamp WHERE id = ?",
-        [dashboard_id],
-    )
+    store.touch(conn, dashboard_id, _get_user_name(request))
 
     return {"status": "ok", "updated": len(req.positions)}
 
@@ -581,22 +586,14 @@ def delete_widget(request: Request, dashboard_id: str, widget_id: str, conn: DbC
     """Remove a widget from a dashboard."""
     _require_permission(request, "write")
 
-    deleted = conn.execute(
-        """
-        DELETE FROM _havn.dashboard_widgets
-        WHERE dashboard_id = ? AND id = ?
-        RETURNING id
-        """,
-        [dashboard_id, widget_id],
-    ).fetchone()
+    from havn.engine.dashboards import store
 
-    if not deleted:
+    try:
+        store.delete_widget(conn, dashboard_id, widget_id)
+    except KeyError:
         raise HTTPException(404, "Widget not found")
 
-    conn.execute(
-        "UPDATE _havn.dashboards SET updated_at = current_timestamp WHERE id = ?",
-        [dashboard_id],
-    )
+    store.touch(conn, dashboard_id, _get_user_name(request))
 
     return {"status": "deleted", "id": widget_id}
 

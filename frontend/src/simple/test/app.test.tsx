@@ -105,7 +105,8 @@ describe("the first page", () => {
     cleanup();
     await visit("/simple/sources", home({ can_connect: false }));
     await screen.findByRole("heading", { name: "Datakilder" });
-    expect(screen.queryByRole("button", { name: "Koble til en datakilde" })).toBeNull();
+    // What the page showed last time stands until the server has answered again.
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Koble til en datakilde" })).toBeNull());
   });
 
   it("names a source that did not load or is not the real system", async () => {

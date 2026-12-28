@@ -40,7 +40,7 @@ export const S = {
     maxWidth: "300px",
     cursor: "pointer",
   },
-  null: { color: "var(--havn-text-dim)", fontStyle: "italic", fontSize: "11px" },
+  null: { color: "var(--havn-text-dim)", fontSize: "11px" },
   dataRow: {},
   resizeHandle: {
     position: "absolute",

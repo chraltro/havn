@@ -21,6 +21,7 @@ function ThemeSection() {
           const active = colorThemeId === id;
           return (
             <button
+              aria-pressed={active}
               key={id}
               data-havn-theme-card=""
               onClick={() => setColorThemeId(id)}
@@ -66,6 +67,7 @@ function ThemeSection() {
           const active = fontThemeId === id;
           return (
             <button
+              aria-pressed={active}
               key={id}
               onClick={() => setFontThemeId(id)}
               style={{

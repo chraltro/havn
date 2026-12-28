@@ -63,8 +63,8 @@ describe("format", () => {
   });
 
   it("writes what a figure counts after it", () => {
-    expect(plain(measured("nb", 84.5, "%"))).toBe("84,50 %");
-    expect(measured("en", 84.5, "%")).toBe("84.50%");
+    expect(plain(measured("nb", 84.5, "%"))).toBe("84,5 %");
+    expect(measured("en", 84.5, "%")).toBe("84.5%");
     expect(plain(measured("nb", 31, "dager"))).toBe("31 dager");
     expect(measured("nb", 31, null)).toBe("31");
   });

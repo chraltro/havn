@@ -86,17 +86,3 @@ export async function downloadBiFile(path: string, fallbackName: string): Promis
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-
-/**
- * Copy `text`. Without a secure page there is no clipboard: `from` is then
- * selected, so the reader's own keys copy it. Resolves to whether it was copied.
- */
-export async function copyText(text: string, from?: HTMLElement | null): Promise<boolean> {
-  if (from instanceof HTMLInputElement) from.select();
-  else if (from) window.getSelection?.()?.selectAllChildren(from);
-  if (!navigator.clipboard) return false;
-  return navigator.clipboard.writeText(text).then(
-    () => true,
-    () => false,
-  );
-}

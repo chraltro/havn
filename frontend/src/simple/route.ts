@@ -60,18 +60,50 @@ export function matchRoute(pathname: string, search = ""): Route {
 }
 
 const listeners = new Set<() => void>();
-const tell = () => listeners.forEach((f) => f());
 
 function subscribe(f: () => void) {
   listeners.add(f);
-  window.addEventListener("popstate", f);
-  return () => {
-    listeners.delete(f);
-    window.removeEventListener("popstate", f);
-  };
+  return () => void listeners.delete(f);
 }
 
 const here = () => window.location.pathname + window.location.search;
+
+/** How long the page someone leaves stays, at most, while the next one's data is on its way. */
+export const HOLD_MS = 600;
+let read: ((url: string) => Promise<unknown> | null) | null = null;
+/** The address still shown while the one in the address bar is being read. */
+let held: string | null = null;
+let going = 0;
+
+/** `f` reads what the page at an address needs, or says with null that all of it is there. */
+export function readBefore(f: typeof read): () => void {
+  read = f;
+  return () => {
+    if (read === f) read = null;
+  };
+}
+
+/** Read what the page at `path` needs, for somebody who seems to be on the way there. */
+export const readAhead = (path: string) => read?.(path);
+
+/** Show the page the address bar names, once there is something to show on it. */
+function change(from: string, then?: () => void) {
+  const mine = ++going;
+  const show = () => {
+    if (mine !== going) return;
+    held = null;
+    delete document.documentElement.dataset.going;
+    listeners.forEach((f) => f());
+    then?.();
+  };
+  const reading = read?.(here());
+  if (!reading) return show();
+  held = from;
+  document.documentElement.dataset.going = "";
+  Promise.race([reading, new Promise((r) => setTimeout(r, HOLD_MS))]).then(show, show);
+}
+const showing = () => held ?? here();
+
 const left = new Map<string, number>();
 
 /** Going back lands where the page was left, once it is tall enough again: its numbers arrive after the page does. */
@@ -85,17 +117,26 @@ function comeBack() {
   };
   requestAnimationFrame(step);
 }
-if (typeof window !== "undefined") window.addEventListener("popstate", comeBack);
+// Where the page shown now is; by the time of a popstate the address bar has moved on.
+let at = typeof window === "undefined" ? "" : here();
+if (typeof window !== "undefined")
+  window.addEventListener("popstate", () => {
+    const from = held ?? at;
+    at = here();
+    change(from, comeBack);
+  });
 
-export function navigate(path: string, { replace = false } = {}) {
-  left.set(here(), window.scrollY);
+export function navigate(path: string, { replace = false, top = false } = {}) {
+  const from = showing();
+  left.set(from, window.scrollY);
   if (replace) window.history.replaceState(null, "", path);
   else window.history.pushState(null, "", path);
-  tell();
+  at = here();
+  change(from, top ? () => window.scrollTo?.(0, 0) : undefined);
 }
 
 export function useRoute(): Route {
-  const url = useSyncExternalStore(subscribe, () => window.location.pathname + window.location.search);
-  const at = url.indexOf("?");
-  return at < 0 ? matchRoute(url) : matchRoute(url.slice(0, at), url.slice(at));
+  const url = useSyncExternalStore(subscribe, showing);
+  const query = url.indexOf("?");
+  return query < 0 ? matchRoute(url) : matchRoute(url.slice(0, query), url.slice(query));
 }

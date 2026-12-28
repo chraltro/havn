@@ -80,7 +80,7 @@ export const st = {
   th: { textAlign: "left", padding: "4px 8px", borderBottom: "1px solid var(--havn-border-light)", color: "var(--havn-text-secondary)", fontWeight: 600, position: "sticky", top: 0, background: "var(--havn-bg-tertiary)" },
   td: { padding: "3px 8px", borderBottom: "1px solid var(--havn-border)", color: "var(--havn-text)" },
   colType: { color: "var(--havn-text-dim)", fontWeight: 400, fontSize: "10px" },
-  null: { color: "var(--havn-text-dim)", fontStyle: "italic" },
+  null: { color: "var(--havn-text-dim)" },
 
   // Connector wizard
   section: { marginBottom: "24px", paddingBottom: "16px", borderBottom: "1px solid var(--havn-border)" },

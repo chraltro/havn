@@ -184,6 +184,7 @@ export default function AgentSidebar({ isOpen, onToggle, onFileChanged, onOpenFi
           const isActive = selectedAgent === agent.id;
           return (
             <button
+              aria-pressed={isActive}
               key={agent.id}
               data-havn-tab=""
               data-havn-active={isActive ? "true" : "false"}

@@ -1,10 +1,14 @@
-import { vi } from "vitest";
+import { afterEach, vi } from "vitest";
+import { seen } from "../seen";
 import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { LocaleContext } from "../context";
 import type { Locale, Payload, Step } from "../types";
 // Recorded from a running server: the sample company, one ready question, Norwegian.
 import recorded from "./fixtures.json";
+
+// The next test reads another server.
+afterEach(() => seen.forget());
 
 export const fixtures = recorded as unknown as Record<string, any>;
 

@@ -1,6 +1,6 @@
 import type { AnchorHTMLAttributes, MouseEvent } from "react";
 import { isSimplePath, rememberView } from "../entry";
-import { navigate } from "../route";
+import { navigate, readAhead } from "../route";
 
 /**
  * A link inside the simple view moves without a page load. The engineer view
@@ -15,8 +15,9 @@ export default function Link({ href, onClick, ...rest }: AnchorHTMLAttributes<HT
     if (!inside) rememberView("engineer");
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !inside) return;
     e.preventDefault();
-    navigate(href);
-    window.scrollTo?.(0, 0);
+    navigate(href, { top: true });
   };
-  return <a href={href} onClick={click} {...rest} />;
+  // What the page needs is asked for when somebody reaches for the link, not when they have pressed it.
+  const reach = () => void readAhead(href);
+  return <a href={href} onPointerEnter={reach} onPointerDown={reach} onFocus={reach} {...rest} onClick={click} />;
 }

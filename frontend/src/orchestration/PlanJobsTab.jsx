@@ -269,7 +269,7 @@ export function PlanJobsTab({ onSwitchToResults, showConfirm }) {
                 <th style={s.th}>History</th>
                 <th style={s.th}>Last run</th>
                 <th style={s.th}>Next run</th>
-                <th style={{ ...s.th, textAlign: "right" }}>Actions</th>
+                <th style={{ ...s.th, ...s.stays, zIndex: 2, background: s.th.background }}>Actions</th>
               </tr>
             </thead>
             <tbody>

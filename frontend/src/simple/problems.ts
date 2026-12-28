@@ -1,0 +1,103 @@
+/*
+ * What went wrong, in the reader's language. The server's own sentences are in
+ * English unless it wrote them for this page, and the client puts a status in
+ * front of them, which says nothing to the reader.
+ */
+import type { Locale } from "./types";
+
+const NETWORK = /^(Network error|Request timed out|Failed to fetch|Load failed)/;
+const DOWN = /^Server error|^Error \(5\d\d\)/;
+
+const GENERAL = {
+  network: {
+    nb: "Fikk ikke kontakt med serveren. Prøv igjen om litt.",
+    en: "Could not reach the server. Try again in a moment.",
+  },
+  down: { nb: "Noe gikk galt på serveren. Prøv igjen.", en: "Something went wrong on the server. Try again." },
+  refused: { nb: "Brukeren din har ikke lov til dette.", en: "Your user is not allowed to do this." },
+  gone: { nb: "Det finnes ikke lenger. Last siden på nytt.", en: "It no longer exists. Reload the page." },
+  invalid: { nb: "Noe i skjemaet er ikke gyldig.", en: "Something in the form is not valid." },
+  signed_out: { nb: "Du er logget ut. Logg inn igjen.", en: "You have been signed out. Sign in again." },
+  many: { nb: "For mange forsøk. Vent et minutt og prøv igjen.", en: "Too many attempts. Wait a minute and try again." },
+};
+
+/** The server's sentences, with a group for each part that varies. $1 is the first. */
+export const SENTENCES: [RegExp, string][] = [
+  [/^a dashboard holds at most (\d+) answers$/, "Det er plass til $1 svar på et dashbord. Ta bort et først."],
+  [/^a dashboard needs a name$/, "Dashbordet trenger et navn."],
+  [/^the widget is there already$/, "Den er allerede tilbake."],
+  [/^The tile can no longer be brought back\. Add it again\.$/, "Figuren kan ikke hentes tilbake lenger. Legg den til på nytt."],
+  [/^No tile on this dashboard has a job$/, "Ingen figurer på dashbordet har noe å oppdatere fra."],
+  [/^This tile cannot be shown that way$/, "Figuren kan ikke vises slik."],
+  [/^This tile cannot be shown per that length of time$/, "Figuren kan ikke vises med den inndelingen."],
+  [/^This tile cannot be put in that order$/, "Figuren kan ikke sorteres slik."],
+  [/^Not a colour: (.+)$/, "Dette er ikke en farge: $1."],
+  [/^The look of this tile is changed where it was made$/, "Utseendet på denne figuren endres der den ble laget."],
+  [/^A tile is small or wide$/, "Figuren kan være smal eller bred."],
+  [/^Unknown period$/, "Perioden finnes ikke."],
+  [/^Unknown drill parameter: .+$/, "Radene bak tallet kunne ikke hentes."],
+  [/^Missing drill parameter: .+$/, "Radene bak tallet kunne ikke hentes."],
+  [/^This answer has no drill$/, "Dette svaret har ingen rader å vise."],
+  [/^This answer has no job$/, "Dette svaret har ikke noe å oppdatere fra."],
+  [/^An operation is already running\.$/, "En annen oppdatering er i gang. Prøv igjen når den er ferdig."],
+  [/^The answer needs a name$/, "Svaret trenger et navn."],
+  [/^The figure needs a name$/, "Figuren trenger et navn."],
+  [/^This answer cannot be shown that way$/, "Svaret kan ikke vises slik."],
+  [/^The table cannot be read$/, "Tabellen kunne ikke leses."],
+  [/^This server runs without logins$/, "Denne serveren kjører uten innlogging."],
+  [/^There is no number called (.+)$/, "Det finnes ikke noe tall som heter $1."],
+  [/^(\S+) cannot be shown per \w+$/, "$1 kan ikke vises med den inndelingen."],
+  [/^Names to keep need something to be split by$/, "Velg hva tallet skal deles på først."],
+  [/^Unknown schedule$/, "Tidspunktet er ikke gyldig."],
+  [/^The export is running$/, "Eksporten kjører. Vent til den er ferdig."],
+  [
+    /^This file holds what its last run could see, which is more than you may$/,
+    "Filen inneholder det den siste kjøringen fikk se, og det er mer enn du har tilgang til.",
+  ],
+  [/^There is no picture of that page$/, "Det finnes ikke noe bilde av den siden."],
+  [/^The preview is no longer kept$/, "Forhåndsvisningen er borte. Lag en ny."],
+  [/^Unknown answer: (.+)$/, "Dette svaret finnes ikke: $1."],
+  [/^A report has at most (\d+) answers$/, "En rapport har plass til $1 svar."],
+  [/^The period is not over yet$/, "Perioden er ikke over ennå."],
+  [/^Not in this report: (.+)$/, "Dette er ikke med i rapporten: $1."],
+  [/^A comment can be at most (\d+) characters$/, "En kommentar kan ha $1 tegn."],
+  [
+    /^The report has been prepared, and cannot be changed until it is opened again$/,
+    "Rapporten er ferdigstilt. Åpne den igjen for å endre den.",
+  ],
+  [/^The report has already been prepared$/, "Rapporten er allerede ferdigstilt."],
+  [/^The figures have changed since you opened the report$/, "Tallene er endret siden du åpnet rapporten. Se over den igjen."],
+  [/^The report has never been prepared$/, "Rapporten er ikke ferdigstilt ennå."],
+  [/^The report already has a schedule$/, "Rapporten lages allerede automatisk."],
+  [/^Public links are disabled for this project.*$/, "Offentlige lenker er slått av i dette prosjektet."],
+  [/^A link lasts (.+) days$/, "En lenke varer i $1 dager."],
+  [/^Prepare the report before you share it$/, "Ferdigstill rapporten før du deler den."],
+  [
+    /^The report holds figures you do not have access to, so you cannot share it$/,
+    "Rapporten inneholder tall du ikke har tilgang til, så du kan ikke dele den.",
+  ],
+  [/^Too many requests\. Try again in a minute\.$/, "For mange forsøk. Vent et minutt og prøv igjen."],
+  [/^Unknown wizard kind: .+$/, "Dette kan ikke startes herfra."],
+  [
+    /^(Answer|Dashboard|Tile|Source|Session|Export|File|Report|Schedule|Link|Job '.*') not found$/,
+    "Det finnes ikke lenger. Last siden på nytt.",
+  ],
+];
+
+export function problem(locale: Locale, e: unknown): string {
+  const said = String((e as Error | null)?.message ?? "").trim();
+  if (!said || NETWORK.test(said)) return GENERAL.network[locale];
+  if (DOWN.test(said)) return GENERAL.down[locale];
+  if (said === "Authentication required") return GENERAL.signed_out[locale];
+  if (said.startsWith("Rate limited")) return GENERAL.many[locale];
+  if (said.startsWith("Validation error")) return GENERAL.invalid[locale];
+  if (said.startsWith("Not found") || /^Error \(404\): Not Found$/i.test(said)) return GENERAL.gone[locale];
+  const text = said.replace(/^Error \(\d+\): /, "");
+  if (/^Permission denied\b/i.test(text) || /^Error \(403\)$/.test(said)) return GENERAL.refused[locale];
+  if (/^Error \(\d+\)$/.test(said)) return GENERAL.down[locale];
+  const known = locale === "nb" && SENTENCES.find(([pattern]) => pattern.test(text));
+  if (known) return text.replace(known[0], known[1]);
+  // The engine's own sentences start in lower case and have no full stop.
+  const whole = text.charAt(0).toUpperCase() + text.slice(1);
+  return /[.!?]$/.test(whole) ? whole : `${whole}.`;
+}

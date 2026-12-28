@@ -1,3 +1,4 @@
+import { copyText } from "./clipboard";
 import React, { useState, useMemo, useRef, useCallback, useEffect } from "react";
 import { typeDisplay, inferTypeDisplay, dbTypeToCategory, inferColumnType, TYPE_NUMBER, isIdentifierLikeName, TYPE_TEXT } from "./table/columnTypes";
 import { compareValues, downloadCSV, formatCell, numFmt } from "./table/cells";
@@ -271,15 +272,12 @@ export default function SortableTable({
   const handleCellClick = useCallback((rowIdx, colIdx, value) => {
     if (onCellClick) onCellClick(rowIdx, colIdx, value);
     const text = value === null || value === undefined ? "" : String(value);
-    // navigator.clipboard exists only in a secure context: opened over plain
-    // http on a LAN address it is undefined, and every cell click threw.
-    // The "copied" flash shows only once the copy actually happened.
-    if (!navigator.clipboard?.writeText) return;
-    navigator.clipboard.writeText(text).then(() => {
+    copyText(text).then((done) => {
+      if (!done) return; // the flash says that it was copied
       setCopiedCell({ row: rowIdx, col: colIdx });
       if (copiedTimeout.current) clearTimeout(copiedTimeout.current);
       copiedTimeout.current = setTimeout(() => setCopiedCell(null), 500);
-    }).catch(() => {});
+    });
   }, [onCellClick]);
 
   /* ─── handlers: row selection ─── */

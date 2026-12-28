@@ -29,7 +29,7 @@ export const toClear = (open: Home["open_sessions"], mine: (id: string) => boole
 
 /** Start a session and go to it, clearing away the ones nobody got anywhere with. */
 export function useStart(home: Home | null) {
-  const { locale } = useCopy();
+  const { locale, why } = useCopy();
   const [starting, setStarting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const start = async (kind: Kind, known: Known = {}) => {
@@ -40,7 +40,7 @@ export function useStart(home: Home | null) {
       await Promise.all(toClear(home?.open_sessions ?? []).map((s) => simple.cancelUnused(s.id, s.idle).catch(() => null)));
       await open(kind, locale, known);
     } catch (e) {
-      setProblem((e as Error).message);
+      setProblem(why(e));
       setStarting(false);
     }
   };

@@ -20,20 +20,10 @@ function keepResult(key, result) {
 
 const MAX_UNDO = 30;
 
-// Undo covers what PUT /api/dashboards/{id} can write back: the dashboard's
-// own fields. Widgets are saved through their own endpoints the moment they
-// change, and that PUT has no widgets field, so restoring a snapshot could
-// never bring back a deleted widget or revert an edit, only claim "Saved".
-// A widget change leaves a marker instead, so Undo says it cannot be undone
-// rather than silently skipping back to an older change.
-const UNDOABLE_FIELDS = ["name", "description", "layout", "filters", "settings"];
-const WIDGET_CHANGE = { widgetChange: true };
+const pick = (from, keys) => JSON.parse(JSON.stringify(Object.fromEntries(keys.map((k) => [k, from?.[k] ?? null]))));
 
-function undoableFields(d) {
-  const out = {};
-  for (const k of UNDOABLE_FIELDS) if (d && k in d) out[k] = d[k];
-  return JSON.parse(JSON.stringify(out));
-}
+// What a widget is sent back as when it was deleted.
+const WIDGET_FIELDS = ["id", "widget_type", "chart_type", "title", "sql_query", "config", "position", "filters", "cache_ttl", "sort_order", "source", "source_ref"];
 
 // Saved views are not on the undo stack: a restored snapshot keeps the views
 // the dashboard has now instead of deleting ones saved since.
@@ -58,8 +48,8 @@ export function DashboardProvider({ children }) {
   const [undoStack, setUndoStack] = useState([]);
   const [redoStack, setRedoStack] = useState([]);
 
-  // Dirty / save tracking
-  const [isDirty, setIsDirty] = useState(false);
+  // How many changes are on their way to the server. Every change is saved as it is made.
+  const [unsaved, setUnsaved] = useState(0);
   const [lastSavedAt, setLastSavedAt] = useState(null);
 
   // Saved filter views
@@ -81,26 +71,19 @@ export function DashboardProvider({ children }) {
     showToast(`${what}: ${e?.message || e}`, "error");
   }, [showToast]);
 
-  // Push the dashboard-level fields onto the undo stack. Called once a write
-  // has succeeded, so a failed save leaves nothing behind to "undo".
-  const pushUndo = useCallback(() => {
-    setUndoStack(prev => {
-      const next = [...prev, undoableFields(dashboard)];
-      if (next.length > MAX_UNDO) next.shift();
-      return next;
-    });
-    setRedoStack([]);
-  }, [dashboard]);
+  // Changes are sent one after another, so that a later one never arrives before an earlier one.
+  const lineRef = useRef(Promise.resolve());
+  const write = useCallback((send) => {
+    setUnsaved((n) => n + 1);
+    const sent = lineRef.current.then(send);
+    lineRef.current = sent.catch(() => {});
+    return sent.then((got) => { setLastSavedAt(new Date()); return got; }).finally(() => setUnsaved((n) => n - 1));
+  }, []);
 
-  // Mark a widget change on the undo stack (see UNDOABLE_FIELDS). A run of
-  // widget changes shares one marker.
-  const pushWidgetChange = useCallback(() => {
-    setUndoStack(prev => {
-      if (prev[prev.length - 1]?.widgetChange) return prev;
-      const next = [...prev, WIDGET_CHANGE];
-      if (next.length > MAX_UNDO) next.shift();
-      return next;
-    });
+  // A change that was saved, as the two calls that take it back and make it again.
+  // Noted once the write has succeeded, so a failed save leaves nothing to undo.
+  const pushUndo = useCallback((back, again) => {
+    setUndoStack((prev) => [...prev, { back, again }].slice(-MAX_UNDO));
     setRedoStack([]);
   }, []);
 
@@ -134,7 +117,6 @@ export function DashboardProvider({ children }) {
       // Reset undo/redo and dirty state on load
       setUndoStack([]);
       setRedoStack([]);
-      setIsDirty(false);
       setLastSavedAt(null);
       // Restore filters from URL if present
       try {
@@ -165,7 +147,6 @@ export function DashboardProvider({ children }) {
     setSavedViews([]);
     setUndoStack([]);
     setRedoStack([]);
-    setIsDirty(false);
     setLastSavedAt(null);
   }, []);
 
@@ -351,168 +332,137 @@ export function DashboardProvider({ children }) {
     };
   }, [autoRefresh, dashboard]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Each of these writes one kind of change and shows it once it is saved. Undo and redo use the same ones.
+  const id = dashboard?.id;
+  const put = useMemo(() => {
+    const show = (change) => setDashboard((prev) => (prev?.id === id ? { ...prev, ...change(prev) } : prev));
+    const widgets = (change) => show((d) => ({ widgets: change(d.widgets || []) }));
+    return {
+      async fields(updates) {
+        const result = await write(() => api.updateDashboard(id, updates));
+        show(() => ({ ...updates, ...result }));
+      },
+      async added(widget) {
+        const w = await write(() => api.addWidget(id, widget));
+        widgets((all) => [...all, w]);
+        return w;
+      },
+      async changed(widgetId, updates) {
+        const w = await write(() => api.updateWidget(id, widgetId, updates));
+        widgets((all) => all.map((ww) => (ww.id === widgetId ? { ...ww, ...w } : ww)));
+        return w;
+      },
+      async removed(widgetId) {
+        await write(() => api.deleteWidget(id, widgetId));
+        widgets((all) => all.filter((w) => w.id !== widgetId));
+        setWidgetData(({ [widgetId]: _gone, ...rest }) => rest);
+      },
+      async moved(positions) {
+        await write(() => api.updateWidgetPositions(id, positions));
+        const to = new Map(positions.map((p) => [p.id, p.position]));
+        widgets((all) => all.map((w) => (to.has(w.id) ? { ...w, position: to.get(w.id) } : w)));
+      },
+    };
+  }, [id, write]);
+
   // Update dashboard on server. Resolves true once saved, false on failure.
   const saveDashboard = useCallback(async (updates) => {
     if (!dashboard) return false;
+    const before = pick(dashboard, Object.keys(updates));
     try {
-      const result = await api.updateDashboard(dashboard.id, updates);
-      if (Object.keys(updates || {}).length > 0) pushUndo();
-      setDashboard(prev => ({ ...prev, ...updates, ...result }));
-      setIsDirty(false);
-      setLastSavedAt(new Date());
+      await put.fields(updates);
+      pushUndo(
+        () => put.fields(withCurrentViews(before, shownRef.current)),
+        () => put.fields(withCurrentViews(updates, shownRef.current)),
+      );
       return true;
     } catch (e) {
       reportError("Couldn't save the dashboard", e);
       return false;
     }
-  }, [dashboard, pushUndo, reportError]);
+  }, [dashboard, put, pushUndo, reportError]);
 
   // Add widget. Resolves to the new widget, or null on failure.
   const addWidget = useCallback(async (widgetData) => {
     if (!dashboard) return null;
     try {
-      const w = await api.addWidget(dashboard.id, widgetData);
-      pushWidgetChange();
-      setDashboard(prev => ({
-        ...prev,
-        widgets: [...(prev.widgets || []), w],
-      }));
-      setIsDirty(true);
+      const w = await put.added(widgetData);
+      pushUndo(() => put.removed(w.id), () => put.added(pick(w, WIDGET_FIELDS)));
       return w;
     } catch (e) {
       reportError("Couldn't add the widget", e);
       return null;
     }
-  }, [dashboard, pushWidgetChange, reportError]);
+  }, [dashboard, put, pushUndo, reportError]);
 
   // Update widget. Resolves to the saved widget, or null on failure.
   const updateWidget = useCallback(async (widgetId, updates) => {
     if (!dashboard) return null;
+    // What a widget shows and where it comes from belong together.
+    const asked = "source" in updates || "sql_query" in updates ? [...Object.keys(updates), "source", "source_ref"] : Object.keys(updates);
+    const before = pick(dashboard.widgets?.find((w) => w.id === widgetId), [...new Set(asked)]);
+    const change = async (to) => {
+      await put.changed(widgetId, to);
+      refreshWidget(widgetId);
+    };
     try {
-      const w = await api.updateWidget(dashboard.id, widgetId, updates);
-      pushWidgetChange();
-      setDashboard(prev => ({
-        ...prev,
-        widgets: (prev.widgets || []).map(ww => ww.id === widgetId ? { ...ww, ...w } : ww),
-      }));
-      setIsDirty(true);
+      const w = await put.changed(widgetId, updates);
+      pushUndo(() => change(before), () => change(updates));
       return w;
     } catch (e) {
       reportError("Couldn't save the widget", e);
       return null;
     }
-  }, [dashboard, pushWidgetChange, reportError]);
+  }, [dashboard, put, pushUndo, refreshWidget, reportError]);
 
   // Delete widget. Resolves true once deleted.
   const removeWidget = useCallback(async (widgetId) => {
+    const widget = dashboard?.widgets?.find((w) => w.id === widgetId);
     if (!dashboard) return false;
     try {
-      await api.deleteWidget(dashboard.id, widgetId);
-      pushWidgetChange();
-      setDashboard(prev => ({
-        ...prev,
-        widgets: (prev.widgets || []).filter(w => w.id !== widgetId),
-      }));
-      setWidgetData(prev => {
-        const next = { ...prev };
-        delete next[widgetId];
-        return next;
-      });
-      setIsDirty(true);
+      await put.removed(widgetId);
+      if (widget) pushUndo(() => put.added(pick(widget, WIDGET_FIELDS)), () => put.removed(widgetId));
       return true;
     } catch (e) {
       reportError("Couldn't delete the widget", e);
       return false;
     }
-  }, [dashboard, pushWidgetChange, reportError]);
+  }, [dashboard, put, pushUndo, reportError]);
 
   // Batch position update. The canvas only previews a drag locally, so on
   // failure the widget simply stays where the server has it.
   const updatePositions = useCallback(async (positions) => {
     if (!dashboard) return false;
+    const before = (dashboard.widgets || []).filter((w) => positions.some((p) => p.id === w.id)).map((w) => ({ id: w.id, position: w.position }));
     try {
-      await api.updateWidgetPositions(dashboard.id, positions);
-      pushWidgetChange();
-      setDashboard(prev => ({
-        ...prev,
-        widgets: (prev.widgets || []).map(w => {
-          const update = positions.find(p => p.id === w.id);
-          return update ? { ...w, position: update.position } : w;
-        }),
-      }));
-      setIsDirty(true);
+      await put.moved(positions);
+      pushUndo(() => put.moved(before), () => put.moved(positions));
       return true;
     } catch (e) {
       reportError("Couldn't save the widget layout", e);
       return false;
     }
-  }, [dashboard, pushWidgetChange, reportError]);
+  }, [dashboard, put, pushUndo, reportError]);
 
-  // Undo/redo restore a snapshot's dashboard-level fields and write them back.
-  // One restore at a time, so two quick presses cannot land out of order.
-  const restoringRef = useRef(false);
-
-  // Undo: pop from undoStack, push current to redoStack, apply popped state and persist
-  const undo = useCallback(async () => {
-    if (undoStack.length === 0 || !dashboard || restoringRef.current) return;
-    const entry = undoStack[undoStack.length - 1];
-    setUndoStack(s => s.slice(0, -1));
-    if (entry.widgetChange) {
-      showToast("Widget changes are saved as you make them and can't be undone.", "info", 5000);
-      return;
-    }
-    const current = undoableFields(dashboard);
-    const restored = withCurrentViews(entry, dashboard);
-    setRedoStack(s => {
-      const next = [...s, current];
-      if (next.length > MAX_UNDO) next.shift();
-      return next;
-    });
-    setDashboard(prev => ({ ...prev, ...restored }));
-    restoringRef.current = true;
+  // One step at a time, so two quick presses cannot land out of order. A step
+  // that could not be saved stays where it was, to be tried again.
+  const steppingRef = useRef(false);
+  const step = useCallback(async (from, setFrom, setTo, way, failed) => {
+    const entry = from[from.length - 1];
+    if (!entry || steppingRef.current) return;
+    steppingRef.current = true;
     try {
-      await api.updateDashboard(dashboard.id, restored);
-      setIsDirty(false);
-      setLastSavedAt(new Date());
+      await entry[way]();
+      setFrom((s) => s.filter((e) => e !== entry));
+      setTo((s) => [...s, entry]);
     } catch (e) {
-      // The server still has the current fields: show them again and keep the
-      // entry so the undo can be retried.
-      setDashboard(prev => ({ ...prev, ...current }));
-      setUndoStack(s => [...s, entry]);
-      setRedoStack(s => s.slice(0, -1));
-      reportError("Couldn't undo", e);
+      reportError(failed, e);
     } finally {
-      restoringRef.current = false;
+      steppingRef.current = false;
     }
-  }, [undoStack, dashboard, showToast, reportError]);
-
-  // Redo: pop from redoStack, push current to undoStack, apply popped state and persist
-  const redo = useCallback(async () => {
-    if (redoStack.length === 0 || !dashboard || restoringRef.current) return;
-    const entry = redoStack[redoStack.length - 1];
-    const current = undoableFields(dashboard);
-    const restored = withCurrentViews(entry, dashboard);
-    setRedoStack(s => s.slice(0, -1));
-    setUndoStack(s => {
-      const n = [...s, current];
-      if (n.length > MAX_UNDO) n.shift();
-      return n;
-    });
-    setDashboard(prev => ({ ...prev, ...restored }));
-    restoringRef.current = true;
-    try {
-      await api.updateDashboard(dashboard.id, restored);
-      setIsDirty(false);
-      setLastSavedAt(new Date());
-    } catch (e) {
-      setDashboard(prev => ({ ...prev, ...current }));
-      setRedoStack(s => [...s, entry]);
-      setUndoStack(s => s.slice(0, -1));
-      reportError("Couldn't redo", e);
-    } finally {
-      restoringRef.current = false;
-    }
-  }, [redoStack, dashboard, reportError]);
+  }, [reportError]);
+  const undo = useCallback(() => step(undoStack, setUndoStack, setRedoStack, "back", "Couldn't undo"), [step, undoStack]);
+  const redo = useCallback(() => step(redoStack, setRedoStack, setUndoStack, "again", "Couldn't redo"), [step, redoStack]);
 
   const canUndo = undoStack.length > 0;
   const canRedo = redoStack.length > 0;
@@ -530,13 +480,13 @@ export function DashboardProvider({ children }) {
     const updated = [...savedViews, view];
     setSavedViews(updated);
     try {
-      await api.updateDashboard(dashboard.id, { settings: { ...dashboard.settings, saved_views: updated } });
+      await write(() => api.updateDashboard(dashboard.id, { settings: { ...dashboard.settings, saved_views: updated } }));
       setDashboard(prev => ({ ...prev, settings: { ...prev.settings, saved_views: updated } }));
     } catch (e) {
       setSavedViews(prev => prev.filter(v => v.id !== view.id));
       reportError("Couldn't save the view", e);
     }
-  }, [dashboard, globalFilters, parameters, savedViews, reportError]);
+  }, [dashboard, globalFilters, parameters, savedViews, reportError, write]);
 
   const loadView = useCallback((viewId) => {
     const view = savedViews.find(v => v.id === viewId);
@@ -557,14 +507,14 @@ export function DashboardProvider({ children }) {
     const updated = savedViews.filter(v => v.id !== viewId);
     setSavedViews(updated);
     try {
-      await api.updateDashboard(dashboard.id, { settings: { ...dashboard.settings, saved_views: updated } });
+      await write(() => api.updateDashboard(dashboard.id, { settings: { ...dashboard.settings, saved_views: updated } }));
       setDashboard(prev => ({ ...prev, settings: { ...prev.settings, saved_views: updated } }));
     } catch (e) {
       // Put the view back where it was.
       setSavedViews(prev => prev.some(v => v.id === viewId) ? prev : [...prev.slice(0, index), removed, ...prev.slice(index)]);
       reportError("Couldn't delete the view", e);
     }
-  }, [dashboard, savedViews, reportError]);
+  }, [dashboard, savedViews, reportError, write]);
 
   const value = {
     dashboard,
@@ -595,7 +545,7 @@ export function DashboardProvider({ children }) {
     redo,
     canUndo,
     canRedo,
-    isDirty,
+    saving: unsaved > 0,
     lastSavedAt,
     savedViews,
     saveView,

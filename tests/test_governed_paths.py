@@ -173,3 +173,12 @@ def test_error_context_shows_the_users_sql_not_the_paging_wrapper(plain_conn):
     i = next(n for n, line in enumerate(lines) if line.startswith("LINE 1: "))
     caret = lines[i + 1].index("^")
     assert lines[i][caret:].startswith("nope"), (lines[i], lines[i + 1])
+
+
+@pytest.mark.parametrize("sql, said", [
+    ("landing.orders", 'near "landing"'), ("SELECT a FROM", "SELECT a FROM"), ("SELECT a FROM t WHERE", "SELECT a FROM t WHERE"),
+])
+def test_sql_that_does_not_parse_is_reported_as_the_user_wrote_it(plain_conn, sql, said):
+    with pytest.raises(GovernedQueryError) as exc:
+        run_governed_query(plain_conn, sql, _ADMIN, limit=10)
+    assert said in str(exc.value) and "_q" not in str(exc.value)

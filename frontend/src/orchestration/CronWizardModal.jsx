@@ -78,6 +78,7 @@ export function CronWizardModal({ initial, onCancel, onSave }) {
         <div style={s.cronTabs}>
           {CRON_TABS.map((t) => (
             <button
+              aria-pressed={activeTab === t.id}
               key={t.id}
               style={{ ...s.cronTab, ...(activeTab === t.id ? s.cronTabActive : {}) }}
               onClick={() => setActiveTab(t.id)}

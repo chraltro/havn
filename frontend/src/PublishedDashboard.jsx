@@ -274,7 +274,7 @@ export default function PublishedDashboard({ shareKey }) {
         {pages.length > 1 && (
           <nav style={s.pageTabs} aria-label="Dashboard pages">
             {pages.map(p => (
-              <button key={p.id} style={{ ...s.pageTab, ...(p.id === pageId ? s.pageTabActive : {}) }} onClick={() => setActivePage(p.id)}>
+              <button aria-current={p.id === pageId ? "page" : undefined} key={p.id} style={{ ...s.pageTab, ...(p.id === pageId ? s.pageTabActive : {}) }} onClick={() => setActivePage(p.id)}>
                 {p.name}
               </button>
             ))}
