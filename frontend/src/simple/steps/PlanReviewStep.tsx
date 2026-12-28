@@ -5,7 +5,7 @@ import Method from "../parts/Method";
 import { columnLabel } from "../strings";
 import StepShell, { type StepProps } from "./StepShell";
 
-/** What the answer will be. How it is calculated is open from the start when a model wrote it, for the person to read before it runs. */
+/** What the answer will be, in a few lines. How it is calculated opens with a press. */
 export default function PlanReviewStep(p: StepProps) {
   const { locale, t } = useCopy();
   const { summary, sources, steps, assumptions, result_columns, labels, origin, choices, caveat } = p.step.props;
@@ -25,11 +25,11 @@ export default function PlanReviewStep(p: StepProps) {
         )}
       </dl>
       <div className="sv-folds">
-        <Disclosure label={t("plan.how")} open={origin !== "ready"}>
+        <Disclosure label={t("plan.how")}>
           <Method of={{ steps, assumptions, sources }} />
-          <p className="sv-small sv-part">{t(origin === "ready" ? "plan.origin_ready" : "plan.origin_built")}</p>
         </Disclosure>
       </div>
+      <p className="sv-small">{t(origin === "ready" ? "plan.origin_ready" : "plan.origin_built")}</p>
     </StepShell>
   );
 }

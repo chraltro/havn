@@ -5,6 +5,8 @@ import { columnLabel, type StringId } from "../strings";
 import type { Chart, Table } from "../types";
 
 const PAGE = 50;
+/** From this many letters a value is a sentence: it breaks over lines rather than push the table off the screen. */
+const SENTENCE = 32;
 
 interface Props {
   table: Table;
@@ -54,8 +56,9 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
   const places = columns.map((c, j) => decimals(rows.map((r) => r[j]), c.type));
   // The number a narrow screen keeps in view while the rest scrolls. A table that opens nothing has no such number.
   const kept = columns.findIndex((c) => c.name === openColumn);
-  const numberClass = (type: string | undefined, i: number) =>
-    isNumeric(type) ? (i === kept ? "sv-num sv-kept" : "sv-num") : undefined;
+  const words = columns.map((c, j) => !isNumeric(c.type) && shown.some((r) => typeof r[j] === "string" && r[j].length > SENTENCE && r[j].includes(" ")));
+  const classOf = (type: string | undefined, i: number) =>
+    isNumeric(type) ? (i === kept ? "sv-num sv-kept" : "sv-num") : words[i] ? "sv-words" : undefined;
   const more = Math.min(PAGE, rows.length - shown.length);
   return (
     <>
@@ -65,7 +68,7 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
           <thead>
             <tr>
               {columns.map((c, j) => (
-                <th key={c.name} scope="col" className={numberClass(c.type, j)}>
+                <th key={c.name} scope="col" className={classOf(c.type, j)}>
                   {columnLabel(locale, c.name, c.label)}
                   {c.hidden && <span className="sv-th-note">{t(hiddenWords)}</span>}
                 </th>
@@ -80,7 +83,7 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
                   {columns.map((c, j) => {
                     const text = cell(locale, row[j], c, places[j]);
                     return (
-                      <td key={c.name} className={numberClass(c.type, j)}>
+                      <td key={c.name} className={classOf(c.type, j)}>
                         {text === "" && (row[j] === null || row[j] === undefined) ? (
                           <span className="sv-none">{t("value.none")}</span>
                         ) : opens && c.name === openColumn ? (

@@ -1,5 +1,5 @@
 import { render } from "@testing-library/react";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import Chart from "./Chart";
 import { pivotByColor, splitBy } from "./columns";
 import { axisText, valueText } from "./format";
@@ -18,6 +18,18 @@ describe("numbers far from the usual", () => {
     const { box, texts } = draw("hbar", ["who", "amount"], [["a", 123456789012345], ["b", 98765432109876]], { text: 24 });
     expect(texts).toContain("123T");
     expect(box.querySelector("table")!.textContent).toContain("123,456,789,012,345");
+  });
+  test("a narrow chart of lying bars does not write its numbers over each other", () => {
+    const rows: Row[] = [["a", 1900000, 1200000], ["b", 700000, 400000]];
+    const at = (width: number) => {
+      const own = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(width);
+      const { texts } = draw("hbar", ["who", "then", "now"], rows, { y: [1, 2] });
+      own.mockRestore();
+      return texts.filter((t) => /^[\d.]+[KM]?$/.test(t));
+    };
+    expect(at(800)).toEqual(["0", "500K", "1M", "1.5M", "2M"]);
+    expect(at(130)[0]).toBe("0");
+    expect(at(130).length).toBeLessThan(4);
   });
   test("a millionth is not nothing", () => {
     expect(valueText("en", 0.0000023)).toBe("2.3E-6");

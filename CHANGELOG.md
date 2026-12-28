@@ -32,6 +32,21 @@ All notable changes to havn are documented in this file.
 
 ### Fixed
 
+- **A dashboard on a big screen uses the room it has.** A chart under a long
+  note was squeezed to a line, a list of names was cut through the middle of a
+  row with nothing saying that more were left out, and the caption over the
+  bars was too small to read from a chair. A long list, and a chart with
+  several bars to each name, now get a full row. A list shows as many whole
+  rows as there is height for and says how many there are in all, and a tile
+  alone on the last page is drawn larger. Charts made in the engineer view
+  lost their lower part, dates included, and are now drawn to the room they
+  have.
+- **The total in a small donut is never smaller than the word under it.**
+- **The numbers under a narrow bar chart no longer run into each other.**
+- **A list of changes can be read on a phone.** Long sentences in a table broke
+  over no line, so a table of two columns had to be dragged sideways.
+- **The plan for an answer opens short.** How Claude means to work the number
+  out is folded, with a line saying who wrote it.
 - **Undo undoes.** Taking a widget or a tile off a dashboard, moving it or
   changing it can be undone and done again in the engineer view, and a tile
   comes back as it was in the simple view. Changes are saved in the order they

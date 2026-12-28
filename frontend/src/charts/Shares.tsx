@@ -72,6 +72,8 @@ export function pie(input: Input, width: number, height: number, hole: boolean):
     return `${num.value(p.value)} (${percent(input, p.value / total)})`;
   };
   const sum = num.axis(total);
+  // The number in the hole is as large as fits there, and never smaller than the word under it.
+  const big = Math.min(text * 2.1, (inner * 1.5) / Math.max(3, sum.length * 0.6));
   return {
     body: (at) => (
       <>
@@ -95,10 +97,10 @@ export function pie(input: Input, width: number, height: number, hole: boolean):
           })}
         {hole && inner > text * 2 && (
           <>
-            <text x={cx} y={cy + text * 0.1} textAnchor="middle" className="hv-big" fontSize={Math.min(26, (inner * 1.5) / Math.max(3, sum.length * 0.6))}>
+            <text x={cx} y={cy + text * 0.1} textAnchor="middle" className="hv-big" fontSize={big}>
               {sum}
             </text>
-            <text x={cx} y={cy + text * 1.6} textAnchor="middle">
+            <text x={cx} y={cy + text * 1.6} textAnchor="middle" fontSize={Math.min(text, big * 0.85)}>
               {word(locale, "total")}
             </text>
           </>

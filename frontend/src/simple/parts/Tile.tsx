@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import Bars from "../../charts/Bars";
 import Kpi, { kpiText, type KpiConfig } from "../../charts/Kpi";
 import Note from "../../charts/Note";
@@ -24,19 +24,42 @@ import { openTile } from "./openTile";
 import TileCaveat from "./TileCaveat";
 import { useNarrow } from "../motion";
 
-/** How many rows there is room for on a big screen and on the front page. The server has cut the list for a dashboard. */
-const ROWS_LARGE = 5;
-const BARS_LARGE = 4;
-/** The front page: three on a phone, where it should fit in one look, and what fills the tile beside a chart on a wide screen. */
+/** What a tile on a big screen tries first. It then shows as many rows as there is height for. */
+const ROWS_LARGE = 12;
+/**
+ * How many rows there is room for on the front page. The server has cut the list for a dashboard.
+ * It is three on a phone, where it should fit in one look, and what fills the tile beside a chart on a wide screen.
+ */
 const PLAIN_NARROW = 3;
 const PLAIN_WIDE = 6;
 
 /** `items` where there is room for `most`, as `few` in engine/dashboards/forms.py: never one or two left out, nor half a week. */
-function few<T>(items: T[], most: number | null, order?: PictureData["order"], ends?: [number, number] | null): { items: T[]; ends?: [number, number] | null } {
-  if (most === null || items.length <= most + 2 || (order === "own" && items.length <= 12)) return { items, ends };
+function few<T>(items: T[], most: number | null, order?: PictureData["order"], ends?: [number, number] | null, measured = false): { items: T[]; ends?: [number, number] | null } {
+  if (most === null || items.length <= most + (measured ? 0 : 2) || (order === "own" && items.length <= 12)) return { items, ends };
   if (!ends) return { items: items.slice(0, most) };
   const last = Math.floor(most / 2);
   return { items: [...items.slice(0, most - last), ...items.slice(-last)], ends: [most - last, last] };
+}
+
+/** How many rows a tile on a big screen has height for, found by leaving out one at a time until nothing is cut. */
+function useRoom(tile: TileData, large: number | undefined): [RefObject<HTMLDivElement | null>, number] {
+  const at = useRef<HTMLDivElement>(null);
+  const [found, setFound] = useState({ tile, large, rows: ROWS_LARGE });
+  const rows = found.tile === tile && found.large === large ? found.rows : ROWS_LARGE;
+  const listed = tile.form === "bars" || tile.form === "table";
+  useLayoutEffect(() => {
+    const el = at.current;
+    if (large && el && rows > 1 && el.scrollHeight > el.clientHeight + 1) setFound({ tile, large, rows: listed ? rows - 1 : 1 });
+  });
+  // Letters of another width than those it was measured with.
+  useEffect(() => {
+    let here = true;
+    if (large) document.fonts?.ready.then(() => here && setFound((was) => ({ ...was, rows: ROWS_LARGE })));
+    return () => {
+      here = false;
+    };
+  }, [large]);
+  return [at, rows];
 }
 
 function changeText(locale: Locale, t: ReturnType<typeof useCopy>["t"], c: TileChange, tile: TileData): string {
@@ -62,11 +85,11 @@ function changeText(locale: Locale, t: ReturnType<typeof useCopy>["t"], c: TileC
   return t("tile.change_until", { change: amount, month: lastMonth(locale, c.now[1]!), period: then });
 }
 
-function SmallTable({ table, label, most, config }: { table: Table; label: string; most: number | null; config?: Record<string, unknown> | null }) {
+function SmallTable({ table, label, most, measured, config }: { table: Table; label: string; most: number | null; measured?: boolean; config?: Record<string, unknown> | null }) {
   const { locale, t } = useCopy();
   const rules = config?.conditionalRules as CellRule[] | undefined;
   if (!table.rows.length) return <p className="sv-small">{t("table.empty")}</p>;
-  const shown = few(table.rows, most).items;
+  const shown = few(table.rows, most, undefined, null, measured).items;
   const totals = table.columns.map((c, j) => (isNumeric(c.type) ? totalOf(c.name, table.rows.map((row) => row[j])) : null));
   return (
     <>
@@ -166,6 +189,10 @@ export function TrustLine({ tile, quiet }: { tile: TileData; quiet?: boolean }) 
 const PICTURED: Partial<Record<Form, (Form | string)[]>> = { bars: ["pie"], column: ["stacked"], stacked: ["stacked100"] };
 
 const METERS = ["gauge", "progress", "bullet"];
+/** Drawn as high as their bars are, unless there is less room than that. */
+const OWN_HEIGHT = ["hbar", "progress", "bullet"];
+/** The least height of a chart someone made. On a big screen it is little, since the chart takes what the tile has. */
+const leastOf = (type: string, large: number, fill: boolean) => (large && fill ? 120 * large : (large || 1) * (SHORT[type] ?? 240));
 /** Charts that need less height than the rest, or for bars only a least one. */
 const SHORT: Record<string, number> = { progress: 100, bullet: 100, gauge: 190, hbar: 120 };
 
@@ -178,15 +205,15 @@ const datesOf = (locale: Locale, tile: TileData): string | null | undefined =>
     : tile.mark && periodText(locale, tile.mark, tile.grain);
 
 /** What the tile shows: its figure, its chart, or why there is none. */
-export function TileBody({ tile, large = 0, said, plain, href }: { tile: TileData; large?: number; said?: string | null; plain?: boolean; href?: string | null }) {
+export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href }: { tile: TileData; large?: number; rows?: number; said?: string | null; plain?: boolean; href?: string | null }) {
   const { locale, t } = useCopy();
   const { form, problem } = tile;
   const name = tile.title;
   const brief = useNarrow() ? PLAIN_NARROW : PLAIN_WIDE;
-  const most = large ? BARS_LARGE : plain ? brief : null;
+  const most = large ? rows : plain ? brief : null;
   // Another number of rows was just chosen: what is here of them shows at once.
   const asked = tile.rows && !tile.bar_ends ? (tile.bars ?? []).slice(0, tile.rows) : (tile.bars ?? []);
-  const { items: bars, ends } = few(asked, most, tile.bar_order, tile.bar_ends);
+  const { items: bars, ends } = few(asked, most, tile.bar_order, tile.bar_ends, !!large);
   // Asked before anything returns: a tile that goes empty with the period is still the same tile.
   const left = useLeftOut({ names: tile.bar_count ?? null, shown: bars.length, order: tile.bar_order ?? "desc", ends });
   if (tile.image) return <img className="hv-image" src={tile.image.src} alt={tile.title} style={{ objectFit: tile.image.fit as "contain" }} />;
@@ -200,7 +227,7 @@ export function TileBody({ tile, large = 0, said, plain, href }: { tile: TileDat
         <span>{t(PROBLEM[problem])}</span>
       </p>
     );
-  if (tile.source === "sql") return <SqlBody tile={tile} large={large} />;
+  if (tile.source === "sql") return <SqlBody tile={tile} large={large} rows={rows} />;
 
   const at = datesOf(locale, tile);
   const figure = tile.value === null || tile.value === undefined ? null : figureOf(locale, tile.value, tile.of);
@@ -210,12 +237,13 @@ export function TileBody({ tile, large = 0, said, plain, href }: { tile: TileDat
   const marked = tile.mark && tile.in_period && tile.from && tile.to ? { start: tile.from.slice(0, 10), end: tile.to.slice(0, 10) } : null;
   // Another form was just chosen, and its numbers are on their way.
   const picture = tile.picture && (tile.picture.form === form || PICTURED[tile.picture.form]?.includes(form)) ? tile.picture : null;
-  const drawn = picture?.form === "bars" ? few(picture.rows, most, picture.order, picture.ends) : null;
+  const drawn = picture?.form === "bars" ? few(picture.rows, most, picture.order, picture.ends, !!large) : null;
   const own = ofOne(tile.look, tile.metric);
   const height = large ? 120 * large : plain ? 130 : 200;
   const made = tile.made && tile.chart_type === tile.made.chart_type ? tile.made : null;
   const card = made?.widget_type === "kpi" && figure ? kpiText(figure.value, made.config as KpiConfig, locale, (v) => valueText(locale, v)) : null;
   const chart = made?.widget_type === "chart" && made.rows.length ? made : null;
+  const fill = rows === 1 || !OWN_HEIGHT.includes(chart?.chart_type ?? "");
   // These say the number themselves.
   const meter = !!chart && METERS.includes(chart.chart_type ?? "");
   const wordFor = (c: string) => made?.labels?.[c] ?? (form === "table" || tile.metric === c ? columnLabel(locale, c) : c === "previous_period" ? nameOf(c, locale) : c);
@@ -250,9 +278,8 @@ export function TileBody({ tile, large = 0, said, plain, href }: { tile: TileDat
           config={chart.config}
           name={name}
           locale={locale}
-          height={(large || 1) * (SHORT[chart.chart_type ?? ""] ?? 240)}
-          // Bars and a number on a track have a height of their own.
-          fill={!["hbar", "progress", "bullet"].includes(chart.chart_type ?? "")}
+          height={leastOf(chart.chart_type ?? "", large, fill)}
+          fill={fill}
           text={text}
           print={680}
         />
@@ -299,7 +326,7 @@ export function TileBody({ tile, large = 0, said, plain, href }: { tile: TileDat
         />
       )}
       {!chart && form === "table" && tile.table && (
-        <SmallTable table={tile.table} label={name} most={large ? ROWS_LARGE : plain ? brief : null} config={made?.config} />
+        <SmallTable table={tile.table} label={name} most={most} measured={!!large} config={made?.config} />
       )}
       {tile.left_out && <p className="sv-tile-note">{tile.left_out}</p>}
       {tile.covers && <p className="sv-tile-note">{tile.covers}</p>}
@@ -314,7 +341,7 @@ function LeftOut({ of }: { of: PictureData }) {
   return note ? <p className="sv-tile-note">{note}</p> : null;
 }
 
-function SqlBody({ tile, large }: { tile: TileData; large: number }) {
+function SqlBody({ tile, large, rows: room }: { tile: TileData; large: number; rows: number }) {
   const { locale } = useCopy();
   const { result } = tile;
   if (!result) return null;
@@ -331,6 +358,7 @@ function SqlBody({ tile, large }: { tile: TileData; large: number }) {
       return <p className="sv-tile-figure">{valueText(locale, rows[0][0])}</p>;
     return <Kpi columns={columns} rows={rows} config={config} locale={locale} />;
   }
+  const fill = room === 1 || !OWN_HEIGHT.includes(tile.chart_type ?? "");
   if (tile.form === "chart" && rows.length)
     return (
       <SavedChart
@@ -340,8 +368,8 @@ function SqlBody({ tile, large }: { tile: TileData; large: number }) {
         config={config}
         name={tile.title}
         locale={locale}
-        height={(large || 1) * (SHORT[tile.chart_type ?? ""] ?? 240)}
-        fill={!["hbar", "progress", "bullet"].includes(tile.chart_type ?? "")}
+        height={leastOf(tile.chart_type ?? "", large, fill)}
+        fill={fill}
         text={large ? 20 * large : 12.5}
         print={680}
       />
@@ -349,7 +377,8 @@ function SqlBody({ tile, large }: { tile: TileData; large: number }) {
   return (
     <SmallTable
       label={tile.title}
-      most={large ? ROWS_LARGE : null}
+      most={large ? room : null}
+      measured={!!large}
       config={tile.config}
       table={{
         columns: result.columns.map((name, i) => ({ name, type: result.column_types?.[i], label: names[name] })),
@@ -388,13 +417,14 @@ interface Props {
 
 /** One tile as it is read. The title is the link; a click anywhere on the tile that is not on a control follows it too. */
 export default function Tile({ tile, large, said, href, plain, children }: Props) {
+  const [body, rows] = useRoom(tile, large);
   return (
     <article className={`sv-tile${href ? " sv-tile-open" : ""}`} style={surface(tile.background)} onClick={openTile(href)}>
       {tile.title && <h2>{href ? <Link href={href}>{tile.title}</Link> : tile.title}</h2>}
       {children}
       {!plain && <PeriodNote tile={tile} />}
-      <div className="sv-tile-body">
-        <TileBody tile={tile} large={large} said={said} plain={plain} href={href} />
+      <div ref={body} className="sv-tile-body">
+        <TileBody tile={tile} large={large} rows={rows} said={said} plain={plain} href={href} />
       </div>
       <div className="sv-tile-foot">
         {plain && <PeriodNote tile={tile} />}

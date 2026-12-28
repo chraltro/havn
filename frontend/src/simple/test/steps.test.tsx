@@ -332,7 +332,7 @@ describe("plan_review", () => {
     expect(send).toHaveBeenCalledWith("build", {}, null);
   });
 
-  it("keeps the steps and tables of a ready question folded, and shows the ones a model wrote", async () => {
+  it("keeps the steps folded, and says who wrote them", async () => {
     const ready = recorded("plan_review");
     const { user } = open(ready);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(ready.body!);
@@ -343,7 +343,7 @@ describe("plan_review", () => {
     const built = recorded("plan_review");
     built.props.origin = "built";
     open(built);
-    expect(screen.getByText(built.props.steps[0])).toBeInTheDocument();
+    expect(screen.queryByText(built.props.steps[0])).toBeNull();
     expect(screen.getByText(/^Skrevet av språkmodellen/)).toBeInTheDocument();
   });
 

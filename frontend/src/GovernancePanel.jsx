@@ -178,7 +178,7 @@ function RowPolicies({ canManage, showConfirm, summary, onChanged }) {
   return (
     <div>
       <div style={s.sectionHead}>
-        <div>
+        <div style={{ flex: '1 1 260px' }}>
           <div style={s.h2}>Row policies</div>
           <div style={s.desc}>Filter the rows a viewer sees in a table. They follow lineage into downstream models and apply on every surface: queries, exports, dashboards and the API.</div>
         </div>
@@ -422,7 +422,7 @@ const s = {
   tab: { padding: '4px 12px', background: 'none', border: '1px solid transparent', borderRadius: 'var(--havn-radius)', color: 'var(--havn-text-secondary)', cursor: 'pointer', fontSize: 12 },
   tabActive: { background: 'color-mix(in srgb, var(--havn-accent) 12%, transparent)', color: 'var(--havn-accent)', borderColor: 'var(--havn-border-light)' },
   content: { flex: 1, overflow: 'auto', padding: 20 },
-  sectionHead: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, marginBottom: 12 },
+  sectionHead: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, marginBottom: 12 },
   h2: { fontSize: 15, fontWeight: 600, color: 'var(--havn-text)', marginBottom: 4 },
   desc: { fontSize: 12, color: 'var(--havn-text-secondary)', lineHeight: 1.6, marginBottom: 12, maxWidth: 720 },
   help: { fontSize: 11, color: 'var(--havn-text-secondary)', lineHeight: 1.6, padding: '8px 10px', background: 'var(--havn-bg-tertiary)', border: '1px solid var(--havn-border-light)', borderRadius: 'var(--havn-radius)' },

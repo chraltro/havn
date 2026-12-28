@@ -736,6 +736,9 @@ export function lyingBars(input: Input, width: number, height: number): Drawing 
   const foot = (one ? 4 : text * 2) + (below ? text * 1.4 : 0);
   const box: Box = { left: left + before, top, w: Math.max(1, one ? (max - min) * low : width - left - Math.max(14, Math.ceil(wide(labels[labels.length - 1], text) / 2) + 2)), h: Math.max(1, height - top - foot) };
   const x = (v: number) => box.left + (box.w * (v - min)) / (max - min || 1);
+  // A narrow chart writes some of the numbers under it, counted from zero.
+  const every = Math.max(1, Math.ceil((widest(labels, text) + text * 0.6) / (box.w / Math.max(1, scale.ticks.length - 1))));
+  const zero = Math.max(0, scale.ticks.indexOf(0));
   const band = box.h / a.full.length;
   const each = Math.min(16, (band * (one ? 0.6 : 0.8)) / series.length);
   return {
@@ -745,9 +748,11 @@ export function lyingBars(input: Input, width: number, height: number): Drawing 
           scale.ticks.map((v, i) => (
             <g key={v}>
               {config.showGridlines !== false && <line className="hv-grid" style={gridStyle(config)} x1={x(v)} x2={x(v)} y1={box.top} y2={box.top + box.h} />}
-              <text x={x(v)} y={box.top + box.h + text * 1.35} textAnchor="middle">
-                {labels[i]}
-              </text>
+              {(i - zero) % every === 0 && (
+                <text x={x(v)} y={box.top + box.h + text * 1.35} textAnchor="middle">
+                  {labels[i]}
+                </text>
+              )}
             </g>
           ))}
         {marks.map((m, i) => m.style === "band" && <rect key={`band ${i}`} x={x(m.from)} y={box.top} width={Math.max(1, x(m.to) - x(m.from))} height={box.h} fill={m.color || "var(--hv-ink)"} opacity={0.2} />)}

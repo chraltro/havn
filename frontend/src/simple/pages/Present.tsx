@@ -19,9 +19,28 @@ export const TURN_MS = 20_000;
 /** Kept in the browser, so that a screen on the wall goes on after a restart. */
 const TURNING = "havn_present_turning";
 
+/** How much larger everything is in a tile that has the screen to itself. */
+const ALONE = 1.4;
+
+/** Names that fit under their figure in a third of the screen, and names that fit beside a pie there. */
+const FEW_NAMES = 3;
+const FEW_SLICES = 6;
+const PIES = ["pie", "donut"];
+/** Whether a drawn chart holds several numbers: bars side by side, or one chart over the other. */
+const several = (picture: TileData["picture"], made: TileData["made"]) =>
+  picture ? (!picture.grain && picture.series.length > 1 && !["pie", "bars"].includes(picture.form)) || picture.series.some((s) => s.panel > 0) : made?.widget_type === "chart" && made.columns.length > 2 && !PIES.includes(made.chart_type ?? "");
+
+/** Whether a third of the screen is too little: a paragraph, a chart with a note above it, many names, or several numbers. */
+const needsWidth = ({ form, chart_type, image, caveat, picture, made, bars }: TileData) =>
+  (form === "text" && !image) ||
+  (form === "bars" && (picture?.rows ?? bars ?? []).length > FEW_NAMES) ||
+  (!!caveat && !!(picture || made?.widget_type === "chart")) ||
+  (PIES.includes(made?.chart_type ?? chart_type ?? form) && (made?.rows ?? picture?.rows ?? []).length > FEW_SLICES) ||
+  several(picture, made);
+
 /** Rows of three columns, two to a screen: `[tile, columns it takes]`. */
 export function screens(tiles: TileData[]): [TileData, number][][][] {
-  const widths = spans(tiles.map((x) => (x.form === "text" && !x.image ? "wide" : x.size)), 3);
+  const widths = spans(tiles.map((x) => (needsWidth(x) ? "wide" : x.size)), 3);
   const rows: [TileData, number][][] = [];
   let left = 0;
   tiles.forEach((tile, i) => {
@@ -163,15 +182,19 @@ export default function Present({ id }: { id: string }) {
         <Heading name={data.title} />
         <p>{[named, span].filter((x, i, all) => x && all.indexOf(x) === i).join(", ")}</p>
       </header>
-      {(list ? pages : pages.slice(shown, shown + 1)).map((rows, n) => (
-        <div key={list ? n : shown} className="sv-present-screen" style={{ gridTemplateRows: list ? undefined : `repeat(${rows.length}, minmax(0, 1fr))` }}>
-          {rows.flat().map(([tile, span3]) => (
-            <div key={tile.id} data-tile={tile.id} data-wide={!list && span3 > 1 ? "" : undefined} style={{ gridColumn: list ? undefined : `span ${span3}` }}>
-              <Tile tile={tile} large={unit} said={span} />
-            </div>
-          ))}
-        </div>
-      ))}
+      {(list ? pages : pages.slice(shown, shown + 1)).map((rows, n) => {
+        const size = unit * (rows.flat().length === 1 ? ALONE : 1);
+        const screen = list ? undefined : { gridTemplateRows: `repeat(${rows.length}, minmax(0, 1fr))`, "--u": `${size}px` };
+        return (
+          <div key={list ? n : shown} className="sv-present-screen" style={screen as CSSProperties}>
+            {rows.flat().map(([tile, columns]) => (
+              <div key={tile.id} data-tile={tile.id} data-wide={!list && columns > 1 ? "" : undefined} style={{ gridColumn: list ? undefined : `span ${columns}` }}>
+                <Tile tile={tile} large={size} said={span} />
+              </div>
+            ))}
+          </div>
+        );
+      })}
       {!pages.length && <p className="sv-lead">{t("dash.empty_reader")}</p>}
       <footer>
         <span className="sv-present-controls">
