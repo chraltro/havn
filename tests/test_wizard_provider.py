@@ -62,7 +62,7 @@ def test_another_cli_is_used_only_when_named(monkeypatch):
     assert got.agent == "codex" and not any("claude" in part for part in got._command("/tmp")[0])
     named = project_with({"provider": "codex", "wizard": {"builder_model": "its-own"}})
     assert "its-own" in provider_for("builder", named)._command("/tmp")[0]
-    assert provider_name(project_with(None)) == {"provider": "agent", "name": "Claude Code", "ready": False}
+    assert provider_name(project_with(None)) == {"provider": "agent", "name": "Claude Code", "ready": False, "own_sign_in": True}
 
 
 @pytest.mark.parametrize("locale, words", [("en", "is not signed in"), ("nb", "er ikke logget inn")])

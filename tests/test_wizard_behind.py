@@ -165,12 +165,18 @@ def test_a_number_without_a_date_is_of_the_days_of_the_rows_behind_it(sql, more,
 
 
 @pytest.mark.parametrize("moved, before, percent", [
-    (50, 100, 50.0), (-100, 100, -100.0), (900, 100, 900.0), (1000, 100, None), (5, 0, None), (5, -10, None), (-150, 100, None),
+    (50, 100, 50.0), (-100, 100, -100.0), (100, 100, 100.0), (900, 100, None), (5, 0, None), (5, -10, None), (-150, 100, None),
 ])
 def test_percent_is_left_out_where_it_says_nothing(moved, before, percent):
     from havn.engine.wizard.figures import percent_of
 
     assert percent_of(moved, before) == percent
+
+
+def test_a_report_says_a_large_percent_too():
+    from havn.engine.wizard.figures import percent_of
+
+    assert percent_of(900, 100, 999) == 900.0 and percent_of(1000, 100, 999) is None
 
 
 def test_the_parts_and_how_many_were_sold_come_from_the_table_of_the_number(db):

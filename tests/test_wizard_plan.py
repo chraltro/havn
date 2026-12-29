@@ -475,7 +475,7 @@ def test_a_stray_blank_does_not_part_an_order_from_its_invoice():
             if "invoice_number" not in f["content"]:
                 continue
             column = next(ln for ln in sql_body(f["content"]).splitlines() if ln.strip().endswith("AS invoice_number,"))
-            got = duckdb.sql(f"SELECT {column.strip().rstrip(',')} FROM (VALUES (' 1001 '), (' ')) t(invoice_number)").fetchall()
+            got = duckdb.connect().execute(f"SELECT {column.strip().rstrip(',')} FROM (VALUES (' 1001 '), (' ')) t(invoice_number)").fetchall()
             assert got == [("1001",), (None,)], connector
 
 

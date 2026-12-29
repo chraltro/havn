@@ -110,12 +110,15 @@ def say(value: Any, unit: str | None = None, locale: str = "nb", *, signed: bool
     return sign + text + (("" if unit == "%" and locale == "en" else " ") + unit if unit else "")
 
 
-def percent_of(moved: Any, before: Any) -> float | None:
-    """``moved`` in percent of ``before``, or None where that says nothing: from zero or a loss, down to a loss, or more than twice as much, which the amount says better."""
+def percent_of(moved: Any, before: Any, most: float = 100) -> float | None:
+    """``moved`` in percent of ``before``, or None where that says nothing: from zero or a loss, down to a loss, or up by more than ``most``.
+
+    In a sentence the amount says better that something is more than twice as much. A report has a column for it.
+    """
     if before <= 0 or before + moved < 0:
         return None
     percent = float(moved) / float(before) * 100
-    return percent if percent <= 100 else None
+    return percent if percent <= most else None
 
 
 def day_of(value: Any) -> date | None:

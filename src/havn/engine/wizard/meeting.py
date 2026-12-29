@@ -168,7 +168,7 @@ def _changes(conn, answer: dict, metrics: dict, user: dict, p: Period, value: An
             continue
         diff = value - was
         out.append({"kind": kind, "period": other.to_dict(), "value": was, "difference": diff,
-                    "percent": percent_of(diff, was)})
+                    "percent": percent_of(diff, was, 999)})
     return out
 
 

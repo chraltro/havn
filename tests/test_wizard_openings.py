@@ -108,6 +108,8 @@ def test_an_amount_is_whole_and_never_breaks():
 def test_when_is_told_by_the_day_only_for_a_short_time():
     assert openings.when({"grain": "month", "period": "2026-10-01"}, "nb") == "oktober 2026"
     assert openings.when({"grain": None, "held": [date(2024, 12, 31), date(2026, 12, 28)]}, "nb", date(2026, 12, 29)) == "siden desember 2024"
+    grown = {"grain": None, "held": [date(2026, 6, 1), date(2026, 12, 1)], "held_before": [date(2025, 6, 1), date(2025, 12, 1)]}
+    assert openings.when(grown, "nb", date(2026, 12, 29)) == "juni til november 2026 mot juni til november 2025"
 
 
 def test_the_same_names_and_words_in_every_place(c):

@@ -1280,6 +1280,7 @@ COPY: dict[str, dict[str, str]] = {
     "day.sold_books": {"nb": "Salget i regnskapet {day}: {amount}.", "en": "Sales in the books on {day}: {amount}."},
     "open.nameless": {"nb": "Uten navn", "en": "No name"},
     "open.counted": {"nb": "når {costs} er med", "en": "with {costs} counted"},
+    "open.against": {"nb": "{when} mot {before}", "en": "{when} against {before}"},
     "open.since": {"nb": "siden {when}", "en": "since {when}"},
     "open.as_of": {"nb": "per {when}", "en": "as of {when}"},
     "open.rest": {"nb": "{count|annen|andre}.", "en": "{count|other|others}."},

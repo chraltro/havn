@@ -146,6 +146,9 @@ def when(head: dict, locale: str, today: date | None = None) -> str | None:
     if span:
         first, end = day_of(span[0]), day_of(span[1])
         if first and end:
+            if before := head.get("held_before"):
+                # A growth is between two stretches of time, and is not one of them.
+                return t("open.against", locale, when=say_span(first, end, locale), before=say_span(day_of(before[0]), day_of(before[1]), locale))
             # The books of a month are done a while after it.
             if (today.year - end.year) * 12 + today.month - end.month <= 1:
                 return t("open.since", locale, when=say_period(first, "month" if (today - first).days > _MONTHS_SAID else "day", locale))
@@ -210,7 +213,9 @@ def opening(answer: dict, columns: list[str], rows: list[list], locale: str, *, 
     if not is_list(answer, form):
         return None
     place = scope(answer, locale)
-    where = " ".join(filter(None, [place, at]))
+    # "I nettbutikken siden desember 2024" reads on, and "Utenom varekostnad, juni til november 2026" does not without a comma.
+    reads_on = str(at).startswith(("siden ", "since ", "per ", "as of "))
+    where = (" " if reads_on else ", ").join(filter(None, [place, at]))
     out: dict[str, Any] = {"rows": [], "about": about, "rest": None, "where": f"{where[:1].upper()}{where[1:]}." if where else None,
                            "first": None, "said": None, "why": []}
     if isinstance(answer.get("drop"), dict):

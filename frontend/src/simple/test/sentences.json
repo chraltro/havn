@@ -25,10 +25,10 @@
     "as_of": "2026-12-01",
     "about": null,
     "so_far": null,
-    "said": null,
     "few": false,
     "stands": null,
     "covers": null,
+    "opening": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -135,10 +135,10 @@
     "as_of": "2026-12-01",
     "about": null,
     "so_far": null,
-    "said": null,
     "few": false,
     "stands": null,
     "covers": null,
+    "opening": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -375,10 +375,10 @@
     "as_of": null,
     "about": null,
     "so_far": null,
-    "said": null,
     "few": false,
     "stands": null,
     "covers": null,
+    "opening": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -702,10 +702,10 @@
     "as_of": null,
     "about": null,
     "so_far": null,
-    "said": null,
     "few": false,
     "stands": null,
     "covers": null,
+    "opening": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -2294,10 +2294,10 @@
     "as_of": "2026-11-30",
     "about": null,
     "so_far": null,
-    "said": null,
     "few": false,
     "stands": null,
     "covers": null,
+    "opening": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -2431,10 +2431,10 @@
     "as_of": "2026-11-30",
     "about": null,
     "so_far": null,
-    "said": null,
     "few": false,
     "stands": null,
     "covers": null,
+    "opening": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -2738,6 +2738,671 @@
    }
   ]
  },
+ "cost-growth": {
+  "title": {
+   "nb": "Kostnadene som øker mest",
+   "en": "The costs that grow the most"
+  },
+  "columns": [
+   "account",
+   "cost_increase",
+   "cost_increase_percent"
+  ],
+  "headline": {
+   "nb": {
+    "value": 475154.92,
+    "metric": "cost_increase",
+    "grain": null,
+    "period": null,
+    "previous": null,
+    "previous_period": null,
+    "count": 13,
+    "impossible": false,
+    "share": null,
+    "called": "Økning",
+    "among": "utenom varekostnad",
+    "look": null,
+    "as_of": "2026-12-01",
+    "about": null,
+    "so_far": null,
+    "few": false,
+    "stands": null,
+    "covers": null,
+    "opening": {
+     "rows": [
+      {
+       "label": "5000 Lønn",
+       "value": 289615.0,
+       "text": "289 615",
+       "detail": null
+      },
+      {
+       "label": "7320 Reklamekostnad",
+       "value": 72120.15,
+       "text": "72 120",
+       "detail": null
+      },
+      {
+       "label": "5400 Arbeidsgiveravgift",
+       "value": 45736.0,
+       "text": "45 736",
+       "detail": null
+      },
+      {
+       "label": "5180 Feriepenger",
+       "value": 34753.8,
+       "text": "34 754",
+       "detail": null
+      },
+      {
+       "label": "6100 Frakt og transport ved salg",
+       "value": 23321.25,
+       "text": "23 321",
+       "detail": null
+      }
+     ],
+     "about": "Økning",
+     "rest": "7 andre: 9 609. Alle til sammen: 475 155.",
+     "where": "Utenom varekostnad, juni til november 2026 mot juni til november 2025.",
+     "first": null,
+     "said": null,
+     "why": []
+    },
+    "span": null,
+    "previous_span": null,
+    "held": [
+     "2026-06-01",
+     "2026-12-01"
+    ],
+    "held_before": [
+     "2025-06-01",
+     "2025-12-01"
+    ],
+    "also": [
+     {
+      "label": "Økning i prosent",
+      "value": 18.613555243631403,
+      "previous": null,
+      "unit": "%",
+      "of": "one"
+     }
+    ],
+    "comparison": null,
+    "top": {
+     "label": "5000 Lønn",
+     "value": 289615.0,
+     "lowest": false,
+     "metric": "cost_increase"
+    },
+    "periods": [],
+    "unit": null,
+    "picture": {
+     "x": "account",
+     "grain": null,
+     "order": "desc",
+     "by": "cost_increase",
+     "names": 13,
+     "adds": false,
+     "whole": null,
+     "form": "bars",
+     "shown": 13,
+     "rest": false,
+     "ends": null,
+     "left": null,
+     "series": [
+      {
+       "name": "cost_increase",
+       "metric": "cost_increase",
+       "unit": null,
+       "panel": 0,
+       "mark": "column",
+       "rest": false,
+       "label": "Økning"
+      },
+      {
+       "name": "cost_increase_percent",
+       "metric": "cost_increase_percent",
+       "unit": "%",
+       "panel": 1,
+       "mark": "column",
+       "rest": false,
+       "label": "Økning i prosent"
+      }
+     ],
+     "rows": [
+      [
+       "5000 Lønn",
+       289615.0,
+       20.282795883421983
+      ],
+      [
+       "7320 Reklamekostnad",
+       72120.15,
+       66.06571601364769
+      ],
+      [
+       "5400 Arbeidsgiveravgift",
+       45736.0,
+       20.282795456682198
+      ],
+      [
+       "5180 Feriepenger",
+       34753.8,
+       20.282795883421983
+      ],
+      [
+       "6100 Frakt og transport ved salg",
+       23321.25,
+       18.24502442918509
+      ],
+      [
+       "6340 Lys, varme",
+       17506.32,
+       35.92614854963089
+      ],
+      [
+       "6300 Leie lokale",
+       7879.5,
+       3.0
+      ],
+      [
+       "6705 Regnskapshonorar",
+       0.0,
+       0.0
+      ],
+      [
+       "6800 Kontorrekvisita",
+       -118.02,
+       -0.46088942051414833
+      ],
+      [
+       "7770 Bank- og kortgebyr",
+       -429.0,
+       -9.439982396303224
+      ],
+      [
+       "7140 Reisekostnad",
+       -4132.61,
+       -10.845097293613385
+      ],
+      [
+       "6540 Inventar",
+       -4648.14,
+       -20.9929625109862
+      ],
+      [
+       "7100 Bilgodtgjørelse",
+       -6449.33,
+       -21.18073344841085
+      ]
+     ]
+    },
+    "of": {
+     "kind": "all",
+     "count": 13,
+     "adds": true
+    },
+    "unfinished": null,
+    "lead": null,
+    "budget": null
+   },
+   "en": {
+    "value": 475154.92,
+    "metric": "cost_increase",
+    "grain": null,
+    "period": null,
+    "previous": null,
+    "previous_period": null,
+    "count": 13,
+    "impossible": false,
+    "share": null,
+    "called": "Increase",
+    "among": "apart from the cost of goods",
+    "look": null,
+    "as_of": "2026-12-01",
+    "about": null,
+    "so_far": null,
+    "few": false,
+    "stands": null,
+    "covers": null,
+    "opening": {
+     "rows": [
+      {
+       "label": "Wages",
+       "value": 289615.0,
+       "text": "289,615",
+       "detail": null
+      },
+      {
+       "label": "Advertising",
+       "value": 72120.15,
+       "text": "72,120",
+       "detail": null
+      },
+      {
+       "label": "Employer's national insurance",
+       "value": 45736.0,
+       "text": "45,736",
+       "detail": null
+      },
+      {
+       "label": "Holiday pay",
+       "value": 34753.8,
+       "text": "34,754",
+       "detail": null
+      },
+      {
+       "label": "Freight on sales",
+       "value": 23321.25,
+       "text": "23,321",
+       "detail": null
+      }
+     ],
+     "about": "Increase",
+     "rest": "7 others: 9,609. All together: 475,155.",
+     "where": "Apart from the cost of goods, June to November 2026 against June to November 2025.",
+     "first": null,
+     "said": null,
+     "why": []
+    },
+    "span": null,
+    "previous_span": null,
+    "held": [
+     "2026-06-01",
+     "2026-12-01"
+    ],
+    "held_before": [
+     "2025-06-01",
+     "2025-12-01"
+    ],
+    "also": [
+     {
+      "label": "Increase in percent",
+      "value": 18.613555243631403,
+      "previous": null,
+      "unit": "%",
+      "of": "one"
+     }
+    ],
+    "comparison": null,
+    "top": {
+     "label": "Wages",
+     "value": 289615.0,
+     "lowest": false,
+     "metric": "cost_increase"
+    },
+    "periods": [],
+    "unit": null,
+    "picture": {
+     "x": "account",
+     "grain": null,
+     "order": "desc",
+     "by": "cost_increase",
+     "names": 13,
+     "adds": false,
+     "whole": null,
+     "form": "bars",
+     "shown": 13,
+     "rest": false,
+     "ends": null,
+     "left": null,
+     "series": [
+      {
+       "name": "cost_increase",
+       "metric": "cost_increase",
+       "unit": null,
+       "panel": 0,
+       "mark": "column",
+       "rest": false,
+       "label": "Increase"
+      },
+      {
+       "name": "cost_increase_percent",
+       "metric": "cost_increase_percent",
+       "unit": "%",
+       "panel": 1,
+       "mark": "column",
+       "rest": false,
+       "label": "Increase in percent"
+      }
+     ],
+     "rows": [
+      [
+       "Wages",
+       289615.0,
+       20.282795883421983
+      ],
+      [
+       "Advertising",
+       72120.15,
+       66.06571601364769
+      ],
+      [
+       "Employer's national insurance",
+       45736.0,
+       20.282795456682198
+      ],
+      [
+       "Holiday pay",
+       34753.8,
+       20.282795883421983
+      ],
+      [
+       "Freight on sales",
+       23321.25,
+       18.24502442918509
+      ],
+      [
+       "Light and heating",
+       17506.32,
+       35.92614854963089
+      ],
+      [
+       "Rent of premises",
+       7879.5,
+       3.0
+      ],
+      [
+       "Accounting fees",
+       0.0,
+       0.0
+      ],
+      [
+       "Office supplies",
+       -118.02,
+       -0.46088942051414833
+      ],
+      [
+       "Bank and card fees",
+       -429.0,
+       -9.439982396303224
+      ],
+      [
+       "Travel expenses",
+       -4132.61,
+       -10.845097293613385
+      ],
+      [
+       "Furniture and fixtures",
+       -4648.14,
+       -20.9929625109862
+      ],
+      [
+       "Car allowance",
+       -6449.33,
+       -21.18073344841085
+      ]
+     ]
+    },
+    "of": {
+     "kind": "all",
+     "count": 13,
+     "adds": true
+    },
+    "unfinished": null,
+    "lead": null,
+    "budget": null
+   }
+  },
+  "section": {
+   "nb": {
+    "slug": "cost-growth",
+    "title": "Kostnadene som øker mest",
+    "kind": "as_of",
+    "metric": "cost_increase",
+    "label": "Økning",
+    "called": "Økning",
+    "unit": null,
+    "value": 472419.71,
+    "changes": [],
+    "as_of": "2026-10-31",
+    "held": [
+     "2026-05-01",
+     "2026-11-01"
+    ],
+    "held_before": [
+     "2025-05-01",
+     "2025-11-01"
+    ],
+    "period": null,
+    "period_end": true,
+    "stands": null,
+    "budget": null,
+    "problem": null,
+    "said": null
+   },
+   "en": {
+    "slug": "cost-growth",
+    "title": "The costs that grow the most",
+    "kind": "as_of",
+    "metric": "cost_increase",
+    "label": "Increase",
+    "called": "Increase",
+    "unit": null,
+    "value": 472419.71,
+    "changes": [],
+    "as_of": "2026-10-31",
+    "held": [
+     "2026-05-01",
+     "2026-11-01"
+    ],
+    "held_before": [
+     "2025-05-01",
+     "2025-11-01"
+    ],
+    "period": null,
+    "period_end": true,
+    "stands": null,
+    "budget": null,
+    "problem": null,
+    "said": null
+   }
+  },
+  "facts": [
+   {
+    "metric": "cost_increase",
+    "name": null,
+    "period": null,
+    "value": 475154.92
+   },
+   {
+    "metric": "cost_increase",
+    "name": "5000 Lønn",
+    "period": null,
+    "value": 289615.0,
+    "named": "Wages"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "5180 Feriepenger",
+    "period": null,
+    "value": 34753.8,
+    "named": "Holiday pay"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "5400 Arbeidsgiveravgift",
+    "period": null,
+    "value": 45736.0,
+    "named": "Employer's national insurance"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "6100 Frakt og transport ved salg",
+    "period": null,
+    "value": 23321.25,
+    "named": "Freight on sales"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "6300 Leie lokale",
+    "period": null,
+    "value": 7879.5,
+    "named": "Rent of premises"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "6340 Lys, varme",
+    "period": null,
+    "value": 17506.32,
+    "named": "Light and heating"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "6540 Inventar",
+    "period": null,
+    "value": -4648.14,
+    "named": "Furniture and fixtures"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "6705 Regnskapshonorar",
+    "period": null,
+    "value": 0.0,
+    "named": "Accounting fees"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "6800 Kontorrekvisita",
+    "period": null,
+    "value": -118.02,
+    "named": "Office supplies"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "7100 Bilgodtgjørelse",
+    "period": null,
+    "value": -6449.33,
+    "named": "Car allowance"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "7140 Reisekostnad",
+    "period": null,
+    "value": -4132.61,
+    "named": "Travel expenses"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "7320 Reklamekostnad",
+    "period": null,
+    "value": 72120.15,
+    "named": "Advertising"
+   },
+   {
+    "metric": "cost_increase",
+    "name": "7770 Bank- og kortgebyr",
+    "period": null,
+    "value": -429.0,
+    "named": "Bank and card fees"
+   },
+   {
+    "metric": "cost_increase",
+    "names": 13
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": null,
+    "period": null,
+    "value": 18.613555243631403
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "5000 Lønn",
+    "period": null,
+    "value": 20.282795883421983,
+    "named": "Wages"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "5180 Feriepenger",
+    "period": null,
+    "value": 20.282795883421983,
+    "named": "Holiday pay"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "5400 Arbeidsgiveravgift",
+    "period": null,
+    "value": 20.282795456682198,
+    "named": "Employer's national insurance"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "6100 Frakt og transport ved salg",
+    "period": null,
+    "value": 18.24502442918509,
+    "named": "Freight on sales"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "6300 Leie lokale",
+    "period": null,
+    "value": 3.0,
+    "named": "Rent of premises"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "6340 Lys, varme",
+    "period": null,
+    "value": 35.92614854963089,
+    "named": "Light and heating"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "6540 Inventar",
+    "period": null,
+    "value": -20.9929625109862,
+    "named": "Furniture and fixtures"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "6705 Regnskapshonorar",
+    "period": null,
+    "value": 0.0,
+    "named": "Accounting fees"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "6800 Kontorrekvisita",
+    "period": null,
+    "value": -0.46088942051414833,
+    "named": "Office supplies"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "7100 Bilgodtgjørelse",
+    "period": null,
+    "value": -21.18073344841085,
+    "named": "Car allowance"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "7140 Reisekostnad",
+    "period": null,
+    "value": -10.845097293613385,
+    "named": "Travel expenses"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "7320 Reklamekostnad",
+    "period": null,
+    "value": 66.06571601364769,
+    "named": "Advertising"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "name": "7770 Bank- og kortgebyr",
+    "period": null,
+    "value": -9.439982396303224,
+    "named": "Bank and card fees"
+   },
+   {
+    "metric": "cost_increase_percent",
+    "names": 13
+   }
+  ]
+ },
  "revenue-per-customer-per-month": {
   "title": {
    "nb": "Omsetning per kunde per måned",
@@ -2765,10 +3430,10 @@
     "as_of": null,
     "about": null,
     "so_far": null,
-    "said": null,
     "few": false,
     "stands": null,
     "covers": null,
+    "opening": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -4122,10 +4787,10 @@
     "as_of": null,
     "about": null,
     "so_far": null,
-    "said": null,
     "few": false,
     "stands": null,
     "covers": null,
+    "opening": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -8425,329 +9090,591 @@
    }
   ]
  },
- "cost-growth": {
+ "bank-balance-per-month": {
   "title": {
-   "nb": "Kostnadene som øker mest",
-   "en": "The costs that grow the most"
+   "nb": "Banksaldo per måned",
+   "en": "Bank balance per month"
   },
   "columns": [
-   "account",
-   "cost_increase",
-   "cost_increase_percent"
+   "month",
+   "bank_balance",
+   "months_left"
   ],
   "headline": {
    "nb": {
-    "value": 475154.92,
-    "metric": "cost_increase",
-    "grain": null,
-    "period": null,
-    "previous": null,
-    "previous_period": null,
-    "count": 13,
+    "value": 603853.54,
+    "metric": "bank_balance",
+    "grain": "month",
+    "period": "2026-11-01 00:00:00",
+    "previous": 1147294.7,
+    "previous_period": "2026-10-01 00:00:00",
+    "count": null,
     "impossible": false,
     "share": null,
-    "called": "Økning",
-    "among": "utenom varekostnad",
+    "called": null,
+    "among": null,
     "look": null,
-    "as_of": "2026-12-01",
+    "as_of": null,
     "about": null,
     "so_far": null,
-    "said": null,
     "few": false,
-    "stands": null,
+    "stands": "2026-12-01",
     "covers": null,
+    "opening": null,
     "span": null,
     "previous_span": null,
-    "held": [
-     "2026-06-01",
-     "2026-12-01"
-    ],
-    "held_before": [
-     "2025-06-01",
-     "2025-12-01"
-    ],
+    "held": null,
+    "held_before": null,
     "also": [
      {
-      "label": "Økning i prosent",
-      "value": 18.613555243631403,
-      "previous": null,
-      "unit": "%",
-      "of": "one"
+      "label": "Rekker i antall måneder",
+      "value": 3.1,
+      "previous": 15.4,
+      "unit": "",
+      "of": null
      }
     ],
     "comparison": null,
-    "top": {
-     "label": "5000 Lønn",
-     "value": 289615.0,
-     "lowest": false,
-     "metric": "cost_increase"
-    },
-    "periods": [],
+    "top": null,
+    "periods": [
+     [
+      "2026-11-01 00:00:00",
+      603853.54
+     ],
+     [
+      "2026-10-01 00:00:00",
+      1147294.7
+     ],
+     [
+      "2026-09-01 00:00:00",
+      1359402.26
+     ],
+     [
+      "2026-08-01 00:00:00",
+      1678237.99
+     ],
+     [
+      "2026-07-01 00:00:00",
+      2286018.39
+     ],
+     [
+      "2026-06-01 00:00:00",
+      1972397.98
+     ],
+     [
+      "2026-05-01 00:00:00",
+      1755591.72
+     ],
+     [
+      "2026-04-01 00:00:00",
+      1593164.17
+     ],
+     [
+      "2026-03-01 00:00:00",
+      1159145.32
+     ],
+     [
+      "2026-02-01 00:00:00",
+      1299632.65
+     ],
+     [
+      "2026-01-01 00:00:00",
+      1853713.94
+     ],
+     [
+      "2025-12-01 00:00:00",
+      2088940.25
+     ],
+     [
+      "2025-11-01 00:00:00",
+      2127913.72
+     ],
+     [
+      "2025-10-01 00:00:00",
+      1763436.15
+     ],
+     [
+      "2025-09-01 00:00:00",
+      1607936.31
+     ],
+     [
+      "2025-08-01 00:00:00",
+      1668741.59
+     ],
+     [
+      "2025-07-01 00:00:00",
+      1534374.42
+     ],
+     [
+      "2025-06-01 00:00:00",
+      1118280.92
+     ],
+     [
+      "2025-05-01 00:00:00",
+      1376035.32
+     ],
+     [
+      "2025-04-01 00:00:00",
+      1527690.17
+     ],
+     [
+      "2025-03-01 00:00:00",
+      1211480.95
+     ],
+     [
+      "2025-02-01 00:00:00",
+      1343249.81
+     ],
+     [
+      "2025-01-01 00:00:00",
+      1496443.39
+     ],
+     [
+      "2024-12-01 00:00:00",
+      1573542.31
+     ]
+    ],
     "unit": null,
     "picture": {
-     "x": "account",
-     "grain": null,
-     "order": "desc",
-     "by": "cost_increase",
-     "names": 13,
-     "adds": false,
-     "whole": null,
-     "form": "bars",
-     "shown": 13,
-     "rest": false,
-     "ends": null,
-     "left": null,
+     "form": "line",
+     "x": "month",
+     "grain": "month",
      "series": [
       {
-       "name": "cost_increase",
-       "metric": "cost_increase",
+       "name": "bank_balance",
+       "metric": "bank_balance",
        "unit": null,
        "panel": 0,
-       "mark": "column",
+       "mark": "line",
        "rest": false,
-       "label": "Økning"
+       "label": "Banksaldo"
       },
       {
-       "name": "cost_increase_percent",
-       "metric": "cost_increase_percent",
-       "unit": "%",
+       "name": "months_left",
+       "metric": "months_left",
+       "unit": "",
        "panel": 1,
-       "mark": "column",
+       "mark": "line",
        "rest": false,
-       "label": "Økning i prosent"
+       "label": "Rekker i antall måneder"
       }
      ],
+     "names": null,
+     "shown": null,
+     "order": "own",
      "rows": [
       [
-       "5000 Lønn",
-       289615.0,
-       20.282795883421983
+       "2024-12-01",
+       1573542.31,
+       null
       ],
       [
-       "7320 Reklamekostnad",
-       72120.15,
-       66.06571601364769
+       "2025-01-01",
+       1496443.39,
+       null
       ],
       [
-       "5400 Arbeidsgiveravgift",
-       45736.0,
-       20.282795456682198
+       "2025-02-01",
+       1343249.81,
+       null
       ],
       [
-       "5180 Feriepenger",
-       34753.8,
-       20.282795883421983
+       "2025-03-01",
+       1211480.95,
+       null
       ],
       [
-       "6100 Frakt og transport ved salg",
-       23321.25,
-       18.24502442918509
+       "2025-04-01",
+       1527690.17,
+       null
       ],
       [
-       "6340 Lys, varme",
-       17506.32,
-       35.92614854963089
+       "2025-05-01",
+       1376035.32,
+       null
       ],
       [
-       "6300 Leie lokale",
-       7879.5,
-       3.0
+       "2025-06-01",
+       1118280.92,
+       14.7
       ],
       [
-       "6705 Regnskapshonorar",
-       0.0,
-       0.0
+       "2025-07-01",
+       1534374.42,
+       null
       ],
       [
-       "6800 Kontorrekvisita",
-       -118.02,
-       -0.46088942051414833
+       "2025-08-01",
+       1668741.59,
+       null
       ],
       [
-       "7770 Bank- og kortgebyr",
-       -429.0,
-       -9.439982396303224
+       "2025-09-01",
+       1607936.31,
+       null
       ],
       [
-       "7140 Reisekostnad",
-       -4132.61,
-       -10.845097293613385
+       "2025-10-01",
+       1763436.15,
+       null
       ],
       [
-       "6540 Inventar",
-       -4648.14,
-       -20.9929625109862
+       "2025-11-01",
+       2127913.72,
+       null
       ],
       [
-       "7100 Bilgodtgjørelse",
-       -6449.33,
-       -21.18073344841085
+       "2025-12-01",
+       2088940.25,
+       null
+      ],
+      [
+       "2026-01-01",
+       1853713.94,
+       null
+      ],
+      [
+       "2026-02-01",
+       1299632.65,
+       21.1
+      ],
+      [
+       "2026-03-01",
+       1159145.32,
+       15.5
+      ],
+      [
+       "2026-04-01",
+       1593164.17,
+       null
+      ],
+      [
+       "2026-05-01",
+       1755591.72,
+       28.3
+      ],
+      [
+       "2026-06-01",
+       1972397.98,
+       null
+      ],
+      [
+       "2026-07-01",
+       2286018.39,
+       null
+      ],
+      [
+       "2026-08-01",
+       1678237.99,
+       null
+      ],
+      [
+       "2026-09-01",
+       1359402.26,
+       null
+      ],
+      [
+       "2026-10-01",
+       1147294.7,
+       15.4
+      ],
+      [
+       "2026-11-01",
+       603853.54,
+       3.1
       ]
      ]
     },
-    "of": {
-     "kind": "all",
-     "count": 13,
-     "adds": true
-    },
+    "of": null,
     "unfinished": null,
     "lead": null,
     "budget": null
    },
    "en": {
-    "value": 475154.92,
-    "metric": "cost_increase",
-    "grain": null,
-    "period": null,
-    "previous": null,
-    "previous_period": null,
-    "count": 13,
+    "value": 603853.54,
+    "metric": "bank_balance",
+    "grain": "month",
+    "period": "2026-11-01 00:00:00",
+    "previous": 1147294.7,
+    "previous_period": "2026-10-01 00:00:00",
+    "count": null,
     "impossible": false,
     "share": null,
-    "called": "Increase",
-    "among": "apart from the cost of goods",
+    "called": null,
+    "among": null,
     "look": null,
-    "as_of": "2026-12-01",
+    "as_of": null,
     "about": null,
     "so_far": null,
-    "said": null,
     "few": false,
-    "stands": null,
+    "stands": "2026-12-01",
     "covers": null,
+    "opening": null,
     "span": null,
     "previous_span": null,
-    "held": [
-     "2026-06-01",
-     "2026-12-01"
-    ],
-    "held_before": [
-     "2025-06-01",
-     "2025-12-01"
-    ],
+    "held": null,
+    "held_before": null,
     "also": [
      {
-      "label": "Increase in percent",
-      "value": 18.613555243631403,
-      "previous": null,
-      "unit": "%",
-      "of": "one"
+      "label": "Lasts for months",
+      "value": 3.1,
+      "previous": 15.4,
+      "unit": "",
+      "of": null
      }
     ],
     "comparison": null,
-    "top": {
-     "label": "Wages",
-     "value": 289615.0,
-     "lowest": false,
-     "metric": "cost_increase"
-    },
-    "periods": [],
+    "top": null,
+    "periods": [
+     [
+      "2026-11-01 00:00:00",
+      603853.54
+     ],
+     [
+      "2026-10-01 00:00:00",
+      1147294.7
+     ],
+     [
+      "2026-09-01 00:00:00",
+      1359402.26
+     ],
+     [
+      "2026-08-01 00:00:00",
+      1678237.99
+     ],
+     [
+      "2026-07-01 00:00:00",
+      2286018.39
+     ],
+     [
+      "2026-06-01 00:00:00",
+      1972397.98
+     ],
+     [
+      "2026-05-01 00:00:00",
+      1755591.72
+     ],
+     [
+      "2026-04-01 00:00:00",
+      1593164.17
+     ],
+     [
+      "2026-03-01 00:00:00",
+      1159145.32
+     ],
+     [
+      "2026-02-01 00:00:00",
+      1299632.65
+     ],
+     [
+      "2026-01-01 00:00:00",
+      1853713.94
+     ],
+     [
+      "2025-12-01 00:00:00",
+      2088940.25
+     ],
+     [
+      "2025-11-01 00:00:00",
+      2127913.72
+     ],
+     [
+      "2025-10-01 00:00:00",
+      1763436.15
+     ],
+     [
+      "2025-09-01 00:00:00",
+      1607936.31
+     ],
+     [
+      "2025-08-01 00:00:00",
+      1668741.59
+     ],
+     [
+      "2025-07-01 00:00:00",
+      1534374.42
+     ],
+     [
+      "2025-06-01 00:00:00",
+      1118280.92
+     ],
+     [
+      "2025-05-01 00:00:00",
+      1376035.32
+     ],
+     [
+      "2025-04-01 00:00:00",
+      1527690.17
+     ],
+     [
+      "2025-03-01 00:00:00",
+      1211480.95
+     ],
+     [
+      "2025-02-01 00:00:00",
+      1343249.81
+     ],
+     [
+      "2025-01-01 00:00:00",
+      1496443.39
+     ],
+     [
+      "2024-12-01 00:00:00",
+      1573542.31
+     ]
+    ],
     "unit": null,
     "picture": {
-     "x": "account",
-     "grain": null,
-     "order": "desc",
-     "by": "cost_increase",
-     "names": 13,
-     "adds": false,
-     "whole": null,
-     "form": "bars",
-     "shown": 13,
-     "rest": false,
-     "ends": null,
-     "left": null,
+     "form": "line",
+     "x": "month",
+     "grain": "month",
      "series": [
       {
-       "name": "cost_increase",
-       "metric": "cost_increase",
+       "name": "bank_balance",
+       "metric": "bank_balance",
        "unit": null,
        "panel": 0,
-       "mark": "column",
+       "mark": "line",
        "rest": false,
-       "label": "Increase"
+       "label": "Bank balance"
       },
       {
-       "name": "cost_increase_percent",
-       "metric": "cost_increase_percent",
-       "unit": "%",
+       "name": "months_left",
+       "metric": "months_left",
+       "unit": "",
        "panel": 1,
-       "mark": "column",
+       "mark": "line",
        "rest": false,
-       "label": "Increase in percent"
+       "label": "Lasts for months"
       }
      ],
+     "names": null,
+     "shown": null,
+     "order": "own",
      "rows": [
       [
-       "Wages",
-       289615.0,
-       20.282795883421983
+       "2024-12-01",
+       1573542.31,
+       null
       ],
       [
-       "Advertising",
-       72120.15,
-       66.06571601364769
+       "2025-01-01",
+       1496443.39,
+       null
       ],
       [
-       "Employer's national insurance",
-       45736.0,
-       20.282795456682198
+       "2025-02-01",
+       1343249.81,
+       null
       ],
       [
-       "Holiday pay",
-       34753.8,
-       20.282795883421983
+       "2025-03-01",
+       1211480.95,
+       null
       ],
       [
-       "Freight on sales",
-       23321.25,
-       18.24502442918509
+       "2025-04-01",
+       1527690.17,
+       null
       ],
       [
-       "Light and heating",
-       17506.32,
-       35.92614854963089
+       "2025-05-01",
+       1376035.32,
+       null
       ],
       [
-       "Rent of premises",
-       7879.5,
-       3.0
+       "2025-06-01",
+       1118280.92,
+       14.7
       ],
       [
-       "Accounting fees",
-       0.0,
-       0.0
+       "2025-07-01",
+       1534374.42,
+       null
       ],
       [
-       "Office supplies",
-       -118.02,
-       -0.46088942051414833
+       "2025-08-01",
+       1668741.59,
+       null
       ],
       [
-       "Bank and card fees",
-       -429.0,
-       -9.439982396303224
+       "2025-09-01",
+       1607936.31,
+       null
       ],
       [
-       "Travel expenses",
-       -4132.61,
-       -10.845097293613385
+       "2025-10-01",
+       1763436.15,
+       null
       ],
       [
-       "Furniture and fixtures",
-       -4648.14,
-       -20.9929625109862
+       "2025-11-01",
+       2127913.72,
+       null
       ],
       [
-       "Car allowance",
-       -6449.33,
-       -21.18073344841085
+       "2025-12-01",
+       2088940.25,
+       null
+      ],
+      [
+       "2026-01-01",
+       1853713.94,
+       null
+      ],
+      [
+       "2026-02-01",
+       1299632.65,
+       21.1
+      ],
+      [
+       "2026-03-01",
+       1159145.32,
+       15.5
+      ],
+      [
+       "2026-04-01",
+       1593164.17,
+       null
+      ],
+      [
+       "2026-05-01",
+       1755591.72,
+       28.3
+      ],
+      [
+       "2026-06-01",
+       1972397.98,
+       null
+      ],
+      [
+       "2026-07-01",
+       2286018.39,
+       null
+      ],
+      [
+       "2026-08-01",
+       1678237.99,
+       null
+      ],
+      [
+       "2026-09-01",
+       1359402.26,
+       null
+      ],
+      [
+       "2026-10-01",
+       1147294.7,
+       15.4
+      ],
+      [
+       "2026-11-01",
+       603853.54,
+       3.1
       ]
      ]
     },
-    "of": {
-     "kind": "all",
-     "count": 13,
-     "adds": true
-    },
+    "of": null,
     "unfinished": null,
     "lead": null,
     "budget": null
@@ -8755,53 +9682,91 @@
   },
   "section": {
    "nb": {
-    "slug": "cost-growth",
-    "title": "Kostnadene som øker mest",
-    "kind": "as_of",
-    "metric": "cost_increase",
-    "label": "Økning",
-    "called": "Økning",
+    "slug": "bank-balance-per-month",
+    "title": "Banksaldo per måned",
+    "kind": "period",
+    "metric": "bank_balance",
+    "label": "Banksaldo",
+    "called": null,
     "unit": null,
-    "value": 472419.71,
-    "changes": [],
-    "as_of": "2026-10-31",
-    "held": [
-     "2026-05-01",
-     "2026-11-01"
+    "value": 1147294.7,
+    "changes": [
+     {
+      "kind": "previous",
+      "period": {
+       "id": "month:2026-09",
+       "kind": "month",
+       "start": "2026-09-01",
+       "end": "2026-10-01"
+      },
+      "value": 1359402.26,
+      "difference": -212107.56,
+      "percent": -15.603001866423261
+     },
+     {
+      "kind": "year_ago",
+      "period": {
+       "id": "month:2025-10",
+       "kind": "month",
+       "start": "2025-10-01",
+       "end": "2025-11-01"
+      },
+      "value": 1763436.15,
+      "difference": -616141.45,
+      "percent": -34.93982189261573
+     }
     ],
-    "held_before": [
-     "2025-05-01",
-     "2025-11-01"
-    ],
+    "as_of": null,
+    "held": null,
+    "held_before": null,
     "period": null,
-    "period_end": true,
-    "stands": null,
+    "period_end": null,
+    "stands": "2026-11-01",
     "budget": null,
     "problem": null,
     "said": null
    },
    "en": {
-    "slug": "cost-growth",
-    "title": "The costs that grow the most",
-    "kind": "as_of",
-    "metric": "cost_increase",
-    "label": "Increase",
-    "called": "Increase",
+    "slug": "bank-balance-per-month",
+    "title": "Bank balance per month",
+    "kind": "period",
+    "metric": "bank_balance",
+    "label": "Bank balance",
+    "called": null,
     "unit": null,
-    "value": 472419.71,
-    "changes": [],
-    "as_of": "2026-10-31",
-    "held": [
-     "2026-05-01",
-     "2026-11-01"
+    "value": 1147294.7,
+    "changes": [
+     {
+      "kind": "previous",
+      "period": {
+       "id": "month:2026-09",
+       "kind": "month",
+       "start": "2026-09-01",
+       "end": "2026-10-01"
+      },
+      "value": 1359402.26,
+      "difference": -212107.56,
+      "percent": -15.603001866423261
+     },
+     {
+      "kind": "year_ago",
+      "period": {
+       "id": "month:2025-10",
+       "kind": "month",
+       "start": "2025-10-01",
+       "end": "2025-11-01"
+      },
+      "value": 1763436.15,
+      "difference": -616141.45,
+      "percent": -34.93982189261573
+     }
     ],
-    "held_before": [
-     "2025-05-01",
-     "2025-11-01"
-    ],
+    "as_of": null,
+    "held": null,
+    "held_before": null,
     "period": null,
-    "period_end": true,
-    "stands": null,
+    "period_end": null,
+    "stands": "2026-11-01",
     "budget": null,
     "problem": null,
     "said": null
@@ -8809,206 +9774,184 @@
   },
   "facts": [
    {
-    "metric": "cost_increase",
+    "metric": "bank_balance",
     "name": null,
-    "period": null,
-    "value": 475154.92
+    "period": "2024-12-01",
+    "value": 1573542.31
    },
    {
-    "metric": "cost_increase",
-    "name": "5000 Lønn",
-    "period": null,
-    "value": 289615.0,
-    "named": "Wages"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "5180 Feriepenger",
-    "period": null,
-    "value": 34753.8,
-    "named": "Holiday pay"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "5400 Arbeidsgiveravgift",
-    "period": null,
-    "value": 45736.0,
-    "named": "Employer's national insurance"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "6100 Frakt og transport ved salg",
-    "period": null,
-    "value": 23321.25,
-    "named": "Freight on sales"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "6300 Leie lokale",
-    "period": null,
-    "value": 7879.5,
-    "named": "Rent of premises"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "6340 Lys, varme",
-    "period": null,
-    "value": 17506.32,
-    "named": "Light and heating"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "6540 Inventar",
-    "period": null,
-    "value": -4648.14,
-    "named": "Furniture and fixtures"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "6705 Regnskapshonorar",
-    "period": null,
-    "value": 0.0,
-    "named": "Accounting fees"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "6800 Kontorrekvisita",
-    "period": null,
-    "value": -118.02,
-    "named": "Office supplies"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "7100 Bilgodtgjørelse",
-    "period": null,
-    "value": -6449.33,
-    "named": "Car allowance"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "7140 Reisekostnad",
-    "period": null,
-    "value": -4132.61,
-    "named": "Travel expenses"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "7320 Reklamekostnad",
-    "period": null,
-    "value": 72120.15,
-    "named": "Advertising"
-   },
-   {
-    "metric": "cost_increase",
-    "name": "7770 Bank- og kortgebyr",
-    "period": null,
-    "value": -429.0,
-    "named": "Bank and card fees"
-   },
-   {
-    "metric": "cost_increase",
-    "names": 13
-   },
-   {
-    "metric": "cost_increase_percent",
+    "metric": "bank_balance",
     "name": null,
-    "period": null,
-    "value": 18.613555243631403
+    "period": "2025-01-01",
+    "value": 1496443.39
    },
    {
-    "metric": "cost_increase_percent",
-    "name": "5000 Lønn",
-    "period": null,
-    "value": 20.282795883421983,
-    "named": "Wages"
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-02-01",
+    "value": 1343249.81
    },
    {
-    "metric": "cost_increase_percent",
-    "name": "5180 Feriepenger",
-    "period": null,
-    "value": 20.282795883421983,
-    "named": "Holiday pay"
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-03-01",
+    "value": 1211480.95
    },
    {
-    "metric": "cost_increase_percent",
-    "name": "5400 Arbeidsgiveravgift",
-    "period": null,
-    "value": 20.282795456682198,
-    "named": "Employer's national insurance"
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-04-01",
+    "value": 1527690.17
    },
    {
-    "metric": "cost_increase_percent",
-    "name": "6100 Frakt og transport ved salg",
-    "period": null,
-    "value": 18.24502442918509,
-    "named": "Freight on sales"
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-05-01",
+    "value": 1376035.32
    },
    {
-    "metric": "cost_increase_percent",
-    "name": "6300 Leie lokale",
-    "period": null,
-    "value": 3.0,
-    "named": "Rent of premises"
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-06-01",
+    "value": 1118280.92
    },
    {
-    "metric": "cost_increase_percent",
-    "name": "6340 Lys, varme",
-    "period": null,
-    "value": 35.92614854963089,
-    "named": "Light and heating"
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-07-01",
+    "value": 1534374.42
    },
    {
-    "metric": "cost_increase_percent",
-    "name": "6540 Inventar",
-    "period": null,
-    "value": -20.9929625109862,
-    "named": "Furniture and fixtures"
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-08-01",
+    "value": 1668741.59
    },
    {
-    "metric": "cost_increase_percent",
-    "name": "6705 Regnskapshonorar",
-    "period": null,
-    "value": 0.0,
-    "named": "Accounting fees"
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-09-01",
+    "value": 1607936.31
    },
    {
-    "metric": "cost_increase_percent",
-    "name": "6800 Kontorrekvisita",
-    "period": null,
-    "value": -0.46088942051414833,
-    "named": "Office supplies"
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-10-01",
+    "value": 1763436.15
    },
    {
-    "metric": "cost_increase_percent",
-    "name": "7100 Bilgodtgjørelse",
-    "period": null,
-    "value": -21.18073344841085,
-    "named": "Car allowance"
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-11-01",
+    "value": 2127913.72
    },
    {
-    "metric": "cost_increase_percent",
-    "name": "7140 Reisekostnad",
-    "period": null,
-    "value": -10.845097293613385,
-    "named": "Travel expenses"
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2025-12-01",
+    "value": 2088940.25
    },
    {
-    "metric": "cost_increase_percent",
-    "name": "7320 Reklamekostnad",
-    "period": null,
-    "value": 66.06571601364769,
-    "named": "Advertising"
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-01-01",
+    "value": 1853713.94
    },
    {
-    "metric": "cost_increase_percent",
-    "name": "7770 Bank- og kortgebyr",
-    "period": null,
-    "value": -9.439982396303224,
-    "named": "Bank and card fees"
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-02-01",
+    "value": 1299632.65
    },
    {
-    "metric": "cost_increase_percent",
-    "names": 13
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-03-01",
+    "value": 1159145.32
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-04-01",
+    "value": 1593164.17
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-05-01",
+    "value": 1755591.72
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-06-01",
+    "value": 1972397.98
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-07-01",
+    "value": 2286018.39
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-08-01",
+    "value": 1678237.99
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-09-01",
+    "value": 1359402.26
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-10-01",
+    "value": 1147294.7
+   },
+   {
+    "metric": "bank_balance",
+    "name": null,
+    "period": "2026-11-01",
+    "value": 603853.54
+   },
+   {
+    "metric": "months_left",
+    "name": null,
+    "period": "2025-06-01",
+    "value": 14.7
+   },
+   {
+    "metric": "months_left",
+    "name": null,
+    "period": "2026-02-01",
+    "value": 21.1
+   },
+   {
+    "metric": "months_left",
+    "name": null,
+    "period": "2026-03-01",
+    "value": 15.5
+   },
+   {
+    "metric": "months_left",
+    "name": null,
+    "period": "2026-05-01",
+    "value": 28.3
+   },
+   {
+    "metric": "months_left",
+    "name": null,
+    "period": "2026-10-01",
+    "value": 15.4
+   },
+   {
+    "metric": "months_left",
+    "name": null,
+    "period": "2026-11-01",
+    "value": 3.1
    }
   ]
  },
@@ -9043,10 +9986,10 @@
     "as_of": "2026-11-30",
     "about": null,
     "so_far": null,
-    "said": null,
     "few": false,
     "stands": null,
     "covers": null,
+    "opening": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -9284,10 +10227,10 @@
     "as_of": "2026-11-30",
     "about": null,
     "so_far": null,
-    "said": null,
     "few": false,
     "stands": null,
     "covers": null,
+    "opening": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -9975,871 +10918,6 @@
    }
   ]
  },
- "bank-balance-per-month": {
-  "title": {
-   "nb": "Banksaldo per måned",
-   "en": "Bank balance per month"
-  },
-  "columns": [
-   "month",
-   "bank_balance",
-   "months_left"
-  ],
-  "headline": {
-   "nb": {
-    "value": 603853.54,
-    "metric": "bank_balance",
-    "grain": "month",
-    "period": "2026-11-01 00:00:00",
-    "previous": 1147294.7,
-    "previous_period": "2026-10-01 00:00:00",
-    "count": null,
-    "impossible": false,
-    "share": null,
-    "called": null,
-    "among": null,
-    "look": null,
-    "as_of": null,
-    "about": null,
-    "so_far": null,
-    "said": null,
-    "few": false,
-    "stands": "2026-12-01",
-    "covers": null,
-    "span": null,
-    "previous_span": null,
-    "held": null,
-    "held_before": null,
-    "also": [
-     {
-      "label": "Rekker i antall måneder",
-      "value": 3.1,
-      "previous": 15.4,
-      "unit": "",
-      "of": null
-     }
-    ],
-    "comparison": null,
-    "top": null,
-    "periods": [
-     [
-      "2026-11-01 00:00:00",
-      603853.54
-     ],
-     [
-      "2026-10-01 00:00:00",
-      1147294.7
-     ],
-     [
-      "2026-09-01 00:00:00",
-      1359402.26
-     ],
-     [
-      "2026-08-01 00:00:00",
-      1678237.99
-     ],
-     [
-      "2026-07-01 00:00:00",
-      2286018.39
-     ],
-     [
-      "2026-06-01 00:00:00",
-      1972397.98
-     ],
-     [
-      "2026-05-01 00:00:00",
-      1755591.72
-     ],
-     [
-      "2026-04-01 00:00:00",
-      1593164.17
-     ],
-     [
-      "2026-03-01 00:00:00",
-      1159145.32
-     ],
-     [
-      "2026-02-01 00:00:00",
-      1299632.65
-     ],
-     [
-      "2026-01-01 00:00:00",
-      1853713.94
-     ],
-     [
-      "2025-12-01 00:00:00",
-      2088940.25
-     ],
-     [
-      "2025-11-01 00:00:00",
-      2127913.72
-     ],
-     [
-      "2025-10-01 00:00:00",
-      1763436.15
-     ],
-     [
-      "2025-09-01 00:00:00",
-      1607936.31
-     ],
-     [
-      "2025-08-01 00:00:00",
-      1668741.59
-     ],
-     [
-      "2025-07-01 00:00:00",
-      1534374.42
-     ],
-     [
-      "2025-06-01 00:00:00",
-      1118280.92
-     ],
-     [
-      "2025-05-01 00:00:00",
-      1376035.32
-     ],
-     [
-      "2025-04-01 00:00:00",
-      1527690.17
-     ],
-     [
-      "2025-03-01 00:00:00",
-      1211480.95
-     ],
-     [
-      "2025-02-01 00:00:00",
-      1343249.81
-     ],
-     [
-      "2025-01-01 00:00:00",
-      1496443.39
-     ],
-     [
-      "2024-12-01 00:00:00",
-      1573542.31
-     ]
-    ],
-    "unit": null,
-    "picture": {
-     "form": "line",
-     "x": "month",
-     "grain": "month",
-     "series": [
-      {
-       "name": "bank_balance",
-       "metric": "bank_balance",
-       "unit": null,
-       "panel": 0,
-       "mark": "line",
-       "rest": false,
-       "label": "Banksaldo"
-      },
-      {
-       "name": "months_left",
-       "metric": "months_left",
-       "unit": "",
-       "panel": 1,
-       "mark": "line",
-       "rest": false,
-       "label": "Rekker i antall måneder"
-      }
-     ],
-     "names": null,
-     "shown": null,
-     "order": "own",
-     "rows": [
-      [
-       "2024-12-01",
-       1573542.31,
-       null
-      ],
-      [
-       "2025-01-01",
-       1496443.39,
-       null
-      ],
-      [
-       "2025-02-01",
-       1343249.81,
-       null
-      ],
-      [
-       "2025-03-01",
-       1211480.95,
-       null
-      ],
-      [
-       "2025-04-01",
-       1527690.17,
-       null
-      ],
-      [
-       "2025-05-01",
-       1376035.32,
-       null
-      ],
-      [
-       "2025-06-01",
-       1118280.92,
-       14.7
-      ],
-      [
-       "2025-07-01",
-       1534374.42,
-       null
-      ],
-      [
-       "2025-08-01",
-       1668741.59,
-       null
-      ],
-      [
-       "2025-09-01",
-       1607936.31,
-       null
-      ],
-      [
-       "2025-10-01",
-       1763436.15,
-       null
-      ],
-      [
-       "2025-11-01",
-       2127913.72,
-       null
-      ],
-      [
-       "2025-12-01",
-       2088940.25,
-       null
-      ],
-      [
-       "2026-01-01",
-       1853713.94,
-       null
-      ],
-      [
-       "2026-02-01",
-       1299632.65,
-       21.1
-      ],
-      [
-       "2026-03-01",
-       1159145.32,
-       15.5
-      ],
-      [
-       "2026-04-01",
-       1593164.17,
-       null
-      ],
-      [
-       "2026-05-01",
-       1755591.72,
-       28.3
-      ],
-      [
-       "2026-06-01",
-       1972397.98,
-       null
-      ],
-      [
-       "2026-07-01",
-       2286018.39,
-       null
-      ],
-      [
-       "2026-08-01",
-       1678237.99,
-       null
-      ],
-      [
-       "2026-09-01",
-       1359402.26,
-       null
-      ],
-      [
-       "2026-10-01",
-       1147294.7,
-       15.4
-      ],
-      [
-       "2026-11-01",
-       603853.54,
-       3.1
-      ]
-     ]
-    },
-    "of": null,
-    "unfinished": null,
-    "lead": null,
-    "budget": null
-   },
-   "en": {
-    "value": 603853.54,
-    "metric": "bank_balance",
-    "grain": "month",
-    "period": "2026-11-01 00:00:00",
-    "previous": 1147294.7,
-    "previous_period": "2026-10-01 00:00:00",
-    "count": null,
-    "impossible": false,
-    "share": null,
-    "called": null,
-    "among": null,
-    "look": null,
-    "as_of": null,
-    "about": null,
-    "so_far": null,
-    "said": null,
-    "few": false,
-    "stands": "2026-12-01",
-    "covers": null,
-    "span": null,
-    "previous_span": null,
-    "held": null,
-    "held_before": null,
-    "also": [
-     {
-      "label": "Lasts for months",
-      "value": 3.1,
-      "previous": 15.4,
-      "unit": "",
-      "of": null
-     }
-    ],
-    "comparison": null,
-    "top": null,
-    "periods": [
-     [
-      "2026-11-01 00:00:00",
-      603853.54
-     ],
-     [
-      "2026-10-01 00:00:00",
-      1147294.7
-     ],
-     [
-      "2026-09-01 00:00:00",
-      1359402.26
-     ],
-     [
-      "2026-08-01 00:00:00",
-      1678237.99
-     ],
-     [
-      "2026-07-01 00:00:00",
-      2286018.39
-     ],
-     [
-      "2026-06-01 00:00:00",
-      1972397.98
-     ],
-     [
-      "2026-05-01 00:00:00",
-      1755591.72
-     ],
-     [
-      "2026-04-01 00:00:00",
-      1593164.17
-     ],
-     [
-      "2026-03-01 00:00:00",
-      1159145.32
-     ],
-     [
-      "2026-02-01 00:00:00",
-      1299632.65
-     ],
-     [
-      "2026-01-01 00:00:00",
-      1853713.94
-     ],
-     [
-      "2025-12-01 00:00:00",
-      2088940.25
-     ],
-     [
-      "2025-11-01 00:00:00",
-      2127913.72
-     ],
-     [
-      "2025-10-01 00:00:00",
-      1763436.15
-     ],
-     [
-      "2025-09-01 00:00:00",
-      1607936.31
-     ],
-     [
-      "2025-08-01 00:00:00",
-      1668741.59
-     ],
-     [
-      "2025-07-01 00:00:00",
-      1534374.42
-     ],
-     [
-      "2025-06-01 00:00:00",
-      1118280.92
-     ],
-     [
-      "2025-05-01 00:00:00",
-      1376035.32
-     ],
-     [
-      "2025-04-01 00:00:00",
-      1527690.17
-     ],
-     [
-      "2025-03-01 00:00:00",
-      1211480.95
-     ],
-     [
-      "2025-02-01 00:00:00",
-      1343249.81
-     ],
-     [
-      "2025-01-01 00:00:00",
-      1496443.39
-     ],
-     [
-      "2024-12-01 00:00:00",
-      1573542.31
-     ]
-    ],
-    "unit": null,
-    "picture": {
-     "form": "line",
-     "x": "month",
-     "grain": "month",
-     "series": [
-      {
-       "name": "bank_balance",
-       "metric": "bank_balance",
-       "unit": null,
-       "panel": 0,
-       "mark": "line",
-       "rest": false,
-       "label": "Bank balance"
-      },
-      {
-       "name": "months_left",
-       "metric": "months_left",
-       "unit": "",
-       "panel": 1,
-       "mark": "line",
-       "rest": false,
-       "label": "Lasts for months"
-      }
-     ],
-     "names": null,
-     "shown": null,
-     "order": "own",
-     "rows": [
-      [
-       "2024-12-01",
-       1573542.31,
-       null
-      ],
-      [
-       "2025-01-01",
-       1496443.39,
-       null
-      ],
-      [
-       "2025-02-01",
-       1343249.81,
-       null
-      ],
-      [
-       "2025-03-01",
-       1211480.95,
-       null
-      ],
-      [
-       "2025-04-01",
-       1527690.17,
-       null
-      ],
-      [
-       "2025-05-01",
-       1376035.32,
-       null
-      ],
-      [
-       "2025-06-01",
-       1118280.92,
-       14.7
-      ],
-      [
-       "2025-07-01",
-       1534374.42,
-       null
-      ],
-      [
-       "2025-08-01",
-       1668741.59,
-       null
-      ],
-      [
-       "2025-09-01",
-       1607936.31,
-       null
-      ],
-      [
-       "2025-10-01",
-       1763436.15,
-       null
-      ],
-      [
-       "2025-11-01",
-       2127913.72,
-       null
-      ],
-      [
-       "2025-12-01",
-       2088940.25,
-       null
-      ],
-      [
-       "2026-01-01",
-       1853713.94,
-       null
-      ],
-      [
-       "2026-02-01",
-       1299632.65,
-       21.1
-      ],
-      [
-       "2026-03-01",
-       1159145.32,
-       15.5
-      ],
-      [
-       "2026-04-01",
-       1593164.17,
-       null
-      ],
-      [
-       "2026-05-01",
-       1755591.72,
-       28.3
-      ],
-      [
-       "2026-06-01",
-       1972397.98,
-       null
-      ],
-      [
-       "2026-07-01",
-       2286018.39,
-       null
-      ],
-      [
-       "2026-08-01",
-       1678237.99,
-       null
-      ],
-      [
-       "2026-09-01",
-       1359402.26,
-       null
-      ],
-      [
-       "2026-10-01",
-       1147294.7,
-       15.4
-      ],
-      [
-       "2026-11-01",
-       603853.54,
-       3.1
-      ]
-     ]
-    },
-    "of": null,
-    "unfinished": null,
-    "lead": null,
-    "budget": null
-   }
-  },
-  "section": {
-   "nb": {
-    "slug": "bank-balance-per-month",
-    "title": "Banksaldo per måned",
-    "kind": "period",
-    "metric": "bank_balance",
-    "label": "Banksaldo",
-    "called": null,
-    "unit": null,
-    "value": 1147294.7,
-    "changes": [
-     {
-      "kind": "previous",
-      "period": {
-       "id": "month:2026-09",
-       "kind": "month",
-       "start": "2026-09-01",
-       "end": "2026-10-01"
-      },
-      "value": 1359402.26,
-      "difference": -212107.56,
-      "percent": -15.603001866423261
-     },
-     {
-      "kind": "year_ago",
-      "period": {
-       "id": "month:2025-10",
-       "kind": "month",
-       "start": "2025-10-01",
-       "end": "2025-11-01"
-      },
-      "value": 1763436.15,
-      "difference": -616141.45,
-      "percent": -34.93982189261573
-     }
-    ],
-    "as_of": null,
-    "held": null,
-    "held_before": null,
-    "period": null,
-    "period_end": null,
-    "stands": "2026-11-01",
-    "budget": null,
-    "problem": null,
-    "said": null
-   },
-   "en": {
-    "slug": "bank-balance-per-month",
-    "title": "Bank balance per month",
-    "kind": "period",
-    "metric": "bank_balance",
-    "label": "Bank balance",
-    "called": null,
-    "unit": null,
-    "value": 1147294.7,
-    "changes": [
-     {
-      "kind": "previous",
-      "period": {
-       "id": "month:2026-09",
-       "kind": "month",
-       "start": "2026-09-01",
-       "end": "2026-10-01"
-      },
-      "value": 1359402.26,
-      "difference": -212107.56,
-      "percent": -15.603001866423261
-     },
-     {
-      "kind": "year_ago",
-      "period": {
-       "id": "month:2025-10",
-       "kind": "month",
-       "start": "2025-10-01",
-       "end": "2025-11-01"
-      },
-      "value": 1763436.15,
-      "difference": -616141.45,
-      "percent": -34.93982189261573
-     }
-    ],
-    "as_of": null,
-    "held": null,
-    "held_before": null,
-    "period": null,
-    "period_end": null,
-    "stands": "2026-11-01",
-    "budget": null,
-    "problem": null,
-    "said": null
-   }
-  },
-  "facts": [
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2024-12-01",
-    "value": 1573542.31
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-01-01",
-    "value": 1496443.39
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-02-01",
-    "value": 1343249.81
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-03-01",
-    "value": 1211480.95
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-04-01",
-    "value": 1527690.17
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-05-01",
-    "value": 1376035.32
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-06-01",
-    "value": 1118280.92
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-07-01",
-    "value": 1534374.42
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-08-01",
-    "value": 1668741.59
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-09-01",
-    "value": 1607936.31
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-10-01",
-    "value": 1763436.15
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-11-01",
-    "value": 2127913.72
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2025-12-01",
-    "value": 2088940.25
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-01-01",
-    "value": 1853713.94
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-02-01",
-    "value": 1299632.65
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-03-01",
-    "value": 1159145.32
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-04-01",
-    "value": 1593164.17
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-05-01",
-    "value": 1755591.72
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-06-01",
-    "value": 1972397.98
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-07-01",
-    "value": 2286018.39
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-08-01",
-    "value": 1678237.99
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-09-01",
-    "value": 1359402.26
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-10-01",
-    "value": 1147294.7
-   },
-   {
-    "metric": "bank_balance",
-    "name": null,
-    "period": "2026-11-01",
-    "value": 603853.54
-   },
-   {
-    "metric": "months_left",
-    "name": null,
-    "period": "2025-06-01",
-    "value": 14.7
-   },
-   {
-    "metric": "months_left",
-    "name": null,
-    "period": "2026-02-01",
-    "value": 21.1
-   },
-   {
-    "metric": "months_left",
-    "name": null,
-    "period": "2026-03-01",
-    "value": 15.5
-   },
-   {
-    "metric": "months_left",
-    "name": null,
-    "period": "2026-05-01",
-    "value": 28.3
-   },
-   {
-    "metric": "months_left",
-    "name": null,
-    "period": "2026-10-01",
-    "value": 15.4
-   },
-   {
-    "metric": "months_left",
-    "name": null,
-    "period": "2026-11-01",
-    "value": 3.1
-   }
-  ]
- },
  "gross-margin-per-month": {
   "title": {
    "nb": "Bruttofortjeneste per måned",
@@ -10869,10 +10947,10 @@
     "as_of": null,
     "about": null,
     "so_far": null,
-    "said": null,
     "few": false,
     "stands": null,
     "covers": null,
+    "opening": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -11160,10 +11238,10 @@
     "as_of": null,
     "about": null,
     "so_far": null,
-    "said": null,
     "few": false,
     "stands": null,
     "covers": null,
+    "opening": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -11843,10 +11921,10 @@
     "as_of": null,
     "about": null,
     "so_far": null,
-    "said": null,
     "few": false,
     "stands": null,
     "covers": null,
+    "opening": null,
     "span": null,
     "previous_span": null,
     "held": null,
@@ -11975,10 +12053,10 @@
     "as_of": null,
     "about": null,
     "so_far": null,
-    "said": null,
     "few": false,
     "stands": null,
     "covers": null,
+    "opening": null,
     "span": null,
     "previous_span": null,
     "held": null,
