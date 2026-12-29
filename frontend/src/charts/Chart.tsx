@@ -1,15 +1,18 @@
-import { useCallback, useMemo, useRef, type Ref } from "react";
+import { useCallback, useMemo, useRef, useState, type Ref } from "react";
 import { cartesian, combo, boxes, fits, histogram, lines, lyingBars, lyingHeight, lyingStill, waterfall } from "./Cartesian";
+import { useDressed } from "./brand";
 import { analyzeColumns, plotted, withoutOrder } from "./columns";
 import type { Locale } from "./format";
 import type { Left } from "./fold";
 import type { Line } from "./Tooltip";
+import { Marked } from "./marks";
 import Frame, { type Drawing } from "./Frame";
 import { bullet, gauge, progress, radar, sparkline } from "./Meters";
+import { useScale } from "./onPage";
 import type { Input } from "./plot";
 import { bubble, scatter } from "./Points";
 import { funnel, heatmap, pie, sankey, treemap } from "./Shares";
-import { colorsOf, slotsOf, numbers, oneColor, ownColor, textScale, usualText } from "./style";
+import { colorsOf, slotsOf, numbers, oneColor, ownColor, usualText } from "./style";
 import type { Cell, ChartConfig, ChartType, Row } from "./types";
 import { word } from "./words";
 
@@ -72,7 +75,9 @@ export interface ChartProps {
   /** Called with the name of the column along the axis and the cell of what was clicked, as it came. */
   /** What the names are names of, when other charts on the page may have the same ones: each keeps its colour. */
   named?: string | null;
-  onPick?: (column: string, value: Cell) => void;
+  onPick?: (column: string, value: Cell, part?: string) => void;
+  /** What the query calls each of `columns`, where they have other names here. */
+  source?: string[];
   svg?: Ref<SVGSVGElement>;
 }
 
@@ -82,11 +87,23 @@ const NOTHING: ChartConfig = {};
 const tipLines = (lines: Line[], look: ChartConfig): Line[] =>
   lines.filter((l) => !(l.total && look.tipTotal === false)).map((l) => (look.tipShare === false ? { ...l, share: undefined, of: undefined } : l));
 
+/** The drawing without the series somebody has switched off in the legend. The others keep their colours, and the legend all its names. */
+function switched(all: Drawing, input: Input, off: string[], again: (less: Input) => Drawing | string): Drawing {
+  const series = input.y.map((i) => input.columns[i]);
+  if (!all.keys || series.length < 2) return all;
+  const keys = all.keys.map((k) => (series.includes(k.name) ? { ...k, off: off.includes(k.name) } : k));
+  const y = input.y.filter((i) => !off.includes(input.columns[i]));
+  if (!y.length || y.length === series.length) return { ...all, keys };
+  const colors = Object.fromEntries(all.keys.map((k) => [k.name, k.color]));
+  const less = again({ ...input, y, paint: (shown) => (n) => colors[n] ?? input.paint(shown)(n) });
+  return typeof less === "string" ? { ...all, keys } : { ...less, keys };
+}
+
 /** Any chart a dashboard can hold, from the rows of its query. */
-export default function Chart({ type, columns, rows, x, y, config, rest, left, named, name = "", locale = "en", height = 240, fill = false, still, also, text: usual = usualText(), print, onPick, svg }: ChartProps) {
+export default function Chart({ type, columns, rows, x, y, config: given, rest, left, named, name = "", locale = "en", height = 240, fill = false, still, also, text: usual = usualText(), print, onPick, source = columns, svg }: ChartProps) {
   const slots = useRef(new Map<string, number>());
-  const look = config ?? NOTHING;
-  const scale = textScale(look.textSize);
+  const look = useDressed(given) ?? NOTHING;
+  const scale = useScale(look.textSize);
   const text = usual * scale;
   const kind = (type in DRAW ? type : "bar") as ChartType;
   const input = useMemo<Input>(() => {
@@ -124,28 +141,43 @@ export default function Chart({ type, columns, rows, x, y, config, rest, left, n
     };
   }, [columns, rows, x, y, kind, look, locale, name, text, rest, left, named]);
   const lies = kind === "hbar";
+  const [off, setOff] = useState<string[]>([]);
+  const names = input.y.map((i) => columns[i]);
+  const hidden = names.filter((n) => off.includes(n));
+  const onKey = (name: string, alone: boolean) => {
+    const next = alone ? names.filter((n) => n !== name) : hidden.includes(name) ? hidden.filter((n) => n !== name) : [...hidden, name];
+    // The last one stays, and what is alone brings the others back when it is pressed twice again.
+    setOff(next.length >= names.length || (alone && hidden.length === names.length - 1 && !hidden.includes(name)) ? [] : next);
+  };
   const how = lies && still && fill ? lyingStill : DRAW[kind];
   const draw = useCallback((w: number, h: number) => {
-    const drawn = columns.length && rows.length ? how(input, w, h) : word(locale, "no_data");
+    // A column without a single value is not a column that is missing.
+    const without = !rows.length || columns.some((_, i) => rows.every((r) => r[i] === null || r[i] === undefined));
+    const all = columns.length && rows.length ? how(input, w, h) : "";
+    const tried = typeof all === "string" ? all : switched(all, input, off, (less) => how(less, w, h));
+    const drawn = typeof tried === "string" && without ? word(locale, "no_data") : tried;
     if (typeof drawn === "string" || !(also || look.tipShare === false || look.tipTotal === false)) return drawn;
     return { ...drawn, stops: drawn.stops.map((s) => ({ ...s, lines: [...tipLines(s.lines, look), ...(also && s.raw !== undefined ? also(s.raw) : [])] })) };
-  }, [columns, rows, how, input, locale, also, look]);
+  }, [columns, rows, how, input, locale, also, look, off]);
   return (
-    <Frame
-      draw={draw}
-      name={name}
-      locale={locale}
-      legend={look.showLegend}
-      legendAt={look.legendPosition}
-      height={height}
-      fill={fill}
-      need={lies ? lyingHeight(input) : 0}
-      close={lies && how !== lyingStill ? lyingHeight(input, true) : 0}
-      text={text}
-      scale={scale}
-      print={print}
-      onPick={onPick && ((raw) => onPick(columns[input.x], raw))}
-      svg={svg}
-    />
+    <Marked column={source[input.x]}>
+      <Frame
+        draw={draw}
+        name={name}
+        locale={locale}
+        legend={look.showLegend}
+        legendAt={look.legendPosition}
+        height={height}
+        fill={fill}
+        need={lies ? lyingHeight(input) : 0}
+        close={lies && how !== lyingStill ? lyingHeight(input, true) : 0}
+        text={text}
+        scale={scale}
+        print={print}
+        onPick={onPick && ((raw, part) => onPick(columns[input.x], raw, ...(part === undefined ? [] : [part])))}
+        onKey={onKey}
+        svg={svg}
+      />
+    </Marked>
   );
 }

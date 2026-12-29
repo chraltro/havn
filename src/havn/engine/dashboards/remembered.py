@@ -38,7 +38,7 @@ MAX_AGE_S = 600.0
 MAX_ENTRIES = 256
 
 #: What the pages read from the project, besides the transforms the rules already cover.
-_DEFINITIONS = ("project.yml", ".env", "metrics", "simple", ".havn/wizard/checks", ".havn/wizard/connections.json")
+_DEFINITIONS = ("project.yml", ".env", "metrics", "relations.yml", "simple", ".havn/wizard/checks", ".havn/wizard/connections.json")
 
 #: Above this many rows the tables are not hashed.
 MAX_ROWS = 5_000_000

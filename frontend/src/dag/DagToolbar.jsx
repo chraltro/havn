@@ -27,6 +27,9 @@ export function DagToolbar({
               <span style={{ ...styles.legendDot, background: SCHEMA_COLORS.ingest }} />ingest
             </span>
             <span style={styles.legendItem}>
+              <span style={{ ...styles.legendDot, background: SCHEMA_COLORS.landing }} />landing
+            </span>
+            <span style={styles.legendItem}>
               <span style={{ ...styles.legendDot, background: SCHEMA_COLORS.bronze }} />bronze
             </span>
             <span style={styles.legendItem}>

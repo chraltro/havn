@@ -1,4 +1,7 @@
+import type { Without } from "../table/differences";
+import type { Per } from "../table/subtotals";
 import type { Left } from "../charts/fold";
+import type { ColumnFormat } from "../charts/cellFormat";
 import type { ChartConfig } from "../charts/types";
 
 export type Locale = "nb" | "en";
@@ -80,6 +83,16 @@ export interface Table {
   by?: string;
   /** The row the figure over the table is from, where the rows keep their own order. */
   marked?: any[];
+  /** What each column comes to for all the rows, where a line of totals was asked for in the engineer view. */
+  totals?: (number | null)[];
+  /** The rows the total of a difference is not of, since they lack one of the two it is the difference of. */
+  without?: Without[];
+  /** The columns with words that come again, which the table can have a sum for each of. */
+  divides?: string[];
+  /** The sum for each value of the column `by`, of all the rows there are. The rows of a value stand together. */
+  per?: Per;
+  /** How the chart its numbers are from writes them. */
+  written?: ChartConfig & { columnFormats?: Record<string, ColumnFormat> };
 }
 
 export interface Check {

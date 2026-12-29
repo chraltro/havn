@@ -2,7 +2,9 @@ import React, { useState, useEffect, useRef } from "react";
 import Waiting from "./Waiting";
 import DashboardListPanel from "./DashboardListPanel";
 import DashboardCanvas from "./DashboardCanvas";
+import DashboardFilterManager from "./DashboardFilterManager";
 import WidgetEditor from "./WidgetEditor";
+import { BrandContext } from "./charts/brand";
 import { DashboardProvider, useDashboard } from "./DashboardContext";
 import { dashboardPath, pathToDashboard } from "./navigation";
 
@@ -104,13 +106,18 @@ function DashboardsSection({ showConfirm, embedMode }) {
         showConfirm={showConfirm}
         embedMode={embedMode}
       />
-      {editingWidget && !embedMode && (
-        <WidgetEditor
-          widget={editingWidget}
-          onClose={() => edit(null)}
-          onSave={() => edit(null)}
-          showConfirm={showConfirm}
-        />
+      {editingWidget?.widget_type === "filter" && !embedMode && (
+        <DashboardFilterManager open={editingWidget.config?.filter} pageId={editingWidget.config?.page_id} showConfirm={showConfirm} onClose={() => edit(null)} />
+      )}
+      {editingWidget && editingWidget.widget_type !== "filter" && !embedMode && (
+        <BrandContext.Provider value={dashboard?.theme?.base ?? null}>
+          <WidgetEditor
+            widget={editingWidget}
+            onClose={() => edit(null)}
+            onSave={() => edit(null)}
+            showConfirm={showConfirm}
+          />
+        </BrandContext.Provider>
       )}
     </div>
   );

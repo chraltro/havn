@@ -5,6 +5,7 @@ import { builtLabel, nameOf, numberIn } from "./columns";
 import { decimals, type Locale } from "./format";
 import SavedChart, { withoutNulls, type SavedConfig } from "./SavedChart";
 import { word as say } from "./words";
+import { Marked } from "./marks";
 import SeriesChart, { type SeriesOf } from "./SeriesChart";
 import type { Left } from "./fold";
 import { numbersOf, restColor } from "./style";
@@ -32,6 +33,8 @@ export interface WidgetData {
   unit?: string | null;
   /** True for a chart that nobody has set anything on that a plain list of bars could not follow. */
   usual?: boolean;
+  /** The column whose names are the series. */
+  split?: string | null;
 }
 
 interface Props {
@@ -44,7 +47,7 @@ interface Props {
   fill?: boolean;
   text?: number;
   print?: number;
-  onPick?: (column: string, value: Cell) => void;
+  onPick?: (column: string, value: Cell, also?: { column: string; value: Cell }) => void;
 }
 
 /** Charts of one number per place. Of an answer with an amount and a percentage they draw the first. */
@@ -86,40 +89,13 @@ export default function WidgetChart({ type, data, config, name = "", locale = "e
   if (type === "hbar" && !grain && usual && !apart && columns.length === 2)
     return (
       <div ref={fill ? more : undefined} className={fill ? "hv-list" : undefined}>
-        <Bars
-          rows={rows.map((r) => [r[0] === null ? null : String(r[0]), numberIn(r[1])])}
-          // The figure and the title say what it is; eight times "dager" says no more than once.
-          unit={unit === "%" ? "%" : null}
-          color={config?.seriesColors?.[columns[1]] ?? (Array.isArray(config?.palette) ? config.palette[0] : undefined)}
-          colors={config?.seriesColors}
-          lines={config?.referenceLines}
-          textSize={config?.textSize}
-          adds={adds}
-          whole={whole}
-          rest={rest}
-          left={left}
-          name={name}
-          locale={locale}
-          onPick={onPick && ((raw) => onPick(columns[0], cellOf(raw)))}
-        />
-      </div>
-    );
-  if (apart) {
-    const word = (n: string) => own._visual?.columnDisplayNames?.[n] || n;
-    if (type === "hbar") {
-      const others = series.slice(1);
-      const chosen = own.decimalPrecision != null || (!!own.numberFormat && own.numberFormat !== "auto");
-      const beside = others.map((_, i) => decimals(rows.map((r) => Number(r[i + 2]) || 0), others[i].unit));
-      return (
-        <div ref={fill ? more : undefined} className={fill ? "hv-list" : undefined}>
+        <Marked column={columns[0]}>
           <Bars
-            rows={rows.map((r) => [r[0] === null ? null : String(r[0]), r[1] === null ? null : Number(r[1])])}
-            aside={rows.map((r) => others.map((s, i) => (r[i + 2] === null ? "" : numbersOf(locale, own, s.unit, beside[i]).value(Number(r[i + 2])))).join(", "))}
-            heads={others.length === 1 ? [word(series[0].name), word(others[0].name)] : undefined}
-            caption={say(locale, "beside", { first: word(series[0].name), others: others.map((s) => word(s.name)).join(", ") })}
-            unit={series[0].unit === "%" ? "%" : null}
-            write={chosen ? numbersOf(locale, own, series[0].unit === "%" ? "%" : null).value : undefined}
-            color={config?.seriesColors?.[series[0].name] ?? (Array.isArray(config?.palette) ? config.palette[0] : undefined)}
+            rows={rows.map((r) => [r[0] === null ? null : String(r[0]), numberIn(r[1])])}
+            // The figure and the title say what it is; eight times "dager" says no more than once.
+            unit={unit === "%" ? "%" : null}
+            amounts={unit === "%" ? null : own.amounts}
+            color={config?.seriesColors?.[columns[1]] ?? (Array.isArray(config?.palette) ? config.palette[0] : undefined)}
             colors={config?.seriesColors}
             lines={config?.referenceLines}
             textSize={config?.textSize}
@@ -131,27 +107,62 @@ export default function WidgetChart({ type, data, config, name = "", locale = "e
             locale={locale}
             onPick={onPick && ((raw) => onPick(columns[0], cellOf(raw)))}
           />
+        </Marked>
+      </div>
+    );
+  if (apart) {
+    const word = (n: string) => own._visual?.columnDisplayNames?.[n] || n;
+    if (type === "hbar") {
+      const others = series.slice(1);
+      const chosen = own.decimalPrecision != null || (!!own.numberFormat && own.numberFormat !== "auto");
+      const beside = others.map((_, i) => decimals(rows.map((r) => Number(r[i + 2]) || 0), others[i].unit));
+      return (
+        <div ref={fill ? more : undefined} className={fill ? "hv-list" : undefined}>
+          <Marked column={columns[0]}>
+            <Bars
+              rows={rows.map((r) => [r[0] === null ? null : String(r[0]), r[1] === null ? null : Number(r[1])])}
+              aside={rows.map((r) => others.map((s, i) => (r[i + 2] === null ? "" : numbersOf(locale, own, s.unit, beside[i]).value(Number(r[i + 2])))).join(", "))}
+              heads={others.length === 1 ? [word(series[0].name), word(others[0].name)] : undefined}
+              caption={say(locale, "beside", { first: word(series[0].name), others: others.map((s) => word(s.name)).join(", ") })}
+              unit={series[0].unit === "%" ? "%" : null}
+              amounts={series[0].unit === "%" ? null : own.amounts}
+              write={chosen ? numbersOf(locale, own, series[0].unit === "%" ? "%" : null).value : undefined}
+              color={config?.seriesColors?.[series[0].name] ?? (Array.isArray(config?.palette) ? config.palette[0] : undefined)}
+              colors={config?.seriesColors}
+              lines={config?.referenceLines}
+              textSize={config?.textSize}
+              adds={adds}
+              whole={whole}
+              rest={rest}
+              left={left}
+              name={name}
+              locale={locale}
+              onPick={onPick && ((raw) => onPick(columns[0], cellOf(raw)))}
+            />
+          </Marked>
         </div>
       );
     }
     const line = !grain && (type === "line" || type === "area") ? type : type === "area" ? "area" : null;
     return (
-      <SeriesChart
-        rows={withoutNulls(rows, config?.nullHandling).map(([at, ...values]) => [String(at ?? ""), ...(values as (number | null)[])])}
-        series={series.map((s) => ({ ...s, name: word(s.name), mark: line ?? (s.mark === "slice" ? "column" : s.mark) }))}
-        grain={grain}
-        config={{ ...own, seriesColors: Object.fromEntries(Object.entries(own.seriesColors ?? {}).map(([k, v]) => [word(k), v])) }}
-        left={left}
-        name={name}
-        locale={locale}
-        height={height}
-        fill={fill}
-        text={text}
-        onPick={onPick && ((place) => onPick(columns[0], rows.find((r) => String(r[0] ?? "") === place)?.[0]))}
-      />
+      <Marked column={columns[0]}>
+        <SeriesChart
+          rows={withoutNulls(rows, config?.nullHandling).map(([at, ...values]) => [String(at ?? ""), ...(values as (number | null)[])])}
+          series={series.map((s) => ({ ...s, name: word(s.name), mark: line ?? (s.mark === "slice" ? "column" : s.mark) }))}
+          grain={grain}
+          config={{ ...own, seriesColors: Object.fromEntries(Object.entries(own.seriesColors ?? {}).map(([k, v]) => [word(k), v])) }}
+          left={left}
+          name={name}
+          locale={locale}
+          height={height}
+          fill={fill}
+          text={text}
+          onPick={onPick && ((place, part) => onPick(columns[0], rows.find((r) => String(r[0] ?? "") === place)?.[0], ...(part && data.split && part !== rest ? [{ column: data.split, value: part }] : [])))}
+        />
+      </Marked>
     );
   }
   return (
-    <SavedChart type={type} columns={columns} rows={steps} config={own} every={!!series} adds={sums} rest={rest} left={left} name={name} locale={locale} height={height} fill={fill} text={text} print={print} onPick={onPick} />
+    <SavedChart type={type} columns={columns} rows={steps} config={own} every={!!series} split={data.split} adds={sums} rest={rest} left={left} name={name} locale={locale} height={height} fill={fill} text={text} print={print} onPick={onPick} />
   );
 }

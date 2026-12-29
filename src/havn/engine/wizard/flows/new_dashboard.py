@@ -313,6 +313,8 @@ def _proposing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     handle.task("propose", "done")
     if raw.get("period") and not valid_period(raw["period"]):
         raw["note"] = " ".join(str(x) for x in (raw.get("note"), ctx.t("dashboard.no_period")) if x)
+    if there := look.elsewhere(raw.get("elsewhere"), ctx.locale):
+        raw["note"] = " ".join(str(x) for x in (raw.get("note"), there) if x)
     without_the_year(raw, payload["text"], workspace_today(ctx.rt.config()))
     _dated(ctx, raw)
     if d:
@@ -327,7 +329,7 @@ def _proposing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
         return "pick"
     ctx.data.update({"title": got["title"] or ctx.t("dashboard.untitled"), "suggestions": got["suggestions"],
                      "items": got["items"], "period": raw.get("period") if valid_period(raw.get("period")) else None,
-                     "note": got["note"]})
+                     "note": got["note"], "texts": [x["text"] for x in dashboard_change.texts_in(raw)]})
     return _plan_new(ctx, handle, columns)
 
 
@@ -572,6 +574,7 @@ def _proposal_step(ctx: Ctx) -> dict:
     else:
         rows = [[_title_of(ctx, i, offered), _shown(ctx, i, offered),
                  ctx.t("dashboard.is_saved" if i["id"].startswith(SAVED) else "dashboard.is_new")] for i in items]
+        rows = [[ctx.t("change.text_tile"), text, ctx.t("dashboard.is_new")] for text in ctx.data.get("texts") or []] + rows
         children.append({"kind": "table", "columns": [ctx.t("dashboard.col_answer"), ctx.t("dashboard.col_form"),
                                                       ctx.t("dashboard.col_state")], "rows": rows})
     if missing or (items and not change):
@@ -796,6 +799,7 @@ def _make_dashboard(ctx: Ctx, tiles: list[dict]) -> None:
     elif _about_this_year(ctx, tiles):
         settings["period"] = "this_year"
     widgets = [store.answer_widget(i["answer"], i["form"], i["size"], step=i["step"], rows=i["rows"], settings=i["look"]) for i in tiles]
+    widgets = [store.text_line(text) for text in ctx.data.get("texts") or []] + widgets
     saved = answers.list_answers(ctx.rt.project_dir)
     slugs = {a["slug"] for a in saved}
     had = any(str(a.get("created_at") or "") < ctx.session.created_at for a in saved)

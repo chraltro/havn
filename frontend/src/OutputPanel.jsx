@@ -131,7 +131,7 @@ function renderMessage(message, style, onOpenFile) {
 const START_RE = /(?:Ingesting|Building|Exporting) (.+)\.\.\./;
 const END_RE = /(?:Ingested|Built|Skipped|Failed) ([^\s]+)/;
 
-export default function OutputPanel({ output, onClear, height = 80, onOpenFile, running, progress, collapsed, onToggleCollapse }) {
+export default function OutputPanel({ output, onClear, height = 80, onOpenFile, running, progress, collapsed, onToggleCollapse, tip }) {
   const endRef = useRef(null);
   const last = output[output.length - 1];
 
@@ -169,11 +169,13 @@ export default function OutputPanel({ output, onClear, height = 80, onOpenFile, 
         ) : (
           <span style={styles.count}>{output.length > 0 ? many(output.length, "entry") : ""}</span>
         )}
+        {/* In the line that is there already: one of its own moved the buttons above it. */}
+        {tip}
         <button onClick={onClear} style={styles.clearBtn} aria-label="Clear output">
           Clear
         </button>
       </div>
-      {!collapsed && <div style={styles.log} role="log" aria-live="polite">
+      {!collapsed && <div style={styles.room}><div style={styles.log} role="log" aria-live="polite">
         {output.length === 0 && (
           <div style={styles.placeholder}>Run a script or transform to see output here.</div>
         )}
@@ -206,7 +208,7 @@ export default function OutputPanel({ output, onClear, height = 80, onOpenFile, 
           </div>
         )}
         <div ref={endRef} />
-      </div>}
+      </div></div>}
     </div>
   );
 }
@@ -219,6 +221,8 @@ const typeStyles = {
   log: { color: "var(--havn-text-secondary)" },
 };
 
+// Whole lines only: the first one was cut through the middle.
+const WHOLE_LINES = "round(down, 100%, 20px)";
 const styles = {
   container: { borderTop: "1px solid var(--havn-border)", display: "flex", flexDirection: "column", background: "var(--havn-bg-tertiary)" },
   header: { display: "flex", alignItems: "center", gap: "8px", padding: "4px 12px", fontSize: "12px", fontWeight: "600", color: "var(--havn-text-secondary)", borderBottom: "1px solid var(--havn-border)" },
@@ -227,14 +231,15 @@ const styles = {
   last: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 400, fontSize: "11.5px" },
   clearBtn: { background: "none", border: "none", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: "11px" },
   collapseBtn: { background: "none", border: "none", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: "9px", padding: "0 2px", lineHeight: 1 },
-  log: { flex: 1, overflow: "auto", padding: "4px 12px", fontFamily: "var(--havn-font-mono)", fontSize: "12px", lineHeight: "1.7" },
+  room: { flex: 1, minHeight: 0, padding: "4px 0" },
+  log: { height: globalThis.CSS?.supports?.("height", WHOLE_LINES) ? WHOLE_LINES : "100%", overflow: "auto", padding: "0 12px", fontFamily: "var(--havn-font-mono)", fontSize: "12px", lineHeight: "20px" },
   placeholder: { color: "var(--havn-text-dim)", padding: "8px 0", fontSize: "12px" },
   entry: { display: "flex", gap: "8px", alignItems: "baseline" },
   ts: { color: "var(--havn-text-dim)", flexShrink: 0, fontSize: "11px" },
   indicator: { width: "4px", height: "4px", borderRadius: "50%", flexShrink: 0, marginTop: "2px" },
   fileLink: { cursor: "pointer", transition: "color 0.15s" },
   runningBadge: { fontSize: "10px", padding: "1px 6px", borderRadius: "4px", background: "color-mix(in srgb, var(--havn-accent) 15%, transparent)", color: "var(--havn-accent)", fontWeight: 600, letterSpacing: "0.3px" },
-  statusLine: { display: "flex", gap: "8px", alignItems: "center", padding: "6px 0", color: "var(--havn-text-dim)", fontSize: "12px" },
+  statusLine: { display: "flex", gap: "8px", alignItems: "center", color: "var(--havn-text-dim)", fontSize: "12px" },
   statusSpinner: { width: "8px", height: "8px", borderRadius: "50%", border: "2px solid var(--havn-accent)", borderTopColor: "transparent", animation: "havn-spin 0.8s linear infinite", flexShrink: 0 },
   statusDetail: { color: "var(--havn-text-dim)", fontSize: "11px" },
 };

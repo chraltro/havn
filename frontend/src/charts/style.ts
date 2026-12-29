@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { axisText, isSmall, number, valueText, type Locale } from "./format";
-import { places } from "./rounding";
+import { places, sizeOf } from "./rounding";
+import type { Scale } from "./scale";
 import type { ChartConfig } from "./types";
 
 /*
@@ -35,9 +36,10 @@ export function ownColor(config: ChartConfig, name: string | undefined): string 
 export const restColor = (config: ChartConfig, name?: string): string => ownColor(config, name) ?? ownColor(config, "Other") ?? ownColor(config, "Andre") ?? "var(--hv-rest)";
 
 /** A colour past those there are, for someone who asked for that many: the same again, first lighter and then darker. */
-export function tint(past: number): string {
+export function tint(past: number, palette?: ChartConfig["palette"]): string {
   const [share, into] = [[52, "var(--hv-page)"], [62, "var(--havn-text)"], [30, "var(--hv-page)"]][Math.floor(past / 8) % 3];
-  return `color-mix(in srgb, var(--hv-${(past % 8) + 1}) ${share}%, ${into})`;
+  const own = Array.isArray(palette) && palette.length > 1 ? palette[past % palette.length] : `var(--hv-${(past % 8) + 1})`;
+  return `color-mix(in srgb, ${own} ${share}%, ${into})`;
 }
 
 /** Colour for the series in `slot`. Past the end of the palette they share one grey: a made-up ninth hue looks like another. */
@@ -80,10 +82,10 @@ export function colorsOf(config: ChartConfig, slots: Map<string, number>, names:
   }
   const taken = new Set([...out.values()].map((c) => c.toLowerCase()));
   const wanted = left.map((n) => slotColor(config, slots.get(n) ?? names.length));
-  const free = PALETTES.default.filter((c) => !taken.has(c) && !wanted.includes(c));
+  const free = (config.branded ? (config.palette as string[]) : PALETTES.default).filter((c) => !taken.has(c) && !wanted.includes(c));
   let past = 0;
   // Where someone chose how many to show, each of them is told apart.
-  const beyond = () => (config.settled ? tint(past++) : "var(--hv-rest)");
+  const beyond = () => (config.settled ? tint(past++, config.branded ? config.palette : null) : "var(--hv-rest)");
   left.forEach((n, i) => {
     const color = wanted[i];
     const used = color !== "var(--hv-rest)" && taken.has(color.toLowerCase());
@@ -100,6 +102,13 @@ export function oneColor(config: ChartConfig, name?: string): string {
   if (own) return own;
   return config.palette && config.palette !== "default" ? slotColor(config, 0) : "var(--havn-accent)";
 }
+
+/** The colours of a waterfall: those chosen for it, else what adds in the first colour, what takes away in the second. */
+export const stepColors = (config: ChartConfig): { up: string; down: string; total: string } => ({
+  up: config.stepColors?.up || oneColor(config),
+  down: config.stepColors?.down || (config.palette && config.palette !== "default" ? slotColor(config, 1) : "var(--hv-2)"),
+  total: config.stepColors?.total || "var(--hv-ink)",
+});
 
 /**
  * Give every name a slot. A name keeps its own for as long as `slots` lives, so
@@ -147,6 +156,20 @@ export function plainColor(color: string | null | undefined): string | undefined
   return hex ? (hex[dark ? hex.length - 1 : 0]) : undefined;
 }
 
+/** The one hex value of a colour as it is seen in the chart being made: on its own surface, by the words of its theme. */
+export function shownColor(color: string | null | undefined): string | undefined {
+  if (!color || /^#[0-9a-f]{6}$/i.test(color)) return color || undefined;
+  const chart = typeof document === "undefined" ? null : document.querySelector(".havn-widget-preview .hv-chart");
+  if (chart) {
+    const probe = chart.appendChild(document.createElement("span"));
+    probe.style.color = color;
+    const rgb = /^rgba?\((\d+), (\d+), (\d+)/.exec(getComputedStyle(probe).color);
+    probe.remove();
+    if (rgb) return `#${rgb.slice(1, 4).map((c) => Number(c).toString(16).padStart(2, "0")).join("")}`;
+  }
+  return plainColor(color);
+}
+
 /** What one of the numbers stands for, and the decimals it has where nobody has chosen. */
 const UNITS: Record<string, { size: number; digits: number }> = {
   thousands: { size: 1e3, digits: 0 },
@@ -157,6 +180,28 @@ const unitsOf = (config: ChartConfig) => UNITS[config.displayUnits ?? ""];
 
 /** Whether a number format is a pattern somebody has written, such as "#,##0.0" or "0.0%;-0.0%". */
 export const isPattern = (format: unknown): boolean => typeof format === "string" && /[#0]/.test(format);
+
+/** What one on the axis stands for: a thousand where amounts are written in thousands. */
+export function unitSize(config: ChartConfig): number {
+  const { numberFormat: format, decimalPrecision: decimals = null } = config;
+  if (isPattern(format)) {
+    const [, whole, places = "", last] = PATTERN.exec(format!.split(";")[0].replace(/"[^"]*"/g, "")) ?? ["", "", "", ""];
+    return 1000 ** ((places ? "" : /,*$/.exec(whole)![0]) + last).length / (format!.includes("%") ? 100 : 1);
+  }
+  if (format === "percent") return 0.01;
+  const unit = unitsOf(config);
+  if (unit) return unit.size;
+  return decimals === null && (!format || format === "auto") ? sizeOf(config.amounts) : 1;
+}
+
+/** How a number stands on the value axis, where it may have a format of its own. Where two would look the same, the nearer one keeps its label. */
+export function ticksOf(locale: Locale, config: ChartConfig, num: Numbers, scale: Scale, percent = false): string[] {
+  const own = !percent && isPattern(config.axisFormat);
+  const said = scale.ticks.map((v) => (own ? formatNumber(v, config.axisFormat, null, null, locale) : num.axis(v, scale.log ? v : scale.step, scale.log ? v : topOf(scale.ticks))));
+  const size = percent ? 1 : unitSize(own ? { numberFormat: config.axisFormat } : config);
+  const off = scale.ticks.map((v) => Math.abs(v / size - Math.round(v / size)));
+  return said.map((s, i) => (said.some((o, j) => j !== i && o === s && (off[j] < off[i] || (off[j] === off[i] && j < i))) ? "" : s));
+}
 
 const PATTERN = /([#0][#0,]*)(?:\.([#0]*))?(,*)/;
 
@@ -231,24 +276,26 @@ export interface Numbers {
 
 /** The colour of a mark for `v` where the numbers are earnings and it is a loss. A colour someone chose stays. */
 export const lossColor = (config: ChartConfig | null | undefined, v: number | null | undefined): string | undefined =>
-  config?.losses && (v ?? 0) < 0 && !config.palette && !Object.keys(config.seriesColors ?? {}).length ? "var(--hv-8)" : undefined;
+  config?.losses && (v ?? 0) < 0 && (!config.palette || config.branded) && !Object.keys(config.seriesColors ?? {}).length ? "var(--hv-8)" : undefined;
 
 /** A number in full, whatever is rounded or shortened elsewhere. */
 export const exactText = (locale: Locale, v: number, unit?: string | null): string =>
   valueText(locale, v, unit, Number.isInteger(Math.round(v * 1e6) / 1e6) ? 0 : places([v], unit, "ore"));
 
-/** The numbers of a page that says how amounts are written. A percentage is not one of them. */
-export function amountsOf(locale: Locale, how: ChartConfig["amounts"], unit?: string | null, usual?: number): Numbers {
+/** The numbers of a page that says how amounts are written. A percentage is not one of them. Give `beside` for those that are read together. */
+export function amountsOf(locale: Locale, how: ChartConfig["amounts"], unit?: string | null, usual?: number, beside?: number[]): Numbers {
   const axis = (v: number, step?: number, top?: number) => axisText(locale, v, step, false, top);
   const inFull = (v: number) => valueText(locale, v, unit, places([v], unit, "ore"));
   if (how === "ore") return { value: inFull, axis, exact: inFull };
-  if (how === "thousand" && unit !== "%")
+  const size = sizeOf(how, unit);
+  if (size > 1) {
     return {
-      value: (v) => valueText(locale, v / 1000, null, Math.abs(v) >= 10_000 || !v ? 0 : 1),
-      axis: (v, step = 0) => axisText(locale, v / 1000, step / 1000),
+      value: (v) => valueText(locale, v / size, null, places(beside ?? [v], unit, how)),
+      axis: (v, step = 0) => axisText(locale, v / size, step / size, true),
       // Read beside numbers in thousands, the whole of one has to say what it is.
       exact: (v) => valueText(locale, v, "kr"),
     };
+  }
   return { value: (v) => valueText(locale, v, unit, usual), axis, exact: (v) => valueText(locale, v, unit) };
 }
 
@@ -312,8 +359,8 @@ export function inkOn(color: string): string {
 /** The same on `color` mixed with the page, `share` of the way. Nearly all of it is read as the colour itself. */
 export const inkMixed = (share: number, color?: string): string => (share > 0.9 && color ? inkOn(color) : share > 0.55 ? INK : "var(--havn-text)");
 
-/** How many times its usual size the text of a chart is. Anything but small and large is the usual size. */
-export const textScale = (size: unknown): number => (size === "small" ? 0.85 : size === "large" ? 1.25 : size === "huge" ? 1.7 : 1);
+/** How many times its usual size the text of a chart is. A number is a size in points. Anything but small and large is the usual size. */
+export const textScale = (size: unknown): number => (typeof size === "number" && size > 0 ? (Math.min(size, 40) * 4) / 3 / 12.5 : size === "small" ? 0.85 : size === "large" ? 1.25 : size === "huge" ? 1.7 : 1);
 
 /** The usual size of the text in a drawing, which has no CSS to follow the page's text size with. */
 export const usualText = (): number => 12.5 * ((parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16);
@@ -368,6 +415,10 @@ const IN_UNITS: Record<string, { nb: string; en: string; said: RegExp }> = {
   millions: { nb: "i millioner", en: "in millions", said: /mill|\bM(NOK|SEK|DKK|EUR|USD|GBP)\b|\bmn\b/i },
   billions: { nb: "i milliarder", en: "in billions", said: /milliard|billion|\bmrd\b|\bbn\b/i },
 };
+
+/** `config` with the units of its amounts by the name a title is held against. */
+export const withUnits = (config: ChartConfig): ChartConfig =>
+  config.displayUnits || (config.amounts !== "thousand" && config.amounts !== "million") ? config : { ...config, displayUnits: `${config.amounts}s` };
 
 /** What a title has to add where the numbers are written in thousands and it does not say so itself. */
 export function unitsNote(config: ChartConfig | null | undefined, title: string | null | undefined, locale: Locale = "en"): string | null {

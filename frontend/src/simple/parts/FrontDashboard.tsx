@@ -25,10 +25,11 @@ import type { AnswerCard, Headline, Locale } from "../types";
 import Link from "./Link";
 import Mark from "./Mark";
 import OneName from "./OneName";
+import PageChecked from "./PageChecked";
 import Samples from "./Samples";
 import PeriodPicker, { OwnChoice } from "./PeriodPicker";
 import { useAllChecked } from "./Tile";
-import TileGrid from "./TileGrid";
+import BoardPages from "./BoardPages";
 
 /** How many saved answers stand under the dashboard. A list with one or two more is shown whole. */
 const SAVED = 5;
@@ -155,18 +156,18 @@ export default function FrontDashboard({ dashboard, answers, pending, checking, 
         </div>
         <PeriodPicker period={dashboard.period} chosen={chosen ?? dashboard.period.id} own={itsOwn} onPick={pick} />
         {!itsOwn && <OwnChoice period={dashboard.period} usual={dashboard.usual_period} mine={dashboard.own_periods && !!chosenPeriod(dashboard.id)} onPick={pick} onBack={() => pick(null)} />}
-      </div>
-      <div aria-busy={!!chosen} data-waiting={chosen ? "" : undefined} className={hasBackground(dashboard.theme) ? "sv-themed" : undefined} style={themed(dashboard.theme)}>
-        <TileGrid tiles={dashboard.tiles} links plain />
-        <OneName names={dashboard.names} />
-      </div>
-      {edit && (
-        <p className="sv-front-foot sv-small">
-          <Link className="sv-textlink" href={dashboardPath(dashboard.id, { edit: true })}>
+        {edit && (
+          <Link className="sv-textlink sv-front-edit" href={dashboardPath(dashboard.id, { edit: true })}>
             {t("dash.engineer")}
           </Link>
-        </p>
-      )}
+        )}
+        {!!dashboard.said?.length && <p className="sv-small">{dashboard.said.join(" · ")}</p>}
+      </div>
+      <div aria-busy={!!chosen} data-waiting={chosen ? "" : undefined} className={hasBackground(dashboard.theme) ? "sv-themed" : undefined} style={themed(dashboard.theme)}>
+        <BoardPages board={dashboard} links plain />
+        <PageChecked tiles={dashboard.tiles} signed={dashboard.signed} />
+        <OneName names={dashboard.names} />
+      </div>
       {others.length > 0 && (
         <section className="sv-section">
           <h2>{t("home.others")}</h2>

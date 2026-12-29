@@ -21,12 +21,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from havn.engine.query_governor import STOPPED, TOO_LONG
-from havn.server.deps import (
-    DbConn,
-    DbConnReadOnly,
-    _get_config,
-    _require_permission,
-)
+from havn.server.deps import DbConn, DbConnReadOnly, _get_config, _get_project_dir, _require_permission
 
 logger = logging.getLogger("havn.server")
 
@@ -334,8 +329,12 @@ def get_published(request: Request, response: Response, key: str, conn: DbConnRe
         record_view(cur, share["id"])
     finally:
         cur.close()
+    from havn.engine.dashboards.windows import workspace_today
+
+    opened = _open_run(conn, dashboard, identity, filters=None, parameters={}, period=None)
+    shown = viewer_definition(dashboard, _get_project_dir(), workspace_today(_get_config()))
     return {
-        "dashboard": viewer_definition(dashboard),
+        "dashboard": {**shown, "starts": {**shown["starts"], **{c: None for c in opened.unseen}}},
         "share": {
             "mode": share["mode"],
             "label": share["label"],
@@ -344,8 +343,7 @@ def get_published(request: Request, response: Response, key: str, conn: DbConnRe
         "viewer": {
             "username": identity.username if share["mode"] == "signed_in" else None,
         },
-        "freshness": _freshness_for(share, _open_run(conn, dashboard, identity, filters={}, parameters={},
-                                                     period=None).freshness()),
+        "freshness": _freshness_for(share, opened.freshness()),
     }
 
 
@@ -354,6 +352,7 @@ def query_published(
     request: Request, response: Response, key: str, req: PublishedQuery, conn: DbConnReadOnly
 ) -> dict:
     """Run the dashboard's saved widget queries with the viewer's filter values."""
+    from havn.engine.dashboards.filter_choices import emptied
     from havn.engine.dashboards.queries import FilterValueError, runs_query
     from havn.engine.dashboards.store import load_dashboard
     from havn.engine.governed_query import GovernedQueryError
@@ -365,7 +364,8 @@ def query_published(
     if dashboard is None:
         raise HTTPException(404, "The dashboard behind this link no longer exists")
     filters, params, _ = _validated_inputs(dashboard, req.filters, req.parameters)
-    run = _open_run(conn, dashboard, identity, filters=filters, parameters=params, period=None)
+    # One the reader has emptied shows everything, and one that is not said is as the dashboard starts.
+    run = _open_run(conn, dashboard, identity, filters=None, parameters=params, period=None).choosing({**filters, **emptied(req.filters)})
     wanted = set(req.widget_ids) if req.widget_ids else None
     public = share["mode"] == "public"
 
@@ -375,7 +375,7 @@ def query_published(
     # One reading of the rules for all the queries of the page.
     with pinned():
         under = _kept_under(run)
-        for w in dashboard["widgets"]:
+        for w in run.on_pages:
             if not runs_query(w) or (wanted is not None and w["id"] not in wanted):
                 continue
             try:
@@ -401,8 +401,9 @@ def published_filter_options(
     request: Request, response: Response, key: str, filter_id: str, conn: DbConnReadOnly
 ) -> dict:
     """Options for a dropdown/multi-select filter, from its saved options query."""
+    from havn.engine.dashboards.filter_choices import extent, options
     from havn.engine.dashboards.queries import load_dashboard
-    from havn.engine.governed_query import GovernedQueryError, run_governed_query
+    from havn.engine.governed_query import GovernedQueryError
 
     _no_store(response)
     share, identity = _resolve(request, conn, key)
@@ -415,16 +416,8 @@ def published_filter_options(
     )
     if f is None:
         raise HTTPException(404, "Filter not found")
-    if f.get("options"):
-        return {"options": [str(o) for o in f["options"]][:1000]}
-    sql = (f.get("options_sql") or "").strip()
-    if not sql:
-        return {"options": []}
     try:
-        r = run_governed_query(
-            conn, sql, identity, row_cap=1000, timeout_s=30, task_label="share:filter-options",
-        )
+        return {"options": options(conn, f, identity), **extent(conn, f, identity)}
     except GovernedQueryError as e:
         logger.info("Filter options failed for share %s: %s", share["id"], e)
         raise HTTPException(400, "Filter options could not be loaded")
-    return {"options": ["" if row[0] is None else str(row[0]) for row in r["rows"] if row]}

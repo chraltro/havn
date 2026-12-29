@@ -19,7 +19,9 @@ export default function MeMenu() {
   const id = useId();
   const { box, onKeyDown } = useMenu(open, setOpen);
   const me = authEnabled ? currentUser : null;
-  const name = me ? me.display_name || me.username : t("nav.menu");
+  // An administrator sees the page as anybody with a role.
+  const role = me?.username.match(/^role:(viewer|editor)$/)?.[1] as "viewer" | "editor" | undefined;
+  const name = me ? me.display_name || (role ? t(`nav.${role}`) : me.username) : t("nav.menu");
   const [first, ...rest] = name.split(" ");
   const may = me && MAY[me.role as keyof typeof MAY];
   const signOut = () => {

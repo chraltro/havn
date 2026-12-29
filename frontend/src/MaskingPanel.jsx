@@ -52,11 +52,33 @@ function Reach({ policy }) {
   );
 }
 
+/** Where a column that was hidden in the simple view is seen all the same, and the way to change that. */
+function SimpleViewSays({ policy, onChange }) {
+  const open = policy.people_see;
+  const roles = (policy.exempted_roles || []).join(', ') || 'nobody';
+  return (
+    <div style={s.reach}>
+      <div>Set in the simple view</div>
+      <div>
+        {open
+          ? 'Hidden from the language model. People see it on the pages of the simple view: dashboards, answers and reports there. '
+          : 'Hidden from the language model, and from everybody on the pages of the simple view. '}
+        Everywhere else only {roles} can see it.
+      </div>
+      {onChange && (
+        <button type="button" style={{ ...s.actionBtn, marginTop: 4 }} onClick={() => onChange(policy, !open)}>
+          {open ? 'Hide it from people there too' : 'Show it to people there'}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function formatConfig(method, config) {
   if (!config || Object.keys(config).length === 0) return '–';
   const parts = [];
   for (const [key, val] of Object.entries(config)) {
-    if (val === '' || val === null || val === undefined) continue;
+    if (key === 'people' || val === '' || val === null || val === undefined) continue;
     const label = key.replace(/_/g, ' ');
     parts.push(`${label}: ${val}`);
   }
@@ -494,6 +516,16 @@ export default function MaskingPanel({ showConfirm }) {
     }
   }, [loadPolicies, showConfirm]);
 
+  const handlePeople = useCallback(async (policy, people_see) => {
+    setError(null);
+    try {
+      await api.updateMaskingPolicy(policy.id, { people_see });
+      await loadPolicies();
+    } catch (e) {
+      setError(e.message || 'Save failed');
+    }
+  }, [loadPolicies]);
+
   // Build initial form data for the inline form
   const formInitial = useMemo(() => {
     if (formMode === 'new') return emptyPolicy(authEnabled);
@@ -654,11 +686,7 @@ export default function MaskingPanel({ showConfirm }) {
                     </td>
                     <td style={s.td}>
                       <code style={s.code}>{p.column_name}</code>
-                      {p.origin === 'simple_view' && (
-                        <div style={{ fontSize: 12, color: 'var(--havn-text-secondary)', marginTop: 4 }}>
-                          Set in the simple view
-                        </div>
-                      )}
+                      {p.origin === 'simple_view' && <SimpleViewSays policy={p} onChange={canManage ? handlePeople : null} />}
                       <Reach policy={p} />
                     </td>
                     <td style={s.td}>

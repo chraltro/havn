@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { simple, StatusError } from "../api";
 import { dashboardPath } from "../../navigation";
+import { asChosen, filtersInAddress, withFilters } from "../../filterAddress";
 import { useCopy, useEngineerLink } from "../context";
 import {
   chosenPeriod,
@@ -10,11 +11,23 @@ import {
   dashboardKey,
   dropOthers,
   dashboards,
+  HEIGHTS,
+  allOf,
+  isPicked,
+  laidOut,
+  NOTHING_PICKED,
   readAhead,
+  WIDTHS,
+  type Changed,
   type Dashboard as DashboardData,
   type DashboardList,
+  type Picked,
+  type Press,
+  type SavedView,
   type Tile as TileData,
 } from "../dashboards";
+import type { MarkActions } from "../../charts/marks";
+import type { Place } from "../../dashboardFlow";
 import { navigate } from "../route";
 import ActionBar from "../parts/ActionBar";
 import Button from "../parts/Button";
@@ -22,8 +35,10 @@ import DeleteBoard from "../parts/DeleteBoard";
 import AddOwn from "../parts/AddOwn";
 import { SmallChart } from "../parts/AnswerTile";
 import { Figure } from "../parts/ResultView";
+import BoardPages from "../parts/BoardPages";
 import ChangeBox from "../parts/ChangeBox";
 import Disclosure from "../parts/Disclosure";
+import FilterStrip, { withFilter } from "../parts/FilterStrip";
 import FrontDates from "../parts/FrontDates";
 import GrowingName from "../parts/GrowingName";
 import Heading from "../parts/Heading";
@@ -32,13 +47,19 @@ import Logo from "../parts/Logo";
 import LoadState from "../parts/LoadState";
 import More from "../parts/More";
 import ShowSomebody from "../parts/ShowSomebody";
+import MarkSheet, { type MarkAt } from "../parts/MarkSheet";
 import Moved from "../parts/Moved";
 import OneName from "../parts/OneName";
-import Samples from "../parts/Samples";
+import { FilterContext, TileMarks, TileRows } from "../parts/Tile";
+import Samples, { samplesText } from "../parts/Samples";
+import PageChecked from "../parts/PageChecked";
 import PeriodPicker, { OwnChoice, usePeriodSpan } from "../parts/PeriodPicker";
 import ThemePanel from "../parts/ThemePanel";
 import { useAllChecked } from "../parts/Tile";
-import TileGrid, { tileName, type Edits } from "../parts/TileGrid";
+import { withPlaced } from "../parts/placing";
+import { usePaper } from "../../print/Paper";
+import { simpleBoard } from "../../print/simpleBoard";
+import { tileName, type Edits } from "../parts/TileGrid";
 import { start } from "../start";
 import { spanText } from "../../charts/format";
 import { hasBackground, themed, type Theme } from "../themes";
@@ -51,6 +72,9 @@ import { reducedMotion, useNarrow } from "../motion";
 
 /** How long a new tile is marked, so that the eye finds it. */
 const NEW_MS = 2500;
+
+/** Goes to a page of the dashboard, where they all stand below each other. */
+const showPage = (id: string) => document.querySelector(`[data-page="${CSS.escape(id)}"]`)?.scrollIntoView?.({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
 
 type NewTile = { answer: string } | { text: string } | { picture: string; title: string };
 
@@ -117,10 +141,14 @@ export default function Dashboard({ id }: { id: string }) {
   const period = useRef(chosenPeriod(id));
   const [chosen, setChosen] = useState(period.current);
   const [waiting, setWaiting] = useState(false);
+  const picked = useRef<Picked>({ ...NOTHING_PICKED, filters: filtersInAddress() });
+  const [chose, setChose] = useState(picked.current);
+  const [page, setPage] = useState<string | null>(null);
+  const [rowsOf, setRowsOf] = useState<MarkAt | null>(null);
   const { data, setData, failure, reload, interrupt } = useLoad<DashboardData>(
-    () => dashboards.get(id, period.current, locale),
+    () => dashboards.get(id, period.current, locale, picked.current),
     [id, locale],
-    () => dashboardKey(id, period.current, locale),
+    () => dashboardKey(id, period.current, locale, picked.current),
   );
   const [list, setList] = useState<DashboardList | null>(null);
   const [editing, setEditing] = useState(false);
@@ -133,6 +161,7 @@ export default function Dashboard({ id }: { id: string }) {
   const [dating, setDating] = useState(false);
   const [starting, setStarting] = useState(false);
   const [note, setNote] = useState<ReactNode>(null);
+  const [asked, setAsked] = useState<string | null>(null);
   const [said, setSaid] = useState("");
   const added = useRef<string | null>(null);
 
@@ -156,7 +185,7 @@ export default function Dashboard({ id }: { id: string }) {
   ahead.current = data;
   const shownPeriod = data?.period.id;
   useEffect(() => {
-    if (!ahead.current || !shownPeriod || updating || edit) return;
+    if (!ahead.current || !shownPeriod || updating || edit || isPicked(picked.current)) return;
     return readAhead(ahead.current, locale);
   }, [shownPeriod, updating, edit, locale]);
   useProgress(updating, () => dashboards.progress(id), reload, (refresh) => setData((d) => d && { ...d, refresh }));
@@ -198,6 +227,7 @@ export default function Dashboard({ id }: { id: string }) {
     async (next: ((d: DashboardData) => DashboardData) | null, call: () => Promise<unknown>, again = false) => {
       const all = line.current;
       setNote(null);
+      setAsked(null);
       if (interrupt()) all.read = true;
       if (next) setData((d) => d && next(d));
       all.waiting += 1;
@@ -206,8 +236,9 @@ export default function Dashboard({ id }: { id: string }) {
       try {
         const now = await mine;
         if (now && typeof now === "object" && "steps" in now) {
-          const { steps, own_places } = now as Pick<DashboardData, "steps" | "own_places">;
-          setData((d) => d && { ...d, steps, own_places });
+          const { steps, own_places, arranged, places, pages } = now as Changed;
+          // With more changes on their way the page has them already, and this answer has not.
+          setData((d) => d && (all.waiting > 1 ? { ...d, steps } : laidOut({ ...d, steps, own_places, arranged, places, pages })));
         }
         if (again) all.read = true;
       } catch (e) {
@@ -226,12 +257,28 @@ export default function Dashboard({ id }: { id: string }) {
 
   const shownFor = usePeriodSpan();
   const allChecked = useAllChecked();
+  const [paper, print] = usePaper(locale, () =>
+    data && !empty ? simpleBoard(locale, data, { said: shownFor(data.period), foot: [allChecked(data.tiles), samplesText(t, data.samples)], picked: chose, open: page }) : null,
+  );
+  // A change made in the engineer view, or by somebody else, is asked about once and taken back at the next press.
+  const [sure, setSure] = useState<"undo" | "redo" | null>(null);
   const back = useCallback(
     (way: "undo" | "redo") => {
-      setSaid(t(way === "undo" ? "dash.undone" : "dash.redone"));
-      save(null, () => dashboards.back(id, way, locale), true);
+      const again = sure === way;
+      setSure(null);
+      save(
+        null,
+        async () => {
+          const now = await dashboards.back(id, way, locale, again);
+          if (now.ask) setSure(way);
+          setAsked(now.ask ?? null);
+          setSaid(now.ask ? "" : (now.said ?? t(way === "undo" ? "dash.undone" : "dash.redone")));
+          return now;
+        },
+        true,
+      );
     },
-    [id, locale, save, t],
+    [id, locale, save, sure, t],
   );
   const [undoes, redoes] = [data?.steps?.undo ?? 0, data?.steps?.redo ?? 0];
   const typed = useRef(false);
@@ -256,6 +303,39 @@ export default function Dashboard({ id }: { id: string }) {
     return () => window.removeEventListener("keydown", press);
   }, [back, edit, redoes, undoes]);
 
+  const latest = useRef<(next: Picked) => Promise<void>>(async () => {});
+  const others = data?.pages;
+  /** What the card of a mark offers: its rows, the page with only that, and another page with it. */
+  const marks = useCallback(
+    (tile: TileData): MarkActions =>
+      (column, value, name) => {
+        const only = () => {
+          const { clicks, ...rest } = picked.current;
+          return latest.current({ ...rest, clicks: [...clicks.filter((c) => c.widget !== tile.id && c.column !== column), { widget: tile.id, column, value: value as Press["value"] }] });
+        };
+        const here = picked.current.clicks.some((c) => c.widget === tile.id && c.column === column && c.value === value);
+        return [
+          { label: t("mark.rows"), run: () => setRowsOf({ tile: tile.id, title: tile.title, column, value, name }) },
+          ...(value === null || here ? [] : [{ label: t("mark.only"), run: () => void only() }]),
+          ...(value === null || (others ?? []).length < 2 ? [] : others!.filter((p) => p.id !== (tile.page ?? others![0].id)).map((p) => ({ label: t("mark.page", { page: p.name }), run: () => (setPage(p.id), void only().then(() => showPage(p.id))) }))),
+        ];
+      },
+    [t, others],
+  );
+
+  const openRows = useCallback((tile: TileData, at: Omit<MarkAt, "tile" | "title">) => setRowsOf({ tile: tile.id, title: tile.title, ...at }), []);
+
+  const starts = data?.starts;
+  const filterPage = useMemo(
+    () => ({
+      picked: chose.filters,
+      clicks: chose.clicks,
+      set: (column: string, value: unknown) => void latest.current(withFilter({ starts }, picked.current, column, value)),
+      load: (filter: string) => dashboards.options(id, filter),
+    }),
+    [chose, id, starts],
+  );
+
   if (!data) return <LoadState failure={failure} retry={reload} />;
 
   const pick = async (next: string | null) => {
@@ -278,19 +358,55 @@ export default function Dashboard({ id }: { id: string }) {
     await reload();
     setWaiting(false);
   };
+  const choose = async (next: Picked) => {
+    setChose(next);
+    picked.current = next;
+    window.history.replaceState(window.history.state, "", withFilters(window.location.pathname + window.location.search, next.filters));
+    setWaiting(true);
+    await reload();
+    setWaiting(false);
+  };
+  latest.current = choose;
+  const view = (v: SavedView | null) => {
+    if (v?.period !== undefined && v?.period !== null) {
+      const to = v.period || null;
+      period.current = to === data.usual_period && !data.own_periods ? null : to;
+      if (period.current) choosePeriod(id, period.current);
+      else forgetPeriod(id);
+      setChosen(to ?? data.usual_period ?? null);
+    }
+    choose(v ? { filters: asChosen(v.filters, data.starts), clicks: v.clicks, parameters: v.parameters } : allOf(data));
+  };
+  const placedNow = (places: Record<string, Place>) => (d: DashboardData) =>
+    laidOut({ ...d, arranged: true, places: { ...d.places, ...Object.fromEntries(Object.entries(places).map(([k, p]) => [k, { ...p, page: d.places?.[k]?.page ?? null }])) } });
   const tileNow = (tile: string, change: Partial<TileData>) => (d: DashboardData) => ({
     ...d,
     tiles: d.tiles.map((x) => (x.id === tile ? { ...x, ...change } : x)),
   });
+  /** Its page with one tile given another size; what is in the way moves down. */
+  const resized = (tile: string, to: Place) => {
+    const on = data.tiles.filter((x) => x.page === data.tiles.find((y) => y.id === tile)?.page && x.place);
+    return withPlaced(on, Object.fromEntries(on.map((x) => [x.id, x.place!])), tile, to);
+  };
   const edits: Edits = {
-    move(tile, to) {
-      const rest = data.tiles.filter((x) => x.id !== tile);
+    move(tile, to, shown) {
       const moved = data.tiles.find((x) => x.id === tile);
+      const on = data.tiles.filter((x) => x.page === moved?.page);
+      const rest = on.filter((x) => x.id !== tile);
       if (!moved || to < 0 || to > rest.length) return;
-      const tiles = [...rest.slice(0, to), moved, ...rest.slice(to)];
-      setSaid(t("tile.moved", { title: tileName(moved, t), at: to + 1, total: tiles.length }));
-      save((d) => ({ ...d, tiles }), () => dashboards.change(id, { order: tiles.map((x) => x.id) }, locale));
+      const order = [...rest.slice(0, to), moved, ...rest.slice(to)];
+      setSaid(t("tile.moved", { title: tileName(moved, t), at: to + 1, total: order.length }));
+      const tiles = data.tiles.map((x) => (x.page === moved.page ? order.shift()! : x));
+      // Where it lands among tiles that have places is worked out on the server, and the page goes along when the answer comes.
+      save(data.arranged ? null : (d) => ({ ...d, tiles }), () =>
+        dashboards.change(id, data.arranged || shown ? { move: { tile, to }, shown } : { order: tiles.map((x) => x.id) }, locale),
+      );
     },
+    place(tile, to, now, shown) {
+      setSaid(t("w" in to ? "tile.sized" : "tile.placed", { title: tileName(data.tiles.find((x) => x.id === tile)!, t) }));
+      save(placedNow(now), () => ("w" in to ? dashboards.changeTile(id, tile, { w: to.w, h: to.h, shown }, locale) : dashboards.change(id, { move: { tile, x: to.x, y: to.y }, shown }, locale)));
+    },
+    page: (tile, to) => save(null, () => dashboards.change(id, { move: { tile, page: to } }, locale)),
     form(tile, form) {
       const now = data.tiles.find((x) => x.id === tile);
       // A figure and one number over time or per name are here already; the server works the rest out.
@@ -300,8 +416,18 @@ export default function Dashboard({ id }: { id: string }) {
     },
     // Other figures, and often another title, which the server knows.
     step: (tile, step) => save(null, () => dashboards.changeTile(id, tile, { step }, locale), true),
-    size: (tile, size) => save(tileNow(tile, { size }), () => dashboards.changeTile(id, tile, { size }, locale)),
-    height: (tile, height) => save(tileNow(tile, { height }), () => dashboards.changeTile(id, tile, { height }, locale)),
+    size(tile, size, shown) {
+      const own = data.tiles.find((x) => x.id === tile)?.place;
+      const w = WIDTHS[size];
+      // Too wide for where it stands, it gets another place, which the server finds.
+      const fits = data.arranged && own && own.x + w - 1 <= 24;
+      save(fits ? placedNow(resized(tile, { ...own, w })) : null, () => dashboards.changeTile(id, tile, { size, shown }, locale));
+    },
+    height(tile, height) {
+      const own = data.tiles.find((x) => x.id === tile)?.place;
+      const next = data.arranged && own ? placedNow(resized(tile, { ...own, h: HEIGHTS[height] })) : tileNow(tile, { height });
+      save(next, () => dashboards.changeTile(id, tile, { height }, locale));
+    },
     text: (tile, text) => save(tileNow(tile, { text }), () => dashboards.changeTile(id, tile, { text }, locale)),
     rows: (tile, rows) => save(null, () => dashboards.changeTile(id, tile, { rows }, locale), true),
     along: (tile, along) => save(null, () => dashboards.changeTile(id, tile, { along }, locale), true),
@@ -320,7 +446,7 @@ export default function Dashboard({ id }: { id: string }) {
     save(
       null,
       async () => {
-        const now = await dashboards.add(id, tile, locale);
+        const now = await dashboards.add(id, { ...tile, ...(page ? { page } : {}) }, locale);
         added.current = now.added;
         return now;
       },
@@ -377,7 +503,7 @@ export default function Dashboard({ id }: { id: string }) {
       items={[
         // Nobody shows a board on a big screen from a phone every day, and there is little room at the bottom of one.
         narrow && !empty && !edit && { label: t("dash.present"), onPick: present },
-        !empty && { label: t("report.print"), onPick: () => window.print() },
+        !empty && { label: t("report.print"), onPick: print },
         data.can.change &&
           !empty &&
           (data.front
@@ -393,18 +519,20 @@ export default function Dashboard({ id }: { id: string }) {
         data.can.change && !empty && { label: t("dash.copy"), onPick: copy },
         data.can.change &&
           !empty && { label: t("dash.report"), href: `/simple/reports/new?${new URLSearchParams({ board: id, period: data.period.id })}` },
-        inEngineer && { label: t("dash.engineer"), href: dashboardPath(id, { edit: true }) },
+        inEngineer && { label: t("dash.engineer"), href: withFilters(dashboardPath(id, { edit: true }), chose.filters) },
         inEngineer &&
-          data.own_places && {
-            label: t("dash.as_engineer"),
-            onPick: () => save(null, () => dashboards.change(id, { as_engineer: true }, locale), true),
+          !empty && {
+            label: t("dash.own_arrangement"),
+            on: !!data.own_places,
+            title: t("dash.own_arrangement_hint"),
+            onPick: () => save(null, () => dashboards.change(id, { own_arrangement: !data.own_places }, locale), true),
           },
         data.can.change && { label: t("dash.delete"), danger: true, onPick: () => setAsking(true) },
       ]}
     />
   );
   const checked = allChecked(data.tiles);
-  const tileEditor = (tile: TileData) => dashboardPath(id, { widget: tile.id });
+  const tileEditor = (tile: TileData) => withFilters(dashboardPath(id, { widget: tile.id }), chose.filters);
   // Why no figure says how it stands against the period before.
   const begins = data.tiles.some((x) => x.change) ? null : data.tiles.map((x) => x.begins).find(Boolean);
   const status = updating
@@ -414,6 +542,7 @@ export default function Dashboard({ id }: { id: string }) {
       : fresh && t(changed === null ? "dash.refreshed" : changed === 0 ? "dash.refreshed_none" : changed === 1 ? "dash.refreshed_one" : "dash.refreshed_some", { count: changed ?? 0 });
   return (
     <div className="sv-page sv-dash">
+      {paper}
       <div className="sv-dash-head sv-wide">
         {edit ? (
           <>
@@ -436,7 +565,6 @@ export default function Dashboard({ id }: { id: string }) {
             <Heading name={data.title} />
           </>
         )}
-        <p className="sv-period sv-printonly">{t("print.on", { period: shownFor(data.period), date: dateText(locale, new Date().toLocaleDateString("sv-SE")) })}</p>
         <div className="sv-dash-tools">
           {!empty && <PeriodPicker period={data.period} chosen={waiting && chosen ? chosen : data.period.id} own={eachItsOwn} onPick={pick} />}
           {data.can.share && !empty && !edit && (
@@ -444,6 +572,7 @@ export default function Dashboard({ id }: { id: string }) {
           )}
           {more}
         </div>
+        {!empty && <FilterStrip board={data} picked={chose} onPick={choose} onView={view} />}
         {!empty && !edit && !waiting && !eachItsOwn && <OwnChoice period={data.period} usual={data.usual_period} mine={data.own_periods && !!chosenPeriod(id)} onPick={pick} onBack={() => pick(null)} />}
         {edit && (
           <p className="sv-small">
@@ -470,9 +599,15 @@ export default function Dashboard({ id }: { id: string }) {
       <div className="sv-wide" aria-busy={waiting} data-waiting={waiting ? "" : undefined}>
         {edit && changeBox}
         <div className={`sv-board${hasBackground(data.theme) ? " sv-themed" : ""}`} style={themed(data.theme)}>
-          <TileGrid tiles={data.tiles} colours={data.own_colours} edits={edit ? edits : null} links quiet editor={inEngineer ? tileEditor : null}>
-            {edit && <AddTile list={list} on={data.tiles.flatMap((x) => x.answer ?? [])} add={add} id={id} />}
-          </TileGrid>
+          <FilterContext.Provider value={filterPage}>
+          <TileRows.Provider value={edit ? null : openRows}>
+          <TileMarks.Provider value={edit ? null : marks}>
+            <BoardPages board={data} page={page} onPage={setPage} edits={edit ? edits : null} links quiet editor={inEngineer ? tileEditor : null}>
+              {edit && <AddTile list={list} on={data.tiles.flatMap((x) => x.answer ?? [])} add={add} id={id} />}
+            </BoardPages>
+          </TileMarks.Provider>
+          </TileRows.Provider>
+          </FilterContext.Provider>
         </div>
         {checked && <p className="sv-front-checked sv-small">{checked}</p>}
         {!edit && !empty && (
@@ -480,6 +615,7 @@ export default function Dashboard({ id }: { id: string }) {
             <Moved answers={[...new Set(data.tiles.flatMap((x) => x.answer ?? []))]} updates={updates} onFound={setChanged} />
           </div>
         )}
+        <PageChecked tiles={data.tiles} signed={data.signed} sign={data.can.change ? (on) => save(null, () => dashboards.change(id, { checked: on }, locale), true) : undefined} />
         {begins && <p className="sv-small">{t("front.begins", { month: named(locale, begins, "month") })}</p>}
         <Samples names={data.samples} />
         {!edit && <OneName names={data.names} />}
@@ -505,6 +641,7 @@ export default function Dashboard({ id }: { id: string }) {
           </ul>
         </section>
       )}
+      {rowsOf && <MarkSheet at={rowsOf} load={({ tile, column, value, also }) => dashboards.rows(id, tile, { column, value, also }, period.current, picked.current, locale)} onClose={() => setRowsOf(null)} />}
       <p className="sv-sr" role="status">
         {said}
       </p>
@@ -520,7 +657,7 @@ export default function Dashboard({ id }: { id: string }) {
         />
       ) : (
         <ActionBar
-          note={note ?? undefined}
+          note={note ?? asked ?? undefined}
           left={
             edit ? (
               <span aria-hidden>{said}</span>
@@ -537,12 +674,12 @@ export default function Dashboard({ id }: { id: string }) {
           }
         >
           {edit && !!data.steps?.undo && (
-            <Button key="undo" onClick={() => back("undo")}>
+            <Button key="undo" title={data.steps.undo_what} onClick={() => back("undo")}>
               {t("tile.undo")}
             </Button>
           )}
           {edit && !!data.steps?.redo && (
-            <Button key="redo" onClick={() => back("redo")}>
+            <Button key="redo" title={data.steps.redo_what} onClick={() => back("redo")}>
               {t("dash.redo")}
             </Button>
           )}

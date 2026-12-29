@@ -361,8 +361,9 @@ const styles = {
   dirName: { ...FOLDS, color: "var(--havn-text)", fontWeight: 600, fontFamily: "var(--havn-font-mono)", fontSize: "11px", letterSpacing: "0.01em", textTransform: "lowercase" },
   addBtn: { margin: "-4px -4px -4px auto", width: "28px", height: "26px", background: "none", border: "none", color: "var(--havn-text-secondary)", cursor: "pointer", fontSize: "14px", lineHeight: "18px", textAlign: "center", padding: 0, flexShrink: 0, borderRadius: "var(--havn-radius)", transition: "color 0.1s ease" },
   // Over the first row and not above it: the rows below stay where they are when the box comes and goes.
-  newFileRow: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 1, display: "flex", padding: "2px 8px 4px", margin: "0 4px", background: "var(--havn-bg)" },
-  newFileInput: { flex: 1, padding: "3px 6px", background: "var(--havn-bg)", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius)", color: "var(--havn-text)", fontSize: "11px", fontFamily: "var(--havn-font-mono)", outline: "none" },
+  // As high as a row, so that the one under it does not stick out.
+  newFileRow: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 1, minHeight: 27, boxSizing: "border-box", alignItems: "center", display: "flex", padding: "2px 8px 4px", margin: "0 4px", background: "var(--havn-bg)" },
+  newFileInput: { flex: 1, minWidth: 0, padding: "3px 6px", background: "var(--havn-bg)", border: "1px solid var(--havn-border-light)", borderRadius: "var(--havn-radius)", color: "var(--havn-text)", fontSize: "11px", fontFamily: "var(--havn-font-mono)", outline: "none" },
   fileName: { ...FOLDS, color: "var(--havn-text-secondary)", fontFamily: "var(--havn-font-mono)", fontSize: "11.5px", letterSpacing: "0.005em" },
   activeFileName: { ...FOLDS, color: "var(--havn-text)", fontWeight: 500, fontFamily: "var(--havn-font-mono)", fontSize: "11.5px", letterSpacing: "0.005em" },
   dot: { width: "5px", height: "5px", borderRadius: "50%", flexShrink: 0 },

@@ -56,6 +56,25 @@ def left_out(own: Any, theirs: Any) -> list[str]:
     return sorted({s.strip() for s in _cells(own) if s not in seen and _MASKED not in s and re.search(r"[^\W\d]{2}", s)})
 
 
+def same_figures(page: dict, full: dict) -> dict:
+    """``page`` with the number over a list of names as it stands on the dashboard.
+
+    Names that are left out are one name to the reader, and "the 10 largest together" is then all of them. The number
+    of those ten names nobody, so the reader gets it, where the rows are the same ones.
+    """
+    whole = {t["id"]: t for t in full.get("tiles") or [] if t.get("id")}
+
+    def of(tile: dict) -> dict:
+        other = whole.get(tile.get("id")) or {}
+        told = other.get("of") or {}
+        if (tile.get("of") or told.get("kind") != "listed" or [b[0] for b in tile.get("bars") or []] != [_MASKED]
+                or tile.get("value") is None or tile["value"] != other.get("value") or tile.get("from") != other.get("from")):
+            return tile
+        return {**tile, "of": told}
+
+    return {**page, "tiles": [of(t) for t in page["tiles"]]} if page.get("tiles") else page
+
+
 def without(page: Any, names: list[str], key: str = "") -> Any:
     """``page`` with ``names`` taken out of everything but what people wrote."""
     from havn.engine.wizard.meeting import name_pattern

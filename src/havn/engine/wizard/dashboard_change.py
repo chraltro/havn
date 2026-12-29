@@ -17,11 +17,13 @@ from typing import Any
 
 import duckdb
 
-from havn.engine.dashboards import forms, look, store
+from havn.engine.dashboards import forms, layout, look, store
 from havn.engine.dashboards.windows import PERIODS, ROLLING, valid_period
 from havn.engine.wizard.copy import pick, t
 from havn.engine.wizard.dashboard_sets import clean_proposal
 
+#: How many texts one wish can put on a dashboard, and how long each can be.
+MAX_TEXTS, MAX_TEXT = 5, 4000
 _KINDS = {"kpi": "figure", "table": "table", "text": "text"}
 
 
@@ -104,7 +106,7 @@ def unchanged(d: dict, tiles: dict[str, dict]) -> dict:
     """A change that does nothing yet. ``was`` is what the user was shown."""
     shown = [tile["widget"] for tile in tiles.values()]
     return {"was": {tile["widget"]: tile for tile in tiles.values()}, "order": shown, "remove": [], "edits": {},
-            "title": None, "period": None, "note": "", "refused": [], "instead": {}}
+            "title": None, "period": None, "note": "", "refused": [], "instead": {}, "texts": {}}
 
 
 def read_change(raw: dict, d: dict, tiles: dict[str, dict], offered: dict[str, dict], max_new: int,
@@ -173,8 +175,31 @@ def read_change(raw: dict, d: dict, tiles: dict[str, dict], offered: dict[str, d
     period = raw.get("period")
     if period and period != (d.get("settings") or {}).get("period") and valid_period(period):
         change["period"] = period
+    _place_texts(change, raw, tiles, [i["id"] for i in added if i["id"] not in change["instead"]])
     change["refused"] = list(dict.fromkeys(change["refused"]))
     return change, added, got["suggestions"]
+
+
+def texts_in(raw: dict) -> list[dict]:
+    """The words that are to stand on the dashboard, as the model gave them: ``{"id", "text", "before"}``."""
+    given = [x for x in raw.get("texts") or [] if isinstance(x, dict) and str(x.get("text") or "").strip()]
+    return [{"id": x.get("id"), "text": str(x["text"]).strip()[:MAX_TEXT], "before": x.get("before")} for x in given[:MAX_TEXTS]]
+
+
+def _place_texts(change: dict, raw: dict, tiles: dict[str, dict], added: list[str]) -> None:
+    """New words for a text that is there are an edit of it, and other words a tile of their own where they were wanted."""
+    top = 0
+    for n, one in enumerate(texts_in(raw), 1):
+        there = tiles.get(str(one["id"]))
+        if there and there["form"] == "text" and there["widget"] not in change["remove"]:
+            change["edits"].setdefault(there["widget"], {})["text"] = one["text"]
+            continue
+        order = order_after(change, [*added, *change["texts"]])
+        above = tiles.get(str(one["before"]), {}).get("widget", one["before"])
+        at = order.index(above) if above in order else len(order) if above == "last" else top
+        top += above not in order and above != "last"
+        change["texts"][f"text{n}"] = one["text"]
+        change["order"] = [*order[:at], f"text{n}", *order[at:]]
 
 
 def settle_looks(change: dict, settle) -> list[str]:
@@ -211,7 +236,7 @@ def moved(change: dict) -> set[str]:
 
 
 def does_something(change: dict) -> bool:
-    return bool(change["remove"] or change["edits"] or change["title"] or change["period"] or moved(change))
+    return bool(change["remove"] or change["edits"] or change.get("texts") or change["title"] or change["period"] or moved(change))
 
 
 def said(change: dict, added: dict[str, tuple[str, str]], locale: str) -> list[list[str]]:
@@ -220,6 +245,7 @@ def said(change: dict, added: dict[str, tuple[str, str]], locale: str) -> list[l
     ``added`` has the title of each tile to come by its id, and how it is shown.
     """
     instead = change.get("instead") or {}
+    added = {**added, **{i: (t("change.text_tile", locale), t("change.text_added", locale, text=text)) for i, text in (change.get("texts") or {}).items()}}
     rows, order, away = [], order_after(change, [i for i in added if i not in instead]), moved(change)
     anew = {w: added[i] for i, w in instead.items() if i in added}
     added = {i: v for i, v in added.items() if i not in instead}
@@ -237,6 +263,8 @@ def said(change: dict, added: dict[str, tuple[str, str]], locale: str) -> list[l
             if "rows" in edit:
                 what.append(t("change.rows", locale, rows=edit["rows"]))
             what += look.said(edit.get("look") or {}, change["was"][w].get("shape") or {}, locale)
+            if "text" in edit:
+                what.append(t("change.text_now", locale, text=edit["text"]))
             if "title" in edit:
                 what.append(t("change.title", locale, title=edit["title"]))
         # A new tile stands last unless something else is said.
@@ -307,8 +335,6 @@ def _write(conn, project_dir: Path, dashboard_id: str, change: dict, added: list
     if not has_room(d, change, sum(item["id"] not in instead for item in added)):
         raise store.DashboardError("full")
     gone = [change["was"][w]["title"] for w in change["edits"] if w not in here]
-    # The size goes with the places, and those are written once, at the end.
-    lay_out_again = False
     for widget_id, edit in change["edits"].items():
         w = here.get(widget_id)
         if w is None:
@@ -316,12 +342,11 @@ def _write(conn, project_dir: Path, dashboard_id: str, change: dict, added: list
         columns = _columns(project_dir, w, edit)
         if columns:
             store.update_widget(conn, dashboard_id, widget_id, columns)
-        lay_out_again |= "size" in edit
     for widget_id in change["remove"]:
         if widget_id in here:
             store.delete_widget(conn, dashboard_id, widget_id)
-            # A page an engineer laid out keeps the places it has.
-            lay_out_again |= not d["apart"] or store.PLACES in d["settings"]
+    if change["remove"]:
+        store.keep_flowing(conn, d)
     ids = {}
     for item in added:
         if item["id"] in instead:
@@ -330,17 +355,25 @@ def _write(conn, project_dir: Path, dashboard_id: str, change: dict, added: list
             continue
         now = store.in_simple_view(store.load_dashboard(conn, dashboard_id))
         ids[item["id"]] = store.add_answer(conn, now, item["answer"], form=item["form"], size=item["size"], step=item["step"],
-                                              rows=item.get("rows"), settings=item.get("look"))
+                                              rows=item.get("rows"), settings=item.get("look"), beside=list(ids.values()))
+    for ref, text in (change.get("texts") or {}).items():
+        now = store.in_simple_view(store.load_dashboard(conn, dashboard_id))
+        ids[ref] = store.add_widget(conn, now, store.text_line(text), beside=[])
 
-    now = {**store.in_simple_view(store.load_dashboard(conn, dashboard_id)), "apart": d["apart"]}
-    standing = {w["id"]: w for w in store.in_reading_order(now)}
     for widget_id, edit in change["edits"].items():
-        if widget_id in standing and "size" in edit:
-            place = standing[widget_id]["position"]
-            standing[widget_id]["position"] = {**place, "w": forms.WIDTH[edit["size"]]}
-    order = store.placed(list(standing), [ids.get(i, i) for i in change["order"]])
-    if lay_out_again or order != list(standing):
-        store.arrange(conn, now, [standing[i] for i in order])
+        if "size" not in edit or widget_id not in here or widget_id in change["remove"]:
+            continue
+        now, width = store.in_simple_view(store.load_dashboard(conn, dashboard_id)), forms.WIDTH[edit["size"]]
+        if now["arranged"]:
+            store.resize(conn, now, widget_id, w=width)
+        else:
+            order = store.in_reading_order(now)
+            for w in order:
+                w["position"] = {**w["position"], "w": width} if w["id"] == widget_id else w["position"]
+            store.save_order(conn, dashboard_id, order, layout.pages_of(now))
+    # What came last without being asked for elsewhere already stands there.
+    now = store.in_simple_view(store.load_dashboard(conn, dashboard_id))
+    store.reorder(conn, now, [ids.get(i, i) for i in change["order"]])
 
     if change["title"]:
         store.rename(conn, dashboard_id, change["title"])
@@ -386,6 +419,8 @@ def _columns(project_dir: Path, widget: dict, edit: dict) -> dict:
         config = store.with_step(config, answer, edit["step"])
     if answer and "rows" in edit:
         config = store.with_rows(config, edit["rows"])
+    if "text" in edit and widget.get("widget_type") == "text":
+        config = {**config, "content": edit["text"]}
     if "look" in edit:
         config = look.merged(config, edit["look"])
     if config != was:

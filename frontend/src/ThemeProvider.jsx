@@ -24,6 +24,12 @@ export function applyTheme(colorId, fontId) {
   root.style.setProperty("color-scheme", composed.dark ? "dark" : "light");
 }
 
+/** The theme of somebody who has chosen none here: light where the simple view is light, so that the two look alike. */
+function firstTheme() {
+  const chosen = localStorage.getItem("havn_simple_theme");
+  return chosen === "light" ? "havn-light" : DEFAULT_COLOR_THEME;
+}
+
 export default function ThemeProvider({ children }) {
   const [colorThemeId, setColorThemeId] = useState(() => {
     // Migrate from old single-theme storage
@@ -31,7 +37,7 @@ export default function ThemeProvider({ children }) {
     const saved = localStorage.getItem("havn_color_theme");
     // A name no theme has (an old or hand-edited value) would dress the page
     // and the editor differently.
-    return [saved, legacy].find((id) => id && COLOR_THEMES[id]) || DEFAULT_COLOR_THEME;
+    return [saved, legacy].find((id) => id && COLOR_THEMES[id]) || firstTheme();
   });
 
   const [fontThemeId, setFontThemeId] = useState(() => {

@@ -6,9 +6,9 @@ import { PHONE_QUERY } from "./usePhone";
 const isThere = (hint) => !!hint.target && !!document.querySelector(hint.target)?.getBoundingClientRect().height;
 
 /**
- * The tip for what is being done now, on a line of its own at the foot of the
- * page. It lies on top of nothing, and is not there on a phone, whose page has
- * no line to spare. One without an action only explains its target, so it
+ * The tip for what is being done now, in the line over the output, which is
+ * there already: nothing moves when it comes. It is not there on a phone,
+ * whose page has no line to spare. One without an action only explains its target, so it
  * stays away where that is not shown.
  *
  * Nothing moves under the hand of who is working: a tip comes when a page has just been opened, and goes when it is
@@ -61,7 +61,7 @@ export default function Hint({ onNavigate, page }) {
 
   return (
     <div role="status" style={styles.line}>
-      <p style={styles.text}><strong style={styles.lead}>Tip</strong> {shown.text}</p>
+      <p style={styles.text} title={shown.text}><strong style={styles.lead}>Tip</strong> {shown.text}</p>
       {shown.action?.label && (
         <button onClick={handleAction} style={styles.primaryBtn}>
           {shown.action.label}
@@ -73,24 +73,19 @@ export default function Hint({ onNavigate, page }) {
   );
 }
 
-const button = { flexShrink: 0, padding: "3px 10px", borderRadius: "var(--havn-radius, 4px)", cursor: "pointer", fontSize: "11px", whiteSpace: "nowrap" };
+const button = { flexShrink: 0, padding: "1px 8px", borderRadius: "var(--havn-radius, 4px)", cursor: "pointer", fontSize: "11px", whiteSpace: "nowrap" };
 const styles = {
-  line: {
-    flexShrink: 0,
-    display: "flex",
-    alignItems: "center",
-    gap: "8px",
-    padding: "5px 12px",
-    background: "var(--havn-bg-secondary)",
-    borderTop: "1px solid var(--havn-border)",
-  },
+  line: { flex: "1 1 auto", minWidth: 0, display: "flex", alignItems: "center", gap: 8, margin: "-4px 0", fontWeight: 400 },
   lead: { color: "var(--havn-accent)", marginRight: 4 },
   text: {
     flex: 1,
     minWidth: 0,
     margin: 0,
     fontSize: "12px",
-    lineHeight: 1.4,
+    lineHeight: "18px",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
     color: "var(--havn-text-secondary)",
   },
   primaryBtn: { ...button, background: "var(--havn-accent)", border: "none", color: "var(--havn-bg)", fontWeight: 600 },

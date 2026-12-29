@@ -17,6 +17,7 @@ from typing import Any, TypeVar
 
 import duckdb
 
+from havn.engine.dashboards import layout
 from havn.engine.dashboards.forms import (
     GRID_COLUMNS,
     HEIGHT,
@@ -38,12 +39,15 @@ MAX_TITLE = 80
 #: More than this on one page is a report, and slow to open.
 MAX_ANSWER_TILES = 100
 
+#: In a dashboard's settings: who has checked its numbers, and when (:mod:`.signed`).
+CHECKED = "checked"
+
 #: How often a write is tried when someone else is writing to the same dashboard, and the wait between.
 ATTEMPTS, PAUSE_S = 5, 0.1
 
 #: Widgets taken away in the simple view, with the place each had, until they are put back or as many again have been.
 MOST_TAKEN = 200
-_taken: OrderedDict[tuple[str, str], tuple[dict, int]] = OrderedDict()
+_taken: OrderedDict[tuple[str, str], tuple[dict, int, dict]] = OrderedDict()
 
 _T = TypeVar("_T")
 _REF_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,119}")
@@ -140,6 +144,9 @@ def create(conn: duckdb.DuckDBPyConnection, name: str, *, user: str, description
 
     One that was deleted comes back ``as_id``, and its widgets with the ids they had.
     """
+    if isinstance(settings, dict) and not as_id:
+        # Who has checked the numbers of another dashboard has not checked these.
+        settings = {k: v for k, v in settings.items() if k != CHECKED}
     columns, values = ["name", "description", "created_by", "updated_by"], [name, description, user, user]
     for column, value in (("layout", layout), ("filters", filters), ("settings", settings)):
         if value is not None:
@@ -215,6 +222,15 @@ def delete(conn: duckdb.DuckDBPyConnection, dashboard_id: str, user: str = "", a
     conn.execute("DELETE FROM _havn.dashboards WHERE id = ?", [dashboard_id])
     delete_shares_for_dashboard(conn, dashboard_id)
     disable_reports_for_dashboard(conn, dashboard_id)
+
+
+def update_about(conn: duckdb.DuckDBPyConnection, dashboard_id: str, changes: dict) -> None:
+    """Set the description or the filters of a dashboard."""
+    for column, value in changes.items():
+        if column not in ("description", "filters"):
+            raise DashboardError(f"unknown dashboard field: {column}")
+        conn.execute(f"UPDATE _havn.dashboards SET {column} = ? WHERE id = ?",
+                     [json.dumps(value) if column == "filters" else value, dashboard_id])
 
 
 def update_settings(conn: duckdb.DuckDBPyConnection, dashboard_id: str, changes: dict) -> None:
@@ -295,13 +311,13 @@ def front_of(dashboards: list[dict], answers: set[str], today: date | None = Non
 
 
 #: What the simple view keeps in a dashboard's settings, and the engineer view's editor knows nothing about.
-OWN_SETTINGS = ("simple", "simple_places", "own_colours", "front", FRONT_DATES, "theme", "suggestions")
+OWN_SETTINGS = (CHECKED, "simple", "simple_places", layout.ARRANGED, "own_colours", "front", FRONT_DATES, "theme", "suggestions")
 
 
 def saved_settings(conn: duckdb.DuckDBPyConnection, dashboard_id: str, settings: dict) -> dict:
     """``settings`` as the editor sends them, with what the simple view has there and the editor left out."""
     d = load_dashboard(conn, dashboard_id)
-    return {**{k: v for k, v in (d["settings"] if d else {}).items() if k in OWN_SETTINGS}, **settings}
+    return {**{k: v for k, v in (d["settings"] if d else {}).items() if k in OWN_SETTINGS}, **{k: v for k, v in settings.items() if k != CHECKED}}
 
 
 # ---------------------------------------------------------------------------
@@ -331,103 +347,154 @@ def rename(conn: duckdb.DuckDBPyConnection, dashboard_id: str, title: Any) -> No
     conn.execute("UPDATE _havn.dashboards SET name = ? WHERE id = ?", [clean_title(title), dashboard_id])
 
 
-def _page(widget: dict) -> str:
-    return str((widget.get("config") or {}).get("page_id") or "")
-
-
-def _num(position: dict, key: str, default: int) -> int:
-    try:
-        return max(1, int(position.get(key) or default))
-    except (TypeError, ValueError):
-        return default
-
-
 def in_reading_order(d: dict) -> list[dict]:
     """The widgets as a person reads them: page by page, rows from the top, each from the left."""
-    pages = {str(p.get("id")): i for i, p in enumerate((d.get("settings") or {}).get("pages") or []) if isinstance(p, dict)}
-    return sorted(d["widgets"], key=lambda w: (pages.get(_page(w), 0), _num(w["position"], "y", 1),
-                                               _num(w["position"], "x", 1), w.get("sort_order") or 0))
+    return layout.in_reading_order(d)
 
 
-def lay_out(widgets: list[dict]) -> dict[str, dict]:
+def lay_out(widgets: list[dict], pages: list[dict] | None = None) -> dict[str, dict]:
     """Positions that put ``widgets`` one after another, each with the size it has: ``{id: position}``."""
-    out: dict[str, dict] = {}
-    at: dict[str, tuple[int, int, int]] = {}
-    # A widget without a page stands on the first one.
-    first = next((p for w in widgets if (p := _page(w))), "")
-    for w in widgets:
-        width = min(GRID_COLUMNS, _num(w["position"], "w", WIDTH["small"]))
-        height = _num(w["position"], "h", 5)
-        page = _page(w) or first
-        x, y, tallest = at.get(page, (1, 1, 0))
-        if x + width - 1 > GRID_COLUMNS:
-            x, y, tallest = 1, y + tallest, 0
-        out[w["id"]] = {"x": x, "y": y, "w": width, "h": height}
-        at[page] = (x + width, y, max(tallest, height))
-    return out
+    return layout.one_after_another(widgets, pages or [layout.MAIN])
 
 
-def place_after(d: dict, width: int, height: int) -> dict:
-    """The next free place on the first page: beside the last tile when there is room, else below everything."""
-    pages = (d.get("settings") or {}).get("pages") or []
-    first = str(pages[0].get("id")) if pages and isinstance(pages[0], dict) else ""
-    boxes = [{k: _num(w["position"], k, 1) for k in ("x", "y", "w", "h")}
-             for w in d["widgets"] if _page(w) in ("", first)]
-    if not boxes:
-        return {"x": 1, "y": 1, "w": width, "h": height}
-    last_row = max(b["y"] for b in boxes)
-    x = max(b["x"] + b["w"] for b in boxes if b["y"] + b["h"] > last_row)
-    if x + width - 1 <= GRID_COLUMNS:
-        return {"x": x, "y": last_row, "w": width, "h": height}
-    return {"x": 1, "y": max(b["y"] + b["h"] for b in boxes), "w": width, "h": height}
-
-
-#: Where the tiles lie in the simple view, once somebody there has moved one on a page that was laid out by hand:
+#: Where the tiles lie in the simple view of a dashboard that has an arrangement of its own there:
 #: ``{widget id: position}`` in the dashboard's settings. What is on it is the same in both views.
 PLACES = "simple_places"
 
 
-def by_hand(d: dict) -> bool:
-    """Whether somebody arranged the page: its places are not the ones the simple view would give."""
-    places = lay_out(in_reading_order(d))
+def arranged(d: dict) -> bool:
+    """Whether somebody has arranged the dashboard, so that each widget has a place, and not only an order."""
+    said = (d.get("settings") or {}).get(layout.ARRANGED)
+    if isinstance(said, bool):
+        return said
+    # Made before that was written: its places are not the ones that follow from the order.
+    places = lay_out(in_reading_order(d), layout.pages_of(d))
     return not (d.get("settings") or {}).get("simple") or any(
-        {k: _num(w["position"], k, 1) for k in ("x", "y", "w", "h")} != places[w["id"]] for w in d["widgets"])
+        {k: layout.number(w["position"], k, 1) for k in ("x", "y", "w", "h")} != places[w["id"]] for w in d["widgets"])
 
 
 def in_simple_view(d: dict | None) -> dict | None:
-    """``d`` as the simple view has it: with its own places when it has some, else the engineer view's.
+    """``d`` as the simple view has it: what stands on a page, where it stands in both views, or at its own places
+    here when it has some.
 
-    ``apart`` says that a move here is kept here.
+    ``arranged`` as :func:`arranged` says, and ``apart`` that a move here is kept here.
     """
     if d is None:
         return None
     own = (d.get("settings") or {}).get(PLACES)
     if not isinstance(own, dict) or not any(w["id"] in own for w in d["widgets"]):
         own = None  # none of its own, or those of the dashboard this is a copy of
-    out = {**d, "apart": own is not None or by_hand(d)}
+    widgets = layout.on_pages(d)
+    out = {**d, "widgets": widgets, "apart": own is not None, "arranged": own is not None or arranged(d)}
     if own is None:
         return out
-    known = [{**w, "position": own[w["id"]]} for w in d["widgets"] if isinstance(own.get(w["id"]), dict)]
-    for w in in_reading_order({**d, "widgets": [w for w in d["widgets"] if not isinstance(own.get(w["id"]), dict)]}):
+    pages = layout.pages_of(d)
+    known = [{**w, "position": own[w["id"]]} for w in widgets if isinstance(own.get(w["id"]), dict)]
+    for w in in_reading_order({**d, "widgets": [w for w in widgets if not isinstance(own.get(w["id"]), dict)]}):
         # Put there in the engineer view since.
-        size = w["position"]
-        known.append({**w, "position": place_after({**d, "widgets": known}, _num(size, "w", WIDTH["small"]), _num(size, "h", 5))})
+        size, page = layout.box(w["position"]), layout.page_of(w, pages)
+        known.append({**w, "position": layout.at_the_end([v["position"] for v in known if layout.page_of(v, pages) == page], size["w"], size["h"])})
     return {**out, "widgets": known}
 
 
-def arrange(conn: duckdb.DuckDBPyConnection, d: dict, widgets: list[dict]) -> None:
-    """Lay the widgets of ``d``, from :func:`in_simple_view`, out in the order given. A page made by hand is left as it is there."""
+def _shown(d: dict, shown: dict | None) -> dict[str, dict]:
+    """Where each widget of ``d``, from :func:`in_simple_view`, stands: its place, or the one the screen gave it.
+
+    ``shown`` is where the caller's screen had them, for a dashboard that nobody has arranged.
+    """
+    if d["arranged"]:
+        return {w["id"]: layout.box(w["position"]) for w in d["widgets"]}
+    usual = layout.as_shown(in_reading_order(d), layout.pages_of(d))
+    if isinstance(shown, dict) and all(isinstance(shown.get(k), dict) for k in usual):
+        return {k: layout.box(shown[k]) for k in usual}
+    return usual
+
+
+def _on_the_page(d: dict, places: dict[str, dict], widget_id: str) -> tuple[dict[str, dict], frozenset[str]]:
+    """The places on the page ``widget_id`` is on, and which of the widgets there are locked. KeyError when it is on none."""
+    pages = layout.pages_of(d)
+    page = {w["id"]: layout.page_of(w, pages) for w in d["widgets"]}
+    return ({k: p for k, p in places.items() if page[k] == page[widget_id]},
+            frozenset(w["id"] for w in d["widgets"] if (w.get("config") or {}).get("locked")))
+
+
+def save_places(conn: duckdb.DuckDBPyConnection, d: dict, places: dict[str, dict]) -> None:
+    """Write where the widgets of ``d``, from :func:`in_simple_view`, stand: in both views, or here alone when ``apart``."""
     if d.get("apart"):
-        update_settings(conn, d["id"], {PLACES: lay_out(widgets)})
+        own = {w["id"]: w["position"] for w in d["widgets"]}
+        update_settings(conn, d["id"], {PLACES: {**own, **places}})
+        return
+    was = {w["id"]: w["position"] for w in d["widgets"]}
+    for widget_id, place in places.items():
+        if widget_id in was and was[widget_id] != place:
+            update_widget(conn, d["id"], widget_id, {"position": place})
+    if (d.get("settings") or {}).get(layout.ARRANGED) is not True:
+        update_settings(conn, d["id"], {layout.ARRANGED: True})
+
+
+def move(conn: duckdb.DuckDBPyConnection, d: dict, widget_id: str, *, to: dict | None = None, index: int | None = None,
+         shown: dict | None = None) -> None:
+    """Put one widget at the place ``to``, or as number ``index`` in the reading order of its page. What lies in the way
+    moves down; nothing gets another size. ``d`` is from :func:`in_simple_view`. KeyError when it is not there."""
+    places = _shown(d, shown)
+    page, locked = _on_the_page(d, places, widget_id)
+    now = layout.put(page, widget_id, {**places[widget_id], **to}, locked) if to else layout.moved_to(page, widget_id, index or 0, locked)
+    if now != page:
+        save_places(conn, d, {**places, **now})
+
+
+def resize(conn: duckdb.DuckDBPyConnection, d: dict, widget_id: str, *, w: int | None = None, h: int | None = None,
+           shown: dict | None = None) -> None:
+    """Give one widget another width or height, as :func:`.layout.resized` says."""
+    places = _shown(d, shown)
+    page, locked = _on_the_page(d, places, widget_id)
+    at = places[widget_id]
+    now = layout.resized(page, widget_id, w or at["w"], h or at["h"], locked)
+    if now != page:
+        save_places(conn, d, {**places, **now})
+
+
+def to_page(conn: duckdb.DuckDBPyConnection, d: dict, widget_id: str, page_id: str, shown: dict | None = None) -> dict:
+    """Put one widget last on another page; returns the dashboard as :func:`in_simple_view` has it then.
+
+    ``widget_id`` may stand on no page at all. KeyError when there is no such widget or page.
+    """
+    stored = load_dashboard(conn, d["id"])
+    pages = layout.pages_of(stored)
+    widget = next(w for w in [*stored["widgets"], {"id": None}] if w["id"] in (widget_id, None))
+    if widget["id"] is None or not any(p["id"] == page_id for p in pages):
+        raise KeyError(widget_id)
+    if layout.page_of(widget, pages) == page_id:
+        return in_simple_view(stored)
+    places = _shown(d, shown)
+    size = places.get(widget_id) or layout.box(widget["position"])
+    there = [places[w["id"]] for w in d["widgets"] if layout.page_of(w, pages) == page_id]
+    update_widget(conn, d["id"], widget_id, {"config": {**(widget.get("config") or {}), "page_id": page_id}})
+    if d["arranged"]:
+        save_places(conn, {**d, "widgets": [*(w for w in d["widgets"] if w["id"] != widget_id), widget]},
+                    {**places, widget_id: layout.at_the_end(there, size["w"], size["h"])})
     else:
-        save_order(conn, d["id"], widgets)
+        now = load_dashboard(conn, d["id"])
+        rest = [w for w in in_reading_order(now) if w["id"] != widget_id]
+        save_order(conn, d["id"], [*rest, next(w for w in now["widgets"] if w["id"] == widget_id)], pages)
+    return in_simple_view(load_dashboard(conn, d["id"]))
 
 
-def save_order(conn: duckdb.DuckDBPyConnection, dashboard_id: str, widgets: list[dict]) -> None:
-    """Lay ``widgets`` out again in the order given."""
-    places = lay_out(widgets)
+def own_arrangement(conn: duckdb.DuckDBPyConnection, d: dict, on: bool, shown: dict | None = None) -> None:
+    """Let the simple view have its own places, that begin as they are now, or give them up for the ones both views have."""
+    if on == d["apart"]:
+        return
+    update_settings(conn, d["id"], {PLACES: _shown(d, shown) if on else None})
+
+
+def save_order(conn: duckdb.DuckDBPyConnection, dashboard_id: str, widgets: list[dict], pages: list[dict] | None = None) -> None:
+    """Lay ``widgets`` of a dashboard nobody has arranged out in the order given."""
+    places = lay_out(widgets, pages)
     for i, w in enumerate(widgets):
         update_widget(conn, dashboard_id, w["id"], {"position": places[w["id"]], "sort_order": i})
+    d = load_dashboard(conn, dashboard_id)
+    if d["settings"].get(layout.ARRANGED) is not False:
+        update_settings(conn, dashboard_id, {layout.ARRANGED: False})
 
 
 def placed(was: list[str], order: list[str]) -> list[str]:
@@ -441,39 +508,85 @@ def placed(was: list[str], order: list[str]) -> list[str]:
 
 
 def reorder(conn: duckdb.DuckDBPyConnection, d: dict, order: list[str]) -> None:
-    """Put the widgets in ``order``, as :func:`placed` reads it."""
+    """Put the widgets in ``order``, as :func:`placed` reads it. ``d`` is from :func:`in_simple_view`."""
     was = {w["id"]: w for w in in_reading_order(d)}
     now = placed(list(was), order)
-    if now != list(was):
-        arrange(conn, d, [was[i] for i in now])
+    if now == list(was):
+        return
+    pages = layout.pages_of(d)
+    if not d["arranged"]:
+        save_order(conn, d["id"], [was[i] for i in now], pages)
+        return
+    places = _shown(d, None)
+    for page in pages:
+        want = [i for i in now if layout.page_of(was[i], pages) == page["id"]]
+        on, locked = {i: places[i] for i in want}, _locked(d)
+        have = sorted(on, key=lambda k: (on[k]["y"], on[k]["x"]))
+        if one := _one_moved(have, want):
+            on = layout.moved_to(on, one, want.index(one), locked)
+        else:
+            for n, i in enumerate(want):
+                on = layout.moved_to(on, i, n, locked)
+        places.update(on)
+    save_places(conn, d, places)
+
+
+def _locked(d: dict) -> frozenset[str]:
+    return frozenset(w["id"] for w in d["widgets"] if (w.get("config") or {}).get("locked"))
+
+
+def _one_moved(have: list[str], want: list[str]) -> str | None:
+    """The one whose move alone makes ``want`` of ``have``."""
+    return next((i for i in have if have.index(i) != want.index(i) and [k for k in have if k != i] == [k for k in want if k != i]), None)
 
 
 def take_away(conn: duckdb.DuckDBPyConnection, d: dict, widget_id: str) -> None:
-    """Delete a widget and remember it for :func:`put_back`. The others move together, except on a page made by hand."""
+    """Delete a widget and remember it for :func:`put_back`. The others stay where they are; on a dashboard nobody has
+    arranged they move together."""
     order = in_reading_order(d)
     at = next((i for i, w in enumerate(order) if w["id"] == widget_id), None)
     if at is None:
         raise KeyError(widget_id)
     taken = next(w for w in load_dashboard(conn, d["id"])["widgets"] if w["id"] == widget_id)
     delete_widget(conn, d["id"], widget_id)
-    if not d.get("apart") or d["settings"].get(PLACES):
-        arrange(conn, d, order[:at] + order[at + 1:])
-    _taken[(d["id"], widget_id)] = (taken, at)
+    keep_flowing(conn, d)
+    _taken[(d["id"], widget_id)] = (taken, at, order[at]["position"])
     while len(_taken) > MOST_TAKEN:
         _taken.popitem(last=False)
 
 
 def put_back(conn: duckdb.DuckDBPyConnection, d: dict, widget_id: str) -> None:
     """Undo :func:`take_away`: the widget as it was, where it stood. KeyError when it is no longer remembered."""
-    widget, at = _taken[(d["id"], widget_id)]
+    widget, at, stood = _taken[(d["id"], widget_id)]
     if source_of(widget) == "answer" and sum(source_of(w) == "answer" for w in d["widgets"]) >= MAX_ANSWER_TILES:
         raise DashboardError(f"a dashboard holds at most {MAX_ANSWER_TILES} answers")
     insert_widget(conn, d["id"], widget, as_id=widget_id)
-    if not d.get("apart") or d["settings"].get(PLACES):
+    if not d["arranged"]:
         order = in_reading_order(d)
         order.insert(at, widget)
-        arrange(conn, d, order)
+        save_order(conn, d["id"], order, layout.pages_of(d))
+    else:
+        # What has come to its place since moves down.
+        now = in_simple_view(load_dashboard(conn, d["id"]))
+        places = {**_shown(now, None), widget_id: layout.box(stood)}
+        page, locked = _on_the_page(now, places, widget_id)
+        save_places(conn, now, {**places, **layout.put(page, widget_id, stood, locked)})
     del _taken[(d["id"], widget_id)]
+
+
+def delete_page(conn: duckdb.DuckDBPyConnection, dashboard_id: str, page_id: str) -> int:
+    """Take a page away with everything on it; returns how many widgets that was. KeyError when there is no such page."""
+    d = load_dashboard(conn, dashboard_id)
+    pages = layout.pages_of(d)
+    if not any(p["id"] == page_id for p in pages):
+        raise KeyError(page_id)
+    if len(pages) < 2:
+        raise DashboardError("a dashboard has at least one page")
+    gone = [w["id"] for w in d["widgets"] if layout.page_of(w, pages) == page_id]
+    for widget_id in gone:
+        delete_widget(conn, dashboard_id, widget_id)
+    update_settings(conn, dashboard_id, {"pages": [p for p in d["settings"]["pages"] if str(p.get("id")) != page_id]})
+    return len(gone)
 
 
 def with_step(config: dict, answer: dict, step: Any) -> dict:
@@ -492,6 +605,13 @@ def with_along(config: dict, along: int) -> dict:
     """``config`` with the number of names along the axis of a chart that also splits them; 0 leaves it to the question."""
     kept = {k: v for k, v in config.items() if k != "along"}
     return {**kept, "along": min(along, MAX_ROWS)} if along > 0 else kept
+
+
+def text_line(text: str) -> dict:
+    """A widget with a few words across the page."""
+    widget = still_widget(text, None)
+    lines = sum(1 + len(line) // 110 for line in text.splitlines())
+    return {**widget, "position": {**widget["position"], "w": WIDTH["full"], "h": min(1 + (lines + 1) // 3, 6)}}
 
 
 def still_widget(text: str | None, picture: str | None, title: str = "") -> dict:
@@ -519,7 +639,7 @@ def answer_widget(answer: dict, form: Any = None, size: Any = None, title: str =
 def create_from_answers(conn: duckdb.DuckDBPyConnection, title: Any, widgets: list[dict], *, user: str,
                         settings: dict | None = None) -> str:
     """A dashboard of ``widgets`` laid out in order, under a free name."""
-    if len(widgets) > MAX_ANSWER_TILES:
+    if sum(w["source"] == "answer" for w in widgets) > MAX_ANSWER_TILES:
         raise DashboardError(f"a dashboard holds at most {MAX_ANSWER_TILES} answers")
     numbered = [{**w, "id": str(i), "sort_order": i} for i, w in enumerate(widgets)]
     places = lay_out(numbered)
@@ -528,30 +648,83 @@ def create_from_answers(conn: duckdb.DuckDBPyConnection, title: Any, widgets: li
 
 
 def add_answer(conn: duckdb.DuckDBPyConnection, d: dict, answer: dict, *, form: Any = None, size: Any = None,
-               title: str = "", at: int | None = None, step: Any = None, rows: Any = None, settings: dict | None = None) -> str:
+               title: str = "", at: int | None = None, step: Any = None, rows: Any = None, settings: dict | None = None,
+               page: str | None = None, beside: list[str] | None = None) -> str:
     """Put ``answer`` on the dashboard, last or at position ``at``; returns the widget's id."""
     if sum(source_of(w) == "answer" for w in d["widgets"]) >= MAX_ANSWER_TILES:
         raise DashboardError(f"a dashboard holds at most {MAX_ANSWER_TILES} answers")
     from havn.engine.dashboards import look
 
     settings = look.merged(look.of_board(d["widgets"], answer, fit_form(answer, form)), settings or {})
-    return add_widget(conn, d, answer_widget(answer, form, size, title, step, rows, settings), at)
+    widget = answer_widget(answer, form, size, title, step, rows, settings)
+    if d["arranged"] and size not in WIDTH and widget["widget_type"] != "kpi":
+        widget["position"]["w"] = GRID_COLUMNS
+    return add_widget(conn, d, widget, at, page=page, beside=beside)
 
 
-def add_widget(conn: duckdb.DuckDBPyConnection, d: dict, widget: dict, at: int | None = None) -> str:
-    """Put ``widget`` on the dashboard, last or at position ``at``; returns its id."""
-    # A free place in both arrangements: nothing is laid over what somebody has put there.
+def add_widget(conn: duckdb.DuckDBPyConnection, d: dict, widget: dict, at: int | None = None, *, page: str | None = None,
+               beside: list[str] | None = None) -> str:
+    """Put ``widget`` last on ``page``, the first one when it is not said, or at position ``at``; returns its id.
+
+    On a dashboard somebody has arranged it comes in a row of its own at the end, on top of nothing and moving nothing,
+    or next to ``beside``, the ones that were added together with it. ``d`` is from :func:`in_simple_view`.
+    """
+    pages = layout.pages_of(d)
+    page = page if any(p["id"] == page for p in pages) else pages[0]["id"]
+    if (d["settings"].get("pages") or []) and not (widget.get("config") or {}).get("page_id"):
+        widget["config"] = {**(widget.get("config") or {}), "page_id": page}
     stored = load_dashboard(conn, d["id"]) or d
-    size = widget["position"]
-    widget["position"] = place_after(stored, size["w"], size["h"])
-    pages = d["settings"].get("pages") or []
-    if pages and isinstance(pages[0], dict) and pages[0].get("id"):
-        widget["config"] = {**widget["config"], "page_id": pages[0]["id"]}
-    widget["sort_order"] = max((w.get("sort_order") or 0 for w in d["widgets"]), default=-1) + 1
+    size = layout.box(widget["position"])
+    if beside is None and widget.get("widget_type") == "kpi":
+        # A number may stand beside the numbers the page ends with.
+        here = [w for w in in_reading_order(d) if layout.page_of(w, pages) == page]
+        beside = [here[-1]["id"]] if here and here[-1].get("widget_type") == "kpi" else None
+
+    def free(widgets: list[dict]) -> dict:
+        here = {w["id"]: layout.box(w["position"]) for w in widgets if layout.page_of(w, pages) == page}
+        return layout.at_the_end(list(here.values()), size["w"], size["h"], [here[i] for i in beside or [] if i in here])
+
+    widget["position"] = free(stored["widgets"])
+    widget["sort_order"] = max((w.get("sort_order") or 0 for w in stored["widgets"]), default=-1) + 1
     widget["id"], _ = insert_widget(conn, d["id"], widget)
-    if at is not None and at < len(d["widgets"]):
+    if not d["arranged"]:
         order = in_reading_order(d)
-        order.insert(at, widget)
-        arrange(conn, d, order)
+        order.insert(len(order) if at is None else at, widget)
+        save_order(conn, d["id"], in_reading_order({**d, "widgets": order}) if at is None and len(pages) > 1 else order, pages)
+    elif d["apart"]:
+        update_settings(conn, d["id"], {PLACES: {**{w["id"]: w["position"] for w in d["widgets"]}, widget["id"]: free(d["widgets"])}})
+    if d["arranged"] and at is not None:
+        now = in_simple_view(load_dashboard(conn, d["id"]))
+        on = [w["id"] for w in in_reading_order(now) if layout.page_of(w, pages) == page]
+        if at < len(on) - 1:
+            move(conn, now, widget["id"], index=at)
     touch(conn, d["id"])
     return widget["id"]
+
+
+def now_arranged(conn: duckdb.DuckDBPyConnection, was: dict) -> None:
+    """After somebody has put a widget where they want it: ``was`` is the dashboard before that."""
+    if (was.get("settings") or {}).get(layout.ARRANGED) is not True:
+        update_settings(conn, was["id"], {layout.ARRANGED: True})
+
+
+def keep_flowing(conn: duckdb.DuckDBPyConnection, was: dict | None) -> None:
+    """After widgets have come or gone: ``was`` is the dashboard before that.
+
+    One nobody had arranged still is not. In one that was, the others stay, and rows that hold nothing any more are closed.
+    """
+    if was is None or (now := load_dashboard(conn, was["id"])) is None:
+        return
+    pages = layout.pages_of(now)
+    if not was.get("arranged", arranged(was)):
+        save_order(conn, was["id"], in_reading_order(now), pages)
+        return
+    now, standing = in_simple_view(now), {w["id"] for w in now["widgets"]}
+    before = in_simple_view(was) if "apart" not in was else was
+    places = {w["id"]: layout.box(w["position"]) for w in now["widgets"]}
+    page = {w["id"]: layout.page_of(w, pages) for w in now["widgets"]}
+    for w in sorted(before["widgets"], key=lambda w: -layout.number(w["position"], "y", 1)):
+        if w["id"] not in standing:
+            here = layout.page_of(w, pages)
+            places.update(layout.closed({k: p for k, p in places.items() if page[k] == here}, layout.box(w["position"])))
+    save_places(conn, now, places)

@@ -575,7 +575,7 @@ export default function PerformancePanel() {
                         <tr key={s.model_path} style={{ cursor: "pointer" }} onClick={() => setModel(s.model_path)}>
                           <td style={st.td}>
                             <button style={st.linkBtn} onClick={(e) => { e.stopPropagation(); setModel(s.model_path); }}>{s.model_path}</button>
-                            <div style={st.dim}>{s.materialized} &middot; {s.builds} build{s.builds === 1 ? "" : "s"}</div>
+                            <div style={st.dim}>{s.removed && "Removed since · "}{s.materialized} &middot; {s.builds} build{s.builds === 1 ? "" : "s"}</div>
                           </td>
                           <td style={{ ...st.td, textAlign: "right", fontWeight: 600, whiteSpace: "nowrap" }}>{fmtMs(s.median_ms)}</td>
                           <td style={st.td}>

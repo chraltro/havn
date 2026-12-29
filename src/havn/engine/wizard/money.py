@@ -30,6 +30,10 @@ _OTHER = set("""units unit_count quantity qty count number no antall stk pieces 
     currency valuta""".split())
 #: What is counted one by one.
 _PIECES = {"units", "quantity", "qty", "antall", "stk", "pieces"}
+#: What stands beside an amount and is one too.
+_BESIDE = set("actual actuals variance difference deviation change diff faktisk virkelig avvik differanse endring forecast target prognose".split())
+#: The same amount in another year, by nothing but its time.
+_ANOTHER_TIME = re.compile(r"(?:last|previous|prior|this|current|forrige|dette|i)[ _](?:year|month|quarter|period|år|fjor|måned|kvartal|periode)|ifjor|fjoråret", re.IGNORECASE)
 _SAID = re.compile(r"\b(?:antall|number of|prosent|percent|dager|days|timer|hours|tusen|thousand|million|andel|share|enheter|units)\b|%", re.IGNORECASE)
 
 
@@ -69,6 +73,17 @@ def _is_amount(column: str, own: str | None) -> bool:
     if words & _OTHER or (words & _CODES) - {str(own or "").lower(), "kr"}:
         return False
     return bool(words & _AMOUNTS) or any(w.endswith(_ENDINGS) for w in words)
+
+
+def amount_column(column: str, currency: str | None, among: list[str] = ()) -> bool:
+    """Whether a column of somebody's own query holds amounts of the project's money, by its name and by the columns it is ``among``."""
+    return _is_amount(column, currency) or (
+        bool(_words(column) & _BESIDE or _ANOTHER_TIME.fullmatch(column)) and not no_amount(column) and not _words(column) & _CODES and any(_is_amount(c, currency) for c in among))
+
+
+def no_amount(column: str) -> bool:
+    """Whether a column is surely something else than money, by its name: a count or a share."""
+    return bool(_SAID.search(column) or _words(column) & _OTHER)
 
 
 def is_money(metric: Any, label: str | None, currency: str | None) -> bool:

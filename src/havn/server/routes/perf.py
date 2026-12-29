@@ -136,6 +136,9 @@ def perf_summary(request: Request, conn: DbConnReadOnlyOptional, days: PageLimit
     except Exception as e:
         logger.debug("Advice failed: %s", e)
     regressions = list_regressions(conn, days=days, limit=30)
+    there = {m.full_name for m in _all_models()}
+    for found in [*slowest, *regressions]:
+        found["removed"] = bool(there) and found["model_path"] not in there
     _perf_shown_to(user, conn, slowest=slowest, regressions=regressions, advice=advice)
     return {
         "slowest": slowest,

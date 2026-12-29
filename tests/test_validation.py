@@ -605,6 +605,10 @@ class TestAmbiguousColumnScope:
         ambiguous = [e for e in self._validate(tmp_path, sql) if "Ambiguous" in e.message]
         assert ambiguous == []
 
+    def test_a_column_a_join_makes_one_of_is_not_ambiguous(self, tmp_path):
+        for join in ("JOIN silver.b USING (person_key)", "NATURAL JOIN silver.b"):
+            assert [e.message for e in self._validate(tmp_path, f"SELECT person_key, amount, note FROM silver.a {join}") if "Ambiguous" in e.message] == []
+
     def test_genuinely_ambiguous_column_is_reported_once(self, tmp_path):
         """A join of two tables sharing the column still warns -- exactly once."""
         sql = (

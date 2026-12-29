@@ -17,7 +17,7 @@ function refusals() {
   return found.map((s) => s.replace(/\{[^{}]*\}/g, "7"));
 }
 // Only the engineer's editor and the project's own files can cause these.
-const NEVER = /^(source must be|source_ref must|Invalid widget_type|unknown widget fields|Not found$|7$|; $)/;
+const NEVER = /^(source must be|source_ref must|Invalid widget_type|unknown widget fields|unknown dashboard field|Not found$|7$|; $)/;
 
 describe("what went wrong", () => {
   it("has a Norwegian sentence for everything the server refuses with", () => {

@@ -55,6 +55,11 @@ p.hv-note { margin: 6px 0 0; font-size: 0.78125rem; color: var(--hv-ink); }
 /* A pie's legend holds its numbers, so all of it is always there. */
 .hv-beside .hv-keys { max-height: none; }
 .hv-keys li { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: calc(1em * var(--hv-scale, 1)); }
+.hv-keys li > button { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.hv-keys li > button:hover .hv-key-name { text-decoration: underline; }
+.hv-keys li > button[aria-pressed="false"] { opacity: 0.55; }
+.hv-keys li > button[aria-pressed="false"] .hv-key-name { text-decoration: line-through; }
+@media print { .hv-keys li:has(> button[aria-pressed="false"]) { display: none; } }
 .hv-key { flex: none; width: 10px; height: 10px; border-radius: 2px; }
 .hv-key-line { height: 3px; border-radius: 2px; }
 .hv-key-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -216,7 +221,7 @@ p.hv-note { margin: 6px 0 0; font-size: 0.78125rem; color: var(--hv-ink); }
 .hv-bars-two .hv-bar-value { text-align: right; }
 .hv-bars .hv-bars-of { margin: 0 0 6px; font-size: 0.84375rem; color: var(--hv-ink); }
 .hv-bar-value { font-variant-numeric: tabular-nums; }
-.hv-bar-track { position: relative; grid-column: 1 / -1; height: var(--hv-bar, 6px); }
+.hv-bar-track { position: relative; grid-column: 1 / -1; height: calc(var(--hv-bar, 6px) * var(--hv-scale, 1)); }
 .hv-bar-track > span { position: absolute; top: 0; height: 100%; min-width: 1px; background: var(--havn-accent); border-radius: 0 3px 3px 0; }
 .hv-bar-track > .hv-bar-below { border-radius: 3px 0 0 3px; opacity: 0.55; }
 .hv-bar-track > .hv-bar-loss { opacity: 1; }
@@ -227,10 +232,12 @@ p.hv-note { margin: 6px 0 0; font-size: 0.78125rem; color: var(--hv-ink); }
 .hv-bars { container-type: inline-size; }
 @container (min-width: 520px) {
   /* One grid for all the rows: tracks of different length could not be compared. */
-  .hv-bars ol { display: grid; grid-template-columns: minmax(0, 210px) 1fr auto; column-gap: 16px; }
-  .hv-bars-two ol { grid-template-columns: minmax(0, 210px) 1fr auto auto; }
-  .hv-bars li { grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 30px; padding: 0; }
-  .hv-bars .hv-bar-track { grid-column: 2; grid-row: 1; height: calc(var(--hv-bar, 6px) * 2); }
+  .hv-bars ol { display: grid; grid-template-columns: minmax(210px, max-content) 1fr auto; column-gap: 16px; }
+  .hv-bars-two ol { grid-template-columns: minmax(210px, max-content) 1fr auto auto; }
+  /* A long name takes the room there is, and no more than a third of the width. */
+  .hv-bar-name { max-width: max(210px, 34cqw); }
+  .hv-bars li { grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: calc(30px * var(--hv-scale, 1)); padding: 0; }
+  .hv-bars .hv-bar-track { grid-column: 2; grid-row: 1; height: calc(var(--hv-bar, 6px) * 2 * var(--hv-scale, 1)); }
   .hv-bars .hv-bar-value { grid-column: 3; text-align: right; }
   .hv-bars .hv-bar-aside { grid-column: 4; }
   .hv-bars .hv-bars-heads { min-height: 0; padding: 0 0 2px; align-items: end; }
@@ -278,3 +285,4 @@ p.hv-note { margin: 6px 0 0; font-size: 0.78125rem; color: var(--hv-ink); }
   .hv-chart { --hv-ink: var(--havn-text); }
   .hv-line { stroke-width: 3.5; }
 }
+.hv-bar-quiet .hv-bar-track > span:first-child { opacity: 0.4; }

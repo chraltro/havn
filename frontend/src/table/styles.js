@@ -31,6 +31,7 @@ export const S = {
   thName: { overflow: "hidden", textOverflow: "ellipsis" },
   // Always in sight, however long the table.
   totals: { position: "sticky", bottom: 0, zIndex: 3 },
+  apart: { flexShrink: 0, padding: "6px 12px", fontSize: 12, lineHeight: 1.4, color: "var(--havn-text-secondary)", borderTop: "1px solid var(--havn-border)" },
   total: { background: "var(--havn-bg)", boxShadow: "inset 0 2px 0 var(--havn-border-light)", fontWeight: 700, cursor: "default" },
   maskIcon: { fontSize: "10px", opacity: 0.7, flexShrink: 0 },
   typeSymbol: { fontSize: "9px", fontWeight: 500, opacity: 0.8 },

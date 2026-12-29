@@ -1,14 +1,37 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { useCopy } from "../context";
 import { moment, monthsIn } from "../format";
+import { agreed } from "../summary";
 import type { ReportContent, ReportSection } from "../types";
 import ChecksList from "./ChecksList";
 import DataTable from "./DataTable";
 import Disclosure from "./Disclosure";
 
+/** Tables of so few columns stand three beside each other on paper, and of so few two. */
+const [NARROW, HALF] = [2, 4];
+/** This many columns have room on a sheet. */
+const FITS = 8;
+
+/** So few rows are never split over two pages. */
+const SHORT = 25;
+
 interface Part {
   section: ReportSection;
   name: string;
+}
+
+/** How many columns of paper a table needs: the class of the box it stands in. */
+const room = ({ section }: Part) => (section.numbers!.columns.length > HALF ? "wide" : section.numbers!.columns.length > NARROW ? "half" : "narrow");
+
+/** The tables in the order of the report, those of the same width that follow each other together. */
+function sheets(parts: Part[]): Part[][] {
+  const out: Part[][] = [];
+  for (const part of parts) {
+    const last = out[out.length - 1];
+    if (last && room(last[0]) === room(part)) last.push(part);
+    else out.push([part]);
+  }
+  return out;
 }
 
 /** On screen behind a line, on paper in full: nothing can be opened there. */
@@ -50,11 +73,16 @@ function About({ report, ready }: { report: ReportContent; ready: boolean }) {
   // Whether there is a budget is known for reports made since they have one.
   if (sections.some((s) => s.budget !== undefined) && !sections.some((s) => s.budget)) lines.push(t("report.no_budget"));
   if (ready && report.later) lines.push(t("report.later", { months: monthsIn(locale, report.later) }));
+  // On paper it is not said under each of the parts.
+  const checks = sections.map((s) => (s.checks_off ? [] : s.checks));
+  const agreeing = checks.flatMap((c, i) => (agreed(c) ? [i + 1] : []));
+  const fine = !agreeing.length || sections.length < 2 ? "" : checks.every((c) => !c.length || agreed(c)) ? t("report.checks_agree", { count: String(checks.reduce((sum, c) => sum + agreed(c), 0)) }) : t("report.checks_agree_in", { parts: agreeing.join(", ") });
   const said = lines.filter(Boolean);
   if (!said.length) return null;
   return (
     <section className="sv-answer sv-together sv-about-all">
       <h2>{t("report.about_all")}</h2>
+      {fine && <p className="sv-small sv-printonly">{fine}</p>}
       {said.map((line) => (
         <p key={line} className="sv-small">
           {line}
@@ -69,6 +97,7 @@ export default function ReportEnd({ report, ready, nameOf }: { report: ReportCon
   const { t } = useCopy();
   const all: Part[] = report.sections.map((section, i) => ({ section, name: nameOf(section, i) }));
   const numbers = all.filter((p) => p.section.numbers?.rows.length);
+  const every = numbers.every((p) => p.section.tile?.form !== "table");
   const checks = report.appendix?.checks ? all.filter((p) => p.section.checks.length) : [];
   return (
     <>
@@ -77,15 +106,22 @@ export default function ReportEnd({ report, ready, nameOf }: { report: ReportCon
         <section className="sv-answer sv-appendix">
           <h2>{t("report.appendix")}</h2>
           {numbers.length > 0 && (
-            <Folded label={t("report.numbers")}>
-              <div className="sv-appendix-numbers">
-                {numbers.map(({ section, name }) => (
-                  <div key={section.slug} className="sv-appendix-part">
+            <Folded label={t(every ? "report.numbers" : "report.numbers_all")}>
+              {sheets(numbers).map((run) => (
+              <div key={run[0].section.slug} className={`sv-appendix-numbers sv-appendix-${room(run[0])}`}>
+                {run.map(({ section, name }) => (
+                  <div
+                    key={section.slug}
+                    className={`sv-appendix-part${section.numbers!.rows.length <= SHORT ? " sv-appendix-short" : ""}`}
+                    // More columns than a sheet is wide: all of them, in smaller letters.
+                    style={{ "--sv-fit": Math.min(1, FITS / section.numbers!.columns.length) } as CSSProperties}
+                  >
                     <h4>{name}</h4>
                     <DataTable still printed amounts={section.look?.amounts} table={section.numbers!} label={name} />
                   </div>
                 ))}
               </div>
+              ))}
             </Folded>
           )}
           {checks.length > 0 && (

@@ -19,6 +19,7 @@ import { copyText } from "./clipboard";
 import { NobodyIsTold, channelNames } from "./orchestration/JobFormFields";
 import { accountProblem } from "./LoginPage";
 import { clockText } from "./timeAgo";
+import LooksPanel from "./looks/LooksPanel";
 
 function ThemeSection() {
   const { colorThemeId, fontThemeId, setColorThemeId, setFontThemeId } = useTheme();
@@ -104,6 +105,9 @@ function ThemeSection() {
           );
         })}
       </div>
+
+      <h3 style={{ ...sec.heading, marginTop: "24px" }}>Dashboards and reports</h3>
+      <LooksPanel />
     </div>
   );
 }
@@ -293,6 +297,7 @@ function NoPython({ checked, label, onChange }) {
 }
 
 function UsersSection({ showConfirm }) {
+  const signInOn = useSignInOn();
   const [users, setUsers] = useState([]);
   const [newUser, setNewUser] = useState("");
   const [newPass, setNewPass] = useState("");
@@ -373,7 +378,7 @@ function UsersSection({ showConfirm }) {
         A <strong>viewer</strong> sees answers and dashboards. An <strong>editor</strong> also asks questions, builds and runs.
         An <strong>admin</strong> can do all of that, connect data sources, and invite others.
         An editor who cannot run Python builds models in SQL, and masks hold for that person everywhere.
-        Enable auth with <code style={sec.code}>havn serve --auth</code>.
+        {!signInOn && <>People sign in when havn is started with <code style={sec.code}>havn serve --auth</code>.</>}
       </p>
       {error && <p style={{ color: "var(--havn-red)", fontSize: "12px", margin: "4px 0" }}>{error}</p>}
       {told && <p role="status" style={{ fontSize: 13, margin: "4px 0" }}>{told}</p>}

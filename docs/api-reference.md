@@ -371,7 +371,7 @@ See [Dashboards and Sharing](dashboards-sharing.md).
 | GET | `/api/dashboards/templates` | read | Dashboards marked as templates |
 | POST | `/api/dashboards/import` | write | Make one from an export. Body: `dashboard`, `widgets` |
 | GET | `/api/dashboards/{dashboard_id}` | read | One dashboard with its widgets |
-| PUT | `/api/dashboards/{dashboard_id}` | write | Change `name`, `description`, `layout`, `filters`, `settings` or `is_template` |
+| PUT | `/api/dashboards/{dashboard_id}` | write | Change `name`, `description`, `layout`, `filters`, `settings` or `is_template`. A filter has `start`, `shown` (`menu`, `buttons`, `list`, `slider`), and `place` (`page` or `strip`) with `page_id?`; `ignored_by` lists the widgets that do not follow it |
 | DELETE | `/api/dashboards/{dashboard_id}` | write | Delete it |
 | POST | `/api/dashboards/{dashboard_id}/clone` | write | Copy it. `?name=` |
 | GET | `/api/dashboards/{dashboard_id}/export` | read | The dashboard as JSON |
@@ -380,11 +380,23 @@ See [Dashboards and Sharing](dashboards-sharing.md).
 | PUT | `/api/dashboards/{dashboard_id}/widgets/{widget_id}` | write | Change a widget. The same fields |
 | DELETE | `/api/dashboards/{dashboard_id}/widgets/{widget_id}` | write | Remove a widget |
 | PATCH | `/api/dashboards/{dashboard_id}/widgets/positions` | write | Move widgets. Body: `positions` |
+| PATCH | `/api/dashboards/{dashboard_id}/widgets` | write | Change several widgets in one step: all of them, or none when one cannot be. Body: `changes` |
+| DELETE | `/api/dashboards/{dashboard_id}/pages/{page_id}` | write | Delete a page with everything on it |
+| POST | `/api/dashboards/{dashboard_id}/undo` | write | Take back the last change, in whichever view it was made. Body: `sure?`. For a step made in the simple view or by somebody else, `ask` says what it is, and nothing is changed before `sure` |
+| POST | `/api/dashboards/{dashboard_id}/redo` | write | Make the change that was taken back again. Body: `sure?` |
+| GET | `/api/dashboards/{dashboard_id}/checked` | read | Who has checked the numbers, and whether they are still worked out the same way |
+| PUT | `/api/dashboards/{dashboard_id}/checked` | write | Put your name to the numbers, or take the name away. Body: `checked` |
+| POST | `/api/dashboards/{dashboard_id}/preview` | write | What a widget that is not saved will show on the dashboard. Body: `widget_type`, `sql_query`, `config?`, `source?`, `source_ref?`, `filters?`, `parameters?`, `period?` |
 | GET | `/api/dashboards/{dashboard_id}/widgets/{widget_id}/source` | write | The query behind a widget, also where it shows an answer or a metric, as `sql`, and the tables it reads with the file of each model, as `models` |
 | POST | `/api/dashboards/{dashboard_id}/widgets/{widget_id}/query` | read | Run the query of one widget. Body: `filters?`, `parameters?`, `timeout?`, `drill?` (the marks that were pressed, as `[{column, value}]`: the widget as the steps in its `config.drill_down.by` divide it), `draft?` (`widget_type`, `chart_type`, `rows`, `along`, `rest`, `split`: the widget as it would be with these, without saving them). `adds` in the result names the columns whose rows are parts of one sum |
 | POST | `/api/dashboards/drill-choices` | write | The columns a chart can be opened by when a mark is pressed. Body: `sql_query`, `parameters?`. `problem` says why there are none |
 | POST | `/api/dashboards/{dashboard_id}/query-batch` | read | Run all of them, or those in `widgets?`. Body: `filters?`, `parameters?`, `fresh?`. Each result has `duration_ms` and `read_at` |
+| POST | `/api/dashboards/{dashboard_id}/widgets/{widget_id}/rows` | read | The rows behind a mark, at most 1000. Body: `mark` (`{column, value, also?}`, where `also` has the other names of a line in a table), `filters?`, `parameters?`, `period?` |
+| GET | `/api/dashboards/{dashboard_id}/filters/{filter_id}/options` | read | What a filter can be set to: `options`, or `low` and `high` for a range |
 | DELETE | `/api/dashboards/{dashboard_id}/cache` | write | Forget saved results |
+| GET | `/api/relations` | read | The relations between tables, from `relations.yml` |
+| PUT | `/api/relations` | write | Save them. Body: `relations`, `columns`, `stamp?` (from the GET, so that nobody else is written over) |
+| POST | `/api/relations/suggest` | write | Relations that seem to be there, tried on the data |
 
 ### Sharing
 

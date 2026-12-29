@@ -25,6 +25,8 @@ SCHEDULED = "scheduled"
 CATCHUP = "catchup"
 COMMAND_LINE = "command line"
 FILE_CHANGE = "file change"
+#: What the simple view builds with SQL a language model wrote, for whoever asked.
+LANGUAGE_MODEL = "language model"
 
 
 @dataclass(eq=False)

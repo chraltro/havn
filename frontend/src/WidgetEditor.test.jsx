@@ -9,6 +9,7 @@ vi.mock("./api", () => ({
     describeTable: vi.fn(() => Promise.resolve({ columns: [] })),
     sampleTable: vi.fn(() => Promise.resolve(null)),
     runQuery: vi.fn(() => Promise.resolve({ columns: [], rows: [] })),
+    previewWidget: vi.fn(() => Promise.resolve({ columns: [], rows: [] })),
     widgetSource: vi.fn(),
   },
 }));
@@ -18,6 +19,7 @@ vi.mock("./ChartPanel", () => ({ default: () => <div data-testid="chart" /> }));
 const { api } = await import("./api");
 const { default: DashboardContext } = await import("./DashboardContext");
 const { default: WidgetEditor } = await import("./WidgetEditor");
+const { ruleStyle } = await import("./charts/rules");
 
 // An existing SQL widget opens in SQL mode.
 const EXISTING = {
@@ -65,24 +67,27 @@ describe("the preview", () => {
 
   it("opens with what the dashboard shows, and with the settings that go with it", async () => {
     ctx.widgetData = { w1: SHOWN };
-    api.runQuery.mockClear();
+    api.previewWidget.mockClear();
     await renderEditor(KPI);
     expect(screen.getByText("42")).toBeTruthy();
     expect(screen.getByText("KPI Settings")).toBeTruthy();
-    expect(api.runQuery).not.toHaveBeenCalled();
+    expect(api.previewWidget).not.toHaveBeenCalled();
   });
 
   it("runs a saved query that has no numbers on the dashboard", async () => {
-    api.runQuery.mockResolvedValueOnce(SHOWN);
+    api.previewWidget.mockResolvedValueOnce(SHOWN);
+    ctx.period = "2026-03";
+    ctx.globalFilters = { who: "South" };
     await renderEditor(KPI);
-    expect(api.runQuery).toHaveBeenCalledWith("SELECT 1");
+    // With the period and the filters of the dashboard, so that the number is the one the page shows.
+    expect(api.previewWidget).toHaveBeenCalledWith("d1", expect.objectContaining({ widget_id: "w1", sql_query: "SELECT 1", period: "2026-03", filters: { who: "South" } }));
     expect(await screen.findByText("42")).toBeTruthy();
   });
 
   it("keeps the newest answer when an earlier one comes last, and the old numbers until then", async () => {
     ctx.widgetData = { w1: SHOWN };
     const done = [];
-    api.runQuery.mockImplementation(() => new Promise((resolve) => done.push(resolve)));
+    api.previewWidget.mockImplementation(() => new Promise((resolve) => done.push(resolve)));
     await renderEditor(KPI);
     const query = screen.getByDisplayValue("SELECT 1");
     fireEvent.keyDown(query, { key: "Enter", ctrlKey: true });
@@ -91,7 +96,7 @@ describe("the preview", () => {
     await act(async () => done[1]({ columns: ["total"], rows: [[2]], row_count: 1 }));
     await act(async () => done[0]({ columns: ["total"], rows: [[1]], row_count: 1 }));
     expect(screen.getByText("2")).toBeTruthy();
-    api.runQuery.mockImplementation(() => Promise.resolve({ columns: [], rows: [] }));
+    api.previewWidget.mockImplementation(() => Promise.resolve({ columns: [], rows: [] }));
   });
 
   it("has the style settings of a chart made with SQL", async () => {
@@ -307,6 +312,21 @@ describe("WidgetEditor", () => {
     expect(screen.getByRole("textbox", { name: "SQL Query" })).toHaveValue("SELECT month, revenue FROM gold.sales");
   });
 
+  it("opens the query that is saved, and leaves it alone in the builder until something is changed there", async () => {
+    const built = { table: { schema: "gold", name: "sales" }, selectedColumns: [{ name: "customer", type: "VARCHAR" }], columnDisplayNames: { city: "City" } };
+    const mine = "SELECT city, sum(revenue) AS revenue FROM gold.sales JOIN gold.city USING (id) GROUP BY 1";
+    ctx.updateWidget.mockResolvedValue({ id: "w1" });
+    await renderEditor({ ...EXISTING, widget_type: "chart", chart_type: "bar", sql_query: mine, config: { _visual: built } });
+    expect(screen.getByRole("textbox", { name: "SQL Query" })).toHaveValue(mine);
+    fireEvent.click(screen.getByRole("button", { name: "Visual" }));
+    expect(screen.getByText(/written by hand/)).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save changes" })); });
+    const saved = ctx.updateWidget.mock.calls.at(-1)[1];
+    expect(saved.sql_query).toBe(mine);
+    expect(saved.config._visual.table).toBeUndefined();
+    expect(saved.config._visual.columnDisplayNames).toEqual({ city: "City" });
+  });
+
   it("names every choice on a column, and keeps how a column is read", async () => {
     api.listTables.mockResolvedValue([{ schema: "gold", name: "sales" }]);
     api.describeTable.mockResolvedValue({ columns: [{ name: "year", type: "INTEGER" }, { name: "region", type: "VARCHAR" }] });
@@ -318,11 +338,57 @@ describe("WidgetEditor", () => {
     const summarize = screen.getByRole("combobox", { name: "year: Summarize" });
     expect(screen.getAllByText("Summarize").length).toBeGreaterThan(0);
     fireEvent.change(summarize, { target: { value: "" } });
+    // The rest of a column is folded, so that no other column moves when one is chosen.
+    expect(screen.queryByRole("combobox", { name: "year: Read as" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "year: More" }));
     fireEvent.change(screen.getByRole("combobox", { name: "year: Read as" }), { target: { value: "category" } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add to dashboard" })); });
     expect(ctx.addWidget.mock.calls[0][0].config._visual.readAs).toEqual({ year: "category" });
     api.listTables.mockImplementation(() => Promise.resolve([]));
     api.describeTable.mockImplementation(() => Promise.resolve({ columns: [] }));
+  });
+
+  it("shows the SQL without leaving the builder, and keeps the names when somebody goes on in SQL", async () => {
+    api.listTables.mockResolvedValue([{ schema: "gold", name: "sales" }]);
+    api.describeTable.mockResolvedValue({ columns: [{ name: "region", type: "VARCHAR" }] });
+    ctx.addWidget.mockResolvedValue({ id: "w9" });
+    await renderEditor({ ...NEW_TEXT, widget_type: "table", config: {} });
+    fireEvent.click(screen.getByRole("button", { name: /^.?\s*sales$/ }));
+    await act(async () => {});
+    if (!screen.queryByRole("button", { name: "region: More" })) fireEvent.click(screen.getByText("region"));
+    fireEvent.click(screen.getByRole("button", { name: "region: More" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "region: Shown as" }), { target: { value: "Where" } });
+    fireEvent.click(screen.getByRole("button", { name: "View SQL" }));
+    expect(screen.getByLabelText("SQL").textContent).toMatch(/SELECT/);
+    expect(screen.getByRole("button", { name: "region: More" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Go on in SQL" }));
+    expect(screen.queryByRole("button", { name: "region: More" })).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add to dashboard" })); });
+    expect(ctx.addWidget.mock.calls[0][0].config._visual.columnDisplayNames).toEqual({ region: "Where" });
+    api.listTables.mockImplementation(() => Promise.resolve([]));
+    api.describeTable.mockImplementation(() => Promise.resolve({ columns: [] }));
+  });
+
+  it("keeps the colors and formats of a column that gets another name in the SQL", async () => {
+    ctx.widgetData = { w1: { columns: ["customer", "revenue"], rows: [["A", 1]], row_count: 1 } };
+    ctx.updateWidget.mockResolvedValue({ id: "w1" });
+    await renderEditor({ ...EXISTING, widget_type: "chart", chart_type: "hbar", config: { seriesColors: { revenue: "#12355b" } } });
+    api.previewWidget.mockResolvedValueOnce({ columns: ["customer", "net_revenue"], rows: [["A", 2]], row_count: 1 });
+    const query = screen.getByDisplayValue("SELECT 1");
+    await act(async () => { fireEvent.keyDown(query, { key: "Enter", ctrlKey: true }); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save changes" })); });
+    expect(ctx.updateWidget.mock.calls.at(-1)[1].config.seriesColors).toEqual({ net_revenue: "#12355b" });
+  });
+
+  it("starts a rule in a color of the dashboard, and without a number, so that it colors nothing", async () => {
+    ctx.widgetData = { w1: { columns: ["n"], rows: [[42]], row_count: 1 } };
+    ctx.updateWidget.mockResolvedValue({ id: "w1" });
+    await renderEditor(EXISTING);
+    fireEvent.click(screen.getByRole("button", { name: "+ Add rule" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save changes" })); });
+    const [rule] = ctx.updateWidget.mock.calls.at(-1)[1].config.conditionalRules;
+    expect(rule.value).toBeUndefined();
+    expect(ruleStyle([rule], ["n"], 42)).toBeUndefined();
   });
 
   it("asks with the app's confirm dialog when it has one", async () => {
@@ -363,10 +429,10 @@ describe("WidgetEditor", () => {
   });
 
   it("keeps the text of an older note, which has it where a query would be", async () => {
-    api.runQuery.mockClear();
+    api.previewWidget.mockClear();
     await renderEditor({ ...EXISTING, widget_type: "text", sql_query: "Old words" });
     expect(screen.getByLabelText("Content")).toHaveValue("Old words");
-    expect(api.runQuery).not.toHaveBeenCalled();
+    expect(api.previewWidget).not.toHaveBeenCalled();
   });
 
   it("has somewhere to say which picture a picture is", async () => {

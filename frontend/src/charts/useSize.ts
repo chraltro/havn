@@ -1,9 +1,13 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { usePrinting } from "./usePrinting";
+import { PaperContext } from "../print/onPaper";
 
 const measures = new Map<Element, () => void>();
 let watch: ResizeObserver | undefined;
+
+/** Another size on paper than a drawing would have by itself, for all that is drawn inside. */
+export const PrintedSize = createContext<{ width?: number; height?: number }>({});
 
 /**
  * One observer for every drawing, so that a window made wider redraws them all in
@@ -28,6 +32,9 @@ export function useSize<T extends HTMLElement = HTMLElement>(print?: number) {
   const ref = useRef<T>(null);
   const [size, setSize] = useState({ width: 720, height: 0 });
   const printing = usePrinting();
+  // On a sheet that is as wide on the screen as on the paper there is nothing to change.
+  const sheet = useContext(PaperContext);
+  const paper = useContext(PrintedSize);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -38,5 +45,6 @@ export function useSize<T extends HTMLElement = HTMLElement>(print?: number) {
     measure();
     return follow(el, measure);
   }, []);
-  return [ref, printing && print ? print : size.width, size.height, printing] as const;
+  const onPaper = printing && print && !sheet;
+  return [ref, onPaper ? (paper.width ?? print) : size.width, size.height, printing, onPaper ? paper.height : undefined] as const;
 }

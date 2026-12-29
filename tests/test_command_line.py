@@ -76,7 +76,7 @@ def call(base, method, path, body=None, **headers):
 
 def steady(text):
     """Without what differs from one run to the next: times and durations."""
-    return re.sub(r"[ │]+", " ", re.sub(r"\d+(\.\d+)?m?s\b|\d\d:\d\d(:\d\d)?|just now|\d+[smh] ago|\d+\.\d+h|\([\d.]+ [KMG]B\)", "T", text))
+    return re.sub(r"[ │]+", " ", re.sub(r"\d+(\.\d+)?m?s\b|\d\d:\d\d(:\d\d)?|just now|\d+[smh] ago|\d+\.\d+h|\([\d.]+\s+[KMG]B\)", "T", text))
 
 
 COMMANDS = (

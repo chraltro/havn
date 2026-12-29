@@ -345,6 +345,477 @@
    }
   ]
  },
+ "outstanding-per-customer": {
+  "title": {
+   "nb": "Utestående per kunde",
+   "en": "Outstanding per customer"
+  },
+  "columns": [
+   "customer_name",
+   "outstanding",
+   "outstanding_overdue"
+  ],
+  "headline": {
+   "nb": {
+    "value": 2529543.95,
+    "metric": "outstanding",
+    "grain": null,
+    "period": null,
+    "previous": null,
+    "previous_period": null,
+    "count": 20,
+    "impossible": false,
+    "share": null,
+    "called": null,
+    "among": null,
+    "look": null,
+    "as_of": "2026-11-30",
+    "about": null,
+    "so_far": null,
+    "few": false,
+    "stands": null,
+    "covers": null,
+    "opening": null,
+    "span": null,
+    "previous_span": null,
+    "held": null,
+    "held_before": null,
+    "also": [
+     {
+      "label": "Herav forfalt",
+      "value": 2232243.67,
+      "previous": null,
+      "unit": null,
+      "of": "all"
+     }
+    ],
+    "comparison": null,
+    "top": {
+     "label": "Aasen Landskap AS",
+     "value": 786423.87,
+     "lowest": false,
+     "metric": "outstanding"
+    },
+    "periods": [],
+    "unit": null,
+    "picture": {
+     "x": "customer_name",
+     "grain": null,
+     "order": "desc",
+     "by": "outstanding",
+     "names": 20,
+     "adds": true,
+     "whole": 2529543.95,
+     "form": "bars",
+     "shown": 10,
+     "rest": false,
+     "ends": null,
+     "left": null,
+     "series": [
+      {
+       "name": "outstanding",
+       "metric": "outstanding",
+       "unit": null,
+       "panel": 0,
+       "mark": "column",
+       "rest": false,
+       "label": "Utestående"
+      },
+      {
+       "name": "outstanding_overdue",
+       "metric": "outstanding_overdue",
+       "unit": null,
+       "panel": 0,
+       "mark": "column",
+       "rest": false,
+       "label": "Herav forfalt"
+      }
+     ],
+     "rows": [
+      [
+       "Aasen Landskap AS",
+       786423.87,
+       683606.88
+      ],
+      [
+       "Bråten Trykkeri AS",
+       268978.71,
+       268978.71
+      ],
+      [
+       "Sande Revisjon AS",
+       214287.33,
+       185472.02
+      ],
+      [
+       "Tangen Eiendom AS",
+       143549.08,
+       143549.08
+      ],
+      [
+       "Fjell Trykkeri AS",
+       126883.95,
+       0.0
+      ],
+      [
+       "Haugen Bygg AS",
+       126550.55,
+       98827.2
+      ],
+      [
+       "Nordvik Revisjon AS",
+       123967.62,
+       123967.62
+      ],
+      [
+       "Bakke Maling AS",
+       116588.23,
+       116588.23
+      ],
+      [
+       "Kvam Interiør AS",
+       104044.64,
+       104044.64
+      ],
+      [
+       "Kvam Landskap AS",
+       91518.84,
+       91518.84
+      ]
+     ]
+    },
+    "of": {
+     "kind": "all",
+     "count": 20,
+     "adds": true
+    },
+    "unfinished": null,
+    "lead": null,
+    "budget": null
+   },
+   "en": {
+    "value": 2529543.95,
+    "metric": "outstanding",
+    "grain": null,
+    "period": null,
+    "previous": null,
+    "previous_period": null,
+    "count": 20,
+    "impossible": false,
+    "share": null,
+    "called": null,
+    "among": null,
+    "look": null,
+    "as_of": "2026-11-30",
+    "about": null,
+    "so_far": null,
+    "few": false,
+    "stands": null,
+    "covers": null,
+    "opening": null,
+    "span": null,
+    "previous_span": null,
+    "held": null,
+    "held_before": null,
+    "also": [
+     {
+      "label": "Of which overdue",
+      "value": 2232243.67,
+      "previous": null,
+      "unit": null,
+      "of": "all"
+     }
+    ],
+    "comparison": null,
+    "top": {
+     "label": "Aasen Landskap AS",
+     "value": 786423.87,
+     "lowest": false,
+     "metric": "outstanding"
+    },
+    "periods": [],
+    "unit": null,
+    "picture": {
+     "x": "customer_name",
+     "grain": null,
+     "order": "desc",
+     "by": "outstanding",
+     "names": 20,
+     "adds": true,
+     "whole": 2529543.95,
+     "form": "bars",
+     "shown": 10,
+     "rest": false,
+     "ends": null,
+     "left": null,
+     "series": [
+      {
+       "name": "outstanding",
+       "metric": "outstanding",
+       "unit": null,
+       "panel": 0,
+       "mark": "column",
+       "rest": false,
+       "label": "Outstanding"
+      },
+      {
+       "name": "outstanding_overdue",
+       "metric": "outstanding_overdue",
+       "unit": null,
+       "panel": 0,
+       "mark": "column",
+       "rest": false,
+       "label": "Of which overdue"
+      }
+     ],
+     "rows": [
+      [
+       "Aasen Landskap AS",
+       786423.87,
+       683606.88
+      ],
+      [
+       "Bråten Trykkeri AS",
+       268978.71,
+       268978.71
+      ],
+      [
+       "Sande Revisjon AS",
+       214287.33,
+       185472.02
+      ],
+      [
+       "Tangen Eiendom AS",
+       143549.08,
+       143549.08
+      ],
+      [
+       "Fjell Trykkeri AS",
+       126883.95,
+       0.0
+      ],
+      [
+       "Haugen Bygg AS",
+       126550.55,
+       98827.2
+      ],
+      [
+       "Nordvik Revisjon AS",
+       123967.62,
+       123967.62
+      ],
+      [
+       "Bakke Maling AS",
+       116588.23,
+       116588.23
+      ],
+      [
+       "Kvam Interiør AS",
+       104044.64,
+       104044.64
+      ],
+      [
+       "Kvam Landskap AS",
+       91518.84,
+       91518.84
+      ]
+     ]
+    },
+    "of": {
+     "kind": "all",
+     "count": 20,
+     "adds": true
+    },
+    "unfinished": null,
+    "lead": null,
+    "budget": null
+   }
+  },
+  "section": {
+   "nb": {
+    "slug": "outstanding-per-customer",
+    "title": "Utestående per kunde",
+    "kind": "as_of",
+    "metric": "outstanding",
+    "label": "Utestående",
+    "called": null,
+    "unit": null,
+    "value": 2295150.82,
+    "changes": [],
+    "as_of": "2026-10-31",
+    "held": null,
+    "held_before": null,
+    "period": null,
+    "period_end": true,
+    "stands": null,
+    "budget": null,
+    "problem": null,
+    "said": null
+   },
+   "en": {
+    "slug": "outstanding-per-customer",
+    "title": "Outstanding per customer",
+    "kind": "as_of",
+    "metric": "outstanding",
+    "label": "Outstanding",
+    "called": null,
+    "unit": null,
+    "value": 2295150.82,
+    "changes": [],
+    "as_of": "2026-10-31",
+    "held": null,
+    "held_before": null,
+    "period": null,
+    "period_end": true,
+    "stands": null,
+    "budget": null,
+    "problem": null,
+    "said": null
+   }
+  },
+  "facts": [
+   {
+    "metric": "outstanding",
+    "name": null,
+    "period": null,
+    "value": 2529543.95
+   },
+   {
+    "metric": "outstanding",
+    "name": "Aasen Landskap AS",
+    "period": null,
+    "value": 786423.87
+   },
+   {
+    "metric": "outstanding",
+    "name": "Bakke Maling AS",
+    "period": null,
+    "value": 116588.23
+   },
+   {
+    "metric": "outstanding",
+    "name": "Bråten Trykkeri AS",
+    "period": null,
+    "value": 268978.71
+   },
+   {
+    "metric": "outstanding",
+    "name": "Fjell Trykkeri AS",
+    "period": null,
+    "value": 126883.95
+   },
+   {
+    "metric": "outstanding",
+    "name": "Haugen Bygg AS",
+    "period": null,
+    "value": 126550.55
+   },
+   {
+    "metric": "outstanding",
+    "name": "Kvam Interiør AS",
+    "period": null,
+    "value": 104044.64
+   },
+   {
+    "metric": "outstanding",
+    "name": "Kvam Landskap AS",
+    "period": null,
+    "value": 91518.84
+   },
+   {
+    "metric": "outstanding",
+    "name": "Nordvik Revisjon AS",
+    "period": null,
+    "value": 123967.62
+   },
+   {
+    "metric": "outstanding",
+    "name": "Sande Revisjon AS",
+    "period": null,
+    "value": 214287.33
+   },
+   {
+    "metric": "outstanding",
+    "name": "Tangen Eiendom AS",
+    "period": null,
+    "value": 143549.08
+   },
+   {
+    "metric": "outstanding",
+    "names": 20
+   },
+   {
+    "metric": "outstanding_overdue",
+    "name": null,
+    "period": null,
+    "value": 2232243.67
+   },
+   {
+    "metric": "outstanding_overdue",
+    "name": "Aasen Landskap AS",
+    "period": null,
+    "value": 683606.88
+   },
+   {
+    "metric": "outstanding_overdue",
+    "name": "Bakke Maling AS",
+    "period": null,
+    "value": 116588.23
+   },
+   {
+    "metric": "outstanding_overdue",
+    "name": "Bråten Trykkeri AS",
+    "period": null,
+    "value": 268978.71
+   },
+   {
+    "metric": "outstanding_overdue",
+    "name": "Fjell Trykkeri AS",
+    "period": null,
+    "value": 0.0
+   },
+   {
+    "metric": "outstanding_overdue",
+    "name": "Haugen Bygg AS",
+    "period": null,
+    "value": 98827.2
+   },
+   {
+    "metric": "outstanding_overdue",
+    "name": "Kvam Interiør AS",
+    "period": null,
+    "value": 104044.64
+   },
+   {
+    "metric": "outstanding_overdue",
+    "name": "Kvam Landskap AS",
+    "period": null,
+    "value": 91518.84
+   },
+   {
+    "metric": "outstanding_overdue",
+    "name": "Nordvik Revisjon AS",
+    "period": null,
+    "value": 123967.62
+   },
+   {
+    "metric": "outstanding_overdue",
+    "name": "Sande Revisjon AS",
+    "period": null,
+    "value": 185472.02
+   },
+   {
+    "metric": "outstanding_overdue",
+    "name": "Tangen Eiendom AS",
+    "period": null,
+    "value": 143549.08
+   },
+   {
+    "metric": "outstanding_overdue",
+    "names": 20
+   }
+  ]
+ },
  "margin-per-product-group-month": {
   "title": {
    "nb": "Bruttofortjeneste per varegruppe og måned",
@@ -2264,477 +2735,6 @@
    {
     "metric": "product_group_margin_percent",
     "names": 3
-   }
-  ]
- },
- "outstanding-per-customer": {
-  "title": {
-   "nb": "Utestående per kunde",
-   "en": "Outstanding per customer"
-  },
-  "columns": [
-   "customer_name",
-   "outstanding",
-   "outstanding_overdue"
-  ],
-  "headline": {
-   "nb": {
-    "value": 2529543.95,
-    "metric": "outstanding",
-    "grain": null,
-    "period": null,
-    "previous": null,
-    "previous_period": null,
-    "count": 20,
-    "impossible": false,
-    "share": null,
-    "called": null,
-    "among": null,
-    "look": null,
-    "as_of": "2026-11-30",
-    "about": null,
-    "so_far": null,
-    "few": false,
-    "stands": null,
-    "covers": null,
-    "opening": null,
-    "span": null,
-    "previous_span": null,
-    "held": null,
-    "held_before": null,
-    "also": [
-     {
-      "label": "Herav forfalt",
-      "value": 2232243.67,
-      "previous": null,
-      "unit": null,
-      "of": "all"
-     }
-    ],
-    "comparison": null,
-    "top": {
-     "label": "Aasen Landskap AS",
-     "value": 786423.87,
-     "lowest": false,
-     "metric": "outstanding"
-    },
-    "periods": [],
-    "unit": null,
-    "picture": {
-     "x": "customer_name",
-     "grain": null,
-     "order": "desc",
-     "by": "outstanding",
-     "names": 20,
-     "adds": true,
-     "whole": 2529543.95,
-     "form": "bars",
-     "shown": 10,
-     "rest": false,
-     "ends": null,
-     "left": null,
-     "series": [
-      {
-       "name": "outstanding",
-       "metric": "outstanding",
-       "unit": null,
-       "panel": 0,
-       "mark": "column",
-       "rest": false,
-       "label": "Utestående"
-      },
-      {
-       "name": "outstanding_overdue",
-       "metric": "outstanding_overdue",
-       "unit": null,
-       "panel": 0,
-       "mark": "column",
-       "rest": false,
-       "label": "Herav forfalt"
-      }
-     ],
-     "rows": [
-      [
-       "Aasen Landskap AS",
-       786423.87,
-       683606.88
-      ],
-      [
-       "Bråten Trykkeri AS",
-       268978.71,
-       268978.71
-      ],
-      [
-       "Sande Revisjon AS",
-       214287.33,
-       185472.02
-      ],
-      [
-       "Tangen Eiendom AS",
-       143549.08,
-       143549.08
-      ],
-      [
-       "Fjell Trykkeri AS",
-       126883.95,
-       0.0
-      ],
-      [
-       "Haugen Bygg AS",
-       126550.55,
-       98827.2
-      ],
-      [
-       "Nordvik Revisjon AS",
-       123967.62,
-       123967.62
-      ],
-      [
-       "Bakke Maling AS",
-       116588.23,
-       116588.23
-      ],
-      [
-       "Kvam Interiør AS",
-       104044.64,
-       104044.64
-      ],
-      [
-       "Kvam Landskap AS",
-       91518.84,
-       91518.84
-      ]
-     ]
-    },
-    "of": {
-     "kind": "all",
-     "count": 20,
-     "adds": true
-    },
-    "unfinished": null,
-    "lead": null,
-    "budget": null
-   },
-   "en": {
-    "value": 2529543.95,
-    "metric": "outstanding",
-    "grain": null,
-    "period": null,
-    "previous": null,
-    "previous_period": null,
-    "count": 20,
-    "impossible": false,
-    "share": null,
-    "called": null,
-    "among": null,
-    "look": null,
-    "as_of": "2026-11-30",
-    "about": null,
-    "so_far": null,
-    "few": false,
-    "stands": null,
-    "covers": null,
-    "opening": null,
-    "span": null,
-    "previous_span": null,
-    "held": null,
-    "held_before": null,
-    "also": [
-     {
-      "label": "Of which overdue",
-      "value": 2232243.67,
-      "previous": null,
-      "unit": null,
-      "of": "all"
-     }
-    ],
-    "comparison": null,
-    "top": {
-     "label": "Aasen Landskap AS",
-     "value": 786423.87,
-     "lowest": false,
-     "metric": "outstanding"
-    },
-    "periods": [],
-    "unit": null,
-    "picture": {
-     "x": "customer_name",
-     "grain": null,
-     "order": "desc",
-     "by": "outstanding",
-     "names": 20,
-     "adds": true,
-     "whole": 2529543.95,
-     "form": "bars",
-     "shown": 10,
-     "rest": false,
-     "ends": null,
-     "left": null,
-     "series": [
-      {
-       "name": "outstanding",
-       "metric": "outstanding",
-       "unit": null,
-       "panel": 0,
-       "mark": "column",
-       "rest": false,
-       "label": "Outstanding"
-      },
-      {
-       "name": "outstanding_overdue",
-       "metric": "outstanding_overdue",
-       "unit": null,
-       "panel": 0,
-       "mark": "column",
-       "rest": false,
-       "label": "Of which overdue"
-      }
-     ],
-     "rows": [
-      [
-       "Aasen Landskap AS",
-       786423.87,
-       683606.88
-      ],
-      [
-       "Bråten Trykkeri AS",
-       268978.71,
-       268978.71
-      ],
-      [
-       "Sande Revisjon AS",
-       214287.33,
-       185472.02
-      ],
-      [
-       "Tangen Eiendom AS",
-       143549.08,
-       143549.08
-      ],
-      [
-       "Fjell Trykkeri AS",
-       126883.95,
-       0.0
-      ],
-      [
-       "Haugen Bygg AS",
-       126550.55,
-       98827.2
-      ],
-      [
-       "Nordvik Revisjon AS",
-       123967.62,
-       123967.62
-      ],
-      [
-       "Bakke Maling AS",
-       116588.23,
-       116588.23
-      ],
-      [
-       "Kvam Interiør AS",
-       104044.64,
-       104044.64
-      ],
-      [
-       "Kvam Landskap AS",
-       91518.84,
-       91518.84
-      ]
-     ]
-    },
-    "of": {
-     "kind": "all",
-     "count": 20,
-     "adds": true
-    },
-    "unfinished": null,
-    "lead": null,
-    "budget": null
-   }
-  },
-  "section": {
-   "nb": {
-    "slug": "outstanding-per-customer",
-    "title": "Utestående per kunde",
-    "kind": "as_of",
-    "metric": "outstanding",
-    "label": "Utestående",
-    "called": null,
-    "unit": null,
-    "value": 2295150.82,
-    "changes": [],
-    "as_of": "2026-10-31",
-    "held": null,
-    "held_before": null,
-    "period": null,
-    "period_end": true,
-    "stands": null,
-    "budget": null,
-    "problem": null,
-    "said": null
-   },
-   "en": {
-    "slug": "outstanding-per-customer",
-    "title": "Outstanding per customer",
-    "kind": "as_of",
-    "metric": "outstanding",
-    "label": "Outstanding",
-    "called": null,
-    "unit": null,
-    "value": 2295150.82,
-    "changes": [],
-    "as_of": "2026-10-31",
-    "held": null,
-    "held_before": null,
-    "period": null,
-    "period_end": true,
-    "stands": null,
-    "budget": null,
-    "problem": null,
-    "said": null
-   }
-  },
-  "facts": [
-   {
-    "metric": "outstanding",
-    "name": null,
-    "period": null,
-    "value": 2529543.95
-   },
-   {
-    "metric": "outstanding",
-    "name": "Aasen Landskap AS",
-    "period": null,
-    "value": 786423.87
-   },
-   {
-    "metric": "outstanding",
-    "name": "Bakke Maling AS",
-    "period": null,
-    "value": 116588.23
-   },
-   {
-    "metric": "outstanding",
-    "name": "Bråten Trykkeri AS",
-    "period": null,
-    "value": 268978.71
-   },
-   {
-    "metric": "outstanding",
-    "name": "Fjell Trykkeri AS",
-    "period": null,
-    "value": 126883.95
-   },
-   {
-    "metric": "outstanding",
-    "name": "Haugen Bygg AS",
-    "period": null,
-    "value": 126550.55
-   },
-   {
-    "metric": "outstanding",
-    "name": "Kvam Interiør AS",
-    "period": null,
-    "value": 104044.64
-   },
-   {
-    "metric": "outstanding",
-    "name": "Kvam Landskap AS",
-    "period": null,
-    "value": 91518.84
-   },
-   {
-    "metric": "outstanding",
-    "name": "Nordvik Revisjon AS",
-    "period": null,
-    "value": 123967.62
-   },
-   {
-    "metric": "outstanding",
-    "name": "Sande Revisjon AS",
-    "period": null,
-    "value": 214287.33
-   },
-   {
-    "metric": "outstanding",
-    "name": "Tangen Eiendom AS",
-    "period": null,
-    "value": 143549.08
-   },
-   {
-    "metric": "outstanding",
-    "names": 20
-   },
-   {
-    "metric": "outstanding_overdue",
-    "name": null,
-    "period": null,
-    "value": 2232243.67
-   },
-   {
-    "metric": "outstanding_overdue",
-    "name": "Aasen Landskap AS",
-    "period": null,
-    "value": 683606.88
-   },
-   {
-    "metric": "outstanding_overdue",
-    "name": "Bakke Maling AS",
-    "period": null,
-    "value": 116588.23
-   },
-   {
-    "metric": "outstanding_overdue",
-    "name": "Bråten Trykkeri AS",
-    "period": null,
-    "value": 268978.71
-   },
-   {
-    "metric": "outstanding_overdue",
-    "name": "Fjell Trykkeri AS",
-    "period": null,
-    "value": 0.0
-   },
-   {
-    "metric": "outstanding_overdue",
-    "name": "Haugen Bygg AS",
-    "period": null,
-    "value": 98827.2
-   },
-   {
-    "metric": "outstanding_overdue",
-    "name": "Kvam Interiør AS",
-    "period": null,
-    "value": 104044.64
-   },
-   {
-    "metric": "outstanding_overdue",
-    "name": "Kvam Landskap AS",
-    "period": null,
-    "value": 91518.84
-   },
-   {
-    "metric": "outstanding_overdue",
-    "name": "Nordvik Revisjon AS",
-    "period": null,
-    "value": 123967.62
-   },
-   {
-    "metric": "outstanding_overdue",
-    "name": "Sande Revisjon AS",
-    "period": null,
-    "value": 185472.02
-   },
-   {
-    "metric": "outstanding_overdue",
-    "name": "Tangen Eiendom AS",
-    "period": null,
-    "value": 143549.08
-   },
-   {
-    "metric": "outstanding_overdue",
-    "names": 20
    }
   ]
  },

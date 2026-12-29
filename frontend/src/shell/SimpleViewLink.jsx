@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { rememberView, simpleConfig, simpleDashboardPath } from "../simple/entry";
+import { withFilters } from "../filterAddress";
 import { Icon } from "./icons";
 
 /** Whether the project has the simple view on (`simple_view.enabled`). With `ask` false the server is not asked. */
@@ -28,12 +29,12 @@ export function SimpleViewLink({ className }) {
 }
 
 /** The way to one dashboard as the simple view shows it. The caller says whether the project has that view on. */
-export function SimpleDashboardLink({ id, style, className, onClick }) {
+export function SimpleDashboardLink({ id, filters, style, className, onClick }) {
   return (
     <a
       className={className}
       style={style}
-      href={simpleDashboardPath(id)}
+      href={withFilters(simpleDashboardPath(id), filters || {})}
       title="Open this dashboard in the simple view"
       aria-label="Show in simple view"
       onClick={(e) => {

@@ -30,6 +30,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Callable
 
+from havn.engine.rounding import places, rounded, size_of
 from havn.engine.wizard.money import _CODES
 
 logger = logging.getLogger("havn.wizard")
@@ -121,11 +122,20 @@ def asked_first(answer: dict, got: dict) -> dict:
     return got
 
 
-def amount(value: Any, unit: str | None, locale: str) -> str:
-    """"−101 482 kr", with spaces that never break over two lines. Whole from ten kroner up, and from a hundred of anything else."""
+#: "tusen kr" where the page has its amounts in thousands.
+_SIZED: dict[str | None, dict[str, str]] = {"thousand": {"nb": "tusen", "en": "thousand"}, "million": {"nb": "mill.", "en": "million"}}
+
+
+def amount(value: Any, unit: str | None, locale: str, how: str | None = None) -> str:
+    """"−101 482 kr", with spaces that never break over two lines. Whole from ten kroner up, and from a hundred of anything else.
+    ``how`` is what the page writes its amounts in (:mod:`havn.engine.rounding`): "2 685 tusen kr"."""
     from havn.engine.wizard.figures import say
 
     v = Decimal(str(value))
+    if unit and unit.lower() in _CODES and (size := size_of(how, unit)) > 1:
+        text = f"{rounded(v / size, places([v], unit, how)):,}"
+        text = f"{text if locale == 'en' else text.replace(',', ' ').replace('.', ',')} {_SIZED[how][locale]} {unit}"
+        return text.replace("-", "\u2212", 1).replace(" ", SAME)
     if abs(v) >= (10 if unit and unit.lower() in _CODES else 100):
         v = v.quantize(Decimal(1), rounding=ROUND_HALF_UP)
     # Nine and a half hours are 9,5 and not 9,50.
@@ -200,11 +210,12 @@ class Behind:
 
 def opening(answer: dict, columns: list[str], rows: list[list], locale: str, *, form: str, unit: str | None, at: str | None,
             by: str | None = None, about: str | None = None, adds: bool = False, whole: Any = None, names: dict | None = None,
-            count: int | None = None, behind: Behind | None = None, more: int = 0) -> dict | None:
+            count: int | None = None, behind: Behind | None = None, more: int = 0, amounts: str | None = None) -> dict | None:
     """The names the answer opens with, or None for one that opens with a number.
 
     ``rows`` are those of the period on the page, in the answer's order, ``by`` the metric that is asked for, and
     ``at`` what :func:`when` says. ``count`` is how many names somebody has chosen, before what the question says. ``more`` is how many names there are that may not be shown.
+    ``amounts`` is what the page writes them in, such as ``"thousand"``.
     """
     from havn.engine.wizard import dropping
     from havn.engine.wizard.copy import t
@@ -254,7 +265,7 @@ def opening(answer: dict, columns: list[str], rows: list[list], locale: str, *, 
 
     def row(r: list) -> dict:
         name = (names or {}).get(r[label], r[label])
-        return {"label": missing if name is None else str(name), "value": float(r[value]), "text": amount(r[value], unit, locale), "detail": None}
+        return {"label": missing if name is None else str(name), "value": float(r[value]), "text": amount(r[value], unit, locale, amounts), "detail": None}
 
     out["rows"] = [row(r) for r in shown]
     others = len(left) + more
@@ -262,10 +273,10 @@ def opening(answer: dict, columns: list[str], rows: list[list], locale: str, *, 
         # What is taken from the whole counts the names that may not be shown as well.
         total = Decimal(str(whole)) if whole is not None else sum((Decimal(str(r[value])) for r in held), Decimal(0))
         rest = total - sum((Decimal(str(r[value])) for r in shown), Decimal(0))
-        out["rest"] = t("open.rest_sum", locale, count=others, rest=amount(rest, unit, locale), total=amount(total, unit, locale))
+        out["rest"] = t("open.rest_sum", locale, count=others, rest=amount(rest, unit, locale, amounts), total=amount(total, unit, locale, amounts))
     elif adds and len(shown) > 1:
         total = sum((Decimal(str(r[value])) for r in shown), Decimal(0))
-        out["rest"] = t("open.sum", locale, total=amount(total, unit, locale))
+        out["rest"] = t("open.sum", locale, total=amount(total, unit, locale, amounts))
     elif others:
         out["rest"] = t("open.rest", locale, count=others)
     return out

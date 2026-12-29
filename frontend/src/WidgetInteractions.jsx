@@ -102,7 +102,7 @@ export default function WidgetInteractions({ shownTitles, widget, dashboard, wid
       )}
       {filters.length + others.length > 0 && (
         <div style={st.section}>
-          <div style={st.sectionTitle2}>{tr("Follows")}</div>
+          <div style={st.sectionTitle2}>{tr("Interactions")}</div>
           {filters.map((f) => row("filters", f.column, tr("The filter {name}", { name: f.label || f.column })))}
           {others.map((w) => row("clicks", w.id, tr("Clicks in {name}", { name: widgetName(w, shownTitles?.[w.id]) })))}
         </div>

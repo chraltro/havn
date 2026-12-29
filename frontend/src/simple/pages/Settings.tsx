@@ -14,6 +14,7 @@ import Disclosure from "../parts/Disclosure";
 import Heading from "../parts/Heading";
 import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
+import LooksPanel from "../../looks/LooksPanel";
 import { forgetLogo, LogoPicture } from "../parts/Logo";
 import { MorningList } from "../parts/Morning";
 import { chooseTextSize, TEXT_SIZES, useTextSize, type TextSize } from "../textSize";
@@ -79,6 +80,7 @@ export default function Settings() {
           <>
             <People data={data} onChange={reload} />
             <OwnLogo />
+            <OwnLook />
             <Model data={data} />
             <p className="sv-section">
               <Link className="sv-textlink" href="/simple/links">
@@ -316,6 +318,17 @@ function Invite({ onDone }: { onDone: () => void }) {
       )}
       {made && <CopyRow key={made.password} label={t("settings.password")} value={made.password} said={t("settings.made", { username: made.username })} />}
     </form>
+  );
+}
+
+/** The company's colours, font and way of writing amounts, beside its logo. */
+export function OwnLook() {
+  const { locale, t } = useCopy();
+  return (
+    <section className="sv-section">
+      <h2>{t("looks.title")}</h2>
+      <LooksPanel locale={locale} />
+    </section>
   );
 }
 

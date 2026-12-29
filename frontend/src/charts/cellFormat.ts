@@ -1,5 +1,5 @@
 import { dateWriter, numberIn } from "./columns";
-import { formatNumber, isPattern, unitsNote } from "./style";
+import { formatNumber, isPattern, unitSize, unitsNote } from "./style";
 import type { Locale } from "./format";
 import type { Cell } from "./types";
 
@@ -11,6 +11,13 @@ export interface ColumnFormat {
   units?: string | null;
   /** For a column of dates. */
   date?: string | null;
+  /** What the column is called, where that is not the name in the query. */
+  name?: string | null;
+  align?: "left" | "center" | "right" | null;
+  /** In pixels. */
+  width?: number | null;
+  /** The colour of a bar behind each number, as long as the number is large. */
+  bar?: string | null;
 }
 
 /** The cells of a column in words, or null for a cell the format has nothing to say about. Null where nobody has chosen anything. */
@@ -22,6 +29,9 @@ export function cellWriter(asked: ColumnFormat | null | undefined, locale: Local
   if (!(format && format !== "auto") && decimals === null && !units) return null;
   return (v) => (numberIn(v as Cell) === null ? null : formatNumber(v, format && format !== "auto" ? format : "plain", decimals, currency, locale, units));
 }
+
+/** What one in a cell of the column stands for: a thousand where it is written in thousands, a hundredth for a percentage. */
+export const cellSize = (asked: ColumnFormat | null | undefined): number => (asked ? unitSize({ numberFormat: asked.format, displayUnits: asked.units }) : 1);
 
 /** What a heading has to add for a column that is written in thousands. */
 export const headingNote = (asked: ColumnFormat | null | undefined, heading: string, locale: Locale): string | null =>

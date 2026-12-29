@@ -36,7 +36,7 @@ export function insideOf(input: Pick<Input, "left" | "rest" | "locale">, at: num
   const items = left.names.flatMap((name, i) => {
     const v = row[i];
     if (v === null || v === undefined) return [];
-    return [{ name: name === null || name === "" ? word(locale, "none") : String(name), value: (num.exact ?? num.value)(v), share: whole ? shareText(locale, v / whole) : undefined, raw: places ? name : undefined }];
+    return [{ name: name === null || name === "" ? word(locale, "none") : String(name), value: (num.exact ?? num.value)(v), share: whole ? shareText(locale, v / whole, null) : undefined, raw: places ? name : undefined }];
   });
   items.length = Math.min(items.length, 200);
   return items.length ? { name: rest, items, more: left.more } : undefined;
@@ -46,8 +46,8 @@ export function insideOf(input: Pick<Input, "left" | "rest" | "locale">, at: num
 const isFine = (v: number) => !!v && Math.abs(v) < 0.1 && (Math.abs(v) < 0.0005 || !Number.isInteger(Math.round(v * 1000) / 10));
 
 /** A share of a whole. The ones in `among` are read together with it, and all have a decimal where one of them needs it. */
-export const shareText = (locale: Locale, v: number, among: number[] = [v]): string => {
-  const digits = among.some(isFine) ? 1 : 0;
+export const shareText = (locale: Locale, v: number, among: number[] | null = [v]): string => {
+  const digits = !among || among.some(isFine) ? 1 : 0;
   return (v > 0 && v < 0.0005 ? "<" : "") + number(locale, v > 0 && v < 0.0005 ? 0.001 : v, { style: "percent", minimumFractionDigits: digits, maximumFractionDigits: digits });
 };
 
@@ -68,7 +68,10 @@ export interface Box {
 }
 
 /** From a number to its height in the box. What an axis with limits of its own leaves out stays at the edge. */
-export const height = (box: Box, scale: Scale) => (v: number) => box.top + box.h * (1 - Math.max(0, Math.min(1, (v - scale.min) / (scale.max - scale.min))));
+export const height = (box: Box, { min, max, log }: Scale) => (v: number) => {
+  const part = log ? (v <= min ? 0 : Math.log(v / min) / Math.log(max / min)) : (v - min) / (max - min);
+  return box.top + box.h * (1 - Math.max(0, Math.min(1, part)));
+};
 
 export const inside = (box: Box, x: number, y: number) => x >= box.left && x <= box.left + box.w && y >= box.top && y <= box.top + box.h;
 
@@ -190,12 +193,27 @@ function namedPlaces(a: Along, band: number, text: number, lines: (s: string) =>
  * out, counting back from the newest; names are all wanted, so they fold to two
  * lines, and lean when that is not enough.
  */
-export function under(a: Along, band: number, text: number, tall: number, hidden?: boolean | null): Under {
+export function under(a: Along, band: number, text: number, tall: number, hidden?: boolean | null, angle?: ChartConfig["labelAngle"]): Under {
   if (hidden) return NOTHING;
   const n = a.full.length;
   const line = text * 1.25;
   const flat = Math.ceil(text * 1.9);
-  if (a.ordered) {
+  const turned = angle === "lean" || angle === "upright";
+  if (angle === "level" && !a.ordered) {
+    const said = a.full.map((_, i) => cut(a.tick(i), band - text * 0.5, text));
+    return {
+      height: flat,
+      reach: 0,
+      draw: (x, top) =>
+        said.map((s, i) => (
+          <text key={i} x={x(i)} y={top + text * 1.35} textAnchor="middle">
+            {s !== a.tick(i) && <title>{a.full[i]}</title>}
+            {s}
+          </text>
+        )),
+    };
+  }
+  if (a.ordered && !turned) {
     const flatly = namedPlaces(a, band, text, (s) => [s]);
     // With the year under the month there is room for more of the names.
     const folded = flatly.at.length < n ? namedPlaces(a, band, text, (s) => s.match(/^(\D+|\d\. kv\.|Q\d) (\d{4})$/)?.slice(1) ?? [s]) : flatly;
@@ -223,7 +241,7 @@ export function under(a: Along, band: number, text: number, tall: number, hidden
   }
   const all = a.full.map((_, i) => a.tick(i));
   const room = band - text * 0.5;
-  if (widest(all, text) <= room) {
+  if (!turned && widest(all, text) <= room) {
     return {
       height: flat,
       reach: 0,
@@ -236,7 +254,7 @@ export function under(a: Along, band: number, text: number, tall: number, hidden
     };
   }
   const folded = all.map((s) => fold(s, room, text));
-  if (folded.every((f) => f !== null)) {
+  if (!turned && folded.every((f) => f !== null)) {
     return {
       height: flat + line,
       reach: 0,
@@ -255,14 +273,15 @@ export function under(a: Along, band: number, text: number, tall: number, hidden
   const every = Math.max(1, Math.ceil((text * 1.25) / band));
   // Long names may take a third of the height, and no more.
   const most = Math.max(text * 4, Math.min(text * 14, (tall * 0.36) / 0.71));
-  const lean = Math.min(widest(all, text), most) * 0.71;
+  const long = Math.min(widest(all, text), most);
+  const lean = angle === "upright" ? long : long * 0.71;
   return {
     height: Math.ceil(lean + text * 1.6),
-    reach: Math.max(0, lean - band / 2),
+    reach: angle === "upright" ? 0 : Math.max(0, lean - band / 2),
     draw: (x, top) =>
       all.map((s, i) =>
         i % every ? null : (
-          <text key={i} transform={`translate(${x(i) + text * 0.3} ${top + text * 0.9}) rotate(-45)`} textAnchor="end">
+          <text key={i} transform={`translate(${x(i) + text * 0.3} ${top + text * 0.9}) rotate(${angle === "upright" ? -90 : -45})`} textAnchor="end">
             {wide(s, text) > most && <title>{s}</title>}
             {cut(s, most, text)}
           </text>

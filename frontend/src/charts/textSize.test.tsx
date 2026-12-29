@@ -48,7 +48,9 @@ describe("the size of a chart's text", () => {
   });
 
   it("is the usual size for anything but small and large", () => {
-    for (const size of [null, undefined, "", "normal", "giant", 2, "toString"]) expect(textScale(size)).toBe(1);
+    for (const size of [null, undefined, "", "normal", "giant", 0, "toString"]) expect(textScale(size)).toBe(1);
+    // A number is a size in points: 9 of them are 12 pixels.
+    expect(textScale(9) * 12.5).toBeCloseTo(12);
     expect(sizes(bar({ textSize: "giant" as never }))).toEqual({ text: 12.5, beside: 1 });
     expect(sizes(bar({ textSize: null }))).toEqual({ text: 12.5, beside: 1 });
   });

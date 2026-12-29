@@ -8,7 +8,7 @@ import { dashboardPath, tabToPath } from "./navigation";
  */
 
 const TITLES = {
-  dashboard: ["dashboard", "Dashboards"], report: ["report", "Reports"], answer: ["saved answer", "Saved answers"], metric: ["metric", "Metrics"],
+  dashboard: ["dashboard", "Dashboards"], report: ["subscription", "Subscriptions"], answer: ["saved answer", "Saved answers"], metric: ["metric", "Metrics"],
   export: ["export", "Exports"], notebook: ["notebook", "Notebooks"], exposure: ["declared use", "Declared in exposures.yml"],
 };
 

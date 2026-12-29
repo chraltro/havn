@@ -18,11 +18,12 @@ import json
 import logging
 import re
 from functools import lru_cache
-from typing import Any
+from typing import Any, Callable
 
 import duckdb
 
 from havn.clock import stamp
+from havn.engine.dashboards import placed, totals
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity, describe_governed_query, run_governed_query
 
 logger = logging.getLogger("havn.engine.dashboards.queries")
@@ -294,6 +295,7 @@ def build_widget_sql(
       before any GROUP BY there), or on a wrapping ``SELECT *`` when the
       query is not a plain SELECT. Columns must be identifiers; values are
       bound, never spliced.
+    * A ``{{period}}`` that nobody has put dates in by now is all of time.
     * A filter in ``around`` is on a column the query itself makes, so it goes
       on a ``SELECT *`` around the whole query.
 
@@ -305,7 +307,7 @@ def build_widget_sql(
     parameters = parameters or {}
     filter_types = filter_types or {}
     params: dict[str, Any] = {}
-    base = sql.strip().rstrip(";").strip()
+    base = placed.filled(sql.strip().rstrip(";").strip())
 
     unresolved: list[str] = []
 
@@ -381,7 +383,7 @@ def where_filters_fit(
             try:
                 describe_governed_query(conn, final, identity, params=params or None)
             except GovernedQueryError as e:
-                if e.status_code != 400:
+                if not e.does_not_fit:
                     raise  # a column this person may not search in is refused, and not passed over
                 continue
             around |= wrapped
@@ -400,7 +402,7 @@ def _sums(sql: str) -> tuple[bool, ...]:
     from havn.engine.wizard.parts import adds
 
     try:
-        tree = sqlglot.parse_one(sql, read="duckdb")
+        tree = sqlglot.parse_one(placed.marked(sql), read="duckdb")
     except sqlglot.errors.SqlglotError:
         return ()
     if not isinstance(tree, exp.Select) or tree.is_star or any(tree.args.get(k) for k in ("limit", "offset", "having", "qualify")):
@@ -422,26 +424,34 @@ def run_widget_query(
     timeout_s: float | None = None,
     row_cap: int = WIDGET_ROW_CAP,
     around: frozenset[str] = frozenset(),
+    table: dict | None = None,
+    narrow: Callable[[str], str] | None = None,
 ) -> dict:
     """Run one widget's saved SQL through the governed read path.
 
     Returns ``{columns, column_types, rows, row_count, truncated, adds}``; ``adds`` names the columns whose rows are
-    parts of one sum.
+    parts of one sum. With ``table``, the settings of a table with a line of totals, also what :func:`totals.line` gives.
+    ``narrow`` rewrites the query before it runs, for the rows a relation leaves.
     Raises :class:`~havn.engine.governed_query.GovernedQueryError` or
     :class:`FilterValueError`.
     """
     if not sql or not sql.strip():
         return {"columns": [], "column_types": [], "rows": [], "row_count": 0, "truncated": False}
     final_sql, params = build_widget_sql(sql, filters, parameters, filter_types, around)
-    result = run_governed_query(
-        conn,
-        final_sql,
-        identity,
-        params=params or None,
-        timeout_s=timeout_s if timeout_s is not None else DEFAULT_WIDGET_TIMEOUT_S,
-        row_cap=row_cap,
-        task_label=f"widget:{identity.source}",
-    )
+    final_sql = narrow(final_sql) if narrow else final_sql
+
+    def read(text: str, cap: int = row_cap) -> dict:
+        return run_governed_query(
+            conn,
+            text,
+            identity,
+            params=params or None,
+            timeout_s=timeout_s if timeout_s is not None else DEFAULT_WIDGET_TIMEOUT_S,
+            row_cap=cap,
+            task_label=f"widget:{identity.source}",
+        )
+
+    result = read(final_sql)
     sums = () if result["truncated"] else _sums(sql)
     return {
         "columns": result["columns"],
@@ -451,6 +461,7 @@ def run_widget_query(
         "truncated": result["truncated"],
         "adds": [c for c, whole in zip(result["columns"], sums) if whole] if len(sums) == len(result["columns"]) else [],
         **({"masked": result["masked"]} if result.get("masked") else {}),
+        **(totals.line(final_sql, result, table, lambda text: read(text, 1)) if table is not None and result["rows"] else {}),
     }
 
 
@@ -460,9 +471,37 @@ def run_widget_query(
 
 
 def period_column(widget: dict) -> str | None:
-    """The column a widget's own SQL names for the dashboard's period (``config.periodColumn``), or None."""
+    """The column a widget's own SQL names for the dashboard's period (``config.periodColumn``, or the first that
+    stands with ``{{period ...}}`` in the query), or None."""
     column = (widget.get("config") or {}).get("periodColumn")
-    return column if isinstance(column, str) and _IDENT_RE.match(column) else None
+    own = column if isinstance(column, str) and _IDENT_RE.match(column) else None
+    return next(iter(placed.columns_in(widget.get("sql_query"), own) or []), own)
+
+
+def _step_with_dates(sql: str, column: str) -> tuple[str, str]:
+    """``(query, column)``: the step of ``sql`` that places the period, with the steps it can read; else ``sql`` as it is."""
+    import sqlglot
+    from sqlglot import exp
+
+    if placed.columns_in(sql) is None:
+        return sql, column
+    try:
+        tree = sqlglot.parse_one(placed.marked(_PARAM_RE.sub(r"$_\1", sql)), read="duckdb")
+    except Exception:
+        return sql, column
+    mark = next((n for n in tree.find_all(exp.Anonymous) if n.name.upper() == "HAVN_PERIOD"), None)
+    step = mark.find_ancestor(exp.Select) if mark else None
+    if step is None:
+        return sql, column
+    named = (placed.columns_in(mark.sql(dialect="duckdb"), column) or [column])[0]
+    out = step.copy()
+    if step is not tree and tree.args.get("with_" if "with_" in tree.arg_types else "with") and not out.ctes:
+        # A step may read the steps before it, and not itself or those after.
+        for cte in tree.ctes:
+            if cte.find(exp.Select) is step or any(n is step for n in cte.find_all(exp.Select)):
+                break
+            out = out.with_(cte.alias, as_=cte.this.copy(), dialect="duckdb")
+    return re.sub(r"\$_(\w+)", r"${\1}", out.sql(dialect="duckdb")), named
 
 
 def months_with_rows(
@@ -476,11 +515,13 @@ def months_with_rows(
 
     The query keeps its tables, joins and conditions, and gives up what it
     selects, groups and sorts by. Nothing for a query that is not one plain
-    SELECT: its date column is not known to be in reach.
+    SELECT: its date column is not known to be in reach. A step that says
+    ``{{period}}`` itself is read in place of the whole.
     """
     import sqlglot
     from sqlglot import exp
 
+    sql, column = _step_with_dates(sql, column)
     base, params = build_widget_sql(sql, None, parameters)
     try:
         parsed = sqlglot.parse_one(base, read="duckdb")
@@ -523,7 +564,7 @@ def widget_table_refs(sql: str) -> list[str]:
     try:
         from havn.engine.sql_analysis import extract_table_refs
 
-        return [r.lower() for r in extract_table_refs(_PARAM_RE.sub("NULL", sql))]
+        return [r.lower() for r in extract_table_refs(_PARAM_RE.sub("NULL", placed.marked(sql)))]
     except Exception:
         return []
 

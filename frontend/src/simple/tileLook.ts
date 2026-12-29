@@ -1,6 +1,8 @@
+import { dressed, type Brand } from "../charts/brand";
 import type { ChartConfig } from "../charts/types";
 import { pivotByColor, splitBy } from "../charts/columns";
 import { counts, fold } from "../charts/fold";
+import { coloured as settable, standing } from "../charts/settings";
 import type { SavedConfig } from "../charts/SavedChart";
 import { oneColor, restColor, colorsOf } from "../charts/style";
 import { ofOne, ofSeveral } from "./chartLook";
@@ -49,6 +51,8 @@ export interface Counted {
 }
 
 const LEAST = 2;
+/** How many names of a chart with SQL of its own can be given a colour here. */
+const MOST = 20;
 
 /** How much of its names a tile shows, and what there is to choose; null for one that has all there is in it. */
 export function counted(tile: TileData, locale: Locale): Counted | null {
@@ -85,10 +89,33 @@ export function counted(tile: TileData, locale: Locale): Counted | null {
   };
 }
 
-/** What on a tile can be given a colour by hand; nothing on a figure, a table or a tile with SQL of its own. */
+/** What has a colour in a chart with SQL of its own: the names it shows, or its columns, as the widget editor lists them. */
+function colouredHere(tile: TileData, locale: Locale): Coloured[] {
+  const { result, chart_type: type } = tile;
+  const config = (tile.config ?? {}) as SavedConfig;
+  if (tile.form !== "chart" || !type || !result?.rows.length) return [];
+  const { columns, rows } = result;
+  const asked = [config.columnEncoding, config._visual?.readAs] as const;
+  const called = (name: string) => columnLabel(locale, name, config._visual?.columnDisplayNames?.[name]);
+  const alone = standing(type, columns, rows, ...asked);
+  if (alone) {
+    const shown = fold(type, columns, rows, false, config, locale);
+    const still = new Set(shown.rows.flat().map(String));
+    return [{ of: alone.series, label: called(alone.series), whole: true }, ...alone.names.filter((n) => still.has(n)).slice(0, MOST).map((n) => ({ of: n, label: n }))];
+  }
+  return settable(type, columns, rows, ...asked)
+    .slice(0, MOST)
+    .map((n) => ({ of: n, label: columns.includes(n) ? called(n) : n }));
+}
+
+/** What the look of a tile is read from: an answer's own, or the settings of a widget with SQL of its own. */
+export const lookOf = (tile: TileData): ChartConfig | null | undefined => (tile.source === "sql" ? (tile.config as ChartConfig | undefined) : tile.look);
+
+/** What on a tile can be given a colour by hand; nothing on a figure or a table. */
 export function coloured(tile: TileData, locale: Locale): Coloured[] {
   const form = tile.form;
-  if (tile.source === "sql" || tile.problem || !tile.metric || !form || form === "figure" || form === "table") return [];
+  if (tile.source === "sql") return tile.problem ? [] : colouredHere(tile, locale);
+  if (tile.problem || !tile.metric || !form || form === "figure" || form === "table") return [];
   const whole: Coloured = { of: tile.metric, label: columnLabel(locale, tile.metric, tile.label ?? undefined), whole: true };
   const p = tile.picture?.form === form ? tile.picture : null;
   const word = tr(locale, "chart.other");
@@ -116,10 +143,15 @@ export function colourNow(look: ChartConfig | null | undefined, item: Coloured):
 }
 
 /** The colour `item` is drawn in: chosen, or the one it has by its place. */
-export function colourShown(tile: TileData, items: Coloured[], item: Coloured): string {
+export function colourShown(tile: TileData, items: Coloured[], item: Coloured, brand?: Brand | null): string {
   // The chart reads its look the same way: what the whole of it was given goes for every name without its own.
+  if (tile.source === "sql") {
+    const look = dressed(lookOf(tile) ?? {}, brand)!;
+    if (items.some((i) => i.whole)) return oneColor(look, item.whole ? item.of : look.seriesColors?.[item.of] ? item.of : items[0].of);
+    return tile.chart_type === "waterfall" && !look.seriesColors?.[item.of] ? "" : colorsOf(look, new Map(), items.map((i) => i.of)).get(item.of)!;
+  }
   const several = !!tile.picture && (!!tile.picture.split || tile.picture.form === "pie");
-  const look = (several ? ofSeveral(tile.look, [], tile.metric ?? undefined) : ofOne(tile.look, tile.metric)) ?? {};
+  const look = dressed((several ? ofSeveral(tile.look, [], tile.metric ?? undefined) : ofOne(tile.look, tile.metric)) ?? {}, brand)!;
   if (item.rest) return restColor(tile.look ?? {}, item.of);
   const names = items.filter((i) => !i.whole && !i.rest);
   const own = item.whole ? undefined : item.of;
@@ -135,9 +167,11 @@ export const VALUES_ON = ["line", "column", "combo", "stacked", "grouped", "stac
 
 /**
  * What to say to the server (engine/dashboards/look.py `read`) so that `item` has `word` and everything else is as it
- * was. The colours are said again from the start: that is the only way one of them is taken away.
+ * was. The colours are said again from the start: that is the only way one of them is taken away. For SQL of its own only
+ * the one is said, as the widget can have colours for names that are not on the page now.
  */
 export function colourChange(tile: TileData, items: Coloured[], item: Coloured, word: string) {
+  if (tile.source === "sql") return { colors: [{ of: item.of, color: word }] };
   const colors = items
     .map((i) => ({ of: i.of, color: i === item ? word : colourNow(tile.look, i) }))
     .filter((c) => c.color);

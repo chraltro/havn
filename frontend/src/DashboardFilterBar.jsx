@@ -5,6 +5,9 @@ import { useDashboard } from "./DashboardContext";
 import { pickedText } from "./widgetSource";
 import { displayNames } from "./charts/SavedChart";
 import { plainName } from "./plainName";
+import Slicer from "./filters/Slicer";
+import { shownAs } from "./filters/words";
+import { inStrip } from "./filters/onPage";
 
 /**
  * Global filter bar rendered above the dashboard canvas.
@@ -17,14 +20,16 @@ import { plainName } from "./plainName";
 const _optionsSqlCache = new Map();
 const OPTIONS_TTL_MS = 60 * 1000;
 
-export default function DashboardFilterBar({ showConfirm }) {
-  const { dashboard, globalFilters, setFilter, parameters, setParameter, clearCrossFilter, crossFilters, savedViews, saveView, loadView, deleteView, readOnly, loadFilterOptions } = useDashboard();
+export default function DashboardFilterBar() {
+  const { dashboard, globalFilters, setFilter, parameters, setParameter, clearCrossFilter, crossFilters, loadFilterOptions, loadChoices, resetFilters } = useDashboard();
 
-  const filters = dashboard?.filters || [];
+  const all = dashboard?.filters || [];
+  // The others stand on the page.
+  const filters = inStrip(all, dashboard?.widgets);
   const params = dashboard?.settings?.parameters || [];
 
   // What the column that was pressed is called: its filter's label, or its name in the chart.
-  const clickedName = (pressed) => filters.find((f) => f.column === pressed.column)?.label
+  const clickedName = (pressed) => all.find((f) => f.column === pressed.column)?.label
     || plainName(displayNames([pressed.column], dashboard?.widgets?.find((w) => w.id === pressed.sourceWidgetId)?.config)[0]);
 
   // Determine if any filter is active
@@ -33,20 +38,19 @@ export default function DashboardFilterBar({ showConfirm }) {
     return hasGlobal || crossFilters.length > 0;
   }, [globalFilters, crossFilters]);
 
-  const handleResetAll = useCallback(() => {
-    // Clear all global filters
-    for (const key of Object.keys(globalFilters)) {
-      setFilter(key, null);
-    }
-    clearCrossFilter();
-  }, [globalFilters, setFilter, clearCrossFilter]);
+  const starts = Object.fromEntries(Object.entries(dashboard?.starts || {}).filter(([, v]) => v !== null));
+  const moved = Object.keys(starts).length > 0 && (crossFilters.length > 0 || JSON.stringify(Object.entries(starts).sort()) !== JSON.stringify(Object.entries(globalFilters).sort()));
 
-  if (filters.length === 0 && params.length === 0 && !crossFilters.length && (!savedViews || savedViews.length === 0)) return null;
+  if (filters.length === 0 && params.length === 0 && !hasActiveFilters && !moved) return null;
 
   return (
     <div style={st.bar}>
       {/* Global filters */}
-      {filters.map(f => (
+      {filters.map(f => ["buttons", "slider"].includes(shownAs(f)) && loadChoices ? (
+        <div key={f.id} style={{ maxWidth: "100%", ...(shownAs(f) === "slider" && { width: 240 }) }}>
+          <Slicer filter={f} value={globalFilters[f.column] ?? null} set={(val) => setFilter(f.column, val)} load={() => loadChoices(f)} locale="en" />
+        </div>
+      ) : (
         <FilterControl key={f.id} filter={f} value={globalFilters[f.column] ?? null} onChange={(val) => setFilter(f.column, val)} loadOptions={loadFilterOptions} />
       ))}
 
@@ -57,32 +61,36 @@ export default function DashboardFilterBar({ showConfirm }) {
 
       {/* Cross-filter indicator */}
       {crossFilters.map((pressed) => (
-        <div key={pressed.sourceWidgetId} style={st.crossIndicator} title="Pressed in a chart. Everything else follows it">
+        <div key={`${pressed.sourceWidgetId} ${pressed.column}`} style={st.crossIndicator} title="Pressed in a chart. Everything else follows it">
           <span style={{ fontSize: 11 }}>
             {clickedName(pressed)}: {pickedText(pressed.column, pressed.value)}
           </span>
-          <button style={st.clearBtn} onClick={() => clearCrossFilter(pressed.sourceWidgetId)} title="Clear cross-filter">×</button>
+          <button style={st.clearBtn} onClick={() => clearCrossFilter(pressed.sourceWidgetId, pressed.column)} title="Clear cross-filter">×</button>
         </div>
       ))}
 
       {/* Reset all filters */}
       {hasActiveFilters && (
-        <button style={st.resetAllBtn} onClick={handleResetAll} title="Reset all filters">
+        <button style={st.resetAllBtn} onClick={() => resetFilters()} title="Reset all filters">
           Reset all
+        </button>
+      )}
+      {moved && (
+        <button style={st.resetAllBtn} onClick={() => resetFilters(true)} title="Set the filters to what the dashboard opens with">
+          Back to the start
         </button>
       )}
 
       {/* Saved views */}
-      {!readOnly && (hasActiveFilters || (savedViews && savedViews.length > 0)) && (
-        <SavedViewsDropdown savedViews={savedViews || []} onSave={saveView} onLoad={loadView} onDelete={deleteView} showConfirm={showConfirm} />
-      )}
     </div>
   );
 }
 
-// ---------- SavedViewsDropdown ----------
+// ---------- Saved views ----------
 
-function SavedViewsDropdown({ savedViews, onSave, onLoad, onDelete, showConfirm }) {
+/** The choices somebody has kept under a name, in the line over the dashboard. */
+export function SavedViews({ showConfirm, buttonStyle }) {
+  const { savedViews = [], saveView: onSave, loadView: onLoad, deleteView: onDelete } = useDashboard();
   const [open, setOpen] = useState(false);
   const [naming, setNaming] = useState(false);
   const [viewName, setViewName] = useState("");
@@ -99,8 +107,8 @@ function SavedViewsDropdown({ savedViews, onSave, onLoad, onDelete, showConfirm 
   };
 
   return (
-    <div ref={ref} style={{ position: "relative", alignSelf: "flex-end" }}>
-      <button style={st.viewsBtn} onClick={() => setOpen(prev => !prev)}>
+    <div ref={ref} style={{ position: "relative" }}>
+      <button style={buttonStyle} aria-expanded={open} title="Keep the filters and what is pressed under a name" onClick={() => setOpen(prev => !prev)}>
         Views {savedViews.length > 0 && <span style={{ opacity: 0.6 }}>({savedViews.length})</span>}
         <span style={{ fontSize: 10, marginLeft: 4 }}>{open ? "\u25B2" : "\u25BC"}</span>
       </button>
@@ -758,26 +766,13 @@ const st = {
   },
 
   // Saved views
-  viewsBtn: {
-    display: "flex",
-    alignItems: "center",
-    gap: 4,
-    padding: "4px 10px",
-    border: "1px solid var(--havn-border)",
-    borderRadius: 4,
-    background: "var(--havn-bg-secondary, var(--havn-bg))",
-    color: "var(--havn-text)",
-    fontSize: 12,
-    cursor: "pointer",
-    whiteSpace: "nowrap",
-  },
   viewsDropdown: {
     position: "absolute",
     top: "100%",
     right: 0,
     zIndex: 100,
     marginTop: 2,
-    minWidth: 180,
+    width: 240,
     maxHeight: 280,
     border: "1px solid var(--havn-border)",
     borderRadius: 4,

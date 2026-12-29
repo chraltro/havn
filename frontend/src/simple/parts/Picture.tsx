@@ -3,7 +3,7 @@ import Bars from "../../charts/Bars";
 import Chart from "../../charts/Chart";
 import SeriesChart from "../../charts/SeriesChart";
 import { restColor } from "../../charts/style";
-import { addsUp, places } from "../../charts/rounding";
+import { addsUp, places, sizeOf } from "../../charts/rounding";
 import type { ChartConfig } from "../../charts/types";
 import { periodText } from "../../charts/format";
 import { useCopy } from "../context";
@@ -52,7 +52,7 @@ export function useLeftOut(p: Pick<PictureData, "names" | "shown" | "order"> & P
     const drawn = others?.drawn ?? [];
     const rest = total === null ? 0 : total - drawn.reduce<number>((n, v) => n + (v ?? 0), 0);
     const beside = [...drawn, rest].filter((v): v is number => v !== null);
-    const apart = !p.rest && !p.split && total !== null && others!.amounts !== "thousand" && !addsUp(beside, total, places([...beside, total], others!.unit, others!.amounts));
+    const apart = !p.rest && !p.split && total !== null && !addsUp(beside, total, places([...beside, total], others!.unit, others!.amounts), sizeOf(others!.amounts, others!.unit));
     said.push(
       p.rest || p.series?.some((s) => s.rest)
         ? t("chart.rest", { top: most })

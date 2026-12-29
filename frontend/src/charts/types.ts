@@ -53,6 +53,8 @@ export interface ChartConfig {
   showGridlines?: boolean | null;
   /** The key to the colours of several series. It is there unless this is false. */
   showLegend?: boolean | null;
+  /** False takes away the number a saved answer has over its chart. */
+  showFigure?: boolean | null;
   /** "bottom", "left" or "right". Above the chart, or to the right of a pie, when left out. */
   legendPosition?: string | null;
   gridlineStyle?: string | null;
@@ -84,9 +86,21 @@ export interface ChartConfig {
   xAxisLabel?: string | null;
   yAxisLabel?: string | null;
   /** The text of the chart smaller or larger than it usually is. */
-  textSize?: "small" | "large" | "huge" | null;
+  textSize?: "small" | "large" | "huge" | number | null;
+  /** How the numbers on the value axis are written, where they are to be written another way than the others. */
+  axisFormat?: string | null;
+  /** How the names under the axis stand. Left out, they turn when there is no room for them. */
+  labelAngle?: "level" | "lean" | "upright" | null;
+  /** The value axis grows ten times for each step. */
+  logScale?: boolean | null;
+  /** What each stack comes to stands over it. */
+  stackTotals?: boolean | null;
   /** How amounts are written on a page for people: whole from a thousand up, always with two decimals, or in thousands. */
-  amounts?: "whole" | "ore" | "thousand" | null;
+  amounts?: "whole" | "ore" | "thousand" | "million" | null;
+  /** The palette is the page's own and not one chosen for the chart. */
+  branded?: boolean;
+  /** The colours of a waterfall: what adds, what takes away and what stands on the ground. */
+  stepColors?: { up?: string | null; down?: string | null; total?: string | null } | null;
   /** The rows are periods that follow each other, so the axis starts at 0 and columns there is no room for become a line. */
   overTime?: boolean;
   /** How many names it shows, how many along the axis of a chart that splits them too, and what becomes of the others. */

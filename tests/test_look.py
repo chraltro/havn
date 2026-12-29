@@ -40,6 +40,21 @@ def test_words_become_settings_and_settings_the_same_words():
         "Tekst over tallene: «Kroner»", "Aksen begynner på 0", "Aksen slutter på 5"]
 
 
+def test_the_key_to_the_colours_can_be_moved_and_is_then_there():
+    settings, why = settle({"legend_at": "right"})
+    assert why == [] and settings == {"showLegend": None, "legendPosition": "right"}
+    assert look.merged({"showLegend": False}, settings) == {"legendPosition": "right"}
+    assert look.said(look.news(settings, {}), BOTH, "nb") == ["Forklaringen av fargene står til høyre"]
+    assert look.told({"legendPosition": "right"}) == {"legend_at": "right"}
+
+
+def test_what_a_model_has_no_field_for_is_named_with_the_place_it_is_set():
+    assert look.elsewhere(["axis", "axis", "nonsense"], "en") == (
+        "You set this yourself in the engineer view: the axes. Open the dashboard there, press Edit, and choose Edit in the menu of the card.")
+    assert look.elsewhere(None, "en") == ""
+    assert all("look.elsewhere_" not in look.elsewhere([w], x) for w in look.ELSEWHERE for x in ("nb", "en"))
+
+
 def test_a_colour_that_cannot_be_seen_has_another_there_and_says_so():
     assert look.colour("#1f77b4") == "#1f77b4" and look.colour("#ABC") == "#aabbcc"
     settings, _ = settle({"colors": [{"of": "cost", "color": "#ffffff"}]})

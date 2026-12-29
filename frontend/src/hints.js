@@ -95,7 +95,7 @@ export const HINTS = [
   },
   {
     id: "keyboard-shortcuts",
-    text: "Tip: use Alt+1 through Alt+6 to switch between sections quickly.",
+    text: "Use Alt+1 through Alt+6 to switch between sections quickly.",
     action: null,
     target: "[data-havn-hint='tab-bar']",
     priority: 12,

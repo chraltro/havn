@@ -1,7 +1,7 @@
 import { along, analyzeColumns, numberIn } from "./columns";
 import type { Drawing, Stop } from "./Frame";
 import { cut, inside, insideOf, pairs, roles, shareText, wedge, wide, widest, within, type Box, type Input } from "./plot";
-import { inkMixed, inkOn, ownColor, restColor, tint } from "./style";
+import { inkMixed, inkOn, oneColor, ownColor, restColor, tint } from "./style";
 import type { Cell } from "./types";
 import { word } from "./words";
 
@@ -15,7 +15,7 @@ interface Part {
   raw?: Cell;
 }
 
-const percent = (input: Input, v: number, among?: number[]) => shareText(input.locale, v, among);
+const percent = (input: Input, v: number, among?: number[] | null) => shareText(input.locale, v, among);
 
 /** What the pointer or a press says of one part of a whole. */
 const partOf = (input: Input, p: Part, total: number, folded?: Part[], among?: number[]) => {
@@ -23,7 +23,7 @@ const partOf = (input: Input, p: Part, total: number, folded?: Part[], among?: n
   const names = folded && { ...input, rest: p.name, left: { names: folded.map((f) => f.name), rows: [folded.map((f) => f.value)], more: 0 } };
   return {
     head: p.name,
-    lines: [{ value: input.num.value(p.value), exact: (input.num.exact ?? input.num.value)(p.value), share: percent(input, p.value / total, among) }],
+    lines: [{ value: input.num.value(p.value), exact: (input.num.exact ?? input.num.value)(p.value), share: percent(input, p.value / total, null) }],
     raw: rest ? undefined : p.raw,
     inside: rest ? insideOf(names ?? input, 0, input.num, total, true) : undefined,
   };
@@ -71,9 +71,9 @@ export function pie(input: Input, width: number, height: number, hole: boolean):
   let past = 0;
   const own = (name: string) => {
     const color = paint(name);
-    return color === "var(--hv-rest)" && !ownColor(config, name) ? tint(past++) : color;
+    return color === "var(--hv-rest)" && !ownColor(config, name) ? tint(past++, config.branded ? config.palette : null) : color;
   };
-  const colors = list.map((p) => (isRest(input, p) ? restColor(config, p.name) : list.length === 1 ? "var(--havn-accent)" : own(p.name)));
+  const colors = list.map((p) => (isRest(input, p) ? restColor(config, p.name) : list.length === 1 ? oneColor(config) : own(p.name)));
   const outer = Math.max(8, Math.min(width, height) / 2 - 4);
   const inner = hole ? outer * 0.64 : 0;
   const [cx, cy] = [width / 2, height / 2];

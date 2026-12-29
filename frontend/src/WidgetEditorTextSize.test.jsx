@@ -50,7 +50,7 @@ describe("the size of a chart's text in the widget editor", () => {
   it("is normal until one is chosen, and is saved with the widget", async () => {
     const select = await open(CHART);
     expect(select).toHaveValue("normal");
-    expect([...select.options].map((o) => o.textContent)).toEqual(["Small", "Normal", "Large", "Very large"]);
+    expect([...select.options].map((o) => o.textContent)).toEqual(["Small", "Normal", "Large", "Very large", "In points"]);
 
     fireEvent.change(select, { target: { value: "large" } });
     expect(select).toHaveValue("large");

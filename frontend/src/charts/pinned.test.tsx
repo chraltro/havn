@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import SavedChart from "./SavedChart";
-import Card, { ChartActions, placeOf } from "./Card";
+import Card, { ChartActions, placeOf, standsAt } from "./Card";
 import type { ChartConfig, Row } from "./types";
 
 const plain = (s: string | null | undefined) => (s ?? "").replace(/[\u00a0\u202f]/g, " ");
@@ -66,7 +66,7 @@ describe("a mark that was pressed", () => {
   it("says how much of the whole it is", () => {
     show("donut");
     press(1);
-    expect(plain(card()?.textContent)).toContain("50%");
+    expect(plain(card()?.textContent)).toContain("50.0%");
   });
 
   it("opens what the others are made of", () => {
@@ -108,7 +108,7 @@ describe("a chart of a query", () => {
   it("says the share of numbers that are parts of one sum, of all of them and not only those shown", () => {
     render(<SavedChart type="bar" columns={["city", "n"]} rows={cities} adds={["n"]} config={{ rows: 2 }} name="Sales" />);
     press(2);
-    expect(plain(card()?.textContent)).toContain("30%");
+    expect(plain(card()?.textContent)).toContain("30.0%");
   });
 
   it("says none where they are not", () => {
@@ -125,7 +125,7 @@ describe("a chart of a query", () => {
     unmount();
     show("donut", encoding, rows, ["month", "who", "n"]);
     press(1);
-    expect(plain(card()?.textContent)).toMatch(/3 ?\(?.*30%/);
+    expect(plain(card()?.textContent)).toMatch(/3 ?\(?.*30\.0%/);
   });
 });
 
@@ -138,4 +138,18 @@ it("the card stands clear of a low chart, so that the next press is on the chart
   expect(placeOf(mark, chart, 350, 800)).toBe(8);
   // In a high chart it stands by its mark.
   expect(placeOf({ top: 380, bottom: 396 }, { top: 100, bottom: 700 }, 120, 800)).toBe(250);
+});
+
+it("stands beside a mark near the top of a high chart, and not over the heading", () => {
+  const [chart, card, screen] = [{ top: 500, bottom: 900 }, { wide: 330, tall: 220 }, { wide: 1920, high: 1080 }];
+  expect(standsAt({ x: 170, top: 600, bottom: 616, aside: 32 }, chart, card, screen)).toEqual({ left: 202, top: 500 });
+  // At the right edge it is on the other side, and lower down it is over the mark as before.
+  expect(standsAt({ x: 1800, top: 600, bottom: 616, aside: 32 }, chart, card, screen).left).toBe(1438);
+  expect(standsAt({ x: 170, top: 800, bottom: 816, aside: 32 }, chart, card, screen)).toEqual({ left: 8, top: 570 });
+  // A low chart is left in sight where there is room under it.
+  const low = { top: 500, bottom: 800 };
+  expect(standsAt({ x: 170, top: 600, bottom: 616, aside: 32 }, low, card, { wide: 1920, high: 1080 }).top).toBe(810);
+  expect(standsAt({ x: 170, top: 600, bottom: 616, aside: 32 }, low, card, { wide: 1920, high: 900 })).toEqual({ left: 202, top: 500 });
+  // A bar that lies down has no side to stand on.
+  expect(standsAt({ x: 700, top: 520, bottom: 540 }, chart, card, screen).top).toBe(550);
 });

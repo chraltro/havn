@@ -50,6 +50,6 @@ describe("AllChecks", () => {
 
   it("says that a model is too new to know what is strange", () => {
     const [row] = allChecks({ watched: { enabled: true, builds_needed: 4, models: [{ model: "a.b", builds: 1, summed: [] }] } });
-    expect(row).toMatchObject({ status: "not_run", says: "1 of the 4 builds it needs" });
+    expect(row).toMatchObject({ status: "not_run", says: "Starts after 4 builds (1 so far)" });
   });
 });

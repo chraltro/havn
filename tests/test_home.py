@@ -263,3 +263,15 @@ def test_home_shows_what_the_simple_view_warns_about(client, project):
     path.write_text(json.dumps({"checked_at": "2026-12-30T12:46:43+00:00", "checks": checks}))
     again = [a for a in client.get("/api/home").json()["attention"] if a["kind"] == "answer"]
     assert [(a["severity"], a["detail"]) for a in again] == [("error", "Does not hold: The answer is not empty · Not checked against Tripletex")]
+
+
+def test_home_has_what_a_dashboard_shows_and_no_schedule_refreshes(client, project):
+    """One entry for all the dashboards; before there is one, nothing is said."""
+    mine = lambda: [a for a in client.get("/api/home").json()["attention"] if a["kind"] == "unscheduled"]  # noqa: E731
+    assert mine() == []
+    board = client.post("/api/dashboards", json={"name": "Orders"}).json()["id"]
+    client.post(f"/api/dashboards/{board}/widgets", json={
+        "widget_type": "table", "title": "n", "sql_query": "SELECT * FROM gold.report", "position": {"x": 1, "y": 1, "w": 6, "h": 3}})
+    (entry,) = mine()
+    assert entry["title"] == "2 tables behind the dashboards have no schedule" and entry["severity"] == "warn"
+    assert "gold.report" in entry["detail"] and "bronze.orders" in entry["detail"]

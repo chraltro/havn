@@ -37,10 +37,9 @@ export function drawnNames({ chartType, config, data }) {
   return (split ? now.columns.slice(1) : coloured(chartType, now.columns, now.rows, config.columnEncoding, readAs)).filter((n) => n !== now.rest).slice(0, 8);
 }
 
-/** What the draft of a linked widget changes about which numbers it is drawn from, or null when that is as it was. */
+/** The draft of a linked widget as the server is asked to draw it, or null while it is as it was saved. */
 export function draftOf({ widget, widgetType, chartType, config }) {
   const chart = widgetType === "chart" ? chartType : null;
-  const saved = widget.config || {};
-  const same = widgetType === widget.widget_type && chart === (widget.chart_type ?? null) && ["rows", "along", "rest", "split"].every((k) => (config[k] || null) === (saved[k] || null));
-  return same ? null : { widget_type: widgetType, chart_type: chart, rows: config.rows || 0, along: config.along || 0, rest: config.rest || null, split: !!config.split };
+  const same = widgetType === widget.widget_type && chart === (widget.chart_type ?? null) && JSON.stringify(config) === JSON.stringify(widget.config || {});
+  return same ? null : { widget_type: widgetType, chart_type: chart, config };
 }

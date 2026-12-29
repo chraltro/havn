@@ -244,6 +244,14 @@ def _patterned(v: float, pattern: str, locale: str) -> str:
     return re.sub("\x01(.)", lambda m: texts[ord(m[1]) - 0xE000], said)
 
 
+def _divided_by(pattern: str) -> float:
+    """What one of the numbers in a pattern stands for: a comma at the end is a thousand, and a % a hundredth."""
+    first = re.sub(r'"[^"]*"', "", pattern.split(";")[0])
+    digits = re.search(r"[#0][#0,]*(?:\.[#0]*)?,*", first)
+    commas = len(digits.group()) - len(digits.group().rstrip(",")) if digits else 0
+    return 1000.0**commas / (100 if "%" in first else 1)
+
+
 def format_number(v: Any, style: str | None, decimals: Any, currency: str | None, locale: str, units: str | None = None) -> str:
     """A number the way a widget asks for it: ``plain``, ``percent``, ``currency``, ``compact``, ``auto`` or a pattern."""
     n = number_in(v)
@@ -748,6 +756,21 @@ class Input:
             return axis_text(v, step, self.locale, top=top)
         return self.value(v)
 
+    def ticks(self, values: list[float], step: float) -> list[str]:
+        """The numbers of the value axis, in the format it may have of its own. Of two that read the same, the nearest one is written."""
+        own = self.cfg.get("axisFormat")
+        own = own if is_pattern(own) else None
+        top = max(map(abs, values), default=0)
+        log = self.cfg.get("logScale")
+        said = [_patterned(v, own, self.locale) if own else self.tick(v, v if log else step, v if log else top) for v in values]
+        size = 1.0
+        if style := own or (str(self.cfg["numberFormat"]) if is_pattern(self.cfg.get("numberFormat")) else None):
+            size = _divided_by(style)
+        elif self.units:
+            size = DISPLAY_UNITS[self.units][0]
+        off = [abs(v / size - round(v / size)) for v in values]
+        return ["" if any(o == t and (off[j], j) < (off[i], i) for j, o in enumerate(said) if j != i) else t for i, t in enumerate(said)]
+
     def labelled(self, s: Series) -> bool:
         """Whether the numbers of ``s`` are written on it: all of them, or those somebody has picked."""
         return not self.cfg.get("labelSeries") or s.name in self.cfg["labelSeries"]
@@ -755,7 +778,10 @@ class Input:
     @property
     def text(self) -> float:
         """Points of the text of a chart."""
-        return {"small": 7.0, "large": 9.5, "huge": 12.0}.get(self.cfg.get("textSize") or "", 8.0)
+        size = self.cfg.get("textSize")
+        if isinstance(size, (int, float)) and not isinstance(size, bool) and size > 0:
+            return float(min(size, 40))
+        return {"small": 7.0, "large": 9.5, "huge": 12.0}.get(size or "", 8.0)
 
     @property
     def beside(self) -> int:
@@ -984,8 +1010,18 @@ def _values(ax: Any, c: Input, held: list[float], *, zero: bool = True, lying: b
         step = ticks[1] - ticks[0] if len(ticks) > 1 else step
     span = ends[1] - ends[0]
     axis, limits = (ax.xaxis, ax.set_xlim) if lying else (ax.yaxis, ax.set_ylim)
+    log = bool(cfg.get("logScale")) and bool(held) and min(held) > 0 and not lying and not percent
+    if log:
+        low, high = min(held) if (start or 0) <= 0 else start, max(held) if (end or 0) <= 0 else end
+        first = math.floor(math.log10(low) + 1e-9)
+        last = max(first + 1, math.ceil(math.log10(high) - 1e-9))
+        ticks = [m * 10.0**p for p in range(first, last) for m in ((1, 2, 5) if last - first < 3 else (1,))] + [10.0**last]
+        ends, room = [ticks[0], ticks[-1]], 0
+        ax.set_yscale("log")
+        ax.minorticks_off()
+        span = ends[1] - ends[0]
     limits(ends[0] - (room * span if min([*held, 0]) < 0 and start is None else 0), ends[1] + (room * span if end is None else 0))
-    axis.set_ticks(ticks, [percent_text(v / 100, c.locale) if percent else c.tick(v, step, max(map(abs, ticks))) for v in ticks])
+    axis.set_ticks(ticks, [percent_text(v / 100, c.locale) for v in ticks] if percent else c.ticks(ticks, step))
     if cfg.get("showGridlines") is not False:
         dash = {"dashed": (0, (4, 3)), "dotted": (0, (1, 3))}.get(str(cfg.get("gridlineStyle")), "-")
         ax.grid(axis="x" if lying else "y", color=on_paper(cfg.get("gridlineColor")) or GRID, linewidth=0.8, linestyle=dash)
@@ -1043,7 +1079,8 @@ def _places(ax: Any, c: Input, n: int, column: int | None = None, extra: list[st
     days = [day_in(v) for v in cells]
     dated = c.cols[column].temporal and all(days) and not date_writer(c.cfg.get("dateFormat"))
     each = c.text * 0.56 / 72
-    if dated:
+    angle = c.cfg.get("labelAngle") if c.cfg.get("labelAngle") in ("level", "lean", "upright") else None
+    if dated and angle in (None, "level"):
         grain = c.grain if c.grain and column == c.x else grain_of([d for d in days if d])
         every = max(1, math.ceil((9 if grain != "hour" else 15) * each * total / c.size[0]))
         shown = list(range(0, len(days), every))
@@ -1053,12 +1090,16 @@ def _places(ax: Any, c: Input, n: int, column: int | None = None, extra: list[st
         ax.set_xticks(shown, labels)
         return
     longest = max((len(t) for t in names), default=1) * each
-    if longest * 1.1 < c.size[0] / total:
+    if angle == "level":
+        ax.set_xticks(range(total), [_cut(t, max(2, int(c.size[0] / total / each))) for t in names])
+        return
+    if not angle and longest * 1.1 < c.size[0] / total:
         ax.set_xticks(range(total), names)
         return
     # Slanted, so each takes the height of its text along the axis.
     every = 1 if not (c.cols[column].numeric or total * c.text * 1.5 / 72 > c.size[0]) else math.ceil(total * c.text * 1.5 / 72 / c.size[0])
-    ax.set_xticks(range(0, total, every), [_cut(names[i], 18) for i in range(0, total, every)], rotation=40, ha="right", rotation_mode="anchor")
+    ax.set_xticks(range(0, total, every), [_cut(names[i], 18) for i in range(0, total, every)],
+                  **({"rotation": 90, "ha": "center"} if angle == "upright" else {"rotation": 40, "ha": "right", "rotation_mode": "anchor"}))
 
 
 def _cut(text: str, most: int) -> str:
@@ -1081,6 +1122,9 @@ def _key(ax: Any, c: Input, series: list[Series], lines: set[str] | None = None)
     per = max(1, int(c.size[0] / (max(len(_cut(s.name, 28)) for s in [*named, *rest]) * c.text * 0.56 / 72 + 0.45)))
     at = c.cfg.get("legendPosition")
     if at in ("left", "right"):
+        if c.kind in ("stacked", "stacked100", "stacked_area"):
+            # The names stand as the pieces do.
+            marks.reverse()
         # Past the numbers on the axis, which are as wide as they are.
         ax.legend(handles=marks, frameon=False, fontsize=c.text, labelcolor=INK_SECONDARY, loc="center left" if at == "right" else "center right",
                   bbox_to_anchor=(1.02, 0.5) if at == "right" else (-(6 * c.text * 0.56 / 72 + 0.1) / c.size[0], 0.5), handlelength=1.1, handleheight=0.9, borderaxespad=0.1)
@@ -1246,7 +1290,12 @@ def _stacks(kind: str) -> Callable[[Any, Input], None]:
                 else:
                     up[i] = top[i]
             held += [min(top), max(top)]
-        _values(ax, c, held, percent=whole)
+        totals = kind == "stacked" and not area and len(series) > 1 and bool(c.cfg.get("stackTotals"))
+        if totals:
+            for i in range(n):
+                if up[i] and not down[i]:
+                    ax.annotate(c.tick(up[i]), (i, up[i]), xytext=(0, 3), textcoords="offset points", fontsize=c.text, color=INK, ha="center", va="bottom", zorder=6)
+        _values(ax, c, held, percent=whole, room=0.08 if totals else 0.0)
         _places(ax, c, n)
         _titles(ax, c, _named(c, series[0].name) if len(series) == 1 else _coin(c))
         _key(ax, c, series)
@@ -1442,7 +1491,10 @@ def _waterfall(ax: Any, c: Input) -> None:
     for i, v in enumerate(values):
         steps.append((0.0, v) if stands[i] else (at, at + v))
         at = steps[-1][1]
-    colors = [TOTAL_COLOR if stands[i] else SERIES_COLORS[1] if v < 0 else SERIES_COLORS[0] for i, v in enumerate(values)]
+    chosen, listed = c.cfg.get("stepColors") or {}, c.cfg.get("palette")
+    first = [on_paper(x) for x in listed[:2]] if isinstance(listed, list) else []
+    up, down = (on_paper(chosen.get(k)) or (first[i] if i < len(first) else None) or SERIES_COLORS[i] for i, k in enumerate(("up", "down")))
+    colors = [on_paper(chosen.get("total")) or TOTAL_COLOR if stands[i] else down if v < 0 else up for i, v in enumerate(values)]
     given = {str(k).lower(): v for k, v in (c.cfg.get("seriesColors") or {}).items()}
     colors = [on_paper(given.get(t.lower())) or color for t, color in zip([*names, *extra], colors)]
     _style(ax, c)

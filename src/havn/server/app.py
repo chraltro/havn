@@ -540,6 +540,8 @@ from havn.server.routes.simple import router as simple_router  # noqa: E402
 from havn.server.routes.simple_dashboards import router as simple_dashboards_router  # noqa: E402
 from havn.server.routes.simple_exports import router as simple_exports_router  # noqa: E402
 from havn.server.routes.simple_links import router as simple_links_router  # noqa: E402
+from havn.server.routes.looks import router as looks_router  # noqa: E402
+from havn.server.routes.relations import router as relations_router  # noqa: E402
 from havn.server.routes.simple_moved import router as simple_moved_router  # noqa: E402
 from havn.server.routes.simple_reports import router as simple_reports_router  # noqa: E402
 from havn.server.routes.bi import router as bi_router  # noqa: E402
@@ -598,6 +600,8 @@ app.include_router(simple_router)
 app.include_router(simple_dashboards_router)
 app.include_router(simple_exports_router)
 app.include_router(simple_links_router)
+app.include_router(looks_router)
+app.include_router(relations_router)
 app.include_router(simple_moved_router)
 app.include_router(simple_reports_router)
 app.include_router(bi_router)

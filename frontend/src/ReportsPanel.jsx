@@ -86,15 +86,17 @@ function draftFromReport(r) {
   };
 }
 
-export function draftToBody(d) {
+/** `starts` is what the filters of the dashboard start with: one of those that is emptied has to be said. */
+export function draftToBody(d, starts = {}) {
   const slack = [];
   if (d.slackDefault) slack.push("default");
   for (const t of d.slackExtra.split(/[\n,]+/).map(x => x.trim()).filter(Boolean)) slack.push(t);
   const filters = {};
   for (const [k, v] of Object.entries(d.filters || {})) {
-    if (v === "" || v === null || v === undefined) continue;
-    if (typeof v === "object" && !Array.isArray(v) && Object.values(v).every(x => x === "" || x === null || x === undefined)) continue;
-    filters[k] = v;
+    const none = (x) => x === "" || x === null || x === undefined;
+    if (none(v) || (typeof v === "object" && (Array.isArray(v) ? !v.length : Object.values(v).every(none)))) {
+      if (starts[k] !== undefined) filters[k] = null;
+    } else filters[k] = v;
   }
   return {
     name: d.name.trim(),
@@ -218,8 +220,8 @@ export default function ReportsPanel({ showConfirm, onNavigate }) {
     <div style={st.page}>
       <div style={st.header}>
         <div>
-          <h2 style={st.h2}>Reports</h2>
-          <p style={st.lede}>Deliver a dashboard by email or Slack on a schedule, or only when a number crosses a line. Each report runs as its owner, with the owner's masking.</p>
+          <h2 style={st.h2}>Subscriptions</h2>
+          <p style={st.lede}>Deliver a dashboard by email or Slack on a schedule, or only when a number crosses a line. Each report runs as its owner, with the owner's masking. The reports for a meeting are in the simple view.</p>
         </div>
         <button style={st.primary} onClick={() => setEditing({ report: null, draft: emptyDraft() })}>New report</button>
       </div>
@@ -376,7 +378,7 @@ function ReportEditor({ report, initial, caps, onClose, onSaved }) {
     setSaving(true);
     setError(null);
     try {
-      const body = draftToBody(d);
+      const body = draftToBody(d, full?.starts);
       if (report) await api.updateReport(report.id, body);
       else await api.createReport(body);
       await onSaved();
@@ -413,7 +415,7 @@ function ReportEditor({ report, initial, caps, onClose, onSaved }) {
             <Field label="Content">
               <select style={st.input} value={d.widget_id} onChange={e => set({ widget_id: e.target.value })} disabled={!full}>
                 <option value="">Whole dashboard</option>
-                {(full?.widgets || []).filter(w => w.widget_type !== "divider").map(w => <option key={w.id} value={w.id}>Only: {widgetName(w, w.source_ref)}</option>)}
+                {(full?.widgets || []).filter(w => !["divider", "filter"].includes(w.widget_type)).map(w => <option key={w.id} value={w.id}>Only: {widgetName(w, w.source_ref)}</option>)}
               </select>
             </Field>
           </div>
@@ -468,7 +470,7 @@ function ReportEditor({ report, initial, caps, onClose, onSaved }) {
             <Field label="Filters" hint="Fixed values applied to every delivery.">
               <div style={st.filterGrid}>
                 {full.filters.map(f => (
-                  <FilterInput key={f.id || f.column} filter={f} value={d.filters[f.column]} onChange={v => set({ filters: { ...d.filters, [f.column]: v } })} />
+                  <FilterInput key={f.id || f.column} filter={f} value={f.column in d.filters ? d.filters[f.column] : full.starts?.[f.column]} onChange={v => set({ filters: { ...d.filters, [f.column]: v } })} />
                 ))}
               </div>
             </Field>

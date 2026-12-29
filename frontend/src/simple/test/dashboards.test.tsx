@@ -2,11 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AddToDashboard from "../parts/AddToDashboard";
+import PageChecked from "../parts/PageChecked";
 import Tile from "../parts/Tile";
 import { datesOf } from "../../chosenPeriod";
 import { contrast } from "../../charts/contrast";
 import { THEMES, coloursOn } from "../themes";
-import { sixths, spans, twelfths } from "../parts/TileGrid";
+import { sixths, spans, twelfths } from "../../dashboardFlow";
 import Dashboard from "../pages/Dashboard";
 import Dashboards from "../pages/Dashboards";
 import type { Dashboard as DashboardData, DashboardList, Tile as TileData } from "../dashboards";
@@ -168,7 +169,10 @@ describe("changing a dashboard", () => {
     await tools(user, a.title);
     await user.click(screen.getByRole("button", { name: `Flytt ${a.title} bakover` }));
     expect(names()).toEqual([b.title, a.title, c.title, d.title]);
-    expect(sent(calls)).toEqual([[`PATCH ${AT}`, { order: [b.id, a.id, c.id, d.id] }]]);
+    // The first move arranges the page: the others are told to stay where the screen has them.
+    const [[at, body]] = sent(calls);
+    expect([at, body.move]).toEqual([`PATCH ${AT}`, { tile: a.id, to: 1 }]);
+    expect(Object.keys(body.shown).sort()).toEqual([a, b, c, d].map((x) => x.id).sort());
     expect(screen.getByRole("button", { name: `Flytt ${a.title} bakover` })).toHaveFocus();
     expect(screen.getByRole("status")).toHaveTextContent(`${a.title} står som nummer 2 av 4`);
     expect(within(await tools(user, b.title)).getByRole("button", { name: `Flytt ${b.title} fram` })).toBeDisabled();
@@ -178,7 +182,8 @@ describe("changing a dashboard", () => {
   it.each([
     ["back", 2, 0, "before"],
     ["on", 0, 2, "after"],
-  ])("moves a dragged tile %s to the place it is dropped on, with a line where it lands", async (_, from, to, side) => {
+  ])("moves a dragged tile %s to the place it is dropped on where they stand under each other, with a line where it lands", async (_, from, to, side) => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("1000px"), addEventListener() {}, removeEventListener() {} }));
     const { calls } = await editing();
     const tiles = board().tiles;
     const at = (id: string) => document.querySelector<HTMLElement>(`[data-tile="${id}"]`)!;
@@ -246,7 +251,7 @@ describe("changing a dashboard", () => {
     await user.click(screen.getByRole("button", { name: `Fjern ${b.title}` }));
     expect(names()).not.toContain(b.title);
     await user.click(await screen.findByRole("button", { name: "Angre" }));
-    await waitFor(() => expect(last(calls)).toEqual([`POST ${AT}/undo`, {}]));
+    await waitFor(() => expect(last(calls)).toEqual([`POST ${AT}/undo`, { sure: false }]));
     // It is the page as the server has it that shows it again.
     await waitFor(() => expect(names()[1]).toBe(b.title));
   });
@@ -254,9 +259,9 @@ describe("changing a dashboard", () => {
   it("takes changes back and makes them again from the keyboard, but not while a name is typed", async () => {
     const { calls, user } = await editing(board({ steps: { undo: 3, redo: 2 } }));
     await user.keyboard("{Control>}z{/Control}");
-    await waitFor(() => expect(last(calls)).toEqual([`POST ${AT}/undo`, {}]));
+    await waitFor(() => expect(last(calls)).toEqual([`POST ${AT}/undo`, { sure: false }]));
     await user.keyboard("{Meta>}{Shift>}z{/Shift}{/Meta}");
-    await waitFor(() => expect(last(calls)).toEqual([`POST ${AT}/redo`, {}]));
+    await waitFor(() => expect(last(calls)).toEqual([`POST ${AT}/redo`, { sure: false }]));
     const before = sent(calls).length;
     await user.type(screen.getAllByLabelText("Navn på kortet")[0], "x");
     await user.keyboard("{Control>}z{/Control}");
@@ -324,7 +329,9 @@ describe("changing a dashboard", () => {
     };
     const { calls, user } = await editing(board({ tiles: [...board().tiles, sql] }));
     const tile = document.querySelector<HTMLElement>('[data-tile="w9"]')!;
-    expect(tile).toHaveTextContent("Ikke kontrollert. Laget i ingeniørvisningen.");
+    // Said once for the page, under it, and not under the number.
+    expect(tile).not.toHaveTextContent(/kontrollert/);
+    expect(document.querySelector(".sv-signed")).toHaveTextContent("1 tall på denne siden er ikke kontrollert ennå.");
     await tools(user, "Laget for hånd");
     await user.click(within(tile).getByRole("button", { name: "Fjern Laget for hånd" }));
     expect(sent(calls)).toEqual([]);
@@ -376,8 +383,8 @@ describe("the look of the whole board", () => {
     expect(box.style.getPropertyValue("--havn-bg")).toBe(THEMES.night.background);
     await user.selectOptions(screen.getByLabelText("Skrift"), "Klassisk");
     await waitFor(() => expect(last(calls)).toEqual([`PATCH ${AT}`, { theme: { name: "night", font: "serif" } }]));
-    await user.selectOptions(screen.getByLabelText("Tema"), "Vanlig");
-    await user.selectOptions(screen.getByLabelText("Skrift"), "Vanlig");
+    await user.selectOptions(screen.getByLabelText("Tema"), "Som havn");
+    await user.selectOptions(screen.getByLabelText("Skrift"), "Vanlig (Outfit)");
     await waitFor(() => expect(last(calls)).toEqual([`PATCH ${AT}`, { theme: {} }]));
     expect(document.querySelector(".sv-themed")).toBeNull();
   });
@@ -531,10 +538,10 @@ describe("what can be done with the whole board", () => {
     const [first, , third] = d.tiles;
     await tools(user, third.title);
     await user.click(screen.getByRole("button", { name: `Flytt ${third.title} først` }));
-    await waitFor(() => expect(last(calls)[1].order[0]).toBe(third.id));
+    await waitFor(() => expect(last(calls)[1].move).toEqual({ tile: third.id, to: 0 }));
     await tools(user, first.title);
     await user.selectOptions(screen.getAllByLabelText("Bredde")[0], "Full bredde");
-    await waitFor(() => expect(last(calls)).toEqual([`PATCH ${AT}/tiles/${first.id}`, { size: "full" }]));
+    await waitFor(() => expect(last(calls)).toMatchObject([`PATCH ${AT}/tiles/${first.id}`, { size: "full" }]));
     await user.selectOptions(screen.getAllByLabelText("Høyde")[0], "Høy");
     await waitFor(() => expect(last(calls)).toEqual([`PATCH ${AT}/tiles/${first.id}`, { height: "high" }]));
   });
@@ -624,7 +631,6 @@ describe("one tile", () => {
 
   it("never keeps quiet about a check", () => {
     const trust = board().tiles[0].trust!;
-    expect(text({ trust: { ...trust, checks: [] } })).toContain("Ikke kontrollert ennå.");
     expect(text({ trust: { ...trust, checks: [{ id: "control_x", label: "Hovedboken", status: "pass" }], stale: true } })).toContain(
       "Ikke kontrollert etter siste oppdatering.",
     );
@@ -632,7 +638,21 @@ describe("one tile", () => {
       "Hovedboken: Avviker med 10,00.",
     );
     expect(text({ trust: { ...trust, refresh: { running: false, failed: true } } })).toContain("Siste oppdatering feilet.");
-    expect(text({ source: "metric", trust: null })).toContain("Ikke kontrollert.");
+  });
+
+  it("says once for the page that figures are not checked, and lets an editor put their name to them", async () => {
+    const trust = board().tiles[0].trust!;
+    const tiles = [tile({ trust: { ...trust, checks: [] } }), tile({ id: "w8", source: "metric", trust: null })];
+    const sign = vi.fn();
+    const { container, rerender } = show(<PageChecked tiles={tiles} sign={sign} />);
+    expect(container).toHaveTextContent("Tallene på denne siden er ikke kontrollert ennå.");
+    await userEvent.setup().click(screen.getByRole("button"));
+    expect(sign).toHaveBeenCalledWith(true);
+    rerender(<PageChecked tiles={tiles} signed={{ name: "Kari Lie", at: "2026-12-01T10:00:00Z", holds: true }} />);
+    expect(container.textContent).toMatch(/Kari Lie/);
+    expect(screen.queryByRole("button")).toBeNull();
+    rerender(<PageChecked tiles={[board().tiles[0]]} sign={sign} />);
+    expect(container).toBeEmptyDOMElement();
   });
 
   it("shows the first rows of a table on the front page, and says how many there are", () => {

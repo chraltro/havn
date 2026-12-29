@@ -3,6 +3,7 @@ import { clockText } from "./timeAgo";
 const WORDS = {
   manual: "By hand", ui: "By hand", pipeline: "By hand", scheduled: "Schedule", schedule: "Schedule",
   catchup: "Schedule, caught up", "command line": "Command line", "file change": "A changed file",
+  "language model": "By the language model",
 };
 
 /** What started a run, and who: "By hand, eli", "Schedule", "After nightly". Empty for a run from before this was kept. */
@@ -10,6 +11,7 @@ export function startedText(run) {
   const how = run?.trigger;
   if (!how) return run?.started_by || "";
   const word = WORDS[how] || how.charAt(0).toUpperCase() + how.slice(1);
+  if (how === "language model" && run.started_by) return `${word}, asked by ${run.started_by}`;
   return run.started_by && run.started_by !== how ? `${word}, ${run.started_by}` : word;
 }
 

@@ -28,13 +28,14 @@ import unicodedata
 from collections.abc import Callable
 from typing import Any
 
+from havn.engine import differences
 from havn.engine.report_charts import (
     GRID, INK, INK_SECONDARY, SERIES_COLORS, SHARE, SURFACE, date_text, date_writer, day_in, decimals, grain_of, kpi_of, literal, read, readable,
     cell_colors, rows_tall, units_note, value_text,
 )
 from havn.engine.report_charts import draw as draw_chart
 from havn.engine.report_charts import format_number as number_as
-from havn.engine.rounding import rounded
+from havn.engine.rounding import places, rounded
 
 logger = logging.getLogger("havn.engine.report_render")
 
@@ -60,6 +61,7 @@ TEXT = {
     "columns": {"en": "{shown} of {total} columns shown; see the CSV attachment",
                 "nb": "Viser {shown} av {total} kolonner; resten er i CSV-vedlegget"},
     "total": {"en": "Total", "nb": "Sum"},
+    "total_of": {"en": "Total {name}", "nb": "Sum {name}"},
     "first_total": {"en": "Total of the first {count} rows", "nb": "Sum av de f\u00f8rste {count} radene"},
     "total_rows": {"en": "{total} rows in total", "nb": "{total} rader i alt"},
     "more_rows": {"en": "and {more} more rows", "nb": "og {more} rader til"},
@@ -166,7 +168,9 @@ def _is_code(name: str, numbers: list[float]) -> bool:
 
 def headings(w: dict) -> list[str]:
     """What the columns of a widget are called: the names it was given, else readable words for the ones in the query."""
-    given = {**((w.get("tile") or {}).get("labels") or {}), **(((w.get("config") or {}).get("_visual") or {}).get("columnDisplayNames") or {})}
+    from havn.engine.dashboards.look import given_names
+
+    given = {**((w.get("tile") or {}).get("labels") or {}), **given_names(w.get("config"))}
     return [str(given.get(c) or readable(str(c))) for c in w.get("columns") or []]
 
 
@@ -238,25 +242,83 @@ def table_cells(w: dict, rows: list[list], locale: str = "en") -> tuple[list[lis
     return [[said(v, i) for i, v in enumerate(r)] for r in rows], numeric
 
 
+def column_sums(w: dict) -> list[float | None]:
+    """What each column of a table comes to: ``totals`` where they are worked out, else what adds up. None for words,
+    codes, years and percentages."""
+    return summed(w)[0]
+
+
+def summed(w: dict) -> tuple[list[float | None], list[dict]]:
+    """:func:`column_sums`, and which rows the total of a difference is not of (:mod:`havn.engine.differences`)."""
+    if w.get("totals"):
+        return [None if v is None else float(v) for v in w["totals"]], w.get("without") or []
+    names, cells = [str(c) for c in w.get("columns") or []], [_numbers(w, i, [r[i] for r in w["rows"]]) for i in range(len(w.get("columns") or []))]
+    amounts = [None if n is None or _is_code(names[i], [v for v in n if v is not None]) else n for i, n in enumerate(cells)]
+    sums = [float(f"{math.fsum(v for v in n if v is not None):.15g}") if n and not SHARE.search(names[i]) else None for i, n in enumerate(amounts)]
+    return differences.of_table(names, headings(w), w["rows"], amounts, sums)[:2]
+
+
+def table_note(w: dict, data: dict) -> str:
+    """What stands under a table whose total of a difference is not of all its rows."""
+    if w.get("widget_type") != "table" or not ((w.get("config") or {}).get("showSummary") or w.get("per")) or not w.get("rows"):
+        return ""
+    gaps = (w.get("without") or []) if w.get("per") or w.get("totals") else summed(w)[1]
+    names, called, locale = [str(c) for c in w["columns"]], headings(w), language(data)
+
+    def cell(name: str, value: Any) -> str:
+        i = names.index(name)
+        return "" if value is None else _way_of(w, i, name, [r[i] for r in w["rows"]], locale)(value)
+
+    return differences.text([g for g in gaps if {g["of"], g["has"], g["lacks"], *g["by"]} <= set(names)], locale, lambda c: called[names.index(c)], cell)
+
+
 def table_totals(w: dict, data: dict) -> list[str] | None:
     """The last line of a table that adds up its columns, or None for one that does not. Codes, years and percentages add up to nothing."""
     rows, names = w.get("rows") or [], [str(c) for c in w.get("columns") or []]
     if w.get("widget_type") != "table" or not (w.get("config") or {}).get("showSummary") or not rows:
         return None
-    locale, out = language(data), []
-    for i, name in enumerate(names):
-        numbers = [n for n in _numbers(w, i, [r[i] for r in rows]) or [] if n is not None]
-        if not numbers or SHARE.search(name) or _is_code(name, numbers):
-            out.append("")
-            continue
-        total = float(f"{math.fsum(numbers):.15g}")
-        if (way := _asked_way(w, name, locale)) and (said := way(total)):
-            out.append(said)
-            continue
-        out.append(value_text(total, locale, None, 0 if all(n.is_integer() for n in numbers) else 2))
+    out = [_sum_text(w, i, name, total, language(data)) for i, (name, total) in enumerate(zip(names, column_sums(w)))]
     if out and not out[0]:
-        out[0] = say(data, "first_total", count=len(rows)) if w.get("truncated") else say(data, "total")
+        out[0] = say(data, "first_total", count=len(rows)) if w.get("truncated") and not w.get("totals") else say(data, "total")
     return out
+
+
+def _sum_text(w: dict, at: int, name: str, total: float | None, locale: str) -> str:
+    if total is None:
+        return ""
+    if (way := _asked_way(w, name, locale)) and (said := way(total)):
+        return said
+    return value_text(total, locale, None, _digits(w, name, [_num(r[at]) for r in w["rows"] if r[at] is not None]))
+
+
+def _digits(w: dict, name: str, numbers: list[float]) -> int:
+    """The decimals of a column where nobody has chosen: those of a percentage, else two or none (:mod:`havn.engine.rounding`)."""
+    if all(float(n).is_integer() for n in numbers):
+        return 0
+    unit = next((s.get("unit") for s in (w.get("tile") or {}).get("series") or [] if s.get("name") == name), None)
+    return places(numbers, unit) if unit == "%" else places(numbers, None, "ore")
+
+
+def table_lines(w: dict, rows: list[list], data: dict) -> tuple[list[list[str]], list[bool], list[int | None]]:
+    """The first ``rows`` of a table with the sums in it: every line in words, what columns are numbers, and which row a line is (None for a sum)."""
+    locale = language(data)
+    cells, numeric = table_cells(w, rows, locale)
+    per = w.get("per")
+    names = [str(c) for c in w.get("columns") or []]
+    if not per or per["by"] not in names:
+        return cells, numeric, list(range(len(cells)))
+    by, sums, lines, which = names.index(per["by"]), {str(v): s for v, s in per["sums"]}, [], []
+    for i, line in enumerate(cells):
+        lines.append(line)
+        which.append(i)
+        if i + 1 < len(rows) and str(rows[i + 1][by]) == str(rows[i][by]):
+            continue
+        said = [_sum_text(w, j, n, v, locale) for j, (n, v) in enumerate(zip(names, sums.get(str(rows[i][by])) or []))]
+        if said:
+            said[by] = say(data, "total_of", name=line[by])
+            lines.append(said)
+            which.append(None)
+    return lines, numeric, which
 
 
 def _colors(w: dict, rows: list[list]) -> list[list[tuple[str | None, str] | None]]:
@@ -282,8 +344,7 @@ def _usual_way(w: dict, at: int, name: str, cells: list, locale: str) -> Callabl
         whole = all(float(n).is_integer() for n in numbers)
         if _is_code(name, numbers) or (whole and max(map(abs, numbers)) < 10000):
             return lambda v: str(int(_num(v))) if float(_num(v)).is_integer() else str(v)
-        unit = next((s.get("unit") for s in (w.get("tile") or {}).get("series") or [] if s.get("name") == name), None)
-        digits = 0 if whole else decimals(numbers, unit) if unit == "%" else 2
+        digits = _digits(w, name, numbers)
         return lambda v: value_text(_num(v), locale, None, digits)
     days = [day_in(v) for v in known]
     if known and None not in days:
@@ -359,10 +420,10 @@ def _fmt_time(value: str | None, locale: str = "en") -> str:
 
 
 def _made(data: dict, between: str = " \u00b7 ") -> str:
-    """When a report was made, and how new its data are."""
+    """What its filters are set to, when a report was made, and how new its data are."""
     fresh = (data.get("freshness") or {}).get("as_of")
     said = [say(data, "generated", at=_fmt_time(data.get("generated_at"), language(data)))]
-    return between.join([*said, *([say(data, "as_of", at=_fmt_time(fresh, language(data)))] if fresh else [])])
+    return between.join([*(data.get("chosen") or []), *said, *([say(data, "as_of", at=_fmt_time(fresh, language(data)))] if fresh else [])])
 
 
 def render_html(data: dict, image_cids: dict[str, str] | None = None) -> str:
@@ -589,7 +650,7 @@ def _html_table(w: dict, data: dict) -> str:
     columns, rows = _told(w, language(data)), (w.get("rows") or [])[:HTML_TABLE_ROWS]
     if not rows:
         return f'<div style="font-size:13px;color:{INK_MUTED};margin-top:6px">{_e(say(data, "no_rows"))}</div>'
-    cells, numeric = table_cells(w, rows, language(data))
+    cells, numeric, which = table_lines(w, rows, data)
     parts = [
         '<table role="presentation" cellpadding="0" cellspacing="0" width="100%" '
         'style="border-collapse:collapse;font-size:13px;margin-top:8px">',
@@ -602,12 +663,13 @@ def _html_table(w: dict, data: dict) -> str:
             f'color:{INK_SECONDARY};font-weight:600">{_e(str(c))}</th>'
         )
     parts.append("</tr>")
-    for r, colors in zip(cells, _colors(w, rows)):
+    colors = _colors(w, rows)
+    for r, at in zip(cells, which):
         parts.append("<tr>")
         for i, text in enumerate(r):
             align = "right" if numeric[i] else "left"
-            behind, ink = colors[i] or (None, None)
-            own = (f";background:{behind}" if behind else "") + (f";color:{ink};font-weight:600" if ink else "")
+            behind, ink = (colors[at][i] if at is not None else None) or (None, None)
+            own = (f";background:{behind}" if behind else "") + (f";color:{ink};font-weight:600" if ink else ";font-weight:600" if at is None else "")
             parts.append(
                 f'<td align="{align}" style="padding:5px 8px;border-bottom:1px solid {GRID}{own}">{_e(text)}</td>'
             )
@@ -619,6 +681,8 @@ def _html_table(w: dict, data: dict) -> str:
             parts.append(f'<td align="{align}" style="padding:6px 8px;border-top:1px solid {INK_MUTED};font-weight:600">{_e(text)}</td>')
         parts.append("</tr>")
     parts.append("</table>")
+    if said := table_note(w, data):
+        parts.append(f'<div style="font-size:12px;color:{INK_MUTED};margin-top:4px">{_e(said)}</div>')
     total = w.get("row_count", len(rows))
     if total > HTML_TABLE_ROWS:
         said = say(data, "html_rows", shown=HTML_TABLE_ROWS, total=f"{total}{'+' if w.get('truncated') else ''}")
@@ -656,6 +720,8 @@ def render_text(data: dict) -> str:
         lines += ["  " + " | ".join(r) for r in table_cells(w, (w.get("rows") or [])[:10], language(data))[0]]
         if totals := table_totals(w, data):
             lines.append("  " + " | ".join(totals))
+        if said := table_note(w, data):
+            lines.append("  " + said)
         if w.get("row_count", 0) > 10:
             lines.append("  " + say(data, "total_rows", total=w["row_count"]))
     if data.get("link_url"):
@@ -890,8 +956,12 @@ def _pdf_table(fig, w: dict, data: dict, top: float, most: int) -> float:
     total = w.get("row_count", len(rows))
     totals = table_totals(w, data)
     rows = rows[: max(1, min(most, int((top - 0.05) / PDF_LINE) - (2 if totals else 1)))]
-    cells, numeric = table_cells(w, rows, language(data))
-    colors = [[None] * len(columns), *_colors(w, rows)]
+    cells, numeric, which = table_lines(w, rows, data)
+    if len(cells) > len(rows):
+        # The sums take room as well.
+        cells, which = cells[: len(rows)], which[: len(rows)]
+    own = _colors(w, rows)
+    colors = [[None] * len(columns), *(own[at] if at is not None else [None] * len(columns) for at in which)]
     if totals:
         cells.append(totals)
         colors.append([None] * len(columns))
@@ -909,11 +979,15 @@ def _pdf_table(fig, w: dict, data: dict, top: float, most: int) -> float:
             right = x[i] + (letters[i] - 2) * each
             behind, ink = colors[at][i] or (None, None)
             fig.text(right if numeric[i] else x[i], y, text, fontsize=size, ha="right" if numeric[i] else "left",
-                     fontweight="bold" if not at or ink or at > len(rows) else "normal",
+                     fontweight="bold" if not at or ink or at > len(which) or which[at - 1] is None else "normal",
                      color=ink or (INK if at else INK_SECONDARY),
                      bbox={"facecolor": behind, "edgecolor": "none", "pad": 1.5} if behind else None)
         y -= PDF_LINE
-    left = [say(data, "rows", shown=len(rows), total=total)] if total > len(rows) else []
+    seen = sum(at is not None for at in which)
+    for line in _lines(table_note(w, data), 6.9, 7) if y > 0.05 and w.get("rows") else []:
+        fig.text(0.08, max(y, 0.03), line, fontsize=7, color=INK_SECONDARY)
+        y -= PDF_LINE
+    left = [say(data, "rows", shown=seen, total=total)] if total > seen else []
     if shown < len(columns):
         left.append(say(data, "columns", shown=shown, total=len(columns)))
     if left:
@@ -956,7 +1030,7 @@ def _render_pdf_text(data: dict) -> bytes:
         if w.get("error"):
             lines.append((9, False, say(data, "failed", why=w["error"])[:110]))
             continue
-        cols, cells = _told(w, language(data)), table_cells(w, (w.get("rows") or [])[:PDF_TABLE_ROWS], language(data))[0]
+        cols, cells = _told(w, language(data)), table_lines(w, (w.get("rows") or [])[:PDF_TABLE_ROWS], data)[0]
         cells += [t for t in [table_totals(w, data)] if t]
         widths = [max(len(c), *(len(r[i]) for r in cells)) if cells else len(c) for i, c in enumerate(cols)]
         widths = [min(max(wd, 4), 24) for wd in widths]
@@ -966,6 +1040,7 @@ def _render_pdf_text(data: dict) -> bytes:
 
         lines.append((8, True, _row([str(c) for c in cols])))
         lines += [(8, False, _row(r)) for r in cells]
+        lines += [(8, False, line) for line in _lines(table_note(w, data), 6.9, 9) if line]
         if w.get("row_count", 0) > PDF_TABLE_ROWS:
             lines.append((8, False, say(data, "rows", shown=PDF_TABLE_ROWS, total=w["row_count"])))
 

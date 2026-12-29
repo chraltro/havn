@@ -294,7 +294,7 @@ function Tile({ label, value, unit, detail, onClick, action }) {
   return <div style={s.tileWithAction}>{tile}{action}</div>;
 }
 
-const KIND_ICON = { answer: "?", deploy: "↺", build: "!", assertion: "!", contract: "!", freshness: "⏱", anomaly: "~", held: "‖", backup: "!" };
+const KIND_ICON = { answer: "?", deploy: "↺", build: "!", assertion: "!", contract: "!", freshness: "⏱", anomaly: "~", held: "‖", backup: "!", unscheduled: "⏱" };
 
 function Attention({ items, dismissed, onDismiss, total, onOpenFile, onQuery, onNavigate, onRestoreDeploy, onRelease, restoring, restoreError }) {
   const can = useCan();
@@ -333,6 +333,7 @@ function Attention({ items, dismissed, onDismiss, total, onOpenFile, onQuery, on
                 </div>
                 <div style={s.acts}>
                   {a.sql && <button style={s.btnSm} onClick={() => onQuery(a.sql)}>See rows</button>}
+                  {a.kind === "unscheduled" && can("write") && <button style={s.btnSm} onClick={() => onNavigate("Orchestration")}>Orchestration</button>}
                   {a.kind === "deploy" && can("write") && (
                     <>
                       <button style={s.btnSm} onClick={() => onNavigate("Ship")}>Ship</button>

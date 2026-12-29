@@ -27,6 +27,7 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import duckdb
@@ -354,7 +355,7 @@ def record_view(conn: duckdb.DuckDBPyConnection, share_id: str) -> None:
 # Viewer-safe definition
 # ---------------------------------------------------------------------------
 
-_SAFE_FILTER_KEYS = ("id", "label", "type", "column", "placeholder", "options", "default")
+_SAFE_FILTER_KEYS = ("id", "label", "type", "column", "placeholder", "options", "default", "shown")
 _SAFE_PARAM_KEYS = ("name", "label", "type", "default", "options", "placeholder")
 
 
@@ -371,8 +372,9 @@ def strip_sql(obj: Any) -> Any:
     return obj
 
 
-def viewer_definition(dashboard: dict) -> dict:
+def viewer_definition(dashboard: dict, project_dir: Path | None = None, today: Any = None) -> dict:
     """The dashboard as a published page sees it: layout and labels, no SQL."""
+    from havn.engine.dashboards import filter_choices, layout, store, themes
     from havn.engine.dashboards.queries import runs_query
 
     filters = []
@@ -389,7 +391,8 @@ def viewer_definition(dashboard: dict) -> dict:
         if isinstance(p, dict) and p.get("name")
     ]
     widgets = []
-    for w in dashboard.get("widgets") or []:
+    # What stands on no page is not shown, and nothing about it is told.
+    for w in layout.on_pages({**dashboard, "widgets": dashboard.get("widgets") or []}):
         config = strip_sql(w.get("config") or {})
         if w.get("widget_type") == "text" and not config.get("content") and w.get("sql_query"):
             # Text widgets fall back to sql_query for their markdown.
@@ -410,14 +413,18 @@ def viewer_definition(dashboard: dict) -> dict:
         "description": dashboard.get("description") or "",
         "layout": dashboard.get("layout") or {},
         "filters": filters,
+        "starts": filter_choices.starting(dashboard.get("filters"), today or _dt.date.today()),
         "settings": {
             "parameters": params,
+            **({"showFooters": True} if settings.get("showFooters") else {}),
             "pages": [
                 {"id": str(p.get("id")), "name": str(p.get("name") or "")}
                 for p in settings.get("pages") or []
                 if isinstance(p, dict) and p.get("id")
             ],
         },
+        "arranged": store.arranged(dashboard),
+        "theme": themes.shown(settings, project_dir),
         "widgets": widgets,
     }
 

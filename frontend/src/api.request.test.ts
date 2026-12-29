@@ -126,10 +126,11 @@ describe("a server error", () => {
 });
 
 describe("the settings of a dashboard", () => {
-  it("are sent without what the simple view keeps there, which this page may have an old copy of", async () => {
+  // DashboardContext.test.jsx has that only what somebody changed is among them.
+  it("are sent as the changes they are, and never as the whole of them, which may be an old copy", async () => {
     const fetched = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
-    await api.updateDashboard("d", { settings: { pages: [], simple_places: { w: { x: 1 } }, theme: "sea", own_colours: ["#123456"], front: "2020-12-27", front_dates: ["2020-12-01", "2020-12-24"], suggestions: [], simple: true } });
-    expect(JSON.parse(String(fetched.mock.lastCall![1]!.body))).toEqual({ settings: { pages: [] } });
+    await api.updateDashboard("d", { settings_changes: { pages: [], theme: null } });
+    expect(JSON.parse(String(fetched.mock.lastCall![1]!.body))).toEqual({ settings_changes: { pages: [], theme: null } });
     fetched.mockRestore();
   });
 });

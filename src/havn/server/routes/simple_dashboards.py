@@ -13,7 +13,7 @@ import logging
 from datetime import date, timedelta
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from havn.server.deps import (
     DbConn,
@@ -22,6 +22,7 @@ from havn.server.deps import (
     _get_project_dir,
 )
 from havn.server.deps import _require_simple_permission as _require_permission
+from havn.server.routes.dashboards import Mark, behind_mark
 from havn.server.routes.simple import (
     _answer_or_404,
     _has,
@@ -47,10 +48,35 @@ class NewDashboard(BaseModel):
     answer: str | None = None
 
 
+class Place(BaseModel):
+    """A place in the grid of 24 columns, counted from 1."""
+
+    x: int = Field(ge=1, le=24)
+    y: int = Field(ge=1, le=10_000)
+    w: int = Field(ge=1, le=24)
+    h: int = Field(ge=1, le=200)
+
+
+class Move(BaseModel):
+    tile: str
+    #: The column and the row it is put at, or its number in the reading order of its page.
+    x: int | None = Field(default=None, ge=1, le=24)
+    y: int | None = Field(default=None, ge=1, le=10_000)
+    to: int | None = Field(default=None, ge=0)
+    #: Another page it is put on.
+    page: str | None = Field(default=None, max_length=100)
+
+
 class DashboardChange(BaseModel):
     title: str | None = Field(default=None, max_length=200)
     #: Tile ids in the order they are to stand.
     order: list[str] | None = Field(default=None, max_length=500)
+    #: One tile that is put somewhere else.
+    move: Move | None = None
+    #: Where the screen has each tile, for a dashboard that nobody has arranged yet: ``{tile: {x, y, w, h}}``.
+    shown: dict[str, Place] | None = Field(default=None, max_length=500)
+    #: Whether the tiles have places of their own in the simple view.
+    own_arrangement: bool | None = None
     #: The suggested question that is not to be shown any more, as it is written.
     drop_suggestion: str | None = Field(default=None, max_length=2000)
     #: Give up the places the tiles have here for the ones they have in the engineer view.
@@ -61,8 +87,39 @@ class DashboardChange(BaseModel):
     front_dates: list[date] | None = Field(default=None, max_length=2)
     #: The period everybody meets who has not chosen one of their own.
     period: str | None = Field(default=None, max_length=30)
-    #: ``{"name", "background", "font"}`` of engine/dashboards/themes.py; an empty one is how havn usually looks.
+    #: What engine/dashboards/themes.py reads: a theme, a background, letters, a saved look, colours of its own; an empty one is how havn usually looks.
     theme: dict | None = None
+    #: Put the caller's own name to the numbers of the page, or take the name away that stands there.
+    checked: bool | None = None
+
+
+class Press(BaseModel):
+    """What was pressed in a chart. The other tiles follow it."""
+
+    widget: str = Field(max_length=100)
+    column: str = Field(max_length=200)
+    value: str | int | float | bool
+
+
+class Picked(BaseModel):
+    """What the reader has chosen on the page: ``{column: value}``, the marks pressed, and the dashboard's own parameters.
+
+    A filter that is not among them is as the dashboard starts, and one that is empty shows everything.
+    """
+
+    filters: dict = Field(default_factory=dict)
+    clicks: list[Press] = Field(default_factory=list, max_length=20)
+    parameters: dict = Field(default_factory=dict)
+
+
+class MarkBehind(Picked):
+    mark: Mark
+    period: str | None = Field(default=None, max_length=30)
+
+
+class Undo(BaseModel):
+    #: The step was made in the other view or by somebody else, and is meant all the same.
+    sure: bool = False
 
 
 class NewCopy(BaseModel):
@@ -80,13 +137,21 @@ class NewTile(BaseModel):
     title: str = Field(default="", max_length=200)
     #: Position; last when it is left out.
     at: int | None = Field(default=None, ge=0)
+    #: The page it is put on; the first when it is left out.
+    page: str | None = Field(default=None, max_length=100)
 
 
 class TileChange(BaseModel):
     form: str | None = None
+    #: How wide it is: quarter, small (a third), half, wide (two thirds) or full.
     size: str | None = None
-    #: How high its chart is: low or high; an empty one is the usual.
+    #: How high it is: low or high; an empty one is the usual.
     height: str | None = Field(default=None, max_length=10)
+    #: Its width and height in the grid, when it is dragged to a size of its own.
+    w: int | None = Field(default=None, ge=1, le=24)
+    h: int | None = Field(default=None, ge=1, le=200)
+    #: See :class:`DashboardChange`.
+    shown: dict[str, Place] | None = Field(default=None, max_length=500)
     #: What a tile that is a text says.
     text: str | None = Field(default=None, max_length=5000)
     #: What the numbers are shown per: day, week, month, quarter or year.
@@ -166,15 +231,25 @@ def _titles(locale: str) -> dict[str, str]:
 
 
 def _changed(conn, dashboard_id: str, user: dict, locale: str) -> dict:
-    """The answer to every change: the dashboard's summary as it is now."""
-    from havn.engine.dashboards import store
-
-    from havn.engine.dashboards import history
+    """The answer to every change: the dashboard's summary as it is now, and where each tile stands."""
+    from havn.engine.dashboards import history, store
 
     store.touch(conn, dashboard_id, _name(user))
-    d = store.load_dashboard(conn, dashboard_id)
-    return {**_summary(d, _titles(locale)), "steps": history.left(dashboard_id, _name(user)),
-            "own_places": isinstance(d["settings"].get(store.PLACES), dict)}
+    d, titles = store.load_dashboard(conn, dashboard_id), _titles(locale)
+    return {**_summary(d, titles), "steps": history.left(dashboard_id, locale, titles), **_arrangement(store.in_simple_view(d))}
+
+
+def _arrangement(d: dict) -> dict:
+    """``d``, from ``in_simple_view``: its pages, the place of each tile, and whether anybody has decided those."""
+    from havn.engine.dashboards import layout
+
+    pages = layout.pages_of(d)
+    return {"pages": pages, "arranged": d["arranged"], "own_places": d["apart"],
+            "places": {w["id"]: {**layout.box(w["position"]), "page": layout.page_of(w, pages)} for w in d["widgets"]}}
+
+
+def _shown_places(places: dict[str, Place] | None) -> dict[str, dict] | None:
+    return {k: p.model_dump() for k, p in places.items()} if places else None
 
 
 @router.get("/api/simple/dashboards")
@@ -251,6 +326,35 @@ def create_dashboard(body: NewDashboard, request: Request, conn: DbConn) -> dict
     return _summary(store.load_dashboard(conn, made), _titles(_locale(request)))
 
 
+def _picked(request: Request) -> Picked:
+    raw = request.query_params.get("picked")
+    if not raw:
+        return Picked()
+    try:
+        return Picked.model_validate_json(raw[:20_000])
+    except ValidationError:
+        raise HTTPException(400, "The filters could not be read")
+
+
+@router.get("/api/simple/dashboards/{dashboard_id}/filters/{filter_id}/options")
+def filter_options(dashboard_id: str, filter_id: str, request: Request, conn: DbConnReadOnly) -> dict:
+    """The values a filter can be set to, read as the calling user."""
+    user = _user(request, "read")
+    from havn.engine.dashboards.filter_choices import extent, options
+    from havn.engine.governed_query import GovernedQueryError, QueryIdentity
+
+    d = _dashboard(conn, dashboard_id, user)
+    chosen = next((f for f in d.get("filters") or [] if isinstance(f, dict) and f.get("id") == filter_id), None)
+    if chosen is None:
+        raise HTTPException(404, "Filter not found")
+    identity = QueryIdentity.from_user(user, source="simple view")
+    try:
+        return {"options": options(conn, chosen, identity), **extent(conn, chosen, identity)}
+    except GovernedQueryError as e:
+        logger.info("The choices of a filter could not be read: %s", e)
+        raise HTTPException(400, "The choices could not be read")
+
+
 @router.get("/api/simple/dashboards/{dashboard_id}")
 def get_dashboard(dashboard_id: str, request: Request, conn: DbConnReadOnly) -> dict:
     """The dashboard with its numbers in ``?period=``, read as the calling user."""
@@ -266,18 +370,37 @@ def get_dashboard(dashboard_id: str, request: Request, conn: DbConnReadOnly) -> 
     if period and not valid_period(period):
         raise HTTPException(400, "Unknown period")
     locale = _locale(request)
+    picked = _picked(request)
     run = DashboardRun(conn, d, QueryIdentity.from_user(user, source="simple view"), _get_config(), period=period,
-                       locale=locale, opens_rest=True)
+                       locale=locale, opens_rest=True, parameters=picked.parameters, clicks=[c.model_dump() for c in picked.clicks]).choosing(picked.filters)
     with pinned():
         key = remembered.key_for(conn, _get_project_dir(), run.identity, "dashboard", d, run.period_id, run.picked_period, locale,
-                                 run.today) if remembered.enabled() else None
+                                 run.today, run.filters, run.parameters, run.clicks) if remembered.enabled() else None
         body = remembered.remembered(key, lambda: _shown(conn, run, user))
     return _as_it_is_now(conn, body, user)
 
 
+@router.post("/api/simple/dashboards/{dashboard_id}/tiles/{tile_id}/rows")
+def rows_behind_mark(dashboard_id: str, tile_id: str, body: MarkBehind, request: Request, conn: DbConnReadOnly) -> dict:
+    """The rows one mark of a tile was made from, for the page as the reader has it."""
+    user = _user(request, "read")
+    from havn.engine.dashboards.tiles import DashboardRun
+    from havn.engine.dashboards.windows import valid_period
+    from havn.engine.governed_query import QueryIdentity
+    from havn.engine.wizard.flows.new_question import table_payload
+
+    d = _dashboard(conn, dashboard_id, user)
+    if body.period and not valid_period(body.period):
+        raise HTTPException(400, "Unknown period")
+    run = DashboardRun(conn, d, QueryIdentity.from_user(user, source="simple view"), _get_config(), period=body.period, locale=_locale(request),
+                       opens_rest=True, parameters=body.parameters, clicks=[c.model_dump() for c in body.clicks]).choosing(body.filters)
+    got = behind_mark(run, tile_id, body.mark)
+    return table_payload(got, {}, None, run.locale, [])
+
+
 def _shown(conn, run, user: dict) -> dict:
     """Everything the page shows that stays the same until the data, the rules or the dashboard change."""
-    from havn.engine.dashboards import history, store, themes
+    from havn.engine.dashboards import history, signed, store, themes
     from havn.engine.dashboards.windows import DEFAULT_PERIOD, valid_period
     from havn.engine.wizard import answers, definitions, samples
     from havn.engine.wizard.plan import caveat_now
@@ -303,13 +426,34 @@ def _shown(conn, run, user: dict) -> dict:
     ideas = d["settings"].get("suggestions")
     behind = _jobs_behind(d)
     saved = d["settings"].get("period")
-    return {"id": d["id"], "title": d["name"], "theme": themes.of(d["settings"]), "front_dates": store.front_dates(d),
+    return {"id": d["id"], "title": d["name"], "theme": themes.shown(d["settings"], _get_project_dir()), "front_dates": store.front_dates(d),
             "usual_period": saved if saved and valid_period(saved) else DEFAULT_PERIOD,
             "own_periods": not (saved and valid_period(saved)), "front": _front(conn, user, _titles(locale)) == d["id"],
-            "own_colours": history.own_colours(d), "own_places": isinstance(d["settings"].get(store.PLACES), dict),
+            "own_colours": history.own_colours(d), **_arrangement(d), **_filters(run),
             "suggestions": [str(s) for s in ideas] if isinstance(ideas, list) else [], **shown, "names": names,
-            "samples": samples.behind(_get_project_dir(), read, locale),
-            "_jobs": {"tiles": jobs, "behind": behind, "failed": _failed_sources(conn, behind, locale)}}
+            "samples": samples.behind(_get_project_dir(), read, locale), "signed": signed.state(d, _get_project_dir(), run.metrics),
+            "_locale": locale, "_jobs": {"tiles": jobs, "behind": behind, "failed": _failed_sources(conn, behind, locale)}}
+
+
+def _filters(run) -> dict:
+    """The filters of the dashboard, what they start with, and what has been saved of them, without any SQL.
+
+    ``said`` is what those in the strip are set to, for a page that has no strip.
+    """
+    from havn.engine.dashboards.filter_choices import on_page
+    from havn.engine.sharing import viewer_definition
+
+    d = run.dashboard
+    safe = viewer_definition({**d, "widgets": []}, today=run.today)
+    drawn = {f["id"] for w in d["widgets"] if (f := on_page(d, w))}
+    views = d["settings"].get("saved_views")
+    return {"filters": safe["filters"], "starts": {**safe["starts"], **{c: None for c in run.unseen}},
+            "said": run.said([f for f in d.get("filters") or [] if f.get("id") not in drawn]), "parameters": safe["settings"].get("parameters") or [],
+            "saved_views": [{"id": str(v["id"]), "name": str(v.get("name") or ""), "filters": v.get("filters") or {}, "parameters": v.get("parameters") or {},
+                             "clicks": [{"widget": c["sourceWidgetId"], "column": c["column"], "value": c["value"]} for c in v.get("clicks") or []
+                                        if isinstance(c, dict) and {"sourceWidgetId", "column", "value"} <= set(c)],
+                             "period": v.get("period")}
+                            for v in (views if isinstance(views, list) else []) if isinstance(v, dict) and v.get("id")]}
 
 
 def _as_it_is_now(conn, body: dict, user: dict) -> dict:
@@ -322,7 +466,8 @@ def _as_it_is_now(conn, body: dict, user: dict) -> dict:
     running = [name for name in going if name in jobs["behind"]]
     from havn.engine.dashboards import history
 
-    return {**body, "steps": history.left(body["id"], _name(user)),
+    locale = body.pop("_locale", "en")
+    return {**body, "steps": history.left(body["id"], locale, _titles(locale)),
             "refresh": {"jobs": len(jobs["behind"]), "running": bool(running), "done": _ended(conn, running),
                         "total": len(running), "failed": [] if running else jobs["failed"]},
             "can": {"change": _has(user, "write"), "ask": _has(user, "write", "execute"),
@@ -440,6 +585,17 @@ def change_dashboard(dashboard_id: str, body: DashboardChange, request: Request,
                 store.update_settings(conn, dashboard_id, {store.FRONT_DATES: [x.isoformat() for x in dates] or None})
         if not set(body.model_dump(exclude_defaults=True)) - {"front", "front_dates"}:
             return _summary(store.load_dashboard(conn, dashboard_id), _titles(_locale(request)))
+    if body.checked is not None:
+        # Whether somebody has checked the numbers is not what is on the page either.
+        from havn.engine.dashboards import signed
+
+        found = _dashboard(conn, dashboard_id, user)
+        if body.checked:
+            signed.sign(conn, found, _get_project_dir(), _metrics(), user)
+        else:
+            signed.take_back(conn, dashboard_id)
+        if not set(body.model_dump(exclude_defaults=True)) - {"checked"}:
+            return _changed(conn, dashboard_id, user, _locale(request))
     d = _for_change(conn, dashboard_id, user)
     from havn.engine.dashboards import themes
     from havn.engine.dashboards.windows import valid_period
@@ -454,21 +610,39 @@ def change_dashboard(dashboard_id: str, body: DashboardChange, request: Request,
         if body.period is not None:
             store.update_settings(conn, dashboard_id, {"period": body.period})
         if body.theme is not None:
-            store.update_settings(conn, dashboard_id, {themes.KEY: theme})
+            store.update_settings(conn, dashboard_id, themes.kept(theme))
         if body.title is not None:
             try:
                 store.rename(conn, dashboard_id, body.title)
             except store.DashboardError as e:
                 raise HTTPException(400, str(e))
+        shown = _shown_places(body.shown)
         if body.order is not None:
             store.reorder(conn, d, body.order)
-        if body.as_engineer:
-            store.update_settings(conn, dashboard_id, {store.PLACES: None})
+        if body.move is not None:
+            _move(conn, d, body.move, shown)
+        if body.as_engineer or body.own_arrangement is not None:
+            store.own_arrangement(conn, d, bool(body.own_arrangement), shown)
         ideas = d["settings"].get("suggestions")
         if body.drop_suggestion is not None and isinstance(ideas, list):
             store.update_settings(conn, dashboard_id,
                                   {"suggestions": [s for s in ideas if s != body.drop_suggestion]})
     return _changed(conn, dashboard_id, user, _locale(request))
+
+
+def _move(conn, d: dict, move: Move, shown: dict | None) -> None:
+    from havn.engine.dashboards import store
+
+    try:
+        if move.page is not None:
+            d = store.to_page(conn, d, move.tile, move.page, shown)
+            shown = None
+        if move.x is not None and move.y is not None:
+            store.move(conn, d, move.tile, to={"x": move.x, "y": move.y}, shown=shown)
+        elif move.to is not None:
+            store.move(conn, d, move.tile, index=move.to, shown=shown)
+    except KeyError:
+        raise HTTPException(404, "Tile not found")
 
 
 def _only_here(conn, d: dict, locale: str) -> list[dict]:
@@ -530,13 +704,13 @@ def add_tile(dashboard_id: str, body: NewTile, request: Request, conn: DbConn) -
         if not text and not picture:
             raise HTTPException(400, "A tile shows an answer, a text or a picture")
         with _step(conn, dashboard_id, user):
-            added = store.add_widget(conn, d, store.still_widget(text, picture, body.title.strip()), body.at)
+            added = store.add_widget(conn, d, store.still_widget(text, picture, body.title.strip()), body.at, page=body.page)
         return {**_changed(conn, dashboard_id, user, _locale(request)), "added": added}
     answer = _answer_or_404(body.answer)
     try:
         with _step(conn, dashboard_id, user):
             added = store.add_answer(conn, d, answer, form=body.form, size=body.size, title=body.title.strip(), at=body.at,
-                                     step=body.step)
+                                     step=body.step, page=body.page)
     except store.DashboardError as e:
         raise HTTPException(400, str(e))
     return {**_changed(conn, dashboard_id, user, _locale(request)), "added": added}
@@ -552,9 +726,9 @@ def run_form(widget: dict, answer: dict) -> str | None:
 
 @router.patch("/api/simple/dashboards/{dashboard_id}/tiles/{tile_id}")
 def change_tile(dashboard_id: str, tile_id: str, body: TileChange, request: Request, conn: DbConn) -> dict:
-    """Form, length of time, number of rows, order, look, size, height, text and name. A widget with SQL of its own is changed where the SQL is."""
+    """Form, length of time, number of rows, order, look, size, height, text and name. The query of a widget with SQL of its own is changed where the SQL is."""
     user = _user(request, "write")
-    from havn.engine.dashboards import forms, store
+    from havn.engine.dashboards import forms, layout, store
 
     d = _for_change(conn, dashboard_id, user)
     w = _tile(d, tile_id)
@@ -586,19 +760,28 @@ def change_tile(dashboard_id: str, tile_id: str, body: TileChange, request: Requ
             raise HTTPException(400, "This tile cannot be put in that order")
         config = forms.with_order(config, body.order)
     if body.look is not None:
-        if store.source_of(w) != "answer":
-            raise HTTPException(400, "The look of this tile is changed where it was made")
         from havn.engine.dashboards import look
 
-        answer = _answer_or_404(w["source_ref"])
-        settings, unread = look.read(body.look, answer)
+        source = store.source_of(w)
+        if source == "answer":
+            answer = _answer_or_404(w["source_ref"])
+            settings, unread = look.read(body.look, answer)
+            changed = look.merged(config, look.spread(settings, body.form or run_form(w, answer), answer))
+        elif source == "sql" and w["widget_type"] in ("chart", "table"):
+            changed, unread = look.by_hand(config, body.look)
+        else:
+            raise HTTPException(400, "The look of this tile is changed where it was made")
         if unread:
             raise HTTPException(400, f"Not a colour: {', '.join(unread)}")
-        config = look.merged(config, look.spread(settings, body.form or run_form(w, answer), answer))
+        config = changed
+    height = body.h
     if body.height is not None:
         if body.height and body.height not in forms.HEIGHTS:
             raise HTTPException(400, "A tile is low or high")
-        config = forms.with_height(config, body.height)
+        if d["arranged"]:
+            height = height or layout.HEIGHTS[body.height]
+        else:
+            config = forms.with_height(config, body.height)
     if body.text is not None:
         if w["widget_type"] != "text" or not body.text.strip():
             raise HTTPException(400, "This tile has no text to change")
@@ -607,14 +790,14 @@ def change_tile(dashboard_id: str, tile_id: str, body: TileChange, request: Requ
         changes["config"] = config
     if body.title is not None:
         changes["title"] = " ".join(body.title.split())[:store.MAX_TITLE]
-    if body.size is not None and body.size not in forms.SIZES:
-        raise HTTPException(400, "A tile is small, wide or full")
+    if body.size is not None and body.size not in layout.WIDTHS:
+        raise HTTPException(400, "A tile is a quarter, small, half, wide or full")
+    width = body.w or (layout.WIDTHS[body.size] if body.size else None)
     with _step(conn, dashboard_id, user):
         if changes:
             store.update_widget(conn, dashboard_id, tile_id, changes)
-        if body.size is not None and forms.size_of(w["position"]) != body.size:
-            w["position"] = {**w["position"], "w": forms.WIDTH[body.size]}
-            store.arrange(conn, d, store.in_reading_order(d))
+        if width or height:
+            store.resize(conn, store.in_simple_view(store.load_dashboard(conn, dashboard_id)), tile_id, w=width, h=height, shown=_shown_places(body.shown))
     return _changed(conn, dashboard_id, user, _locale(request))
 
 
@@ -648,26 +831,37 @@ def restore_tile(dashboard_id: str, tile_id: str, request: Request, conn: DbConn
 
 
 @router.post("/api/simple/dashboards/{dashboard_id}/undo")
-def undo(dashboard_id: str, request: Request, conn: DbConn) -> dict:
-    """Take back the last thing the caller did to the dashboard in the simple view."""
-    return _back_or_forth(conn, dashboard_id, request, "undo")
+def undo(dashboard_id: str, request: Request, conn: DbConn, body: Undo | None = None) -> dict:
+    """Take back the last thing that was done to the dashboard. When that was in the other view or by somebody else,
+    nothing is taken back before the caller is ``sure``: ``ask`` says what it is."""
+    return _back_or_forth(conn, dashboard_id, request, "undo", body)
 
 
 @router.post("/api/simple/dashboards/{dashboard_id}/redo")
-def redo(dashboard_id: str, request: Request, conn: DbConn) -> dict:
-    return _back_or_forth(conn, dashboard_id, request, "redo")
+def redo(dashboard_id: str, request: Request, conn: DbConn, body: Undo | None = None) -> dict:
+    return _back_or_forth(conn, dashboard_id, request, "redo", body)
 
 
-def _back_or_forth(conn, dashboard_id: str, request: Request, way: str) -> dict:
-    user = _user(request, "write")
+def _back_or_forth(conn, dashboard_id: str, request: Request, way: str, body: Undo | None) -> dict:
+    user, locale = _user(request, "write"), _locale(request)
+    from havn.engine.dashboards import history
+
+    _for_change(conn, dashboard_id, user)
+    said = step_back_or_forth(conn, dashboard_id, _name(user), history.SIMPLE, way, bool(body and body.sure), locale, _titles(locale))
+    return {**_changed(conn, dashboard_id, user, locale), **said}
+
+
+def step_back_or_forth(conn, dashboard_id: str, user: str, view: str, way: str, sure: bool, locale: str, titles: dict[str, str]) -> dict:
+    """``{"said"}`` when the step has been taken, or ``{"ask"}`` when it was made elsewhere and is still there."""
     from havn.engine.dashboards import history, store
     from havn.engine.wizard.copy import t
 
-    _for_change(conn, dashboard_id, user)
     try:
-        moved = (history.undo if way == "undo" else history.redo)(conn, dashboard_id, _name(user))
+        step = (history.undo if way == "undo" else history.redo)(conn, dashboard_id, user, view, sure=sure)
+    except history.Elsewhere as e:
+        return {"ask": history.asked(e.step, way, user, locale, titles)}
     except store.DashboardError as e:
         raise HTTPException(400, str(e))
-    if not moved:
-        raise HTTPException(409, t(f"steps.no_{way}", _locale(request)))
-    return _changed(conn, dashboard_id, user, _locale(request))
+    if step is None:
+        raise HTTPException(409, t(f"steps.no_{way}", locale))
+    return {"said": history.told(step, way, locale, titles)}

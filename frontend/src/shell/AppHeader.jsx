@@ -5,6 +5,7 @@ import { PipelineMenu } from "./PipelineMenu";
 import { SimpleViewLink } from "./SimpleViewLink";
 import usePhone from "../usePhone";
 import { useCan } from "../AuthContext";
+import { tabName } from "../navigation";
 
 /** Top bar: where you are, the omnibox, run status, actions, environment, user. */
 export function AppHeader({
@@ -20,7 +21,7 @@ export function AppHeader({
       <span className="havn-crumb" style={styles.crumb}>
         {currentSectionDef?.label || "Home"}
         {subTabs.length > 0 && <span style={{ color: "var(--havn-text-dim)" }}> / </span>}
-        {subTabs.length > 0 && <b style={styles.crumbTab}>{activeTab}</b>}
+        {subTabs.length > 0 && <b style={styles.crumbTab}>{tabName(activeTab)}</b>}
       </span>
 
       {/* Omnibox: opens the command palette, which searches models, tables,

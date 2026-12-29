@@ -1,8 +1,10 @@
+import { BrandContext } from "../../charts/brand";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { spanText } from "../../charts/format";
+import { isSet, say, valueText } from "../../filters/words";
 import { COLOR_THEMES } from "../../themes";
 import { useCopy } from "../context";
-import { chosenPeriod, dashboardKey, dashboards, type Dashboard as DashboardData, type Tile as TileData } from "../dashboards";
+import { chosenPeriod, dashboardKey, dashboards, madeSize, type Dashboard as DashboardData, type Tile as TileData } from "../dashboards";
 import Button from "../parts/Button";
 import Cross from "../parts/Cross";
 import Heading from "../parts/Heading";
@@ -11,7 +13,7 @@ import Logo from "../parts/Logo";
 import { usePeriodSpan } from "../parts/PeriodPicker";
 import { samplesText } from "../parts/Samples";
 import Tile, { useAllChecked } from "../parts/Tile";
-import { madeSize, sixths } from "../parts/TileGrid";
+import { sixths, type Place } from "../../dashboardFlow";
 import { navigate } from "../route";
 import { themed } from "../themes";
 import { useLoad } from "./useLoad";
@@ -62,6 +64,58 @@ export function screens(tiles: TileData[], tight: ReadonlySet<string> = new Set(
     }
     out[out.length - 1].push(row);
     room -= takes;
+  }
+  return out;
+}
+
+/** How many rows of the grid a screen holds: a row of numbers, and two of charts under it. */
+const HELD = 15;
+/** What a row takes that had too little height: the screen, but for a row of numbers over it. */
+const TALL = HELD - 4;
+/** Fewer rows than this do not fill the screen: a row of numbers stays a row of numbers. */
+const FILLS = 7;
+
+export interface Screen {
+  /** The name of the page it is from, where the dashboard has several. */
+  name?: string;
+  rows: number;
+  tiles: { tile: TileData; place: Place }[];
+}
+
+/**
+ * The screens of a dashboard somebody has arranged: each tile where it was put, as much at a time as there is height for.
+ * The page is only cut between rows that no tile stands across, so what stands beside each other stays together.
+ * A row of nothing but filters is left out, since nobody presses them there: the line under the title says what is chosen.
+ */
+export function placedScreens(tiles: TileData[], pages: { id: string; name: string }[] = [], tight: ReadonlySet<string> = new Set()): Screen[] {
+  const out: Screen[] = [];
+  const first = pages[0]?.id;
+  for (const page of pages.length ? pages : [{ id: "", name: "" }]) {
+    const on = tiles.filter((x) => x.place && (!first || (x.page ?? first) === page.id)).sort((a, b) => a.place!.y - b.place!.y);
+    const bands: { top: number; end: number; tiles: TileData[] }[] = [];
+    for (const tile of on) {
+      const { y, h } = tile.place!;
+      const last = bands[bands.length - 1];
+      if (last && y < last.end) {
+        last.tiles.push(tile);
+        last.end = Math.max(last.end, y + h);
+      } else bands.push({ top: y, end: y + h, tiles: [tile] });
+    }
+    let open: Screen | null = null;
+    let taken = 0;
+    for (const band of bands) {
+      if (band.tiles.every((x) => x.filter)) continue;
+      const rows = band.end - band.top;
+      const takes = band.tiles.some((x) => tight.has(x.id)) ? Math.max(rows, band.tiles.every(isShort) ? HELD - TALL : TALL) : rows;
+      if (!open || taken + takes > HELD) {
+        out.push((open = { ...(pages.length > 1 ? { name: page.name } : {}), rows: 0, tiles: [] }));
+        taken = 0;
+      }
+      taken += takes;
+      const from: number = open.rows + 1 - band.top;
+      open.tiles.push(...band.tiles.map((tile) => ({ tile, place: { ...tile.place!, y: tile.place!.y + from } })));
+      open.rows += rows;
+    }
   }
   return out;
 }
@@ -136,8 +190,11 @@ export default function Present({ id }: { id: string }) {
   const needsMore = useCallback((tile: string) => setTight((now) => (now.has(tile) ? now : new Set(now).add(tile))), []);
   // Another size of the screen has another height.
   useEffect(() => setTight(new Set()), [unit]);
+  // On a phone the tiles stand under each other as on the page itself.
+  const list = unit === 0;
+  const placed = useMemo(() => (data?.arranged && !list ? placedScreens(data.tiles, data.pages, tight) : null), [data, list, tight]);
   const pages = useMemo(() => screens(data?.tiles ?? [], tight), [data, tight]);
-  const last = Math.max(0, pages.length - 1);
+  const last = Math.max(0, (placed ?? pages).length - 1);
   const shown = Math.min(at, last);
   const go = useCallback((by: number) => setAt((now) => Math.max(0, Math.min(last, Math.min(now, last) + by))), [last]);
   const [turning, setTurning] = useState(() => localStorage.getItem(TURNING) === "1");
@@ -204,23 +261,37 @@ export default function Present({ id }: { id: string }) {
   const { period } = data;
   const own = !!data.usual_period && period.id !== data.usual_period;
   const checked = [allChecked(data.tiles), samplesText(t, data.samples)].filter(Boolean).join(" ");
+  const seen = new Set(placed?.flatMap((s) => s.tiles.map((x) => x.tile.id)));
+  const chosen = placed ? data.tiles.flatMap(({ id, title, filter }) => (!filter || seen.has(id) || !(filter.unseen || isSet(filter.value)) ? [] : [`${title}: ${filter.unseen ? say(locale, "hidden") : valueText(locale, filter.value)}`])) : [];
   const span = period.start && period.end ? spanText(locale, period.start, period.end) : null;
   const colours = dark === null ? undefined : COLOR_THEMES[dark ? "havn-dark" : "havn-light"].vars;
-  // On a phone the tiles stand under each other as on the page itself.
-  const list = unit === 0;
   // Light or dark chosen here is stronger than the look of the board.
   const style = { ...(dark === null ? themed(data.theme) : colours), ...(dark === null ? {} : { colorScheme: dark ? "dark" : "light" }), "--u": `${unit || 0.72}px` } as Record<string, unknown> as CSSProperties;
   return (
+    <BrandContext.Provider value={data.theme?.base ?? null}>
     <div className={`sv sv-present${list ? " sv-present-list" : ""}${near ? "" : " sv-present-still"}`} style={style} onPointerMove={stir} onPointerDown={stir}>
       <header>
         <Logo dark={dark ?? undefined} />
         <Heading name={data.title} />
-        <p>{own ? `${shownFor(period)}. ${t("period.yours")}` : shownFor(period)}</p>
+        {placed?.[shown]?.name && <p>{placed[shown].name}</p>}
+        <p>{[own ? `${shownFor(period)}. ${t("period.yours")}` : shownFor(period), ...(data.said ?? []), ...chosen].join(" · ")}</p>
         <button type="button" className="sv-close sv-present-end" aria-label={t("present.end")} title={t("present.end")} onClick={leave}>
           <Cross />
         </button>
       </header>
-      {(list ? pages : pages.slice(shown, shown + 1)).map((rows, n) => {
+      {placed?.slice(shown, shown + 1).map(({ tiles, rows }) => {
+        const size = unit * (tiles.length === 1 ? ALONE : 1);
+        return (
+          <div key={shown} ref={page} className="sv-present-screen sv-present-placed" style={{ gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`, maxHeight: rows < FILLS ? `${(rows * 100) / FILLS}%` : undefined, "--u": `${size}px` } as CSSProperties}>
+            {tiles.map(({ tile, place }) => (
+              <div key={tile.id} data-tile={tile.id} className={place.h * 2 <= HELD ? "sv-present-half" : undefined} style={{ gridColumn: `${place.x} / span ${place.w}`, gridRow: `${place.y} / span ${place.h}` }}>
+                <Tile tile={tile} large={size} said={span} quiet cramped={needsMore} />
+              </div>
+            ))}
+          </div>
+        );
+      })}
+      {!placed && (list ? pages : pages.slice(shown, shown + 1)).map((rows, n) => {
         const size = unit * (rows.flat().length === 1 ? ALONE : 1);
         const screen = list ? undefined : { gridTemplateRows: rows.map((r) => `minmax(0, ${heightOf(r)}fr)`).join(" "), "--u": `${size}px` };
         return (
@@ -270,5 +341,6 @@ export default function Present({ id }: { id: string }) {
         )}
       </footer>
     </div>
+    </BrandContext.Provider>
   );
 }

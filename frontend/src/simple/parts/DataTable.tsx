@@ -6,7 +6,16 @@ import { roundsApart } from "../roundingNote";
 import { columnLabel, type StringId } from "../strings";
 import type { ChartConfig } from "../../charts/types";
 import { usePrinting } from "../../charts/usePrinting";
-import type { Chart, Table } from "../types";
+import type { Chart, Locale, Table } from "../types";
+import { cellSize, cellWriter } from "../../charts/cellFormat";
+import { dateWriter } from "../../charts/columns";
+import { displayNames, type SavedConfig } from "../../charts/SavedChart";
+import { numbers } from "../../charts/style";
+import { grainOfName, plainName } from "../../plainName";
+import { periodText } from "../../charts/format";
+import { counted } from "../../table/cellSum";
+import { ofTable, withoutText } from "../../table/differences";
+import { isCode } from "../../table/totals";
 import Disclosure from "./Disclosure";
 import TableScroll from "./TableScroll";
 
@@ -52,7 +61,7 @@ interface Props {
   /** How the page was asked to write its amounts. */
   amounts?: ChartConfig["amounts"];
   /** A last column of the page's own: what is written beside each line. */
-  beside?: { label: string; cell: (row: number) => ReactNode };
+  beside?: { label: string; cell: (row: number) => ReactNode; said?: (row: number) => boolean };
 }
 
 /** What `asked` leaves of `total` rows, from the start and from the end; null when that is all of them. */
@@ -61,7 +70,34 @@ function endsOf(asked: Props["asked"], total: number, own?: [number, number]): [
   return first + last > 0 && first + last < total ? [first, last] : null;
 }
 
-export default function DataTable({ table, label, hiddenWords = "table.hidden", openColumn, canOpen, onOpen, asked, onMore, onAll, still = false, sortable = !still, printed, inFull: every = false, rounded = false, amounts, tools, beside }: Props) {
+/** From this many rows of nothing but zeros a line says how many there are, and paper is saved. */
+const ZEROS = 3;
+
+function zeros({ columns, rows }: Table): any[][] {
+  const counted = columns.flatMap((c, j) => (isNumeric(c.type) && !isCode(c.name, rows.map((r) => r[j])) ? [j] : []));
+  const none = counted.length ? rows.filter((r) => counted.every((j) => Number(r[j] ?? 0) === 0) && counted.some((j) => r[j] !== null)) : [];
+  return none.length >= ZEROS && none.length < rows.length ? none : [];
+}
+
+/** The way each column is written where the numbers belong to a chart: the way the chart writes them. */
+function writersOf(locale: Locale, { columns, rows, written }: Table): ((v: unknown) => string | null)[] | null {
+  if (!written) return null;
+  const { numberFormat, decimalPrecision, displayUnits, dateFormat, columnFormats, currency } = written;
+  const asked = (!!numberFormat && numberFormat !== "auto") || decimalPrecision != null || !!displayUnits;
+  const { value } = numbers(locale, written);
+  const day = dateWriter(locale, dateFormat);
+  return columns.map((c, j) => {
+    const own = cellWriter(columnFormats?.[c.name], locale, currency);
+    if (own) return own;
+    const grain = /^(DATE|TIMESTAMP)/i.test(c.type ?? "") ? grainOfName(c.name) : null;
+    if (day && /^(DATE|TIMESTAMP)/i.test(c.type ?? "")) return (v) => day(v as string);
+    if (grain) return (v) => (v ? periodText(locale, String(v).slice(0, 10), grain) : null);
+    const counts = asked && isNumeric(c.type) && !isCode(c.name, rows.map((r) => r[j]));
+    return (v) => (counts && v !== null && v !== "" && Number.isFinite(Number(v)) ? value(Number(v)) : null);
+  });
+}
+
+export default function DataTable({ table: given, label, hiddenWords = "table.hidden", openColumn, canOpen, onOpen, asked, onMore, onAll, still = false, sortable = !still, printed, inFull: every = false, rounded = false, amounts, tools, beside }: Props) {
   const { locale, t, why } = useCopy();
   const [limit, setLimit] = useState(PAGE);
   const [all, setAll] = useState(false);
@@ -75,9 +111,18 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
   const [ore, setOre] = useState<boolean | null>(null);
   const inOre = ore ?? amounts === "ore";
   const inFull = every || inOre;
+  const table = useMemo(() => {
+    if (!given.written) return given;
+    const names = displayNames(given.columns.map((c) => c.name), given.written as SavedConfig, locale);
+    return { ...given, columns: given.columns.map((c, i) => ({ ...c, label: c.label ?? plainName(names[i]) })) };
+  }, [given, locale]);
   const { columns, row_count: total, truncated } = table;
   const places = useMemo(() => columns.map((c, j) => decimals(table.rows.map((r) => r[j]), c, !inFull || rounded, inFull ? 100 : undefined)), [table, columns, inFull, rounded]);
-  const hides = useMemo(() => !still && !every && columns.some((c, j) => decimals(table.rows.map((r) => r[j]), c) > decimals(table.rows.map((r) => r[j]), c, true)), [table, columns, still, every]);
+  const hides = useMemo(() => !still && !every && !table.written && columns.some((c, j) => decimals(table.rows.map((r) => r[j]), c) > decimals(table.rows.map((r) => r[j]), c, true)), [table, columns, still, every]);
+  const bare = useMemo(() => new Set(printed && !table.at && !table.ends ? zeros(table).filter((r) => !beside?.said?.(table.rows.indexOf(r))) : []), [printed, table, beside]);
+  const ways = useMemo(() => writersOf(locale, table), [locale, table]);
+  const say = (v: any, j: number) => ways?.[j](v) || cell(locale, v, columns[j], places[j]);
+  const codes = useMemo(() => columns.map((c, j) => isCode(c.name, table.rows.map((r) => r[j]))), [columns, table]);
   const rows = useMemo(() => sorted(locale, table, found(locale, table, table.rows, places, words), order), [locale, table, places, words, order]);
   const held = table.rows.length;
   if (!held) return <p>{t("table.empty")}</p>;
@@ -96,16 +141,30 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
   const byName = !isNumeric(columns[0].type);
   const long = columns.map((c, j) => !isNumeric(c.type) && shown.some((r) => typeof r[j] === "string" && r[j].length > SENTENCE && r[j].includes(" ")));
   const classOf = (type: string | undefined, i: number) =>
-    isNumeric(type) ? (i === kept && (!byName || kept > 1) ? "sv-num sv-kept" : "sv-num") : long[i] ? "sv-words" : undefined;
+    isNumeric(type) ? (i === kept && (!byName || kept > 1) ? "sv-num sv-kept" : "sv-num") : long[i] ? "sv-words" : /^DATE/i.test(type ?? "") ? "sv-one-line" : undefined;
   const heading = (c: Table["columns"][number]) => headingOf(locale, c);
   const complete = held >= total && !truncated;
   const more = Math.min(PAGE, (onMore && own ? total : rows.length) - shown.length);
-  const sums = complete && rows.length > 1 && columns.some((c) => c.adds);
-  const divided = !still && sums ? grouping(table) : [];
+  // What somebody has worked out for all the rows holds also when only some of them are here.
+  const worked = table.totals;
+  const sums = worked ? worked.some((v) => v !== null) : complete && rows.length > 1 && columns.some((c) => c.adds);
+  const divided = !still && complete && sums ? grouping(table) : [];
   // What every row says is said once, over the table.
   const alike = every || !complete || held < ALIKE ? [] : columns.flatMap((c, j) => (!c.hidden && !isNumeric(c.type) && table.rows[0][j] !== null && table.rows.every((r) => r[j] === table.rows[0][j]) ? [j] : []));
   const same = columns.length - alike.length > 1 ? alike : [];
-  const named = columns.findIndex((c, j) => !c.adds && !same.includes(j));
+  const named = columns.findIndex((c, j) => !c.adds && (worked?.[j] ?? null) === null && typeof c.total !== "number" && !same.includes(j));
+  // What stands in the last line. A share of all the rows is none of the ones somebody has searched out.
+  const last = !sums ? null : worked ? { totals: worked, without: table.without } : ofTable(
+    columns.map((c) => c.name),
+    columns.map((c) => c.label),
+    rows,
+    columns.map((c, j) => isNumeric(c.type) && !c.hidden && !codes[j]),
+    columns.map((c, j) => (c.adds ? totalOf(rows, j) : typeof c.total === "number" && !words.trim() ? c.total : null)),
+    columns.map((c) => (c.adds ? "sum" : "again")),
+  );
+  const column = (name: string) => columns.findIndex((c) => c.name === name);
+  const left = last && withoutText(last.without, locale, (c) => columnLabel(locale, c, columns[column(c)].label), (c, v) => say(v, column(c)));
+  const adds = (j: number) => !!columns[j].adds && !(last && !worked && last.totals[j] === null);
   const apart = roundsApart(columns, rows, places, sums) || (!!parts && parts.some((g) => roundsApart(columns, g.rows, places, true)));
   /** Another order or some of the rows: of all there are, so the rest is loaded first. */
   const change = async (then: () => void) => {
@@ -204,14 +263,20 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
               const group = parts?.find((g) => g.rows[g.rows.length - 1] === row);
               return (
                 <Fragment key={i}>
-                <tr className={onPaper && !onPaper.has(row) ? "sv-printonly" : undefined} aria-current={table.marked === row || undefined}>
+                <tr className={bare.has(row) ? "sv-noprint" : onPaper && !onPaper.has(row) ? "sv-printonly" : undefined} aria-current={table.marked === row || undefined}>
                   {columns.map((c, j) => {
                     if (same.includes(j)) return null;
-                    const text = cell(locale, row[j], c, places[j]);
+                    const text = say(row[j], j);
                     // Who presses a name wants the number beside it.
                     const byIt = !isNumeric(c.type) && c.name !== openColumn && !!onOpen && !!openColumn && canOpen?.(row, openColumn);
                     return (
-                      <td key={c.name} data-opens={byIt ? "" : undefined} onClick={byIt ? () => onOpen(row, openColumn) : undefined} className={isNumeric(c.type) && Number(row[j]) < 0 ? `${classOf(c.type, j)} sv-minus` : classOf(c.type, j)}>
+                      <td
+                        key={c.name}
+                        data-opens={byIt ? "" : undefined}
+                        onClick={byIt ? () => onOpen(row, openColumn) : undefined}
+                        className={isNumeric(c.type) && Number(row[j]) < 0 ? `${classOf(c.type, j)} sv-minus` : classOf(c.type, j)}
+                        {...counted(c.name, isNumeric(c.type), row[j], codes[j], table.written ? cellSize(table.written.columnFormats?.[c.name] ?? { format: table.written.numberFormat, units: table.written.displayUnits }) : 1)}
+                      >
                         {text === "" && (row[j] === null || row[j] === undefined) ? (
                           // A name that is missing is said, and else what is empty is empty.
                           <span className={j === named ? "sv-none" : "sv-sr"}>{t("value.none")}</span>
@@ -236,7 +301,7 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
                   <tr className="sv-subtotal">
                     {columns.map((c, j) => !same.includes(j) && (
                       <td key={c.name} className={classOf(c.type, j)}>
-                        {c.adds ? cell(locale, totalOf(group.rows, j), c, places[j]) : j === named && t("table.sum_in", { group: cell(locale, group.rows[0][by!], columns[by!], 0) || t("value.none") })}
+                        {adds(j) ? say(totalOf(group.rows, j), j) : j === named && t("table.sum_in", { group: cell(locale, group.rows[0][by!], columns[by!], 0) || t("value.none") })}
                       </td>
                     ))}
                   </tr>
@@ -250,11 +315,9 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
               <tr>
                 {columns.map((c, j) => !same.includes(j) && (
                   <td key={c.name} className={classOf(c.type, j)}>
-                    {c.adds
-                      ? cell(locale, totalOf(rows, j), c, places[j])
-                      : typeof c.total === "number"
-                      ? !words.trim() && cell(locale, c.total, c, places[j])
-                      : j === named && ((/^(DATE|TIMESTAMP)/i.test(c.type ?? "") && shown.length === rows.length) || rows.length < table.rows.length ? t("table.sum") : t("table.sum_of", { count: whole(locale, rows.length) }))}
+                    {last!.totals[j] !== null
+                      ? say(last!.totals[j], j)
+                      : j === named && (worked || (/^(DATE|TIMESTAMP)/i.test(c.type ?? "") && shown.length === rows.length) || rows.length < table.rows.length ? t("table.sum") : t("table.sum_of", { count: whole(locale, rows.length) }))}
                   </td>
                 ))}
                 {beside && <td />}
@@ -263,12 +326,14 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
           )}
         </table>
       </TableScroll>
+      {left && <p className="sv-small sv-hint">{left}</p>}
       {apart && <p className="sv-small sv-hint">{t("table.rounded")}</p>}
       {hides && (
         <label className="sv-check sv-small sv-noprint">
           <input type="checkbox" checked={inOre} onChange={(e) => setOre(e.target.checked)} /> {t("table.ore")}
         </label>
       )}
+      {bare.size > 0 && <p className="sv-small sv-printonly">{t("report.zeros", { count: String(bare.size) })}</p>}
       {ends && !parts && (
         <div className={still && onPaper ? "sv-table-foot sv-noprint" : "sv-table-foot"}>
           <span>{t("table.shown", { shown: whole(locale, shown.length), total: whole(locale, total) })}</span>
@@ -283,7 +348,8 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
       )}
       {!rows.length && <p className="sv-small">{t("table.none_found")}</p>}
       {!ends && !parts && rows.length > 0 && (more > 0 || truncated || shown.length < (own ? total : rows.length)) && (
-        <div className="sv-table-foot">
+        // On paper every row that is here is there already.
+        <div className={printed && !truncated && held >= total ? "sv-table-foot sv-noprint" : "sv-table-foot"}>
           <span>{t("table.shown", { shown: whole(locale, shown.length), total: whole(locale, words.trim() ? rows.length : total) })}</span>
           {more > 0 ? (
             <button type="button" className="sv-btn sv-btn-secondary sv-btn-row" disabled={loading} onClick={showMore}>

@@ -3,6 +3,7 @@ import { useDismiss } from "./a11y";
 import Chart from "./charts/Chart";
 import { analyzeColumns, detectBestChart, pivotByColor, splitBy } from "./charts/columns";
 import { png, svgMarkup } from "./charts/export";
+import { useBrand } from "./charts/brand";
 import { PALETTES } from "./charts/style";
 import { CHART_TYPES } from "./charts/types";
 import { saveFile } from "./csv";
@@ -138,6 +139,7 @@ function Column({ label, columns, value, onChange }) {
 }
 
 function Toolbar({ columns, rows, type, x, y, choose, onExport }) {
+  const brand = useBrand();
   const free = useMemo(() => analyzeColumns(columns, rows).filter((c) => c.isNumeric && !y.includes(c.index) && c.index !== x), [columns, rows, x, y]);
   return (
     <div style={st.toolbar}>
@@ -161,7 +163,7 @@ function Toolbar({ columns, rows, type, x, y, choose, onExport }) {
             <span style={st.axisLabel}>Y</span>
             {y.map((ci, i) => (
               <span key={ci} style={st.yTag}>
-                <span style={{ ...st.yTagDot, background: y.length === 1 ? "var(--havn-accent)" : (PALETTES.default[i] ?? "var(--hv-rest)") }} />
+                <span style={{ ...st.yTagDot, background: y.length === 1 ? "var(--havn-accent)" : ((brand?.palette ?? PALETTES.default)[i] ?? "var(--hv-rest)") }} />
                 {columns[ci]}
                 {y.length > 1 && (
                   <button onClick={() => choose({ x, y: y.filter((c) => c !== ci) })} style={st.yTagClose} aria-label={`Remove ${columns[ci]} from Y axis`} title="Remove">

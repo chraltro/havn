@@ -510,7 +510,7 @@ label.sv-option .sv-option-text { grid-column: 2; }
 
 /* ── Tables ── */
 
-.sv-table-scroll { overflow-x: auto; }
+.sv-table-scroll { position: relative; overflow-x: auto; }
 .sv-table-scroll:focus-visible { outline: 2px solid var(--sv-line); outline-offset: 2px; }
 .sv-table { min-width: 100%; border-collapse: collapse; font-size: 0.875rem; line-height: 1.3; }
 .sv-table th, .sv-table td { height: 36px; padding: 0 var(--sv-6) 0 0; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--havn-border); }
@@ -566,6 +566,8 @@ label.sv-option .sv-option-text { grid-column: 2; }
   text-underline-offset: 3px;
   cursor: pointer;
 }
+/* On a dashboard a number says that it can be opened when it is pointed at. */
+.sv-tile .sv-cell { color: inherit; text-decoration-color: transparent; }
 .sv-cell:hover:not(:disabled) { filter: none; text-decoration-color: currentColor; background: var(--havn-bg-tertiary); }
 /* Nothing can be pressed on paper. */
 @media print { .sv-cell { display: inline; height: auto; margin: 0; padding: 0; text-decoration: none; } }
@@ -805,6 +807,7 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-tile-write textarea, .sv-tile-words { width: 100%; }
 .sv-themed { padding: var(--sv-6); border-radius: var(--havn-radius-lg); }
 .sv-theme { max-width: 420px; }
+.sv-theme > button { justify-self: start; }
 .sv-own-choice, .sv-dash-head > .sv-fold, .sv-dash-head > .sv-small { flex-basis: 100%; margin: 0; }
 .sv-names { border: 0; padding: 0; min-width: 0; }
 .sv-names legend { padding: 0; margin-bottom: var(--sv-2); font-weight: 500; }
@@ -816,6 +819,7 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-preview { margin-top: var(--sv-8); padding-top: var(--sv-6); border-top: 1px solid var(--havn-border); }
 .sv-preview h2 { margin-bottom: var(--sv-3); }
 .sv-preview-old { opacity: 0.55; transition: opacity 120ms; }
+.sv .sv-tile-beside { position: fixed; inset: 72px auto 88px; max-width: none; height: fit-content; max-height: calc(100vh - 160px); }
 .sv-tile-look { display: grid; align-content: start; gap: var(--sv-2); }
 .sv-tile-look > label { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sv-2); align-items: center; font-size: 0.875rem; }
 .sv-tile-look > label > select { max-width: 200px; }
@@ -881,12 +885,52 @@ label.sv-option .sv-option-text { grid-column: 2; }
   .sv-drop-after::before { top: auto; bottom: -10px; }
 }
 
+/* Each tile where somebody has put it, in the grid of the engineer view: 24 columns, rows of 64 pixels, 12 between them (gridLayout.js). */
+.sv-grid-tiles.sv-placed { grid-template-columns: repeat(24, minmax(0, 1fr)); grid-auto-rows: 64px; gap: 12px; }
+.sv-placed > li { min-width: 0; min-height: 0; }
+.sv-placed > li:has(.sv-tile-panel) { z-index: 6; }
+.sv-placed .sv-tile { min-height: 0; padding: var(--sv-4); }
+.sv-placed .sv-tile-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain; }
+.sv-placed .sv-tile-body > .sv-table-scroll thead th { position: sticky; top: 0; z-index: 1; background: var(--hv-page, var(--havn-bg)); }
+.sv-placed .sv-tile-body > .sv-table-scroll tfoot td { position: sticky; bottom: 0; background: var(--hv-page, var(--havn-bg)); box-shadow: inset 0 1px 0 color-mix(in srgb, currentColor 55%, transparent); }
+.sv-placed .sv-tile-body > .sv-table-scroll { position: relative; flex: 0 1 auto; min-height: 96px; overflow: auto; }
+.sv-placed .sv-table thead th { position: sticky; top: 0; z-index: 2; background: var(--sv-surface); }
+.sv-placed .sv-tile .hv-chart { margin-top: var(--sv-2); }
+.sv-placed .sv-tile:not(.sv-present *) .hv-chart.hv-fill { max-height: none; }
+.sv-placed .sv-tile-foot { flex: none; padding-top: var(--sv-2); }
+.sv-placed .sv-tile-body .hv-image { max-height: none; }
+.sv-placed .hv-bars ol { max-height: none; }
+.sv-grid-last { margin-top: var(--sv-6); }
+.sv-corner { position: absolute; right: 2px; bottom: 2px; z-index: 3; width: 22px; height: 22px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 50%, var(--havn-text-dim) 50% 58%, transparent 58% 68%, var(--havn-text-dim) 68% 76%, transparent 76%); border-bottom-right-radius: var(--havn-radius-lg); }
+.sv-placing { z-index: 5; opacity: 0.85; }
+.sv-placing .sv-tile { border-color: var(--havn-accent); }
+.sv-menu-mark { flex: none; width: 1.25em; }
+
+.sv-board-tabs { display: flex; flex-wrap: wrap; gap: var(--sv-1) var(--sv-4); margin-bottom: var(--sv-4); border-bottom: 1px solid var(--havn-border); }
+.sv-board-tabs button { min-height: 40px; margin-bottom: -1px; padding: 0 var(--sv-1); border: 0; border-bottom: 2px solid transparent; background: none; color: var(--sv-soft); font: 500 0.9375rem/1.3 var(--havn-font); cursor: pointer; }
+.sv-board-tabs button:hover { color: var(--havn-text); filter: none; }
+.sv-board-tabs [aria-current] { border-color: var(--havn-accent); color: var(--havn-text); }
+.sv-board-page + .sv-board-page { margin-top: var(--sv-8); }
+.sv .sv-board-page h2 { font-size: 1.125rem; margin-bottom: var(--sv-3); }
+
+.sv-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sv-2) var(--sv-4); flex-basis: 100%; }
+.sv-filter { display: grid; gap: 2px; min-width: 0; margin: 0; font-size: 0.84375rem; font-weight: 400; color: var(--sv-soft); }
+.sv-filter > select, .sv-filter > input, .sv-filter .sv-menu > button { max-width: 240px; min-height: var(--sv-row-button); padding-block: 0; color: var(--havn-text); font-size: 0.9375rem; }
+.sv-filter > input[type="number"] { width: 130px; }
+.sv-filter .sv-menu > button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-filter-list { position: absolute; z-index: 12; top: calc(100% + 4px); left: 0; width: max-content; min-width: 100%; max-width: min(360px, calc(100vw - 2 * var(--sv-side))); max-height: 50vh; overflow-y: auto; padding: var(--sv-1) var(--sv-3); border: 1px solid var(--havn-text-dim); border-radius: var(--havn-radius); background: var(--havn-bg); }
+.sv-filter-list .sv-check { display: flex; align-items: center; gap: var(--sv-2); min-height: 40px; margin: 0; font-size: 0.9375rem; color: var(--havn-text); }
+.sv-filter-list .sv-check input { width: 18px; height: 18px; min-height: 0; flex: none; padding: 0; }
+.sv-pressed { min-height: var(--sv-row-button); padding: 0 12px; border: 1px solid var(--havn-accent); border-radius: 999px; background: none; color: var(--havn-text); font: 400 0.9375rem/1.3 var(--havn-font); cursor: pointer; }
+
 .sv-front { padding: 0; }
 .sv-front .sv-dash-head { align-items: baseline; justify-content: flex-start; gap: var(--sv-1) var(--sv-4); margin-bottom: var(--sv-4); }
 .sv .sv-front-title { font-size: 1.25rem; }
 .sv-front-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--sv-4); }
-.sv-front-foot { display: flex; justify-content: flex-end; margin-top: var(--sv-3); }
+.sv-front .sv-front-edit { margin-left: auto; font-size: 0.84375rem; }
 .sv-front-checked { margin-top: var(--sv-6); }
+.sv-front-checked + .sv-signed { margin-top: var(--sv-2); }
+.sv-signed > button { margin-left: var(--sv-2); }
 .sv-front .sv-tile-foot { padding-top: var(--sv-2); }
 .sv-periods-one select.sv-btn[data-on] { border-color: var(--havn-btn-border); }
 .sv-tile-foot:empty { display: none; }
@@ -912,6 +956,7 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-others .sv-line { flex-basis: 100%; }
 .sv-mixer { margin-left: auto; width: 44px; height: var(--sv-row-button); padding: 2px; flex: none; cursor: pointer; }
 .sv-same-names { max-width: 760px; margin-top: var(--sv-4); }
+.sv-same-names .sv-fold-line { justify-content: flex-start; }
 .sv-same > li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sv-4); }
 .sv-same a { color: inherit; }
 .sv-same small { display: block; color: var(--sv-soft); font-size: 0.84375rem; }
@@ -938,6 +983,7 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 .sv-present header p { font-size: calc(26 * var(--u)); color: var(--sv-soft); }
 .sv-present h1 { font-size: calc(52 * var(--u)); }
 .sv-present-screen { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: calc(28 * var(--u)); }
+.sv-present-placed { grid-template-columns: repeat(24, minmax(0, 1fr)); gap: calc(20 * var(--u)); }
 .sv-present-screen > div { display: flex; min-height: 0; min-width: 0; }
 /* What has no room is cut from the chart, never from the line that says whether it is checked. */
 .sv-present .sv-tile-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -990,7 +1036,7 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 .sv-present .sv-table { font-size: calc(20 * var(--u) * var(--fit, 1)); }
 .sv-present .sv-table :is(td, th) { height: calc(36 * var(--u)); min-width: 0; padding-right: 0.8em; }
 .sv-present-checked { order: -1; margin-right: auto; }
-.sv-present footer { display: flex; align-items: center; justify-content: flex-end; gap: calc(24 * var(--u)); height: calc(44 * var(--u)); color: var(--sv-soft); font-size: calc(18 * var(--u)); }
+.sv-present footer { margin-top: auto; display: flex; align-items: center; justify-content: flex-end; gap: calc(24 * var(--u)); height: calc(44 * var(--u)); color: var(--sv-soft); font-size: calc(18 * var(--u)); }
 .sv-present-controls { display: flex; gap: var(--sv-2); transition: opacity var(--sv-hover) var(--sv-ease); }
 .sv-present-still .sv-present-controls:not(:focus-within) { opacity: 0; }
 .sv-present-still .sv-present-end { opacity: 0.6; }
@@ -1045,6 +1091,16 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 .sv-answer .sv-about { max-width: 68ch; margin-bottom: var(--sv-3); }
 .sv-answer .hv-kpi { align-items: flex-start; padding: var(--sv-2) 0; text-align: left; container-type: inline-size; }
 .sv-answer h2:focus { outline: none; }
+/* Key figures after each other share a line. One with words under it has a line of its own. */
+.sv-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: 0 var(--sv-6); margin-top: var(--sv-9); border-top: 1px solid var(--havn-border-light); }
+.sv-figures > .sv-answer { min-width: 0; margin-top: 0; border-top: 0; }
+.sv-figures > .sv-answer:has(.sv-words) { grid-column: 1 / -1; }
+.sv-figures > .sv-answer h2 { font-size: 1.0625rem; line-height: 1.4; }
+.sv-figures > .sv-figures-all { grid-column: 1 / -1; margin-top: var(--sv-3); }
+@media screen {
+  .sv-figures-draft { grid-template-columns: minmax(0, 1fr); }
+  .sv-figures-draft > .sv-answer + .sv-answer { margin-top: var(--sv-6); border-top: 1px solid var(--havn-border-light); }
+}
 .sv-answer .sv-tile-figure { font-size: calc(var(--sv-figure) * 0.7); }
 .sv-checked { margin-top: var(--sv-6); }
 .sv-contents { margin-top: var(--sv-6); }
@@ -1186,28 +1242,52 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
   .sv .sv-panel { margin: 0; padding: 0; border: 0; background: none; }
   .sv-together, .sv-chart, .sv-short, .sv table, .sv-checks > li { break-inside: avoid; }
   .sv h2, .sv h3, .sv h4, .sv-words > .sv-small, .sv-answer > .sv-together:first-child { break-after: avoid; }
-  /* A part is on one page when it fits there, and what is written about a chart is not on the page before it. */
-  .sv-answer:not(.sv-appendix) { break-inside: avoid; }
+  /* A figure is with its chart, and what is written about them is in one piece. A table may go on over the page, with three rows or more on each. */
   .sv-answer .sv-chart, .sv-answer .sv-short, .sv-checked { break-before: avoid; }
+  .sv-words { break-inside: avoid; }
+  .sv-answer .sv-short:has(tr:nth-child(12)), .sv-answer .sv-short tbody:has(> tr:nth-child(12)), .sv-answer .sv-short table:has(tr:nth-child(12)) { break-inside: auto; }
+  .sv-short tr { break-inside: avoid; }
+  .sv-short tbody > tr:nth-child(-n+3):not(:last-child) { break-after: avoid; }
+  .sv-short tbody > tr:nth-last-child(-n+3):not(:first-child) { break-before: avoid; }
+  .sv-figures { break-inside: avoid; }
+  /* What a figure is held against stands beside it, and a small table beside its chart. */
+  .sv-answer > .sv-together { display: flow-root; }
+  .sv-together > .sv-figure:has(+ .sv-table-scroll) { float: left; width: 34%; }
+  .sv-together > .sv-figure + .sv-table-scroll { margin: 0 0 0 38%; }
+  .sv-together > .sv-figure + .sv-table-scroll .sv-compare { min-width: 0; }
+  .sv-beside-paper { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--sv-6); align-items: end; break-inside: avoid; }
   .sv-new-page { break-before: page; }
   .sv-contents { margin-top: var(--sv-4); font-size: 0.79167rem; }
   .sv-contents ul { columns: 2; }
   .sv-contents li { break-inside: avoid; }
   .sv-contents a { padding: 1px 0; text-decoration: none; }
-  /* What is true of all of it opens the last pages, with the numbers under it. */
-  .sv-about-all { break-before: page; }
   .sv-appendix h3 { margin-top: var(--sv-4); }
   .sv-appendix-numbers { columns: 3; column-gap: var(--sv-6); }
+  .sv-appendix-half { columns: 2; }
+  .sv-appendix-half .sv-table :is(th, td) { min-width: 0; padding-right: 8px; height: 22px; }
+  .sv-appendix-wide { columns: auto; }
+  .sv-appendix-numbers + .sv-appendix-numbers { margin-top: var(--sv-4); }
   .sv-appendix-numbers > *, .sv-appendix-checks > :first-child { margin-top: 0; }
   .sv-appendix-numbers > * + * { margin-top: var(--sv-4); }
   .sv-appendix table { break-inside: auto; }
   .sv-appendix tr { break-inside: avoid; }
+  /* The total is the last of the rows, and not on every page. */
+  .sv .sv-table tfoot { display: table-row-group; break-before: avoid; }
+  .sv .sv-table-scroll + .sv-hint { break-before: avoid; }
+  .sv-table .sv-one-line { white-space: nowrap; }
+  .sv-appendix-part h4 { break-inside: avoid; }
+  .sv-appendix-short { break-inside: avoid; }
+  .sv-appendix-wide .sv-table { font-size: calc(0.79167rem * var(--sv-fit, 1)); }
+  .sv-appendix-wide .sv-table :is(th, td) { min-width: 0; padding-right: calc(16px * var(--sv-fit, 1)); height: calc(22px * var(--sv-fit, 1)); }
   .sv-typed { orphans: 3; widows: 3; font-size: 0.91667rem; }
   .sv-answer { margin-top: var(--sv-4); padding-top: var(--sv-3); }
   .sv-answer .sv-words { margin-top: var(--sv-4); }
+  .sv-figures { margin-top: var(--sv-4); gap: 0 var(--sv-4); }
   .sv-appendix h3 { margin-bottom: var(--sv-3); }
   .sv-answer .sv-about { max-width: none; }
   .sv-answer .sv-chart, .sv-answer .sv-short { margin-top: var(--sv-3); }
+  .sv-chart-table .sv-table-scroll { margin-top: 0; }
+  .sv-answer .sv-figure { font-size: 1.5rem; }
   .sv-checked { margin-top: var(--sv-2); }
   .sv-checked .sv-rows > li { padding: 3px 0; font-size: 0.79167rem; line-height: 1.35; }
   .sv-check-detail { font-size: 0.75rem; }

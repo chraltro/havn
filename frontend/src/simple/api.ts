@@ -1,4 +1,6 @@
 import { request, signedFetch, StatusError } from "../api";
+import type { Brand } from "../charts/brand";
+import type { Looks, SavedLook } from "../looks/CompanyBrand";
 import type {
   Morning,
   House,
@@ -167,6 +169,13 @@ export const simple = {
   settings: () => request<Settings>("/simple/settings"),
   logo: () => request<{ logo: string | null }>("/simple/logo"),
   saveLogo: (picture: string | null, locale: Locale) => request<{ logo: string | null }>(`/simple/logo?${lang(locale)}`, { ...body({ picture }), method: "PUT", accept: [400] }),
+  looks: () => request<Looks>("/simple/looks"),
+  saveLook: (what: { look: Brand; id: string | null; company: boolean }, locale: Locale) =>
+    request<Looks & { id: string }>(`/simple/looks?${lang(locale)}`, { ...body(what), method: "PUT", accept: [400] }),
+  companyLook: (id: string | null, locale: Locale) => request<Looks>(`/simple/looks/company?${lang(locale)}`, { ...body({ id }), method: "PUT", accept: [400] }),
+  deleteLook: (id: string, locale: Locale) => request<Looks>(`/simple/looks/${encodeURIComponent(id)}?${lang(locale)}`, { method: "DELETE" }),
+  readThemeFile: (text: string, locale: Locale) =>
+    request<{ look: SavedLook; left_out: string[] }>(`/simple/looks/read?${lang(locale)}`, { ...body({ text }), accept: [400] }),
   saveHouse: (house: Partial<House>, locale: Locale) =>
     request<House>(`/simple/settings/house?${lang(locale)}`, { ...body(house), method: "PUT", accept: [400] }),
   rules: (locale: Locale) => request<Rules>(`/simple/rules?${lang(locale)}`),

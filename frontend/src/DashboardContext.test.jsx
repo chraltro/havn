@@ -9,6 +9,8 @@ const addWidget = vi.fn();
 const updateWidgetPositions = vi.fn();
 const deleteWidget = vi.fn();
 const updateWidget = vi.fn();
+const updateWidgets = vi.fn();
+const stepDashboard = vi.fn();
 const queryDashboardBatch = vi.fn();
 
 vi.mock("./api", () => ({
@@ -19,6 +21,8 @@ vi.mock("./api", () => ({
     updateWidgetPositions: (...a) => updateWidgetPositions(...a),
     deleteWidget: (...a) => deleteWidget(...a),
     updateWidget: (...a) => updateWidget(...a),
+    updateWidgets: (...a) => updateWidgets(...a),
+    stepDashboard: (...a) => stepDashboard(...a),
     queryDashboardBatch: (...a) => queryDashboardBatch(...a),
   },
 }));
@@ -129,43 +133,37 @@ describe("asking for the widgets' data", () => {
 });
 
 describe("undo", () => {
-  const asSaved = () => {
-    addWidget.mockImplementation((_id, w) => Promise.resolve({ ...w, id: w.id ?? "new" }));
-    updateWidget.mockImplementation((_id, wid, u) => Promise.resolve({ id: wid, ...u }));
-  };
-
-  it("brings a deleted widget back as it was, under its own id, and deletes it again", async () => {
-    asSaved();
+  it("is kept by the server: a step brings back the dashboard as it was, and reads again what shows something else", async () => {
+    getDashboard.mockResolvedValue({ ...structuredClone(DASH), widgets: [CHART, { ...CHART, id: "w3" }], steps: { undo: 0, redo: 0 } });
+    updateWidget.mockResolvedValue({ ...CHART, title: "After", sql_query: "SELECT 2", steps: { undo: 1, redo: 0, undo_what: "A change to After" } });
     await open();
-    const was = ctx.dashboard.widgets[0];
-    await act(() => ctx.removeWidget("w1"));
-    expect(ctx.dashboard.widgets).toEqual([]);
+    expect(ctx.canUndo).toBe(false);
+    await act(() => ctx.updateWidget("w2", { title: "After", sql_query: "SELECT 2" }));
+    expect([ctx.canUndo, ctx.undoWhat]).toEqual([true, "A change to After"]);
+
+    stepDashboard.mockResolvedValue({ said: "Undone: a change", steps: {}, dashboard: { ...structuredClone(DASH), widgets: [CHART, { ...CHART, id: "w3", position: { x: 9, y: 1, w: 6, h: 4 } }], steps: { undo: 0, redo: 1 } } });
     await act(() => ctx.undo());
-    expect(addWidget.mock.lastCall[1]).toMatchObject({ id: "w1", widget_type: was.widget_type, config: was.config ?? null, position: was.position ?? null });
-    expect(ctx.dashboard.widgets.map((w) => w.id)).toEqual(["w1"]);
-    expect([ctx.canUndo, ctx.canRedo]).toEqual([false, true]);
-    await act(() => ctx.redo());
-    expect(ctx.dashboard.widgets).toEqual([]);
-    expect([ctx.canUndo, ctx.canRedo]).toEqual([true, false]);
+    expect(stepDashboard).toHaveBeenCalledWith("d1", "undo", false);
+    expect([ctx.dashboard.widgets[0].title, ctx.canUndo, ctx.canRedo]).toEqual(["Sales", false, true]);
+    expect(queryDashboardBatch.mock.calls.map((c) => c[4].widgets)).toEqual([["w2"]]);
+    expect(screen.getByRole("status")).toHaveTextContent("Undone: a change");
   });
 
-  it("takes changes to widgets back in turn: a move, an edit and an added one", async () => {
-    asSaved();
-    getDashboard.mockResolvedValue({ ...structuredClone(DASH), widgets: [{ ...CHART, title: "Before", position: { x: 1, y: 1, w: 6, h: 4 } }] });
+  it("says what was changed elsewhere before it is taken back, and does it at the next press", async () => {
     await open();
-    await act(() => ctx.updatePositions([{ id: "w2", position: { x: 7, y: 1, w: 6, h: 4 } }]));
-    await act(() => ctx.updateWidget("w2", { title: "After" }));
-    await act(() => ctx.addWidget({ widget_type: "text", position: { x: 1, y: 9, w: 6, h: 2 } }));
-    expect(ctx.dashboard.widgets).toHaveLength(2);
-
+    const now = { ...structuredClone(DASH), steps: { undo: 1, redo: 0 } };
+    stepDashboard.mockResolvedValue({ ask: "Made in the simple view by Kari: Sales was moved.", steps: {}, dashboard: now });
     await act(() => ctx.undo());
-    expect(ctx.dashboard.widgets.map((w) => w.id)).toEqual(["w2"]);
+    expect(screen.getByRole("status")).toHaveTextContent("Made in the simple view by Kari");
+    stepDashboard.mockResolvedValue({ said: "Undone", steps: {}, dashboard: now });
     await act(() => ctx.undo());
-    expect(ctx.dashboard.widgets[0]).toMatchObject({ title: "Before", position: { x: 7 } });
+    expect(stepDashboard.mock.calls.map((c) => c[2])).toEqual([false, true]);
+    // The question is for that one alone, and gone when something else is done.
+    stepDashboard.mockResolvedValue({ ask: "Again", steps: {}, dashboard: now });
     await act(() => ctx.undo());
-    expect(ctx.dashboard.widgets[0].position.x).toBe(1);
-    await act(() => ctx.redo());
-    expect(ctx.dashboard.widgets[0].position.x).toBe(7);
+    await act(() => ctx.saveDashboard({ name: "New" }));
+    await act(() => ctx.undo());
+    expect(stepDashboard.mock.calls.map((c) => c[2])).toEqual([false, true, false, false]);
   });
 
   it("sends changes one after another", async () => {
@@ -182,45 +180,37 @@ describe("undo", () => {
     expect([ctx.saving, ctx.dashboard.name]).toEqual([false, "Two"]);
   });
 
-  it("writes back only what the change touched, keeping the views saved since", async () => {
+  it("sends only the settings that changed, so that what the other view has there stays", async () => {
+    getDashboard.mockResolvedValue({ ...structuredClone(DASH), settings: { darkMode: true, simple: true, front: "x" } });
     await open();
-    await act(() => ctx.saveDashboard({ settings: { darkMode: true } }));
+    await act(() => ctx.saveDashboard({ settings: { ...ctx.dashboard.settings, darkMode: undefined, theme: { background: "#ffffff" } } }));
+    expect(updateDashboard.mock.calls[0]).toEqual(["d1", { settings_changes: { darkMode: null, theme: { background: "#ffffff" } } }]);
     await act(() => ctx.saveView("Q3"));
-    updateDashboard.mockClear();
-
-    await act(() => ctx.undo());
-
-    const [id, body] = updateDashboard.mock.calls[0];
-    expect(id).toBe("d1");
-    expect(Object.keys(body)).toEqual(["settings"]);
-    expect(body.settings.darkMode).toBeUndefined();
-    expect(body.settings.saved_views.map(v => v.name)).toEqual(["Q3"]);
-    expect(ctx.dashboard.widgets).toHaveLength(1);
-    expect(ctx.canRedo).toBe(true);
+    expect(Object.keys(updateDashboard.mock.calls[1][1].settings_changes)).toEqual(["saved_views"]);
   });
 
-  it("takes back several widgets that were changed together in one step", async () => {
-    getDashboard.mockResolvedValue({ ...structuredClone(DASH), widgets: [CHART, { ...CHART, id: "w3", config: { bgColor: "#fff" } }] });
-    updateWidget.mockImplementation(async (d, id, updates) => ({ id, ...updates }));
-    await open();
+  it("changes several widgets in one step", async () => {
+    getDashboard.mockResolvedValue({ ...structuredClone(DASH), widgets: [CHART, { ...CHART, id: "w3" }] });
     const config = { bgColor: "#000" };
+    updateWidgets.mockResolvedValue({ widgets: [{ id: "w2", config }, { id: "w3", config }], steps: { undo: 1, redo: 0 } });
+    await open();
     await act(() => ctx.updateWidgets([{ id: "w2", updates: { config } }, { id: "w3", updates: { config } }]));
+    expect(updateWidgets).toHaveBeenCalledTimes(1);
     expect(ctx.dashboard.widgets.map((w) => w.config)).toEqual([config, config]);
-    await act(() => ctx.undo());
-    expect(ctx.dashboard.widgets.map((w) => w.config)).toEqual([{}, { bgColor: "#fff" }]);
-    expect(ctx.canUndo).toBe(false);
   });
 
-  it("puts the change back and reports it when the undo can't be saved", async () => {
+  it("puts the others where the server has moved them when one is deleted", async () => {
+    getDashboard.mockResolvedValue({ ...structuredClone(DASH), widgets: [...structuredClone(DASH.widgets), CHART] });
+    deleteWidget.mockResolvedValue({ places: { w2: { x: 1, y: 1, w: 6, h: 4 } }, steps: { undo: 1, redo: 0 } });
     await open();
-    await act(() => ctx.saveDashboard({ name: "Revenue" }));
-    updateDashboard.mockRejectedValueOnce(new Error("Error (500): locked"));
+    await act(() => ctx.removeWidget("w1"));
+    expect(ctx.dashboard.widgets.map((w) => [w.id, w.position.y])).toEqual([["w2", 1]]);
+  });
 
+  it("reports an undo that cannot be saved", async () => {
+    await open();
+    stepDashboard.mockRejectedValueOnce(new Error("Error (500): locked"));
     await act(() => ctx.undo());
-
-    expect(ctx.dashboard.name).toBe("Revenue");
-    expect(ctx.canUndo).toBe(true);
-    expect(ctx.canRedo).toBe(false);
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn't undo: Error (500): locked");
   });
 });

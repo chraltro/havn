@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Tile } from "./dashboards";
-import { COLOURS, colourChange, colourNow, colourShown, colourWord, coloured, counted } from "./tileLook";
+import { COLOURS, colourChange, colourNow, colourShown, colourWord, coloured, counted, lookOf } from "./tileLook";
 
 const tile = (over: Partial<Tile>): Tile =>
   ({ id: "w1", source: "answer", size: "small", answer: "a", named: false, form: "bars", forms: ["figure", "bars"], title: "Sales", metric: "revenue", label: "Sales", ...over }) as Tile;
@@ -88,5 +88,23 @@ describe("a colour chosen by hand", () => {
       colors: [{ of: "revenue", color: "green" }, { of: "Cy", color: "#336699" }, { of: "Bo", color: "red" }],
     });
     expect(colourChange(bars, items, items[2], "").colors).toEqual([{ of: "Cy", color: "#336699" }]);
+  });
+});
+
+describe("a chart with SQL of its own", () => {
+  const own = tile({ source: "sql", form: "chart", chart_type: "bar", metric: null, config: { seriesColors: { n: "#112233", Gone: "#445566" }, showDataLabels: true }, result: { columns: ["city", "n"], rows: [["Oslo", 3], ["Bergen", 1]], truncated: false } } as unknown as Partial<Tile>);
+
+  it("has the colours the widget editor has: all of its bars, and each of them", () => {
+    const items = coloured(own, "en");
+    expect(items.map((i) => [i.of, !!i.whole])).toEqual([["n", true], ["Oslo", false], ["Bergen", false]]);
+    expect(items.map((i) => colourShown(own, items, i))).toEqual(["#112233", "#112233", "#112233"]);
+    const stacked = { ...own, chart_type: "stacked", result: { columns: ["month", "n", "group"], rows: [["2026-01-01", 1, "A"], ["2026-01-01", 2, "B"], ["2026-02-01", 2, "A"], ["2026-02-01", 2, "B"]], truncated: false } } as unknown as Tile;
+    expect(coloured(stacked, "en").map((i) => i.of)).toEqual(["A", "B"]);
+  });
+
+  it("says only the colour that is changed, so that those of names not on the page stay", () => {
+    const items = coloured(own, "en");
+    expect(colourChange(own, items, items[1], "red")).toEqual({ colors: [{ of: "Oslo", color: "red" }] });
+    expect(colourNow(lookOf(own), items[0])).toBe("#112233");
   });
 });

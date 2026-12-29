@@ -54,6 +54,8 @@ class PolicyUpdate(BaseModel):
     condition_value: str | None = None
     exempted_roles: list[str] | None = None
     exempted_users: list[str] | None = Field(None, max_length=200)
+    #: Only for a policy from the simple view: whether people see the column on its pages, or the language model alone is kept from it.
+    people_see: bool | None = None
 
 
 # --- Endpoints ---
@@ -80,14 +82,21 @@ def list_methods(request: Request) -> list[dict]:
 
 @router.get("/api/masking/policies")
 def list_policies(request: Request, conn: DbConn) -> list[dict]:
-    """List all masking policies, each with the columns further down it also hides."""
+    """List all masking policies, each with the columns further down it also hides.
+
+    ``people_see`` is on the ones made in the simple view: whether people read the column on the pages there.
+    """
     _require_permission(request, "write")
+    from havn.engine.ai.gate import seen_by_people
     from havn.engine.governance.catalog import get_snapshot, mask_reach
+    from havn.engine.masking import SIMPLE_VIEW
     from havn.engine.masking import list_policies as _list
 
     policies = _list(conn)
     if not policies:
         return policies
+    shown = seen_by_people(conn, [p for p in policies if p["origin"] == SIMPLE_VIEW])
+    policies = [{**p, "people_see": p["id"] in shown} if p["origin"] == SIMPLE_VIEW else p for p in policies]
     try:
         snapshot = get_snapshot(conn, _get_project_dir())
     except Exception:
@@ -169,6 +178,19 @@ def update_policy(request: Request, policy_id: str, req: PolicyUpdate, conn: DbC
     if not updates:
         raise HTTPException(400, "No fields to update")
     before = _get(conn, policy_id)
+    from havn.engine.ai.gate import PEOPLE
+    from havn.engine.masking import SIMPLE_VIEW
+
+    people = updates.pop("people_see", None)
+    if before and before["origin"] == SIMPLE_VIEW:
+        was = before["method_config"] or {}
+        if people is None:
+            people = was.get(PEOPLE)
+        if people is not None and (people != was.get(PEOPLE) or "method_config" in updates):
+            # Another method has settings of its own. Who sees the column is not one of them.
+            updates["method_config"] = {**updates.get("method_config", was), PEOPLE: people}
+    elif people is not None:
+        raise HTTPException(400, "Only a policy from the simple view tells people and the language model apart")
     try:
         result = _update(conn, policy_id, **updates)
     except ValueError as e:

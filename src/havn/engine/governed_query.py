@@ -155,6 +155,13 @@ class GovernedQueryError(Exception):
         super().__init__(message)
         self.status_code = status_code
 
+    @property
+    def does_not_fit(self) -> bool:
+        """The SQL itself is wrong, such as a filter on a column that is not there, and nothing was refused to somebody."""
+        from havn.engine.governance.rewrite import NotPlanned
+
+        return self.status_code == 400 or isinstance(self.__cause__, NotPlanned)
+
 
 @dataclass
 class PreparedQuery:

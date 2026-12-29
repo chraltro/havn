@@ -1,0 +1,54 @@
+/* Choosing colours and looks, in both views. */
+.hv-colors-box {
+  position: fixed; z-index: 20000; width: 232px; padding: 12px; background: var(--havn-bg-tertiary, var(--havn-bg)); color: var(--havn-text);
+  border: 1px solid var(--havn-border-light); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28); font-family: var(--havn-font); font-size: 13px;
+}
+.hv-colors { display: flex; flex-direction: column; gap: 8px; }
+.hv-colors label { color: var(--havn-text-secondary); font-size: 12px; }
+.hv-colors-first { display: flex; flex-wrap: wrap; gap: 6px; }
+.hv-chip { width: 26px; height: 26px; min-height: 0; padding: 0; border: 1px solid color-mix(in srgb, var(--havn-text) 25%, transparent); border-radius: 5px; cursor: pointer; }
+.hv-chip[aria-pressed="true"] { outline: 2px solid var(--havn-accent); outline-offset: 1px; }
+.hv-colors-row { display: flex; align-items: center; gap: 8px; }
+.hv-colors-row input[type="text"] { flex: 1; min-width: 0; height: 32px; padding: 0 8px; background: var(--havn-bg); color: inherit; border: 1px solid var(--havn-border-light); border-radius: 5px; font: inherit; font-variant-numeric: tabular-nums; }
+.hv-colors-row button { height: 32px; padding: 0 10px; background: var(--havn-btn-bg, transparent); color: inherit; border: 1px solid var(--havn-border-light); border-radius: 5px; font: inherit; cursor: pointer; }
+.hv-colors-row button:disabled { opacity: 0.5; cursor: default; }
+label.hv-colors-row { cursor: pointer; }
+.hv-colors-row input[type="color"], .hv-color-one input[type="color"] { width: 32px; height: 28px; padding: 1px; background: none; border: 1px solid var(--havn-border-light); border-radius: 5px; cursor: pointer; }
+
+.hv-color-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.hv-color-one { display: inline-flex; align-items: center; }
+.hv-color-one button { min-height: 0; padding: 2px 5px; background: none; border: 0; color: var(--havn-text-secondary); font: inherit; font-size: 15px; line-height: 1; cursor: pointer; }
+.hv-color-one button:hover { color: var(--havn-text); }
+.hv-color-add { min-height: 28px; padding: 0 10px; background: none; border: 1px dashed var(--havn-border-light); border-radius: 5px; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+
+.hv-looks { display: flex; flex-direction: column; gap: 14px; max-width: 640px; }
+.hv-looks p { margin: 0; }
+.hv-looks-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.hv-looks-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 0; border-bottom: 1px solid var(--havn-border); }
+.hv-looks-list .hv-looks-name { flex: 1 1 11em; min-width: 0; overflow-wrap: anywhere; }
+.hv-looks-dots { display: inline-flex; gap: 3px; }
+.hv-looks-dots span { width: 16px; height: 16px; border-radius: 3px; border: 1px solid color-mix(in srgb, var(--havn-text) 18%, transparent); }
+.hv-looks-btn { min-height: 32px; padding: 4px 12px; background: var(--havn-btn-bg, transparent); color: var(--havn-text); border: 1px solid var(--havn-border-light); border-radius: 6px; font: inherit; font-size: 14px; cursor: pointer; }
+.hv-looks-btn:disabled { opacity: 0.55; cursor: default; }
+.hv-looks-btn.hv-looks-main { background: var(--havn-accent); color: var(--havn-on-accent, #fff); border-color: var(--havn-accent); }
+.hv-looks-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.hv-looks-form { display: grid; grid-template-columns: minmax(8em, auto) 1fr; align-items: center; gap: 12px 16px; padding: 14px; border: 1px solid var(--havn-border-light); border-radius: 8px; }
+.hv-looks-form > label, .hv-looks-form > .hv-looks-label { color: var(--havn-text-secondary); font-size: 14px; }
+.hv-looks-form :is(input[type="text"], select) { min-height: 34px; width: 100%; max-width: 320px; box-sizing: border-box; padding: 0 10px; background: var(--havn-bg); color: inherit; border: 1px solid var(--havn-border-light); border-radius: 6px; font: inherit; font-size: 14px; }
+.hv-looks-form input[type="color"] { width: 36px; height: 30px; padding: 1px; background: none; border: 1px solid var(--havn-border-light); border-radius: 5px; cursor: pointer; }
+.hv-looks-whole { grid-column: 1 / -1; }
+.hv-looks-pair { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hv-looks-try { padding: 14px; border-radius: 8px; border: 1px solid var(--havn-border); }
+.hv-looks-try-tile { padding: 12px; border-radius: 6px; background: var(--sv-surface, var(--havn-bg-tertiary)); }
+.hv-looks-try strong { font-weight: 600; }
+.hv-looks-soft { color: var(--havn-text-secondary); font-size: 13px; }
+.hv-looks-wrong { color: var(--havn-red); font-size: 14px; }
+@media (max-width: 560px) { .hv-looks-form { grid-template-columns: 1fr; gap: 6px; } }
+.hv-looks-under { display: block; margin-top: 4px; }
+
+/* The look of a dashboard among the settings of the engineer view. */
+.hv-theme { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-bottom: 14px; font-size: 13px; }
+.hv-theme > label { display: grid; grid-template-columns: 1fr 200px; align-items: center; gap: 10px; width: 100%; color: var(--havn-text-secondary); }
+.hv-theme :is(select, input[type="text"]) { width: 100%; height: 32px; box-sizing: border-box; padding: 0 8px; background: var(--havn-bg-tertiary); color: var(--havn-text); border: 1px solid var(--havn-border-light); border-radius: 5px; font: inherit; }
+.hv-theme > label > input[type="color"] { width: 40px; height: 30px; padding: 1px; background: none; border: 1px solid var(--havn-border-light); border-radius: 5px; cursor: pointer; }
+.hv-theme .sv-textlink { padding: 0; background: none; border: 0; color: var(--havn-text); font: inherit; font-size: 12px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }

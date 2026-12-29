@@ -123,7 +123,7 @@ describe("DashboardWidget", () => {
     const tile = { title: "Revenue per city", in_period: true, grain: null, from: "2025-12-01", to: "2026-12-01" };
     ctx.widgetData = { a2: { columns: ["city", "revenue"], rows: [["Molde", 5]], row_count: 1, tile } };
     const first = renderWidget(answer);
-    expect(screen.getByText("1 Dec 2025 to 30 Nov 2026")).toBeInTheDocument();
+    expect(screen.getByText("December 2025 to November 2026")).toBeInTheDocument();
     first.unmount();
     // A chart along time shows its dates itself, and what stands as it is now has none.
     ctx.widgetData = { a2: { ...ctx.widgetData.a2, tile: { ...tile, grain: "month" } } };

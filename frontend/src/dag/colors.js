@@ -1,5 +1,5 @@
 export const SCHEMA_COLORS = {
-  landing: "#7c8fa0",
+  landing: "#2f9e9e",
   bronze: "#cd6445",
   silver: "#a8b4c4",
   gold: "#e3b341",

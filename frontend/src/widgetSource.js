@@ -4,7 +4,7 @@
  */
 
 import { CHART_TYPES } from "./charts/types";
-import { periodText } from "./charts/format";
+import { periodText, spanText } from "./charts/format";
 
 /** True for a widget that shows a saved answer or a metric instead of its own SQL. */
 export const isLinked = (widget) => !!widget?.source && widget.source !== "sql";
@@ -45,17 +45,14 @@ function storedAs(widget, form) {
 
 /**
  * The dates a figure with no time axis is added up over, such as revenue per
- * city: "1 Dec 2025 to 30 Nov 2026". The chart itself does not show them.
+ * city: "December 2025 to November 2026", and "March 2026" when that month was
+ * pressed. The chart itself does not show them.
  */
-export function datesOf(tile) {
+export function datesOf(tile, locale = "en", data = null) {
+  // Its axis, or its first column, has the dates already.
+  if (data?.rows?.length > 1 && /^(DATE|TIMESTAMP)/i.test(data.column_types?.[0] ?? "")) return null;
   if (!tile?.in_period || tile.grain || !tile.from || !tile.to) return null;
-  const day = (iso, back = 0) => {
-    const at = new Date(`${String(iso).slice(0, 10)}T00:00:00Z`);
-    at.setUTCDate(at.getUTCDate() - back);
-    return at.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-  };
-  // `to` is the first day after the stretch.
-  return `${day(tile.from)} to ${day(tile.to, 1)}`;
+  return spanText(locale, tile.from, tile.to);
 }
 
 // One series looks the same in these as in the plain chart, so nobody needs telling.

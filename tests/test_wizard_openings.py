@@ -105,6 +105,12 @@ def test_an_amount_is_whole_and_never_breaks():
     assert plain(openings.amount(12.25, "dager", "nb")) == "12,25 dager"
 
 
+def test_an_amount_is_in_what_the_page_has_its_amounts_in():
+    assert openings.amount(2685254.4, "kr", "nb", "thousand").replace("\u00a0", " ") == "2 685 tusen kr"
+    assert openings.amount(-2685254.4, "kr", "en", "million").replace("\u00a0", " ") == "\u22122.7 million kr"
+    assert openings.amount(2685, "stk", "nb", "thousand").replace("\u00a0", " ") == "2 685 stk"
+
+
 def test_when_is_told_by_the_day_only_for_a_short_time():
     assert openings.when({"grain": "month", "period": "2026-10-01"}, "nb") == "oktober 2026"
     assert openings.when({"grain": None, "held": [date(2024, 12, 31), date(2026, 12, 28)]}, "nb", date(2026, 12, 29)) == "siden desember 2024"

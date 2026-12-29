@@ -167,6 +167,8 @@ A coding agent is never exempt. The assistant in the sidebar and the [MCP server
 
 When somebody turns a column off for the language model in the [simple view](simple-view.md#a-hidden-column-is-masked-in-the-engineer-view), havn makes a policy for it. The page marks it with "Set in the simple view", and `origin` is `simple_view` in the API. You can change its method and roles. If you delete it, the simple view asks about the column again.
 
+Such a policy keeps the values from the language model. People may still need them: a list of who has not paid is of no use without the names. The page therefore says, for each of these policies, whether people see the column on the pages of the simple view, and has a button to hide it there too, or show it. In queries, tables, dashboards in the engineer view, files, links and BI tools only the exempted roles see the values, whatever is chosen. **View as...** on a dashboard opens the page of the simple view as that person gets it. In the API the choice is `people_see`.
+
 A load does the same for a new column that looks like pay, absence, health, a birth number or a bank account: an uploaded file, a database import, a sync, or a script in `ingest/`. Only administrators read it until one of them deletes or changes the policy. A policy that was deleted is not made again by the next load. A project without accounts holds nothing back.
 
 In a table of people with pay, the amounts that the pay can be worked out from are held back too: tax, net pay, pension, and any amount that is the same share of the pay on every row. A date is not pay, whatever it is called. The page and the terminal both name what was held back, and the other new columns of the table that were not.

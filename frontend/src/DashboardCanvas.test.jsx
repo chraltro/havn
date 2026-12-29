@@ -5,6 +5,7 @@ import { render, screen, fireEvent, act, waitFor, within } from "@testing-librar
 vi.mock("./api", () => ({
   api: {
     getAutocomplete: vi.fn(() => Promise.resolve({ columns: [] })),
+    dashboardChecked: vi.fn(() => Promise.resolve({ signed: null })),
   },
 }));
 vi.mock("./ChartPanel", () => ({ default: () => <div data-testid="chart" /> }));
@@ -33,6 +34,7 @@ function makeCtx(dashboard) {
     editMode: true,
     setEditMode: vi.fn(),
     saveDashboard: vi.fn(() => Promise.resolve(true)),
+    deletePage: vi.fn(() => Promise.resolve(true)),
     refreshAll: vi.fn(),
     addWidget: vi.fn(),
     removeWidget: vi.fn(),
@@ -85,7 +87,7 @@ describe("DashboardCanvas", () => {
     expect(screen.queryByRole("menu")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     const names = screen.getAllByRole("menuitem").map((item) => item.textContent);
-    expect(names).toEqual(["Refresh now", "Filters", "Settings", "Share", "Fullscreen"]);
+    expect(names).toEqual(["Refresh now", "Filters", "Settings", "Relations", "Share", "Print or save as PDF", "Fullscreen"]);
     expect(screen.getByRole("menuitemradio", { name: "Off" })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(screen.getByRole("menuitemradio", { name: "5m" }));
     expect(ctx.setAutoRefresh).toHaveBeenCalledWith(300);
@@ -179,7 +181,7 @@ describe("DashboardCanvas", () => {
     await act(async () => {}); // the settings panel's column lookup
   });
 
-  it("asks before deleting a page and says its widgets will be hidden", async () => {
+  it("asks before deleting a page and says its widgets go with it", async () => {
     const showConfirm = vi.fn(() => Promise.resolve(false));
     renderCanvas({ showConfirm });
 
@@ -187,13 +189,13 @@ describe("DashboardCanvas", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
 
     await waitFor(() => expect(showConfirm).toHaveBeenCalled());
-    expect(showConfirm.mock.calls[0][1]).toMatch(/2 widgets will no longer be shown on any page/);
-    expect(ctx.saveDashboard).not.toHaveBeenCalled();
+    expect(showConfirm.mock.calls[0][1]).toMatch(/The 2 widgets on it go with it\. Undo brings everything back/);
+    expect(ctx.deletePage).not.toHaveBeenCalled();
 
     showConfirm.mockResolvedValueOnce(true);
     fireEvent.contextMenu(screen.getByRole("button", { name: "Ops" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(ctx.saveDashboard).toHaveBeenCalledWith({ settings: { pages: [PAGES[0]] } }));
+    await waitFor(() => expect(ctx.deletePage).toHaveBeenCalledWith("p2"));
   });
 
   it("brings a widget that was added into view, and not the ones of a page that is opened", async () => {
@@ -340,6 +342,55 @@ describe("DashboardCanvas", () => {
     const { container } = renderCanvas({ embedMode: true });
     expect(container.firstChild.style.position).toBe("");
     expect(container.firstChild.style.flex).toMatch(/^1/);
+  });
+});
+
+describe("one layout for both views", () => {
+  const chart = (id, y, w = 16) => ({ id, widget_type: "text", title: id, config: { content: id }, position: { x: 1, y, w, h: 5 } });
+  const at = (id) => screen.getByTitle(id).closest('[style*="grid-column"]').style.gridColumn;
+
+  it("puts widgets nobody has arranged beside each other as the simple view does, until one is moved", async () => {
+    window.innerWidth = 1280;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(24 * 40 - 12 + 32);
+    ctx.dashboard = { ...ctx.dashboard, arranged: false, settings: {}, widgets: [chart("a", 1), chart("b", 6), chart("c", 11, 24)] };
+    renderCanvas();
+    expect([at("a"), at("b"), at("c")]).toEqual(["1 / span 12", "13 / span 12", "1 / span 24"]);
+    fireEvent(screen.getAllByTitle("Drag to move")[0], new MouseEvent("pointerdown", { bubbles: true, clientX: 100, clientY: 100 }));
+    fireEvent(document, new MouseEvent("pointermove", { clientX: 100, clientY: 100 + 10 * 76 }));
+    await act(async () => { fireEvent(document, new MouseEvent("pointerup", { clientX: 100, clientY: 100 + 10 * 76 })); });
+    // All of them are written, where they stood on the screen.
+    expect(ctx.updatePositions.mock.calls[0][0]).toEqual([
+      { id: "a", position: { x: 1, y: 11, w: 12, h: 5 } },
+      { id: "b", position: { x: 13, y: 1, w: 12, h: 5 } },
+      { id: "c", position: { x: 1, y: 6, w: 24, h: 5 } },
+    ]);
+  });
+
+  it("says what stands on no page, and takes it in or deletes it", async () => {
+    ctx.dashboard = { ...ctx.dashboard, on_no_page: ["lost"], settings: { pages: PAGES }, widgets: [chart("a", 1), { ...chart("lost", 1), config: { page_id: "gone" } }] };
+    const showConfirm = vi.fn(() => Promise.resolve(true));
+    renderCanvas({ showConfirm });
+    expect(screen.getByRole("status")).toHaveTextContent("1 widget stands on no page, so nobody sees it.");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Put on this page" })); });
+    expect(ctx.updateWidget).toHaveBeenCalledWith("lost", { config: { page_id: "p1" }, position: { x: 1, y: 6, w: 16, h: 5 } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Delete" })); });
+    expect(ctx.removeWidget).toHaveBeenCalledWith("lost");
+  });
+
+  it("has the colour of the page the simple view has, and opens a new chart in the look of the others", async () => {
+    ctx.dashboard = { ...ctx.dashboard, theme: { background: "#f3ede2" }, look: { bgColor: "#ffffff", palette: ["#123456"] } };
+    const onEditWidget = vi.fn();
+    const { container } = renderCanvas({ onEditWidget });
+    expect(container.querySelector("[data-dashboard-columns]").style.background).toBe("rgb(243, 237, 226)");
+    fireEvent.click(screen.getByRole("button", { name: "+ Add widget" }));
+    fireEvent.click(screen.getByRole("button", { name: /Bar Chart/ }));
+    expect(onEditWidget.mock.calls[0][0]).toMatchObject({ config: { bgColor: "#ffffff", palette: ["#123456"] }, position: { x: 1, w: 24 } });
+    // What is chosen in the menu stays, and every chart is there.
+    expect(onEditWidget.mock.calls[0][0]._picked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "+ Add widget" }));
+    fireEvent.click(screen.getByRole("button", { name: /Other charts/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Waterfall" }));
+    expect(onEditWidget.mock.calls[1][0]).toMatchObject({ widget_type: "chart", chart_type: "waterfall", _picked: true });
   });
 });
 

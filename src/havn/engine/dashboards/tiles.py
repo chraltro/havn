@@ -20,14 +20,15 @@ import hashlib
 import copy
 import json
 import logging
+from collections.abc import Callable
 from decimal import Decimal
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
-from havn.engine import account_names
+from havn.engine import account_names, differences, looks
 from havn.engine.currency import project_currency, with_currency
-from havn.engine.dashboards import store
-from havn.engine.dashboards import look, numbered, pictures
+from havn.engine.dashboards import filter_choices, layout, look, numbered, pictures, placed, relations, store, subtotals, themes, totals, upstream
 from havn.engine.dashboards.forms import (
     SPLITS,
     STEPS,
@@ -73,8 +74,10 @@ from havn.engine.dashboards.windows import (
 )
 from havn.engine.dashboards.queries import (
     _DATE_RE,
+    _PARAM_RE,
     WIDGET_ROW_CAP,
     _infer_type,
+    _quote_column,
     declared_filter_types,
     declared_parameters,
     months_with_rows,
@@ -86,9 +89,10 @@ from havn.engine.dashboards.queries import (
     dashboard_freshness,
     widget_table_refs,
 )
-from havn.engine.governed_query import GovernedQueryError, QueryIdentity
+from havn.engine.dashboards.measure import measure_first
+from havn.engine.governed_query import GovernedQueryError, QueryIdentity, describe_governed_query, run_governed_query
 from havn.engine.sharing import strip_sql
-from havn.engine.wizard import answers, as_it_stood, coverage, house, missing, small_groups, whole, within
+from havn.engine.wizard import answers, as_it_stood, coverage, house, missing, money, small_groups, whole, within
 from havn.engine.wizard.figures import percent_of
 from havn.engine.wizard.fixed_dates import the_time, window_of
 from havn.engine.wizard.periods import MONTHS_IN, add_months, aligned, stands_for
@@ -206,6 +210,8 @@ class Reader:
         self._specs: dict[str, Any] = {}
         #: Whether something was left out of what has been read because it is about too few persons.
         self.few = False
+        #: Conditions on the rows of the tables it reads, by table: what a relation has carried there.
+        self.rows_of: dict[str, relations.Rows] = {}
         #: How many of the names in :meth:`parts` that is.
         self.unshown = 0
         #: Which days the data behind the numbers has. Nothing is compared with a period outside them.
@@ -231,6 +237,7 @@ class Reader:
             # The answer's own dates and the range do not meet: nothing, rather than a wrong range.
             spec.start = spec.end
         sql = compile_spec(spec, self.metrics)
+        sql = relations.narrowed(sql, self.rows_of) if self.rows_of else sql
         self._specs[sql] = spec
         return sql
 
@@ -293,8 +300,10 @@ class Reader:
         self.unshown = len(got.get("few") or [])
         return [(row[0], _number(row[-1])) for row in got["rows"] if row[-1] is not None]
 
-    def table(self, r: Range | None, project_dir: Path, locale: str, step: str | None = None, rows: int | None = None) -> dict:
-        """The first rows: per period when time is the answer's only split or ``step`` says so, else added up over ``r``."""
+    def table(self, r: Range | None, project_dir: Path, locale: str, step: str | None = None, rows: int | None = None, config: dict | None = None,
+              summed: dict | None = None) -> dict:
+        """The first rows: per period when time is the answer's only split or ``step`` says so, else added up over ``r``.
+        ``summed`` is the settings of a table with a line of totals."""
         from havn.engine.ai.spec import OrderTerm
         from havn.engine.wizard import money, openings
         from havn.engine.wizard.flows.new_question import _json_value, summed_columns, table_payload
@@ -319,9 +328,66 @@ class Reader:
             of_all = whole.shares(self.conn, self.answer, self.metrics, self.user, self._specs[sql], got)
             payload["sums"] = [_json_value(sum(row[i] for row in got["rows"] if row[i] is not None)) if i in adds else _json_value(of_all.get(payload["columns"][i]["name"]))
                                for i in range(len(payload["columns"]))]
+        if summed is not None:
+            payload["totals"], payload["total_by"] = self.totals(payload, r, summed)
+        self._follow(payload, got["rows"], [c.lower() for c in got["columns"]])
+        most, every = TILE_ROWS, payload["rows"]
+        if not payload["truncated"] and not got.get("few"):
+            names, shown = [c["name"] for c in payload["columns"]], [c for c in payload["columns"] if not c.get("hidden")]
+            divides = subtotals.dividing(names, [str(c["type"]) for c in payload["columns"]], every, {c["name"] for c in payload["columns"]} - {c["name"] for c in shown})
+            asked = totals.asked(config or {})
+            how = [(asked.get(c["name"]) or {}).get("how") or ("sum" if c.get("adds") else "none") for c in payload["columns"]]
+            every, per = subtotals.put_together(names, every, (config or {}).get(subtotals.BY), how, [c.get("label") for c in payload["columns"]])
+            if divides:
+                payload["divides"] = divides
+            if per and per["by"] in divides:
+                if gone := payload["dropped"]:
+                    per = {**per, "sums": [[v, [None if names[i] in gone else s for i, s in enumerate(sums)]] for v, sums in per["sums"]]}
+                payload["per"], most, own = per, subtotals.ROWS, "own"
+            else:
+                every = payload["rows"]
+        payload.pop("dropped")
         # Whether a name has a number for the sorting takes all of them to see.
-        payload["rows"] = cut(payload["rows"], ends(self.answer if not grain else {}, len(payload["rows"]), own, TILE_ROWS, rows))
+        payload["rows"] = cut(every, ends(self.answer if not grain and not payload.get("per") else {}, len(every), own, most, rows))
         return payload
+
+    def _follow(self, payload: dict, rows: list[list], names: list[str]) -> None:
+        """Lets the sums of the table stand beside each other: that of a difference is of the rows that have both of its
+        numbers, and ``without`` says which ones have not. ``dropped`` are the columns that have none."""
+        payload["dropped"] = []
+        if payload["truncated"] or self.few:
+            return
+        columns, metrics = payload["columns"], self.spec.get("metrics") or []
+        numbers = [[differences.number(row[names.index(c["name"].lower())]) for row in rows] if c["name"] in metrics and not c.get("hidden") else None for c in columns]
+        hidden = {c["name"] for c in columns if c.get("hidden")}
+        adds = [sum(v for v in n if v is not None) if n and c.get("adds") else None for c, n in zip(columns, numbers)]
+        for key in [k for k in ("sums", "totals") if payload.get(k)] or [None]:
+            totals_now = adds if key is None else [differences.number(v) for v in payload[key]]
+            settled, without, dropped = differences.of_table([c["name"] for c in columns], [c.get("label") for c in columns], payload["rows"], numbers, totals_now,
+                                                             payload["total_by"] if key == "totals" else ["sum" if c.get("adds") else "none" for c in columns], hidden)
+            if key:
+                payload[key] = [v if was == now else now for v, was, now in zip(payload[key], totals_now, settled)]
+            if without:
+                payload["without"] = without
+            if dropped:
+                payload["dropped"] += [columns[i]["name"] for i in dropped if columns[i]["name"] not in payload["dropped"]]
+
+    def totals(self, table: dict, r: Range | None, config: dict) -> tuple[list, list]:
+        """What each column of ``table`` comes to in ``r``, and how: an average is of the rows, and the rest is read for all of them at once."""
+        asked, out, by = totals.asked(config), [], []
+        whole = len(table["rows"]) >= table["row_count"]
+        for i, c in enumerate(table["columns"]):
+            name = c["name"]
+            how = (asked.get(name) or {}).get("how") or ("none" if name not in (self.spec.get("metrics") or []) else "sum" if c.get("adds") else "again")
+            known = [n for row in table["rows"] if (n := _number(row[i])) is not None] if how in ("sum", "avg") and whole else []
+            if name not in (self.spec.get("metrics") or []) or c.get("hidden") or how == "none":
+                out.append(None)
+            elif how == "again" or (how == "sum" and c.get("adds")):
+                out.append(self.total(r, name))
+            else:
+                out.append(sum(known) / (len(known) if how == "avg" else 1) if known else None)
+            by.append(how)
+        return ([None] * len(out) if self.few else out), by
 
     def ordering(self, named: set[str]) -> list:
         """The answer's own order, as far as it is by one of ``named``."""
@@ -580,10 +646,12 @@ def _beside(reader: Reader, r: Range | None) -> list[dict]:
 
 def _figures(reader: Reader, form: str, history: list | None, period: Window, project_dir: Path, locale: str,
              step: str | None = None, today: _dt.date | None = None, rows: int | None = None, together: bool = False,
-             chosen: dict | None = None, which: Reader | None = None, page: Window | None = None, last: bool = False) -> dict:
+             chosen: dict | None = None, which: Reader | None = None, page: Window | None = None, last: bool = False,
+             summed: dict | None = None, config: dict | None = None) -> dict:
     """The figure of a tile and what is drawn. ``which`` reads the answer in its own order, when it asks which one it is.
     ``page`` is set when ``period`` is not the page's own but the one the tile's name says: only the figure is of it, and
-    the rows and points are the page's. With ``last`` the figure is of the newest day, whatever ``period`` is."""
+    the rows and points are the page's. With ``last`` the figure is of the newest day, whatever ``period`` is. ``summed``
+    is the settings of a table with a line of totals."""
     out: dict[str, Any] = {}
     r: Range | None = None
     around: Range | None = None
@@ -642,7 +710,7 @@ def _figures(reader: Reader, form: str, history: list | None, period: Window, pr
         yearly = out.get("grain") == "year"
         split = bool(reader.spec.get("dimensions"))
         shown = str(out["grain"]) if yearly or (step and step != reader.grain and not split) else None
-        out["table"] = reader.table(None if yearly else around or r, project_dir, locale, shown, rows)
+        out["table"] = reader.table(None if yearly else around or r, project_dir, locale, shown, rows, config, summed)
     if form != "table" and out["value"] is None:
         out["problem"] = "few" if reader.few else "empty"
     yearly = form == "table" and out.get("grain") == "year"
@@ -668,11 +736,11 @@ def _figures(reader: Reader, form: str, history: list | None, period: Window, pr
     return out
 
 
-def _opening(reader: Reader, asked: dict, form: str, tile: dict, project_dir: Path, rows: int | None) -> dict | None:
+def _opening(reader: Reader, asked: dict, form: str, tile: dict, project_dir: Path, rows: int | None, amounts: str | None = None) -> dict | None:
     """The names the tile opens with, worked out for its own dates (:mod:`havn.engine.wizard.openings`).
 
     ``asked`` is the answer in its own order: another order of the rows is no other question. ``rows`` is how many
-    somebody has chosen here.
+    somebody has chosen here, and ``amounts`` what the tile writes its amounts in.
     """
     from havn.engine.wizard import money, openings
 
@@ -699,7 +767,7 @@ def _opening(reader: Reader, asked: dict, form: str, tile: dict, project_dir: Pa
         asked, got["columns"], shown, locale, count=rows, form="table" if form == "figure" else form, at=None if within.beside(asked) else openings.when({"held": [r.start, r.end]} if r else tile, locale), by=by,
         unit=money.units(asked, reader.metrics, locale, reader.currency).get(by),
         about=None if by == first else pictures.group_label(by, asked, reader.metrics, locale),
-        adds=adds_up(asked, reader.metrics, by), whole=tile["value"] if by == first else None, more=len(few),
+        adds=adds_up(asked, reader.metrics, by), whole=tile["value"] if by == first else None, more=len(few), amounts=amounts,
         names=numbered.names([row[names.index(dim.lower())] for row in shown], dim in (asked.get("numbered") or []), locale, dim),
         behind=openings.Behind(asked, reader.metrics, lambda sql: answers.read_rows(reader.conn, sql, reader.user), read))
 
@@ -777,7 +845,7 @@ def _guarded(name: str, read, day: _dt.date | None = None, project_dir: Path | N
         return None, "hidden"
     except GovernedQueryError as e:
         logger.info("%s does not run on a dashboard: %s", name, e)
-        return None, "hidden" if e.status_code == 403 else "failed"
+        return None, "hidden" if e.status_code == 403 and not e.does_not_fit else "failed"
     except Exception:  # noqa: BLE001 - shown on the tile, logged for the engineer
         logger.warning("%s does not run on a dashboard", name, exc_info=True)
         return None, "failed"
@@ -849,7 +917,10 @@ class DashboardRun:
         self.currency = project_currency(self.project_dir, config)
         self.user = {"username": identity.username, "role": identity.role, "attributes": identity.attributes,
                      "simple_view": identity.simple_view, "on_page": identity.on_page, "agent": identity.agent}
-        self.filters, self.parameters, self.clicks = filters or {}, parameters or {}, clicks or []
+        given = {name: p.get("default") for name, p in declared_parameters(dashboard.get("settings")).items()}
+        self.parameters, self.clicks = {**given, **(parameters or {})}, clicks or []
+        #: The widgets somebody can see. One that stands on no page has no say in how far the numbers go.
+        self.on_pages = layout.on_pages(dashboard)
         self.filter_types = declared_filter_types(dashboard.get("filters"))
         saved = (dashboard.get("settings") or {}).get("period")
         picked = next((p for p in (period, saved) if p and valid_period(p)), None)
@@ -858,6 +929,8 @@ class DashboardRun:
         self.period_id = picked or DEFAULT_PERIOD
         self.locale = locale or _locale(config)
         self.today = workspace_today(config)
+        #: What the reader has chosen, or what the dashboard opens with when nobody has said.
+        self.filters = filter_choices.starting(dashboard.get("filters"), self.today) if filters is None else filters
         self.week_starts = house.load(self.project_dir)["week_starts"] or 0
         self._metrics: dict | None = None
         self._found: dict[str, dict | None] = {}
@@ -867,6 +940,9 @@ class DashboardRun:
         self._days: list[_dt.date] | None = None
         self._months: dict[str, list[_dt.date]] = {}
         self._covers: dict[tuple[str, str], coverage.Coverage | None] = {}
+        #: By widget: the conditions on the rows of its tables that a relation has carried there, and why a choice does not reach it.
+        self._rows_of: dict[str, dict[str, relations.Rows]] = {}
+        self.why: dict[str, dict[str, str]] = {}
 
     # -- what the widgets refer to ---------------------------------------
 
@@ -880,7 +956,7 @@ class DashboardRun:
 
     def referring(self) -> list[dict]:
         """The widgets that show an answer or a metric."""
-        return [w for w in self.dashboard["widgets"] if runs_query(w) and store.source_of(w) != "sql"]
+        return [w for w in self.on_pages if runs_query(w) and store.source_of(w) != "sql"]
 
     def source(self, widget: dict) -> dict | None:
         key = self._key(widget)
@@ -913,8 +989,13 @@ class DashboardRun:
             if click["widget"] in (ignores.get("clicks") or ()):
                 left.append(click["column"])
             else:
-                kept[click["column"]] = click["value"]
+                kept[click["column"]] = self._pressed(click["column"], click["value"])
         return kept, left
+
+    def _pressed(self, column: str, value: Any) -> Any:
+        """The value of a mark, as the dates it stands for where the dashboard filters its column by dates."""
+        r = self._bucket(column, value, {column.rsplit(".", 1)[-1].lower()}) if self.filter_types.get(column) == "date_range" else None
+        return {"from": r.start.isoformat(), "to": (r.end - _dt.timedelta(days=1)).isoformat()} if r else value
 
     @staticmethod
     def _bucket(column: str, value: Any, dated: set[str]) -> Range | None:
@@ -933,6 +1014,197 @@ class DashboardRun:
             return None
         return Range(start, _next(start, grain))
 
+    # -- relations between tables -----------------------------------------
+
+    @cached_property
+    def relations(self) -> relations.Relations:
+        return relations.load(self.project_dir)[0]
+
+    @cached_property
+    def _catalog(self) -> dict[str, list[str]]:
+        from havn.engine.sql_analysis.refs import fetch_column_catalog
+
+        return {t.lower(): [c.lower() for c in columns] for t, columns in fetch_column_catalog(self.conn).items()}
+
+    def _sources_of(self, widget: dict) -> list[str]:
+        """The tables ``widget`` reads."""
+        if store.source_of(widget) == "sql":
+            return [t.lower() for t in widget_table_refs(widget.get("sql_query") or "")]
+        answer = self.source(widget) or {}
+        return sorted({self.metrics[m].model.lower() for m in (answer.get("spec") or {}).get("metrics") or [] if m in self.metrics})
+
+    def _place(self, column: str) -> relations.Place | None:
+        """What the choice called ``column`` is of: the column of the chart that was pressed or of the filter's own query,
+        else the only thing on the page that is called that."""
+        name = column.rsplit(".", 1)[-1].lower()
+        click = next((c for c in self.clicks if c["column"] == column), None)
+        source = next((w for w in self.dashboard.get("widgets") or [] if click and w["id"] == click["widget"]), None)
+        if source is not None and store.source_of(source) != "sql":
+            tables = self._sources_of(source)
+            return self.relations.place(tables[0], name) if tables else None
+        asked = next((f.get("options_sql") for f in self.dashboard.get("filters") or [] if isinstance(f, dict) and f.get("column") == column), None)
+        sql = (source or {}).get("sql_query") or (asked if source is None else None)
+        if sql:
+            found = relations.origin(_PARAM_RE.sub("NULL", placed.filled(sql)), name, self._catalog)
+            if found or source is not None:
+                return self.relations.place(*found) if found else None
+        tables = {t for w in self.on_pages if runs_query(w) for t in self._sources_of(w) if name in self._catalog.get(t, [])}
+        there = self.relations.places_named(name, tables)
+        return there[0] if len(there) == 1 else None
+
+    def _related(self, widget: dict, missed: list[str]) -> tuple[dict[str, relations.Rows], list[str]]:
+        """``(the rows that are left by table, the choices that still do not reach the widget)`` for the ones it has no column for."""
+        why = self.why.setdefault(str(widget.get("id")), {})
+        tables, rows, left = self._sources_of(widget), {}, []
+        opened: dict[str, list[relations.Pick]] = {}
+        for column in missed:
+            try:
+                conditions, through, pick = self._carried(widget, column, tables)
+            except upstream.CannotOpen as e:
+                left.append(column)
+                why[column] = e.why
+                continue
+            why.pop(column, None)
+            for table, condition in conditions.items():
+                rows.setdefault(table, relations.Rows()).conditions.append(condition)
+            for table in through:
+                opened.setdefault(table, []).append(pick)
+        for table, picks in opened.items():
+            rows.setdefault(table, relations.Rows()).instead = self._opened(table, picks)
+        return rows, left
+
+    def _carried(self, widget: dict, column: str, tables: list[str]) -> tuple[dict[str, str], list[str], relations.Pick]:
+        """``(the conditions on the tables, the tables that are opened, what was chosen)``; CannotOpen says why not."""
+        raw = self.picked(widget)[0].get(column)
+        kind = self.filter_types.get(column) or _infer_type(raw)
+        value = normalize_filter_value(kind, raw, column)
+        if value is None or not tables or not self.relations:
+            raise upstream.CannotOpen("none")
+        if kind == "date_range" or self._bucket(column, raw, set()):
+            raise upstream.CannotOpen("date")
+        place = self._place(column)
+        if place is None:
+            raise upstream.CannotOpen("none")
+        pick = relations.Pick(column, place, kind, value)
+        found = {t: c for t in tables if (c := relations.rows_of(self.relations, t, pick))}
+        rest = self._with_numbers(widget, [t for t in tables if t not in found])
+        through = [t for t in rest if self._above(t, place)]
+        if len(through) < len(rest) or not (found or through):
+            two = any(self.relations.two_ways(t, place) for t in tables)
+            raise upstream.CannotOpen("two" if two else "part" if found or through else "none")
+        behind = {t for table in [*found, *through] for t in (table, *self._models.above(table))}
+        if self.about_people(behind):
+            raise upstream.CannotOpen("few")
+        for table, condition in found.items():
+            try:
+                describe_governed_query(self.conn, f"SELECT 1 FROM {'.'.join(map(_quote_column, table.split('.')))} WHERE {condition}", self.identity)
+            except GovernedQueryError as e:
+                logger.debug("A relation could not be followed", exc_info=True)
+                raise upstream.CannotOpen("hidden" if e.status_code == 403 and not e.does_not_fit else "none") from e
+        for table in through:
+            self._prove(widget, table, pick)
+        return found, through, pick
+
+    def _with_numbers(self, widget: dict, tables: list[str]) -> list[str]:
+        """The ones of ``tables`` that ``widget`` reads numbers from. The names of customers do not have to follow a
+        product: the rows they are joined to do."""
+        others = [t for t in self._sources_of(widget) if t not in tables]
+        elsewhere = {c for t in others for c in self._types_of(t)}
+        sql = self._read_by(widget) if tables else ""
+        return [t for t in tables if not others or upstream.numbers_of(columns := self._types_of(t), upstream.read_from(sql, t, columns) - elsewhere)]
+
+    def _above(self, table: str, place: relations.Place) -> bool:
+        """Whether the choice is known in what ``table`` is made from."""
+        return any(self.relations.way(up, place) is not None for up in self._models.above(table))
+
+    def _opened(self, table: str, picks: list[relations.Pick], ask: Callable[[str], str] = str) -> str | None:
+        def asked(source: str) -> str | None:
+            conditions = [c for pick in picks if (c := relations.rows_of(self.relations, source, pick))]
+            return ask(" AND ".join(f"({c})" for c in conditions)) if conditions else None
+
+        return upstream.opened(table, self._models, asked)
+
+    def _prove(self, widget: dict, table: str, pick: relations.Pick) -> None:
+        """CannotOpen unless ``table`` is the sum of what it is for ``pick`` and for all the others, as this reader sees it."""
+        from havn.engine.dashboards import remembered
+
+        sql = self._read_by(widget)
+        columns = self._types_of(table)
+        used = upstream.read_from(sql, table, columns)
+        if upstream.counts_rows(sql):
+            raise upstream.CannotOpen("summed")
+        known = relations.Pick(pick.name, pick.place, "known", None)
+        key = remembered.key_for(self.conn, self.project_dir, self.identity, "opened", table, sorted(used), sorted(pick.place.columns), pick.kind, repr(pick.value))
+
+        def tried() -> str:
+            try:
+                parts = {"whole": self._opened(table, [pick], lambda c: "TRUE"), "chosen": self._opened(table, [pick]),
+                         "others": self._opened(table, [pick], lambda c: f"({c}) IS NOT TRUE"), "known": self._opened(table, [known])}
+                got = run_governed_query(self.conn, upstream.proof(table, columns, used, **parts), self.identity, timeout_s=10, row_cap=1, task_label="relations")
+            except upstream.CannotOpen as e:
+                return e.why
+            except GovernedQueryError as e:
+                logger.debug("%s could not be opened", table, exc_info=True)
+                return "hidden" if e.status_code == 403 and not e.does_not_fit else "summed"
+            wrong, lost = got["rows"][0]
+            return "hidden" if got.get("masked") else "summed" if wrong else "partly" if lost else ""
+
+        if why := remembered.remembered(key, tried):
+            raise upstream.CannotOpen(why)
+
+    def _read_by(self, widget: dict) -> str:
+        if store.source_of(widget) == "sql":
+            return _PARAM_RE.sub("NULL", placed.filled(widget.get("sql_query") or ""))
+        from havn.engine.ai.spec import QuerySpec, compile_spec
+
+        answer = self.source(widget) or {}
+        return compile_spec(QuerySpec.from_dict(answer["spec"]), self.metrics)
+
+    def _types_of(self, table: str) -> dict[str, str]:
+        schema, name = table.split(".", 1)
+        return {str(c).lower(): str(kind) for c, kind in self.conn.execute(
+            "SELECT column_name, data_type FROM information_schema.columns WHERE lower(table_schema) = ? AND lower(table_name) = ? "
+            "AND table_catalog = current_database() ORDER BY ordinal_position", [schema, name]).fetchall()}
+
+    def bucket(self, step: str, value: Any) -> Range | None:
+        """The dates of the month, quarter and so on that starts at ``value``."""
+        return self._bucket(step, value, set())
+
+    def tables_behind(self, widget: dict) -> set[str]:
+        """What ``widget`` reads, and everything that is made from."""
+        return {t for table in self._sources_of(widget) for t in (table, *self._models.above(table))}
+
+    def about_people(self, tables: set[str]) -> bool:
+        """Whether any of ``tables`` is about persons."""
+        return bool(self._about_people & tables)
+
+    @cached_property
+    def _about_people(self) -> set[str]:
+        from havn.engine.wizard.hidden import page_snapshot
+
+        return {f"{schema}.{name}".lower() for schema, name in page_snapshot(self.conn, self.project_dir).about_people}
+
+    @cached_property
+    def _models(self) -> upstream.Models:
+        from havn.config import load_project
+        from havn.engine.transform import discover_all_models
+
+        try:
+            models = discover_all_models(self.project_dir, load_project(self.project_dir))
+        except Exception:  # noqa: BLE001 - a project that cannot be read has no models to open, and the page is there without them
+            logger.debug("The models could not be read", exc_info=True)
+            models = []
+        return upstream.Models({m.full_name.lower(): m.query for m in models if m.query and m.materialized in ("view", "table", "ephemeral")},
+                               {m.full_name.lower(): [d.lower() for d in m.depends_on] for m in models})
+
+    def why_not(self, widget: dict, missed: list[str]) -> dict[str, str]:
+        """Why each of ``missed`` does not reach ``widget``, in the reader's language."""
+        from havn.engine.wizard.copy import t
+
+        why = self.why.get(str(widget.get("id")), {})
+        left = self.picked(widget)[1]
+        return {c: t(f"why.{'own' if c in left else why.get(c, 'none')}", self.locale) for c in missed}
+
     def _filters_for(self, answer: dict, widget: dict) -> tuple[list, Range | None, list[str]]:
         """The viewer's filters in the answer's terms: ``(filters, dates, columns that do not reach it)``."""
         from havn.engine.semantic import DimensionFilter
@@ -942,7 +1214,7 @@ class DashboardRun:
         times = {m.time_dimension for m in named if m.time_dimension}
         grain = (answer.get("spec") or {}).get("grain")
         picked, missed = self.picked(widget)
-        out, dates = [], None
+        out, dates, unknown = [], None, []
         for column, raw in picked.items():
             kind = self.filter_types.get(column) or _infer_type(raw)
             value = normalize_filter_value(kind, raw, column)
@@ -960,16 +1232,18 @@ class DashboardRun:
             elif times and kind == "dropdown" and (bucket := self._bucket(column, value, times)):
                 dates = bucket
             else:
-                missed.append(column)
-        return out, dates, missed
+                unknown.append(column)
+        self._rows_of[str(widget.get("id"))], unknown = self._related(widget, unknown) if unknown else ({}, [])
+        return out, dates, [*missed, *unknown]
 
-    def _reader(self, answer: dict, widget: dict) -> Reader:
+    def reader(self, answer: dict, widget: dict) -> Reader:
         metric = self.metrics.get(str(((answer.get("spec") or {}).get("metrics") or [""])[0]))
         key = (str(metric.model), str(metric.time_dimension)) if metric else ("", "")
         if key not in self._covers:
             self._covers[key] = coverage.of(self.conn, metric, self.user, self.project_dir)
         reader = Reader(self.conn, answer, self.metrics, self.user, self._filters_for(answer, widget)[0], self.locale, self._covers[key])
         reader.currency = self.currency
+        reader.rows_of = self._rows_of.get(str(widget.get("id"))) or {}
         return reader
 
     def history(self, widget: dict) -> tuple[list | None, str | None]:
@@ -978,7 +1252,7 @@ class DashboardRun:
         if answer is None:
             return None, "deleted"
         if key not in self._history:
-            reader = self._reader(answer, widget)
+            reader = self.reader(answer, widget)
             self._history[key] = (_guarded(self._name(widget), lambda: reader.series(str(reader.grain)))
                                   if reader.grain else (None, None))
         return self._history[key]
@@ -991,11 +1265,8 @@ class DashboardRun:
     def days(self) -> list[_dt.date]:
         if self._days is None:
             self._days = [d for w in self.referring() for d in self._days_of(w)]
-            self._days += [d for w in self.dashboard["widgets"] for d in self._months_of(w)]
+            self._days += [d for w in self.on_pages for d in self._months_of(w)]
         return self._days
-
-    def _defaults(self) -> dict:
-        return {name: p.get("default") for name, p in declared_parameters(self.dashboard.get("settings")).items()}
 
     def _months_of(self, widget: dict) -> list[_dt.date]:
         """The months a widget with SQL of its own has rows in, by the date column it names for the period."""
@@ -1004,7 +1275,7 @@ class DashboardRun:
             return []
         if widget["id"] not in self._months:
             got, _ = _guarded(self._name(widget), lambda: months_with_rows(
-                self.conn, widget.get("sql_query") or "", column, self.identity, {**self._defaults(), **self.parameters}))
+                self.conn, widget.get("sql_query") or "", column, self.identity, self.parameters))
             self._months[widget["id"]] = got or []
         return self._months[widget["id"]]
 
@@ -1029,12 +1300,12 @@ class DashboardRun:
         history, answer = self.history(widget)[0] or [], self.source(widget) or {}
         if answer and not (answer.get("spec") or {}).get("grain"):
             # Numbers with dates but no step of time are in the period too, and say how far the data goes.
-            reader = self._reader(answer, widget)
+            reader = self.reader(answer, widget)
             months, _ = _guarded(self._name(widget), lambda: reader.series("month") if reader.dated else [])
             return [d for d, _ in months or []]
         if not history or (answer.get("spec") or {}).get("grain") not in ("quarter", "year"):
             return [d for d, _ in history]
-        days, _ = _guarded(self._name(widget), lambda: self._reader(answer, widget).series("day"))
+        days, _ = _guarded(self._name(widget), lambda: self.reader(answer, widget).series("day"))
         return [d for d, _ in days or history]
 
     @property
@@ -1106,8 +1377,8 @@ class DashboardRun:
         metric = str((spec.get("metrics") or [""])[0])
         counts = money.units(answer, self.metrics, self.locale, self.currency).get(metric)
         if problem is None:
-            reader = self._reader(answer, widget)
-            which = (reader if asked is answer else self._reader(asked, widget)) if pictures.asks_which(asked) else None
+            reader = self.reader(answer, widget)
+            which = (reader if asked is answer else self.reader(asked, widget)) if pictures.asks_which(asked) else None
             # What is owed at the end of October, on a page that is set to October.
             chosen = self.period.id not in _ROLLING_ON and self.period.range.end and self.period.range.end <= self.today and not dates and not named
             day = (self.period.range.end - _dt.timedelta(days=1)
@@ -1116,7 +1387,8 @@ class DashboardRun:
                 reader, form, rows, period, self.project_dir, self.locale, step, self.today, shown_rows,
                 bool((widget.get("config") or {}).get("oneChart")),
                 {"series": chosen_rows(widget), "along": along_of(widget), "rest": rest_of(widget)},
-                which=which, page=self.period if named and named != "all" and spec.get("grain") else None, last=last), day, self.project_dir)
+                which=which, page=self.period if named and named != "all" and spec.get("grain") else None, last=last,
+                summed=widget["config"] if (widget.get("config") or {}).get("showSummary") else None, config=widget.get("config")), day, self.project_dir)
             got = read or {}
             if last and got:
                 got["fixed"] = True
@@ -1131,7 +1403,7 @@ class DashboardRun:
                 got.update({"as_of": day, "followed": True} if day else {"apart": True} if chosen and not got.get("about") else {})
             if got and problem is None:
                 with as_it_stood.on(self.project_dir, day):
-                    got["opening"], _ = _guarded(self._name(widget), lambda: _opening(reader, asked, form, got, self.project_dir, chosen_rows(widget)))
+                    got["opening"], _ = _guarded(self._name(widget), lambda: _opening(reader, asked, form, got, self.project_dir, chosen_rows(widget), (widget.get("config") or {}).get("amounts") or self._usual_amounts(widget, got, counts)))
                 if got["opening"]:
                     # A dashboard is often on a wall, and the words somebody asked in are theirs.
                     got["opening"].pop("asked", None)
@@ -1147,33 +1419,46 @@ class DashboardRun:
                 if "own" in other:
                     other["when"] = missing.when_text(other["when"], str(spec.get("grain")), self.locale)
                     other["first"] = money.named(pictures.group_label(metric, answer, self.metrics, self.locale), counts)
+            if not spec.get("dimensions") and form != "table":
+                got.update(measure_first(got, pictures.group_label(metric, answer, self.metrics, self.locale), counts))
         settings = look.of_config(widget.get("config"))
         if settings.get("seriesColors"):
             settings["seriesColors"] = account_names.colours_for(settings["seriesColors"], self._shown_names(got))
+        usual_amounts = self._usual_amounts(widget, got, counts)
+        own_amounts = settings.get("amounts")
+        if usual_amounts and not own_amounts:
+            settings["amounts"] = usual_amounts
         title = title_per(pick(answer.get("title"), self.locale) or "", spec.get("grain"), step, self.locale)
         # Beside a split the number a question names is of the names along the axis.
         crossed = form in SPLITS and bool(spec.get("dimensions")) and not (got.get("picture") or {}).get("grain")
         title = title_rows(title, asked_rows(answer), along_of(widget) if crossed else shown_rows)
         return {"title": widget.get("title") or title, "form": form, "forms": forms_for(answer, self.metrics), "rows": shown_rows,
-                "chosen": {"rows": chosen_rows(widget), "along": along_of(widget), "rest": rest_of(widget)},
+                "chosen": {"rows": chosen_rows(widget), "along": along_of(widget), "rest": rest_of(widget),
+                           **({"amounts": own_amounts} if own_amounts else {})},
+                "usual_amounts": usual_amounts,
                 "step": step, "steps": steps_for(answer), "order": order, "orders": orders, "metric": metric,
                 "label": column_labels(answer, self.locale).get(metric.lower()), "unit": counts,
                 "called": money.named(pictures.called(answer, self.locale, self.metrics) or "", counts) or None,
                 "among": answers.among(self.project_dir, {**answer, "title": widget.get("title") or title}, self.locale), "timed": bool(spec.get("grain")), "time": (answer.get("over") or {}).get("label"), "in_period": False, "value": None, "change": None,
-                "unfiltered": missed, "problem": problem, "look": money.look(settings, answer, self.metrics, self.locale), **got}
+                "unfiltered": missed, "why": self.why_not(widget, missed), "problem": problem, "look": money.look(settings, answer, self.metrics, self.locale), **got}
 
     # -- columns and rows, for the editor, published pages and reports ----
 
-    def result(self, widget: dict, *, timeout_s: float | None = None, row_cap: int = WIDGET_ROW_CAP) -> dict:
+    def result(self, widget: dict, *, timeout_s: float | None = None, row_cap: int = WIDGET_ROW_CAP, why: bool = False) -> dict:
         """``{columns, column_types, rows, row_count, truncated}`` of one widget, and for an answer or a metric
-        ``tile``: what the figure is, its period and its checks. Raises GovernedQueryError or FilterValueError."""
+        ``tile``: what the figure is, its period and its checks. ``why`` is for whoever writes the query: what went wrong in its totals.
+        Raises GovernedQueryError or FilterValueError."""
         if store.source_of(widget) == "sql":
-            dates, types, r = self.dated(widget)
-            got = self._run_sql(widget, dates, types, timeout_s, row_cap)
+            got, r = self._own_sql(widget, timeout_s, row_cap)
+            if not why:
+                got.pop("total_problems", None)
             # The dates stand beside the title, as for a figure of an answer with no time axis.
             got["currency"] = self.currency
+            got["written"] = self._written(widget, got)
+            got["why"] = self.why_not(widget, got["unfiltered"])
             return got if r is None else _plain({**got, "tile": {
-                "in_period": True, "period": self.period.id, "grain": None, "from": r.start, "to": r.end}})
+                "in_period": True, "period": self.period.id, "grain": None, "from": r.start, "to": r.end,
+                "covers": self._only(widget, r)}})
         got = self.figures(widget)
         if got["problem"] == "deleted":
             raise GovernedQueryError(404, f"The {store.source_of(widget)} this widget shows was deleted")
@@ -1185,24 +1470,168 @@ class DashboardRun:
         return _plain({
             "columns": columns, "column_types": types, "rows": rows[:row_cap], "row_count": len(rows[:row_cap]),
             "truncated": bool(got.get("bar_count") and got["form"] == "bars" and got["bar_count"] > len(rows)),
-            "currency": self.currency, "tile": self._about(widget, got),
+            "currency": self.currency, "written": self._written_answer(widget, got, columns, types),
+            **({k: got["table"][k] for k in ("totals", "total_by", "per", "divides", "without") if got["table"].get(k)} if got["form"] == "table" and got.get("table") else {}),
+            "tile": self._about(widget, got),
         })
 
-    def _run_sql(self, widget: dict, dates: dict, types: dict, timeout_s: float | None, row_cap: int) -> dict:
-        """The widget's own SQL with what the viewer picked. ``unfiltered`` names what does not fit it."""
-        sql, types = widget.get("sql_query") or "", {**self.filter_types, **types}
-        picked, left = self.picked(widget)
+    @cached_property
+    def look(self) -> dict | None:
+        """What the dashboard stands on: the company's look, or the one it has chosen."""
+        return looks.of_theme(themes.of(self.dashboard.get("settings")), self.project_dir)
 
-        def run(filters: dict, around: frozenset[str] = frozenset()) -> dict:
+    def _usual_amounts(self, widget: dict, got: dict, unit: str | None) -> str | None:
+        """How the look writes the amounts of the tile, where all its numbers are amounts and nobody has chosen."""
+        how, kr = (self.look or {}).get("amounts"), money.symbol(self.currency)
+        if not how or how == "whole" or not kr or looks.chosen({**widget, "config": {**(widget.get("config") or {}), "amounts": None}}):
+            return None
+        beside = [*((got.get("picture") or {}).get("series") or []), *(got.get("also") or [])]
+        return how if all(u == kr for u in [unit, *(s.get("unit") for s in beside)]) else None
+
+    def _written(self, widget: dict, got: dict) -> dict:
+        """The settings that write the amounts of a widget with SQL of its own the way of :attr:`look`."""
+        if not (self.look or {}).get("amounts"):
+            return {}
+        return looks.written(widget, got["columns"], got["column_types"], self.look, lambda c: money.amount_column(c, self.currency, got["columns"]), money.no_amount)
+
+    def _written_answer(self, widget: dict, got: dict, columns: list[str], types: list[str]) -> dict:
+        """The settings that make a chart, a card or a table of the engineer view write its amounts as the tile does."""
+        own = (widget.get("config") or {}).get("amounts")
+        how = own or got.get("usual_amounts")
+        if not how or how == "whole":
+            return {}
+        if widget.get("widget_type") == "chart":
+            return {} if own else {"amounts": how}
+        if widget.get("widget_type") == "table":
+            units = money.units(self.source(widget) or {}, self.metrics, self.locale, self.currency)
+            of_money = {got["metric"]} if own else {c for c, unit in units.items() if unit and unit == money.symbol(self.currency)}
+            return looks.written(widget, columns, types, {"amounts": how}, of_money.__contains__)
+        plain = {**widget, "config": {**(widget.get("config") or {}), "amounts": None}}
+        return looks.written(plain, [got["metric"]], ["DOUBLE"], {"amounts": how}, lambda _: got.get("unit") not in (None, "%"))
+
+    def _own_sql(self, widget: dict, timeout_s: float | None, row_cap: int) -> tuple[dict, Range | None]:
+        """What the widget's own SQL gives in the period and with what the viewer picked, and the dates it is of.
+
+        The period goes where ``{{period}}`` stands in the query, else on its outermost SELECT, else round the whole.
+        A date column the query does not have leaves the period off: ``undated`` says so, and there are no dates.
+        """
+        sql = widget.get("sql_query") or ""
+        if (columns := placed.columns_in(sql)) is not None:
+            on = {c.rsplit(".", 1)[-1].lower() for c in (period_column(widget), *columns) if c}
+            # A month that was pressed goes where the period would.
+            picked = self._dates_picked(self.picked(widget)[0], on)
+            r = min(picked.values(), key=lambda p: ((p.end or _dt.date.max) - (p.start or _dt.date.min)), default=None) or self.period.range
+            try:
+                filled = placed.filled(sql, period_column(widget), r.start, r.end)
+            except placed.NoColumn as e:
+                raise GovernedQueryError(400, str(e)) from None
+            got = self._run_sql({**widget, "sql_query": filled}, {}, {}, timeout_s, row_cap, placed_by=frozenset(picked))
+            pressed = got.pop("on_dates", None)
+            return self._divided(widget, got), pressed or r
+        dates, types, r = self.dated(widget)
+        try:
+            got = self._run_sql(widget, dates, types, timeout_s, row_cap)
+        except GovernedQueryError as e:
+            if not dates or not e.does_not_fit:
+                raise
+            try:
+                got = self._run_sql(widget, dates, types, timeout_s, row_cap, outside=frozenset(dates))
+            except GovernedQueryError as outside:
+                if not outside.does_not_fit:
+                    raise
+                got, r = {**self._run_sql(widget, {}, {}, timeout_s, row_cap), "undated": True}, None
+        # A month that was pressed under another name than the date has here.
+        pressed = got.pop("on_dates", None)
+        return self._divided(widget, got), pressed or self._picked_dates(widget, got["unfiltered"]) or r
+
+    def _divided(self, widget: dict, got: dict) -> dict:
+        """``got`` with the columns a table can have sums for, and its rows with those sums where they are asked for."""
+        if widget.get("widget_type") != "table" or got.get("truncated") or not got.get("rows"):
+            return got
+        from havn.engine.report_render import _is_code, _numbers
+
+        config, columns, hidden = widget.get("config") or {}, [str(c) for c in got["columns"]], got.get("masked") or {}
+        divides = subtotals.dividing(columns, got["column_types"], got["rows"], hidden)
+        out = {**got, **({"divides": divides} if divides else {})}
+        if not config.get(subtotals.BY):
+            return out
+        numbers = [None if c in hidden else _numbers(got, i, [r[i] for r in got["rows"]]) for i, c in enumerate(columns)]
+        how, labels = subtotals.ways(columns, numbers, totals.asked(config)), [look.given_names(config).get(c) for c in columns]
+        rows, per = subtotals.put_together(columns, got["rows"], config[subtotals.BY], how, labels)
+        if not per or per["by"] not in divides:
+            return out
+        amounts = [None if n is None or _is_code(columns[i], [v for v in n if v is not None]) else n for i, n in enumerate(numbers)]
+        per, without = subtotals.settled(columns, labels, got["rows"], amounts, how, per, hidden)
+        return {**out, "rows": rows, "per": per, **({"without": without} if without and "totals" not in got else {})}
+
+    def _picked_dates(self, widget: dict, missed: list[str]) -> Range | None:
+        """The dates the viewer has picked for ``widget``, by pressing a month or in a filter on the column its period follows."""
+        own = period_column(widget)
+        if own is None:
+            return None
+        picked = {c: v for c, v in self.picked(widget)[0].items() if c not in missed}
+        found: Range | None = None
+        for got in self._dates_picked(picked, {own.rsplit(".", 1)[-1].lower()}).values():
+            if found is None or (got.start and (found.start is None or got.start >= found.start)):
+                found = got
+        return found
+
+    def _dates_picked(self, picked: dict, on: set[str]) -> dict[str, Range]:
+        """The dates each of ``picked`` stands for, where it is one of the date columns ``on`` or a part of one."""
+        out: dict[str, Range] = {}
+        for column, raw in picked.items():
+            name = column.rsplit(".", 1)[-1].lower()
+            if not (name in on or name in ("day", "week", *MONTHS_IN) or name.rpartition("_")[0] in on):
+                continue
+            if isinstance(raw, dict):
+                value = normalize_filter_value("date_range", raw, column) if {"from", "to"} & set(raw) else None
+                got = value and Range(_day(value["from"]) if value["from"] else None,
+                                      _day(value["to"]) + _dt.timedelta(days=1) if value["to"] else None)
+            else:
+                got = self._bucket(column, raw, on)
+            if got:
+                out[column] = got
+        return out
+
+    def _only(self, widget: dict, r: Range) -> str | None:
+        """Which months there are rows in, where whole months of ``r`` have none at its start or its end."""
+        from havn.engine.wizard.copy import t
+
+        there = [m for m in self._months_of(widget) if (r.start is None or m >= r.start.replace(day=1)) and (r.end is None or m < r.end)]
+        if not there:
+            return None
+        first, last = min(there), max(there)
+        early = r.start is not None and first > r.start.replace(day=1)
+        # A month that is not over may still be on its way.
+        late = r.end is not None and add_months(last, 1) < min(r.end, self.today.replace(day=1))
+        if not early and not late:
+            return None
+        named = [coverage.named(m, "month", self.locale) for m in (first, last)]
+        return t("covers.only", self.locale, months=named[0] if first == last else t("covers.span", self.locale, first=named[0], last=named[1]))
+
+    def _run_sql(self, widget: dict, dates: dict, types: dict, timeout_s: float | None, row_cap: int,
+                 outside: frozenset[str] = frozenset(), placed_by: frozenset[str] = frozenset()) -> dict:
+        """The widget's own SQL with what the viewer picked. ``unfiltered`` names what does not fit it.
+
+        ``outside`` goes round the whole query, and ``placed_by`` is in it already.
+        """
+        sql, types = widget.get("sql_query") or "", {**self.filter_types, **types}
+        table = widget.get("config") if widget.get("widget_type") == "table" and (widget.get("config") or {}).get("showSummary") else None
+        picked, left = self.picked(widget)
+        picked = {c: v for c, v in picked.items() if c not in placed_by}
+
+        def run(filters: dict, around: frozenset[str] = frozenset(), rows: dict | None = None) -> dict:
             return run_widget_query(self.conn, sql, self.identity, filters={**dates, **filters}, parameters=self.parameters,
-                                    filter_types=types, timeout_s=timeout_s, row_cap=row_cap, around=around)
+                                    filter_types=types, timeout_s=timeout_s, row_cap=row_cap, around=around | outside, table=table,
+                                    narrow=(lambda text: relations.narrowed(text, rows)) if rows else None)
 
         try:
             return {**run(picked), "unfiltered": left}
         except GovernedQueryError as e:
-            if not picked or e.status_code != 400:
+            if not picked or not e.does_not_fit:
                 raise
         around, missed = where_filters_fit(self.conn, sql, self.identity, picked, self.parameters, types)
+        on_dates: dict[str, Range] = {}
         fits = {c: v for c, v in picked.items() if c not in missed}
         for c in list(missed):
             if not (bucket := self._bucket(c, picked[c], set())):
@@ -1217,12 +1646,15 @@ class DashboardRun:
                 if not unfit:
                     fits[column], types[column], around = value, "date_range", around | placed
                     missed.remove(c)
+                    if column == period_column(widget):
+                        on_dates = {"on_dates": bucket}
                     break
-        if fits:
+        rows, missed = self._related(widget, missed)
+        if fits or rows:
             try:
-                return {**run(fits, around), "unfiltered": [*left, *missed]}
+                return {**run(fits, around, rows), "unfiltered": [*left, *missed], **on_dates}
             except GovernedQueryError as e:
-                if e.status_code != 400:
+                if not e.does_not_fit:
                     raise
         return {**run({}), "unfiltered": [*left, *picked]}
 
@@ -1313,13 +1745,14 @@ class DashboardRun:
         details, usual = self._set_by_hand(widget, got)
         answer = self.source(widget) or {}
         labels = {**{m: pictures.metric_label(m, answer, self.locale) for m in [got["metric"], *metrics_of(answer)] if m}, **labels}
-        return {"form": got["form"], "forms": got["forms"], "widget_type": kind, "chart_type": chart, "usual": usual and not details, "series": series, "title": got["title"], "unit": got["unit"],
+        return {"form": got["form"], "forms": got["forms"], "widget_type": kind, "chart_type": chart, "usual": usual and not details, "series": series, "title": got["title"], "unit": got["unit"], "amounts": (got.get("look") or {}).get("amounts"),
                 "rest": self._rest(got), "left": (got.get("picture") or {}).get("left") if got["form"] != "table" else None,
+                "split": self._split_by(got),
                 "adds": bool(self._adds(got)), "whole": self._whole(got), "counts": self._counts(got),
                 "labels": labels, "grain": got.get("grain"), "from": got.get("from"), "to": got.get("to"),
                 "in_period": got["in_period"], "period": self.period.id, "change": got.get("change"),
                 "year_change": got.get("year_change"), "begins": got.get("begins"), "deviates": bool(got.get("deviates")),
-                "unfiltered": got["unfiltered"], "covers": got.get("covers"), "caveat": caveat(answer, self.locale), "checked": checked(t), "checked_at": t["checked_at"],
+                "unfiltered": got["unfiltered"], "why": self.why_not(widget, got["unfiltered"]), "covers": got.get("covers"), "caveat": caveat(answer, self.locale), "checked": checked(t), "checked_at": t["checked_at"],
                 "updated_at": t["updated_at"],
                 # A link shows what it showed when it was made: the chart, and no sum of names that are not on it.
                 "figure": {k: got[k] for k in _FIGURE if got.get(k) is not None} if self.opens_rest else None}
@@ -1327,6 +1760,8 @@ class DashboardRun:
     def fingerprint(self, widget: dict) -> str:
         """What decides a widget's result besides the viewer and the filters: the text a cache keys on."""
         ignores = json.dumps((widget.get("config") or {}).get("ignores"), sort_keys=True, default=str)
+        if self.filters or self.clicks:
+            ignores += relations.stamp(self.project_dir)
         if store.source_of(widget) == "sql":
             sql = f"{widget.get('sql_query') or ''}\n-- {ignores}"
             column = period_column(widget)
@@ -1364,7 +1799,17 @@ class DashboardRun:
     def tile(self, widget: dict) -> dict | None:
         source = store.source_of(widget)
         base = {"id": widget["id"], "source": source, "size": size_of(widget.get("position")),
-                "height": None, "answer": widget.get("source_ref") if source == "answer" else None, "named": bool(widget.get("title"))}
+                "locked": bool((widget.get("config") or {}).get("locked")),
+                "height": None, "answer": widget.get("source_ref") if source == "answer" else None, "named": bool(widget.get("title")),
+                "page": layout.page_of(widget, layout.pages_of(self.dashboard))}
+        if widget.get("widget_type") in ("text", "image", "filter"):
+            base["background"] = (widget.get("config") or {}).get("bgColor") or None
+        if (drawn := filter_choices.on_page(self.dashboard, widget)) is not None:
+            return {**base, "form": "text", "forms": [], "title": widget.get("title") or drawn.get("label") or "", "text": "", "image": None,
+                    "note": {"plain": True} if (widget.get("config") or {}).get("plain") else None,
+                    "filter": {**{k: drawn[k] for k in ("id", "label", "type", "column", "placeholder", "shown") if drawn.get(k)},
+                               "value": None if drawn["column"] in self.unseen else self.filters.get(drawn["column"]), "unseen": drawn["column"] in self.unseen},
+                    "problem": None, "timed": False, "in_period": False, "trust": None}
         if widget.get("widget_type") in ("text", "image"):
             config = widget.get("config") or {}
             pictured = widget["widget_type"] == "image"
@@ -1378,8 +1823,27 @@ class DashboardRun:
         if source != "sql":
             got = self.figures(widget)
             base["height"] = height_of(widget, got["form"])
-            return _plain({**base, **got, **self._made(widget, got), "trust": None if got["problem"] == "deleted" else self.trust(widget)})
+            return _plain({**base, **got, "mark_column": self._marked_by(widget, got), **self._made(widget, got), "trust": None if got["problem"] == "deleted" else self.trust(widget)})
         return self._sql_tile(widget, base)
+
+    def choosing(self, given: dict | None) -> "DashboardRun":
+        """The same with what the reader has chosen in ``given``. The rest is as the dashboard starts."""
+        self.filters = {k: v for k, v in {**self.filters, **(given or {})}.items() if v not in (None, "", [])}
+        return self
+
+    @cached_property
+    def unseen(self) -> set[str]:
+        """The filters that start with a name this reader may not see."""
+        starts = filter_choices.starting(self.dashboard.get("filters"), self.today)
+        return filter_choices.unseen(self.conn, self.dashboard.get("filters"), {c: v for c, v in starts.items() if self.filters.get(c) == v}, self.identity)
+
+    def said(self, filters: list | None = None) -> list[str]:
+        """What is chosen in ``filters``, or in all of them, as a person reads it."""
+        out: dict[str, str] = {}
+        for f in self.dashboard.get("filters") or [] if filters is None else filters:
+            if isinstance(f, dict) and (value := self.filters.get(f.get("column"))) not in (None, "", []):
+                out.setdefault(f["column"], filter_choices.in_words(f, None if f["column"] in self.unseen else value, self.locale))
+        return list(out.values())
 
     def _drawn_as(self, widget: dict, got: dict) -> tuple[str, str | None]:
         picture = got.get("picture") if got["form"] != "table" else None
@@ -1404,6 +1868,10 @@ class DashboardRun:
         Then the simple view draws it with the same chart, from the same columns, by the same settings.
         """
         config = widget.get("config") or {}
+        if got.get("table") and got["form"] == "table":
+            table = got["table"]["columns"]
+            config = {**config, **self._written_answer({**widget, "widget_type": "table"}, got, [c["name"] for c in table], [str(c.get("type")) for c in table])}
+            widget = {**widget, "config": config}
         out: dict[str, Any] = {"background": config.get("bgColor") or None, "empty_text": config.get("emptyStateMessage") or None}
         if got["problem"] or got["form"] is None:
             return out
@@ -1414,30 +1882,37 @@ class DashboardRun:
             return out
         columns, types, rows = self._columns(widget, got)
         labels, series = self._named(got)
-        names = {**labels, **((details.get("_visual") or {}).get("columnDisplayNames") or {})}
+        names = {**labels, **look.given_names(details)}
         unit = {"suffix": f" {got['unit']}"} if got.get("unit") else {}
         return {**out, "made": {"widget_type": kind, "chart_type": chart, "usual": usual, "columns": columns, "column_types": types,
                                 "rows": rows, "labels": names, "series": series, "grain": got.get("grain"), "rest": self._rest(got),
                                 "left": (got.get("picture") or {}).get("left"), "adds": self._adds(got), "whole": self._whole(got),
                                 "config": {**unit, **with_currency({**(got.get("look") or {}), **details}, self.currency), "_visual": {"columnDisplayNames": names}}}}
 
+    @staticmethod
+    def _split_by(got: dict) -> str | None:
+        """The column whose names are the series of the chart."""
+        drawn = got.get("picture") if got["form"] != "table" else None
+        return str(drawn["split"]) if drawn and drawn.get("split") and not drawn.get("split_grain") else None
+
+    def _marked_by(self, widget: dict, got: dict) -> str | None:
+        """The column the marks of the tile are values of."""
+        if got["form"] in ("table", "figure") or got["problem"]:
+            return None
+        if got.get("picture"):
+            return str(got["picture"]["x"])
+        dims = ((self.source(widget) or {}).get("spec") or {}).get("dimensions") or []
+        return str(dims[0]) if got["form"] == "bars" and dims else got.get("grain")
+
     def _sql_tile(self, widget: dict, base: dict) -> dict:
         """A widget made in the engineer view: shown as it is there, with its declared parameters."""
-        parameters = {**self._defaults(), **self.parameters}
-        dates, types, r = self.dated(widget)
         most = SQL_TILE_ROWS if widget.get("widget_type") == "table" else WIDGET_ROW_CAP
-        got, problem = _guarded(self._name(widget), lambda: run_widget_query(
-            self.conn, widget["sql_query"], self.identity, filters=dates, filter_types=types, parameters=parameters,
-            row_cap=most))
-        if problem == "failed" and dates:
-            # A date column the query does not have: the widget still shows what it shows without the period.
-            r = None
-            got, problem = _guarded(self._name(widget), lambda: run_widget_query(
-                self.conn, widget["sql_query"], self.identity, parameters=parameters, row_cap=most))
+        read, problem = _guarded(self._name(widget), lambda: self._own_sql(widget, None, most))
+        got, r = read or (None, None)
         kind = widget.get("widget_type")
         saved = widget.get("config") or {}
         config = with_currency(strip_sql(
-            {k: v for k, v in saved.items() if k not in ("_visual", "periodColumn", "bgColor", "emptyStateMessage")}), self.currency)
+            {k: v for k, v in {**saved, **(self._written(widget, got) if got else {})}.items() if k not in ("_visual", "periodColumn", "bgColor", "emptyStateMessage")}), self.currency)
         visual = saved.get("_visual") if isinstance(saved.get("_visual"), dict) else {}
         if visual.get("columnDisplayNames") or visual.get("table") or visual.get("readAs"):
             # ``table`` says the builder named the columns, never which table it was.
@@ -1447,7 +1922,9 @@ class DashboardRun:
         return _plain({**base, "form": {"kpi": "figure", "table": "table"}.get(str(kind), "chart"), "forms": [],
                        "title": widget.get("title") or "", "chart_type": widget.get("chart_type"), "config": config,
                        "background": saved.get("bgColor") or None, "empty_text": saved.get("emptyStateMessage") or None,
-                       "result": {k: got[k] for k in ("columns", "column_types", "rows", "truncated", "adds")} if got else None,
+                       "result": {k: got[k] for k in ("columns", "column_types", "rows", "truncated", "adds", "totals", "total_by", "per", "divides", "without") if k in got} if got else None,
+                       "covers": self._only(widget, r) if r and got and got["rows"] else None,
+                       "unfiltered": got["unfiltered"] if got else [], "why": self.why_not(widget, got["unfiltered"]) if got else {}, "undated": bool(got and got.get("undated")),
                        "timed": False, "in_period": r is not None, "from": r.start if r else None,
                        "to": r.end if r else None, "problem": problem or (None if got and got["rows"] else "empty"),
                        "trust": None})

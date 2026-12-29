@@ -1,4 +1,5 @@
 import React, { useRef, useState } from "react";
+import ColorField from "./looks/ColorField";
 import { useTr } from "./widgetEditorCopy";
 
 /** The longest side of a picture kept in a dashboard, and the most it may take up there. */
@@ -96,7 +97,7 @@ export default function StillForm({ type, config, setConfig, title, setTitle, st
                 <input type="checkbox" checked={!!config.noteColor} onChange={(e) => upd({ noteColor: e.target.checked ? "#1e293b" : undefined })} />
                 <span>{tr("Own text color")}</span>
               </label>
-              {config.noteColor && <input type="color" aria-label={tr("Own text color")} style={st.swatch} value={config.noteColor} onChange={(e) => upd({ noteColor: e.target.value })} />}
+              {config.noteColor && <ColorField aria-label={tr("Own text color")} style={st.swatch} value={config.noteColor} onChange={(noteColor) => upd({ noteColor })} />}
             </span>
           </div>
         </div>

@@ -13,7 +13,7 @@ from havn.engine.masking import create_policy
 from tests.test_simple_api import SLUG, h, serve, world  # noqa: F401 - fixture
 
 MONTH = "month:2026-11"
-KEYS_SHARED = {"logo", "title", "company", "period", "summary", "locale", "later", "ore", "revised", "refresh_failed", "sections", "prepared_at", "expires_at", "kind", "starred",
+KEYS_SHARED = {"look", "logo", "title", "company", "period", "summary", "locale", "later", "ore", "revised", "refresh_failed", "sections", "prepared_at", "expires_at", "kind", "starred",
                "appendix", "author", "wrote", "samples"}
 
 

@@ -399,6 +399,7 @@ def _figures(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p
              loaded: Any) -> dict:
     """What the section says in numbers, or ``problem`` for why it cannot."""
     from havn.engine.dashboards import pictures
+    from havn.engine.dashboards.forms import adds_up
 
     answer = small_groups.guard(conn, project_dir, answer, user)
     if not answer["spec"].get("grain"):
@@ -430,6 +431,7 @@ def _figures(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p
     out["changes"] = [] if (out["budget"] or {}).get("deviates") else _changes(
         conn, answer, metrics, user, p, out["value"], points[0][0].replace(day=1), covered)
     out["picture"] = _picture(conn, answer, metrics, user, p, out.get("chart"), locale, project_dir)
+    out["sums"] = [] if small_groups.RULE in answer else [str(m) for m in answer["spec"].get("metrics") or [] if adds_up(answer, metrics, str(m))]
     out["table"], out["every"] = _table(conn, answer, metrics, user, project_dir, bounds, locale, say_span(p.start, p.end, locale), out["changes"])
     if isinstance(loaded, _dt.datetime):
         out["loaded_early"] = loaded.date() < p.end
@@ -698,7 +700,7 @@ def public_section(s: dict, *, hide: bool = False) -> dict:
     if hide:
         return {"slug": s["slug"], "title": s["title"], "problem": "withheld", "checks": [], "comment": "",
                 "limited": False}
-    gone = ("relations", "named", "columns_read", "every", "table_off", "columns_off", *(("table",) if s.get("table_off") else ()))
+    gone = ("relations", "named", "columns_read", "every", "table_off", "columns_off", "sums", "cut_short", *(("table",) if s.get("table_off") else ()))
     out = {k: v for k, v in s.items() if k not in gone}
     if out.get("table") and s.get("columns_off"):
         kept = [i for i, c in enumerate(out["table"]["columns"]) if c["name"] not in s["columns_off"]]

@@ -3,6 +3,16 @@ export interface Scale {
   max: number;
   step: number;
   ticks: number[];
+  /** Each step is ten times the one before. */
+  log?: boolean;
+}
+
+/** An axis where the same distance is the same number of times larger. Between two powers of ten there are marks at 2 and 5. */
+export function logScale(min: number, max: number): Scale {
+  const [low, high] = [Math.floor(Math.log10(min) + 1e-9), Math.max(Math.floor(Math.log10(min) + 1e-9) + 1, Math.ceil(Math.log10(max) - 1e-9))];
+  const between = high - low < 3 ? [1, 2, 5] : [1];
+  const ticks = Array.from({ length: high - low }, (_, i) => between.map((m) => Number((m * 10 ** (low + i)).toPrecision(12)))).flat();
+  return { min: 10 ** low, max: 10 ** high, step: 10 ** low, ticks: [...ticks, Number((10 ** high).toPrecision(12))], log: true };
 }
 
 /** An axis from `min` to `max` in steps of 1, 2 or 5 times a power of ten. */

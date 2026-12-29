@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from "react";
 import Card from "./Card";
+import { isMenuKey, useHeld } from "./marks";
 import { more } from "./more";
+import { usePressed } from "./onPage";
 import Tooltip, { type Line } from "./Tooltip";
 import type { Cell } from "./types";
 import { scaledText } from "./style";
@@ -37,15 +39,20 @@ export interface Key {
   color: string;
   form?: "line" | "fill";
   value?: string;
+  /** Switched off by whoever reads the chart. */
+  off?: boolean;
 }
 
 /** One chart worked out for one size. */
 export interface Drawing {
   /** The marks, with stop number `at` read. */
-  body: (at: number | null) => ReactNode;
+  /** `only` picks one of several pieces at the place that is read. */
+  body: (at: number | null, only?: (name: string) => boolean) => ReactNode;
   stops: Stop[];
   /** The stop nearest a point of the drawing. */
   find: (x: number, y: number) => number | null;
+  /** The name of the piece under a point, where a place along the axis holds several. */
+  part?: (x: number, y: number) => string | undefined;
   /** What it says, for a reader who cannot see it. */
   label: string;
   /** The same numbers as a table. */
@@ -77,7 +84,9 @@ export interface FrameProps {
   /** How many times its usual size the text beside the drawing is: `text` has it already. */
   scale?: number;
   print?: number;
-  onPick?: (raw: Cell) => void;
+  onPick?: (raw: Cell, part?: string) => void;
+  /** Called with the name of an entry of the legend that was pressed, and whether it is to stand alone. */
+  onKey?: (name: string, alone: boolean) => void;
   /** The finished drawing, for whoever saves it as a picture. */
   svg?: Ref<SVGSVGElement>;
 }
@@ -85,17 +94,32 @@ export interface FrameProps {
 const MAX_ROWS = 500;
 const PLACES = ["top", "bottom", "left", "right"];
 
+function KeyOf({ name, color, form, value }: Key) {
+  return (
+    <>
+      <span className={form === "line" ? "hv-key hv-key-line" : "hv-key"} style={{ background: color }} />
+      <span className="hv-key-name">{name}</span>
+      {value && <span className="hv-key-value">{value}</span>}
+    </>
+  );
+}
+
 /** What every chart has in common: its size, pointer and keyboard, tooltip, legend and the table behind it. */
-export default function Frame({ draw, name, locale, caption, legend, legendAt, height: least, fill, need = 0, close = need, text, scale = 1, print, onPick, svg }: FrameProps) {
-  const [ref, width, room, printing] = useSize<HTMLDivElement>(print);
+export default function Frame({ draw, name, locale, caption, legend, legendAt, height: usual, fill, need = 0, close = need, text, scale = 1, print, onPick, onKey, svg }: FrameProps) {
+  const [ref, width, room, printing, printed] = useSize<HTMLDivElement>(print);
+  const least = printed ?? usual;
   const [at, setAt] = useState<number | null>(null);
   // The mark whose card stays after a press, and by its name too: a new drawing may have another one in its place.
   const [held, setHeld] = useState<{ at: number; head: string; focus: boolean } | null>(null);
   const plot = useRef<SVGSVGElement | null>(null);
   const finger = useRef(false);
+  const touched = useRef<number | null>(null);
+  const pressedAt = usePressed();
+  const hand = useHeld(() => touched.current !== null && hold(touched.current, false));
   const height = fill ? Math.max(least, room, Math.min(need, close)) : Math.max(least, need);
   const drawing = useMemo(() => draw(width, height), [draw, width, height]);
   const shape = fill ? "hv-chart hv-fill" : "hv-chart";
+  const hold = (i: number, focus: boolean) => typeof drawing !== "string" && drawing.stops[i] && setHeld({ at: i, head: drawing.stops[i].head, focus });
   if (typeof drawing === "string") return <p className={`${shape} hv-empty`}>{drawing}</p>;
 
   const { stops, keys, table } = drawing;
@@ -107,24 +131,32 @@ export default function Frame({ draw, name, locale, caption, legend, legendAt, h
   // A press on a piece that holds several names opens it, so that nobody is sent to a name that is none.
   const picks = (s: Stop | null) => (onPick && s && s.raw !== undefined && !s.inside ? () => onPick(s.raw) : undefined);
   const pick = picks(stop);
-  const under = (e: MouseEvent<SVGSVGElement>) => {
+  const spot = (e: MouseEvent<SVGSVGElement>): [number, number] => {
     const box = e.currentTarget.getBoundingClientRect();
-    return drawing.find(((e.clientX - box.left) / (box.width || 1)) * width, ((e.clientY - box.top) / (box.height || 1)) * height);
+    return [((e.clientX - box.left) / (box.width || 1)) * width, ((e.clientY - box.top) / (box.height || 1)) * height];
   };
+  const under = (e: MouseEvent<SVGSVGElement>) => drawing.find(...spot(e));
   const point = (e: PointerEvent<SVGSVGElement>) => {
     finger.current = e.pointerType !== "mouse" && !!e.pointerType;
     setAt(under(e));
   };
-  const hold = (i: number, focus: boolean) => stops[i] && setHeld({ at: i, head: stops[i].head, focus });
   const press = (e: MouseEvent<SVGSVGElement>) => {
     // The chart is there to be read. What it stands in is opened from its title.
     e.stopPropagation();
+    if (hand.held()) return;
     const i = under(e);
     if (i === null || !stops[i] || kept?.at === i) return setHeld(null);
     // A mouse has read the mark by now; a finger has not, and is shown it first.
-    const go = finger.current ? undefined : picks(stops[i]);
-    if (go) return go();
+    if (!finger.current && picks(stops[i])) return onPick!(stops[i].raw as Cell, drawing.part?.(...spot(e)));
     hold(i, false);
+  };
+  /** The other button of the mouse, or a finger held still: what the page offers for the mark, without the usual press. */
+  const ask = (e: MouseEvent<SVGSVGElement>) => {
+    const i = under(e);
+    if (i === null || !stops[i]) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (kept?.at !== i) hold(i, false);
   };
   const letGo = () => {
     if (held?.focus) plot.current?.focus();
@@ -132,6 +164,10 @@ export default function Frame({ draw, name, locale, caption, legend, legendAt, h
   };
   const step = (e: KeyboardEvent) => {
     if (last < 0) return;
+    if (isMenuKey(e)) {
+      e.preventDefault();
+      return hold(read ?? 0, true);
+    }
     if (read !== null && (e.key === "Enter" || e.key === " ")) {
       e.preventDefault();
       return pick ? pick() : hold(read, true);
@@ -151,12 +187,17 @@ export default function Frame({ draw, name, locale, caption, legend, legendAt, h
       {caption && <figcaption>{caption}</figcaption>}
       <div className="hv-in" data-keys={legendAt && PLACES.includes(legendAt) && legend !== false && keys?.length ? legendAt : undefined}>
         {legend !== false && keys && keys.length > 0 && (
-          <ul ref={more} className="hv-keys" aria-hidden="true">
+          <ul ref={more} className="hv-keys" aria-hidden={onKey ? undefined : true}>
             {keys.map((k) => (
               <li key={k.name}>
-                <span className={k.form === "line" ? "hv-key hv-key-line" : "hv-key"} style={{ background: k.color }} />
-                <span className="hv-key-name">{k.name}</span>
-                {k.value && <span className="hv-key-value">{k.value}</span>}
+                {onKey && k.off !== undefined ? (
+                  // Pressed twice it is alone, and the two presses before it have undone each other.
+                  <button type="button" aria-pressed={!k.off} title={word(locale, "key_press")} onClick={(e) => (e.stopPropagation(), onKey(k.name, false))} onDoubleClick={(e) => (e.stopPropagation(), onKey(k.name, true))}>
+                    <KeyOf {...k} />
+                  </button>
+                ) : (
+                  <KeyOf {...k} />
+                )}
               </li>
             ))}
           </ul>
@@ -175,15 +216,22 @@ export default function Frame({ draw, name, locale, caption, legend, legendAt, h
             role="img"
             aria-label={drawing.label}
             tabIndex={0}
-            onPointerMove={point}
-            onPointerDown={point}
-            onPointerLeave={() => setAt(null)}
+            onPointerMove={(e) => (point(e), hand.move(e))}
+            onPointerDown={(e) => {
+              point(e);
+              touched.current = under(e);
+              hand.down(e);
+            }}
+            onPointerUp={hand.stop}
+            onPointerCancel={hand.stop}
+            onPointerLeave={() => (hand.stop(), setAt(null))}
             onClick={press}
+            onContextMenu={ask}
             onFocus={(e) => e.currentTarget.matches(":focus-visible") && last >= 0 && setAt(last)}
             onBlur={() => setAt(null)}
             onKeyDown={step}
           >
-            {drawing.body(read)}
+            {read === null ? drawing.body(...pressedAt(stops.map((s) => s.raw))) : drawing.body(read)}
           </svg>
           {stop && !kept && <Tooltip x={stop.x} y={stop.y} width={width} height={height} head={stop.head} lines={stop.lines} />}
           {stop && kept && (
@@ -195,7 +243,7 @@ export default function Frame({ draw, name, locale, caption, legend, legendAt, h
                 const box = plot.current?.getBoundingClientRect();
                 if (!box) return null;
                 const y = box.top + (stop.y / height) * box.height;
-                return { x: box.left + (stop.x / width) * box.width, top: y, bottom: y + 16 };
+                return { x: box.left + (stop.x / width) * box.width, top: y, bottom: y + 16, aside: 32 };
               }}
               locale={locale}
               onPick={onPick && ((raw) => (setHeld(null), onPick(raw)))}

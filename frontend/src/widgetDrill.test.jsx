@@ -33,7 +33,7 @@ const press = (name) => act(async () => { fireEvent.click(screen.getByRole("butt
 const asked = () => queryWidget.mock.lastCall;
 
 beforeEach(() => {
-  queryWidget.mockReset().mockImplementation(async (d, w, f, p, period, draft, { drill } = {}) => (drill?.length === 2 ? rows : products));
+  queryWidget.mockReset().mockImplementation(async (d, w, f, p, period, { drill } = {}) => (drill?.length === 2 ? rows : products));
   ctx = { dashboard: { id: "d1" }, globalFilters: { region: "north" }, parameters: { rate: 2 }, period: "2026", crossFilters: [],
     widgetData: { w1: months }, refreshWidget: vi.fn(), setCrossFilter: vi.fn() };
 });
@@ -43,17 +43,17 @@ describe("a chart that opens into what a mark is made of", () => {
     render(page([{ column: "product" }, { rows: true }]));
     await press(MARCH.value);
     expect(asked().slice(0, 5)).toEqual(["d1", "w1", { region: "north" }, { rate: 2 }, "2026"]);
-    expect(asked()[6].drill).toEqual([MARCH]);
+    expect(asked()[5].drill).toEqual([MARCH]);
     expect(screen.getByText("March 2026")).toBeTruthy();
     // Names are not points on a line.
     expect(screen.getByTestId("chart bar")).toBeTruthy();
     await press("Saw");
-    expect(asked()[6].drill).toEqual([MARCH, { column: "product", value: "Saw" }]);
+    expect(asked()[5].drill).toEqual([MARCH, { column: "product", value: "Saw" }]);
     expect(screen.getByTestId("table line")).toBeTruthy();
     await press("2026-03-04");
     expect(queryWidget).toHaveBeenCalledTimes(2);
     await press("March 2026");
-    expect(asked()[6].drill).toEqual([MARCH]);
+    expect(asked()[5].drill).toEqual([MARCH]);
     await press("All");
     expect(screen.getByRole("button", { name: MARCH.value })).toBeTruthy();
   });
@@ -64,14 +64,14 @@ describe("a chart that opens into what a mark is made of", () => {
     ctx = { ...ctx, globalFilters: { region: "south" }, widgetData: { w1: { ...months, _fetchedAt: "2" } } };
     await act(async () => { view.rerender(page([{ column: "product" }])); });
     expect(asked()[2]).toEqual({ region: "south" });
-    expect(asked()[6].drill).toEqual([MARCH]);
+    expect(asked()[5].drill).toEqual([MARCH]);
   });
 
   it("shows only what was pressed when nothing is chosen, as before", async () => {
     render(page(undefined));
     await press(MARCH.value);
     expect(asked()[2]).toEqual({ region: "north", sold_month: MARCH.value });
-    expect(asked()[6].drill).toBeUndefined();
+    expect(asked()[5].drill).toBeUndefined();
   });
 });
 

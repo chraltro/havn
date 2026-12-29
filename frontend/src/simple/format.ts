@@ -1,5 +1,5 @@
 import { dateFormat, number, spanText, valueText } from "../charts/format";
-import { places as shared, rounded } from "../charts/rounding";
+import { places as shared, rounded, sizeOf } from "../charts/rounding";
 import { amountsOf } from "../charts/style";
 import type { ChartConfig } from "../charts/types";
 import { isCode, isShare } from "../table/totals";
@@ -53,7 +53,7 @@ export function figures(locale: Locale, values: number[]): (v: number) => string
 
 /** A figure with what it counts. Give `beside` for a number that is read together with others, and `how` where the page says how amounts are written. */
 export const measured = (locale: Locale, v: number, unit?: string | null, beside: number[] = [v], how?: ChartConfig["amounts"]): string =>
-  how === "thousand" ? amountIn(locale, how, v, unit) : valueText(locale, v, unit, shared(beside, unit, how));
+  sizeOf(how, unit) > 1 ? amountIn(locale, how, v, unit, beside) : valueText(locale, v, unit, shared(beside, unit, how));
 
 /** `measured` for the numbers of an answer, written the way it was asked for. */
 export const measuredAs =
@@ -145,10 +145,10 @@ export function roughly(locale: Locale, seconds: number): string {
 /** A moment with its date written out, for what is read on another day than it is written. */
 export const moment = (locale: Locale, v: string) => when(locale, v, new Date(0));
 
-/** A figure with what it counts, the way the page writes its amounts. In thousands it says so. */
-export function amountIn(locale: Locale, how: ChartConfig["amounts"], v: number, unit?: string | null): string {
-  const text = amountsOf(locale, how ?? "whole", unit).value(v);
-  return how === "thousand" && unit !== "%" ? `${text}\u00a0${tr(locale, "unit.thousand")}` : text;
+/** A figure with what it counts, the way the page writes its amounts. In thousands or millions it says so. */
+export function amountIn(locale: Locale, how: ChartConfig["amounts"], v: number, unit?: string | null, beside: number[] = [v]): string {
+  const text = amountsOf(locale, how ?? "whole", unit, undefined, beside).value(v);
+  return sizeOf(how, unit) > 1 ? `${text}\u00a0${tr(locale, `unit.${how as "thousand" | "million"}`)}` : text;
 }
 
 /**
@@ -156,14 +156,15 @@ export function amountIn(locale: Locale, how: ChartConfig["amounts"], v: number,
  * Whether it is what the written numbers give is for `follows` to say.
  */
 export function difference(locale: Locale, v: number, beside: number[] = [v], unit?: string | null, how?: ChartConfig["amounts"]): string {
-  const digits = shared(beside, unit, how);
-  return (rounded(v, digits) > 0 ? "+" : "") + written(locale, v, digits);
+  const [digits, size] = [shared(beside, unit, how), sizeOf(how, unit)];
+  const text = written(locale, v / size, digits);
+  return (rounded(v / size, digits) > 0 ? "+" : "") + (size > 1 ? `${text}\u00a0${tr(locale, `unit.${how as "thousand" | "million"}`)}` : text);
 }
 
 /** Whether a reader who takes the one written number from the other gets the written difference. */
 export function follows(now: number, then: number, unit?: string | null, how?: ChartConfig["amounts"]): boolean {
-  const digits = shared([now, then], unit, how);
-  return rounded(rounded(now, digits) - rounded(then, digits), digits) === rounded(now - then, digits);
+  const [digits, size] = [shared([now, then], unit, how), sizeOf(how, unit)];
+  return rounded(rounded(now / size, digits) - rounded(then / size, digits), digits) === rounded((now - then) / size, digits);
 }
 
 /** A change in percent, with its sign. Give `beside` for the ones it stands in a column with. */
@@ -211,13 +212,13 @@ const SORTING = /^\d{1,2}[.:)]?\s+(?=[^\d\s])/;
 const COMPANY = /^(org|organi[sz]a[st]jon|organi[sz]ation)s?_?(nr|nummer|number|no|id)$/i;
 const NINE = /^([89]\d\d) ?(\d{3}) ?(\d{3})$/;
 
-export function cell(locale: Locale, v: unknown, column: Column, places?: number, thousands = false): string {
+export function cell(locale: Locale, v: unknown, column: Column, places?: number, size = 1): string {
   if (v === null || v === undefined) return "";
   if (COMPANY.test(column.name) && NINE.test(String(v))) return String(v).replace(NINE, "$1 $2 $3");
   if (typeof v === "boolean") return tr(locale, v ? "value.yes" : "value.no");
-  if (typeof v === "number") return isCode(column.name, [v]) ? String(v) : amount(locale, thousands ? v / 1000 : v, column.type, places);
+  if (typeof v === "number") return isCode(column.name, [v]) ? String(v) : amount(locale, v / size, column.type, places);
   // DuckDB sends decimals as text, so as not to round them.
-  if (typeof v === "string" && isNumeric(column.type) && v.trim() && v.length < 17 && Number.isFinite(Number(v))) return cell(locale, Number(v), column, places, thousands);
+  if (typeof v === "string" && isNumeric(column.type) && v.trim() && v.length < 17 && Number.isFinite(Number(v))) return cell(locale, Number(v), column, places, size);
   const text = column.numbered ? String(v).replace(SORTING, "") : (column.names?.[String(v)] ?? String(v));
   if (/^(DATE|TIMESTAMP)/i.test(column.type ?? "")) {
     const name = column.name.toLowerCase();

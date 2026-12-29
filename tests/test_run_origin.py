@@ -211,3 +211,22 @@ def test_no_answer_makes_a_browser_send_the_question_again():
 
     for path in Path(havn.__file__).parent.rglob("*.py"):
         assert not re.search(r"(Error|Exception|Response)\(\s*(status_code=)?408\b", path.read_text(encoding="utf-8")), path
+
+
+def test_what_the_simple_view_builds_is_the_language_models_work(monkeypatch):
+    from havn.engine import run_origin
+    from havn.server.routes import pipeline
+    from havn.server.wizard_runtime import ServerRuntime
+
+    seen = {}
+    monkeypatch.setattr(pipeline, "_start_operation", lambda *a: seen.update(origin=run_origin.current()) or {"status": "busy"})
+    run_origin.asked_by("jonas")
+    try:
+        runtime = ServerRuntime.__new__(ServerRuntime)
+        runtime.project_dir = None
+        assert runtime.run_transform(["gold.x"]) is None
+        assert (seen["origin"].trigger, seen["origin"].by) == (run_origin.LANGUAGE_MODEL, "jonas")
+        # A load is the script somebody pressed for, and is by hand as before.
+        assert runtime.run_script("ingest/a.py", {}) is None and seen["origin"] is None
+    finally:
+        run_origin.asked_by(None)

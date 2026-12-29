@@ -12,6 +12,7 @@ from typing import Any
 
 import duckdb
 
+from havn.engine.dashboards import placed
 from havn.engine.dashboards.queries import _IDENT_RE, _PARAM_RE, _quote_column, build_widget_sql
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity, describe_governed_query
 
@@ -47,7 +48,7 @@ def _select(sql: str):
     import sqlglot
     from sqlglot import exp
 
-    held = _PARAM_RE.sub(lambda m: f"${_HELD}{m.group(1)}", (sql or "").strip().rstrip(";"))
+    held = _PARAM_RE.sub(lambda m: f"${_HELD}{m.group(1)}", placed.marked(sql).strip().rstrip(";"))
     try:
         tree = sqlglot.parse_one(held, read="duckdb")
     except sqlglot.errors.SqlglotError:

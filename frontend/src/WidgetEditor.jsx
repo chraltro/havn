@@ -1,32 +1,38 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import Waiting from "./Waiting";
 import { api } from "./api";
-import { useDashboard } from "./DashboardContext";
+import { clicksOf, useDashboard } from "./DashboardContext";
+import { themed } from "./simple/themes";
 import WidgetInteractions from "./WidgetInteractions";
 import WidgetIcon from "./WidgetIcon";
 import WidgetFigure, { WidgetNotes } from "./WidgetFigure";
 import { sizeOnPage } from "./gridLayout";
 import { useSize } from "./charts/useSize";
-import { describedBy, isLinked } from "./widgetSource";
+import { datesOf, describedBy, isLinked } from "./widgetSource";
 import { amountColumn, categoryColumn, periodColumn, tablesBySchema, usualAggregation } from "./widgetPresets";
 import { analyzeColumns, detectBestChart, readable, splitBy } from "./charts/columns";
-import { DARK, LIGHT, ownColor, plainColor, surface } from "./charts/style";
+import { DARK, isPattern, LIGHT, ownColor, shownColor, stepColors, surface, unitsNote, withUnits } from "./charts/style";
 import { boxSays, coloured, rolesOf, standing, uses } from "./charts/settings";
 import { CHART_TYPES } from "./charts/types";
 import { DEFAULT_COLOR } from "./charts/rules";
 import WidgetContent, { isStill, standsBare } from "./WidgetContent";
 import SqlBox from "./query/SqlBox";
 import { marksOf, placeInBox } from "./query/errorPlace";
-import { useProjectCurrency } from "./useProjectCurrency";
+import { symbolOf, useProjectCurrency } from "./useProjectCurrency";
 import StillForm from "./StillForm";
 import FocusTrap from "./FocusTrap";
 import LoadError from "./LoadError";
 import { clickable } from "./a11y";
+import UnitNumber, { useUnitWord } from "./UnitNumber";
+import { dressed, useBrand } from "./charts/brand";
+import ColorField from "./looks/ColorField";
 import { useTr } from "./widgetEditorCopy";
 import HowMany from "./charts/HowMany";
 import { useLanguage } from "./simple/language";
+import { metricsFound, metricName, MetricList, MetricSplit, usualSplit } from "./MetricPicker";
 import { draftOf, drawnNames, namesShown } from "./widgetNames";
-import { ColumnFormats, DateFormat, NumberFormat } from "./NumberFormat";
+import ColumnTotals from "./ColumnTotals";
+import { ColumnFormats, DateFormat, NumberFormat, Pattern } from "./NumberFormat";
 
 /**
  * Widget Editor — visual query builder + chart configurator.
@@ -239,17 +245,25 @@ export function buildSQL(config) {
 export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
   const { dashboard, updateWidget, addWidget, refreshWidget, widgetData, globalFilters, crossFilters, parameters, period } = useDashboard();
   const isNew = !widget?.id;
-  const linked = isLinked(widget);
+  // The answer or the metric it shows, or the metric that was picked here.
+  const [link, setLink] = useState(() => (isLinked(widget) ? { source: widget.source, source_ref: widget.source_ref } : null));
+  const linked = !!link;
+  const picked = linked && (link.source !== widget?.source || link.source_ref !== widget?.source_ref);
+  const [metrics, setMetrics] = useState([]);
+  const metric = link?.source === "metric" ? metrics.find((m) => m.name === link.source_ref) || null : null;
   const tr = useTr();
 
   // Restore visual state from config if available
   const savedVisual = widget?.config?._visual || null;
-  const hasVisualState = !!savedVisual;
+  // The builder's own query is the one that is saved, unless somebody has written over it since.
+  const [byBuilder] = useState(() => !!savedVisual?.table && sameSql(sqlOf(savedVisual), widget.sql_query));
 
   // Mode: "visual" or "sql"
   const [mode, setMode] = useState(
-    hasVisualState || widget?._fromVisual || !widget?.sql_query ? "visual" : "sql"
+    byBuilder || widget?._fromVisual || !widget?.sql_query ? "visual" : "sql"
   );
+  // What the builder says while a query written by hand stands in its place. It gives way when something is changed there.
+  const [held, setHeld] = useState(null);
 
   // Widget metadata
   const [widgetType, setWidgetType] = useState(widget?.widget_type || "chart");
@@ -313,16 +327,23 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
   // Unsaved-change tracking, so dismissing the editor can ask first. The
   // preview picks a chart type by itself; that is not the user's change, so
   // the chart type only counts once they choose one.
-  const chartPickedRef = useRef(false);
+  const chartPickedRef = useRef(isNew && !!widget?._picked);
   const pickChartType = (t) => {
     chartPickedRef.current = true;
     // A chart with a colour per name becomes a line per name, and not one for all of them.
     if (["line", "area"].includes(t) && !["line", "area"].includes(chartType) && widgetData?.[widget?.id]?.tile?.counts?.split) setWidgetConfig((c) => ({ ...c, split: true }));
     setChartType(t);
   };
+  const [seesSql, setSeesSql] = useState(false);
+  /** Goes over to SQL with the query of the builder, and keeps what the columns are called. */
+  function writeSql() {
+    setSqlQuery(getFinalSQL());
+    setWidgetConfig((c) => ({ ...c, _visual: { columnDisplayNames: namesInResult({ columns: selectedColumns, aggregations, dateGrouping, calculatedFields }, columnDisplayNames), readAs: readAsInResult() } }));
+    setMode("sql");
+  }
   // What would be saved. Looking at the other tab is no change.
   function draftKey() {
-    return JSON.stringify([widgetType, title, widgetConfig, cacheTtl, getFinalSQL(), columnDisplayNames]);
+    return JSON.stringify([widgetType, title, widgetConfig, cacheTtl, getFinalSQL(), columnDisplayNames, picked && link.source_ref]);
   }
   const [initialDraft] = useState(draftKey);
   function hasUnsavedChanges() {
@@ -344,6 +365,7 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
 
   // Load tables on mount
   useEffect(() => {
+    Promise.resolve(api.metrics?.()).then((r) => setMetrics(r?.metrics || []), () => {});
     api.listTables().then(tables => {
       setAllTables(tables || []);
     }).catch(() => {});
@@ -381,32 +403,31 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
     if (mode !== "visual" || !selectedTable || selectedColumns.length === 0) return;
     if (previewTimerRef.current) clearTimeout(previewTimerRef.current);
     previewTimerRef.current = setTimeout(() => {
-      const sql = buildSQL({
-        table: selectedTable,
-        columns: selectedColumns,
-        aggregations,
-        dateGrouping,
-        filters: vFilters,
-        orderBy,
-        limit: rowLimit,
-        calculatedFields,
-      });
+      const sql = getFinalSQL();
       if (sql) runPreview(sql);
     }, 600);
     return () => { if (previewTimerRef.current) clearTimeout(previewTimerRef.current); };
   }, [selectedTable, selectedColumns, aggregations, dateGrouping, vFilters, orderBy, rowLimit, calculatedFields, mode]);
 
   const lastPreview = useRef(0);
+  // The columns of the last answer, so that a color or a format goes with a column that gets another name.
+  const lastColumns = useRef(previewData?.columns);
   async function runPreview(sql = getFinalSQL()) {
     if (!sql.trim()) return;
     const mine = ++lastPreview.current;
     setPreviewing(true);
     setPreviewError(null);
     try {
-      const result = await api.runQuery(sql);
+      // Read as it will be on the dashboard: its period, and what is picked there now.
+      const result = dashboard?.id
+        ? await api.previewWidget(dashboard.id, { ...(widget?.id ? { widget_id: widget.id } : {}), widget_type: widgetType, chart_type: widgetType === "chart" ? chartType : null, sql_query: sql, config: widgetConfig, filters: globalFilters, parameters, period, click: clicksOf(crossFilters || []) })
+        : await api.runQuery(sql);
       // A slow answer to an earlier question must not replace the newest one.
       if (mine !== lastPreview.current) return;
       setPreviewData(result);
+      const [was, now] = [lastColumns.current, result.columns];
+      if (was) setWidgetConfig((c) => renamed(c, was, now));
+      lastColumns.current = now;
       // A new widget takes the form that suits the result, until one is chosen.
       const best = suited(result);
       if (isNew && !chartPickedRef.current && best && best !== "kpi") setChartType(best);
@@ -418,6 +439,17 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
       if (mine === lastPreview.current) setPreviewing(false);
     }
   }
+
+  // Which date it follows the period by, what it does not follow and how a table is totalled decide the numbers too.
+  const follows = JSON.stringify([widgetConfig.periodColumn || null, widgetConfig.ignores || null, widgetType === "table" && widgetConfig.showSummary ? widgetConfig.columnTotals || {} : null, (widgetType === "table" && widgetConfig.subtotalBy) || null]);
+  const followed = useRef(follows);
+  useEffect(() => {
+    if (followed.current === follows) return undefined;
+    followed.current = follows;
+    if (!previewData && !previewError) return undefined;
+    const timer = setTimeout(() => runPreview(), 600);
+    return () => clearTimeout(timer);
+  }, [follows]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A saved query without numbers on the dashboard is run when the editor opens.
   useEffect(() => {
@@ -433,16 +465,43 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
   function getFinalSQL() {
     // Until a table is chosen the widget keeps the query it has.
     if (mode === "sql" || !selectedTable) return sqlQuery;
-    return buildSQL({
-      table: selectedTable,
-      columns: selectedColumns,
-      aggregations,
-      dateGrouping,
-      filters: vFilters,
-      orderBy,
-      limit: rowLimit,
-      calculatedFields,
-    });
+    const built = builtSQL();
+    return built === held ? sqlQuery : built;
+  }
+
+  function builtSQL() {
+    return selectedTable
+      ? sqlOf({ table: selectedTable, selectedColumns, aggregations, dateGrouping, filters: vFilters, orderBy, rowLimit, calculatedFields })
+      : "";
+  }
+  const byHand = mode === "visual" && !!selectedTable && held !== null && builtSQL() === held;
+
+  /** The figure instead of a table or a query, split the usual way until something else is chosen. */
+  function pickMetric(m) {
+    setSelectedTable(null);
+    setSelectedColumns([]);
+    setAggregations({});
+    setCalculatedFields([]);
+    setSqlQuery("");
+    setPreviewData(null);
+    setPreviewError(null);
+    setHeld(null);
+    setLink({ source: "metric", source_ref: m.name });
+    setWidgetConfig(({ periodColumn, columnEncoding, dataTypeOverrides, ...rest }) => ({ ...rest, spec: usualSplit(m) }));
+    if (!chartPickedRef.current && widgetType === "chart") setChartType(m.time_dimension ? "line" : "hbar");
+  }
+
+  /** A line for each name when the figure is split over time, and bars beside each other when it has names alone. */
+  function splitMetric(spec) {
+    const { split, ...rest } = widgetConfig;
+    const lines = spec.dimensions.length > 0 && !!spec.grain;
+    setWidgetConfig({ ...rest, spec, ...(lines ? { split: true } : {}) });
+    if (!chartPickedRef.current && widgetType === "chart") setChartType(spec.grain ? "line" : "hbar");
+  }
+
+  function showBuilder() {
+    if (mode === "sql") setHeld(sqlQuery.trim() && !sameSql(sqlQuery, builtSQL()) ? builtSQL() : null);
+    setMode("visual");
   }
 
   const readAsInResult = () => namesInResult({ columns: selectedColumns, aggregations, dateGrouping, calculatedFields }, widgetConfig.dataTypeOverrides);
@@ -489,10 +548,15 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
     // Save visual builder state in config so it can be restored on edit
     // Without a table or SQL of its own, a linked widget keeps showing what it names.
     const keepsLink = linked && !finalSQL?.trim() && !still;
+    const { _visual: before, ...ownConfig } = widgetConfig;
     const configWithVisual = {
-      ...widgetConfig,
+      ...ownConfig,
       ...colorNames(),
-      ...(mode === "visual" && selectedTable && !still ? {
+      // A query of one's own keeps the names of its columns, and nothing of what the builder would have asked.
+      ...(before && !sameSql(finalSQL, builtSQL()) && !keepsLink
+        ? { _visual: { columnDisplayNames: before.columnDisplayNames, readAs: before.readAs } }
+        : before ? { _visual: before } : {}),
+      ...(mode === "visual" && selectedTable && !still && !byHand ? {
         _visual: {
           table: selectedTable,
           selectedColumns,
@@ -513,7 +577,7 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
       widget_type: widgetType,
       chart_type: widgetType === "chart" ? chartType : null,
       title: title || (keepsLink ? "" : suggestedTitle()),
-      ...(keepsLink ? {} : { sql_query: finalSQL, ...(linked ? { source: "sql" } : {}) }),
+      ...(keepsLink ? (picked ? { ...link, sql_query: null } : {}) : { sql_query: finalSQL, ...(isLinked(widget) ? { source: "sql" } : {}) }),
       config: configWithVisual,
       cache_ttl: cacheTtl,
     };
@@ -568,7 +632,7 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
         // Auto-suggest line chart when temporal + numeric combo
         const willHaveNumeric = prev.some(c => isNumeric(c.type)) ||
           tableColumns.some(c => isNumeric(c.type) && prev.some(p => p.name === c.name));
-        if (willHaveNumeric && (chartType === "bar" || chartType === "hbar")) {
+        if (willHaveNumeric && !chartPickedRef.current && (chartType === "bar" || chartType === "hbar")) {
           setChartType("line");
         }
       }
@@ -653,8 +717,11 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
   }, []);
 
   // What a linked widget shows now, until the draft has a query of its own.
-  const shown = linked && !selectedTable && !sqlQuery.trim() ? widgetData?.[widget.id] : null;
-  const draft = shown && draftOf({ widget, widgetType, chartType, config: widgetConfig });
+  const showsLink = linked && !selectedTable && !sqlQuery.trim();
+  const shown = showsLink && !picked ? widgetData?.[widget.id] : null;
+  const draft = showsLink && picked
+    ? { ...link, widget_type: widgetType, chart_type: widgetType === "chart" ? chartType : null, config: widgetConfig }
+    : shown && draftOf({ widget, widgetType, chartType, config: widgetConfig });
   const asked = draft && JSON.stringify(draft);
   const [drafted, setDrafted] = useState(null);
   const draftTimer = useRef(null);
@@ -662,20 +729,20 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
     if (!asked) return undefined;
     let gone = false;
     draftTimer.current = setTimeout(() => {
-      api.queryWidget(dashboard.id, widget.id, globalFilters, parameters, period, JSON.parse(asked))
+      api.previewWidget(dashboard.id, { ...(widget?.id ? { widget_id: widget.id } : {}), ...JSON.parse(asked), filters: globalFilters, parameters, period, click: clicksOf(crossFilters || []) })
         .then((data) => { if (!gone) setDrafted({ asked, data }); })
-        .catch(() => { if (!gone) setDrafted({ asked, data: null }); });
+        .catch((e) => { if (!gone) setDrafted({ asked, data: null, error: e.message || tr("Request failed") }); });
     }, 250);
     return () => { gone = true; clearTimeout(draftTimer.current); };
   }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
   const now = asked && drafted?.data?.columns?.length ? drafted.data : shown;
   const linkedData = now?.columns?.length ? now : null;
   // What stands over it on the page while nobody has written a title.
-  const usualTitle = linked && !selectedTable && !sqlQuery.trim() ? shown?.tile?.title || widget.source_ref || "" : suggestedTitle();
+  const usualTitle = showsLink ? (picked ? drafted?.data?.tile?.title || metricName(metric) : shown?.tile?.title) || link.source_ref || "" : suggestedTitle();
 
   // The query of the answer or metric a linked widget shows, for whoever opens the SQL tab.
   const [behind, setBehind] = useState(null);
-  const asksBehind = linked && !!widget?.id && mode === "sql" && !sqlQuery.trim() && !behind;
+  const asksBehind = linked && !picked && !!widget?.id && mode === "sql" && !sqlQuery.trim() && !behind;
   useEffect(() => {
     if (!asksBehind) return undefined;
     let gone = false;
@@ -703,7 +770,7 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
               <button
                 aria-pressed={mode === "visual"}
                 style={{ ...st.modeBtn, ...(mode === "visual" ? st.modeBtnActive : {}) }}
-                onClick={() => setMode("visual")}
+                onClick={showBuilder}
               >
                 {tr("Visual")}
               </button>
@@ -725,9 +792,11 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
         <div className="havn-widget-body" style={st.body}>
           {/* Left: Config */}
           <div className="havn-widget-config" style={st.configPane}>
-            {linked && !still && (
+            {linked && !picked && !still && (
               <p role="note" style={st.linkedNote}>
-                {tr("This widget shows the saved {source} {name}. Choose a table or write SQL to show something else in its place.", { source: tr(widget.source), name: widget.source_ref })}
+                {tr("This widget shows the saved {source} {name}. Choose a table or write SQL to show something else in its place.", { source: tr(widget.source), name: usualTitle || widget.source_ref })}
+                {widget.source === "answer" && <>{" "}<a href={`/simple/a/${encodeURIComponent(widget.source_ref)}`} target="_blank" rel="noreferrer" style={{ color: "var(--havn-accent)" }}>{tr("Open the answer")}</a>.</>}
+                {mode === "visual" && <>{" "}<button type="button" style={st.inlineLink} onClick={() => setMode("sql")}>{tr("See its SQL")}</button>.</>}
               </p>
             )}
             {still ? (
@@ -737,6 +806,7 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
               </div>
             ) : mode === "visual" ? (
               <VisualBuilder
+                byHand={byHand}
                 groupedTables={groupedTables}
                 hiddenTables={hiddenTables}
                 showSystemTables={() => setSystemTables(true)}
@@ -745,6 +815,10 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
                 selectedTable={selectedTable}
                 setSelectedTable={setSelectedTable}
                 onTableChange={(t) => { setSelectedTable(t); setSelectedColumns([]); setAggregations({}); setVFilters([]); setOrderBy([]); setWidgetConfig(({ periodColumn, ...rest }) => rest); }}
+                metrics={metrics.length ? metricsFound(metrics, tableSearch) : null}
+                metric={selectedTable ? null : metric}
+                onMetric={pickMetric}
+                onSplit={splitMetric}
                 tableColumns={tableColumns}
                 tableError={tableError}
                 onRetryTable={() => setTableReload((n) => n + 1)}
@@ -785,11 +859,13 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
                 setColumnDisplayNames={setColumnDisplayNames}
                 linked={linked}
                 usualTitle={usualTitle}
+                showsLink={showsLink}
               />
             ) : (
               <SQLBuilder
-                behind={linked && !sqlQuery.trim() ? behind : null}
+                behind={showsLink && !picked ? behind : null}
                 usualTitle={usualTitle}
+                showsLink={showsLink}
                 previewError={previewError}
                 sqlQuery={sqlQuery}
                 setSqlQuery={setSqlQuery}
@@ -827,22 +903,28 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
             <div style={st.previewHeader}>
               <span style={st.previewLabel}>{tr("Preview")}</span>
               {!still && mode === "visual" && selectedTable && selectedColumns.length > 0 && (
-                <button style={st.previewSqlBtn} onClick={() => { setSqlQuery(getFinalSQL()); setMode("sql"); }}>
-                  {tr("View SQL")}
+                <button style={st.previewSqlBtn} aria-expanded={seesSql} onClick={() => setSeesSql(!seesSql)}>
+                  {seesSql ? tr("Hide SQL") : tr("View SQL")}
                 </button>
               )}
             </div>
+            {seesSql && !still && mode === "visual" && selectedTable && selectedColumns.length > 0 && (
+              <div style={st.sqlSeen}>
+                <pre style={st.sqlText} tabIndex={0} aria-label="SQL">{getFinalSQL()}</pre>
+                <button style={st.previewSqlBtn} onClick={writeSql}>{tr("Go on in SQL")}</button>
+              </div>
+            )}
             <PreviewArea
               previewing={previewing || (!!asked && drafted?.asked !== asked)}
-              previewError={previewError}
+              previewError={previewError || (picked && showsLink && drafted?.asked === asked ? drafted.error : null)}
               previewData={linkedData || previewData}
               widgetType={widgetType}
               chartType={chartType}
-              widgetConfig={linkedData ? describedBy({ ...widget, config: widgetConfig }, linkedData.tile).config
+              widgetConfig={linkedData ? describedBy({ ...widget, ...link, widget_type: widgetType, chart_type: chartType, config: widgetConfig }, linkedData.tile).config
                 : mode === "visual" && selectedTable ? { ...widgetConfig, _visual: { table: selectedTable, columnDisplayNames: namesInResult({ columns: selectedColumns, aggregations, dateGrouping, calculatedFields }, columnDisplayNames), readAs: readAsInResult() } }
-                : { ...widgetConfig, _visual: null }}
+                : { ...widgetConfig, _visual: widgetConfig._visual ? { columnDisplayNames: widgetConfig._visual.columnDisplayNames, readAs: widgetConfig._visual.readAs } : null }}
               title={title || usualTitle}
-              tile={linkedData?.tile}
+              tile={(linkedData || previewData)?.tile}
               size={sizeOnPage(widget?.position)}
               mode={mode}
               hasTable={!!selectedTable || !!linkedData}
@@ -860,6 +942,7 @@ export default function WidgetEditor({ widget, onClose, onSave, showConfirm }) {
 // ---------------------------------------------------------------------------
 
 function VisualBuilder({
+  byHand,
   interactions,
   groupedTables, hiddenTables, showSystemTables, tableSearch, setTableSearch,
   selectedTable, setSelectedTable, onTableChange, tableColumns, tableError, onRetryTable, selectedColumns,
@@ -872,21 +955,33 @@ function VisualBuilder({
   cacheTtl, setCacheTtl, previewData,
   calculatedFields, setCalculatedFields,
   columnDisplayNames, setColumnDisplayNames,
-  linked, usualTitle,
+  linked, usualTitle, showsLink, metrics, metric, onMetric, onSplit,
 }) {
+  const [opened, setOpened] = useState(null);
   const tr = useTr();
+  const [from, setFrom] = useState(null);
+  const ofMetrics = metrics !== null && (from ?? (metric ? "metric" : "table")) === "metric";
   return (
     <div style={st.builderScroll}>
+      {byHand && <p role="note" style={{ ...st.linkedNote, borderTop: "none" }}>{tr("This query was written by hand. It stays as it is until you change something here.")}</p>}
       {/* ---- Table picker ---- */}
       <div style={st.formSection}>
-        <div style={st.formLabel}>{tr("Table")}</div>
+        {metrics === null ? <div style={st.formLabel}>{tr("Table")}</div> : (
+          <div role="group" aria-label={tr("Show numbers from")} style={{ ...st.limitRow, marginBottom: 8 }}>
+            {["table", "metric"].map((id) => (
+              <button key={id} type="button" aria-pressed={ofMetrics === (id === "metric")} style={{ ...st.limitBtn, ...(ofMetrics === (id === "metric") ? st.limitBtnActive : {}) }}
+                onClick={() => setFrom(id)}>{id === "table" ? tr("A table") : tr("A metric")}</button>
+            ))}
+          </div>
+        )}
         <input
           style={st.searchInput}
-          placeholder={tr("Search tables...")}
+          placeholder={ofMetrics ? tr("Search metrics...") : tr("Search tables...")}
           value={tableSearch}
           onChange={(e) => setTableSearch(e.target.value)}
         />
-        <div style={st.tableList}>
+        <div style={selectedTable || metric ? st.tableList : { ...st.tableList, maxHeight: "max(160px, calc(100vh - 430px))" }}>
+          {ofMetrics ? <MetricList metrics={metrics} chosen={metric?.name} onChoose={onMetric} tr={tr} st={st} /> : <>
           {Object.entries(groupedTables).map(([schema, tables]) => (
             <div key={schema}>
               <div style={st.schemaLabel}>{schema}</div>
@@ -914,8 +1009,11 @@ function VisualBuilder({
               {tr("Show havn's own {count} tables", { count: hiddenTables })}
             </button>
           )}
+          </>}
         </div>
       </div>
+
+      {metric && <MetricSplit metric={metric} spec={widgetConfig.spec} setSpec={onSplit} tr={tr} st={st} />}
 
       {/* ---- Columns (merged selection + configuration) ---- */}
       {selectedTable && (
@@ -950,6 +1048,7 @@ function VisualBuilder({
           </div>
 
           {/* Merged column list: checkbox + icon + name + inline dropdown */}
+          {selectedColumns.length > 0 && <div style={st.columnHead}><span>{tr("Column")}</span><span>{tr("Summarize")}</span></div>}
           <div style={st.columnList}>
             {tableColumns.map(col => {
               const checked = selectedColumns.some(c => c.name === col.name);
@@ -969,11 +1068,11 @@ function VisualBuilder({
                   <span style={st.colName} title={col.name}>{col.name}</span>
                   {!checked && <span style={st.colType}>{col.type}</span>}
                   </label>
-                  {checked && <div style={st.columnSettings}>
+                  {/* On the line itself, so that no other column moves when one is chosen. */}
                   {showDateDropdown && (
-                    <ColumnSetting label={tr("Group by")}><select
+                    <select
                       aria-label={`${col.name}: ${tr("Group by")}`}
-                      style={st.inlineSelect}
+                      style={st.lineSelect}
                       value={dateGrouping[col.name] || ""}
                       onChange={(e) => setDateGrouping(prev => ({ ...prev, [col.name]: e.target.value }))}
                       onClick={(e) => e.stopPropagation()}
@@ -981,12 +1080,12 @@ function VisualBuilder({
                       {DATE_GROUPING_OPTIONS.map(opt => (
                         <option key={opt.value} value={opt.value}>{tr(opt.label)}</option>
                       ))}
-                    </select></ColumnSetting>
+                    </select>
                   )}
                   {showAggDropdown && (
-                    <ColumnSetting label={tr("Summarize")}><select
+                    <select
                       aria-label={`${col.name}: ${tr("Summarize")}`}
-                      style={st.inlineSelect}
+                      style={st.lineSelect}
                       value={aggregations[col.name] || ""}
                       onChange={(e) => setAggregations(prev => ({ ...prev, [col.name]: e.target.value }))}
                       onClick={(e) => e.stopPropagation()}
@@ -994,12 +1093,12 @@ function VisualBuilder({
                       {AGG_OPTIONS.map(opt => (
                         <option key={opt.value} value={opt.value}>{tr(opt.label)}</option>
                       ))}
-                    </select></ColumnSetting>
+                    </select>
                   )}
                   {showTextAggDropdown && (
-                    <ColumnSetting label={tr("Summarize")}><select
+                    <select
                       aria-label={`${col.name}: ${tr("Summarize")}`}
-                      style={st.inlineSelect}
+                      style={st.lineSelect}
                       value={aggregations[col.name] || ""}
                       onChange={(e) => setAggregations(prev => ({ ...prev, [col.name]: e.target.value }))}
                       onClick={(e) => e.stopPropagation()}
@@ -1009,8 +1108,14 @@ function VisualBuilder({
                         .map(opt => (
                           <option key={opt.value} value={opt.value}>{tr(opt.label)}</option>
                         ))}
-                    </select></ColumnSetting>
+                    </select>
                   )}
+                  {checked && (
+                    <button type="button" style={st.lineMore} aria-expanded={opened === col.name} aria-label={`${col.name}: ${tr("More")}`} title={tr("Name and more")} onClick={() => setOpened(opened === col.name ? null : col.name)}>
+                      {opened === col.name ? "\u25B4" : "\u25BE"}
+                    </button>
+                  )}
+                  {checked && opened === col.name && <div style={st.columnSettings}>
                     <ColumnSetting label={tr("Shown as")}><input
                       aria-label={`${col.name}: ${tr("Shown as")}`}
                       style={{ ...st.inlineSelect, minWidth: 70, fontSize: 11, padding: "2px 4px" }}
@@ -1239,6 +1344,7 @@ function VisualBuilder({
         <ChartAndTypeConfig
           interactions={interactions}
           usualTitle={usualTitle}
+          showsLink={showsLink}
           widgetType={widgetType}
           setWidgetType={setWidgetType}
           chartType={chartType}
@@ -1258,13 +1364,24 @@ function VisualBuilder({
   );
 }
 
+/** The place in a query where the dashboard's period goes, with the date it is about. */
+const PERIOD_MARK = /\{\{\s*period(?:\s+([\w.]+))?\s*\}\}/gi;
+
+const sqlOf = ({ table, selectedColumns = [], aggregations = {}, dateGrouping = {}, filters = [], orderBy = [], rowLimit = 0, calculatedFields = [] }) =>
+  buildSQL({ table, columns: selectedColumns, aggregations, dateGrouping, filters, orderBy, limit: rowLimit, calculatedFields });
+
+/** Whether two queries are the same but for how they are set out. */
+const sameSql = (a, b) => (a || "").replace(/\s+/g, " ").replace(/;\s*$/, "").trim() === (b || "").replace(/\s+/g, " ").replace(/;\s*$/, "").trim();
+
 /**
  * Which date column the dashboard's period is read against. `columns` are the
  * dates of the chosen table; with SQL of one's own the name is typed, and has
  * to be a column of the outermost FROM.
  */
-function PeriodColumn({ widgetConfig, setWidgetConfig, columns }) {
+function PeriodColumn({ widgetConfig, setWidgetConfig, columns, sql }) {
   const tr = useTr();
+  const marks = [...(sql || "").matchAll(PERIOD_MARK)];
+  const named = marks.length > 0 && marks.every((m) => m[1]);
   const value = widgetConfig.periodColumn || "";
   const set = (name) => setWidgetConfig({ ...widgetConfig, periodColumn: name.trim() || null });
   const label = tr("Date column the dashboard's period is read against");
@@ -1287,10 +1404,15 @@ function PeriodColumn({ widgetConfig, setWidgetConfig, columns }) {
         />
       )}
       <div style={st.dimHint}>
-        {value
+        {marks.length > 0
+          ? named || value
+            ? tr("The period goes where {{period}} stands in the query.")
+            : tr("Say which date {{period}} is about: name the column here, or write {{period order_date}} in the query.")
+          : value
           ? tr("Reads the rows dated in the period chosen for the dashboard, here and in the simple view.")
           : tr("Shows the same rows whatever period the dashboard is read in.")}
       </div>
+      {!columns && !marks.length && <div style={st.dimHint}>{tr("In a query with several steps, write WHERE {{period order_date}} in the step that has the date.")}</div>}
     </div>
   );
 }
@@ -1305,7 +1427,7 @@ function SQLBuilder({
   widgetType, setWidgetType, chartType, setChartType,
   typeGroups, suggestions, title, setTitle,
   widgetConfig, setWidgetConfig, cacheTtl, setCacheTtl,
-  previewData, previewError, behind, usualTitle,
+  previewData, previewError, behind, usualTitle, showsLink,
 }) {
   const tr = useTr();
   const goRef = useRef(null);
@@ -1342,12 +1464,13 @@ function SQLBuilder({
       </div>
 
       <div style={st.formSection}>
-        <PeriodColumn widgetConfig={widgetConfig} setWidgetConfig={setWidgetConfig} />
+        <PeriodColumn widgetConfig={widgetConfig} setWidgetConfig={setWidgetConfig} sql={sqlQuery} />
       </div>
 
       <ChartAndTypeConfig
         interactions={interactions}
         usualTitle={usualTitle}
+        showsLink={showsLink}
         widgetType={widgetType}
         setWidgetType={setWidgetType}
         chartType={chartType}
@@ -1424,6 +1547,7 @@ function TotalBars({ chartType, widgetConfig, setWidgetConfig, data }) {
 
 function ChartStylePanel({ chartType, widgetConfig, setWidgetConfig, previewData }) {
   const tr = useTr();
+  const brand = useBrand();
   // Only what changes something on a chart of this type.
   const has = (...some) => some.some((setting) => uses(chartType, setting));
   const [openSections, setOpenSections] = useState({});
@@ -1446,21 +1570,24 @@ function ChartStylePanel({ chartType, widgetConfig, setWidgetConfig, previewData
   };
 
   const refLines = widgetConfig.referenceLines || [];
+  // How the numbers on the value axis are written, so that a number is typed as it is read there.
+  const written = { ...widgetConfig, ...previewData?.written, ...(isPattern(widgetConfig.axisFormat) ? { numberFormat: widgetConfig.axisFormat } : {}) };
+  const unit = useUnitWord(written);
   const numbers = has("columns", "right") && previewData?.columns ? coloured(chartType, previewData.columns, previewData.rows || []) : [];
   const labelled = has("labelSeries") && previewData?.columns
     ? coloured(chartType, previewData.columns, previewData.rows || [], widgetConfig.columnEncoding, widgetConfig._visual?.readAs).filter((n) => n !== previewData.tile?.rest)
     : [];
   // What a mark can say besides the numbers that are drawn.
-  const split = previewData?.columns && !previewData.tile
+  const split = previewData?.columns && !previewData.tile?.form
     ? splitBy(chartType, previewData.columns, previewData.rows || [], widgetConfig.columnEncoding, widgetConfig._visual?.readAs)
     : null;
-  const tips = boxSays(chartType, "columns") && previewData?.columns && !previewData.tile ? previewData.columns : [];
+  const tips = boxSays(chartType, "columns") && previewData?.columns && !previewData.tile?.form ? previewData.columns : [];
   const tipped = (widgetConfig.tipColumns || []).filter((c) => tips.includes(c));
   const canTip = tips.length > 2 && !split;
   const inBox = canTip || boxSays(chartType, "share") || boxSays(chartType, "total");
   const asColumns = !has("columns") ? [] : widgetConfig.comboBarColumns?.length ? widgetConfig.comboBarColumns : numbers.slice(0, 1);
   // A saved answer says itself what is read where.
-  const onRight = has("right") && numbers.length > 1 && !previewData?.tile ? numbers.filter((n) => !asColumns.includes(n)) : [];
+  const onRight = has("right") && numbers.length > 1 && !previewData?.tile?.form ? numbers.filter((n) => !asColumns.includes(n)) : [];
 
   return (
     <div>
@@ -1468,7 +1595,7 @@ function ChartStylePanel({ chartType, widgetConfig, setWidgetConfig, previewData
       {sectionHeader("background", "Background")}
       {openSections.background && (
         <div style={{ ...st.foldBody, flexDirection: "row", alignItems: "center" }}>
-          <PlainColor label={tr("Background")} value={widgetConfig.bgColor} usual="#1e1e2e" onChange={(bgColor) => upd({ bgColor })} />
+          <PlainColor label={tr("Background")} value={widgetConfig.bgColor} usual="#1e1e2e" of={["[data-preview-card]", "backgroundColor"]} onChange={(bgColor) => upd({ bgColor })} />
         </div>
       )}
 
@@ -1494,31 +1621,45 @@ function ChartStylePanel({ chartType, widgetConfig, setWidgetConfig, previewData
       {/* Series Colors */}
       {previewData?.columns?.length > 0 && (() => {
         const names = previewData.tile?.labels || {};
-        const alone = standing(chartType, previewData.columns, previewData.rows || [], widgetConfig.columnEncoding, widgetConfig._visual?.readAs);
-        const yCols = alone ? [alone.series] : coloured(chartType, previewData.columns, previewData.rows || [], widgetConfig.columnEncoding, widgetConfig._visual?.readAs).filter((n) => n !== previewData.tile?.rest);
-        const palette = document.documentElement.style.colorScheme === "light" ? LIGHT : DARK;
-        if (yCols.length === 0) return null;
+        // The steps of a waterfall are drawn by what they do, until one of them is given a colour.
+        const steps = chartType === "waterfall";
+        const alone = steps
+          ? { names: coloured(chartType, previewData.columns, previewData.rows || [], widgetConfig.columnEncoding, widgetConfig._visual?.readAs) }
+          : standing(chartType, previewData.columns, previewData.rows || [], widgetConfig.columnEncoding, widgetConfig._visual?.readAs);
+        const yCols = steps ? [] : alone ? [alone.series] : coloured(chartType, previewData.columns, previewData.rows || [], widgetConfig.columnEncoding, widgetConfig._visual?.readAs).filter((n) => n !== previewData.tile?.rest);
+        const palette = brand?.palette?.length ? brand.palette.map(shownColor) : document.documentElement.style.colorScheme === "light" ? LIGHT : DARK;
+        if (yCols.length === 0 && !steps) return null;
         const own = widgetConfig.seriesColors || {};
         const apart = alone ? alone.names.filter((n) => ownColor(widgetConfig, n)) : [];
         const left = alone ? alone.names.filter((n) => !apart.includes(n)) : [];
-        const usual = (col, i) => (alone && col !== alone.series && plainColor(ownColor(widgetConfig, alone.series))) || palette[i % palette.length];
+        const usual = (col, i) => (alone && col !== alone.series && shownColor(ownColor(widgetConfig, alone.series))) || palette[i % palette.length];
         return (
           <>
             {sectionHeader("seriesColors", "Series Colors")}
             {openSections.seriesColors && (
               <div style={{ ...st.foldBody, maxHeight: 340, overflowY: "auto" }}>
+                {steps && [["up", tr("Increase")], ["down", tr("Decrease")], ["total", tr("Total")]].map(([step, called]) => (
+                  <div key={`step ${step}`} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ fontSize: 12, color: "var(--havn-text)", flex: 1 }}>{called}</span>
+                    <ColorField
+                      aria-label={called}
+                      value={shownColor(stepColors(dressed(widgetConfig, brand))[step]) || REST_GREY}
+                      style={st.swatch}
+                      onChange={(hex) => upd({ stepColors: { ...widgetConfig.stepColors, [step]: hex } })}
+                    />
+                  </div>
+                ))}
                 {[...yCols, ...apart].map((col, i) => {
                   const all = alone && col === alone.series;
                   const called = all ? tr("All bars") : names[col] || col;
                   return (
                     <div key={col} style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       <span style={{ fontSize: 12, color: "var(--havn-text)", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={called}>{called}</span>
-                      <input
-                        type="color"
+                      <ColorField
                         aria-label={called}
-                        value={plainColor(ownColor(widgetConfig, col)) || usual(col, alone ? 0 : i)}
+                        value={shownColor(ownColor(widgetConfig, col)) || usual(col, alone ? 0 : i)}
                         style={st.swatch}
-                        onChange={(e) => upd({ seriesColors: { ...own, [col]: e.target.value } })}
+                        onChange={(hex) => upd({ seriesColors: { ...own, [col]: hex } })}
                       />
                       {alone && !all && (
                         <button
@@ -1537,10 +1678,10 @@ function ChartStylePanel({ chartType, widgetConfig, setWidgetConfig, previewData
                     {left.map((n) => <option key={n} value={n}>{n}</option>)}
                   </select>
                 )}
-                {Object.keys(own).length > 0 && (
+                {(Object.keys(own).length > 0 || widgetConfig.stepColors) && (
                   <button
                     style={st.addSmallBtn}
-                    onClick={() => upd({ seriesColors: null })}
+                    onClick={() => upd({ seriesColors: null, stepColors: null })}
                   >
                     {tr("Reset to palette")}
                   </button>
@@ -1557,24 +1698,12 @@ function ChartStylePanel({ chartType, widgetConfig, setWidgetConfig, previewData
         <div style={st.foldBody}>
           {has("limits") && <div style={{ display: "flex", gap: 8 }}>
             <div style={{ flex: 1 }}>
-              <label style={st.fieldLabel}>{tr("Y-axis min")}</label>
-              <input
-                type="number"
-                style={st.input}
-                value={widgetConfig.yMin ?? ""}
-                onChange={(e) => upd({ yMin: e.target.value === "" ? undefined : Number(e.target.value) })}
-                placeholder={tr("Auto")}
-              />
+              <label style={st.fieldLabel}>{tr("Y-axis min")}{unit}</label>
+              <UnitNumber config={written} aria-label={tr("Y-axis min")} style={st.input} value={widgetConfig.yMin} onChange={(yMin) => upd({ yMin })} placeholder={tr("Auto")} />
             </div>
             <div style={{ flex: 1 }}>
-              <label style={st.fieldLabel}>{tr("Y-axis max")}</label>
-              <input
-                type="number"
-                style={st.input}
-                value={widgetConfig.yMax ?? ""}
-                onChange={(e) => upd({ yMax: e.target.value === "" ? undefined : Number(e.target.value) })}
-                placeholder={tr("Auto")}
-              />
+              <label style={st.fieldLabel}>{tr("Y-axis max")}{unit}</label>
+              <UnitNumber config={written} aria-label={tr("Y-axis max")} style={st.input} value={widgetConfig.yMax} onChange={(yMax) => upd({ yMax })} placeholder={tr("Auto")} />
             </div>
           </div>}
           {has("hideX", "hideY") && <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
@@ -1587,6 +1716,33 @@ function ChartStylePanel({ chartType, widgetConfig, setWidgetConfig, previewData
               {tr("Hide Y labels")}
             </label>
           </div>}
+          {has("axisFormat") && (
+            <div>
+              <span style={st.fieldLabel}>{tr("Numbers on the axis")}</span>
+              <select aria-label={tr("Numbers on the axis")} style={st.select} value={isPattern(widgetConfig.axisFormat) ? "own" : ""} onChange={(e) => upd({ axisFormat: e.target.value ? "#,##0" : undefined })}>
+                <option value="">{tr("As the other numbers")}</option>
+                <option value="own">{tr("A pattern of your own")}</option>
+              </select>
+              {isPattern(widgetConfig.axisFormat) && <Pattern st={st} value={widgetConfig.axisFormat} onChange={(axisFormat) => upd({ axisFormat })} />}
+            </div>
+          )}
+          {has("angle") && (
+            <label>
+              <span style={st.fieldLabel}>{tr("Names under the axis")}</span>
+              <select aria-label={tr("Names under the axis")} style={st.select} value={widgetConfig.labelAngle || ""} onChange={(e) => upd({ labelAngle: e.target.value || undefined })}>
+                <option value="">{tr("As there is room")}</option>
+                <option value="level">{tr("Level")}</option>
+                <option value="lean">{tr("Leaning")}</option>
+                <option value="upright">{tr("Upright")}</option>
+              </select>
+            </label>
+          )}
+          {has("log") && (
+            <label style={st.check}>
+              <input type="checkbox" checked={!!widgetConfig.logScale} onChange={(e) => upd({ logScale: e.target.checked || undefined })} style={{ accentColor: "var(--havn-accent)" }} />
+              {tr("Logarithmic scale")}
+            </label>
+          )}
           <label style={st.check}>
             <input type="checkbox" checked={widgetConfig.showGridlines !== false} onChange={(e) => upd({ showGridlines: e.target.checked })} style={{ accentColor: "var(--havn-accent)" }} />
             {tr("Show gridlines")}
@@ -1701,14 +1857,18 @@ function ChartStylePanel({ chartType, widgetConfig, setWidgetConfig, previewData
           <select
             aria-label={tr("Text size")}
             style={st.select}
-            value={["small", "large", "huge"].includes(widgetConfig.textSize) ? widgetConfig.textSize : "normal"}
-            onChange={(e) => upd({ textSize: e.target.value === "normal" ? undefined : e.target.value })}
+            value={typeof widgetConfig.textSize === "number" ? "own" : ["small", "large", "huge"].includes(widgetConfig.textSize) ? widgetConfig.textSize : "normal"}
+            onChange={(e) => upd({ textSize: e.target.value === "normal" ? undefined : e.target.value === "own" ? 9 : e.target.value })}
           >
             <option value="small">{tr("Small")}</option>
             <option value="normal">{tr("Normal")}</option>
             <option value="large">{tr("Large")}</option>
             <option value="huge">{tr("Very large")}</option>
+            <option value="own">{tr("In points")}</option>
           </select>
+          {typeof widgetConfig.textSize === "number" && (
+            <input type="number" min={5} max={40} step={0.5} aria-label={tr("Points")} style={st.input} value={widgetConfig.textSize || ""} onChange={(e) => upd({ textSize: Number(e.target.value) })} />
+          )}
         </div>
       )}
 
@@ -1741,6 +1901,12 @@ function ChartStylePanel({ chartType, widgetConfig, setWidgetConfig, previewData
             <input type="checkbox" checked={chartType === "hbar" ? widgetConfig.showDataLabels !== false : !!widgetConfig.showDataLabels} onChange={(e) => upd({ showDataLabels: e.target.checked })} style={{ accentColor: "var(--havn-accent)" }} />
             {tr("Show data labels")}
           </label>
+          {has("totals") && (
+            <label style={st.check}>
+              <input type="checkbox" checked={!!widgetConfig.stackTotals} onChange={(e) => upd({ stackTotals: e.target.checked || undefined })} style={{ accentColor: "var(--havn-accent)" }} />
+              {tr("Total on top of each stack")}
+            </label>
+          )}
           {widgetConfig.showDataLabels && (
             <>
               {has("labelPlace") && <div>
@@ -1783,7 +1949,7 @@ function ChartStylePanel({ chartType, widgetConfig, setWidgetConfig, previewData
       )}
 
       {/* The box at a mark */}
-      {inBox && sectionHeader("tip", "Box at the pointer")}
+      {inBox && sectionHeader("tip", "Tooltip")}
       {inBox && openSections.tip && (
         <div style={st.foldBody}>
           {[["tipShare", "Share of the whole", "share"], ["tipTotal", "Total of a stack", "total"]].filter(([, , what]) => boxSays(chartType, what)).map(([key, name]) => (
@@ -1813,16 +1979,18 @@ function ChartStylePanel({ chartType, widgetConfig, setWidgetConfig, previewData
       {has("lines") && sectionHeader("refLines", "Reference Lines")}
       {has("lines") && openSections.refLines && (
         <div style={st.foldBody}>
+          {unit && refLines.length > 0 && <span style={st.fieldLabel}>{tr("Typed as on the axis")}{unit}</span>}
           {refLines.map((rl, idx) => (
             <div key={idx} style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <input
-                type="number"
+              <UnitNumber
+                config={written}
                 style={{ ...st.input, ...st.number }}
-                value={rl.value ?? ""}
+                value={rl.value}
+                aria-label={`${tr("Value")}${unit}`}
                 placeholder={tr("Value")}
-                onChange={(e) => {
+                onChange={(value) => {
                   const updated = [...refLines];
-                  updated[idx] = { ...rl, value: e.target.value === "" ? undefined : Number(e.target.value) };
+                  updated[idx] = { ...rl, value };
                   upd({ referenceLines: updated });
                 }}
               />
@@ -1836,13 +2004,12 @@ function ChartStylePanel({ chartType, widgetConfig, setWidgetConfig, previewData
                   upd({ referenceLines: updated });
                 }}
               />
-              <input
-                type="color"
-                value={plainColor(rl.color) || "#ef4444"}
+              <ColorField
+                value={shownColor(rl.color) || "#ef4444"}
                 style={{ ...st.swatch, width: 28 }}
-                onChange={(e) => {
+                onChange={(hex) => {
                   const updated = [...refLines];
-                  updated[idx] = { ...rl, color: e.target.value };
+                  updated[idx] = { ...rl, color: hex };
                   upd({ referenceLines: updated });
                 }}
               />
@@ -1878,28 +2045,31 @@ function ChartStylePanel({ chartType, widgetConfig, setWidgetConfig, previewData
       {has("bands") && sectionHeader("refBands", "Reference Bands")}
       {has("bands") && openSections.refBands && (
         <div style={st.foldBody}>
+          {unit && widgetConfig.referenceBands?.length > 0 && <span style={st.fieldLabel}>{tr("Typed as on the axis")}{unit}</span>}
           {(widgetConfig.referenceBands || []).map((band, idx) => (
             <div key={idx} style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <input
-                type="number"
+              <UnitNumber
+                config={written}
                 style={{ ...st.input, ...st.number }}
-                value={band.from ?? ""}
+                value={band.from}
+                aria-label={`${tr("From")}${unit}`}
                 placeholder={tr("From")}
-                onChange={(e) => {
+                onChange={(from) => {
                   const updated = [...(widgetConfig.referenceBands || [])];
-                  updated[idx] = { ...band, from: e.target.value === "" ? undefined : Number(e.target.value) };
+                  updated[idx] = { ...band, from };
                   upd({ referenceBands: updated });
                 }}
               />
               <span style={{ fontSize: 11, color: "var(--havn-text-secondary)" }}>–</span>
-              <input
-                type="number"
+              <UnitNumber
+                config={written}
                 style={{ ...st.input, ...st.number }}
-                value={band.to ?? ""}
+                value={band.to}
+                aria-label={`${tr("To")}${unit}`}
                 placeholder={tr("To")}
-                onChange={(e) => {
+                onChange={(to) => {
                   const updated = [...(widgetConfig.referenceBands || [])];
-                  updated[idx] = { ...band, to: e.target.value === "" ? undefined : Number(e.target.value) };
+                  updated[idx] = { ...band, to };
                   upd({ referenceBands: updated });
                 }}
               />
@@ -1913,13 +2083,12 @@ function ChartStylePanel({ chartType, widgetConfig, setWidgetConfig, previewData
                   upd({ referenceBands: updated });
                 }}
               />
-              <input
-                type="color"
+              <ColorField
                 value={band.color || "#6366f1"}
                 style={{ ...st.swatch, width: 28 }}
-                onChange={(e) => {
+                onChange={(hex) => {
                   const updated = [...(widgetConfig.referenceBands || [])];
-                  updated[idx] = { ...band, color: e.target.value };
+                  updated[idx] = { ...band, color: hex };
                   upd({ referenceBands: updated });
                 }}
               />
@@ -1993,9 +2162,8 @@ function NamesShown({ widgetType, chartType, widgetConfig, setWidgetConfig, data
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <label style={{ ...st.check, flex: 1 }}>
               <span style={{ flex: 1 }}>{tr("Color of Other")}</span>
-              <input
-                type="color" value={plainColor(own) || REST_GREY} style={st.swatch}
-                onChange={(e) => set({ seriesColors: { ...others, Other: e.target.value } })}
+              <ColorField value={shownColor(own) || REST_GREY} style={st.swatch}
+                onChange={(hex) => set({ seriesColors: { ...others, Other: hex } })}
               />
             </label>
             {own && <button style={st.addSmallBtn} onClick={() => set({ seriesColors: Object.keys(others).length ? others : null })}>{tr("Reset")}</button>}
@@ -2035,13 +2203,17 @@ function DisplayAs({ widgetType, setWidgetType }) {
 }
 
 function ChartAndTypeConfig({
-  interactions, usualTitle,
+  interactions, usualTitle, showsLink,
   widgetType, setWidgetType, chartType, setChartType,
   typeGroups, suggestions, title, setTitle,
   widgetConfig, setWidgetConfig, cacheTtl, setCacheTtl,
   previewData,
 }) {
   const tr = useTr();
+  const symbol = symbolOf(useProjectCurrency());
+  const page = useBrand();
+  // A rule begins in a color of the dashboard, and colors nothing until it has a number to hold against.
+  const first = page?.colors?.find((c) => /^#[0-9a-f]{6}$/i.test(c)) || DEFAULT_COLOR;
   const kinds = useMemo(() => {
     const cols = previewData?.columns ? analyzeColumns(previewData.columns, previewData.rows || [], widgetConfig?._visual?.readAs) : [];
     const of = (is) => cols.filter(is).map((c) => previewData.columns[c.index]);
@@ -2053,6 +2225,12 @@ function ChartAndTypeConfig({
       <div style={st.section}>
         <div style={st.sectionTitle2}>{tr("Title")}</div>
         <input style={st.input} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={usualTitle || tr("Widget title")} aria-label={tr("Title")} />
+        {showsLink && (widgetType === "chart" || widgetType === "table") && (
+          <label style={{ ...st.check, marginTop: 8 }}>
+            <input type="checkbox" checked={widgetConfig?.showFigure !== false} onChange={(e) => setWidgetConfig({ ...widgetConfig, showFigure: e.target.checked ? undefined : false })} style={{ accentColor: "var(--havn-accent)" }} />
+            {tr("Show the number over the chart")}
+          </label>
+        )}
       </div>
 
       <DisplayAs widgetType={widgetType} setWidgetType={setWidgetType} />
@@ -2158,11 +2336,33 @@ function ChartAndTypeConfig({
             />
             <span>{tr("Show summary row (totals)")}</span>
           </label>
+          {widgetConfig?.showSummary && kinds.numeric.length > 0 && (
+            <ColumnTotals
+              st={st}
+              columns={kinds.numeric}
+              totals={widgetConfig.columnTotals}
+              now={{ columns: previewData.columns, by: previewData.total_by, problems: previewData.total_problems }}
+              formulas={!previewData.tile?.metric}
+              onChange={(columnTotals) => setWidgetConfig({ ...widgetConfig, columnTotals })}
+            />
+          )}
+        </div>
+      )}
+
+      {widgetType === "table" && (previewData?.divides?.length > 0 || widgetConfig?.subtotalBy) && (
+        <div style={st.section}>
+          <label style={{ ...st.check, gap: 6 }}>
+            {tr("A total for each")}
+            <select aria-label={tr("A total for each")} style={{ ...st.select, width: "auto" }} value={widgetConfig?.subtotalBy || ""} onChange={(e) => setWidgetConfig({ ...widgetConfig, subtotalBy: e.target.value || undefined })}>
+              <option value="">{tr("None, only at the bottom")}</option>
+              {[...new Set([...(widgetConfig?.subtotalBy ? [widgetConfig.subtotalBy] : []), ...(previewData?.divides || [])])].map((c) => <option key={c} value={c}>{widgetConfig?.columnFormats?.[c]?.name || c}</option>)}
+            </select>
+          </label>
         </div>
       )}
 
       {/* How each column is written (tables only) */}
-      {widgetType === "table" && kinds.numeric.length + kinds.dates.length > 0 && (
+      {widgetType === "table" && previewData?.columns?.length > 0 && (
         <div style={st.section}>
           <div style={st.sectionTitle2}>{tr("Format of the columns")}</div>
           <ColumnFormats
@@ -2172,14 +2372,31 @@ function ChartAndTypeConfig({
             formats={widgetConfig?.columnFormats}
             onChange={(columnFormats) => setWidgetConfig({ ...widgetConfig, columnFormats })}
             currency={<CurrencyField style={{ ...st.input, width: 64, minWidth: 0, flex: 1 }} value={widgetConfig?.currency} onChange={(currency) => setWidgetConfig({ ...widgetConfig, currency })} />}
+            color={first}
           />
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 14px", marginTop: 10 }}>
+            <PlainColor label={tr("Color of the headings")} value={widgetConfig?.tableHead} usual="#e4e7eb" of={["thead th", "backgroundColor"]} onChange={(tableHead) => setWidgetConfig({ ...widgetConfig, tableHead: tableHead || undefined })} />
+            <label style={st.check}>
+              <input type="checkbox" checked={!!widgetConfig?.tableStripes} onChange={(e) => setWidgetConfig({ ...widgetConfig, tableStripes: e.target.checked || undefined })} style={{ accentColor: "var(--havn-accent)" }} />
+              {tr("Every other row shaded")}
+            </label>
+            <label style={{ ...st.check, gap: 6 }}>
+              {tr("Text size")}
+              <select aria-label={tr("Text size")} style={{ ...st.select, width: "auto" }} value={widgetConfig?.textSize || ""} onChange={(e) => setWidgetConfig({ ...widgetConfig, textSize: e.target.value || undefined })}>
+                <option value="small">{tr("Small")}</option>
+                <option value="">{tr("Normal")}</option>
+                <option value="large">{tr("Large")}</option>
+                <option value="huge">{tr("Very large")}</option>
+              </select>
+            </label>
+          </div>
         </div>
       )}
 
       {/* Background (a chart has it among its styles) */}
       {(widgetType === "table" || widgetType === "kpi") && (
         <div style={{ ...st.section, display: "flex", alignItems: "center", gap: 8 }}>
-          <PlainColor label={tr("Background")} value={widgetConfig?.bgColor} usual="#1e1e2e" onChange={(bgColor) => setWidgetConfig({ ...widgetConfig, bgColor })} />
+          <PlainColor label={tr("Background")} value={widgetConfig?.bgColor} usual="#1e1e2e" of={["[data-preview-card]", "backgroundColor"]} onChange={(bgColor) => setWidgetConfig({ ...widgetConfig, bgColor })} />
         </div>
       )}
 
@@ -2193,7 +2410,8 @@ function ChartAndTypeConfig({
               <div key={idx} style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                 <select
                   aria-label={tr("Column")}
-                  style={{ ...st.filterOpSelect, flex: "1 1 90px", minWidth: 0 }}
+                  style={{ ...st.filterOpSelect, flex: "1 1 100%", minWidth: 0 }}
+                  title={rule.column || undefined}
                   value={rule.column || ""}
                   onChange={(e) => {
                     const rules = [...(widgetConfig.conditionalRules || [])];
@@ -2236,10 +2454,10 @@ function ChartAndTypeConfig({
                   return (
                     <span key={key} style={st.ruleColor}>
                       <label style={st.ruleColor}>
-                        <input type="checkbox" checked={color !== null} onChange={(e) => set(e.target.checked ? DEFAULT_COLOR : null)} />
+                        <input type="checkbox" checked={color !== null} onChange={(e) => set(e.target.checked ? first : null)} />
                         {tr(name)}
                       </label>
-                      {color !== null && <input type="color" aria-label={`${tr(name)}: ${tr("Color")}`} value={color} style={{ ...st.swatch, width: 28 }} onChange={(e) => set(e.target.value)} />}
+                      {color !== null && <ColorField aria-label={`${tr(name)}: ${tr("Color")}`} value={color} style={{ ...st.swatch, width: 28 }} onChange={(hex) => set(hex)} />}
                     </span>
                   );
                 })}
@@ -2257,7 +2475,7 @@ function ChartAndTypeConfig({
               style={st.addSmallBtn}
               onClick={() => setWidgetConfig({
                 ...widgetConfig,
-                conditionalRules: [...(widgetConfig?.conditionalRules || []), { column: "", op: ">", value: 0, bgColor: DEFAULT_COLOR }],
+                conditionalRules: [...(widgetConfig?.conditionalRules || []), { column: "", op: ">", value: undefined, bgColor: first }],
               })}
             >
               {tr("+ Add rule")}
@@ -2329,10 +2547,21 @@ function ChartAndTypeConfig({
             <option value="none">{tr("Nothing")}</option>
             {previewData.columns.map(c => <option key={c} value={`:${c}`}>{c}</option>)}
           </select>
+          {!widgetConfig?.noComparison && (
+            <label style={{ display: "block", marginTop: 10 }}>
+              <span style={st.fieldLabel}>{tr("Show the change as")}</span>
+              <select style={st.select} aria-label={tr("Show the change as")} value={widgetConfig?.kpiChange || ""} onChange={(e) => setWidgetConfig({ ...widgetConfig, kpiChange: e.target.value || undefined })}>
+                <option value="">{tr("Automatic (points for a percentage)")}</option>
+                <option value="percent">{tr("Per cent")}</option>
+                <option value="points">{tr("Percentage points")}</option>
+                <option value="difference">{tr("The plain difference")}</option>
+              </select>
+            </label>
+          )}
           <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
             <div style={{ flex: 1 }}>
               <label style={st.fieldLabel}>{tr("Prefix")}</label>
-              <input style={st.input} value={widgetConfig?.prefix || ""} onChange={(e) => setWidgetConfig({ ...widgetConfig, prefix: e.target.value })} placeholder="$" />
+              <input style={st.input} value={widgetConfig?.prefix || ""} onChange={(e) => setWidgetConfig({ ...widgetConfig, prefix: e.target.value })} placeholder={symbol} />
             </div>
             <div style={{ flex: 1 }}>
               <label style={st.fieldLabel}>{tr("Suffix")}</label>
@@ -2368,7 +2597,7 @@ function ChartAndTypeConfig({
             </label>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10 }}>
-            <PlainColor label={tr("Color of the number")} value={widgetConfig?.kpiColor} usual="#12355b" onChange={(kpiColor) => setWidgetConfig({ ...widgetConfig, kpiColor: kpiColor || undefined })} />
+            <PlainColor label={tr("Color of the number")} value={widgetConfig?.kpiColor} usual="#12355b" of={[".hv-kpi-value", "color"]} onChange={(kpiColor) => setWidgetConfig({ ...widgetConfig, kpiColor: kpiColor || undefined })} />
           </div>
           <label style={{ ...st.check, marginTop: 10 }}>
             <input type="checkbox" checked={!!widgetConfig?.lowIsGood} onChange={(e) => setWidgetConfig({ ...widgetConfig, lowIsGood: e.target.checked || undefined })} style={{ accentColor: "var(--havn-accent)" }} />
@@ -2408,13 +2637,12 @@ function ChartAndTypeConfig({
                     setWidgetConfig({ ...widgetConfig, kpiConditionalRules: rules });
                   }}
                 />
-                <input
-                  type="color"
+                <ColorField
                   value={rule.color || "#22c55e"}
                   style={{ ...st.swatch, width: 28 }}
-                  onChange={(e) => {
+                  onChange={(hex) => {
                     const rules = [...(widgetConfig.kpiConditionalRules || [])];
-                    rules[idx] = { ...rule, color: e.target.value };
+                    rules[idx] = { ...rule, color: hex };
                     setWidgetConfig({ ...widgetConfig, kpiConditionalRules: rules });
                   }}
                 />
@@ -2430,7 +2658,7 @@ function ChartAndTypeConfig({
             ))}
             <button
               style={{ ...st.addSmallBtn, marginTop: 8 }}
-              onClick={() => setWidgetConfig({ ...widgetConfig, kpiConditionalRules: [...(widgetConfig?.kpiConditionalRules || []), { op: ">", value: 0, color: "#22c55e" }] })}
+              onClick={() => setWidgetConfig({ ...widgetConfig, kpiConditionalRules: [...(widgetConfig?.kpiConditionalRules || []), { op: ">", value: undefined, color: first }] })}
             >
               {tr("+ Add rule")}
             </button>
@@ -2445,17 +2673,41 @@ function ChartAndTypeConfig({
 const named = (patch, names) => Object.fromEntries(Object.entries(patch).map(([k, v]) => [names[k], v]));
 
 /** A colour of its own, and the way back to the usual one. */
-function PlainColor({ label, value, usual, onChange }) {
+function PlainColor({ label, value, usual, onChange, of }) {
   const tr = useTr();
+  const [seen, setSeen] = useState(null);
+  // What is in use now, read from the preview, where nobody has chosen another.
+  useEffect(() => {
+    if (value) return;
+    const at = document.querySelector(`.havn-widget-preview ${of[0]}`);
+    const rgb = at && /^rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)/.exec(getComputedStyle(at)[of[1]]);
+    setSeen(rgb && rgb[4] !== "0" ? `#${rgb.slice(1, 4).map((n) => Number(n).toString(16).padStart(2, "0")).join("")}` : null);
+  });
   return (
     <>
       <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--havn-text)" }}>
         {label}
-        <input type="color" value={plainColor(value) || usual} style={st.swatch} onChange={(e) => onChange(e.target.value)} />
+        <ColorField value={shownColor(value) || seen || usual} unset={!value} style={st.swatch} onChange={(hex) => onChange(hex)} />
       </label>
       {value && <button style={st.addSmallBtn} onClick={() => onChange(null)}>{tr("Reset")}</button>}
     </>
   );
+}
+
+/** `config` for an answer whose columns have got other names: what was set for a column goes with the one in its place. */
+function renamed(config, was, now) {
+  const [gone, came] = [was.filter((c) => !now.includes(c)), now.filter((c) => !was.includes(c))];
+  if (!gone.length || gone.length !== came.length) return config;
+  const name = (n) => came[gone.findIndex((c) => c.toLowerCase() === String(n).toLowerCase())] ?? n;
+  const keys = (of) => Object.fromEntries(Object.entries(of).map(([k, v]) => [name(k), v]));
+  const out = { ...config };
+  for (const key of ["seriesColors", "columnFormats", "columnTotals"]) if (out[key]) out[key] = keys(out[key]);
+  for (const key of ["labelSeries", "rightColumns", "comboBarColumns", "tipColumns"]) if (Array.isArray(out[key])) out[key] = out[key].map(name);
+  for (const key of ["value_column", "comparison_column"]) if (out[key]) out[key] = name(out[key]);
+  if (out.columnEncoding) out.columnEncoding = Object.fromEntries(Object.entries(out.columnEncoding).map(([k, v]) => [k, name(v)]));
+  if (out.conditionalRules) out.conditionalRules = out.conditionalRules.map((r) => (r.column ? { ...r, column: name(r.column) } : r));
+  if (out._visual?.columnDisplayNames) out._visual = { ...out._visual, columnDisplayNames: keys(out._visual.columnDisplayNames) };
+  return JSON.stringify(out) === JSON.stringify(config) ? config : out;
 }
 
 /** One small choice about a column, with what it is for over it. */
@@ -2487,17 +2739,18 @@ function CurrencyField({ value, onChange, style }) {
 // Preview Area
 // ---------------------------------------------------------------------------
 
-/** The widget as large as it is on the page, made smaller where that is more than there is room for. */
-function AsOnThePage({ size, title, bare, own, foot, children }) {
+/** The widget in the shape and with the sizes it has on the page, as large as there is room for. */
+function AsOnThePage({ size, title, dates, bare, filled, own, foot, children }) {
   const [ref, wide, tall] = useSize();
-  if (!size) return <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", borderRadius: 6, ...own }}>{children}{foot}</div>;
-  const scale = Math.min(1, wide / size.width, tall ? tall / size.height : 1);
+  if (!size) return <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", borderRadius: 6, ...own }}>{dates && <div style={st.previewTitle}>{title}<span style={st.previewDates}>{dates}</span></div>}{children}{foot}</div>;
+  // Larger too, but not so large that it stops looking like the page.
+  const scale = Math.min(1.6, wide / size.width, tall ? tall / size.height : 1) || 1;
   return (
     <div style={{ flex: 1, minHeight: 0, padding: 16, display: "flex" }}>
       <div ref={ref} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
         <div style={{ width: size.width * scale, height: size.height * scale, flexShrink: 0 }}>
-          <div data-preview-card style={{ ...st.previewCard, ...size, ...(bare ? { border: "none", ...(own ? {} : { background: "none" }) } : {}), ...own, transform: scale < 1 ? `scale(${scale})` : undefined }}>
-            {title && <div style={st.previewTitle}>{title}</div>}
+          <div data-preview-card style={{ ...st.previewCard, ...size, ...(bare ? { border: "none", ...(filled ? {} : { background: "none" }) } : {}), ...own, transform: scale !== 1 ? `scale(${scale})` : undefined }}>
+            {title && <div style={st.previewTitle}>{title}{dates && <span style={st.previewDates}>{dates}</span>}</div>}
             <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>{children}</div>
             {foot}
           </div>
@@ -2512,7 +2765,13 @@ function PreviewArea({ previewing, previewError, previewData, widgetType, chartT
   const currency = useProjectCurrency();
   const data = useMemo(() => previewData && { currency, ...previewData }, [previewData, currency]);
   const widget = useMemo(() => ({ widget_type: widgetType, chart_type: chartType, config: widgetConfig, title }), [widgetType, chartType, widgetConfig, title]);
-  if (isStill(widget)) return <AsOnThePage size={size} title={widgetType === "divider" ? "" : title} bare={standsBare(widget)} own={surface(widgetConfig?.bgColor)}><WidgetContent widget={widget} /></AsOnThePage>;
+  // The font and the colors the dashboard stands on, without the color of the page around the cards.
+  const { dashboard } = useDashboard();
+  const own = useMemo(() => {
+    const { background, ...look } = themed(dashboard?.theme) ?? {};
+    return { ...look, ...surface(widgetConfig?.bgColor) };
+  }, [dashboard?.theme, widgetConfig?.bgColor]);
+  if (isStill(widget)) return <AsOnThePage size={size} title={widgetType === "divider" ? "" : title} bare={standsBare(widget)} filled={!!widgetConfig?.bgColor} own={own}><WidgetContent widget={widget} /></AsOnThePage>;
   if (previewing && !previewData) return <div style={st.previewCenter}>{tr("Running query...")}</div>;
   if (previewError) return <div style={{ ...st.previewCenter, color: "var(--havn-red)" }}>{previewError}</div>;
 
@@ -2524,10 +2783,11 @@ function PreviewArea({ previewing, previewError, previewData, widgetType, chartT
   }
 
   const { columns, rows } = previewData;
+  const units = widgetType === "table" ? null : unitsNote(withUnits({ ...widgetConfig, ...previewData.written }), title);
   const shownRows = previewData.row_count ?? rows?.length ?? 0;
   return (
     <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden", opacity: previewing ? 0.6 : 1, transition: "opacity 0.15s" }} aria-busy={previewing}>
-      <AsOnThePage size={size} title={title} own={surface(widgetConfig?.bgColor)}>
+      <AsOnThePage size={size} title={title} dates={[units, datesOf(tile)].filter(Boolean).join(", ")} own={own}>
         <WidgetFigure widget={widget} tile={tile} />
         <WidgetContent widget={widget} data={data} />
         <WidgetNotes widget={widget} tile={tile} />
@@ -2535,7 +2795,8 @@ function PreviewArea({ previewing, previewError, previewData, widgetType, chartT
       <div style={st.previewMeta}>
         {shownRows === 1 ? tr("1 row") : tr("{n} rows", { n: shownRows })}, {columns?.length === 1 ? tr("1 column") : tr("{n} columns", { n: columns?.length ?? 0 })}
         {previewData.truncated && <span style={{ color: "var(--havn-yellow)", marginLeft: 8 }}>{tr("(truncated)")}</span>}
-        {size && <span style={{ marginLeft: 8 }}>{tr("Shown in the size it has on the page.")}</span>}
+        {previewData.undated && widgetConfig?.periodColumn && <span role="note" style={{ color: "var(--havn-yellow)", marginLeft: 8 }}>{tr("The period of the dashboard is not used here: the query gives no {col} outside its steps.", { col: widgetConfig.periodColumn })}</span>}
+        {size && <span style={{ marginLeft: 8 }}>{tr("Shown in the shape it has on the page.")}</span>}
       </div>
     </div>
   );
@@ -2561,10 +2822,14 @@ const st = {
   builderScroll: { flex: 1, overflow: "auto", padding: "0" },
   previewPane: { flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" },
   previewHeader: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 16px", borderBottom: "1px solid var(--havn-border)", flexShrink: 0 },
+  inlineLink: { background: "none", border: "none", padding: 0, font: "inherit", color: "var(--havn-accent)", cursor: "pointer", textDecoration: "underline" },
   previewLabel: { fontSize: 12, fontWeight: 600, color: "var(--havn-text-secondary)" },
+  sqlSeen: { flex: "none", display: "flex", alignItems: "flex-start", gap: 8, padding: "8px 12px", borderBottom: "1px solid var(--havn-border)" },
+  sqlText: { flex: 1, minWidth: 0, maxHeight: 180, margin: 0, overflow: "auto", fontFamily: "var(--havn-font-mono)", fontSize: 12, lineHeight: 1.45, whiteSpace: "pre-wrap", color: "var(--havn-text)" },
   previewSqlBtn: { background: "none", border: "1px solid var(--havn-border)", color: "var(--havn-text-secondary)", borderRadius: 4, padding: "2px 8px", fontSize: 11, cursor: "pointer" },
   previewCenter: { display: "flex", alignItems: "center", justifyContent: "center", flex: 1, color: "var(--havn-text-secondary)", fontSize: 13 },
   previewCard: { display: "flex", flexDirection: "column", overflow: "hidden", boxSizing: "border-box", border: "1px solid var(--havn-border)", borderRadius: "var(--havn-radius, 8px)", background: "var(--havn-bg-secondary, var(--havn-bg))", "--hv-page": "var(--havn-bg-secondary, var(--havn-bg))", transformOrigin: "0 0" },
+  previewDates: { marginLeft: 8, fontSize: 11, fontWeight: 400, color: "var(--havn-text-secondary)", whiteSpace: "nowrap" },
   previewTitle: { display: "flex", alignItems: "center", minHeight: 32, padding: "6px 10px", boxSizing: "border-box", borderBottom: "1px solid var(--havn-border)", fontSize: 13, fontWeight: 600, flexShrink: 0 },
   previewEmpty: { textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 8, opacity: 0.6 },
   previewMeta: { padding: "6px 16px", fontSize: 11, color: "var(--havn-text-secondary)", borderTop: "1px solid var(--havn-border)", flexShrink: 0 },
@@ -2602,10 +2867,13 @@ const st = {
   presetBtn: { background: "var(--havn-bg-secondary, var(--havn-bg))", border: "1px solid var(--havn-accent)", borderRadius: 12, padding: "3px 10px", fontSize: 11, color: "var(--havn-accent)", cursor: "pointer", whiteSpace: "nowrap" },
   bulkActions: { display: "flex", gap: 4, marginBottom: 6 },
   bulkBtn: { background: "none", border: "1px solid var(--havn-border)", borderRadius: 4, padding: "2px 8px", fontSize: 11, color: "var(--havn-text-secondary)", cursor: "pointer" },
+  columnHead: { display: "flex", justifyContent: "space-between", padding: "0 88px 2px 36px", fontSize: 10, color: "var(--havn-text-secondary)" },
   columnList: { maxHeight: 320, overflow: "auto", border: "1px solid var(--havn-border)", borderRadius: 6 },
-  columnPick: { display: "flex", alignItems: "center", gap: 8, cursor: "pointer" },
-  columnSettings: { display: "flex", flexWrap: "wrap", gap: "4px 10px", padding: "4px 0 2px 50px" },
-  columnRow: { padding: "5px 10px", borderBottom: "1px solid var(--havn-border)" },
+  columnPick: { flex: "1 1 0", minWidth: 0, minHeight: 20, display: "flex", alignItems: "center", gap: 8, cursor: "pointer" },
+  columnSettings: { display: "flex", flexWrap: "wrap", gap: "4px 10px", width: "100%", padding: "4px 0 2px 50px" },
+  lineSelect: { padding: "0 2px", height: 20, border: "1px solid var(--havn-border)", borderRadius: 4, background: "var(--havn-bg-secondary, var(--havn-bg))", color: "var(--havn-text)", fontSize: 11, width: 104, flexShrink: 0 },
+  lineMore: { flexShrink: 0, width: 22, height: 20, padding: 0, border: "none", background: "none", color: "var(--havn-text-secondary)", fontSize: 11, cursor: "pointer" },
+  columnRow: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0 6px", padding: "5px 10px", borderBottom: "1px solid var(--havn-border)" },
   columnRowChecked: { background: "rgba(99,102,241,0.08)" },
   checkbox: { accentColor: "var(--havn-accent)", margin: 0, cursor: "pointer", flexShrink: 0 },
   colTypeIcon: { fontSize: 11, fontWeight: 700, width: 18, textAlign: "center", flexShrink: 0 },
@@ -2619,7 +2887,7 @@ const st = {
   filterRow: { display: "flex", alignItems: "center", gap: 4, marginBottom: 4 },
   filterSelect: { padding: "3px 6px", border: "1px solid var(--havn-border)", borderRadius: 4, background: "var(--havn-bg-secondary, var(--havn-bg))", color: "var(--havn-text)", fontSize: 12, flex: 1, minWidth: 0 },
   ruleColor: { display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, color: "var(--havn-text)" },
-  filterOpSelect: { padding: "3px 6px", border: "1px solid var(--havn-border)", borderRadius: 4, background: "var(--havn-bg-secondary, var(--havn-bg))", color: "var(--havn-text)", fontSize: 12, width: 90 },
+  filterOpSelect: { padding: "3px 6px", border: "1px solid var(--havn-border)", borderRadius: 4, background: "var(--havn-bg-secondary, var(--havn-bg))", color: "var(--havn-text)", fontSize: 12, width: 112 },
   filterValueInput: { padding: "3px 6px", border: "1px solid var(--havn-border)", borderRadius: 4, background: "var(--havn-bg-secondary, var(--havn-bg))", color: "var(--havn-text)", fontSize: 12, flex: 1, minWidth: 0 },
   removeBtn: { background: "none", border: "none", color: "var(--havn-red)", cursor: "pointer", fontSize: 16, padding: "0 4px", lineHeight: 1, flexShrink: 0 },
   limitRow: { display: "flex", gap: 4, flexWrap: "wrap" },

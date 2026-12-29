@@ -28,6 +28,46 @@ All notable changes to havn are documented in this file.
   report that was prepared again says which version it is, also behind a link.
 - **Lock the month from the report.** A draft about a month that is not locked
   says so by **Prepare**, with a button that locks it.
+- **A dashboard has one layout for both views.** What you move, resize, add or put
+  on another tab in the simple view stands so in the engineer view, and the other
+  way. Tabs, filters, saved views and pressed marks work in both, and undo goes
+  back through both. "Own arrangement in the simple view" under "More" gives that
+  page places of its own. A dashboard nobody has arranged flows as before.
+- **Say where the period goes in your own SQL.** `WHERE {{period order_date}}` puts
+  the period of the dashboard in the step of the query that has the date. Before,
+  a query with several steps failed on the page although the preview drew it.
+- **Choose how a column of a table is totalled**: a sum, an average, nothing, or
+  worked out again for all the rows. A margin or a variance in per cent is worked
+  out again by itself, where the cell was empty before.
+- **The total of a difference follows from the two beside it.** When December has a
+  budget but no actual, the variance is added up for the months that have both, and
+  a line under the table says so. Where havn cannot tell which columns belong
+  together, that total is left out.
+- **Press a customer in one chart, and charts on other tables follow.** The project
+  has relations between tables, in `relations.yml`. havn suggests them from your
+  models and from the names and values of the columns, and you turn them on under
+  "Relations" in the engineer view. It also works for tables that are already added
+  up per month, when the parts come to the same total. A chart that does not follow
+  says why, in both views.
+- **See the rows behind a mark.** The other mouse button, the menu key, or a finger
+  held on a mark opens a card with "Show the rows behind", "Show only this on the
+  page" and, on a dashboard with several pages, "Open Customers with this".
+- **Put a filter on the page**, where it is moved and sized like a chart, as buttons,
+  an open list or a slider, in the colours of the dashboard. It can start with a
+  value, such as "This year", and you choose which charts follow. The strip over the
+  page is still there. It is the same in both views and on published pages.
+- **Pick a figure from `metrics/` in the visual builder**, with how it is split and
+  per which step of time. The chart changes when the metric is changed.
+- **Print a dashboard on one page.** "Print or save as PDF", or Ctrl+P, shows the
+  sheets before they are printed, in both views, on links and on published pages.
+  Choose one page or a readable size over several. Cards are never split, tables
+  with more rows than there is room for follow in full with their total, and the
+  page keeps its colour. A4, A3 or Letter, either way up.
+- **Say that you have checked the figures.** The page says once which figures are
+  not checked, and not on every card. "I have checked them" puts your name and the
+  date there, until the way they are worked out is changed.
+- **The change on a number can be shown** as per cent, percentage points or the
+  plain difference, in the settings of a number card.
 - **You decide how many names a chart shows.** A pie of eleven cities showed
   six and "Other", with no way to change it. That is still how it starts. In
   both views you can now choose any number or all of them, whether the others
@@ -384,6 +424,18 @@ All notable changes to havn are documented in this file.
   and logins say what is missing. "Check again" says when it was checked.
 - **A sum and its parts are one bar.** Where one number is the sum of the others, such as
   owed, not due and overdue, the parts follow one another in one bar per name.
+- **A company look.** Settings has "Colours and font" beside the logo: up to eight
+  colours, a background, a font by its name with one to take its place, and how
+  amounts are written. Every dashboard, answer, report and link uses the colours and
+  the font, and every card on a dashboard writes its amounts that way until it is told
+  otherwise. A dashboard can use another saved look, colours of its own, or havn's
+  usual ones, in both views. Text and lines always get enough contrast to be read. The
+  looks are in `simple/looks.yml`.
+- **A Power BI theme file can be read in** as a look. What it has no place for is
+  named.
+- **The company's colours stand first wherever a colour is chosen**, with a field for
+  the code. Choosing the same colour again works. A waterfall has a colour each for
+  what adds, what takes away and the total.
 
 - **An answer opens with the answer** in the simple view. A question of who or
   which gives the names, each with its number, and one line for the rest. No
@@ -496,6 +548,48 @@ All notable changes to havn are documented in this file.
   source is used in the checks that were already made.
 - **Enter no longer saves an answer** when somebody types while no field is
   chosen.
+- **"Edit" opens the query that is saved.** A widget made in the builder and then
+  changed as SQL opened with the builder's old query, and saving a new colour
+  wrote it over yours. It opens as SQL now, and stays yours until you change
+  something in the builder.
+- **The preview of a widget fills its space** and shows every setting as you change
+  it, with the units the page writes in the title.
+- **The preview of a chart shows the number the dashboard shows.** It left out the
+  period and the filters of the page.
+- **The change is said beside the number**, not in place of it, on answers that
+  compare with last year. Shares move by percentage points also when they are
+  written with a pattern of your own.
+- **A card says so when its numbers cover fewer months than the page.**
+- **The dates in a card's title follow the filter** and the month that was pressed.
+- **A link without names shows the same total** as the dashboard.
+- **The appendix of a printed report** writes the numbers as the chart does, has a
+  total where they add up, every row of a long table and no buttons, and fits the
+  paper. A long table from a dashboard shows its first ten rows in the report.
+- **Settings, Masking says who sees a column hidden from the language model**, and
+  has a button to hide it from people in the simple view too.
+- **A page no longer scrolls sideways on a phone** when a table is wide.
+- **Press a number in a table on a dashboard to see the rows it is made of**, in the
+  simple view, for tables that show a saved answer.
+- **A total for each customer, group or month inside a table**, in both views, on paper
+  and on links.
+- **Drag over cells in a table for their number, sum and average**, in every table.
+- **Ask for a line of text on a dashboard** in your own words, also when a new one is made.
+- **More can be set on a chart and a table**: the numbers on an axis, slanted names, a
+  logarithmic scale, text size in points, totals over stacked bars, and for a column its
+  name, side, width and a bar behind the numbers. Both views draw it the same way.
+- **A chart with SQL of its own can be dressed in the simple view too**: its colours,
+  its numbers at the marks, the place of its key and its text size are under
+  "Customize". What was set in the engineer view stays.
+- **Press a name in the legend to hide it**, and twice to see it alone.
+- **A printed meeting report takes fewer pages.** Short parts share a page, a small table
+  stands beside its chart, and checks that agree are said once.
+- **The engineer view's "Reports" is called "Subscriptions"**, so that it is not taken for
+  the meeting reports of the simple view.
+- **"Usual" in the look of a dashboard says what it is**: the font, the colour and the size.
+- **The card at a pressed mark no longer covers** the title and the number of its chart.
+- **The dates in a title are right when a month is pressed** in a chart with SQL of its own.
+- **A line across the page that is moved to the top** pushes the rest down, without a hole.
+- **The preview in the widget editor uses the font and colours of the dashboard.**
 - **Amounts such as `196 000,00` in a CSV file come in as numbers** in the engineer
   view too. A column that is text in the table already stays text.
 - **A number chosen for a new widget is added up.** Before, it was shown value by

@@ -13,6 +13,7 @@ import duckdb
 import logging
 import os
 import re
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -49,7 +50,7 @@ router = APIRouter()
 _META_SCHEMAS = ("_havn", "information_schema", "main", "pg_catalog")
 _LAYER_ORDER = {"landing": 0, "bronze": 1, "silver": 2, "gold": 3}
 # Ranking for the attention queue: errors first, then by kind, newest first.
-_KIND_ORDER = {"config": -1, "deploy": 0, "answer": 0, "build": 1, "assertion": 2, "contract": 3, "freshness": 4, "anomaly": 5, "held": 6}
+_KIND_ORDER = {"config": -1, "deploy": 0, "answer": 0, "build": 1, "assertion": 2, "contract": 3, "freshness": 4, "anomaly": 5, "held": 6, "unscheduled": 7}
 ATTENTION_LIMIT = 25
 
 
@@ -60,6 +61,27 @@ def _rows(conn, sql: str, params: list | None = None) -> list[tuple]:
     except Exception as e:
         logger.debug("home: query skipped: %s", e)
         return []
+
+
+def _standing_still(conn, project_dir: Path, config) -> list[dict]:
+    """One entry for the tables behind the dashboards that no schedule refreshes, as the dashboards themselves say it."""
+    from havn.engine.dashboards.store import list_dashboards
+    from havn.engine.dashboards.tiles import models_behind
+    from havn.engine.schedule_cover import standing_still
+    from havn.engine.semantic import load_metrics
+
+    widgets = [w for d in list_dashboards(conn) for w in d.get("widgets") or []]
+    found = standing_still(project_dir, config, conn, models_behind(widgets, project_dir, load_metrics(project_dir)[0])) if widgets else []
+    if not found:
+        return []
+    names = [t["name"] for t in found]
+    return [{
+        "kind": "unscheduled", "severity": "warn",
+        "title": f"{len(names)} table{'' if len(names) == 1 else 's'} behind the dashboards {'has' if len(names) == 1 else 'have'} no schedule",
+        "subject": ", ".join(names),
+        "detail": f"{', '.join(names[:3])}{f' and {len(names) - 3} more' if len(names) > 3 else ''}. Their numbers change only when somebody runs it.",
+        "at": None, "path": None, "sql": None,
+    }]
 
 
 class Dismissal(BaseModel):
@@ -470,6 +492,11 @@ def _home(user: dict, conn, limit: int | None = ATTENTION_LIMIT) -> dict:
             "sql": None,
             "deploy_id": d["id"],
         })
+
+    try:
+        attention += _standing_still(conn, project_dir, config)
+    except Exception:
+        logger.exception("home: what no schedule refreshes could not be found")
 
     skipped = (tiles["warehouse"].get("backup") or {}).get("problem")
     if skipped:

@@ -693,7 +693,7 @@ class TestAPI:
         assert data["configured"] is True and data["provider"] == "openai" and data["is_local"] is True
         assert data["metrics"] == 3
         # Suggestions are made of the project's own metrics, so each one can be answered.
-        assert data["examples"] == ["Revenue by month this year", "Revenue by region", "Now per quarter"]
+        assert data["examples"] == ["Revenue by month this year", "Revenue by region", "Revenue by quarter this year"]
 
     def test_ask(self, client, fake):
         fake["provider"] = FakeProvider(_query({"metrics": ["order_count"], "dimensions": ["country"],

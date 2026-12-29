@@ -9,10 +9,12 @@ cursor from the pool, as ``verify_with_server_connection`` does for agents.
 
 from __future__ import annotations
 
+import contextlib
 import threading
 from contextlib import contextmanager
 from pathlib import Path
 
+from havn.engine.run_origin import LANGUAGE_MODEL, Origin, started, who
 from havn.engine.wizard.runtime import Runtime
 
 
@@ -64,8 +66,9 @@ class ServerRuntime(Runtime):
                 pipeline._finish_operation()
                 done.set()
 
-        started = pipeline._start_operation(operation, label, target, ())
-        if started.get("status") != "started":
+        with started(Origin(LANGUAGE_MODEL, by=who())) if operation == "transform" else contextlib.nullcontext():
+            begun = pipeline._start_operation(operation, label, target, ())
+        if begun.get("status") != "started":
             return None
         done.wait()
         return out

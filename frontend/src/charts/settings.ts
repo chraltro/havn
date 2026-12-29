@@ -23,10 +23,14 @@ export type Setting =
   | "high"
   | "target"
   | "columns"
-  | "right";
+  | "right"
+  | "log"
+  | "axisFormat"
+  | "totals"
+  | "angle";
 
 const AXES: Setting[] = ["titles", "nulls", "palette", "limits", "hideX", "hideY", "grid"];
-const OVER_PLACES: Setting[] = [...AXES, "legend", "legendPlace", "labelSeries", "dates", "labels", "labelPlace", "labelFormat", "lines", "bands"];
+const OVER_PLACES: Setting[] = [...AXES, "legend", "legendPlace", "labelSeries", "dates", "labels", "labelPlace", "labelFormat", "lines", "bands", "log", "axisFormat", "angle"];
 const without = (...some: Setting[]) => OVER_PLACES.filter((s) => !some.includes(s));
 
 const USED: Record<ChartType, Setting[]> = {
@@ -35,15 +39,15 @@ const USED: Record<ChartType, Setting[]> = {
   line: [...OVER_PLACES, "right"],
   area: OVER_PLACES,
   combo: [...OVER_PLACES, "columns", "right"],
-  stacked: without("labelPlace"),
-  stacked100: without("labelPlace", "limits"),
-  stacked_area: without("labels", "labelPlace", "labelFormat", "labelSeries"),
+  stacked: [...without("labelPlace", "log"), "totals"],
+  stacked100: without("labelPlace", "limits", "log", "axisFormat"),
+  stacked_area: without("labels", "labelPlace", "labelFormat", "labelSeries", "log"),
   scatter: without("legend", "legendPlace"),
-  bubble: [...AXES, "lines", "bands"],
-  hbar: without("limits", "hideX", "hideY", "labelPlace", "labelFormat", "labelSeries"),
-  waterfall: [...AXES.filter((s) => s !== "palette"), "dates", "lines", "bands"],
-  boxplot: [...AXES, "dates", "lines", "bands"],
-  histogram: ["titles", "nulls", "palette", "hideX", "hideY", "grid"],
+  bubble: [...AXES, "lines", "bands", "log"],
+  hbar: without("limits", "hideX", "hideY", "labelPlace", "labelFormat", "labelSeries", "log", "angle"),
+  waterfall: [...AXES, "dates", "lines", "bands", "axisFormat", "angle"],
+  boxplot: [...AXES, "dates", "lines", "bands", "axisFormat", "log", "angle"],
+  histogram: ["titles", "nulls", "palette", "hideX", "hideY", "grid", "angle"],
   pie: ["palette", "legend", "legendPlace", "dates", "labels", "labelFormat"],
   donut: ["palette", "legend", "legendPlace", "dates", "labels", "labelFormat"],
   treemap: ["palette", "dates"],

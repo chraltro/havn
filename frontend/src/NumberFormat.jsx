@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { dateWriter } from "./charts/columns";
 import { formatNumber, isPattern } from "./charts/style";
 import { useLanguage } from "./simple/language";
+import ColorField from "./looks/ColorField";
 import { useTr } from "./widgetEditorCopy";
 
 /*
@@ -16,7 +17,6 @@ const FIRST_PATTERN = "#,##0.0";
 /** `value` is { format, decimals, units, currency }; `onChange` gets what changed. `currency` draws the field for the currency. */
 export function NumberFormat({ value, onChange, most = 6, currency, st }) {
   const tr = useTr();
-  const locale = useLanguage(undefined);
   const { format, decimals, units } = value;
   const own = isPattern(format);
   return (
@@ -47,13 +47,7 @@ export function NumberFormat({ value, onChange, most = 6, currency, st }) {
         )}
       </div>
       {own && (
-        <label>
-          <span style={st.fieldLabel}>{tr("Pattern")}</span>
-          <Typed style={st.input} label={tr("Pattern")} value={format} right={isPattern} onChange={(to) => onChange({ format: to })} />
-          <span style={{ display: "block", fontSize: 11, marginTop: 4, color: "var(--havn-text-secondary)" }}>
-            {tr("1234567.891 is written {number}. As in a spreadsheet: # and 0 are digits, a comma at the end divides by a thousand, and % is a share.", { number: formatNumber(1234567.891, format, null, null, locale) })}
-          </span>
-        </label>
+        <Pattern st={st} value={format} onChange={(to) => onChange({ format: to })} />
       )}
       {!own && format !== "percent" && format !== "compact" && (
         <label>
@@ -65,6 +59,21 @@ export function NumberFormat({ value, onChange, most = 6, currency, st }) {
         </label>
       )}
     </div>
+  );
+}
+
+/** A pattern for numbers, with what it makes of one. */
+export function Pattern({ value, onChange, st }) {
+  const tr = useTr();
+  const locale = useLanguage(undefined);
+  return (
+    <label>
+      <span style={st.fieldLabel}>{tr("Pattern")}</span>
+      <Typed style={st.input} label={tr("Pattern")} value={value} right={isPattern} onChange={onChange} />
+      <span style={{ display: "block", fontSize: 11, marginTop: 4, color: "var(--havn-text-secondary)" }}>
+        {tr("1234567.891 is written {number}. As in a spreadsheet: # and 0 are digits, a comma at the end divides by a thousand, and % is a share.", { number: formatNumber(1234567.891, value, null, null, locale) })}
+      </span>
+    </label>
   );
 }
 
@@ -116,13 +125,12 @@ function Typed({ value, right, onChange, label, style }) {
 }
 
 /** How each column of a table is written: `formats` by the names of the columns. */
-export function ColumnFormats({ columns, dates, numeric, formats, onChange, currency, st }) {
+export function ColumnFormats({ columns, dates, numeric, formats, onChange, currency, st, color = "#257de0" }) {
   const tr = useTr();
   const [open, setOpen] = useState(null);
-  const there = columns.filter((c) => numeric.includes(c) || dates.includes(c));
-  if (!there.length) return null;
+  const there = columns;
   const set = (column, patch) => {
-    const next = Object.fromEntries(Object.entries({ ...formats?.[column], ...patch }).filter(([, v]) => v !== undefined && v !== "auto"));
+    const next = Object.fromEntries(Object.entries({ ...formats?.[column], ...patch }).filter(([, v]) => v !== undefined && v !== "" && v !== "auto"));
     const { [column]: _, ...others } = formats || {};
     const all = Object.keys(next).length ? { ...others, [column]: next } : others;
     onChange(Object.keys(all).length ? all : undefined);
@@ -133,9 +141,38 @@ export function ColumnFormats({ columns, dates, numeric, formats, onChange, curr
         <option value="">{tr("Choose a column")}</option>
         {there.map((c) => <option key={c} value={c}>{formats?.[c] ? `${c} ✓` : c}</option>)}
       </select>
-      {there.includes(open) && (dates.includes(open)
-        ? <DateFormat st={st} value={formats?.[open]?.date} onChange={(date) => set(open, { date })} />
-        : <NumberFormat st={st} currency={currency} value={formats?.[open] || {}} onChange={(patch) => set(open, patch)} />)}
+      {dates.includes(open) && <DateFormat st={st} value={formats?.[open]?.date} onChange={(date) => set(open, { date })} />}
+      {numeric.includes(open) && !dates.includes(open) && <NumberFormat st={st} currency={currency} value={formats?.[open] || {}} onChange={(patch) => set(open, patch)} />}
+      {there.includes(open) && (
+        <>
+          <label>
+            <span style={st.fieldLabel}>{tr("Heading")}</span>
+            <input style={st.input} value={formats?.[open]?.name || ""} placeholder={open} onChange={(e) => set(open, { name: e.target.value || undefined })} />
+          </label>
+          <div style={{ display: "flex", gap: 8 }}>
+            <label style={{ flex: 1 }}>
+              <span style={st.fieldLabel}>{tr("Stands")}</span>
+              <select style={st.select} value={formats?.[open]?.align || ""} onChange={(e) => set(open, { align: e.target.value || undefined })}>
+                <option value="">{tr("As usual")}</option>
+                <option value="left">{tr("Left")}</option>
+                <option value="center">{tr("In the middle")}</option>
+                <option value="right">{tr("Right")}</option>
+              </select>
+            </label>
+            <label style={{ flex: 1 }}>
+              <span style={st.fieldLabel}>{tr("Width in pixels")}</span>
+              <input type="number" min={40} max={800} step={10} style={st.input} value={formats?.[open]?.width ?? ""} placeholder={tr("Auto")} onChange={(e) => set(open, { width: Number(e.target.value) || undefined })} />
+            </label>
+          </div>
+          {numeric.includes(open) && (
+            <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
+              <input type="checkbox" checked={!!formats?.[open]?.bar} onChange={(e) => set(open, { bar: e.target.checked ? color : undefined })} />
+              {tr("A bar behind each number")}
+              {formats?.[open]?.bar && <ColorField aria-label={tr("Color of the bar")} value={formats[open].bar} style={{ width: 28, height: 24 }} onChange={(bar) => set(open, { bar })} />}
+            </label>
+          )}
+        </>
+      )}
     </div>
   );
 }

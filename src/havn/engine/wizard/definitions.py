@@ -407,7 +407,7 @@ def on_dashboard(run: Any) -> list[dict]:
         about = [m for each in found.values() for m in each if m.concept == key]
         if len({m.slug for m in about}) < 2:
             continue
-        readers = {m.slug: run._reader(m.answer, shown[m.slug]) for m in about}
+        readers = {m.slug: run.reader(m.answer, shown[m.slug]) for m in about}
         dated = all(m.metric and run.metrics[m.metric].time_dimension and not m.answer.get("balance") for m in about)
         window = next((fixed[m.slug] for m in about if m.slug in fixed), run.period.range) if dated else Range()
 

@@ -42,7 +42,10 @@ class DashboardUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=2000)
     layout: dict | None = None
     filters: list | None = None
+    #: The whole of the settings. ``settings_changes`` sets only the keys it names, and None takes one away, so that
+    #: nothing somebody else has set meanwhile is written over.
     settings: dict | None = None
+    settings_changes: dict | None = None
     is_template: bool | None = None
 
 
@@ -89,22 +92,15 @@ class WidgetPositionUpdate(BaseModel):
     positions: list[dict]  # [{id, position: {x, y, w, h}}]
 
 
-class WidgetDraft(BaseModel):
-    """What an open editor has set on a widget that decides which numbers it is drawn from, before it is saved."""
+class WidgetChange(BaseModel):
+    id: str = Field(..., max_length=100)
+    updates: WidgetUpdate
 
-    widget_type: str | None = Field(default=None, max_length=20)
-    chart_type: str | None = Field(default=None, max_length=40)
-    rows: int | None = Field(default=None, ge=0)
-    along: int | None = Field(default=None, ge=0)
-    rest: str | None = Field(default=None, max_length=10)
-    split: bool = False
 
-    def on(self, widget: dict) -> dict:
-        from havn.engine.dashboards import forms, store
+class WidgetChanges(BaseModel):
+    """Several widgets changed at once, as one step."""
 
-        config = store.with_along(store.with_rows({**(widget.get("config") or {}), "split": self.split}, self.rows or 0), self.along or 0)
-        return {**widget, "config": forms.with_rest(config, self.rest), "widget_type": self.widget_type or widget.get("widget_type"),
-                "chart_type": self.chart_type if self.widget_type else widget.get("chart_type")}
+    changes: list[WidgetChange] = Field(..., min_length=1, max_length=200)
 
 
 class Click(BaseModel):
@@ -115,9 +111,14 @@ class Click(BaseModel):
     value: str | int | float | bool
 
 
-class Mark(BaseModel):
+class MarkPart(BaseModel):
     column: str = Field(..., max_length=200)
     value: str | int | float | bool | None = None
+
+
+class Mark(MarkPart):
+    #: The rest of what names a line of a table that is split by more than one thing.
+    also: list[MarkPart] = Field(default_factory=list, max_length=6)
 
 
 class DrillChoices(BaseModel):
@@ -135,7 +136,47 @@ class WidgetQueryRequest(BaseModel):
     fresh: bool = False  # read the warehouse again even when nothing in it has changed
     #: The marks that were pressed one after the other, for a chart that opens into what a mark is made of.
     drill: list[Mark] = Field(default_factory=list, max_length=5)
-    draft: WidgetDraft | None = None  # how a widget that shows an answer or a metric would look
+
+
+class MarkRequest(BaseModel):
+    """One mark of a widget, and what the page shows around it."""
+
+    mark: Mark
+    filters: dict = {}
+    parameters: dict = {}
+    period: str | None = None
+    click: Click | list[Click] | None = None
+
+
+class WidgetPreview(BaseModel):
+    """A widget as an open editor has it, read the way it will be on the dashboard."""
+
+    widget_id: str | None = Field(default=None, max_length=100)
+    widget_type: str = Field(default="chart", max_length=20)
+    chart_type: str | None = Field(default=None, max_length=40)
+    #: Left out by a widget that goes on showing the answer or the metric it names.
+    sql_query: str = Field(default="", max_length=100_000)
+    #: The figure that was picked instead of a table.
+    source: str | None = Field(default=None, pattern=r"^(answer|metric)$")
+    source_ref: str | None = Field(default=None, max_length=120)
+    config: dict = Field(default_factory=dict)
+    filters: dict = Field(default_factory=dict)
+    click: Click | list[Click] | None = None
+    parameters: dict = Field(default_factory=dict)
+    period: str | None = None
+
+    def on(self, dashboard: dict) -> tuple[dict, dict]:
+        """The dashboard with the widget on it, and the widget."""
+        was = next((w for w in dashboard["widgets"] if w["id"] == self.widget_id), None)
+        own = {}
+        if self.sql_query.strip() or (was is None and not self.source):
+            own = {"source": "sql", "source_ref": None, "sql_query": self.sql_query}
+        elif self.source:
+            own = {"source": self.source, "source_ref": self.source_ref, "sql_query": None}
+        widget = {**(was or {"id": "preview", "title": "", "position": {}, "filters": [], "sort_order": 0}), **own, "cache_ttl": 0,
+                  "widget_type": self.widget_type, "chart_type": self.chart_type, "config": self.config}
+        others = [w for w in dashboard["widgets"] if w is not was]
+        return {**dashboard, "widgets": [*others, widget]}, widget
 
 
 class BatchQueryRequest(BaseModel):
@@ -178,6 +219,27 @@ def _guard_published_edit(conn, dashboard_id: str, user: dict) -> None:
             f"This dashboard's queries also run as a more privileged identity ({why}). "
             "Ask its owner or an admin to make this change, or revoke the link or report first.",
         )
+
+
+def _step(conn, dashboard_id: str, user: str):
+    """What is written inside is one step in the dashboard's history. 404 when there is no such dashboard."""
+    from havn.engine.dashboards import history
+
+    _load_or_404(conn, dashboard_id)
+    return history.step(conn, dashboard_id, user, history.ENGINEER)
+
+
+def _titles() -> dict[str, str]:
+    from havn.server.routes.simple_dashboards import _titles as titles
+
+    return titles("en")
+
+
+def _steps(dashboard_id: str) -> dict:
+    """How many changes can be taken back, and what the next one is."""
+    from havn.engine.dashboards import history
+
+    return history.left(dashboard_id, "en", _titles())
 
 
 def _get_user_name(request: Request) -> str:
@@ -331,6 +393,11 @@ def _widget_json(w: dict) -> dict:
     return {**w, "created_at": stamp(w["created_at"])}
 
 
+def _places(d: dict) -> dict:
+    """Where every widget stands, for a caller whose change may have moved others too."""
+    return {w["id"]: w["position"] for w in d["widgets"]}
+
+
 def _load_or_404(conn, dashboard_id: str) -> dict:
     from havn.engine.dashboards.store import load_dashboard
 
@@ -419,13 +486,54 @@ def get_dashboard(request: Request, dashboard_id: str, conn: DbConnReadOnly) -> 
     """Get full dashboard with all widgets."""
     _require_permission(request, "read")
 
+    from havn.engine.dashboards import layout, look, store, themes
+
     d = _load_or_404(conn, dashboard_id)
     return {
         **d,
+        "arranged": store.arranged(d),
+        "theme": themes.shown(d["settings"], _get_project_dir()),
+        "on_no_page": [w["id"] for w in layout.on_no_page(d)],
+        "look": look.of_page(d["widgets"]),
+        "starts": _starts(d),
+        "steps": _steps(dashboard_id),
         "created_at": stamp(d["created_at"]),
         "updated_at": stamp(d["updated_at"]),
         "widgets": [_widget_json(w) for w in d["widgets"]],
     }
+
+
+class DashboardChecked(BaseModel):
+    checked: bool
+
+
+@router.get("/api/dashboards/{dashboard_id}/checked")
+def get_checked(request: Request, dashboard_id: str, conn: DbConnReadOnly) -> dict:
+    """Who has checked the numbers of the dashboard, and whether they are still worked out the same way."""
+    _require_permission(request, "read")
+    return _checked(conn, dashboard_id)
+
+
+@router.put("/api/dashboards/{dashboard_id}/checked")
+def put_checked(request: Request, dashboard_id: str, req: DashboardChecked, conn: DbConn) -> dict:
+    """Put the caller's own name to the numbers, or take the name away that stands there."""
+    user = _require_permission(request, "write")
+    from havn.engine.dashboards import signed
+    from havn.engine.semantic import load_metrics
+
+    d = _load_or_404(conn, dashboard_id)
+    if req.checked:
+        signed.sign(conn, d, _get_project_dir(), load_metrics(_get_project_dir())[0], user)
+    else:
+        signed.take_back(conn, dashboard_id)
+    return _checked(conn, dashboard_id)
+
+
+def _checked(conn, dashboard_id: str) -> dict:
+    from havn.engine.dashboards import signed
+    from havn.engine.semantic import load_metrics
+
+    return {"signed": signed.state(_load_or_404(conn, dashboard_id), _get_project_dir(), load_metrics(_get_project_dir())[0])}
 
 
 @router.get("/api/dashboards/{dashboard_id}/standing-still")
@@ -453,7 +561,9 @@ def update_dashboard(
     _guard_published_edit(conn, dashboard_id, user)
     username = _get_user_name(request)
 
-    # Build dynamic SET clause
+    from havn.engine.dashboards import filter_choices, layout, store, themes
+
+    d = _load_or_404(conn, dashboard_id)
     sets: list[str] = ["updated_by = ?", "updated_at = current_timestamp"]
     params: list = [username]
 
@@ -466,38 +576,73 @@ def update_dashboard(
     if req.layout is not None:
         sets.append("layout = ?")
         params.append(json.dumps(req.layout))
-    if req.filters is not None:
-        sets.append("filters = ?")
-        params.append(json.dumps(req.filters))
-    if req.settings is not None:
+    if req.settings is not None or req.settings_changes is not None:
+        settings = d["settings"] if req.settings is None else store.saved_settings(conn, dashboard_id, req.settings)
+        # A name is put to the page by the one it is of, and nowhere else.
+        changes = {k: v for k, v in (req.settings_changes or {}).items() if k != store.CHECKED}
+        if changes.get(themes.KEY) is not None:
+            try:
+                changes[themes.KEY] = themes.read(changes[themes.KEY])
+            except ValueError as e:
+                raise HTTPException(400, str(e))
+        changes = themes.with_page_colour(settings, changes)
         sets.append("settings = ?")
-        from havn.engine.dashboards.store import saved_settings
-
-        params.append(json.dumps(saved_settings(conn, dashboard_id, req.settings)))
+        params.append(json.dumps({k: v for k, v in {**settings, **changes}.items() if v is not None}))
     if req.is_template is not None:
         sets.append("is_template = ?")
         params.append(req.is_template)
 
-    params.append(dashboard_id)
-    row = conn.execute(
-        f"""
-        UPDATE _havn.dashboards
-        SET {', '.join(sets)}
-        WHERE id = ?
-        RETURNING id, name, description, updated_at
-        """,
-        params,
-    ).fetchone()
+    with _step(conn, dashboard_id, username):
+        if req.filters is not None:
+            sets.append("filters = ?")
+            params.append(json.dumps(filter_choices.put(conn, d, req.filters)))
+        params.append(dashboard_id)
+        row = conn.execute(
+            f"UPDATE _havn.dashboards SET {', '.join(sets)} WHERE id = ? RETURNING id, name, description, updated_at, settings",
+            params,
+        ).fetchone()
 
     if not row:
         raise HTTPException(404, "Dashboard not found")
 
     return {
+        "settings": (settings := json.loads(row[4]) if isinstance(row[4], str) else row[4] or {}),
+        "theme": themes.shown(settings, _get_project_dir()),
+        "on_no_page": [w["id"] for w in layout.on_no_page({**d, "settings": settings})],
+        "steps": _steps(dashboard_id),
         "id": row[0],
         "name": row[1],
         "description": row[2],
         "updated_at": stamp(row[3]),
+        **({"filters": now["filters"], "starts": _starts(now), "widgets": [_widget_json(w) for w in now["widgets"]], "arranged": store.arranged(now)}
+           if req.filters is not None and (now := _load_or_404(conn, dashboard_id)) else {}),
     }
+
+
+@router.get("/api/dashboards/{dashboard_id}/filters/{filter_id}/options")
+def filter_options(request: Request, dashboard_id: str, filter_id: str, conn: DbConnReadOnly) -> dict:
+    """What a filter that stands on the page can be set to, read as the caller: its values, or how far a range goes."""
+    user = _require_permission(request, "read")
+    from havn.engine.dashboards.filter_choices import extent, options
+    from havn.engine.governed_query import GovernedQueryError, QueryIdentity
+
+    d = _load_or_404(conn, dashboard_id)
+    chosen = next((f for f in d.get("filters") or [] if isinstance(f, dict) and f.get("id") == filter_id), None)
+    if chosen is None:
+        raise HTTPException(404, "Filter not found")
+    identity = QueryIdentity.from_user(user, source="dashboard")
+    try:
+        return {"options": options(conn, chosen, identity), **extent(conn, chosen, identity)}
+    except GovernedQueryError as e:
+        raise HTTPException(e.status_code, str(e))
+
+
+def _starts(d: dict) -> dict:
+    """What each filter of the dashboard is set to when it is opened."""
+    from havn.engine.dashboards.filter_choices import starting
+    from havn.engine.dashboards.windows import workspace_today
+
+    return starting(d.get("filters"), workspace_today(_get_config()))
 
 
 @router.delete("/api/dashboards/{dashboard_id}")
@@ -577,13 +722,18 @@ def add_widget(request: Request, dashboard_id: str, req: WidgetCreate, conn: DbC
 
     from havn.engine.dashboards import store
 
-    _load_or_404(conn, dashboard_id)
+    username = _get_user_name(request)
+    was = _load_or_404(conn, dashboard_id)
     try:
-        widget_id, created_at = store.insert_widget(conn, dashboard_id, req.model_dump(), as_id=req.id)
+        with _step(conn, dashboard_id, username):
+            widget_id, created_at = store.insert_widget(conn, dashboard_id, req.model_dump(), as_id=req.id)
+            store.keep_flowing(conn, was)
     except store.DashboardError as e:
         raise HTTPException(400, str(e))
-    store.touch(conn, dashboard_id, _get_user_name(request))
-    return _widget_json({**req.model_dump(), "id": widget_id, "created_at": created_at})
+    store.touch(conn, dashboard_id, username)
+    now = _load_or_404(conn, dashboard_id)
+    made = next(w for w in now["widgets"] if w["id"] == widget_id)
+    return {**_widget_json({**made, "created_at": created_at}), "steps": _steps(dashboard_id), "places": _places(now)}
 
 
 @router.put("/api/dashboards/{dashboard_id}/widgets/{widget_id}")
@@ -596,23 +746,54 @@ def update_widget(
 
     from havn.engine.dashboards import store
 
-    # These three can be empty, and are when a widget goes back to what it was.
-    changes = {k: v for k, v in req.model_dump(exclude_unset=True).items()
-               if v is not None or k in ("chart_type", "sql_query", "source_ref")}
-    if not changes:
-        raise HTTPException(400, "No fields to update")
     try:
-        if req.source is None:
-            changes = {k: v for k, v in changes.items() if k != "source_ref" or v is not None}
-        if "source" in changes or "source_ref" in changes:
-            changes["source"], changes["source_ref"] = store.check_source(req.source, req.source_ref)
-        store.update_widget(conn, dashboard_id, widget_id, changes)
+        with _step(conn, dashboard_id, _get_user_name(request)):
+            _write_widget(conn, _load_or_404(conn, dashboard_id), widget_id, req)
     except store.DashboardError as e:
         raise HTTPException(400, str(e))
     except KeyError:
         raise HTTPException(404, "Widget not found")
     store.touch(conn, dashboard_id, _get_user_name(request))
-    return _widget_json(next(w for w in _load_or_404(conn, dashboard_id)["widgets"] if w["id"] == widget_id))
+    made = next(w for w in _load_or_404(conn, dashboard_id)["widgets"] if w["id"] == widget_id)
+    return {**_widget_json(made), "steps": _steps(dashboard_id)}
+
+
+def _write_widget(conn, was: dict, widget_id: str, req: WidgetUpdate) -> None:
+    from havn.engine.dashboards import store
+
+    # These three can be empty, and are when a widget goes back to what it was.
+    changes = {k: v for k, v in req.model_dump(exclude_unset=True).items()
+               if v is not None or k in ("chart_type", "sql_query", "source_ref")}
+    if not changes:
+        raise HTTPException(400, "No fields to update")
+    if req.source is None:
+        changes = {k: v for k, v in changes.items() if k != "source_ref" or v is not None}
+    if "source" in changes or "source_ref" in changes:
+        changes["source"], changes["source_ref"] = store.check_source(req.source, req.source_ref)
+    store.update_widget(conn, was["id"], widget_id, changes)
+    if any(w["id"] == widget_id and w["position"] != changes.get("position", w["position"]) for w in was["widgets"]):
+        store.now_arranged(conn, was)
+
+
+@router.patch("/api/dashboards/{dashboard_id}/widgets")
+def update_widgets(request: Request, dashboard_id: str, req: WidgetChanges, conn: DbConn) -> dict:
+    """Change several widgets in one step: all of them, or none when one cannot be."""
+    user = _require_permission(request, "write")
+    _guard_published_edit(conn, dashboard_id, user)
+
+    from havn.engine.dashboards import store
+
+    was = _load_or_404(conn, dashboard_id)
+    try:
+        with _step(conn, dashboard_id, _get_user_name(request)):
+            store.all_or_nothing(conn, lambda: [_write_widget(conn, was, c.id, c.updates) for c in req.changes])
+    except store.DashboardError as e:
+        raise HTTPException(400, str(e))
+    except KeyError:
+        raise HTTPException(404, "Widget not found")
+    store.touch(conn, dashboard_id, _get_user_name(request))
+    ids = {c.id for c in req.changes}
+    return {"widgets": [_widget_json(w) for w in _load_or_404(conn, dashboard_id)["widgets"] if w["id"] in ids], "steps": _steps(dashboard_id)}
 
 
 @router.patch("/api/dashboards/{dashboard_id}/widgets/positions")
@@ -624,22 +805,18 @@ def update_widget_positions(
 
     from havn.engine.dashboards import store
 
-    for item in req.positions:
-        wid = item.get("id")
-        pos = item.get("position")
-        if wid and pos:
-            conn.execute(
-                """
-                UPDATE _havn.dashboard_widgets
-                SET position = ?
-                WHERE dashboard_id = ? AND id = ?
-                """,
-                [json.dumps(pos), dashboard_id, wid],
-            )
+    username = _get_user_name(request)
+    with _step(conn, dashboard_id, username):
+        d = _load_or_404(conn, dashboard_id)
+        for item in req.positions:
+            wid, pos = item.get("id"), item.get("position")
+            if wid and pos and any(w["id"] == wid for w in d["widgets"]):
+                store.update_widget(conn, dashboard_id, wid, {"position": pos})
+        store.now_arranged(conn, d)
 
-    store.touch(conn, dashboard_id, _get_user_name(request))
+    store.touch(conn, dashboard_id, username)
 
-    return {"status": "ok", "updated": len(req.positions)}
+    return {"status": "ok", "updated": len(req.positions), "steps": _steps(dashboard_id)}
 
 
 @router.delete("/api/dashboards/{dashboard_id}/widgets/{widget_id}")
@@ -650,13 +827,69 @@ def delete_widget(request: Request, dashboard_id: str, widget_id: str, conn: DbC
     from havn.engine.dashboards import store
 
     try:
-        store.delete_widget(conn, dashboard_id, widget_id)
+        with _step(conn, dashboard_id, _get_user_name(request)):
+            was = _load_or_404(conn, dashboard_id)
+            store.delete_widget(conn, dashboard_id, widget_id)
+            store.keep_flowing(conn, was)
     except KeyError:
         raise HTTPException(404, "Widget not found")
 
     store.touch(conn, dashboard_id, _get_user_name(request))
 
-    return {"status": "deleted", "id": widget_id}
+    return {"status": "deleted", "id": widget_id, "steps": _steps(dashboard_id), "places": _places(_load_or_404(conn, dashboard_id))}
+
+
+@router.delete("/api/dashboards/{dashboard_id}/pages/{page_id}")
+def delete_page(request: Request, dashboard_id: str, page_id: str, conn: DbConn) -> dict:
+    """Take a page away with everything on it. One step, so Undo brings all of it back."""
+    user = _require_permission(request, "write")
+    _guard_published_edit(conn, dashboard_id, user)
+
+    from havn.engine.dashboards import store
+
+    try:
+        with _step(conn, dashboard_id, _get_user_name(request)):
+            gone = store.delete_page(conn, dashboard_id, page_id)
+    except KeyError:
+        raise HTTPException(404, "Page not found")
+    except store.DashboardError as e:
+        raise HTTPException(400, str(e))
+    store.touch(conn, dashboard_id, _get_user_name(request))
+    return {"status": "deleted", "id": page_id, "widgets": gone, "steps": _steps(dashboard_id)}
+
+
+class StepBack(BaseModel):
+    #: The step was made in the simple view or by somebody else, and is meant all the same.
+    sure: bool = False
+
+
+@router.post("/api/dashboards/{dashboard_id}/undo")
+def undo(request: Request, dashboard_id: str, conn: DbConn, req: StepBack | None = None) -> dict:
+    """Take back the last change to the dashboard, in whichever view it was made: ``{"said", "dashboard"}``.
+
+    One made in the simple view or by somebody else is only taken back when the caller is ``sure``: ``{"ask"}`` says
+    what it is, and nothing has been changed.
+    """
+    return _back_or_forth(request, dashboard_id, conn, "undo", req)
+
+
+@router.post("/api/dashboards/{dashboard_id}/redo")
+def redo(request: Request, dashboard_id: str, conn: DbConn, req: StepBack | None = None) -> dict:
+    return _back_or_forth(request, dashboard_id, conn, "redo", req)
+
+
+def _back_or_forth(request: Request, dashboard_id: str, conn, way: str, req: StepBack | None) -> dict:
+    user = _require_permission(request, "write")
+    _guard_published_edit(conn, dashboard_id, user)
+    from havn.engine.dashboards import history, store
+    from havn.server.routes.simple_dashboards import step_back_or_forth
+
+    _load_or_404(conn, dashboard_id)
+    username = _get_user_name(request)
+    said = step_back_or_forth(conn, dashboard_id, username, history.ENGINEER, way, bool(req and req.sure), "en", _titles())
+    if "said" in said:
+        store.touch(conn, dashboard_id, username)
+    return {**said, "steps": _steps(dashboard_id), "dashboard": get_dashboard(request, dashboard_id, conn)}
 
 
 # ---------------------------------------------------------------------------
@@ -714,8 +947,6 @@ def query_widget(
     widget = next((w for w in (dashboard or {}).get("widgets") or [] if w["id"] == widget_id), None)
     if widget is None:
         raise HTTPException(404, "Widget not found")
-    if req.draft is not None:
-        widget = req.draft.on(widget)
     parameters, about = req.parameters, None
     if req.drill:
         from havn.engine.dashboards.drill import NoDrill, drilled
@@ -735,6 +966,64 @@ def query_widget(
             result = _kept_result(run, widget, _kept_under(run), fresh=req.fresh, timeout=req.timeout)
             return result if about is None else {**result, "drill": about}
         except (FilterValueError, GovernedQueryError) as e:
+            raise _refusal(e)
+
+
+@router.post("/api/dashboards/{dashboard_id}/widgets/{widget_id}/rows")
+def rows_behind_mark(request: Request, dashboard_id: str, widget_id: str, req: MarkRequest, conn: DbConnReadOnly) -> dict:
+    """The rows that one mark of a widget was made from, in the period and with the choices on the page."""
+    user = _require_permission(request, "read")
+    from havn.engine.governed_query import QueryIdentity
+
+    dashboard = _load_or_404(conn, dashboard_id)
+    run = _open_run(conn, dashboard, QueryIdentity.from_user(user, source="dashboard"), filters=req.filters, parameters=req.parameters,
+                    period=req.period, opens_rest=True, click=req.click)
+    return behind_mark(run, widget_id, req.mark)
+
+
+def behind_mark(run, widget_id: str, mark: Mark) -> dict:
+    from havn.engine.dashboards import marks
+    from havn.engine.dashboards.queries import FilterValueError
+    from havn.engine.governance.catalog import pinned
+    from havn.engine.governed_query import GovernedQueryError
+    from havn.engine.wizard.copy import t
+
+    widget = next((w for w in run.dashboard.get("widgets") or [] if w["id"] == widget_id), None)
+    if widget is None:
+        raise HTTPException(404, "Widget not found")
+    try:
+        with pinned():
+            return marks.rows_behind(run, widget, mark.column, mark.value, [(m.column, m.value) for m in mark.also])
+    except marks.NoRows as e:
+        raise HTTPException(409, t(e.why, run.locale))
+    except (FilterValueError, GovernedQueryError) as e:
+        raise _refusal(e)
+
+
+@router.post("/api/dashboards/{dashboard_id}/preview")
+def preview_widget(request: Request, dashboard_id: str, req: WidgetPreview, conn: DbConnReadOnly) -> dict:
+    """What a widget that is not saved yet will show: with the dashboard's period and what is picked on it."""
+    user = _require_permission(request, "write")
+    from havn.engine.dashboards.queries import FilterValueError, build_widget_sql
+    from havn.engine.governance.catalog import pinned
+    from havn.engine.governed_query import GovernedQueryError, QueryIdentity, describe_governed_query
+
+    dashboard, widget = req.on(_load_or_404(conn, dashboard_id))
+    identity = QueryIdentity.from_user(user, source="dashboard")
+    with pinned():
+        run = _open_run(conn, dashboard, identity, filters=req.filters, parameters=req.parameters, period=req.period,
+                        opens_rest=True, click=req.click)
+        try:
+            return run.result(widget, timeout_s=_QUERY_TIMEOUT_SECONDS, why=True)
+        except (FilterValueError, GovernedQueryError) as e:
+            if not req.sql_query.strip():
+                raise _refusal(e)
+            try:
+                # The query as it was written, so that the place the database points at is one in the editor.
+                bare, params = build_widget_sql(req.sql_query, None, run.parameters)
+                describe_governed_query(conn, bare, identity, params=params or None)
+            except GovernedQueryError as own:
+                raise _refusal(own)
             raise _refusal(e)
 
 

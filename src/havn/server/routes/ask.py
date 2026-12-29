@@ -107,7 +107,8 @@ def _context(request: Request, conn, user: dict):
 def _examples(metrics: list) -> list[str]:
     """Questions to start from, made of this project's own metrics."""
     def words(name: str) -> str:
-        return name.replace("_", " ").strip()
+        # "revenue_total" and "costs_by_type_total" are names of files; what they count is said without the rest.
+        return name.replace("_", " ").strip().split(" by ")[0].removesuffix(" total").removesuffix(" sum")
 
     out: list[str] = []
     timed = next((m for m in metrics if m.time_dimension), None)
@@ -117,7 +118,7 @@ def _examples(metrics: list) -> list[str]:
     if split:
         out.append(f"{words(split.name).capitalize()} by {words(split.dimensions[0])}")
     if timed:
-        out.append("Now per quarter")
+        out.append(f"{words(timed.name).capitalize()} by quarter this year")
     return out
 
 

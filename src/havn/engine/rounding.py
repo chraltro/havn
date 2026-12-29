@@ -20,6 +20,13 @@ _WIDE = Context(prec=400)
 _MONEY = re.compile(r"kr|[A-Z]{3}|[€$£]")
 #: From here on an amount is written without its decimals.
 WHOLE_FROM = 1000
+#: What somebody can ask to have amounts written in: what one of them stands for, and from where on none has a decimal.
+_SIZES = {"thousand": (1000, 10_000), "million": (1_000_000, 1_000_000_000)}
+
+
+def size_of(how: str | None, unit: str | None = None) -> int:
+    """What one of the numbers stands for: a thousand where amounts are written in thousands, and never more than one for a percentage."""
+    return 1 if unit in ("%", "points") or how not in _SIZES else _SIZES[how][0]
 
 
 def exact(value: Any) -> Decimal:
@@ -42,9 +49,12 @@ def places(values: Iterable[Any], unit: str | None = None, how: str | None = Non
 
     An amount has two, and none when one of them is a thousand or more or all are whole. A percentage has one, or two
     when all of them are less than one. A count of something else has as many as it needs, and so has one with an
-    empty unit. ``how`` is ``"ore"`` where somebody asked for every decimal.
+    empty unit. ``how`` is ``"ore"`` where somebody asked for every decimal. In thousands or millions a number has one,
+    and none from ten thousand and from a milliard up.
     """
     known = [exact(v) for v in values if v is not None]
+    if size_of(how, unit) > 1:
+        return 0 if not any(known) or any(abs(v) >= _SIZES[str(how)][1] for v in known) else 1
     if unit in ("%", "points"):
         if how == "ore":
             return _needed(known, 2)
@@ -59,6 +69,6 @@ def places(values: Iterable[Any], unit: str | None = None, how: str | None = Non
     return 2 if money else needed
 
 
-def adds_up(parts: Iterable[Any], total: Any, digits: int) -> bool:
-    """Whether ``parts`` as they are written come to ``total`` as it is written."""
-    return sum((rounded(p, digits) for p in parts if p is not None), Decimal(0)) == rounded(total, digits)
+def adds_up(parts: Iterable[Any], total: Any, digits: int, size: int = 1) -> bool:
+    """Whether ``parts`` as they are written come to ``total`` as it is written. ``size`` is what one of the written numbers stands for."""
+    return sum((rounded(exact(p) / size, digits) for p in parts if p is not None), Decimal(0)) == rounded(exact(total) / size, digits)

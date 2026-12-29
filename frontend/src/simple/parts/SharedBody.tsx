@@ -1,5 +1,9 @@
-import { useCopy } from "../context";
-import type { Dashboard } from "../dashboards";
+import { useContext } from "react";
+import { InsideContext, useCopy } from "../context";
+import { usePaper } from "../../print/Paper";
+import { simpleBoard } from "../../print/simpleBoard";
+import { BrandContext, type Brand } from "../../charts/brand";
+import { laidOut, type Dashboard } from "../dashboards";
 import { moment } from "../format";
 import { figureText, headlineSentence, openingLines } from "../summary";
 import { hasBackground, themed } from "../themes";
@@ -13,12 +17,13 @@ import Heading from "./Heading";
 import Logo, { LogoPicture } from "./Logo";
 import { usePeriodSpan } from "./PeriodPicker";
 import Opening from "./Opening";
+import PageChecked from "./PageChecked";
 import ReportBody from "./ReportBody";
 import ResultChart from "./ResultChart";
-import Samples from "./Samples";
+import Samples, { samplesText } from "./Samples";
 import { Figure } from "./ResultView";
 import { useAllChecked } from "./Tile";
-import TileGrid from "./TileGrid";
+import BoardPages from "./BoardPages";
 
 export interface SharedAnswer {
   kind: "answer";
@@ -34,10 +39,10 @@ export interface SharedAnswer {
   samples?: string[];
 }
 
-export type SharedDashboard = { kind: "dashboard" } & Pick<Dashboard, "title" | "period" | "tiles" | "own_colours" | "theme" | "samples">;
+export type SharedDashboard = { kind: "dashboard" } & Pick<Dashboard, "title" | "period" | "tiles" | "own_colours" | "theme" | "samples" | "signed" | "pages" | "arranged" | "places" | "said">;
 
 /** The logo comes along where the reader has no login to fetch it with. */
-export type Shared = (SharedAnswer | SharedDashboard | ({ kind: "report" } & SharedReportData)) & { logo?: string | null; company?: string | null };
+export type Shared = (SharedAnswer | SharedDashboard | ({ kind: "report" } & SharedReportData)) & { logo?: string | null; company?: string | null; look?: Brand | null };
 
 function Answer({ page }: { page: SharedAnswer }) {
   const { locale, t } = useCopy();
@@ -92,14 +97,20 @@ function Answer({ page }: { page: SharedAnswer }) {
 function Board({ page }: { page: SharedDashboard }) {
   const said = usePeriodSpan()(page.period);
   const checked = useAllChecked()(page.tiles);
+  const { locale, t } = useCopy();
+  // What the sender looks at before it is shared is on a page of its own.
+  const preview = useContext(InsideContext);
+  const [paper] = usePaper(locale, () => (preview ? null : simpleBoard(locale, laidOut(page), { said, foot: [checked, samplesText(t, page.samples)] })));
   return (
     <div className="sv-dash">
+      {paper}
       <Heading name={page.title} />
-      <p className="sv-period">{said}</p>
+      <p className="sv-period">{[said, ...(page.said ?? [])].join(" · ")}</p>
       <div className={`sv-wide${hasBackground(page.theme) ? " sv-themed" : ""}`} style={themed(page.theme)}>
-        <TileGrid tiles={page.tiles} colours={page.own_colours} edits={null} quiet />
+        <BoardPages board={laidOut(page)} quiet />
       </div>
       {checked && <p className="sv-front-checked sv-small">{checked}</p>}
+      {page.signed?.holds && <PageChecked tiles={page.tiles} signed={page.signed} />}
       <Samples names={page.samples} />
     </div>
   );
@@ -107,6 +118,16 @@ function Board({ page }: { page: SharedDashboard }) {
 
 /** What somebody with a link sees: the same on their page and in what the sender looks at first. */
 export default function SharedBody({ page }: { page: Shared }) {
+  if (page.kind === "dashboard") return <Opened page={page} />;
+  // Nobody has said how the company looks where the reader comes from: the page says it.
+  return (
+    <BrandContext.Provider value={page.look ?? null}>
+      <Opened page={page} />
+    </BrandContext.Provider>
+  );
+}
+
+function Opened({ page }: { page: Shared }) {
   if (page.kind === "report") return <ReportBody report={page} logo={page.logo} ready />;
   return (
     <>

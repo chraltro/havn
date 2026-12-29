@@ -707,7 +707,7 @@ def _taken_back(conn, link: dict | None) -> dict | None:
 
 
 def _open_shared(key: str, request: Request, response: Response, conn) -> dict:
-    from havn.engine import logo
+    from havn.engine import logo, looks
     from havn.engine import meeting_store as store
     from havn.engine.sharing import ShareError, check_rate_limit, record_view, resolve_share
     from havn.server.routes import simple_links
@@ -748,4 +748,4 @@ def _open_shared(key: str, request: Request, response: Response, conn) -> dict:
             raise HTTPException(e.status_code, "Link not found" if e.status_code == 404 else "The page could not be shown",
                                 headers=headers)
     page, hidden = simple_links._report_copy(conn, report, link["names"])
-    return {"kind": "report", **page, "logo": logo.load(_get_project_dir()), "starred": bool(hidden), "expires_at": link["expires_at"]}
+    return {"kind": "report", **page, "logo": logo.load(_get_project_dir()), "look": looks.company(_get_project_dir()), "starred": bool(hidden), "expires_at": link["expires_at"]}

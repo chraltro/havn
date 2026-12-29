@@ -1,18 +1,24 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import Bars from "../../charts/Bars";
 import Kpi, { kpiText, type KpiConfig } from "../../charts/Kpi";
 import Note from "../../charts/Note";
-import SavedChart, { type SavedConfig } from "../../charts/SavedChart";
+import SavedChart, { displayNames, type SavedConfig } from "../../charts/SavedChart";
 import WidgetChart from "../../charts/WidgetChart";
-import { cellWriter, headingNote, type ColumnFormat } from "../../charts/cellFormat";
+import { tableLook } from "../../charts/tableLook";
+import { cellSize, cellWriter, headingNote, type ColumnFormat } from "../../charts/cellFormat";
 import { ruleStyle, type CellRule } from "../../charts/rules";
 import { surface, unitsNote } from "../../charts/style";
-import { builtLabel, nameOf, readable } from "../../charts/columns";
+import { nameOf, readable } from "../../charts/columns";
 import TimeChart from "../../charts/TimeChart";
 import { periodText, spanText, valueText } from "../../charts/format";
-import { totalOf } from "../../table/totals";
+import { places as placesOf, sizeOf } from "../../charts/rounding";
+import { counted } from "../../table/cellSum";
+import { numbersIn, ofTable, withoutText } from "../../table/differences";
+import { withSums } from "../../table/subtotals";
+import { isCode, totalOf } from "../../table/totals";
+import { plainName } from "../../plainName";
 import { useCopy } from "../context";
-import type { Form, Tile as TileData, TileChange } from "../dashboards";
+import type { Form, Press, Tile as TileData, TileChange } from "../dashboards";
 import { isYesterday, cellUnit, amountIn, cell, dateText, decimals, difference, headingOf, isNumeric, monthsIn, over, percent, sentence, when, whole } from "../format";
 import { ofOne } from "../chartLook";
 import { roundsApart } from "../roundingNote";
@@ -29,7 +35,14 @@ import { openTile } from "./openTile";
 import { pressedOf, wornBy } from "./pressed";
 import TableScroll from "./TableScroll";
 import ToAnswer from "./ToAnswer";
+import { OnPageContext, useOnPage } from "../../charts/onPage";
+import { Marked, MarkContext, type MarkActions } from "../../charts/marks";
+import { doesNotFollow } from "../../relations/why";
+import Slicer from "../../filters/Slicer";
+import { isSet, type Choices } from "../../filters/words";
 import { useNarrow } from "../motion";
+import { PaperContext, type WrittenTable } from "../../print/onPaper";
+import PaperTable from "../../print/PaperTable";
 
 /** What a tile on a big screen tries first. It then shows as many rows as there is height for. */
 const ROWS_LARGE = 12;
@@ -85,6 +98,7 @@ export function changeText(locale: Locale, t: ReturnType<typeof useCopy>["t"], c
         : c.percent !== null
           ? percent(locale, c.percent)
           : `${c.difference > 0 ? "+" : ""}${amountIn(locale, tile.look?.amounts, c.difference, unit)}`;
+  if (c.kind === "beside") return t("tile.change_beside", { change: amount, label: c.label ?? "", value: amountIn(locale, tile.look?.amounts, c.previous, unit) });
   const then =
     c.kind === "last12"
       ? t("tile.last12_before")
@@ -108,38 +122,84 @@ function nearer(table: Table, of?: string): Table {
   const at = table.columns.findIndex((c) => c.name === of);
   if (at <= 2) return table;
   const move = <T,>(row: T[]): T[] => [...row.slice(0, 2), row[at], ...row.slice(2, at), ...row.slice(at + 1)];
-  return { ...table, columns: move(table.columns), rows: table.rows.map(move), ...(table.sums ? { sums: move(table.sums) } : {}) };
+  return { ...table, columns: move(table.columns), rows: table.rows.map(move), ...(table.sums ? { sums: move(table.sums) } : {}), ...(table.totals ? { totals: move(table.totals) } : {}), ...(table.per ? { per: { ...table.per, sums: table.per.sums.map(([v, values]) => [v, move(values)]) } } : {}) };
 }
 
-function SmallTable({ table: given, label, most, measured, plain, config, amounts, of }: { table: Table; label: string; most: number | null; measured?: boolean; plain?: boolean; config?: Record<string, unknown> | null; amounts?: ChartConfig["amounts"]; of?: string }) {
+/** A table for a sheet of paper, written once. */
+function Written({ title, make }: { title: string; make: () => WrittenTable }) {
+  const [table] = useState(make);
+  return <PaperTable table={table} title={title} />;
+}
+
+function SmallTable({ table: given, label, most, measured, plain, config, amounts, of, onOpen }: { table: Table; label: string; most: number | null; measured?: boolean; plain?: boolean; config?: Record<string, unknown> | null; amounts?: ChartConfig["amounts"]; of?: string; onOpen?: (at: { column: string; value: unknown; name: string; also?: { column: string; value: unknown }[] }) => void }) {
   const { locale, t } = useCopy();
+  const paper = useContext(PaperContext);
   const table = useMemo(() => nearer(given, of), [given, of]);
   // Only the number the tile is about is known to be an amount in kroner.
-  const thousands = (c: Column) => amounts === "thousand" && c.name === of;
+  const size = (c: Column) => (c.name !== of ? 1 : sizeOf(amounts));
   const rules = config?.conditionalRules as CellRule[] | undefined;
+  const look = tableLook(config, table.columns.map((c) => c.name), table.rows);
   if (!table.rows.length) return <p className="sv-small">{t("table.empty")}</p>;
+  const codes = table.columns.map((c, j) => isCode(c.name, table.rows.map((r) => r[j])));
   // Written the way somebody has asked for in the engineer view.
   const asked = table.columns.map((c) => (config?.columnFormats as Record<string, ColumnFormat> | undefined)?.[c.name]);
   const ways = asked.map((a) => cellWriter(a, locale, config?.currency as string | undefined));
-  const heads = table.columns.map((c, j) => [asked[j] || thousands(c) ? columnLabel(locale, c.name, c.label) : headingOf(locale, c), headingNote(asked[j], c.label ?? c.name, locale)] as const);
+  const heads = table.columns.map((c, j) => [asked[j]?.name || (asked[j] || size(c) > 1 ? columnLabel(locale, c.name, c.label) : headingOf(locale, c)), headingNote(asked[j], c.label ?? c.name, locale)] as const);
   const shown = few(table.rows, most, undefined, null, measured).items;
-  const places = table.columns.map((c, j) => (thousands(c) ? 0 : decimals(table.rows.map((row) => row[j]), c, amounts !== "ore")));
+  const places = table.columns.map((c, j) => (size(c) > 1 ? placesOf(numbersIn(table.rows, j), null, amounts) : decimals(table.rows.map((row) => row[j]), c, amounts !== "ore")));
   // The sum of some of the rows is not the total.
   const complete = table.rows.length >= (table.row_count ?? 0);
-  const totals = table.sums ?? table.columns.map((c, j) => (complete && isNumeric(c.type) ? totalOf(c.name, table.rows.map((row) => row[j])) : null));
+  const served = (config?.showSummary ? table.totals : null) ?? table.sums;
+  const { totals, without } = served
+    ? { totals: served, without: table.without }
+    : ofTable(table.columns.map((c) => c.name), table.columns.map((c) => c.label), table.rows, table.columns.map((c, j) => isNumeric(c.type) && !codes[j]), table.columns.map((c, j) => (complete && isNumeric(c.type) ? totalOf(c.name, table.rows.map((row) => row[j])) : null)));
   const first = totals.findIndex((v) => v === null);
-  const cutRows = table.row_count > shown.length && [t("table.shown", { shown: shown.length, total: whole(locale, table.row_count) }), table.truncated && t("table.truncated", { total: whole(locale, table.row_count) })].filter(Boolean).join(" ");
+  const names = table.columns.map((c) => c.name);
+  // A number opens its rows where the names and the time in its line say which ones they are.
+  const keys = table.columns.flatMap((c, j) => (isNumeric(c.type) ? [] : [j]));
+  const opens = !!onOpen && !!of && keys.length > 0 && keys.every((j) => !table.columns[j].hidden);
+  const open = (row: any[]) => {
+    const parts = keys.map((j) => ({ column: names[j], value: row[j] }));
+    onOpen!({ ...parts[0], ...(parts.length > 1 && { also: parts.slice(1) }), name: keys.map((j) => cell(locale, row[j], table.columns[j], 0) || t("value.none")).join(", ") });
+  };
+  const sum = (values: (number | null)[], at: number, of: unknown) =>
+    table.columns.map((c, j) => (j === at ? t("table.sum_in", { group: cell(locale, of, c, 0) || t("value.none") }) : values[j] === null || values[j] === undefined ? null : ways[j]?.(values[j]) || cell(locale, values[j], c, places[j], size(c))));
   const summed = !!config?.showSummary || (!!table.sums && !plain);
-  // In thousands, and written another way, a number is not what the rule for amounts says of it.
-  const apart = summed && complete && table.columns.every((c, j) => !asked[j] && !thousands(c)) && roundsApart(table.columns, table.rows, places, true);
+  const column = (name: string) => table.columns[names.indexOf(name)];
+  const left = summed || table.per ? withoutText(summed ? without : table.without, locale, (c) => columnLabel(locale, c, column(c).label), (c, v) => cell(locale, v, column(c), 0)) : "";
+  if (paper)
+    return (
+      <Written
+        title={label}
+        make={() => {
+          const lines = withSums(names, table.rows, table.per) ?? table.rows.map((row, i) => ({ row, i, sum: undefined }));
+          const write = (v: Table["rows"][number][number], c: Column, j: number) => ways[j]?.(v) || cell(locale, v, c, places[j], size(c)) || null;
+          return {
+            head: heads.map(([name, note]) => (note ? `${name} (${note})` : name)),
+            numeric: table.columns.map((c) => isNumeric(c.type)),
+            rows: lines.map(({ row, sum: s }) => (s ? sum(s.values, s.at, s.of) : table.columns.map((c, j) => write(row![j], c, j)))),
+            styles: rules?.length || look || table.per ? lines.map(({ row, i, sum: s }) => table.columns.map((c, j) => (s ? { fontWeight: 600 } : { ...look?.cell(row![j], j, i), ...ruleStyle(rules, [c.name, c.label ?? undefined], row![j]) }))) : undefined,
+            headStyles: look ? table.columns.map((_, j) => look.head(j)) : undefined,
+            size: look?.table?.fontSize,
+            note: left,
+            total: summed ? table.columns.map((c, j) => (totals[j] !== null ? write(totals[j], c, j) ?? "" : j === first ? t("table.sum_of", { count: whole(locale, table.row_count) }) : "")) : null,
+            sums: lines.flatMap(({ sum: s }, i) => (s ? [i] : [])),
+            count: table.row_count,
+          };
+        }}
+      />
+    );
+  const cutRows = table.row_count > shown.length && [t("table.shown", { shown: shown.length, total: whole(locale, table.row_count) }), table.truncated && t("table.truncated", { total: whole(locale, table.row_count) })].filter(Boolean).join(" ");
+  // Written another way, a number is not what the rule for amounts says of it.
+  const apart = summed && complete && !asked.some(Boolean) && roundsApart(table.columns, table.rows, places, true, table.columns.map(size));
   return (
     <>
       <TableScroll label={label} columns={table.columns.length} small fit={measured} note={cutRows}>
-        <table className="sv-table">
+        <table className="sv-table" style={look?.table}>
           <thead>
             <tr>
               {table.columns.map((c, j) => (
-                <th key={c.name} scope="col" className={isNumeric(c.type) ? "sv-num" : undefined} data-main={c.name === of ? "" : undefined}>
+                <th key={c.name} scope="col" style={look?.head(j)} className={isNumeric(c.type) ? "sv-num" : undefined} data-main={c.name === of ? "" : undefined}>
                   {heads[j][0]}
                   {heads[j][1] && ` (${heads[j][1]})`}
                   {c.hidden && <span className="sv-th-note">{t("table.hidden")}</span>}
@@ -148,11 +208,23 @@ function SmallTable({ table: given, label, most, measured, plain, config, amount
             </tr>
           </thead>
           <tbody>
-            {shown.map((row, i) => (
+            {(withSums(names, shown, table.per) ?? shown.map((row, i) => ({ row, i, sum: undefined }))).map(({ row, i, sum: s }) => s ? (
+              <tr key={`sum ${i}`} className="sv-subtotal">
+                {sum(s.values, s.at, s.of).map((text, j) => (
+                  <td key={names[j]} className={isNumeric(table.columns[j].type) ? "sv-num" : undefined} style={look && asked[j]?.align ? { textAlign: asked[j]!.align! } : undefined}>
+                    {text}
+                  </td>
+                ))}
+              </tr>
+            ) : (
               <tr key={i}>
                 {table.columns.map((c, j) => (
-                  <td key={c.name} className={isNumeric(c.type) ? (Number(row[j]) < 0 ? "sv-num sv-minus" : "sv-num") : undefined} style={ruleStyle(rules, [c.name, c.label ?? undefined], row[j])}>
-                    {ways[j]?.(row[j]) || cell(locale, row[j], c, places[j], thousands(c)) || <span className={j === 0 ? "sv-none" : "sv-sr"}>{t("value.none")}</span>}
+                  <td key={c.name} {...counted(c.name, isNumeric(c.type), row[j], codes[j], ways[j] ? cellSize(asked[j]) : size(c))} className={isNumeric(c.type) ? (Number(row[j]) < 0 ? "sv-num sv-minus" : "sv-num") : undefined} style={look ? { ...look.cell(row[j], j, i), ...ruleStyle(rules, [c.name, c.label ?? undefined], row[j]) } : ruleStyle(rules, [c.name, c.label ?? undefined], row[j])}>
+                    {opens && c.name === of && typeof row[j] === "number" ? (
+                      <button type="button" className="sv-cell" aria-label={t("table.open", { value: ways[j]?.(row[j]) || cell(locale, row[j], c, places[j], size(c)) })} onClick={() => open(row)}>
+                        {ways[j]?.(row[j]) || cell(locale, row[j], c, places[j], size(c))}
+                      </button>
+                    ) : ways[j]?.(row[j]) || cell(locale, row[j], c, places[j], size(c)) || <span className={j === 0 ? "sv-none" : "sv-sr"}>{t("value.none")}</span>}
                   </td>
                 ))}
               </tr>
@@ -162,8 +234,8 @@ function SmallTable({ table: given, label, most, measured, plain, config, amount
             <tfoot>
               <tr>
                 {table.columns.map((c, j) => (
-                  <td key={c.name} className={isNumeric(c.type) ? "sv-num" : undefined} data-said={j === first ? "" : undefined}>
-                    {totals[j] !== null ? ways[j]?.(totals[j]) || cell(locale, totals[j], c, places[j], thousands(c)) : j === first ? t("table.sum_of", { count: whole(locale, table.row_count) }) : null}
+                  <td key={c.name} className={isNumeric(c.type) ? "sv-num" : undefined} style={look && asked[j]?.align ? { textAlign: asked[j]!.align! } : undefined} data-said={j === first ? "" : undefined}>
+                    {totals[j] !== null ? ways[j]?.(totals[j]) || cell(locale, totals[j], c, places[j], size(c)) : j === first ? t("table.sum_of", { count: whole(locale, table.row_count) }) : null}
                   </td>
                 ))}
               </tr>
@@ -171,6 +243,7 @@ function SmallTable({ table: given, label, most, measured, plain, config, amount
           )}
         </table>
       </TableScroll>
+      {left && <p className="sv-tile-note">{left}</p>}
       {apart && <p className="sv-tile-note">{t("table.rounded")}</p>}
     </>
   );
@@ -192,7 +265,9 @@ export function useAllChecked(): (tiles: TileData[], others?: { fine: (string | 
     const figures = tiles.filter((x) => x.form !== "text").length + (others?.figures ?? 0);
     if (!fine.length) return null;
     const oldest = fine.filter(Boolean).sort()[0];
-    return oldest ? t(fine.length === figures ? "front.all_checked" : "front.rest_checked", { when: when(locale, oldest) }) : t("trust.checked_only");
+    const some = fine.length * 2 < figures;
+    // "The others are checked" is wrong of one in eleven.
+    return oldest ? t(some ? "front.some_checked" : fine.length === figures ? "front.all_checked" : "front.rest_checked", { when: when(locale, oldest), count: fine.length, all: figures }) : t("trust.checked_only");
   };
 }
 
@@ -204,16 +279,10 @@ export function TrustLine({ tile, quiet }: { tile: TileData; quiet?: boolean }) 
   const { locale, t } = useCopy();
   if (tile.form === "text") return null;
   if (quiet && settled(locale, tile)) return null;
-  if (!tile.trust) {
-    if (tile.source === "answer") return null;
-    return (
-      <p className="sv-line sv-tile-trust">
-        <Mark tone="wait" />
-        <span>{t(tile.source === "metric" ? "tile.unchecked_metric" : "tile.unchecked_sql")}</span>
-      </p>
-    );
-  }
+  if (!tile.trust) return null;
   const { checks, stale, updated_at, refresh } = tile.trust;
+  // That nobody has checked it is said once for the page (PageChecked).
+  if (!checks.length && !refresh.running && !refresh.failed) return null;
   const line = checksLine(locale, checks, stale ? "stale" : "ok", false);
   return (
     <div className="sv-tile-trust">
@@ -248,6 +317,9 @@ const SHORT: Record<string, number> = { progress: 100, bullet: 100, gauge: 190, 
 /** What a chosen height does to the usual one. On a big screen the tile decides. */
 const HEIGHT: Record<string, number> = { low: 0.65, "": 1, high: 1.7 };
 
+/** The least height of a chart in a tile that has a height of its own: it takes the room there is. */
+const LEAST_FIT = 60;
+
 /** What a chosen size does to the figure: the largest can be read across a room. */
 const GROWN: Record<string, number> = { small: 0.75, large: 1.5, huge: 2.4 };
 
@@ -273,8 +345,9 @@ export function timeBeside(locale: Locale, tile: Dated): string | null | undefin
 }
 
 /** What the tile shows: its figure, its chart, or why there is none. */
-export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href }: { tile: TileData; large?: number; rows?: number; said?: string | null; plain?: boolean; href?: string | null }) {
+export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit, href }: { tile: TileData; large?: number; rows?: number; said?: string | null; plain?: boolean; fit?: boolean; href?: string | null }) {
   const { locale, t } = useCopy();
+  const rowsOf = useContext(TileRows);
   const { form, problem } = tile;
   const name = tile.title;
   const narrow = useNarrow();
@@ -292,6 +365,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
     amounts: tile.look?.amounts,
   });
   if (tile.image) return <img className="hv-image" src={tile.image.src} alt={tile.title} style={{ objectFit: tile.image.fit as "contain" }} />;
+  if (tile.filter) return <PageFilter filter={tile.filter} />;
   if (form === "text") return <div className="sv-tile-text"><Note text={tile.text ?? ""} look={tile.note} /></div>;
   if (problem === "few") return <p className="sv-cap">{t("tile.few")}</p>;
   if (problem === "empty" && tile.empty_text) return <p className="sv-cap">{tile.empty_text}</p>;
@@ -303,14 +377,22 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
         <span>{t(PROBLEM[problem])}</span>
       </p>
     );
-  if (tile.source === "sql") return <SqlBody tile={tile} large={large} rows={rows} />;
+  if (tile.source === "sql")
+    return (
+      <>
+        <SqlBody tile={tile} large={large} rows={rows} fit={fit} />
+        {tile.covers && <p className="sv-tile-note">{tile.covers}</p>}
+        <Beside tile={tile} />
+      </>
+    );
 
   const at = timeBeside(locale, tile);
   const figure = tile.value === null || tile.value === undefined ? null : figureOf(locale, tile.value, tile.of);
-  const opening = tile.opening;
+  // Somebody has said that the number is not to stand over the chart, and the names are what it is here.
+  const opening = form === "figure" || tile.look?.showFigure !== false ? tile.opening : null;
   // A chart or a table of the names has their numbers on it: only what stands around them is said.
   const listed = !!opening && (form === "figure" || !!opening.said || (form === "table" && !!plain));
-  const has = !opening && (figure !== null || !!tile.lead);
+  const has = !opening && (figure !== null || !!tile.lead) && (form === "figure" || tile.look?.showFigure !== false);
   const how = tile.look?.amounts;
   const say = (v: number, unit = tile.unit) => amountIn(locale, how, v, unit);
   // Whether to drop a product says more than the sums of its numbers do.
@@ -325,14 +407,14 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
   // With fewer bars than there were, the rest is more than it says.
   const all = drawn?.items.length === bare.length;
   const own = ofOne(tile.look, tile.metric);
-  const grown = (large ? 1 : HEIGHT[tile.height ?? ""]) ?? 1;
-  const height = large ? 120 * large : (plain && narrow ? 160 : 200) * grown;
+  const grown = (large || fit ? 1 : HEIGHT[tile.height ?? ""]) ?? 1;
+  const height = large ? 120 * large : fit ? LEAST_FIT : (plain && narrow ? 160 : 200) * grown;
   // The number of a tile that is a number, as large as somebody has asked for.
   const grownBy = form === "figure" ? GROWN[tile.look?.textSize ?? ""] : undefined;
   const made = tile.made && tile.chart_type === tile.made.chart_type ? tile.made : null;
   const card = made?.widget_type === "kpi" && figure ? kpiText(figure.value, made.config as KpiConfig, locale, (v) => say(v, null)) : null;
   const chart = made?.widget_type === "chart" && made.rows.length ? made : null;
-  const fill = rows === 1 || !OWN_HEIGHT.includes(chart?.chart_type ?? "");
+  const fill = fit || rows === 1 || !OWN_HEIGHT.includes(chart?.chart_type ?? "");
   // These say the number themselves.
   const meter = !!chart && METERS.includes(chart.chart_type ?? "");
   const wordFor = (c: string) => made?.labels?.[c] ?? (form === "table" || tile.metric === c ? columnLabel(locale, c) : c === "previous_period" ? nameOf(c, locale) : c);
@@ -381,68 +463,99 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
           config={chart.config}
           name={name}
           locale={locale}
-          height={leastOf(chart.chart_type ?? "", large, fill) * grown}
+          height={fit ? LEAST_FIT : leastOf(chart.chart_type ?? "", large, fill) * grown}
           fill={fill}
           text={text}
           print={680}
         />
       )}
       {chart && picture && <LeftOut of={picture} />}
-      {!chart && picture && !(listed && plain) && (
-        <Picture
-          picture={drawn ? { ...picture, rows: all ? picture.rows : drawn.items, rest: picture.rest && all, left: all ? picture.left : null, shown: drawn.items.length, ends: drawn.ends } : picture}
-          name={name}
-          look={tile.look}
-          marked={picture.split ? null : marked}
-          height={height}
-          fill={picture.form !== "bars"}
-          text={text}
-          total={tile.lead ? null : totalOfAll(tile.of, tile.value)}
-        />
-      )}
-      {!chart && !picture && (form === "line" || form === "column") && !!tile.points?.length && (
-        <TimeChart
-          points={tile.points}
-          form={form === "line" ? "line" : "columns"}
-          grain={tile.grain}
-          unit={tile.unit}
-          marked={marked}
-          name={name}
-          config={own}
-          against={against}
-          locale={locale}
-          height={height}
-          fill
-          text={text}
-        />
-      )}
-      {!chart && !picture && form === "bars" && bars.length > 0 && !(listed && plain) && (
-        <Bars
-          rows={bars}
-          // Eight times "dager" says no more than once in the figure above.
-          unit={tile.unit === "%" ? "%" : null}
-          name={name}
-          color={Array.isArray(own?.palette) ? own.palette[0] : undefined}
-          colors={tile.look?.seriesColors}
-          losses={tile.look?.losses}
-          lines={tile.look?.referenceLines}
-          textSize={tile.look?.textSize}
-          amounts={how ?? "whole"}
-          adds={tile.adds}
-          whole={tile.whole}
-          locale={locale}
-          note={left}
-        />
-      )}
+      <Marked column={tile.mark_column}>
+        {!chart && picture && !(listed && plain) && (
+          <Picture
+            picture={drawn ? { ...picture, rows: all ? picture.rows : drawn.items, rest: picture.rest && all, left: all ? picture.left : null, shown: drawn.items.length, ends: drawn.ends } : picture}
+            name={name}
+            look={tile.look}
+            marked={picture.split ? null : marked}
+            height={height}
+            fill={picture.form !== "bars"}
+            text={text}
+            total={tile.lead ? null : totalOfAll(tile.of, tile.value)}
+          />
+        )}
+        {!chart && !picture && (form === "line" || form === "column") && !!tile.points?.length && (
+          <TimeChart
+            points={tile.points}
+            form={form === "line" ? "line" : "columns"}
+            grain={tile.grain}
+            unit={tile.unit}
+            marked={marked}
+            name={name}
+            config={own}
+            against={against}
+            locale={locale}
+            height={height}
+            fill
+            text={text}
+          />
+        )}
+        {!chart && !picture && form === "bars" && bars.length > 0 && !(listed && plain) && (
+          <Bars
+            rows={bars}
+            // Eight times "dager" says no more than once in the figure above.
+            unit={tile.unit === "%" ? "%" : null}
+            name={name}
+            color={Array.isArray(own?.palette) ? own.palette[0] : undefined}
+            colors={tile.look?.seriesColors}
+            losses={tile.look?.losses}
+            lines={tile.look?.referenceLines}
+            textSize={tile.look?.textSize}
+            amounts={how ?? "whole"}
+            adds={tile.adds}
+            whole={tile.whole}
+            locale={locale}
+            note={left}
+          />
+        )}
+      </Marked>
       {!chart && form === "table" && tile.table && !(listed && (plain || tile.table.columns.length < 3)) && (
-        <SmallTable table={tile.table} label={name} most={most} measured={!!large} plain={plain} config={made?.config} amounts={how} of={tile.metric} />
+        <SmallTable table={tile.table} label={name} most={most} measured={!!large} plain={plain} config={made?.config} amounts={how} of={tile.metric} onOpen={rowsOf ? (at) => rowsOf(tile, at) : undefined} />
       )}
-      {how === "thousand" && form !== "figure" && <p className="sv-tile-note">{t("tile.in_thousands")}</p>}
+      {(how === "thousand" || how === "million") && form !== "figure" && !(form === "table" && made?.config?.columnFormats) && <p className="sv-tile-note">{t(`tile.in_${how}s`)}</p>}
       {tile.left_out && <p className="sv-tile-note">{tile.left_out}</p>}
       {tile.covers && <p className="sv-tile-note">{tile.covers}</p>}
+      <Beside tile={tile} />
       {tile.unfinished && !(has && tile.so_far) && !["figure", "bars", "pie"].includes(form) && <p className="sv-tile-note">{unfinishedText(locale, tile.unfinished, tile.grain)}</p>}
     </>
   );
+}
+
+/** What the page can do with a filter that stands on it. Without it the tile says what is chosen. */
+export const FilterContext = createContext<{ picked: Record<string, unknown>; set: (column: string, value: unknown) => void; load: (filter: string) => Promise<Choices>; clicks: Press[] } | null>(null);
+
+function PageFilter({ filter }: { filter: NonNullable<TileData["filter"]> }) {
+  const { locale } = useCopy();
+  const page = useContext(FilterContext);
+  const said = page && filter.column in page.picked;
+  return (
+    <Slicer
+      filter={filter}
+      // What was just chosen shows at once.
+      value={said ? page.picked[filter.column] || null : filter.value}
+      unseen={filter.unseen && !said}
+      set={page ? (value) => page.set(filter.column, value) : undefined}
+      load={page ? () => page.load(filter.id) : undefined}
+      locale={locale}
+      named={false}
+    />
+  );
+}
+
+/** What the reader has chosen on the page that this tile does not follow. */
+function Beside({ tile }: { tile: TileData }) {
+  const { locale } = useCopy();
+  if (!tile.unfiltered?.length) return null;
+  return <p className="sv-tile-note">{doesNotFollow(locale, tile.unfiltered, tile.why, readable)}</p>;
 }
 
 /** Which of the names a chart shows, where it has not got all of them. */
@@ -451,16 +564,14 @@ function LeftOut({ of }: { of: PictureData }) {
   return note ? <p className="sv-tile-note">{note}</p> : null;
 }
 
-function SqlBody({ tile, large, rows: room }: { tile: TileData; large: number; rows: number }) {
+function SqlBody({ tile, large, rows: room, fit }: { tile: TileData; large: number; rows: number; fit?: boolean }) {
   const { locale } = useCopy();
   const { result } = tile;
   if (!result) return null;
   const { columns, rows } = result;
   // Nobody here reads `amount_ex_vat_sum`: a column without a name of its own gets readable words.
-  const saved = (tile.config as SavedConfig | null)?._visual;
-  const names = Object.fromEntries(
-    columns.map((c) => [c, saved?.columnDisplayNames?.[c] || (saved?.table ? builtLabel(c, locale) : readable(c))]),
-  );
+  const said = displayNames(columns, tile.config as SavedConfig | null, locale);
+  const names = Object.fromEntries(columns.map((c, i) => [c, plainName(said[i])]));
   const config = { ...tile.config, _visual: { columnDisplayNames: names } };
   if (tile.form === "figure") {
     // Alone, the number stands the way every other figure here does.
@@ -468,7 +579,7 @@ function SqlBody({ tile, large, rows: room }: { tile: TileData; large: number; r
       return <p className="sv-tile-figure">{valueText(locale, rows[0][0])}</p>;
     return <Kpi columns={columns} rows={rows} config={config} locale={locale} />;
   }
-  const fill = room === 1 || !OWN_HEIGHT.includes(tile.chart_type ?? "");
+  const fill = fit || room === 1 || !OWN_HEIGHT.includes(tile.chart_type ?? "");
   if (tile.form === "chart" && rows.length)
     return (
       <SavedChart
@@ -479,7 +590,7 @@ function SqlBody({ tile, large, rows: room }: { tile: TileData; large: number; r
         config={config}
         name={tile.title}
         locale={locale}
-        height={leastOf(tile.chart_type ?? "", large, fill)}
+        height={fit ? LEAST_FIT : leastOf(tile.chart_type ?? "", large, fill)}
         fill={fill || !!large}
         still={!!large}
         text={large ? 20 * large : 12.5}
@@ -497,6 +608,10 @@ function SqlBody({ tile, large, rows: room }: { tile: TileData; large: number; r
         rows: result.rows,
         row_count: result.row_count ?? result.rows.length,
         truncated: result.truncated,
+        sums: result.sums,
+        totals: result.totals,
+        per: result.per,
+        without: result.without,
       }}
     />
   );
@@ -534,6 +649,23 @@ export function PeriodNote({ tile }: { tile: TileData }) {
   );
 }
 
+/**
+ * The dates the numbers of a tile made in the engineer view are of, beside its title as there. Null where the axis or
+ * the page has said them.
+ */
+function datesBeside(locale: Locale, tile: TileData, said?: string | null): string | null {
+  if (tile.source !== "sql" || !tile.in_period || !tile.from || !tile.to || tile.problem) return null;
+  const { rows = [], column_types: types } = tile.result ?? {};
+  if (rows.length > 1 && /^(DATE|TIMESTAMP)/i.test(types?.[0] ?? "")) return null;
+  const dates = spanText(locale, tile.from, tile.to);
+  return dates === said ? null : dates;
+}
+
+/** What the page offers for the marks of a tile, on the card that comes up at a press. */
+/** Opens the rows behind a number in the table of a tile. Without it the numbers are only read. */
+export const TileRows = createContext<((tile: TileData, at: { column: string; value: unknown; name: string; also?: { column: string; value: unknown }[] }) => void) | null>(null);
+export const TileMarks = createContext<((tile: TileData) => MarkActions) | null>(null);
+
 interface Props {
   tile: TileData;
   /** On a big screen: how many pixels one of a 1080 line page is. */
@@ -546,26 +678,37 @@ interface Props {
   plain?: boolean;
   /** The page says once for all its tiles that they are checked. */
   quiet?: boolean;
+  /** The tile has a height of its own: what it shows takes the room there is, and scrolls where that is not enough. */
+  fit?: boolean;
   /** Told when there is not height enough on the big screen for what the tile shows. */
   cramped?: (tile: string) => void;
   children?: ReactNode;
 }
 
 /** One tile as it is read. The title is the link; a click anywhere on the tile that is not on a control follows it too. */
-export default function Tile({ tile, large, said, href, plain, quiet = plain, cramped, children }: Props) {
+export default function Tile({ tile, large, said, href, plain, quiet = plain, fit, cramped, children }: Props) {
   const [body, rows] = useRoom(tile, large, cramped);
+  const offered = useContext(TileMarks);
+  const page = useContext(FilterContext);
+  const here = useOnPage((page?.clicks ?? []).filter((c) => c.widget === tile.id).map((c) => c.value), !!page && (page.clicks.length > 0 || Object.values(page.picked).some(isSet)));
+  const marks = useMemo(() => offered?.(tile) ?? null, [offered, tile]);
   const { locale } = useCopy();
   const state = useMemo(() => (href ? { ...pressedOf(locale, tile, timeBeside(locale, tile)), worn: wornBy(tile) } : null), [href, locale, tile]);
-  const units = unitsNote(tile.made?.config, tile.title, locale);
+  const units = unitsNote(tile.made?.config ?? (tile.form === "table" ? null : (tile.config as ChartConfig | null)), tile.title, locale);
   const named = namesTime(locale, tile) ? tile.title : over(tile.title, tile.time);
+  const dates = datesBeside(locale, tile, said);
   return (
     <article className={`sv-tile${href ? " sv-tile-open" : ""}${tile.note?.plain ? " sv-tile-bare" : ""}`} style={surface(tile.background)} onClick={openTile(href, state)}>
-      {tile.title && <h2>{href ? <Link href={href} state={state}>{named}</Link> : named}{units && <span className="sv-small">{` ${units}`}</span>}</h2>}
+      {tile.title && <h2>{href ? <Link href={href} state={state}>{named}</Link> : named}{units && <span className="sv-small">{` ${units}`}</span>}{dates && <span className="sv-small sv-tile-dates">{` ${dates}`}</span>}</h2>}
       {children}
       {!plain && <PeriodNote tile={tile} />}
       <div ref={body} className="sv-tile-body">
         <ToAnswer href={href} state={state}>
-          <TileBody tile={tile} large={large} rows={rows} said={said} plain={plain} href={href} />
+          <OnPageContext.Provider value={here}>
+            <MarkContext.Provider value={marks}>
+              <TileBody tile={tile} large={large} rows={rows} said={said} plain={plain} fit={fit} href={href} />
+            </MarkContext.Provider>
+          </OnPageContext.Provider>
         </ToAnswer>
       </div>
       <div className="sv-tile-foot">

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import React from "react";
-import { render, screen, act } from "@testing-library/react";
+import { render, screen, act, fireEvent } from "@testing-library/react";
 
 const getStandingStill = vi.fn();
 vi.mock("./api", () => ({ api: { getStandingStill: (...a) => getStandingStill(...a) } }));
@@ -25,5 +25,21 @@ describe("NotScheduled", () => {
     rerender(<NotScheduled dashboardId="d2" />);
     await act(async () => {});
     expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("can be put away for these tables, and is back for others", async () => {
+    const tell = (name) => getStandingStill.mockResolvedValue({ tables: [{ name, script: null }], reads: [name], scheduler_runs: true });
+    tell("gold.a");
+    const { unmount } = render(<NotScheduled dashboardId="d3" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Hide" }));
+    expect(screen.queryByRole("note")).toBeNull();
+    unmount();
+    const again = render(<NotScheduled dashboardId="d3" />);
+    await act(async () => {});
+    expect(screen.queryByRole("note")).toBeNull();
+    again.unmount();
+    tell("gold.b");
+    render(<NotScheduled dashboardId="d3" />);
+    expect((await screen.findByRole("note")).textContent).toContain("gold.b");
   });
 });

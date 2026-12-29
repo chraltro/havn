@@ -11,16 +11,16 @@ export const isCode = (name = "", values: unknown[] = []): boolean => NAMES.test
 /** Whether a name says that its numbers are percentages. */
 export const isShare = (name: string): boolean => SHARES.test(name);
 
-/** What a column of numbers adds up to; nothing for codes, years and percentages, which do not add up to anything. */
-export function totalOf(name: string, values: unknown[]): number | null {
-  if (SHARES.test(name) || isCode(name, values)) return null;
+/** What a column of numbers adds up to; nothing for codes, years and percentages, which do not add up to anything. `how` is what somebody has asked for. */
+export function totalOf(name: string, values: unknown[], how?: string): number | null {
+  if (how ? how !== "sum" && how !== "avg" : SHARES.test(name) || isCode(name, values)) return null;
   let sum = 0;
-  let any = false;
+  let any = 0;
   for (const v of values) {
     if (v === null || v === undefined || v === "" || Number.isNaN(Number(v))) continue;
     sum += Number(v);
-    any = true;
+    any++;
   }
   // 0.1 + 0.2 is 0.3 to the one who reads it.
-  return any ? Number(sum.toPrecision(15)) : null;
+  return any ? Number((how === "avg" ? sum / any : sum).toPrecision(15)) : null;
 }

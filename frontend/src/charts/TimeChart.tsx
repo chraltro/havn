@@ -3,8 +3,10 @@ import { cartesian, fits } from "./Cartesian";
 import type { Along } from "./columns";
 import { periodText, tickText, valueText, axisText, type Locale } from "./format";
 import Frame from "./Frame";
+import { useScale } from "./onPage";
 import type { Input } from "./plot";
-import { amountsOf, exactText, oneColor, textScale, usualText } from "./style";
+import { useDressed } from "./brand";
+import { amountsOf, exactText, oneColor, usualText } from "./style";
 import type { ChartConfig } from "./types";
 import { word } from "./words";
 
@@ -64,9 +66,10 @@ export function everyPeriod(points: Point[], grain?: string | null): Point[] {
 }
 
 /** One series over time, for a page that knows its periods and its unit. */
-export default function TimeChart({ points: given, form, grain, unit, marked, name, config, caption, against, locale, height = 220, fill = false, text: usual = usualText(), print = 680 }: TimeChartProps) {
+export default function TimeChart({ points: given, form, grain, unit, marked, name, config: chosen, caption, against, locale, height = 220, fill = false, text: usual = usualText(), print = 680 }: TimeChartProps) {
+  const config = useDressed(chosen);
   const { start, end } = marked ?? {};
-  const scale = textScale(config?.textSize);
+  const scale = useScale(config?.textSize);
   const text = usual * scale;
   const points = useMemo(() => everyPeriod(given, grain), [given, grain]);
   const input = useMemo<Input>(

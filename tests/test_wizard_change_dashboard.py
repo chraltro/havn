@@ -105,6 +105,34 @@ def test_tiles_are_changed_removed_and_moved_and_the_rest_stays(project, provide
     assert query("SELECT DISTINCT purpose FROM _havn.ai_calls") == [("plan_dashboard",)]
 
 
+def test_the_owners_own_words_stand_on_the_dashboard(project, provider):
+    fake = provider["p"] = Planner(
+        {**reply(tile("t1"), tile("t2")), "texts": [{"id": None, "text": "The margin fell in October.", "before": None}]})
+    with client_for(project) as c:
+        connect_sample(c)
+        d = ready_set(c)
+        was = titles(c, d)
+        body = change(c, d, 'Write "The margin fell in October." at the top')
+        assert proposed(body)[0] == ["Text", "Is added: “The margin fell in October.”. Stands first"]
+        step_to(c, body, "create", expect="dashboard_done")
+        first, *rest = seen(c, d)["tiles"]
+        assert first["text"] == "The margin fell in October." and [t["title"] for t in rest] == was
+        fake.reply = {**reply(tile("t1"), tile("t2"), tile("t3")), "texts": [{"id": "t1", "text": "It rose again.", "before": None}]}
+        body = change(c, d, "Let the text say: It rose again.")
+        assert proposed(body) == [["Text", "Now says “It rose again.”"]]
+        step_to(c, body, "create", expect="dashboard_done")
+        now = seen(c, d)["tiles"]
+        assert now[0]["text"] == "It rose again." and len(now) == len(was) + 1
+    assert "never write in \"note\" that it has not" in prompts.CHANGE_DASHBOARD and fake.planned == []
+
+
+def test_a_text_stands_above_the_tile_it_is_about():
+    d, tiles = board("a", "b", "c")
+    for before, want in (("t2", ["w1", "text1", "w2", "w3"]), ("last", ["w1", "w2", "w3", "text1"]), (None, ["text1", "w1", "w2", "w3"])):
+        change, _, _ = dashboard_change.read_change({**reply(), "texts": [{"text": "x", "before": before}]}, d, tiles, {}, 5, "en")
+        assert change["order"] == want and not dashboard_change.moved(change)
+
+
 def test_a_tile_the_model_does_not_mention_stays(project, provider):
     provider["p"] = Planner(reply(tile("t1", form="line")))
     with client_for(project) as c:
@@ -163,8 +191,9 @@ def test_a_new_number_is_shown_with_how_it_is_calculated_then_made(project, prov
 
 def test_a_tile_that_is_worked_out_in_another_way_keeps_its_name_look_size_and_place(project, provider):
     provider["p"] = Planner(
-        reply(tile("t1"), tile("t3"), {**asked("Revenue per customer from orders?", "wz"), "form": None, "title": "Another name from the model",
-                                       "instead_of": "t2"}, tile("t4")),
+        # Wider than the room beside the first one, it stands under it, as the third.
+        reply(tile("t1"), tile("t2"), {**asked("Revenue per customer from orders?", "wz"), "form": None, "title": "Another name from the model",
+                                       "instead_of": "t3"}, tile("t4")),
         plans={"Revenue per customer from orders?": built_plan()})
     with client_for(project) as c:
         connect_sample(c)
@@ -254,6 +283,8 @@ def test_leaving_it_changes_nothing_and_leads_back(project, provider):
 @pytest.mark.parametrize("raw,said", [
     (reply(), "Write which tile"),
     (reply(tile("t1"), tile("t2"), note="A tile cannot be red."), "A tile cannot be red."),
+    # What only the engineer view has a field for is said with the way there, and never as something havn cannot do.
+    ({**reply(tile("t1"), tile("t2")), "elsewhere": ["tooltip"]}, "You set this yourself in the engineer view: the text at a mark."),
     (reply(tile("t2", form="line")), "cannot be shown the way you asked"),
     (RuntimeError("no such model"), "The dashboard is as it was"),
 ])

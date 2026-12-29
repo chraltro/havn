@@ -39,7 +39,7 @@ export default function useNamedThings(isOpen, onNavigate) {
     const all = (kind, item) => (found[kind] || []).map(item);
     return [
       ...all("dashboards", (d) => ({ id: `dashboard:${d.id}`, name: d.name, secondary: d.description || "dashboard", category: "Dashboards", icon: "DB", open: () => go(dashboardPath(d.id)) })),
-      ...all("reports", (r) => ({ id: `report:${r.id}`, name: r.name, secondary: "report", category: "Reports", icon: "R", open: () => onNavigate(`Reports:open:${r.id}`) })),
+      ...all("reports", (r) => ({ id: `report:${r.id}`, name: r.name, secondary: "subscription", category: "Subscriptions", icon: "R", open: () => onNavigate(`Reports:open:${r.id}`) })),
       ...all("answers", (a) => ({ id: `answer:${a.slug}`, name: a.title, secondary: "opens in the simple view", category: "Answers", icon: "A", open: () => window.location.assign(`/simple/a/${encodeURIComponent(a.slug)}`) })),
       ...all("queries", (q) => ({
         id: `query:${q.name}`, name: q.name, secondary: q.sql.replace(/\s+/g, " ").slice(0, 90), category: "Saved queries", icon: "Q",

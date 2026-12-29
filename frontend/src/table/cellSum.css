@@ -1,0 +1,5 @@
+td[data-chosen] { background-color: color-mix(in srgb, var(--havn-accent) 18%, transparent) !important; }
+.havn-cell-sum { position: fixed; z-index: 1200; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; gap: 2px 16px; max-width: calc(100vw - 32px); padding: 8px 12px; border: 1px solid var(--havn-border-light); border-radius: var(--havn-radius, 6px); background: var(--havn-bg); color: var(--havn-text); font-family: var(--havn-font, inherit); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.havn-cell-sum:empty { display: none; }
+.havn-cell-sum b { font-weight: 600; user-select: all; }
+@media print { .havn-cell-sum { display: none; } td[data-chosen] { background-color: transparent !important; } }

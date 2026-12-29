@@ -12,6 +12,7 @@ const WORDS = {
   period: { nb: "Periode", en: "Period" },
   value: { nb: "Verdi", en: "Value" },
   no_number: { nb: "ingen tall", en: "no number" },
+  key_press: { nb: "Trykk for å skjule eller vise. Trykk to ganger for bare denne.", en: "Press to hide or show. Press twice for this one alone." },
   no_data: { nb: "Ingen data", en: "No data" },
   none_above: { nb: "Ingen av tallene er over null, og bare de kan være deler av en helhet.", en: "None of the numbers is above zero, and only those can be parts of a whole." },
   other: { nb: "Andre", en: "Other" },

@@ -151,6 +151,30 @@ describe("the whole report", () => {
     expect(end.querySelector(".sv-printonly")).toHaveTextContent(/oktober 2026/i);
   });
 
+  it("has key figures from a dashboard side by side, and says once what holds for all of them", async () => {
+    const figure = (slug: string, over: Partial<ReportSection> = {}) =>
+      section(slug, { kind: "tile", metric: undefined, value: null, chart: null, table: null, numbers: null, dated: false, tile: { id: slug, title: slug, source: "metric", form: "figure", value: 5, look: {}, points: [], trust: null, problem: null } as any, ...over });
+    open(ready({ sections: [section("a"), figure("b"), figure("c"), figure("d", { new_page: true })] }));
+    await screen.findByRole("heading", { level: 1 });
+    const together = [...document.querySelectorAll(".sv-figures")];
+    expect(together.map((x) => [...x.querySelectorAll("h2")].map((h) => h.textContent))).toEqual([["2. Kostnader b", "3. Kostnader c"]]);
+    expect(within(together[0] as HTMLElement).getAllByText(/ikke perioden i rapporten/)).toHaveLength(1);
+    expect(document.querySelectorAll(".sv-new-page h2")).toHaveLength(1);
+  });
+
+  it("says once on paper that the checks agree, and leaves out the rows with nothing in them", async () => {
+    const pass = { id: "metric_a", label: "Sum", status: "pass", detail: "" } as any;
+    const warn = { id: "metric_b", label: "Mangler", status: "warn", detail: "Noe mangler" } as any;
+    const zeros = { ...table, rows: [...table.rows, ["A", 0, 0], ["B", 0, null], ["C", 0, 0]], row_count: 5 };
+    open(ready({ sections: [section("a", { checks: [pass], table: zeros }), section("b", { checks: [pass, warn] })] }));
+    await screen.findByRole("heading", { level: 1 });
+    expect([...document.querySelectorAll(".sv-checked")].map((x) => x.classList.contains("sv-noprint"))).toEqual([true, false]);
+    expect(document.querySelector(".sv-about-all .sv-printonly")).toHaveTextContent("Alle kontroller stemmer for del 1.");
+    const rows = [...document.querySelectorAll("#sv-part-1 .sv-short tbody tr")];
+    expect(rows.map((r) => r.classList.contains("sv-noprint"))).toEqual([false, false, true, true, true]);
+    expect(screen.getByText("Ikke skrevet ut: 3 til med 0 i alle kolonner.")).toHaveClass("sv-printonly");
+  });
+
   it("puts what it is at the bottom of every page while it is printed", async () => {
     open(ready({ title: 'A "b" </style>' }));
     await screen.findByRole("heading", { level: 1 });

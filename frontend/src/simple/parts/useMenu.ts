@@ -5,7 +5,7 @@ export function useMenu(open: boolean, setOpen: (open: boolean) => void) {
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!open) return;
-    box.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+    box.current?.querySelector<HTMLElement>("[role^=menuitem]")?.focus();
     const outside = (e: Event) => !box.current?.contains(e.target as Node) && setOpen(false);
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
@@ -20,7 +20,7 @@ export function useMenu(open: boolean, setOpen: (open: boolean) => void) {
     if (e.key === "Tab") setOpen(false);
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     e.preventDefault();
-    const items = [...(box.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
+    const items = [...(box.current?.querySelectorAll<HTMLElement>("[role^=menuitem]") ?? [])];
     const at = items.indexOf(document.activeElement as HTMLElement) + (e.key === "ArrowDown" ? 1 : -1);
     items[(at + items.length) % items.length]?.focus();
   };

@@ -22,6 +22,10 @@ export const TAB_NEEDS = {
   Orchestration: "execute", Git: "write", Reports: "write", "Data Sources": "execute", Ship: "write", Masking: "write",
 };
 
+// What a tab is called where that is not its id. "Reports" are the meeting reports of the simple view.
+const CALLED = { Reports: "Subscriptions" };
+export const tabName = (tab) => CALLED[tab] || tab;
+
 /** Whether ``can`` allows what the page behind ``tab`` is for. */
 export const tabAllowed = (tab, can) => !TAB_NEEDS[tab] || can(TAB_NEEDS[tab]);
 
@@ -117,7 +121,7 @@ const ABOUT = {
   Tables: "browse tables and views, their columns, a sample and a profile",
   DAG: "how the models depend on each other",
   Dashboards: "charts and tiles",
-  Reports: "scheduled reports",
+  Reports: "a dashboard sent by email or Slack on a schedule",
   "Data Sources": "connections to other systems and what they load",
   Quality: "every check with its result: assertions, contracts, unit tests, freshness, profiles, anomalies and schema drift",
   Performance: "slow models and advice",
@@ -139,7 +143,7 @@ export function navigationForAgent() {
   return SECTIONS.map((s) => ({
     name: s.label,
     about: ABOUT[s.id] || "",
-    tabs: s.tabs.map((t) => ({ name: t, about: ABOUT[t] || "" })),
+    tabs: s.tabs.map((t) => ({ name: tabName(t), about: ABOUT[t] || "" })),
   }));
 }
 

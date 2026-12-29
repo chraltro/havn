@@ -28,16 +28,18 @@ export function readingOrder(widgets) {
   return [...widgets].sort((a, b) => at(a).y - at(b).y || at(a).x - at(b).x || (a.sort_order ?? 0) - (b.sort_order ?? 0));
 }
 
-/** Where a new widget of that size stands: beside the last one when there is room, and on a row of its own below otherwise. */
-export function nextPlace(widgets, w, h) {
+/**
+ * Where a new widget of that size stands: on a row of its own below the others, on top of nothing.
+ * A number may stand beside the numbers the page ends with (`beside`).
+ */
+export function nextPlace(widgets, w, h, beside = false) {
   const all = widgets.map(at);
-  const bottom = Math.max(1, ...all.map((p) => p.y + p.h));
-  const last = readingOrder(widgets).at(-1);
-  if (last) {
-    const beside = { x: at(last).x + at(last).w, y: at(last).y, w, h };
-    if (beside.x + w - 1 <= GRID_COLS && !all.some((p) => meet(p, beside))) return beside;
+  const last = beside && readingOrder(widgets).at(-1);
+  if (last?.widget_type === "kpi") {
+    const next = { x: at(last).x + at(last).w, y: at(last).y, w, h };
+    if (next.x + w - 1 <= GRID_COLS && !all.some((p) => meet(p, next))) return next;
   }
-  return { x: 1, y: bottom, w, h };
+  return { x: 1, y: Math.max(1, ...all.map((p) => p.y + p.h)), w, h };
 }
 
 /**

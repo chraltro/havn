@@ -361,3 +361,9 @@ export function trustLine(locale: Locale, line: CheckLine, updated: string | nul
   if (line.tone === "pass") return updated ? tr(locale, "trust.checked", { when: updated }) : tr(locale, "trust.checked_only");
   return updated ? `${line.text} ${tr(locale, "tile.updated", { when: updated })}` : line.text;
 }
+
+/** How many checks of a figure there are when every one of them agrees, and 0 when something has to be said about it. */
+export function agreed(checks: Check[]): number {
+  const said = worthSaying(checks);
+  return said.every((c) => c.status === "pass") ? said.length : 0;
+}

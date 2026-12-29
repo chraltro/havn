@@ -7,7 +7,7 @@ import OutputPanel from "./OutputPanel";
 import OverviewPanel from "./OverviewPanel";
 import HomePanel from "./HomePanel";
 import NavRail from "./NavRail";
-import { SECTIONS, TAB_TO_SECTION, SECTION_DEFAULT, placeForAgent, sectionsFor, tabAllowed } from "./navigation";
+import { SECTIONS, TAB_TO_SECTION, SECTION_DEFAULT, placeForAgent, sectionsFor, tabAllowed, tabName } from "./navigation";
 import RunSummary, { concerns } from "./RunSummary";
 import SessionGate from "./SessionGate";
 import ResizeHandle from "./ResizeHandle";
@@ -19,6 +19,7 @@ import Hint from "./Hint";
 import { useHintTriggerFn } from "./HintSystem";
 import CommandPalette from "./CommandPalette";
 import { useAuth, useCan } from "./AuthContext";
+import CompanyBrand from "./looks/CompanyBrand";
 import { WarehouseProvider, useWarehouse } from "./WarehouseContext";
 import { PipelineProvider, usePipeline } from "./PipelineContext";
 import { isModelFile, isRunnable, modelNameFromPath } from "./modelFiles";
@@ -26,6 +27,7 @@ import { preloadAll, whenIdle, PanelFallback } from "./lazyLoad";
 import { preloadEverything, prepareSection, NewModelDialog, prepareTab, Editor, ShipPanel, DashboardsPage, NotebookPanel, ModelWorkbench, QueryPanel, TablesPanel, ReportsPanel, DataSourcesPanel, DAGPanel, GitReviewsPanel, OrchestrationPanel, SentinelPanel, DiffPanel, DocsPanel, QualityPanel, UnitTestsPanel, PerformancePanel, LivePanel, AskPanel, MaskingPanel, GovernancePanel, WikiPanel, HistoryPanel, ResourcePanel, SettingsPanel, AgentSidebar, ModelNotebookView } from "./shell/pages";
 import { putAway } from "./runCard";
 import { styles } from "./shell/styles";
+import { useCellSum } from "./table/cellSum";
 import "./shell/phone.css";
 import usePhone from "./usePhone";
 import { notifyFilesChanged } from "./filesChanged";
@@ -88,6 +90,7 @@ function AppContent() {
   const setHintTrigger = useHintTriggerFn();
   const { activeTab, setActiveTab, navigateToTab } = useTabNavigation({ setHintTrigger });
 
+  useCellSum();
   const [selectedTable, setSelectedTable] = useState(null);
 
   // Derive active section from active tab
@@ -106,7 +109,7 @@ function AppContent() {
   }, [activeTab, can, setActiveTab, addOutput]);
 
   // Resizable panels
-  const [sidebarWidth, onSidebarResize, onSidebarResizeStart] = useResizable("havn_sidebar_width", 240, 150, 500);
+  const [sidebarWidth, onSidebarResize, onSidebarResizeStart] = useResizable("havn_sidebar_width", window.innerWidth >= 1600 ? 320 : 240, 150, 500);
   const [outputHeight, onOutputResize, onOutputResizeStart] = useResizable("havn_output_height", 80, 40, 500);
   const [outputCollapsed, setOutputCollapsed] = useState(() => localStorage.getItem("havn_output_collapsed") !== "false");
   const toggleOutputCollapsed = useCallback(() => {
@@ -369,7 +372,7 @@ function AppContent() {
                   onFocus={() => prepareTab(tab, can)}
                   style={shownTab === tab ? styles.subTabActive : styles.subTab}
                 >
-                  {tab === "Editor" && dirty ? tab + " *" : tab}
+                  {tab === "Editor" && dirty ? tab + " *" : tabName(tab)}
                 </button>
               ))}
               {phone && shownTab === "Editor" && (
@@ -554,8 +557,6 @@ function AppContent() {
             </div>
           )}
 
-          {!onboardingOpen && <Hint page={activeTab} onNavigate={navigateToTab} />}
-
           {/* Output */}
           {!phone && !outputCollapsed && <ResizeHandle
             direction="vertical"
@@ -568,7 +569,7 @@ function AppContent() {
                 <div style={{ height: 3, background: "var(--havn-accent)", width: `${Math.round(progress * 100)}%`, transition: "width 0.3s ease" }} />
               </div>
             )}
-            <OutputPanel output={output} onClear={clearOutput} height={phone ? null : outputCollapsed ? 28 : outputHeight} onOpenFile={openFileAtLine} running={running} progress={progress} collapsed={outputIsCollapsed} onToggleCollapse={phone ? () => setPhoneOutputOpen((v) => !v) : toggleOutputCollapsed} />
+            <OutputPanel output={output} onClear={clearOutput} height={phone ? null : outputCollapsed ? 28 : outputHeight} onOpenFile={openFileAtLine} running={running} progress={progress} collapsed={outputIsCollapsed} onToggleCollapse={phone ? () => setPhoneOutputOpen((v) => !v) : toggleOutputCollapsed} tip={!onboardingOpen && <Hint page={activeTab} onNavigate={navigateToTab} />} />
           </div>}
         </div>
 
@@ -712,7 +713,7 @@ export default function App() {
   // Embed mode: render only the dashboard with no chrome
   if (isEmbedMode()) {
     return (
-      <SessionGate><WarehouseProvider enabled={isAuthenticated}>
+      <SessionGate><WarehouseProvider enabled={isAuthenticated}><CompanyBrand>
         <div style={{ height: "100vh", background: "var(--havn-bg)", color: "var(--havn-text)", fontFamily: "var(--havn-font)" }}>
           <ErrorBoundary name="Dashboard">
             <Suspense fallback={<PanelFallback fullScreen />}>
@@ -720,17 +721,17 @@ export default function App() {
             </Suspense>
           </ErrorBoundary>
         </div>
-      </WarehouseProvider></SessionGate>
+      </CompanyBrand></WarehouseProvider></SessionGate>
     );
   }
 
   return (
     <SessionGate>
-      <WarehouseProvider enabled={isAuthenticated}>
+      <WarehouseProvider enabled={isAuthenticated}><CompanyBrand>
         <WarehouseConsumerBridge onPipelineComplete={onPipelineComplete}>
           <AppContent />
         </WarehouseConsumerBridge>
-      </WarehouseProvider>
+      </CompanyBrand></WarehouseProvider>
     </SessionGate>
   );
 }

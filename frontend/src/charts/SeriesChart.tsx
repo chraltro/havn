@@ -4,8 +4,10 @@ import type { Along } from "./columns";
 import { periodText, tickText, type Locale } from "./format";
 import type { Left } from "./fold";
 import Frame from "./Frame";
+import { useScale, useSteadyOrder } from "./onPage";
 import type { Input } from "./plot";
-import { coin, colorsOf, slotsOf, numbersOf, restColor, textScale, usualText } from "./style";
+import { useDressed } from "./brand";
+import { coin, colorsOf, slotsOf, numbersOf, restColor, usualText } from "./style";
 import type { ChartConfig } from "./types";
 import { word } from "./words";
 
@@ -46,17 +48,22 @@ export interface SeriesChartProps {
   text?: number;
   print?: number;
   /** Called with the place along the axis that was clicked, as it stands in `rows`. */
-  onPick?: (place: string) => void;
+  onPick?: (place: string, part?: string) => void;
 }
 
 const NOTHING: ChartConfig = {};
 
 /** Several series over time or per name, for a page that knows their units. A panel for each kind of number. */
-export default function SeriesChart({ rows, series, kind, grain, shares, marked, name, config, left, caption, locale, height = 240, fill = false, text: usual = usualText(), print = 680, onPick }: SeriesChartProps) {
+export default function SeriesChart({ rows: asked, series: parts, kind, grain, shares, marked, name, config: given, left, caption, locale, height = 240, fill = false, text: usual = usualText(), print = 680, onPick }: SeriesChartProps) {
   const slots = useRef(new Map<string, number>());
+  const order = useSteadyOrder(parts.map((s) => s.name), parts.find((s) => s.rest)?.name);
+  const [rows, series] = useMemo(
+    () => [asked.map((r) => [r[0], ...order.map((i) => r[i + 1])] as typeof r), order.map((i) => parts[i])],
+    [asked, parts, order],
+  );
   const { start, end } = marked ?? {};
-  const look = config ?? NOTHING;
-  const scale = textScale(look.textSize);
+  const look = useDressed(given) ?? NOTHING;
+  const scale = useScale(look.textSize);
   const text = usual * scale;
   const drawn = useMemo<Series[]>(() => {
     const own = series.filter((s) => !s.rest).map((s) => s.name);
@@ -143,5 +150,5 @@ export default function SeriesChart({ rows, series, kind, grain, shares, marked,
     },
     [input, drawn, series, rows, grain, shares, start, end, locale, look],
   );
-  return <Frame draw={draw} name={name} locale={locale} caption={caption} legend={look.showLegend} height={height} fill={fill} text={text} scale={scale} print={print} onPick={onPick && ((raw) => onPick(String(raw)))} />;
+  return <Frame draw={draw} name={name} locale={locale} caption={caption} legend={look.showLegend} legendAt={look.legendPosition} height={height} fill={fill} text={text} scale={scale} print={print} onPick={onPick && ((raw, part) => onPick(String(raw), part))} />;
 }

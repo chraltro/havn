@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from "react";
+import React, { useCallback, useState, useEffect } from "react";
 import { api } from "./api";
 import { useDashboard } from "./DashboardContext";
 import FocusTrap from "./FocusTrap";
 import ColumnPicker from "./ColumnPicker";
 import { tableInValues, valuesOf } from "./columnChoices";
 import { plainName } from "./plainName";
+import FilterPlace from "./filters/FilterPlace";
 
 const LISTS = ["dropdown", "multi_select"];
 
@@ -26,13 +27,14 @@ const blank = () => ({ id: `filter_${Date.now()}`, label: "", type: "dropdown", 
 /** One nobody has filled in yet is no filter. */
 const filledIn = (filters) => filters.filter((f) => f.column || f.label || f.options_sql);
 
-/** `withNew` opens it with a filter to fill in. */
-export default function DashboardFilterManager({ onClose, withNew, showConfirm }) {
+/** `withNew` opens it with a filter to fill in, and `open` says which one it is opened for. A new one stands on `pageId`. */
+export default function DashboardFilterManager({ onClose, withNew, open, pageId, showConfirm }) {
   const { dashboard, saveDashboard } = useDashboard();
-  const [filters, setFilters] = useState(() => [...(dashboard?.filters || []), ...(withNew ? [blank()] : [])]);
+  const [filters, setFilters] = useState(() => [...(dashboard?.filters || []), ...(withNew ? [{ ...blank(), place: "page", page_id: pageId ?? null }] : [])]);
   const [allColumns, setAllColumns] = useState([]);
   const [used, setUsed] = useState([]);
   const [saving, setSaving] = useState(false);
+  const opened = useCallback((el) => el?.scrollIntoView?.({ block: "nearest" }), []);
   const [saveError, setSaveError] = useState(null);
 
   // Load all warehouse columns for the column picker
@@ -86,7 +88,12 @@ export default function DashboardFilterManager({ onClose, withNew, showConfirm }
     const ok = await saveDashboard({ filters: valid });
     setSaving(false);
     // On failure stay open: closing would throw the edits away.
-    if (ok) onClose();
+    if (ok) {
+      onClose();
+      // One that has just been put on the page stands last on it.
+      const [put] = valid.filter((f) => f.place === "page").slice(-1);
+      if (put) requestAnimationFrame(() => document.querySelector(`[data-filter="${CSS.escape(put.id)}"]`)?.scrollIntoView?.({ block: "center" }));
+    }
     else setSaveError("Filters not saved. Your edits are still here; try again.");
   }
 
@@ -105,7 +112,7 @@ export default function DashboardFilterManager({ onClose, withNew, showConfirm }
   function pickType(index, type) {
     const f = filters[index];
     const table = tableFor(f);
-    updateFilter(index, { type, ...(LISTS.includes(type) && !f.options_sql && table ? { options_sql: valuesOf(table, f.column) } : {}) });
+    updateFilter(index, { type, start: null, ...(LISTS.includes(type) && !f.options_sql && table ? { options_sql: valuesOf(table, f.column) } : {}) });
   }
 
   return (
@@ -131,7 +138,7 @@ export default function DashboardFilterManager({ onClose, withNew, showConfirm }
           )}
 
           {filters.map((f, i) => (
-            <div key={f.id || i} style={st.filterCard}>
+            <div key={f.id || i} ref={f.id === open ? opened : undefined} style={f.id === open ? { ...st.filterCard, borderColor: "var(--havn-accent)" } : st.filterCard}>
               <div style={st.filterRow}>
                 <div style={{ flex: 1 }}>
                   <label style={st.fieldLabel}>Label</label>
@@ -184,6 +191,8 @@ export default function DashboardFilterManager({ onClose, withNew, showConfirm }
                 </div>
               )}
 
+              <FilterPlace filter={f} pageId={pageId} onChange={(changes) => updateFilter(i, changes)} st={st} />
+
               <div style={st.filterActions}>
                 <button style={st.moveBtn} onClick={() => moveFilter(i, -1)} disabled={i === 0} title="Move up">↑</button>
                 <button style={st.moveBtn} onClick={() => moveFilter(i, 1)} disabled={i === filters.length - 1} title="Move down">↓</button>
@@ -219,6 +228,9 @@ const st = {
   input: { width: "100%", padding: "6px 10px", border: "1px solid var(--havn-border)", borderRadius: 5, background: "var(--havn-bg)", color: "var(--havn-text)", fontSize: 13, outline: "none", boxSizing: "border-box" },
   select: { width: "100%", padding: "6px 10px", border: "1px solid var(--havn-border)", borderRadius: 5, background: "var(--havn-bg)", color: "var(--havn-text)", fontSize: 13, outline: "none" },
   hint: { marginTop: 4, fontSize: 12, color: "var(--havn-text-secondary)" },
+  summary: { cursor: "pointer", fontSize: 12, color: "var(--havn-text-secondary)" },
+  follow: { display: "flex", flexDirection: "column", gap: 6, marginTop: 6, maxHeight: 180, overflow: "auto" },
+  follows: { display: "flex", alignItems: "center", gap: 8, fontSize: 13 },
   link: { background: "none", border: "none", padding: 0, font: "inherit", color: "var(--havn-accent)", cursor: "pointer", textAlign: "left" },
   filterActions: { display: "flex", gap: 6, marginTop: 8, justifyContent: "flex-end" },
   moveBtn: { background: "none", border: "1px solid var(--havn-border)", borderRadius: 4, color: "var(--havn-text-secondary)", cursor: "pointer", padding: "2px 8px", fontSize: 13 },

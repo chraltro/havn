@@ -1,6 +1,15 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 
+/** How a currency is written beside an amount: "kr" for NOK. */
+export function symbolOf(currency) {
+  try {
+    return new Intl.NumberFormat("en", { style: "currency", currency, currencyDisplay: "narrowSymbol" }).formatToParts(0).find((p) => p.type === "currency").value;
+  } catch {
+    return "";
+  }
+}
+
 /** The currency of the project's amounts, or null while nobody has said and the accounts do not say. */
 export function useProjectCurrency() {
   const [currency, setCurrency] = useState(null);

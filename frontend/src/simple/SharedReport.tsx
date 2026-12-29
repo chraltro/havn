@@ -3,6 +3,7 @@ import Waiting from "../Waiting";
 import { useAgain } from "./useAgain";
 import { BarContext, LocaleContext, useCopy } from "./context";
 import { useCopiedNumbers } from "./copiedNumbers";
+import { useCellSum } from "../table/cellSum";
 import { dateText } from "./format";
 import ActionBar from "./parts/ActionBar";
 import Button from "./parts/Button";
@@ -100,6 +101,7 @@ export default function SharedReport({ shareKey }: { shareKey: string }) {
   useTextSizes();
   useZoom();
   useCopiedNumbers();
+  useCellSum();
 
   // The report's own language, once there is one; until then the browser's.
   const locale: Locale = report?.locale ?? OWN;

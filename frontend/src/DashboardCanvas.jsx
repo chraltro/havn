@@ -6,17 +6,30 @@ import { api } from "./api";
 import { useCan } from "./AuthContext";
 import { datesOf } from "./chosenPeriod";
 import { useDashboard } from "./DashboardContext";
+import DashboardChecked from "./DashboardChecked";
 import DashboardWidget from "./DashboardWidget";
 import DashboardFilterManager from "./DashboardFilterManager";
-import DashboardFilterBar from "./DashboardFilterBar";
+import DashboardFilterBar, { SavedViews } from "./DashboardFilterBar";
 import NotScheduled from "./NotScheduled";
 import WidgetIcon from "./WidgetIcon";
 import ShareDialog from "./ShareDialog";
+import RelationsDialog from "./relations/RelationsDialog";
 import CopyLook from "./CopyLook";
 import FocusTrap from "./FocusTrap";
 import ViewAsDialog, { useMayViewAs } from "./ViewAsDialog";
+import { asChosen } from "./filterAddress";
+import { filterOf } from "./filters/onPage";
+import { CHART_TYPES } from "./charts/types";
 import { SimpleDashboardLink, useSimpleViewEnabled } from "./shell/SimpleViewLink";
 import { GAP, GRID_COLS, MIN_H, MIN_W, PADDING, ROW_HEIGHT, at, nextPlace, placed, readingOrder } from "./gridLayout";
+import { useStanding } from "./dashboardPlaces";
+import { usePaper } from "./print/Paper";
+import { engineerBoard } from "./print/engineerBoard";
+import { BrandContext } from "./charts/brand";
+import { LocaleContext } from "./simple/context";
+import ThemePanel from "./simple/parts/ThemePanel";
+import "./looks/looks.css";
+import { THEMES, themed } from "./simple/themes";
 import { isLinked, widgetName } from "./widgetSource";
 import { clockText } from "./timeAgo";
 
@@ -85,6 +98,12 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
     redo,
     canUndo,
     canRedo,
+    undoWhat,
+    redoWhat,
+    deletePage: dropPage,
+    globalFilters,
+    crossFilters,
+    parameters,
     saving,
     lastSavedAt,
   } = useDashboard();
@@ -102,6 +121,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
   const [showSettings, setShowSettings] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showShareDialog, setShowShareDialog] = useState(false);
+  const [relationsWhy, setRelationsWhy] = useState(null); // open when it is text: why somebody came, or nothing
   const [temporalColumns, setTemporalColumns] = useState([]);
   const [tablesRead, setTablesRead] = useState([]);
   const [activePageId, setActivePageId] = useState(null);
@@ -152,7 +172,11 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
     }
   }, [dashboard?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const allWidgets = dashboard?.widgets || [];
+  const pageColour = dashboard?.theme?.background ?? THEMES[dashboard?.theme?.name]?.background ?? dashboard?.theme?.base?.background;
+  const flowing = dashboard?.arranged === false;
+  const allWidgets = useStanding(dashboard, pages);
+  const [paper, print] = usePaper("en", () => dashboard && allWidgets.length > 0 && engineerBoard({ dashboard, standing: allWidgets, pages, open: currentPageId, widgetData, filters: globalFilters, parameters, clicks: crossFilters }));
+  const astray = (dashboard?.widgets || []).filter((w) => dashboard.on_no_page?.includes(w.id));
   // Filter widgets to only show those on the active page
   const widgets = allWidgets.filter(w => {
     const wPage = w.config?.page_id;
@@ -294,18 +318,31 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
   async function deletePage(pageId) {
     if (pages.length <= 1) return; // can't delete last page
     const page = pages.find(p => p.id === pageId);
-    // The page's widgets are not deleted with it: they stay on the dashboard,
-    // but no page shows them any more. Say so before going ahead.
-    const hidden = allWidgets.filter(w => w.config?.page_id === pageId).length;
+    const on = allWidgets.filter(w => (w.config?.page_id || pages[0].id) === pageId).length;
     const ok = await confirmDanger(
       "Delete Page",
       `Delete the page "${page?.name || "Untitled"}"?` +
-        (hidden > 0 ? ` Its ${hidden} widget${hidden === 1 ? "" : "s"} will no longer be shown on any page (Undo brings the page back).` : ""),
+        (on > 0 ? ` ${on === 1 ? "The widget on it goes" : `The ${on} widgets on it go`} with it. Undo brings everything back.` : " Undo brings it back."),
     );
     if (!ok) return;
-    const newPages = pages.filter(p => p.id !== pageId);
-    const saved = await saveDashboard({ settings: { ...(dashboard.settings || {}), pages: newPages } });
-    if (saved && currentPageId === pageId) setActivePageId(newPages[0]?.id);
+    if ((await dropPage(pageId)) && currentPageId === pageId) setActivePageId(pages.find(p => p.id !== pageId)?.id);
+  }
+
+  /** Widgets whose page is gone, onto the open one: under what is there. */
+  async function takeIn() {
+    const stand = [...widgets];
+    for (const w of astray) {
+      const { w: across, h } = at(w);
+      const position = nextPlace(stand, across, h);
+      stand.push({ ...w, position });
+      await updateWidget(w.id, { config: { ...(w.config || {}), page_id: currentPageId }, position });
+    }
+  }
+
+  async function dropAstray() {
+    const n = astray.length;
+    if (!(await confirmDanger("Delete Widgets", `Delete ${n === 1 ? "the widget that stands" : `the ${n} widgets that stand`} on no page? You can bring ${n === 1 ? "it" : "them"} back with Undo.`))) return;
+    for (const w of astray) await removeWidget(w.id);
   }
 
   // Name editing
@@ -323,27 +360,26 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
 
   // Add new widget — opens editor with optional preset
   function handleAddWidget(preset) {
+    const sizes = { kpi: [6, 4], text: [24, 3], image: [8, 5], divider: [24, 1] };
+    const [w, h] = sizes[preset] ?? [24, 6];
+    const kinds = { kpi: "kpi", table: "table", text: "text", image: "image", divider: "divider" };
+    const { bgColor, ...charts } = dashboard.look || {};
+    // It looks like the others from the start.
+    const look = preset === "image" || preset === "divider" ? {} : { ...(bgColor && { bgColor }), ...(preset !== "text" && charts) };
     const defaults = {
-      widget_type: "chart",
-      chart_type: "bar",
+      widget_type: kinds[preset] ?? "chart",
+      chart_type: kinds[preset] ? null : preset || "bar",
       title: "",
       sql_query: "",
-      config: { page_id: currentPageId },
-      position: nextPlace(widgets, 8, 4),
+      config: { page_id: currentPageId, ...look },
+      position: nextPlace(widgets, w, h, preset === "kpi"),
       filters: [],
       cache_ttl: 0,
       sort_order: widgets.length,
       _fromVisual: true,
+      // Chosen in the menu, so it stays that, whatever suits the numbers.
+      _picked: !!preset && !kinds[preset],
     };
-
-    // Apply preset overrides
-    if (preset === "kpi") Object.assign(defaults, { widget_type: "kpi", chart_type: null, position: nextPlace(widgets, 6, 3) });
-    else if (preset === "table") Object.assign(defaults, { widget_type: "table", chart_type: null, position: nextPlace(widgets, 12, 5) });
-    else if (preset === "text") Object.assign(defaults, { widget_type: "text", chart_type: null, position: nextPlace(widgets, 6, 3) });
-    else if (preset === "line") Object.assign(defaults, { chart_type: "line", position: nextPlace(widgets, 12, 5) });
-    else if (preset === "bar") Object.assign(defaults, { chart_type: "bar", position: nextPlace(widgets, 8, 4) });
-    else if (preset === "image") Object.assign(defaults, { widget_type: "image", chart_type: null, position: nextPlace(widgets, 8, 4) });
-    else if (preset === "divider") Object.assign(defaults, { widget_type: "divider", chart_type: null, position: nextPlace(widgets, 24, 1) });
 
     if (onEditWidget) onEditWidget(defaults);
   }
@@ -358,7 +394,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
       source: widget.source || "sql",
       source_ref: widget.source_ref ?? null,
       config: widget.config || {},
-      position: nextPlace(widgets, widget.position?.w || 8, widget.position?.h || 4),
+      position: nextPlace(widgets, widget.position?.w || 8, widget.position?.h || 4, widget.widget_type === "kpi"),
       filters: widget.filters || [],
       cache_ttl: widget.cache_ttl || 0,
       sort_order: widgets.length,
@@ -367,10 +403,10 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
 
   // Delete widget with confirmation
   async function handleDelete(widget) {
-    const ok = await confirmDanger(
-      "Delete Widget",
-      `Delete "${widgetName(widget, widgetData?.[widget.id]?.tile?.title)}"? You can bring it back with Undo.`,
-    );
+    const filter = filterOf(widget, dashboard.filters);
+    const ok = filter
+      ? await confirmDanger("Take the filter off the page", `Take "${widget.title || filter.label}" off the page? The filter goes back to the strip at the top.`)
+      : await confirmDanger("Delete Widget", `Delete "${widgetName(widget, widgetData?.[widget.id]?.tile?.title)}"? You can bring it back with Undo.${widget.source === "answer" ? " The saved answer it shows, with its tables and its metric, is not deleted: that is done on the answer's own page in the simple view." : ""}`);
     if (!ok) return;
     await removeWidget(widget.id);
   }
@@ -421,7 +457,11 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
     async function onUp() {
       setGesture(null);
       // What was dragged stays where it was dropped while it is being saved.
-      if (changed.length) await updatePositions(changed);
+      if (changed.length) {
+        const to = new Map(changed.map((p) => [p.id, p.position]));
+        // The first one moved by hand: from now on all of them stand where they stood on the screen.
+        await updatePositions(flowing ? allWidgets.map((w) => ({ id: w.id, position: to.get(w.id) ?? w.position })) : changed);
+      }
       setLocalPositions({});
     }
 
@@ -450,17 +490,19 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
       document.removeEventListener("pointercancel", cancel);
       document.removeEventListener("keydown", onKey, true);
     };
-  }, [gesture, updatePositions]);
+  }, [gesture, updatePositions]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!dashboard) return null;
 
   return (
+    <BrandContext.Provider value={dashboard.theme?.base ?? null}>
     <div
       // Embed mode stays in the page flow: pinned over the whole window it
       // covered the filter bar rendered above it.
       style={{ ...st.outer, ...(isFullscreen ? st.fullscreen : {}) }}
       {...(dashboard?.settings?.darkMode ? { "data-havn-dark": "true" } : {})}
     >
+      {paper}
       {/* Toolbar — hidden in embed mode */}
       {!embedMode && <div className="havn-dash-toolbar" style={st.toolbar}>
         <div style={st.toolbarLeft}>
@@ -514,6 +556,8 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
             </select>
           )}
 
+          {(dashboard.widgets || []).length > 0 && <SavedViews showConfirm={showConfirm} buttonStyle={st.toolBtn} />}
+
           {/* Undo/Redo */}
           {editMode && (
             <>
@@ -521,7 +565,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
                 style={{ ...st.toolBtn, ...(canUndo ? {} : st.toolBtnDisabled) }}
                 onClick={undo}
                 disabled={!canUndo}
-                title="Undo (Ctrl+Z)"
+                title={undoWhat ? `Undo: ${undoWhat} (Ctrl+Z)` : "Undo (Ctrl+Z)"}
               >
                 ↶
               </button>
@@ -529,7 +573,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
                 style={{ ...st.toolBtn, ...(canRedo ? {} : st.toolBtnDisabled) }}
                 onClick={redo}
                 disabled={!canRedo}
-                title="Redo (Ctrl+Shift+Z)"
+                title={redoWhat ? `Redo: ${redoWhat} (Ctrl+Shift+Z)` : "Redo (Ctrl+Shift+Z)"}
               >
                 ↷
               </button>
@@ -553,12 +597,12 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
 
 
           {simpleView && ownPlaces && (
-            <span style={{ fontSize: 12, color: "var(--havn-text-secondary)", whiteSpace: "nowrap" }} title="Somebody has moved something in the simple view, so things lie differently there. What is on it is the same. Moves here are not seen there until the places from here are chosen in the simple view, under Change.">
+            <span style={{ fontSize: 12, color: "var(--havn-text-secondary)", whiteSpace: "nowrap" }} title="The simple view has an arrangement of its own for this dashboard. What is on it is the same. To have one arrangement again, turn off Own arrangement in the simple view there, under More.">
               Arranged differently there
             </span>
           )}
           {simpleView && !dashboard.is_template && (
-            <SimpleDashboardLink id={dashboard.id} className="havn-tool-link" style={{ ...st.toolBtn, textDecoration: "none", display: "inline-flex", alignItems: "center", whiteSpace: "nowrap" }} />
+            <SimpleDashboardLink id={dashboard.id} filters={asChosen(globalFilters, dashboard.starts)} className="havn-tool-link" style={{ ...st.toolBtn, textDecoration: "none", display: "inline-flex", alignItems: "center", whiteSpace: "nowrap" }} />
           )}
 
           {/* What is used now and then: one menu, so the row stays short. */}
@@ -598,11 +642,16 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
                   </>
                 )}
                 {canWrite && (
+                  <MenuItem onClick={() => { setShowMoreMenu(false); setRelationsWhy(""); }} title="What lets a press in one chart reach the charts on other tables">Relations</MenuItem>
+                )}
+                {canWrite && (
                   <MenuItem onClick={() => { setShowMoreMenu(false); setShowShareDialog(true); }} title="Publish, share links, embed and scheduled reports">Share</MenuItem>
                 )}
+                {!dashboard.is_template && <DashboardChecked dashboardId={dashboard.id} canWrite={canWrite} Item={MenuItem} />}
                 {simpleView && mayViewAs && (
                   <MenuItem onClick={() => { setShowMoreMenu(false); setShowViewAs(true); }} title="See this dashboard as a reader sees it">View as...</MenuItem>
                 )}
+                {allWidgets.length > 0 && <MenuItem onClick={() => { setShowMoreMenu(false); print(); }} title="The dashboard on paper or as a PDF, as it looks here (Ctrl+P)">Print or save as PDF</MenuItem>}
                 <MenuItem onClick={() => { setShowMoreMenu(false); toggleFullscreen(); }} title="Fullscreen (F)">{isFullscreen ? "Leave fullscreen" : "Fullscreen"}</MenuItem>
               </div>
             )}
@@ -614,7 +663,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
 
       {/* Under the title, on the page and in full screen. */}
       <div style={st.filterBar}>
-        <DashboardFilterBar showConfirm={showConfirm} />
+        <DashboardFilterBar />
       </div>
 
       {/* Page tab bar */}
@@ -673,6 +722,18 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
         </div>
       )}
 
+      {astray.length > 0 && (
+        <div role="status" style={st.astray}>
+          <span>{astray.length === 1 ? "1 widget stands on no page, so nobody sees it." : `${astray.length} widgets stand on no page, so nobody sees them.`}</span>
+          {canWrite && (
+            <>
+              <button style={st.toolBtn} onClick={takeIn}>Put on this page</button>
+              <button style={st.toolBtn} onClick={dropAstray}>Delete</button>
+            </>
+          )}
+        </div>
+      )}
+
       {/* Canvas Grid */}
       <div
         ref={gridRef}
@@ -681,7 +742,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
           ...st.grid,
           gridTemplateColumns: `repeat(${narrow ? 1 : GRID_COLS}, minmax(0, 1fr))`,
           ...(editMode ? { ...st.gridEdit, userSelect: "none" } : {}),
-          background: dashboard?.settings?.canvasBgColor || undefined,
+          ...themed(dashboard?.theme),
         }}
       >
         {(narrow ? readingOrder(widgets) : widgets).map(w => {
@@ -690,6 +751,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
             <div
               key={w.id}
               data-widget-id={w.id}
+              data-filter={w.widget_type === "filter" ? w.config?.filter : undefined}
               style={{
                 gridColumn: narrow ? "1 / -1" : `${pos.x} / span ${Math.min(pos.w, GRID_COLS)}`,
                 // Stacked, a widget still spans its height in grid rows: a
@@ -709,6 +771,9 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
                 onEdit={() => onEditWidget?.(w)}
                 onDuplicate={() => handleDuplicate(w)}
                 onCopyLook={() => setLookOf(w.id)}
+                pages={pages.filter((p) => p.id !== currentPageId)}
+                onPage={setActivePageId}
+                onRelations={canWrite ? setRelationsWhy : undefined}
                 onDelete={() => handleDelete(w)}
                 onMoveStart={narrow || w.config?.locked ? undefined : (e) => start("move", e, w)}
                 style={{ height: "100%" }}
@@ -780,7 +845,7 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
 
       {/* Filter manager modal */}
       {showFilterManager && (
-        <DashboardFilterManager withNew={showFilterManager === "new"} showConfirm={showConfirm} onClose={() => setShowFilterManager(false)} />
+        <DashboardFilterManager withNew={showFilterManager === "new"} pageId={currentPageId} showConfirm={showConfirm} onClose={() => setShowFilterManager(false)} />
       )}
 
       {/* Settings panel */}
@@ -807,23 +872,14 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
                 onSave={(description) => saveDashboard({ description })}
                 placeholder="What does this dashboard show?" />
 
-              <label style={st.settingsLabel}>Canvas color</label>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <PickedColor
-                  aria-label="Canvas color"
-                  value={dashboard?.settings?.canvasBgColor || "#1e1e2e"}
-                  style={{ width: 36, height: 32, border: "1px solid var(--havn-border)", borderRadius: 4, padding: 1, cursor: "pointer", background: "none" }}
-                  onSave={(canvasBgColor) => saveDashboard({ settings: { ...dashboard.settings, canvasBgColor } })}
+              <span style={st.settingsLabel}>Look</span>
+              <LocaleContext.Provider value="en">
+                <ThemePanel
+                  full
+                  theme={dashboard?.theme ?? null}
+                  change={(theme) => saveDashboard({ settings: { ...dashboard.settings, canvasBgColor: undefined, theme: Object.values(theme).some(Boolean) ? theme : null } })}
                 />
-                {dashboard?.settings?.canvasBgColor && (
-                  <button
-                    style={{ background: "none", border: "1px solid var(--havn-border)", color: "var(--havn-text-secondary)", cursor: "pointer", padding: "4px 8px", borderRadius: 4, fontSize: 11 }}
-                    onClick={() => saveDashboard({ settings: { ...dashboard.settings, canvasBgColor: undefined } })}
-                  >
-                    Reset
-                  </button>
-                )}
-              </div>
+              </LocaleContext.Provider>
 
               <label style={{ ...st.settingsLabel, marginTop: 12, display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
                 <input
@@ -833,6 +889,16 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
                   style={{ accentColor: "var(--havn-accent)" }}
                 />
                 Dark mode
+              </label>
+
+              <label style={{ ...st.settingsLabel, marginTop: 12, display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={!!dashboard?.settings?.showFooters}
+                  onChange={(e) => saveDashboard({ settings: { ...dashboard.settings, showFooters: e.target.checked || undefined } })}
+                  style={{ accentColor: "var(--havn-accent)" }}
+                />
+                Rows and time under each card
               </label>
 
               {simpleView && !dashboard.is_template && (
@@ -881,12 +947,16 @@ export default function DashboardCanvas({ onBack, onEditWidget, showConfirm, emb
         </FocusTrap>
       )}
 
+      {relationsWhy !== null && (
+        <RelationsDialog why={relationsWhy} onChange={() => refreshAll()} onClose={() => setRelationsWhy(null)} />
+      )}
       {/* Share: published links, embed snippet, reports */}
       {showShareDialog && (
         <ShareDialog dashboard={dashboard} onClose={() => setShowShareDialog(false)} />
       )}
       {showViewAs && <ViewAsDialog dashboard={dashboard} onClose={() => setShowViewAs(false)} />}
     </div>
+    </BrandContext.Provider>
   );
 }
 
@@ -909,22 +979,6 @@ function TypedField({ as: As = "input", value, required, onSave, ...rest }) {
       onKeyDown={(e) => { if (e.key === "Enter" && As === "input") e.currentTarget.blur(); }}
     />
   );
-}
-
-/** A colour that is saved when the picker is closed, not at every point the pointer passes in it. */
-function PickedColor({ value, onSave, ...rest }) {
-  const [picked, setPicked] = useState(value);
-  const ref = useRef(null);
-  const saveRef = useRef(onSave);
-  saveRef.current = onSave;
-  useEffect(() => setPicked(value), [value]);
-  useEffect(() => {
-    const input = ref.current;
-    const done = () => saveRef.current(input.value);
-    input.addEventListener("change", done);
-    return () => input.removeEventListener("change", done);
-  }, []);
-  return <input type="color" ref={ref} {...rest} value={picked} onChange={(e) => setPicked(e.target.value)} />;
 }
 
 function MenuItem({ onClick, title, children }) {
@@ -973,6 +1027,7 @@ function PageContextMenu({ x, y, onRename, onDelete, onClose }) {
 // Quick-add widget menu
 function AddWidgetMenu({ onAdd }) {
   const [open, setOpen] = useState(false);
+  const [charts, setCharts] = useState(false);
   const ref = useRef(null);
   useDismiss(open, () => setOpen(false), [ref]);
 
@@ -980,24 +1035,28 @@ function AddWidgetMenu({ onAdd }) {
     { id: null, label: "Custom", desc: "Full visual builder" },
     { id: "bar", label: "Bar Chart", desc: "Compare categories" },
     { id: "line", label: "Time Series", desc: "Trend over time" },
+    { id: "charts", label: "Other charts", desc: "Pie, combo, waterfall, gauge and more" },
     { id: "kpi", label: "KPI Card", desc: "Big number + delta" },
     { id: "table", label: "Data Table", desc: "Rows and columns" },
     { id: "text", label: "Text Note", desc: "Markdown content" },
     { id: "image", label: "Image", desc: "Embed an image" },
     { id: "divider", label: "Divider", desc: "Horizontal separator" },
-    { id: "filter", label: "Filter", desc: "For the whole dashboard, under its title" },
+    { id: "filter", label: "Filter", desc: "On the page, or in the strip under the title" },
   ];
 
   return (
     <div ref={ref} style={{ position: "relative" }}>
-      <button style={st.addBtn} onClick={() => setOpen(!open)}>
+      <button style={st.addBtn} onClick={() => (setOpen(!open), setCharts(false))}>
         + Add widget
       </button>
       {open && (
         <div className="havn-menu" style={st.addMenu}>
-          {templates.map(t => (
+          {charts && CHART_TYPES.filter((t) => t.id !== "bar" && t.id !== "line").map((t) => (
+            <button key={t.id} style={st.addMenuChart} title={t.desc} onClick={() => { setOpen(false); onAdd(t.id); }}>{t.label}</button>
+          ))}
+          {!charts && templates.map(t => (
             <button key={t.id || "custom"} style={st.addMenuItem}
-              onClick={() => { setOpen(false); onAdd(t.id); }}
+              onClick={() => { if (t.id === "charts") return setCharts(true); setOpen(false); onAdd(t.id); }}
               onMouseEnter={(e) => e.currentTarget.style.background = "var(--havn-bg-secondary, rgba(128,128,128,0.1))"}
               onMouseLeave={(e) => e.currentTarget.style.background = "none"}>
               <span style={st.addMenuIcon}><WidgetIcon of={t.id || "custom"} /></span>
@@ -1015,6 +1074,7 @@ function AddWidgetMenu({ onAdd }) {
 }
 
 const st = {
+  addMenuChart: { display: "inline-block", width: "50%", padding: "6px 12px", border: "none", borderRadius: 6, background: "none", color: "var(--havn-text)", font: "inherit", fontSize: 13, textAlign: "left", cursor: "pointer" },
   // A flex child of the column that holds the filter bar above it; the
   // height:100% only applies where the parent is not a flex column.
   outer: {
@@ -1239,6 +1299,7 @@ const st = {
   addMenuNote: { margin: 0, padding: "8px 12px", borderTop: "1px solid var(--havn-border)", fontSize: 11, lineHeight: 1.4, color: "var(--havn-text-secondary)", maxWidth: 220 },
   addMenuDesc: { fontSize: 11, color: "var(--havn-text-secondary)", marginTop: 1 },
   filterBar: { flexShrink: 0 },
+  astray: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, flexShrink: 0, padding: "6px 16px", borderBottom: "1px solid var(--havn-border)", fontSize: 13, color: "var(--havn-text)" },
   settingsOverlay: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 10000 },
   settingsPanel: { background: "var(--havn-bg)", border: "1px solid var(--havn-border)", borderRadius: 12, width: 420, maxWidth: "90vw" },
   settingsHeader: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 20px", borderBottom: "1px solid var(--havn-border)" },

@@ -67,6 +67,10 @@ class GovernanceError(MaskedColumnAccessError):
     """
 
 
+class NotPlanned(GovernanceError):
+    """The query reads a governed table and does not plan at all: a column that is not there, or a mistake in the SQL."""
+
+
 # Table functions that read storage-level statistics (per-segment min/max
 # values), which would expose a masked column's values or a filtered
 # table's rows without scanning it.
@@ -703,7 +707,7 @@ def verify_plan(
             said = re.split(r"\n+LINE \d+: ", str(e), maxsplit=1)[0].rstrip()
             if re.search(r'column (named )?"rowid"', said):
                 _refuse("rowid is not there on a table with a mask or a row policy. Use a column of the table.")
-            raise GovernanceError(f"Query could not be verified for governance: {said}") from None
+            raise NotPlanned(f"Query could not be verified for governance: {said}") from None
         return
     allowed = allowed_scans(tree, catalog, skip) if tree is not None else Counter()
     for fq, count in scans.items():

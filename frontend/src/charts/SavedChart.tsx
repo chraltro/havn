@@ -12,6 +12,7 @@ export interface SavedConfig extends ChartConfig {
   columnEncoding?: { x?: string; y?: string; color?: string; size?: string } | null;
   nullHandling?: string | null;
   /** `table` is there for a widget made in the builder: its columns have the builder's names. */
+  columnFormats?: Record<string, { name?: string | null }> | null;
   _visual?: { columnDisplayNames?: Record<string, string> | null; table?: unknown; readAs?: Record<string, string> | null } | null;
 }
 
@@ -32,7 +33,7 @@ function wholeOf(columns: string[], rows: Row[], adds: string[]): number | null 
 
 /** What each column is called on the page: the name someone gave it, else readable words for a builder's column. */
 export const displayNames = (columns: string[], config?: SavedConfig | null, locale: Locale = "en"): string[] =>
-  columns.map((c) => config?._visual?.columnDisplayNames?.[c] || (config?._visual?.table ? builtLabel(c, locale) : c));
+  columns.map((c) => config?.columnFormats?.[c]?.name || config?._visual?.columnDisplayNames?.[c] || (config?._visual?.table ? builtLabel(c, locale) : c));
 
 /** The columns somebody has put on the axes of a chart without a series per name, or nothing where nobody has. */
 function chosenPlaces(type: string, columns: string[], rows: Row[], config?: SavedConfig | null): { x?: number; y?: number[] } {
@@ -66,7 +67,14 @@ function tipText(v: Cell, locale: Locale): string {
   return typeof v === "number" ? valueText(locale, v) : String(v);
 }
 
-type Props = Omit<ChartProps, "x" | "y" | "config"> & {
+/** The value a series was named after, as the query gives it. */
+const cellOf = (columns: string[], rows: Row[], split: string | null, name: string): Cell =>
+  split ? (rows.find((r) => String(r[columns.indexOf(split)] ?? "") === name)?.[columns.indexOf(split)] ?? name) : name;
+
+type Props = Omit<ChartProps, "x" | "y" | "config" | "onPick"> & {
+  onPick?: (column: string, value: Cell, also?: { column: string; value: Cell }) => void;
+  /** The column the series of a saved answer are names from. */
+  split?: string | null;
   config?: SavedConfig | null;
   /** Every column after the first is drawn, as in the rows of a saved answer. */
   every?: boolean;
@@ -75,7 +83,7 @@ type Props = Omit<ChartProps, "x" | "y" | "config"> & {
 };
 
 /** The chart of a saved widget, from the rows its query gives. `onPick` gets the column as the query names it. */
-export default function SavedChart({ type, columns: all, rows: allRows, config: saved, every, adds, rest, left, onPick, ...props }: Props) {
+export default function SavedChart({ type, columns: all, rows: allRows, config: saved, every, split, adds, rest, left, onPick, ...props }: Props) {
   const { columns, rows, only } = useMemo(() => withoutTips(all, allRows, saved?.tipColumns), [all, allRows, saved?.tipColumns]);
   const shown = useMemo(() => {
     const config = saved?._visual?.readAs ? { ...saved, readAs: saved._visual.readAs } : saved;
@@ -89,6 +97,7 @@ export default function SavedChart({ type, columns: all, rows: allRows, config: 
     const placed = every || pivoted ? null : chosenPlaces(type, columns, rows, config);
     return {
       source: data.columns,
+      split: pivoted ? (splitBy(type, columns, rows, config?.columnEncoding, config?.readAs, config?.colorNames)?.color ?? null) : null,
       columns: names,
       rest: data.rest,
       left: data.left,
@@ -135,7 +144,15 @@ export default function SavedChart({ type, columns: all, rows: allRows, config: 
       x={shown.x}
       y={shown.y}
       config={shown.config}
-      onPick={onPick && ((name, value) => onPick(shown.source[shown.columns.indexOf(name)], value))}
+      source={shown.source}
+      onPick={
+        onPick &&
+        ((name, value, part) => {
+          const by = shown.split ?? split;
+          const of = part && part !== shown.rest && by ? shown.source[shown.columns.indexOf(part)] : undefined;
+          onPick(shown.source[shown.columns.indexOf(name)], value, ...(of === undefined ? [] : [{ column: by!, value: cellOf(all, allRows, shown.split, of) }]));
+        })
+      }
     />
   );
 }

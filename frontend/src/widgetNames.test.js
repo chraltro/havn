@@ -22,10 +22,10 @@ describe("the names there are to choose between", () => {
 describe("the preview of a linked widget", () => {
   const widget = { widget_type: "chart", chart_type: "donut", config: { rows: 3 } };
 
-  it("is asked for again only when the draft needs other numbers", () => {
-    expect(draftOf({ widget, widgetType: "chart", chartType: "donut", config: { rows: 3, showLegend: false } })).toBeNull();
-    expect(draftOf({ widget, widgetType: "chart", chartType: "donut", config: { rows: 5 } })).toEqual({ widget_type: "chart", chart_type: "donut", rows: 5, along: 0, rest: null, split: false });
-    expect(draftOf({ widget, widgetType: "chart", chartType: "line", config: { rows: 3, split: true } })).toMatchObject({ chart_type: "line", split: true });
+  it("is asked for again when anything is set, since the server decides how it is drawn", () => {
+    expect(draftOf({ widget, widgetType: "chart", chartType: "donut", config: { rows: 3 } })).toBeNull();
+    expect(draftOf({ widget, widgetType: "chart", chartType: "donut", config: { rows: 3, numberFormat: "#,##0," } })).toEqual({ widget_type: "chart", chart_type: "donut", config: { rows: 3, numberFormat: "#,##0," } });
+    expect(draftOf({ widget, widgetType: "chart", chartType: "line", config: { rows: 3 } })).toMatchObject({ chart_type: "line" });
   });
 });
 

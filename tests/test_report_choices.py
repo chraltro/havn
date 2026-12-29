@@ -414,3 +414,31 @@ def test_a_column_with_an_earlier_period_opens_that_one():
     assert meeting.opens(monthly, {**section, "changes": []}, quarter)["period"] is None
     assert meeting.opens({**monthly, "drill": {}}, section, quarter) is None
     assert meeting.opens(monthly, {**section, "problem": "hidden"}, quarter) is None
+
+
+def _of_board(tile: dict, **choice) -> dict:
+    content = {"locale": "en", "sections": [{"slug": "@tile:d/w", "title": "T", "kind": "tile", "problem": None, "tile": tile, "checks": []}]}
+    return report_layout.numbered(report_layout.laid_out(content, {"sections": {"@tile:d/w": choice}}, draft=False)["sections"][0], "en")
+
+
+def test_the_end_of_the_report_has_the_whole_table_and_its_totals():
+    result = {"columns": ["city", "sold", "share_pct"], "column_types": ["VARCHAR", "DECIMAL(18,2)", "DOUBLE"],
+              "rows": [[f"C{i}", "10.50", 5.0] for i in range(55)], "truncated": False}
+    s = _of_board({"form": "table", "config": {"showSummary": True}, "result": result})
+    # The part shows the first lines, with what all of them add up to.
+    assert len(s["tile"]["result"]["rows"]) == 10 and s["tile"]["result"]["sums"] == [None, 577.5, None]
+    assert len(s["numbers"]["rows"]) == 55
+    assert [col.get("adds") for col in s["numbers"]["columns"]] == [None, True, None]
+    assert not {"cut_short", "figures_at_end", "sums"} & set(s)
+    # One that shows every line is not there twice, and one nobody asked for a total has none.
+    assert "numbers" not in _of_board({"form": "table", "config": {}, "result": {**result, "rows": result["rows"][:12]}})
+    assert "sums" not in _of_board({"form": "table", "config": {}, "result": result})["tile"]["result"]
+
+
+def test_the_numbers_behind_a_chart_are_written_as_the_chart_writes_them():
+    result = {"columns": ["step", "amount"], "column_types": ["VARCHAR", "DOUBLE"], "rows": [["a", 1000.0], ["b", 2000.0]], "truncated": False, "adds": ["amount"]}
+    s = _of_board({"form": "chart", "chart_type": "bar", "config": {"numberFormat": "#,##0,", "bgColor": "#fff"}, "result": result})
+    assert s["numbers"]["written"] == {"numberFormat": "#,##0,"} and s["numbers"]["columns"][1]["adds"]
+    # The bars of a waterfall lead to its last one.
+    s = _of_board({"form": "chart", "chart_type": "waterfall", "config": {}, "result": result})
+    assert not any(col.get("adds") for col in s["numbers"]["columns"])

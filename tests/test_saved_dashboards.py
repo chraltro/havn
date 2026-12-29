@@ -88,7 +88,8 @@ def test_every_type_is_in_the_saved_dashboard():
 def test_it_loads_as_it_was(client):
     d = ok(client.get(f"/api/dashboards/{DASHBOARD}"))
     was = SAVED["export"]["dashboard"]
-    assert without(d, "widgets", *STAMPS) == without(was, *STAMPS)
+    assert (d["arranged"], d["theme"], d["on_no_page"], d["starts"]) == (True, None, [], {})
+    assert without(d, "widgets", "arranged", "starts", "theme", "on_no_page", "steps", "look", *STAMPS) == without(was, *STAMPS)
     assert [without(w, "created_at", "source", "source_ref") for w in d["widgets"]] == [
         without(w, "created_at") for w in SAVED["export"]["widgets"]]
     assert {(w["source"], w["source_ref"]) for w in d["widgets"]} == {("sql", None)}
@@ -130,7 +131,8 @@ def test_it_publishes_the_same(client, mode):
     key = share.get("token") or share["id"]
     was = SAVED["published"]
     page = ok(client.get(f"/api/published/{key}"))["dashboard"]
-    assert without(page, "widgets") == without(was["dashboard"], "widgets")
+    assert (page["arranged"], page["theme"], page["starts"]) == (True, None, {})
+    assert without(page, "widgets", "arranged", "starts", "theme") == without(was["dashboard"], "widgets")
     assert [{k: w[k] for k in v} for w, v in zip(page["widgets"], was["dashboard"]["widgets"], strict=True)] == \
         was["dashboard"]["widgets"]
     got = ok(client.post(f"/api/published/{key}/query", json=was["body"]))["results"]
@@ -150,7 +152,8 @@ def test_the_report_reads_the_same(client, monkeypatch):
     data = reports.collect_report_data(conn, report, QueryIdentity("local", "admin", "report"), _get_config())
     data["generated_at"], data["freshness"] = "2025-12-31T08:00:00", {"as_of": None}
     out = reports.render_report(conn, report, data, None)
-    assert out.text == SAVED["report"]["text"]
+    # A filter on the page has nothing to say on paper, and was a heading with nothing under it.
+    assert out.text.split() == SAVED["report"]["text"].replace("Region filter", "").split()
     assert [a[0] for a in out.attachments] == SAVED["report"]["attachments"]
     pdf = reports.render_report(conn, {**report, "formats": ["pdf"]}, data, None).attachments
     assert [a[2][:4] for a in pdf] == [b"%PDF"]
@@ -158,4 +161,4 @@ def test_the_report_reads_the_same(client, monkeypatch):
     def words(html: str) -> list[str]:
         return re.sub(r"<[^>]+>", " ", re.sub(r"<style.*?</style>", "", html, flags=re.S)).split()
 
-    assert words(out.html) == words(SAVED["report"]["html"])
+    assert words(out.html) == words(re.sub(r"Region filter</div><div[^>]*>No rows", "", SAVED["report"]["html"]))

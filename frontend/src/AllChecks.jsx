@@ -41,7 +41,7 @@ export function allChecks({ assertions = [], contracts = [], tests = [], watched
         kind: "anomaly", table: m.model, check: ["rows, empty cells, distinct values", ...m.summed].join(", "),
         status: found.length ? "warn" : learning ? "not_run" : "pass",
         says: found.length ? found.map((a) => a.message).join("; ")
-          : learning ? `${m.builds} of the ${watched.builds_needed} builds it needs`
+          : learning ? `Starts after ${watched.builds_needed} builds (${m.builds} so far)`
             : lately.length ? `Back to normal ${clockText(lately[0].settled_at)}: ${lately[0].metric}` : "",
         at: found[0]?.detected_at || m.checked_at || null,
       });

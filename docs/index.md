@@ -55,7 +55,7 @@ havn keeps its own records (what was built, run history, users) in the schema `_
 |------|-------|
 | **Home** | State of the project, recent runs, what needs attention |
 | **Build** | Editor with files, models and notebooks; Orchestration (jobs); Git with status and pull requests |
-| **Data** | Query, Ask, Tables, DAG, Dashboards, Reports, Data Sources |
+| **Data** | Query, Ask, Tables, DAG, Dashboards, Subscriptions, Data Sources |
 | **Observe** | Quality, Performance, Live, Unit Tests, Schema drift, Diff, Runs |
 | **Ship** | Review a change, merge it, deploy it |
 | **Settings** | Settings (theme, scheduler, secrets, users, alerts, lint), Masking, Governance, Wiki, Docs |

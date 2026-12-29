@@ -6,6 +6,7 @@ const auth = { authEnabled: true, currentUser: { username: "ingrid", role: "view
 
 vi.mock("./api", () => ({
   api: {
+    updateMaskingPolicy: vi.fn(() => Promise.resolve({})),
     getMaskingMethods: () => Promise.resolve([{ id: "hash", name: "Hash", category: "general" }, { id: "redact", name: "Full Redact", category: "general" }]),
     listMaskingPolicies: () => Promise.resolve([{
       id: "p1", schema_name: "landing", table_name: "people", column_name: "ssn",
@@ -13,7 +14,7 @@ vi.mock("./api", () => ({
       covers: ["silver.people.ssn", "gold.people.ssn"], closed: ["gold.odd"],
     }, {
       id: "p2", schema_name: "landing", table_name: "people", column_name: "email",
-      method: "redact", method_config: {}, exempted_roles: ["admin"], origin: "simple_view",
+      method: "redact", method_config: {}, exempted_roles: ["admin"], origin: "simple_view", people_see: true,
     }]),
     updateMaskingPolicy: vi.fn(() => Promise.resolve({})),
     listUsers: () => Promise.resolve([{ username: "astrid", role: "admin" }, { username: "ingrid", role: "editor" }]),
@@ -65,6 +66,15 @@ describe("MaskingPanel", () => {
     render(<MaskingPanel showConfirm={vi.fn()} />);
     const mark = await screen.findByText("Set in the simple view");
     expect(mark.closest("tr").textContent).toContain("email");
+  });
+
+  it("says who sees a column that is hidden from the language model, and lets an admin change it", async () => {
+    auth.currentUser = { username: "astrid", role: "admin" };
+    render(<MaskingPanel showConfirm={vi.fn()} />);
+    const row = (await screen.findByText("Set in the simple view")).closest("tr");
+    expect(row.textContent).toMatch(/Hidden from the language model.*People see it/);
+    fireEvent.click(screen.getByRole("button", { name: "Hide it from people there too" }));
+    await waitFor(() => expect(api.updateMaskingPolicy).toHaveBeenCalledWith("p2", { people_see: false }));
   });
 
   it("sorts from header buttons and says which way", async () => {

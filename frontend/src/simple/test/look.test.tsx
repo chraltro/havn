@@ -1,11 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { cleanup } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, screen } from "@testing-library/react";
 import Chart from "../../charts/Chart";
 import { inkOn, ownColor, plainColor, slotColor } from "../../charts/style";
 import type { ChartConfig } from "../../charts/types";
 import Picture from "../parts/Picture";
 import ResultChart from "../parts/ResultChart";
-import Tile from "../parts/Tile";
+import Tile, { TileRows } from "../parts/Tile";
 import type { Tile as TileData } from "../dashboards";
 import type { Headline, Picture as PictureData, Table } from "../types";
 import { show } from "./helpers";
@@ -50,6 +50,48 @@ describe("the look someone asked for", () => {
     expect(texts()).toEqual(expect.arrayContaining(["100", "80", "120", "90", "Mål", "Måned", "Kroner", "200"]));
     expect(document.querySelectorAll(".hv-grid")).toHaveLength(0);
     expect(legend()).toEqual([]);
+  });
+
+  it("has a sum for each name in a table, with the number moved next to the names", () => {
+    const table = {
+      columns: [{ name: "kind", type: "VARCHAR", label: "Gruppe" }, { name: "account", type: "VARCHAR" }, { name: "count", type: "BIGINT" }, { name: "spend", type: "DOUBLE", adds: true }],
+      rows: [["Lønn", "Lønn", 1, 30], ["Lønn", "Ferie", 1, 5], ["Husleie", "Kontor", 1, 20]], row_count: 3, truncated: false,
+      per: { by: "kind", sums: [["Lønn", [null, null, null, 35]], ["Husleie", [null, null, null, 20]]] },
+    };
+    const tile = { ...(recorded.dashboard.tiles[0] as unknown as TileData), problem: null, form: "table", picture: null, metric: "spend", value: null, points: [], table } as unknown as TileData;
+    show(<Tile tile={tile} />);
+    expect([...document.querySelectorAll(".sv-subtotal")].map((r) => [...r.querySelectorAll("td")].map((c) => c.textContent))).toEqual([["Sum Lønn", "", "35", ""], ["Sum Husleie", "", "20", ""]]);
+  });
+
+  it("opens the rows behind a number in a table, by everything that names its line", async () => {
+    const table = {
+      columns: [{ name: "kind", type: "VARCHAR" }, { name: "month", type: "DATE" }, { name: "spend", type: "DOUBLE", adds: true }],
+      rows: [["Lønn", "2026-10-01", 30]], row_count: 1, truncated: false,
+    };
+    const tile = { ...(recorded.dashboard.tiles[0] as unknown as TileData), problem: null, form: "table", picture: null, metric: "spend", value: null, points: [], table } as unknown as TileData;
+    const open = vi.fn();
+    show(<TileRows.Provider value={open}><Tile tile={tile} /></TileRows.Provider>);
+    screen.getByRole("button", { name: /^30.*vis radene bak/ }).click();
+    expect(open).toHaveBeenCalledWith(tile, { column: "kind", value: "Lønn", also: [{ column: "month", value: "2026-10-01" }], name: "Lønn, oktober 2026" });
+    cleanup();
+    // Where nobody can open them, the number is only read, and so where the name is hidden.
+    show(<Tile tile={tile} />);
+    expect(screen.queryByRole("button", { name: /vis radene bak/ })).toBeNull();
+    cleanup();
+    show(<TileRows.Provider value={open}><Tile tile={{ ...tile, table: { ...table, columns: [{ ...table.columns[0], hidden: true }, ...table.columns.slice(1)] } }} /></TileRows.Provider>);
+    expect(screen.queryByRole("button", { name: /vis radene bak/ })).toBeNull();
+  });
+
+  it("puts the key where it was asked for, and the number over the chart can be taken away", () => {
+    show(<Picture picture={both} name="Resultat" look={{ legendPosition: "right" }} />);
+    expect(document.querySelector(".hv-in")).toHaveAttribute("data-keys", "right");
+    cleanup();
+    const tile = { ...(recorded.dashboard.tiles[0] as unknown as TileData), problem: null, form: "column", picture: null, metric: "income", grain: "month", value: 7, points: [["2026-10-01", 5], ["2026-11-01", 7]] } as TileData;
+    show(<Tile tile={tile} />);
+    expect(document.querySelector(".sv-tile-figure")).not.toBeNull();
+    cleanup();
+    show(<Tile tile={{ ...tile, look: { showFigure: false } }} />);
+    expect(document.querySelector(".sv-tile-figure")).toBeNull();
   });
 
   it("finds a name in the data however it was written", () => {

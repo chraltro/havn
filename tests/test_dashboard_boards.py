@@ -80,13 +80,17 @@ def test_a_tile_is_as_wide_as_the_page_and_its_chart_higher(c):  # noqa: F811
     tile = seen(c, d)["tiles"][0]
     ok(c.patch(f"{at}/tiles/{tile['id']}", json={"form": "column", "size": "full", "height": "high"}))
     now = seen(c, d)["tiles"][0]
-    assert (now["size"], now["height"]) == ("full", "high")
-    assert [w["position"]["w"] for w in ok(c.get(there))["widgets"] if w["id"] == tile["id"]] == [24]
+    assert now["size"] == "full"
+
+    def size():
+        at = next(w["position"] for w in ok(c.get(there))["widgets"] if w["id"] == tile["id"])
+        return at["w"], at["h"]
+
+    assert size() == (24, 9)
     ok(c.patch(f"{at}/tiles/{tile['id']}", json={"height": ""}))
-    assert seen(c, d)["tiles"][0]["height"] == ""
-    # A figure has no chart to be high.
-    ok(c.patch(f"{at}/tiles/{tile['id']}", json={"form": "figure"}))
-    assert seen(c, d)["tiles"][0]["height"] is None
+    assert size() == (24, 6)
+    ok(c.patch(f"{at}/tiles/{tile['id']}", json={"w": 10, "h": 7}))
+    assert size() == (10, 7)
     assert c.patch(f"{at}/tiles/{tile['id']}", json={"height": "huge"}).status_code == 400
 
 
@@ -100,6 +104,32 @@ def test_the_look_of_a_board_is_kept_and_taken_back(c):  # noqa: F811
     for wrong in ({"name": "neon"}, {"background": "red; url(x)"}, {"font": "Comic Sans"}):
         assert c.patch(at, json={"theme": wrong}).status_code == 400
     assert themes.of({"theme": {"background": "url(x)"}}) is None
+
+
+def test_the_look_of_a_chart_with_sql_of_its_own_is_set_in_the_simple_view(c):  # noqa: F811
+    d = made(c, "revenue")
+    engine = f"/api/dashboards/{d}/widgets"
+    of_engineer = {"seriesColors": {"Oslo": "#112233", "Gone": "#445566"}, "numberFormat": "#,##0", "palette": "colorblind"}
+    w = ok(c.post(engine, json={"widget_type": "chart", "chart_type": "bar", "title": "Own", "config": of_engineer, "position": {"x": 1, "y": 40, "w": 12, "h": 6},
+                                "sql_query": "SELECT 'Oslo' AS city, 1 AS n UNION ALL SELECT 'Bergen', 2"}))["id"]
+    at = f"/api/simple/dashboards/{d}/tiles/{w}"
+
+    def config() -> dict:
+        return next(x for x in ok(c.get(f"/api/dashboards/{d}"))["widgets"] if x["id"] == w)["config"]
+
+    ok(c.patch(at, json={"look": {"colors": [{"of": "Bergen", "color": "#aabbcc"}], "values": True, "text": "large", "legend_at": "right"}}))
+    now = config()
+    assert now["seriesColors"] == {"Oslo": "#112233", "Gone": "#445566", "Bergen": "#aabbcc"}
+    assert (now["showDataLabels"], now["textSize"], now["legendPosition"]) == (True, "large", "right")
+    assert (now["numberFormat"], now["palette"]) == ("#,##0", "colorblind")
+    # Only the one that is taken back goes.
+    ok(c.patch(at, json={"look": {"colors": [{"of": "Oslo", "color": ""}], "auto": ["values", "palette", "min"]}}))
+    now = config()
+    assert now["seriesColors"] == {"Gone": "#445566", "Bergen": "#aabbcc"} and "showDataLabels" not in now
+    assert now["palette"] == "colorblind"
+    assert c.patch(at, json={"look": {"colors": [{"of": "Oslo", "color": "url(x)"}]}}).status_code == 400
+    ok(c.post(f"/api/simple/dashboards/{d}/undo"))
+    assert config()["showDataLabels"] is True
 
 
 def test_the_period_of_a_board_is_for_everybody_who_has_not_chosen(c):  # noqa: F811

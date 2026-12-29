@@ -28,6 +28,10 @@ ABOUT_MAX = 240
 ROWS = 10
 #: And the most of the lines that go with it, for the one who asks for all of them and for paper.
 ALL_ROWS = 200
+#: The lines of a table from a dashboard that go to the end of the report, where the table itself shows only the first.
+TILE_ROWS = 500
+#: How a chart from a dashboard writes its numbers, for the table with the same numbers.
+WRITTEN = ("numberFormat", "decimalPrecision", "displayUnits", "currency", "dateFormat", "columnFormats", "_visual")
 
 
 def in_short(text: str | None) -> str | None:
@@ -63,24 +67,37 @@ def _key(row: list, split: int) -> str:
 
 
 def of_chart(s: dict, locale: str) -> dict | None:
-    """The numbers a section's chart is drawn from, as a table."""
+    """The numbers a section's chart is drawn from, as a table, or all the lines of a table that shows only the first of them."""
     from havn.engine.dashboards.pictures import _word
+    from havn.engine.report_render import column_sums
 
     drawn, chart, tile = s.get("picture"), s.get("chart"), s.get("tile")
     if tile:
         got = tile.get("result")
-        if tile.get("form") != "chart" or not got:
+        if tile.get("form") not in ("chart", "table") or not got:
             return None
-        return {"columns": [{"name": n, "type": t} for n, t in zip(got["columns"], got["column_types"])], "rows": got["rows"],
-                "row_count": len(got["rows"]), "truncated": bool(got.get("truncated"))}
+        rows, config = got["rows"][:TILE_ROWS], tile.get("config") or {}
+        # A table adds up its columns where it was asked to, and a chart's numbers where its query added them up.
+        totals = got.get("totals") if config.get("showSummary") else None
+        adds = ([how == "sum" for how in got["total_by"]] if totals else [v is not None for v in column_sums(got)] if config.get("showSummary") else [False] * len(got["columns"])) if tile["form"] == "table" \
+            else [n in (got.get("adds") or []) for n in got["columns"]]
+        if tile.get("chart_type") == "waterfall":
+            # Its last bar is where the others lead.
+            adds = [False] * len(got["columns"])
+        return {"columns": [{"name": n, "type": t, **({"adds": True} if a else {})} for n, t, a in zip(got["columns"], got["column_types"], adds)],
+                "rows": rows, "row_count": len(got["rows"]), "truncated": bool(got.get("truncated")) or len(rows) < len(got["rows"]),
+                "written": {k: config[k] for k in WRITTEN if config.get(k) is not None}, **({"totals": totals, "without": got.get("without") or []} if totals else {})}
     if drawn and (drawn.get("grain") or len(drawn["rows"]) > 1):
         grain, last = drawn.get("grain"), len(drawn["rows"]) - 1
         known = {c["name"]: c.get("label") for c in (s.get("table") or {}).get("columns") or []}
         name = grain or drawn["x"]
         columns = [{"name": name, "type": "DATE" if grain else "VARCHAR", **({"label": known[name]} if known.get(name) else {})}]
+        # Months before the period stand in the chart too, and add up to nothing the report speaks of.
+        whole = not grain and not drawn.get("few") and (bool(drawn.get("rest")) or drawn.get("names") == drawn.get("shown"))
         for x in drawn["series"]:
             label = x.get("label") or (_word(x["name"], x["rest"], locale) if x["rest"] or drawn.get("split") else None)
-            columns.append({"name": str(x["name"] or x["metric"]), "type": "DOUBLE", **({"label": str(label)} if label else {})})
+            columns.append({"name": str(x["name"] or x["metric"]), "type": "DOUBLE", **({"label": str(label)} if label else {}),
+                            **({"adds": True} if whole and x.get("metric") in (s.get("sums") or []) else {})})
         rows = [[_word(r[0], bool(drawn.get("rest")) and i == last, locale) if not grain else r[0], *r[1:]] for i, r in enumerate(drawn["rows"])]
     elif chart:
         columns = [{"name": chart["grain"], "type": "DATE"},
@@ -93,10 +110,12 @@ def of_chart(s: dict, locale: str) -> dict | None:
 
 def numbered(s: dict, locale: str) -> dict:
     """The section with the numbers behind its chart, where the report has them at its end."""
-    out = {k: v for k, v in s.items() if k != "figures_at_end"}
-    # Bars have their numbers written on them.
-    if s.get("figures_at_end") and s.get("problem") is None and (s.get("picture") or {}).get("form") != "bars":
-        out["numbers"] = of_chart(s, locale)
+    out = {k: v for k, v in s.items() if k not in ("figures_at_end", "cut_short", "sums")}
+    # Bars have their numbers written on them, and a table of which every line is shown is there already.
+    shown = (s.get("picture") or {}).get("form") == "bars" or ((s.get("tile") or {}).get("form") == "table" and not s.get("cut_short"))
+    if s.get("figures_at_end") and s.get("problem") is None and not shown:
+        whole = {"tile": s["cut_short"]} if s.get("cut_short") else {}
+        out["numbers"] = of_chart({**s, **whole}, locale)
     return out
 
 
@@ -139,6 +158,7 @@ def laid_out(content: dict, choices: dict | None, *, draft: bool) -> dict:
 
 
 def _section(s: dict, own: dict, raw: dict, at_end: dict, locale: str, draft: bool, ore: bool) -> dict:
+    from havn.engine.report_render import summed
     every = s.get("every")
     beside = bool(every and s.get("table") and len(every["columns"]) > len(s["table"]["columns"]))
     out: dict[str, Any] = {k: v for k, v in s.items() if k != "every"}
@@ -201,7 +221,11 @@ def _section(s: dict, own: dict, raw: dict, at_end: dict, locale: str, draft: bo
         if tile and tile.get("form") == "table" and len(rows) > ROWS + 2:
             can["all_rows"] = True
             if not own["all_rows"]:
-                out["tile"] = {**tile, "result": {**tile["result"], "rows": rows[:ROWS], "row_count": len(rows)}}
+                sums = {}
+                if (tile.get("config") or {}).get("showSummary") and not tile["result"].get("truncated"):
+                    sums["sums"], sums["without"] = summed(tile["result"])
+                out["tile"] = {**tile, "result": {**tile["result"], "rows": rows[:ROWS], "row_count": len(rows), **sums}}
+                out["cut_short"] = tile
     if not own["checks"] and not any(c["status"] == "fail" for c in s.get("checks") or []):
         # What does not agree is said whatever was chosen.
         out["checks_off"], out["checks"] = True, []

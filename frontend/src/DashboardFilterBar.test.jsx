@@ -6,7 +6,7 @@ const runQuery = vi.fn();
 vi.mock("./api", () => ({ api: { runQuery: (...a) => runQuery(...a) } }));
 
 const { default: DashboardContext } = await import("./DashboardContext");
-const { default: DashboardFilterBar } = await import("./DashboardFilterBar");
+const { default: DashboardFilterBar, SavedViews } = await import("./DashboardFilterBar");
 
 let ctx;
 function renderBar(filters, extra = {}, barProps = {}) {
@@ -26,7 +26,8 @@ function renderBar(filters, extra = {}, barProps = {}) {
   };
   return render(
     <DashboardContext.Provider value={ctx}>
-      <DashboardFilterBar {...barProps} />
+      <DashboardFilterBar />
+      <SavedViews {...barProps} />
     </DashboardContext.Provider>,
   );
 }
@@ -56,7 +57,7 @@ describe("DashboardFilterBar", () => {
     renderBar([], { crossFilters: [{ sourceWidgetId: "a", column: "month", value: "2026-03-01" }, { sourceWidgetId: "b", column: "customer", value: "Fjord" }] });
     expect(screen.getByText("Month: March 2026")).toBeInTheDocument();
     fireEvent.click(within(screen.getByText("Customer: Fjord").parentElement).getByRole("button"));
-    expect(ctx.clearCrossFilter).toHaveBeenCalledWith("b");
+    expect(ctx.clearCrossFilter).toHaveBeenCalledWith("b", "customer");
   });
 
   it("asks before deleting a saved view", () => {

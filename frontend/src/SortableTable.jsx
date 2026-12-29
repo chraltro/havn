@@ -5,9 +5,13 @@ import { csvText, saveFile } from "./csv";
 import { cellLocale, columnStyle, compareValues, formatCell, formatNumber, reportStyle } from "./table/cells";
 import { grainOfName } from "./plainName";
 import { buildGroupTree } from "./table/grouping";
-import { cellWriter, headingNote } from "./charts/cellFormat";
+import { cellSize, cellWriter, headingNote } from "./charts/cellFormat";
 import { ruleStyle } from "./charts/rules";
+import { tableLook } from "./charts/tableLook";
 import { S } from "./table/styles";
+import { counted } from "./table/cellSum";
+import { together, withSums } from "./table/subtotals";
+import { ofTable, withoutText } from "./table/differences";
 import { isCode, totalOf } from "./table/totals";
 import { useSize } from "./charts/useSize";
 import { TableToolbar } from "./table/TableToolbar";
@@ -41,9 +45,16 @@ export default function SortableTable({
   hiddenColumns,
   selectable,
   groupColumns,
+  per,
   onCellClick,
   conditionalRules,
   showSummary,
+  // What each column comes to for all the rows, where somebody has worked it out. It is not for the rows a filter leaves.
+  totals,
+  // The rows the total of a difference is not of.
+  without,
+  // How each column is totalled: sum, avg, none or again.
+  totalBy,
   // The rows are the first of more.
   truncated = false,
   // `fill`: the parent is a height-bounded flex column (a results pane, a
@@ -67,7 +78,11 @@ export default function SortableTable({
   report = false,
   // How somebody has asked for the columns to be written, by their names, and the currency of amounts that say no other.
   columnFormats,
+  // The settings of the widget: the color of the headings, stripes, and what each column has.
+  look: asked,
   currency,
+  // Told how the reader has sorted it.
+  onSort,
 }) {
   /* ─── state ─── */
   const [sortCols, setSortCols] = useState([]);
@@ -124,6 +139,7 @@ export default function SortableTable({
     const write = cellWriter(columnFormats?.[c], cellLocale, currency);
     return write ? { ...style, write } : style;
   }), [columns, rows, colTypes, report, columnFormats, currency]);
+  const look = useMemo(() => tableLook(asked, columns, rows), [asked, columns, rows]);
   const notes = columns.map((c, i) => headingNote(columnFormats?.[c], labels[i], "en"));
   const said = labels.map((l, i) => (notes[i] ? `${l} (${notes[i]})` : l));
   const saidAll = said.join("\n");
@@ -152,22 +168,31 @@ export default function SortableTable({
   }, [rows, columnFilters]);
 
   /* ─── derived: totals of the rows shown, for the columns that add up ─── */
-  const summaryRow = useMemo(() => {
-    if (!showSummary || filteredRows.length === 0) return null;
-    return columns.map((col, ci) => (colTypes[ci] === TYPE_NUMBER ? totalOf(col, filteredRows.map((row) => row[ci])) : null));
-  }, [showSummary, filteredRows, columns, colTypes]);
+  const [summaryRow, apart] = useMemo(() => {
+    if (filteredRows.length === 0) return [null];
+    if (!showSummary) return [null, per && filteredRows === rows ? without : null];
+    if (totals && filteredRows === rows) return [totals, without];
+    const numeric = colTypes.map((type) => type === TYPE_NUMBER);
+    const got = ofTable(columns, labels, filteredRows, numeric, columns.map((col, ci) => (numeric[ci] ? totalOf(col, filteredRows.map((row) => row[ci]), totalBy?.[ci]) : null)), totalBy);
+    return [got.totals, got.without];
+  }, [showSummary, filteredRows, rows, columns, labels, colTypes, totals, totalBy, without, per]);
 
   /* ─── derived: sorting (multi-column) ─── */
+  // The sums are of all the rows: a filter in the table takes them away.
+  const summed = per && filteredRows === rows ? per : null;
   const sortedRows = useMemo(() => {
-    if (sortCols.length === 0) return filteredRows;
-    return [...filteredRows].sort((a, b) => {
+    if (sortCols.length === 0) return together(columns, filteredRows, summed);
+    return together(columns, [...filteredRows].sort((a, b) => {
       for (const { colIndex, dir } of sortCols) {
         const cmp = compareValues(a[colIndex], b[colIndex]);
         if (cmp !== 0) return dir === "desc" ? -cmp : cmp;
       }
       return 0;
-    });
-  }, [filteredRows, sortCols]);
+    }), summed);
+  }, [filteredRows, sortCols, columns, summed]);
+  const lines = useMemo(() => withSums(columns, sortedRows, summed) ?? sortedRows.map((row, i) => ({ row, i })), [columns, sortedRows, summed]);
+
+  useEffect(() => { onSort?.(sortCols); }, [sortCols]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ─── derived: grouping ─── */
   const groupColIndices = useMemo(() => {
@@ -242,6 +267,7 @@ export default function SortableTable({
     const step = Math.max(1, Math.floor(rows.length / 300));
     for (let i = 0; i < rows.length; i += step) letters = Math.max(letters, (formatCell(rows[i][ci], colTypes[ci], styles[ci]) ?? "NULL").length);
     const header = String(saidAll.split("\n")[ci] ?? "").length * LETTER + HEADER_REST + (report ? 0 : resolvedTypes[ci].label.length * 5.5);
+    if (columnFormats?.[columns[ci]]?.width) return columnFormats[columns[ci]].width;
     return Math.round(Math.min(Math.max(header, letters * LETTER + 26, 60), Math.max(300, header)));
   }), [columns, saidAll, rows, colTypes, styles, resolvedTypes, report]);
 
@@ -468,15 +494,16 @@ export default function SortableTable({
     // otherwise it stays `relative` so the resize handle can position on it.
     const thStyle = {
       ...S.th,
+      ...look?.head(ci),
       cursor: "pointer",
       userSelect: "none",
-      width: hasFixedWidths ? fixedWidths[ci] : undefined,
-      minWidth: hasFixedWidths ? fixedWidths[ci] : undefined,
+      width: hasFixedWidths ? fixedWidths[ci] : columnFormats?.[columns[ci]]?.width ?? undefined,
+      minWidth: hasFixedWidths ? fixedWidths[ci] : columnFormats?.[columns[ci]]?.width ?? undefined,
       position: pinInfo ? "sticky" : "relative",
       left: pinInfo?.side === "left" ? pinInfo.offset : undefined,
       right: pinInfo?.side === "right" ? pinInfo.offset : undefined,
       zIndex: pinInfo ? 3 : 2,
-      background: "var(--havn-bg)",
+      background: look?.head(ci)?.background || "var(--havn-bg)",
       borderLeft: isPinnedL ? "2px solid var(--havn-accent)" : undefined,
       borderRight: isPinnedR ? "2px solid var(--havn-accent)" : undefined,
     };
@@ -507,7 +534,7 @@ export default function SortableTable({
         scope="col"
         aria-sort={isActive ? (sortEntry.dir === "asc" ? "ascending" : "descending") : "none"}
       >
-        <span style={report && colTypes[ci] === TYPE_NUMBER ? { ...S.thInner, justifyContent: "flex-end" } : S.thInner}>
+        <span style={{ ...S.thInner, ...(report && (look?.head(ci)?.textAlign || colTypes[ci] === TYPE_NUMBER) ? { justifyContent: { left: "flex-start", center: "center" }[look?.head(ci)?.textAlign] || "flex-end" } : {}) }}>
           {hiddenColumns?.[columns[ci]] ? (
             <span style={S.maskIcon} role="img" aria-label="Hidden from you" title="Hidden from you. An administrator can give you access.">&#x1F512;</span>
           ) : maskedColumns && maskedColumns[columns[ci]] && (
@@ -593,10 +620,12 @@ export default function SortableTable({
       textAlign: isNumeric ? "right" : "left",
       whiteSpace: wrapping ? "normal" : "nowrap",
       backgroundColor: isCopied ? "rgba(99,102,241,0.2)" : pinInfo ? "var(--havn-bg)" : isOddRow ? "rgba(128,128,128,0.04)" : "transparent",
+      ...look?.cell(value, ci, rowIdx),
+      ...(isCopied ? { backgroundColor: "rgba(99,102,241,0.2)" } : pinInfo ? { backgroundColor: "var(--havn-bg)" } : {}),
       ...ruled,
       transition: isCopied ? "background-color 0.5s" : undefined,
-      width: hasFixedWidths ? fixedWidths[ci] : undefined,
-      minWidth: hasFixedWidths ? fixedWidths[ci] : undefined,
+      width: hasFixedWidths ? fixedWidths[ci] : columnFormats?.[columns[ci]]?.width ?? undefined,
+      minWidth: hasFixedWidths ? fixedWidths[ci] : columnFormats?.[columns[ci]]?.width ?? undefined,
       position: pinInfo ? "sticky" : undefined,
       left: pinInfo?.side === "left" ? pinInfo.offset : undefined,
       right: pinInfo?.side === "right" ? pinInfo.offset : undefined,
@@ -606,6 +635,7 @@ export default function SortableTable({
     return (
       <td
         key={ci}
+        {...counted(columns[ci], isNumeric, value, false, styles[ci]?.write ? cellSize(columnFormats?.[columns[ci]]) : 1)}
         style={style}
         title={value === null ? "" : String(value)}
         onClick={() => handleCellClick(rowIdx, ci, value)}
@@ -645,6 +675,20 @@ export default function SortableTable({
           }
           return cell;
         })}
+      </tr>
+    );
+  }
+
+  function renderLine({ row, i, sum }) {
+    if (!sum) return renderDataRow(row, i, i % 2 === 1);
+    return (
+      <tr key={`sum ${i}`} data-sum="" style={{ height: useVirtual ? ROW_HEIGHT : undefined }}>
+        {showSelectCol && <td style={S.td} />}
+        {effectiveOrder.map((ci) => (
+          <td key={ci} style={{ ...S.td, fontWeight: 600, whiteSpace: "nowrap", textAlign: look?.head(ci)?.textAlign || (colTypes[ci] === TYPE_NUMBER ? "right" : "left"), width: hasFixedWidths ? fixedWidths[ci] : undefined, minWidth: hasFixedWidths ? fixedWidths[ci] : undefined }}>
+            {ci === sum.at ? `Total ${formatCell(sum.of, colTypes[ci], styles[ci]) ?? "NULL"}` : sum.values[ci] === null ? "" : formatNumber(sum.values[ci], styles[ci])}
+          </td>
+        ))}
       </tr>
     );
   }
@@ -689,7 +733,7 @@ export default function SortableTable({
   }
 
   function renderTotals() {
-    const totalLabel = truncated && filteredRows === rows ? `Total of the first ${formatNumber(rows.length)} rows` : "Total";
+    const totalLabel = truncated && !totals && filteredRows === rows ? `Total of the first ${formatNumber(rows.length)} rows` : "Total";
     return (
       <tr>
         {showSelectCol && <td style={S.td} />}
@@ -701,7 +745,7 @@ export default function SortableTable({
               style={{
                 ...S.td,
                 ...S.total,
-                textAlign: colTypes[ci] === TYPE_NUMBER ? "right" : "left",
+                textAlign: look?.head(ci)?.textAlign || (colTypes[ci] === TYPE_NUMBER ? "right" : "left"),
                 width: hasFixedWidths ? fixedWidths[ci] : undefined,
                 minWidth: hasFixedWidths ? fixedWidths[ci] : undefined,
                 position: pinInfo ? "sticky" : undefined,
@@ -728,14 +772,14 @@ export default function SortableTable({
     ...(fill ? { flex: "1 1 0px", minHeight: 0 } : { maxHeight }),
   };
 
-  const tableStyle = report ? { ...S.table, ...S.reportTable } : S.table;
+  const tableStyle = report ? { ...S.table, ...S.reportTable, ...look?.table } : S.table;
 
   /* ─── virtual body ─── */
   function renderVirtualBody() {
-    const totalHeight = sortedRows.length * ROW_HEIGHT;
+    const totalHeight = lines.length * ROW_HEIGHT;
     const containerHeight = height || 400;
     const startIdx = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
-    const endIdx = Math.min(sortedRows.length, Math.ceil((scrollTop + containerHeight) / ROW_HEIGHT) + OVERSCAN);
+    const endIdx = Math.min(lines.length, Math.ceil((scrollTop + containerHeight) / ROW_HEIGHT) + OVERSCAN);
 
     return (
       <div
@@ -765,10 +809,7 @@ export default function SortableTable({
         <div style={{ height: totalHeight, position: "relative" }}>
           <table style={{ ...tableStyle, tableLayout: hasFixedWidths ? "fixed" : undefined, position: "absolute", top: startIdx * ROW_HEIGHT, width: "100%" }}>
             <tbody>
-              {sortedRows.slice(startIdx, endIdx).map((row, i) => {
-                const actualIdx = startIdx + i;
-                return renderDataRow(row, actualIdx, actualIdx % 2 === 1);
-              })}
+              {lines.slice(startIdx, endIdx).map(renderLine)}
             </tbody>
           </table>
         </div>
@@ -800,7 +841,7 @@ export default function SortableTable({
           <tbody>
             {groupTree
               ? renderGroupRows()
-              : sortedRows.map((row, i) => renderDataRow(row, i, i % 2 === 1))}
+              : lines.map(renderLine)}
           </tbody>
           {summaryRow && <tfoot style={S.totals}>{renderTotals()}</tfoot>}
         </table>
@@ -842,6 +883,7 @@ export default function SortableTable({
         showSelectCol={showSelectCol} lead={toolbarLead} tail={toolbarTail} report={report}
       />
       {useVirtual ? renderVirtualBody() : renderRegularBody()}
+      {apart?.length > 0 && <div style={S.apart}>{withoutText(apart, "en", (c) => labels[columns.indexOf(c)], (c, v) => formatCell(v, colTypes[columns.indexOf(c)], styles[columns.indexOf(c)]))}</div>}
       {countBelow && <RowsBelow box={scroller}>{sortedRows.length}</RowsBelow>}
       {renderContextMenu()}
     </div>

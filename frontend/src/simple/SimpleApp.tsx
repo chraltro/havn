@@ -36,7 +36,9 @@ import { useOldNumbers } from "./offline";
 import { problem } from "./problems";
 import { useAway } from "./useAway";
 import { useCopiedNumbers } from "./copiedNumbers";
+import { useCellSum } from "../table/cellSum";
 import { matchRoute, readBefore, useRoute } from "./route";
+import CompanyBrand from "../looks/CompanyBrand";
 import { useTextSizes } from "./textSize";
 import { readPage } from "./early";
 import { seen } from "./seen";
@@ -154,6 +156,7 @@ function Shell({ off }: { off: boolean }) {
   const engineer = useMayEngineer();
   useEnterKey();
   useCopiedNumbers();
+  useCellSum();
   const away = useAway<HTMLDivElement>();
   const old = useOldNumbers();
   return (
@@ -277,5 +280,11 @@ export default function SimpleApp() {
       <Shell off={!config.enabled} />
     </LocaleContext.Provider>
   );
-  return config.enabled ? <SessionGate>{shell}</SessionGate> : shell;
+  return config.enabled ? (
+    <SessionGate>
+      <CompanyBrand>{shell}</CompanyBrand>
+    </SessionGate>
+  ) : (
+    shell
+  );
 }

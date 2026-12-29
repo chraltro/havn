@@ -8,6 +8,10 @@ export interface MoreItem {
   /** A press, or somewhere to go. */
   onPick?: () => void;
   href?: string;
+  /** Something that is on or off, and whether it is. */
+  on?: boolean;
+  /** What it does, said where the pointer rests. */
+  title?: string;
   /** Said, but not to be pressed now. */
   off?: boolean;
   /** Takes something away: it stands last, under a line. */
@@ -48,7 +52,9 @@ export default function More({ items, button, about }: { items: (MoreItem | fals
               <button
                 key={x.label}
                 type="button"
-                role="menuitem"
+                role={x.on === undefined ? "menuitem" : "menuitemcheckbox"}
+                aria-checked={x.on}
+                title={x.title}
                 disabled={x.off}
                 className={x.danger ? "sv-menu-new" : undefined}
                 onClick={() => {
@@ -56,6 +62,11 @@ export default function More({ items, button, about }: { items: (MoreItem | fals
                   x.onPick?.();
                 }}
               >
+                {x.on !== undefined && (
+                  <span className="sv-menu-mark" aria-hidden>
+                    {x.on ? "✓" : ""}
+                  </span>
+                )}
                 {x.label}
               </button>
             ),

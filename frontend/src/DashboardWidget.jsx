@@ -1,12 +1,20 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useContext, useState, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { useDismiss } from "./a11y";
+import { filterOf } from "./filters/onPage";
 import Waiting from "./Waiting";
 import { clicksOf, useDashboard } from "./DashboardContext";
+import { Enlarged, OnPageContext, useOnPage } from "./charts/onPage";
+import { isSet } from "./filters/words";
 import { api } from "./api";
+import MarkRows from "./MarkRows";
+import { MarkContext } from "./charts/marks";
+import { doesNotFollow } from "./relations/why";
 import WidgetContent, { headings, isStill, standsBare } from "./WidgetContent";
+import { asLeft, leave, PaperContext } from "./print/onPaper";
 import { TableTools } from "./table/TableToolbar";
 import { plainName } from "./plainName";
-import { surface, unitsNote } from "./charts/style";
+import { surface, unitsNote, withUnits } from "./charts/style";
 import { clickOf } from "./WidgetInteractions";
 import { drillSteps, openedWidget, stepText } from "./widgetDrill";
 import WidgetFigure, { WidgetNotes } from "./WidgetFigure";
@@ -41,22 +49,30 @@ export default function DashboardWidget({
   onEdit,
   onDuplicate,
   onCopyLook,
+  onRelations,
+  // The other pages of the dashboard, and how to go to one.
+  pages,
+  onPage,
   onDelete,
   onMoveStart,
   onTitleChange,
   style,
 }) {
-  const { editMode, widgetData, refreshWidget, setCrossFilter, crossFilters, updateWidget, dashboard, showToast, readOnly, globalFilters, parameters, period } = useDashboard();
+  const paper = useContext(PaperContext);
+  const { editMode: changing, widgetData, refreshWidget, setCrossFilter, crossFilters, updateWidget, dashboard, showToast, readOnly, globalFilters, parameters, period } = useDashboard();
+  // On paper there is nothing to press.
+  const editMode = changing && !paper;
   const widget = describedBy(saved, widgetData[saved.id]?.tile, !!widgetData[saved.id]?.error);
-  const dates = datesOf(widgetData[saved.id]?.tile);
-  const units = widget.widget_type === "table" ? null : unitsNote(widget.config, widgetName(widget, widgetData[saved.id]?.tile?.title));
+  const dates = datesOf(widgetData[saved.id]?.tile, "en", widgetData[saved.id]);
+  const units = widget.widget_type === "table" ? null : unitsNote(withUnits({ ...widget.config, ...widgetData[saved.id]?.written }), widgetName(widget, widgetData[saved.id]?.tile?.title));
   const instead = drawnInstead(saved, widgetData[saved.id]?.tile);
   const [showMenu, setShowMenu] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleValue, setTitleValue] = useState(widget.title || "");
   const [isWidgetFullscreen, setIsWidgetFullscreen] = useState(false);
-  const [drillPath, setDrillPath] = useState([]); // the marks that were pressed, one after the other
-  const [drillData, setDrillData] = useState(null);
+  const [drillPath, setDrillPath] = useState(() => (paper && asLeft.get(saved.id)?.path) || []); // the marks that were pressed, one after the other
+  const [drillData, setDrillData] = useState(() => (paper && asLeft.get(saved.id)?.opened) || null);
+  useEffect(() => { if (!paper) leave(saved.id, { path: drillPath, opened: drillData }); }, [drillPath, drillData]); // eslint-disable-line react-hooks/exhaustive-deps
   const menuRef = useRef(null);
   const menuButtonRef = useRef(null);
   // The places in the title bars for a table's own button.
@@ -95,12 +111,12 @@ export default function DashboardWidget({
   // Published views run only saved queries with declared filters, so chart
   // clicks (drill-down, cross-filter) are an editor feature.
   const clicked = clickOf(widget);
-  const handleChartClick = (column, value) => {
+  const handleChartClick = (column, value, also) => {
     if (column && value !== undefined && clicked !== "none") {
       if (clicked === "drill") {
         if (drillPath.length < Math.max(steps.length, 1)) setDrillPath([...drillPath, { column, value }]);
       } else {
-        setCrossFilter(widget.id, column, value);
+        setCrossFilter(widget.id, column, value, also);
       }
     }
   };
@@ -109,6 +125,7 @@ export default function DashboardWidget({
   const steps = drillSteps(widget);
   const stepKey = JSON.stringify(steps);
   useEffect(() => {
+    if (paper) return undefined;
     if (!drillPath.length || !dashboard) {
       setDrillData(null);
       return undefined;
@@ -119,7 +136,7 @@ export default function DashboardWidget({
     const [{ column, value }] = drillPath;
     const filters = steps.length ? globalFilters : { ...globalFilters, [column]: value };
     setDrillData((was) => (was ? { ...was, loading: true } : { loading: true }));
-    api.queryWidget(dashboard.id, widget.id, filters, parameters, period, undefined, { click, drill: steps.length ? drillPath : undefined })
+    api.queryWidget(dashboard.id, widget.id, filters, parameters, period, { click, drill: steps.length ? drillPath : undefined })
       .then((result) => { if (!gone) setDrillData({ ...result, loading: false, error: result.error || null, _fetchedAt: result.read_at || new Date().toISOString(), _queryDuration: result.duration_ms }); })
       .catch((e) => { if (!gone) setDrillData({ columns: [], rows: [], row_count: 0, loading: false, error: e.message || "Failed to load drill-down data" }); });
     return () => { gone = true; };
@@ -128,10 +145,14 @@ export default function DashboardWidget({
   // What the viewer has picked that this widget does not follow.
   const unfiltered = !hasError && (data?.unfiltered?.length ? data.unfiltered : data?.tile?.unfiltered) || [];
   const label = (column) => dashboard?.filters?.find((f) => f.column === column)?.label || plainName(column);
+  const stays = doesNotFollow("en", unfiltered, data?.why ?? data?.tile?.why, label);
   const pressed = crossFilters.some((c) => c.sourceWidgetId === saved.id);
+  const pageOf = useOnPage(crossFilters.filter((c) => c.sourceWidgetId === saved.id).map((c) => c.value), crossFilters.length > 0 || Object.values(globalFilters || {}).some(isSet));
 
   const own = surface(widget.config?.bgColor);
-  const name = widgetName(widget, data?.tile?.title);
+  const name = widgetName(widget, data?.tile?.title ?? filterOf(widget, dashboard?.filters)?.label);
+  // A line, a note, a picture without a title and a filter have a title bar only while they can be moved and changed.
+  const titled = editMode || !isStill(widget) || (widget.title && !["divider", "filter"].includes(widget.widget_type));
 
   // Someone who only reads the dashboard can still take the numbers with them.
   const asks = hasQuery(widget) && !readOnly;
@@ -145,16 +166,28 @@ export default function DashboardWidget({
     editMode && ["Delete", () => onDelete?.(saved)],
   ].filter(Boolean);
 
+  // What the card of a mark offers besides the numbers. The marks of a chart that has been opened are of another query.
+  const [rowsOf, setRowsOf] = useState(null);
+  const marks = readOnly || editMode || paper || drillPath.length ? null : (column, value, called) => [
+    { label: "Show the rows behind", run: () => setRowsOf({ column, value, name: called }) },
+    ...(pages || []).map((p) => ({ label: `Open ${p.name} with this`, run: () => {
+      if (!crossFilters.some((c) => c.sourceWidgetId === saved.id && c.column === column && c.value === value)) setCrossFilter(saved.id, column, value);
+      onPage(p.id);
+    } })),
+  ];
+
   const picture = hasData && (
-    <>
+    <OnPageContext.Provider value={pageOf}>
+    <MarkContext.Provider value={marks}>
       <WidgetFigure widget={drawn} tile={data.tile} />
       <WidgetContent widget={drawn} data={data} onPick={readOnly || editMode || clicked === "none" ? undefined : handleChartClick} />
       <WidgetNotes widget={drawn} tile={data.tile} />
-    </>
+    </MarkContext.Provider>
+    </OnPageContext.Provider>
   );
   const path = drillPath.length > 0 && (
     <div style={st.drillBreadcrumb}>
-      <button style={st.drillBreadcrumbBtn} onClick={() => setDrillPath([])}>All</button>
+      {!paper && <button style={st.drillBreadcrumbBtn} onClick={() => setDrillPath([])}>All</button>}
       {drillPath.map((mark, i) => (
         <React.Fragment key={i}>
           <span style={{ color: "var(--havn-text-secondary)", fontSize: 11 }}>&rsaquo;</span>
@@ -178,10 +211,9 @@ export default function DashboardWidget({
         ...(standsBare(widget) && !editMode ? { border: "none", boxShadow: "none", ...(own ? {} : { background: "none" }) } : {}),
       }}
     >
-      {/* Title bar. A line, a note or a picture without a title has one only while it can be moved and changed. */}
-      {(editMode || !isStill(widget) || (widget.title && widget.widget_type !== "divider")) && <div style={st.titleBar}>
+      {titled && <div style={paper ? st.titlePaper : st.titleBar}>
         <div
-          style={{ ...st.dragHandle, ...(editMode && onMoveStart ? { cursor: "grab", touchAction: "none" } : {}) }}
+          style={{ ...(paper ? st.namePaper : st.dragHandle), ...(editMode && onMoveStart ? { cursor: "grab", touchAction: "none" } : {}) }}
           onPointerDown={editMode && !editingTitle ? onMoveStart : undefined}
           title={editMode && !editingTitle && onMoveStart ? "Drag to move" : undefined}
         >
@@ -210,7 +242,7 @@ export default function DashboardWidget({
             />
           ) : (
             <span
-              style={st.title}
+              style={paper ? st.wholeTitle : st.title}
               onDoubleClick={editMode ? () => { setTitleValue(widget.title || ""); setEditingTitle(true); } : undefined}
               title={name}
             >
@@ -223,12 +255,17 @@ export default function DashboardWidget({
               {dates}
             </span>
           )}
-          {unfiltered.length > 0 && !editingTitle && (
-            <span style={st.dates} title={`This one does not follow ${unfiltered.map(label).join(", ")}`}>Not filtered</span>
+          {!hasError && data?.undated && !editingTitle && (
+            <span style={st.dates} title={`The query gives no ${widget.config?.periodColumn} for the period to be read against`}>Not by period</span>
           )}
-          {widget.config?.locked && <span title="Locked" style={{ fontSize: 12, opacity: 0.5, marginLeft: 4 }}>&#x1F512;</span>}
+          {unfiltered.length > 0 && !editingTitle && (
+            onRelations
+              ? <button type="button" className="havn-noprint" style={{ ...st.dates, ...st.badge }} title={`${stays} See the relations between tables.`} onClick={(e) => { e.stopPropagation(); onRelations(stays); }}>Not filtered</button>
+              : <span style={st.dates} title={stays}>Not filtered</span>
+          )}
+          {widget.config?.locked && !paper && <span title="Locked" style={{ fontSize: 12, opacity: 0.5, marginLeft: 4 }}>&#x1F512;</span>}
         </div>
-        <div style={st.actions}>
+        {!paper && <div style={st.actions}>
           {isLoading && <span style={st.spinner}>↻</span>}
           <span ref={setSlot} />
           <button
@@ -269,7 +306,7 @@ export default function DashboardWidget({
               ))}
             </div>
           )}
-        </div>
+        </div>}
       </div>}
 
       {/* Drill-down breadcrumb */}
@@ -286,16 +323,18 @@ export default function DashboardWidget({
         {hasError && !isLoading && (
           <div style={st.center}>
             <div style={{ ...st.error, fontSize: 13 }}>{plainError(data.error)}</div>
-            <button
-              style={st.retryBtn}
-              onClick={() => refreshWidget(widget.id, { fresh: true })}
-            >
-              Retry
-            </button>
+            {!paper && (
+              <button
+                style={st.retryBtn}
+                onClick={() => refreshWidget(widget.id, { fresh: true })}
+              >
+                Retry
+              </button>
+            )}
           </div>
         )}
 
-        {!isLoading && !hasError && !hasData && isStill(widget) && <WidgetContent widget={widget} />}
+        {!isLoading && !hasError && !hasData && isStill(widget) && <WidgetContent widget={widget} named={!titled} />}
 
         {!isLoading && !hasError && !hasData && !isStill(widget) && !hasQuery(widget) && (
           <div style={st.center}>
@@ -316,13 +355,14 @@ export default function DashboardWidget({
             <span style={{ opacity: 0.4, fontSize: 13 }}>{widget.config?.emptyStateMessage || "No data available"}</span>
           </div>
         )}
+        {hasData && !hasError && stays && <p style={st.instead}>{stays}</p>}
         {instead && hasData && !hasError && data.rows.length > 0 && <p style={st.instead}>{instead}</p>}
         {hasData && !hasError && data.tile?.caveat && <p style={st.instead}>{data.tile.caveat}</p>}
         {hasData && !hasError && data.rows.length > 0 && <TableTools.Provider value={slot}>{picture}</TableTools.Provider>}
       </div>
 
-      {/* Footer — row count + freshness + slow query warning */}
-      {hasData && data.row_count > 0 && (widget.position?.h || 4) >= 3 && (
+      {/* Footer — row count + freshness + slow query warning, for whoever edits, or for all where the dashboard says so */}
+      {hasData && data.row_count > 0 && (widget.position?.h || 4) >= 3 && (editMode || dashboard?.settings?.showFooters) && (
         <div style={st.footer}>
           <span>{data.row_count} row{data.row_count !== 1 ? "s" : ""}</span>
           {data._fetchedAt && <span>· {timeAgo(data._fetchedAt)}</span>}
@@ -363,7 +403,7 @@ export default function DashboardWidget({
                 <span style={{ opacity: 0.4, fontSize: 14 }}>{widget.config?.emptyStateMessage || "No data available"}</span>
               </div>
             )}
-            {hasData && !hasError && data.rows.length > 0 && <TableTools.Provider value={wideSlot}>{picture}</TableTools.Provider>}
+            {hasData && !hasError && data.rows.length > 0 && <Enlarged.Provider value={Math.max(1, Math.min(2, window.innerWidth / 1100, window.innerHeight / 620))}><TableTools.Provider value={wideSlot}>{picture}</TableTools.Provider></Enlarged.Provider>}
             {isLoading && !hasData && (
               <div style={st.center}><Waiting /></div>
             )}
@@ -376,6 +416,11 @@ export default function DashboardWidget({
           </div>
         </div>
       )}
+      {rowsOf && createPortal(
+        <MarkRows
+          dashboardId={dashboard.id} widget={saved} title={name} mark={rowsOf} onClose={() => setRowsOf(null)}
+          ask={{ filters: globalFilters, parameters, period, click: crossFilters.length ? clicksOf(crossFilters) : undefined }}
+        />, document.body)}
     </div>
   );
 }
@@ -407,6 +452,10 @@ const st = {
     display: "flex",
     gap: 4,
   },
+  // The whole name, over as many lines as it takes, with the dates after it.
+  titlePaper: { padding: "8px 14px 6px", borderBottom: "1px solid var(--havn-border)", flexShrink: 0 },
+  namePaper: { display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "0 8px" },
+  wholeTitle: { fontSize: 13, fontWeight: 600, color: "inherit" },
   titleBar: {
     display: "flex",
     alignItems: "center",
@@ -439,6 +488,7 @@ const st = {
     whiteSpace: "nowrap",
     cursor: "default",
   },
+  badge: { background: "none", border: "none", padding: 0, cursor: "pointer", textDecoration: "underline" },
   dates: {
     fontSize: 11,
     color: "var(--havn-text-secondary)",

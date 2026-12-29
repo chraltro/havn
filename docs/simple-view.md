@@ -452,6 +452,30 @@ under your name change that for this browser, and do not touch the theme of the
 engineer view. The link to the engineer view is in the same menu and at the foot
 of the front page. A shared report is always light.
 
+### The company's colours and font
+
+"Colours and font" in the settings, beside the logo, holds the looks of the company:
+up to eight colours, a background, a colour for the text and one for lines and links, a
+font by its name with one that takes its place, and how amounts are written on
+dashboards: whole kroner, with øre, in thousands or in millions. Whoever may change
+things can save a look; an administrator says which one the whole company uses. The same
+is in the engineer view under Settings, "Colors and fonts".
+
+- Dashboards, answers, meeting reports, links and published pages use the company's
+  look. Under "Look" on a dashboard, or in its settings in the engineer view, another
+  saved look, a theme, colours of its own or none can be chosen.
+- With fewer than eight colours, lighter and darker ones of them are made for a chart
+  that needs more. A colour that would hardly be seen on a dark page gets a lighter one
+  there. A text colour that cannot be read on the background is not used.
+- A card whose numbers are all amounts is written the way of the look. A count or a
+  percentage never is, and a format somebody has chosen for the card stays.
+- The font is not sent to the reader: it is shown on machines that have it, and the
+  other one on the rest.
+- "Read a Power BI theme file" takes `dataColors`, `background`, `foreground`,
+  `tableAccent` and the font in `textClasses`, and names what it left out.
+
+The looks are kept in `simple/looks.yml`, which can be edited by hand.
+
 ## Dashboards
 
 A dashboard puts saved answers on one page. "Add to dashboard" on an answer
@@ -473,9 +497,9 @@ are in whole kroner, with øre or in 1000 kroner. "A colour of
 your own" stands last in the list of colours, and those you have mixed can be
 chosen again for every chart on the dashboard. Every change
 is saved as it is made, and can be taken back: "Undo" at the bottom of the page,
-or Ctrl+Z, goes back through the last hundred things you did, and "Redo" or
-Ctrl+Shift+Z forward again. What somebody else has changed since stays. The steps
-are kept until havn is started again. A form the numbers cannot take is drawn as the nearest one, and the
+or Ctrl+Z, goes back through the last hundred things that were done, and "Redo" or
+Ctrl+Shift+Z forward again. The steps are the same in the engineer view. One that
+somebody else took is named first, and taken back at the next press. A form the numbers cannot take is drawn as the nearest one, and the
 tile says why: a pie of numbers below zero stands as bars. A dashboard that
 starts empty stays open for the next answer until "Done".
 
@@ -483,9 +507,11 @@ starts empty stays open for the next answer until "Done".
 picture is a PNG or a JPEG of at most 1 MB. The server keeps only what is drawn:
 where and when a photo was taken is removed.
 
+In a table with a number from an answer, press the number to see the rows it is made of.
+
 "Look" gives the whole dashboard one of six themes, a background colour and one of
 five fonts. The colour of the text is worked out from the background, so that it can
-always be read. On paper the background is white.
+always be read. Paper gets the same background, and is light when none was chosen.
 
 "More" has what is done with the dashboard as a whole: print it or save it as a PDF,
 show it on the front page, copy it, or delete it. A deleted dashboard lies in the bin
@@ -536,9 +562,25 @@ when nothing else in the project names them. Files you have edited are never tak
 - **The change under a figure** compares whole months: a running month is left
   out on both sides, and the tile says so. A percentage changes by percentage
   points.
-- **Checks and age** stand once under the dashboard when every figure was checked.
-  A tile says it itself when its figure was not checked, a check failed or the last
-  refresh failed.
+- **Checks and age** stand once under the dashboard. A tile says it itself when a
+  check failed or the last refresh failed.
+- **Figures havn cannot check**, such as a chart with SQL of its own, are named once
+  under the page too. Whoever may change the dashboard can say "I have checked them",
+  and the page then has their name and the date. It goes back by itself when a query,
+  an answer, a metric or a model behind the figures is changed. New rows do not
+  change it.
+- **Numbers for fewer months than the page** say which months they are for.
+
+### On paper
+
+"Print or save as PDF" under "More", or Ctrl+P, shows the sheets before they are
+printed: the dashboard as it looks, on its side, with the name, the period and the
+filters on top. Choose between the whole page on one sheet and a readable size over
+several, where no card is split and none stands alone. A table that has more rows
+than its card has room for says so, and follows in full after the page with its
+total last. Dashboards with tabs get a sheet for each, or one for the open tab. The
+paper is A4, A3 or Letter, either way up, and havn remembers it in the browser.
+Links to a dashboard and published dashboards print the same way.
 
 ### Make one for me
 
@@ -575,7 +617,8 @@ the new one is to stand there instead.
 "What do you want to change or add?" on a dashboard takes a sentence, such as
 "remove revenue, add wages per quarter and show the profit as a line". It can
 change how a tile is shown, its length of time, width, name and place, how its
-number is worked out, remove tiles, add new numbers, and change the name of the dashboard and the period it
+number is worked out, remove tiles, add new numbers, put a line of text on the page
+(such as "write over the margin that freight went up in October"), and change the name of the dashboard and the period it
 opens with. The field is there for those who may both change and build.
 
 You see each change before it is made, and how new numbers are calculated. A
@@ -670,8 +713,8 @@ dates, a season or a campaign. After the last day the usual one is back.
 ### In the engineer view
 
 It is the same dashboard as in the engineer view, and opens in both. A widget
-with SQL of its own shows here as "not checked", and its SQL is changed in the
-engineer view. Deleting an answer leaves a tile that says so.
+with SQL of its own has its SQL changed in the engineer view, and its colours, its
+numbers at the marks, its key, its text size and its place in either. Deleting an answer leaves a tile that says so.
 
 A chart built in the widget editor follows the period chosen here when it has a
 period column, which the editor sets by itself for a table with one date in it,
@@ -697,19 +740,17 @@ What is changed there shows here the next time the page is loaded:
   numbers do not fit, such as a pie where some are below zero, is shown as
   something they do fit, the same in both views, and the engineer view says so
   under the title.
-- The order and the width. Tiles are read page by page, row by row from the top,
-  and a widget wider than half the grid is a wide tile. Exact places and heights
-  are not kept here, since this page has its own grid and fits a phone.
+- Places and sizes, tabs, filters, saved views and the look of the page. What is moved
+  or resized in one view stands there in the other. On a phone the cards come one
+  under the other, in reading order.
 
-The other way, a page somebody has laid out in the engineer view keeps its places
-there. When a tile is moved, or made narrow or wide here, this page gets an
-arrangement of its own from then on. What the tiles are, their names, colours and
-numbers stay the same in both. "Use the places from the engineer view" under
-"Change" gives the arrangement here up again.
+A dashboard nobody has arranged flows with the width of the window. The first card
+somebody moves or resizes settles the places for both views. "Own arrangement in the
+simple view" under "More" lets this page have places of its own; turned off again, it
+goes back to those of the engineer view.
 
-What stays in the engineer view: the filter bar, cross-filtering, dividers,
-the canvas colour, and pages as tabs. A widget with SQL of its own
-that uses a parameter is shown with the parameter's default. Without a period
+A widget with SQL of its own that uses a parameter is shown with the value chosen on
+the page, or the parameter's default. Without a period
 column it does not follow the period chosen here, and the tile says so.
 
 ## Who can do what
@@ -1263,6 +1304,10 @@ says so by **Prepare**, with a button that locks it for everybody.
 **Print or save as PDF** opens the browser's print dialog. The page is laid out
 for A4, in light colours and without buttons, with company, title and period on
 every page. Chromium browsers add page numbers. havn itself does not write the PDF.
+Two short parts can share a page, a small table stands beside its chart, and checks
+that agree are said once under "About this report". The numbers behind the charts stand at the end, written as in the chart, with a total
+where they add up. A table from a dashboard shows its first ten rows in its part, and
+all of them at the end, up to 500.
 
 **Have it made automatically.** Under a report, choose a day of the month and a
 time. havn then loads the sources, builds the models and puts a draft for the
@@ -1308,7 +1353,7 @@ the prepared report; one to an answer or a dashboard follows the numbers. Links
 to reports made before this change mask names in what is written too.
 
 "Mer" / "More" has "Skriv ut eller lagre som PDF" / "Print or save as PDF". A
-dashboard is printed on its side, without buttons and with no tile cut in two.
+dashboard is printed as described under [On paper](#on-paper).
 
 ## Exports
 

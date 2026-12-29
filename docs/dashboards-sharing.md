@@ -47,6 +47,17 @@ the title does already. A date can be spelled out: `DD.MM.YYYY`, `MMMM YYYY`,
 their colours, also when a filter takes some of them away. Where each bar has a
 name and one number, "All bars" sets one colour, and single bars can have their own.
 
+**An axis** has its own way of writing numbers, names that stand slanted or upright,
+and a logarithmic scale, under "Axis Configuration". A stacked chart can have the total
+over each bar.
+
+**A column of a table** has its name, side, width and a bar behind its numbers under
+"Format of the columns". The table as a whole can have a colour for its heading and
+for every other row. The simple view, paper and links draw the same.
+
+**Press a name in the legend** to hide it or show it again. Press it twice to see it
+alone. It is for the one who looks and is not saved.
+
 **The legend** can stand above, below or beside the chart, and shows every name.
 "Data Labels" can put numbers on some of the series only. "Box at the pointer"
 decides what it says at a mark, and can hold columns that are not drawn.
@@ -65,8 +76,95 @@ a colour and a place of its own. A picture can stand without a box too.
 the rest shows that customer in March. Each has its own button in the filter bar to
 let go of.
 
+**A press reaches charts on other tables** along the [relations](#relations-between-tables)
+of the project. A chart that cannot follow says so and why.
+
+**What can be done with a mark** is on the card that comes up with the other mouse
+button, with the menu key or Shift+F10, or when a finger is held on it: show the
+rows behind it, show only that on the page, or open another page with it. The same
+card comes up in the simple view when a mark is pressed.
+
 **The colours of a rule** in a table are the ones you pick, one behind the number
 and one for the number itself.
+
+## Filters
+
+**Filters** in the **⋯** menu holds the filters of the dashboard. Each stands in the
+strip over the page or **on the page**, where it is moved and sized like a chart. It
+can be shown as a list that opens, as a button for each value, as an open list, or as
+a slider for dates and numbers. It has the colours of the dashboard, and the simple
+view and published pages show the same one.
+
+**Starts with** is what the dashboard opens with: a value, or for dates a period that
+moves with the days, such as "This year". A reader can change it or choose everything,
+and a link keeps what they chose. Reports, links and printed pages say what is chosen.
+
+**Which figures follow** lists the charts. Untick those the filter is to leave alone.
+They say so under the title when something is chosen.
+
+The slider goes from the smallest to the largest value of the column. Where the data
+has one row per month, it goes month by month.
+
+## Relations between tables
+
+When somebody presses a customer in one chart, the charts on other tables show that
+customer too, if havn knows how the tables belong together. **Relations** in the
+**⋯** menu lists what it knows. "Look for relations" suggests more, from the joins
+in your models, from columns with the same name and from what the columns are made
+of. A suggestion says how many values it was tried on and how many were not found.
+Nothing is on before somebody turns it on.
+
+They are kept in `relations.yml` in the project, which can be edited by hand:
+
+```yaml
+relations:
+  - many: silver.invoices.customer_id
+    one: silver.customers.customer_id
+    active: true
+columns:
+  gold.sales.buyer_name: silver.customers.name
+```
+
+`many` is the table with many rows for each, `one` the table with one row for each.
+`columns` says that a column is another table's column under another name. havn
+writes the file again when a relation is changed on the screen, and comments of your
+own are not kept then.
+
+* A choice goes from the one side to the many, also through a table between. It does
+  not go back: the list of customers stays whole whichever invoice is chosen.
+* Where two ways lead to the same table, none is used. Turn one of them off.
+* A table that is already added up, such as revenue per month, has no customer in
+  it. havn then runs the model's SQL again for that customer alone, but only after
+  it has seen that the parts come to the same total as the table. An average, a
+  largest or a budget cannot be split so, and those charts say why.
+* When some of the rows name no customer, such as wages among the costs, a total
+  from an added up table does not follow.
+* Masks and row policies hold for whoever looks. Nobody can filter by a column they
+  may not see, also not through another table.
+
+## Places, tabs and undo
+
+Both views have one layout. Where a card stands, how large it is and which tab it is
+on is the same in the simple view, unless **Own arrangement in the simple view** is
+turned on there. A card that is moved takes the place where it is put, and the others
+make room. Undo and redo are kept on the server and go for both views.
+
+Deleting a tab deletes the cards on it, and undo brings all of it back. A card whose
+tab is gone is listed under the toolbar while editing, to be put on a page or deleted.
+
+**Preview** in the widget editor runs the draft through the same code as the dashboard,
+with its period, filters and parameters, so the number is the one the page will show.
+
+**I have checked the numbers** in the **⋯** menu puts your name and the date under the
+dashboard. It is taken away when a query, an answer, a metric or a model behind it is
+changed.
+
+## On paper
+
+**Print or save as PDF** in the **⋯** menu, or Ctrl+P, shows the sheets first: the
+dashboard on one page, or readable over several, with the tables in full at the end.
+It is the same in both views, on published pages and on links. See
+[On paper](simple-view.md#on-paper).
 
 ## The address of a dashboard
 
@@ -108,6 +206,53 @@ a column that only says when a row was loaded is not counted. The rows are then
 narrowed to the period on that column before the chart is drawn. "Does not
 follow the period" leaves the widget as it is whatever period is chosen.
 
+In a query with several steps you say yourself where the period goes. Write
+`WHERE {{period order_date}}` in the step that has the date:
+
+```sql
+WITH picked AS (
+  SELECT customer, amount FROM gold.orders WHERE {{period order_date}}
+)
+SELECT customer, SUM(amount) AS amount FROM picked GROUP BY 1
+```
+
+`{{period}}` alone uses the column under **Dashboard period**. The mark can stand
+in more than one step. With "All time" it lets every row through. A query
+without the mark is narrowed on its last SELECT, or on its result when that is
+where the date is. When neither has the date, the widget shows all its rows, the
+editor says so under the preview, and the card says "Not by period".
+
+### A figure from metrics/
+
+**A metric** in the visual builder lists the figures in `metrics/`. Choose one, how
+it is split and per which step of time. The widget keeps the name of the metric and
+not its SQL, so it changes when the metric is changed.
+
+### The last line of a table
+
+**Show summary row (totals)** adds a line under a table. A column of numbers is
+added up. A share, a margin or an average is worked out again for all the rows,
+with the formula in the query: a margin of `SUM(profit) / SUM(revenue)` is that of
+all customers together and not the sum of their margins. Codes, years and shares
+whose formula is not in the query are left empty. For each column you can choose
+a sum, an average, nothing, or "Worked out again" with a formula of your own over
+the columns of the table, such as `sum(variance) / sum(budget)`. The line is of
+all the rows, also when the table shows only the first of them. It is the same in
+both views, on paper, on links and in reports.
+
+A column that is the difference of two others, such as a variance, is added up for
+the rows that have both numbers. When December has a budget but no actual, a line
+under the table says that December is not in the total. Where havn cannot tell which
+two columns belong together, the total is left empty.
+
+**A total for each** adds a line under every customer, product group or month in a
+table that has several rows for each. The rows of one stand together, and each line
+is worked out from all its rows by the same rule as the last line. In the simple
+view it is "Totals in the table" under "Customize".
+
+Drag over cells, or press one and then another with Shift held, and a box at the
+bottom says how many they are, their sum and their average. Percentages have no sum.
+
 People whose account is locked to the simple view (`simple_only`) see a
 dashboard built here only when it holds a saved answer, or when **Show to
 people who only have the simple view** is on in the dashboard's settings.
@@ -115,7 +260,7 @@ people who only have the simple view** is on in the dashboard's settings.
 ## Share links
 
 Open a dashboard, open the **⋯** menu at the right of its top bar and choose
-**Share**. The same menu holds **Refresh now**, how often the dashboard
+**Share**. The same menu holds **Print or save as PDF**, **Refresh now**, how often the dashboard
 refreshes by itself, **Fullscreen** and, while editing, **Filters** and
 **Settings**.
 
@@ -218,14 +363,15 @@ browsers keep a third-party frame's storage separate from the havn tab.
 
 ## Scheduled reports
 
-**Data > Reports** (or **Share > Schedule a report** on a dashboard) delivers a
+**Data > Subscriptions** (or **Share > Schedule a report** on a dashboard) delivers a
 whole dashboard, or one widget, on a cron schedule:
 
 * **Recipients**: email addresses and Slack incoming webhooks.
 * **Attachments**: a PDF, a PNG snapshot of the dashboard and a CSV of each
   widget's rows. Every report also has an inline summary with the KPI values
   and the first rows of each table.
-* **Filters**: fixed values for the dashboard's declared filters.
+* **Filters**: fixed values for the dashboard's declared filters. One you do not
+  change is as the dashboard opens.
 * **Only send when**: a condition on one widget, for alert-style reports:
   its headline value is above, at least, below, at most, equal to or other
   than a number, or it returns rows / no rows. A report whose condition does
@@ -236,7 +382,7 @@ current role and masking, whoever presses Send. Only the owner or an admin
 can edit, send, preview or delete it. If the owner is deleted the report fails
 until it is recreated.
 
-Every delivery is recorded (click the status on the Reports page to see the history)
+Every delivery is recorded (click the status on the Subscriptions page to see the history)
 and audited as `report_delivery`, with each channel's result.
 
 A report's name is 1 to 100 letters and digits of any language, spaces, `.`,
@@ -294,7 +440,7 @@ Reports are rendered on the server without a browser.
   as images: inline in the email, as the PNG snapshot and in the PDF.
 * Without it, the email has tables and KPI values, the PDF is text-only
   (KPIs and tables) and the PNG is left out with a note in the email. The
-  Reports page says which mode the server is in.
+  Subscriptions page says which mode the server is in.
 
 Every chart type is drawn as the dashboard draws it, with the settings, colors
 and number formats of the widget. A chart that the rows hold too little for, such

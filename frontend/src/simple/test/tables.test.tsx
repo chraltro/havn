@@ -37,6 +37,21 @@ describe("a table", () => {
     expect(container.querySelector("[data-tall]")).toBeNull();
   });
 
+  it("says which rows the total of a variance is not of, and leaves it out where it follows from nothing", async () => {
+    const month = { name: "month", type: "VARCHAR", label: "Måned" };
+    const amount = (name: string, label: string) => ({ name, type: "DOUBLE", label, adds: true });
+    const all = [["Oktober", 100, 90, 10], ["November", 200, 180, 20], ["Desember", null, 50, null]];
+    const said = "Desember har budsjett, men ikke faktisk, og er ikke med i summen av avvik.";
+    const whole = { columns: [month, amount("actual", "Faktisk"), amount("budget", "Budsjett"), amount("variance", "Avvik")], rows: all, row_count: 3, truncated: false };
+    const { unmount } = show(<DataTable table={whole} label="Budsjett" />);
+    expect(sum()).toEqual(["Alle 3", "300", "320", "30"]);
+    expect(screen.getByText(said)).toBeVisible();
+    unmount();
+    show(<DataTable table={{ ...whole, columns: whole.columns.filter((_, i) => i !== 1), rows: all.map((r) => r.filter((_, i) => i !== 1)) }} label="Budsjett" />);
+    expect(sum()).toEqual(["Alle 3", "320", ""]);
+    expect(screen.queryByText(said)).toBeNull();
+  });
+
   it("is put in order from its headings, the empty last, and back again", async () => {
     show(<DataTable table={table} label="Salg" />);
     const heading = () => screen.getByRole("columnheader", { name: /Beløp/ });

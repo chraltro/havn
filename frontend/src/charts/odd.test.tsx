@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from "vitest";
 import Chart from "./Chart";
 import { pivotByColor, splitBy } from "./columns";
 import { axisText, valueText } from "./format";
-import Kpi from "./Kpi";
+import Kpi, { type KpiConfig } from "./Kpi";
 import SavedChart from "./SavedChart";
 import type { Row } from "./types";
 import WidgetChart from "./WidgetChart";
@@ -211,6 +211,16 @@ describe("a key figure", () => {
     // 40% to one and 0.4% to another: how far it moved is not said.
     expect(moved(["margin_pct", "before"], [0.398, 0.404])).toBeUndefined();
     expect(moved(["sales", "before"], [90, 100])).toBe("\u25BC -10%");
+    // A pattern that writes per cent says it as well as the choice in the list does.
+    expect(moved(["margin", "before"], [0.398, 0.404], { config: { kpiValueFormat: "0.0%" } })).toBe("\u25BC -0.6 percentage points");
+    expect(moved(["sales", "before"], [90, 100], { config: { kpiValueFormat: '0" %"' } })).toBe("\u25BC -10%");
+  });
+  test("moves the way somebody chose", () => {
+    const moved = (row: number[], config: KpiConfig) =>
+      render(<Kpi columns={["margin", "before"]} rows={[row]} locale="en" config={config} />).container.querySelector(".hv-kpi-change")?.textContent;
+    expect(moved([0.398, 0.404], { kpiValueFormat: "percent", kpiChange: "percent" })).toBe("\u25BC -1.5%");
+    expect(moved([120, 100], { kpiChange: "difference" })).toBe("\u25B2 +20");
+    expect(moved([42, 40], { kpiChange: "points" })).toBe("\u25B2 +2 percentage points");
   });
   test("that is a date is written as one", () => {
     expect(said(["last"], ["2026-01-05"])).toBe("5. jan. 2026");

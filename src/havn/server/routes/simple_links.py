@@ -71,7 +71,7 @@ def _dashboard(conn, dashboard_id: str, user: dict, locale: str) -> dict:
         raise HTTPException(404, "Dashboard not found")
     run = DashboardRun(conn, found, QueryIdentity.from_user(user, source="share"), _get_config(), period=None, locale=locale)
     page = _shown(conn, run, user)
-    return {k: page[k] for k in ("title", "period", "tiles", "own_colours", "theme", "samples")}
+    return {k: page[k] for k in ("title", "period", "tiles", "own_colours", "theme", "samples", "signed", "pages", "arranged", "places", "said")}
 
 
 def _copy(conn, kind: str, about: str, locale: str, names: bool, sender: dict | None = None, time: str | None = None) -> tuple[dict, list[str]]:
@@ -87,6 +87,8 @@ def _copy(conn, kind: str, about: str, locale: str, names: bool, sender: dict | 
         page = read(links.reader(names), names)
         full = read(on_page(sender) if sender else links.reader(True), False)
     hidden = links.left_out(full, page)
+    if kind == "dashboard":
+        page = links.same_figures(page, full)
     # Whose numbers they are is said by the one who sends them, whatever is left out of the page.
     return {**links.without(page, hidden), "company": _company()}, hidden
 
@@ -261,7 +263,7 @@ def take_back(kind: Kind, link_id: str, request: Request, conn: DbConn) -> dict:
 
 def open_share(conn, resolved, locale: str) -> dict:
     """What a link to an answer or a dashboard shows its reader."""
-    from havn.engine import logo
+    from havn.engine import logo, looks
     from havn.engine.sharing import ShareError
     from havn.engine.wizard import within
     from havn.server.routes.simple import _answer_or_404
@@ -275,5 +277,5 @@ def open_share(conn, resolved, locale: str) -> dict:
     page, hidden = _copy(conn, kind, about, locale, share["names"], time=share["label"] if kind == "answer" and share["label"] in within.CHOICES else None)
     from havn.server.routes.simple import _stamp
 
-    return {"kind": kind, **page, "locale": locale, "logo": logo.load(_get_project_dir()), "starred": bool(hidden),
+    return {"kind": kind, **page, "locale": locale, "logo": logo.load(_get_project_dir()), "look": looks.company(_get_project_dir()), "starred": bool(hidden),
             "expires_at": _stamp(datetime.fromisoformat(share["expires_at"])) if share["expires_at"] else None}

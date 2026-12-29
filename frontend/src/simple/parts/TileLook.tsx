@@ -1,8 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { useBrand } from "../../charts/brand";
+import { number } from "../../charts/format";
+import { uses } from "../../charts/settings";
+import { usualText } from "../../charts/style";
+import ColorField from "../../looks/ColorField";
 import { useCopy } from "../context";
-import { COLOURS, UNSIZED, VALUES_ON, colourChange, colourNow, colourShown, coloured, counted } from "../tileLook";
-import type { StringId } from "../strings";
-import type { Height, Order, Size, Tile as TileData } from "../dashboards";
+import { COLOURS, UNSIZED, VALUES_ON, colourChange, colourNow, colourShown, coloured, counted, lookOf } from "../tileLook";
+import { columnLabel, type StringId } from "../strings";
+import { HEIGHTS, WIDTHS, type Height, type Order, type Tile as TileData, type Width } from "../dashboards";
 import Link from "./Link";
 import HowMany from "../../charts/HowMany";
 
@@ -16,38 +21,40 @@ interface Props {
     rest: (id: string, rest: "together" | "out") => void;
     order: (id: string, order: Order | "") => void;
     height: (id: string, height: Height) => void;
-    size: (id: string, size: Size) => void;
+    size: (id: string, size: Width) => void;
+    page: (id: string, page: string) => void;
   };
   /** Where the engineer view edits the tile, for those who may open it. */
   editor?: string | null;
   title?: string;
+  arranged?: boolean;
+  pages?: { id: string; name: string }[];
 }
 
 const MIX = "+";
-
-/** Mixes a colour. It is sent when the browser's own colour field is closed, and not for every shade passed on the way. */
-function Mixer({ name, from, done }: { name: string; from: string; done: (hex: string) => void }) {
-  const field = useRef<HTMLInputElement>(null);
-  const said = useRef(done);
-  said.current = done;
-  useEffect(() => {
-    const el = field.current!;
-    const settled = () => said.current(el.value);
-    el.addEventListener("change", settled);
-    el.focus();
-    return () => el.removeEventListener("change", settled);
-  }, []);
-  return <input ref={field} type="color" className="sv-mixer" aria-label={name} defaultValue={from} />;
-}
+/** A height that is none of the named ones. */
+const OWN = "own";
+const named = <K extends string>(of: Record<K, number>, n: number): K | undefined => (Object.keys(of) as K[]).find((k) => of[k] === n);
 
 /** How large a tile is, what is in its chart, its colours and its numbers, set by hand. The engineer view has the rest, on the same widget. */
-export default function TileLook({ tile, colours = [], change, edits, editor, title }: Props) {
+export default function TileLook({ tile, colours = [], change, edits, editor, title, arranged, pages }: Props) {
   const { locale, t } = useCopy();
+  const brand = useBrand();
   const items = coloured(tile, locale);
   const [mixing, setMixing] = useState<string | null>(null);
   const count = counted(tile, locale);
-  const values = !!tile.form && VALUES_ON.includes(tile.form) && tile.source !== "sql";
-  const sized = !!tile.form && !UNSIZED.includes(tile.form) && tile.source !== "sql";
+  const place = arranged ? tile.place : undefined;
+  const width = place ? (named(WIDTHS, place.w) ?? "") : tile.size;
+  const height = place ? (named(HEIGHTS, place.h) ?? OWN) : (tile.height ?? null);
+  const look = lookOf(tile);
+  // A chart with SQL of its own takes what its type has in the widget editor.
+  const drawn = tile.source === "sql" && !tile.problem && tile.form === "chart" ? tile.chart_type : null;
+  const always = drawn === "hbar";
+  const values = drawn ? uses(drawn, "labels") : tile.source !== "sql" && !!tile.form && VALUES_ON.includes(tile.form);
+  const single = !tile.also?.length && (!!tile.picture?.split || (tile.picture?.series.length ?? 1) < 2);
+  const keyed = drawn ? uses(drawn, "legendPlace") && !items.some((i) => i.whole) && items.length > 1 : tile.source !== "sql" && !!tile.form && !["figure", "table", "bars", "text"].includes(tile.form) && (!!tile.picture?.split || (tile.picture?.series.length ?? 1) > 1 || tile.form === "pie");
+  const numbered = tile.source !== "sql" && !!tile.form && !["figure", "text"].includes(tile.form) && ((tile.value !== null && tile.value !== undefined) || !!tile.lead);
+  const sized = !!drawn || (tile.source === "sql" ? tile.form === "table" && !tile.problem : !!tile.form && !UNSIZED.includes(tile.form));
   return (
     <>
       {count?.along && (
@@ -86,14 +93,18 @@ export default function TileLook({ tile, colours = [], change, edits, editor, ti
         </label>
       )}
       {items.map((item) => {
-        const now = colourNow(tile.look, item);
+        const now = colourNow(look, item);
         const key = `${item.whole ? "*" : ""}${item.of}`;
         const name = t("look.colour_of", { name: item.whole ? t("look.whole") : item.label });
-        const own = [...new Set([...(now && !COLOURS[now] ? [now] : []), ...colours])];
+        const own = [...new Set([...(now && !COLOURS[now] ? [now] : []), ...colours])].filter((c) => !brand?.colors?.includes(c));
         const choose = (word: string) => change(tile.id, colourChange(tile, items, item, word));
+        const colour = colourShown(tile, items, item, brand);
+        const of = /^var\((--[\w-]+)/.exec(colour)?.[1];
+        const code = of ? getComputedStyle(document.querySelector(".sv") ?? document.documentElement).getPropertyValue(of).trim() : colour;
+        const shown = code.startsWith("#") ? code : null;
         return (
           <label className="sv-tile-look-colour" key={key}>
-            <span className="sv-swatch" style={{ background: colourShown(tile, items, item) }} aria-hidden />
+            <span className="sv-swatch" style={{ background: colour }} aria-hidden />
             <span className="sv-tile-look-of">{item.whole ? t("look.whole") : item.label}</span>
             <select
               className="sv-btn sv-btn-row"
@@ -104,7 +115,16 @@ export default function TileLook({ tile, colours = [], change, edits, editor, ti
                 if (e.target.value !== MIX) choose(e.target.value);
               }}
             >
-              <option value="">{t("look.usual")}</option>
+              <option value="">{!now && mixing !== key && shown ? t("look.usual_is", { color: shown }) : t("look.usual")}</option>
+              {brand?.colors?.length ? (
+                <optgroup label={brand.name ?? t("looks.colours")}>
+                  {brand.colors.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
               {Object.keys(COLOURS).map((word) => (
                 <option key={word} value={word}>
                   {t(`colour.${word}` as StringId)}
@@ -118,10 +138,14 @@ export default function TileLook({ tile, colours = [], change, edits, editor, ti
               <option value={MIX}>{t("look.mix")}</option>
             </select>
             {mixing === key && (
-              <Mixer
-                name={name}
-                from={now.match(/#[0-9a-f]{6}/i)?.[0] ?? "#17907a"}
-                done={(hex) => {
+              <ColorField
+                settled
+                className="sv-mixer"
+                locale={locale}
+                aria-label={name}
+                value={now.match(/#[0-9a-f]{6}/i)?.[0] ?? "#17907a"}
+                begin
+                onChange={(hex) => {
                   setMixing(null);
                   choose(hex);
                 }}
@@ -130,12 +154,48 @@ export default function TileLook({ tile, colours = [], change, edits, editor, ti
           </label>
         );
       })}
+      {keyed && (
+        <label>
+          <span className="sv-tile-look-of">{t("look.key")}</span>
+          <select
+            className="sv-btn sv-btn-row"
+            value={look?.showLegend === false ? "none" : (look?.legendPosition ?? "")}
+            onChange={(e) => change(tile.id, e.target.value === "none" ? { legend: false } : e.target.value ? { legend_at: e.target.value } : { auto: ["legend", "legend_at"] })}
+          >
+            <option value="">{t("look.key_usual")}</option>
+            <option value="top">{t("look.key_top")}</option>
+            <option value="right">{t("look.key_right")}</option>
+            <option value="bottom">{t("look.key_bottom")}</option>
+            <option value="left">{t("look.key_left")}</option>
+            <option value="none">{t("look.key_none")}</option>
+          </select>
+        </label>
+      )}
+      {tile.source !== "sql" && tile.form === "table" && !!tile.table?.divides?.length && (
+        <label>
+          <span className="sv-tile-look-of">{t("look.subtotals")}</span>
+          <select className="sv-btn sv-btn-row" value={tile.table.per?.by ?? ""} onChange={(e) => change(tile.id, e.target.value ? { subtotals: e.target.value } : { auto: ["subtotals"] })}>
+            <option value="">{t("look.subtotals_none")}</option>
+            {tile.table.divides.map((name) => (
+              <option key={name} value={name}>
+                {t("table.sum_per", { name: columnLabel(locale, name, tile.table!.columns.find((c) => c.name === name)?.label).toLowerCase() })}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {numbered && (
+        <label className="sv-check">
+          <input type="checkbox" checked={tile.look?.showFigure !== false} onChange={(e) => change(tile.id, e.target.checked ? { auto: ["figure"] } : { figure: false })} />
+          <span>{t("look.figure")}</span>
+        </label>
+      )}
       {values && (
         <label className="sv-check">
           <input
             type="checkbox"
-            checked={!!tile.look?.showDataLabels}
-            onChange={(e) => change(tile.id, e.target.checked ? { values: true } : { auto: ["values"] })}
+            checked={always ? look?.showDataLabels !== false : !!look?.showDataLabels}
+            onChange={(e) => change(tile.id, e.target.checked === always ? { auto: ["values"] } : { values: e.target.checked })}
           />
           <span>{t("look.values")}</span>
         </label>
@@ -145,13 +205,14 @@ export default function TileLook({ tile, colours = [], change, edits, editor, ti
           <span className="sv-tile-look-of">{t("look.text")}</span>
           <select
             className="sv-btn sv-btn-row"
-            value={tile.look?.textSize ?? ""}
+            value={look?.textSize ?? ""}
             onChange={(e) => change(tile.id, e.target.value ? { text: e.target.value } : { auto: ["text"] })}
           >
-            <option value="">{t("look.text_usual")}</option>
+            <option value="">{t("look.text_usual", { size: number(locale, Math.round(usualText() * 1.5) / 2) })}</option>
             <option value="small">{t("look.text_small")}</option>
             <option value="large">{t("look.text_large")}</option>
             <option value="huge">{t("look.text_huge")}</option>
+            {typeof look?.textSize === "number" && <option value={look.textSize}>{`${look.textSize} pt`}</option>}
           </select>
         </label>
       )}
@@ -160,30 +221,48 @@ export default function TileLook({ tile, colours = [], change, edits, editor, ti
           <span className="sv-tile-look-of">{t("look.amounts")}</span>
           <select
             className="sv-btn sv-btn-row"
-            value={tile.look?.amounts ?? ""}
+            value={tile.chosen?.amounts ?? ""}
             onChange={(e) => change(tile.id, e.target.value ? { amounts: e.target.value } : { auto: ["amounts"] })}
           >
-            <option value="">{t("look.amounts_whole")}</option>
+            <option value="">{tile.usual_amounts ? t("looks.amounts_company", { how: t(`look.amounts_${tile.usual_amounts}`) }) : t("look.amounts_whole")}</option>
+            {tile.usual_amounts && <option value="whole">{t("look.amounts_whole")}</option>}
             <option value="ore">{t("look.amounts_ore")}</option>
-            {!tile.also?.length && (!!tile.picture?.split || (tile.picture?.series.length ?? 1) < 2) && <option value="thousand">{t("look.amounts_thousand")}</option>}
+            {single && <option value="thousand">{t("look.amounts_thousand")}</option>}
+            {single && <option value="million">{t("look.amounts_million")}</option>}
           </select>
         </label>
       )}
       <label className="sv-tile-size">
         <span className="sv-tile-look-of">{t("tile.size")}</span>
-        <select className="sv-btn sv-btn-row" value={tile.size} onChange={(e) => edits.size(tile.id, e.target.value as Size)}>
+        <select className="sv-btn sv-btn-row" value={width} onChange={(e) => edits.size(tile.id, e.target.value as Width)}>
+          {!width && <option value="">{t("tile.own_size", { count: tile.place!.w, of: 24 })}</option>}
+          <option value="quarter">{t("tile.quarter")}</option>
           <option value="small">{t("tile.small")}</option>
+          <option value="half">{t("tile.half")}</option>
           <option value="wide">{t("tile.wide")}</option>
           <option value="full">{t("tile.full")}</option>
         </select>
       </label>
-      {typeof tile.height === "string" && (
+      {height !== null && (
         <label>
           <span className="sv-tile-look-of">{t("tile.height")}</span>
-          <select className="sv-btn sv-btn-row" value={tile.height} onChange={(e) => edits.height(tile.id, e.target.value as Height)}>
+          <select className="sv-btn sv-btn-row" value={height} onChange={(e) => edits.height(tile.id, e.target.value as Height)}>
+            {height === OWN && <option value={OWN}>{t("tile.own_height", { count: tile.place!.h })}</option>}
             <option value="low">{t("tile.low")}</option>
             <option value="">{t("tile.height_usual")}</option>
             <option value="high">{t("tile.high")}</option>
+          </select>
+        </label>
+      )}
+      {!!pages && pages.length > 1 && (
+        <label>
+          <span className="sv-tile-look-of">{t("tile.page")}</span>
+          <select className="sv-btn sv-btn-row" value={tile.page ?? ""} onChange={(e) => edits.page(tile.id, e.target.value)}>
+            {pages.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
           </select>
         </label>
       )}

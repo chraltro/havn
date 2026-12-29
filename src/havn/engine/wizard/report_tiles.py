@@ -50,7 +50,8 @@ def _reads(run, widget: dict) -> tuple[list[str], list[str]]:
     import sqlglot
     from sqlglot import exp
 
-    from havn.engine.dashboards.queries import build_widget_sql
+    from havn.engine.dashboards import placed
+    from havn.engine.dashboards.queries import build_widget_sql, period_column
     from havn.engine.dashboards.store import source_of
     from havn.engine.wizard.plan import table_refs
 
@@ -63,7 +64,9 @@ def _reads(run, widget: dict) -> tuple[list[str], list[str]]:
         relations, trees = {metric.model.lower()}, [sqlglot.parse_one(str(p), read="duckdb") for p in parts]
     else:
         try:
-            sql, _ = build_widget_sql(widget["sql_query"], None, {**run._defaults(), **run.parameters}, None)
+            # The date the period is read by is one of its columns.
+            day = run.today
+            sql, _ = build_widget_sql(placed.filled(widget["sql_query"], period_column(widget), day, day), None, run.parameters, None)
             relations, problems = table_refs(sql)
             trees = [sqlglot.parse_one(sql, read="duckdb")]
         except Exception:  # noqa: BLE001 - a query that cannot be read is treated as one that reads everything
@@ -112,10 +115,16 @@ def section(conn, project_dir: Path, ref: str, user: dict, p: Period, locale: st
     tile = run.tile(widget) or {"title": widget.get("title") or "", "problem": "empty"}
     reads, columns = _reads(run, widget)
     known = [r for r in reads if r != "*"]
+    # The dashboard opens with these chosen, and the report has no filters to look at.
+    follows = set(run.picked(widget)[0]) - set(tile.get("unfiltered") or [])
+    here = run.said([f for f in dashboard.get("filters") or [] if isinstance(f, dict) and f.get("column") in follows])
+    title = tile.get("title") or dashboard["name"]
+    if here:
+        title = f"{title} ({'; '.join(here)})"
     problem = {"failed": "failed", "hidden": "hidden", "deleted": "deleted"}.get(str(tile.get("problem") or ""))
     limited = answers.is_limited(conn, project_dir, known, user)
     return {
-        "slug": ref, "title": tile.get("title") or dashboard["name"], "kind": "tile", "problem": problem, "value": None,
+        "slug": ref, "title": title, "kind": "tile", "problem": problem, "value": None,
         "tile": None if problem else {**tile, "trust": None, "result": tile.get("result")},
         # Without a date column to follow, it shows what it shows on the dashboard.
         "dated": bool(tile.get("in_period")), "comment": "", "checks": [], "limited": limited or problem == "hidden",

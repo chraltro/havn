@@ -1,3 +1,4 @@
+import type { Choices } from "./filters/words";
 import { viewAs } from "./viewAs";
 
 // ---- Type definitions ----
@@ -303,6 +304,22 @@ export interface DashboardFull extends Dashboard {
   filters: unknown[];
   settings: Record<string, unknown>;
   widgets: DashboardWidget[];
+  /** Whether somebody has decided where each widget stands; otherwise they stand beside each other as they fit. */
+  arranged?: boolean;
+  theme?: Record<string, string> | null;
+  /** Widgets whose page is gone. Nobody sees them. */
+  on_no_page?: string[];
+  /** What a new widget begins with, after the others. */
+  look?: Record<string, unknown>;
+  steps?: DashboardSteps;
+}
+
+/** How many changes can be taken back and made again, and what the next one was. */
+export interface DashboardSteps {
+  undo: number;
+  redo: number;
+  undo_what?: string;
+  redo_what?: string;
 }
 
 export interface DashboardExport {
@@ -1177,10 +1194,38 @@ export interface NightlyBackup {
   problem: string | null;
 }
 
-/** What the simple view keeps in a dashboard's settings: OWN_SETTINGS in store.py. */
-const SIMPLE_SETTINGS = ["simple", "simple_places", "own_colours", "front", "front_dates", "theme", "suggestions"];
+/** One figure of a file in `metrics/`. */
+export interface MetricFigure {
+  name: string;
+  label: string;
+  description: string;
+  model: string;
+  unit: string;
+  dimensions: string[];
+  time_dimension: string | null;
+  source_path: string | null;
+}
 
-const withoutSimple = (settings: unknown) => Object.fromEntries(Object.entries(settings as object).filter(([key]) => !SIMPLE_SETTINGS.includes(key)));
+/** `relations.yml`: what lets a press in one chart reach a chart on another table. */
+export interface RelationFile {
+  relations: { many: string; one: string; active: boolean }[];
+  /** Columns that are another table's column, also when they are called something else. */
+  columns: Record<string, string>;
+  problems: string[];
+  file: string;
+  stamp: string;
+}
+
+export interface FoundRelation {
+  many: string;
+  one: string;
+  why: "join" | "made" | "name";
+  rows: number;
+  filled: number;
+  values: number;
+  missing: number;
+  columns: Record<string, string>;
+}
 
 export const api = {
   // Auth
@@ -1985,11 +2030,13 @@ export const api = {
     }),
   getDashboard: (id: string): Promise<DashboardFull> => request(`/dashboards/${id}`),
   updateDashboard: (id: string, updates: Record<string, unknown>) =>
-    request(`/dashboards/${id}`, {
-      method: "PUT",
-      // What the simple view keeps there is decided there: what this page knew of it may be old, and the server has it.
-      body: JSON.stringify(updates.settings ? { ...updates, settings: withoutSimple(updates.settings) } : updates),
-    }),
+    request(`/dashboards/${id}`, { method: "PUT", body: JSON.stringify(updates) }),
+  /** What a filter on the page can be set to: its values, or how far a range goes. */
+  dashboardFilterOptions: (id: string, filterId: string) => request<Choices>(`/dashboards/${id}/filters/${encodeURIComponent(filterId)}/options`),
+  deletePage: (id: string, page: string) => request(`/dashboards/${id}/pages/${encodeURIComponent(page)}`, { method: "DELETE" }),
+  /** Takes the last change back, or makes it again. One made elsewhere is asked about first: `ask` says what it is, and `sure` means it all the same. */
+  stepDashboard: (id: string, way: "undo" | "redo", sure = false): Promise<{ said?: string; ask?: string; steps: DashboardSteps; dashboard: DashboardFull }> =>
+    request(`/dashboards/${id}/${way}`, { method: "POST", body: JSON.stringify({ sure }) }),
   deleteDashboard: (id: string) =>
     request(`/dashboards/${id}`, { method: "DELETE" }),
   cloneDashboard: (id: string, name: string = "Copy") =>
@@ -2013,6 +2060,8 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(updates),
     }),
+  updateWidgets: (dashboardId: string, changes: { id: string; updates: Record<string, unknown> }[]) =>
+    request(`/dashboards/${dashboardId}/widgets`, { method: "PATCH", body: JSON.stringify({ changes }) }),
   updateWidgetPositions: (dashboardId: string, positions: { id: string; position: Record<string, number> }[]) =>
     request(`/dashboards/${dashboardId}/widgets/positions`, {
       method: "PATCH",
@@ -2025,11 +2074,26 @@ export const api = {
   // `period` is the dashboard's period for widgets that follow one: last12, this_year, last_year, all or YYYY-MM.
   /** The query behind a widget, and the files of the models it reads. */
   widgetSource: (dashboardId: string, widgetId: string): Promise<{ sql: string; models: { name: string; file: string | null }[] }> => request(`/dashboards/${dashboardId}/widgets/${widgetId}/source`),
-  queryWidget: (dashboardId: string, widgetId: string, filters: Record<string, unknown> = {}, parameters: Record<string, unknown> = {}, period?: string | null, draft?: Record<string, unknown>, { click, drill }: { click?: Pressed[]; drill?: { column: string; value: unknown }[] } = {}): Promise<WidgetQueryResult> =>
+  queryWidget: (dashboardId: string, widgetId: string, filters: Record<string, unknown> = {}, parameters: Record<string, unknown> = {}, period?: string | null, { click, drill }: { click?: Pressed[]; drill?: { column: string; value: unknown }[] } = {}): Promise<WidgetQueryResult> =>
     request(`/dashboards/${dashboardId}/widgets/${widgetId}/query`, {
       method: "POST",
-      body: JSON.stringify({ filters, parameters, ...(period ? { period } : {}), ...(draft ? { draft } : {}), ...(click ? { click } : {}), ...(drill ? { drill } : {}) }),
+      body: JSON.stringify({ filters, parameters, ...(period ? { period } : {}), ...(click ? { click } : {}), ...(drill ? { drill } : {}) }),
     }),
+  /** The rows one mark of a widget is made of, with what the page shows around it. */
+  markRows: (dashboardId: string, widgetId: string, body: { mark: { column: string; value: unknown }; filters?: Record<string, unknown>; parameters?: Record<string, unknown>; period?: string | null; click?: Pressed[] }): Promise<WidgetQueryResult> =>
+    request(`/dashboards/${dashboardId}/widgets/${widgetId}/rows`, { method: "POST", body: JSON.stringify({ ...body, period: body.period || undefined }) }),
+  /** Who has put their name to the numbers of a dashboard, and whether that still holds. */
+  dashboardChecked: (dashboardId: string) => request<{ signed: { name: string; at: string; holds: boolean } | null }>(`/dashboards/${dashboardId}/checked`),
+  checkDashboard: (dashboardId: string, checked: boolean) =>
+    request<{ signed: { name: string; at: string; holds: boolean } | null }>(`/dashboards/${dashboardId}/checked`, { method: "PUT", body: JSON.stringify({ checked }) }),
+  /** A widget that is not saved yet, read as it will be on the dashboard. */
+  previewWidget: (dashboardId: string, body: { widget_id?: string; widget_type: string; chart_type?: string | null; sql_query?: string; source?: string; source_ref?: string; config: Record<string, unknown>; filters?: Record<string, unknown>; parameters?: Record<string, unknown>; period?: string | null; click?: Pressed[] }): Promise<WidgetQueryResult> =>
+    request(`/dashboards/${dashboardId}/preview`, { method: "POST", body: JSON.stringify({ ...body, period: body.period || undefined }) }),
+  /** The figures of `metrics/`, as a widget can show them. */
+  metrics: () => request<{ metrics: MetricFigure[]; errors: string[] }>("/semantic/metrics"),
+  relations: () => request<RelationFile>("/relations"),
+  saveRelations: (body: Pick<RelationFile, "relations" | "columns"> & { stamp?: string }) => request<RelationFile>("/relations", { method: "PUT", body: JSON.stringify(body) }),
+  suggestRelations: () => request<{ relations: FoundRelation[]; columns: { column: string; of: string }[] }>("/relations/suggest", { method: "POST" }),
   drillChoices: (sql_query: string, parameters: Record<string, unknown> = {}) =>
     request<{ columns: { column: string; type: string; timed: boolean }[]; problem?: string }>("/dashboards/drill-choices", {
       method: "POST",
@@ -2062,7 +2126,7 @@ export const api = {
       retryable: true,
     }),
   publishedFilterOptions: (key: string, filterId: string) =>
-    request<{ options: string[] }>(`/published/${encodeURIComponent(key)}/filters/${encodeURIComponent(filterId)}/options`, {
+    request<Choices>(`/published/${encodeURIComponent(key)}/filters/${encodeURIComponent(filterId)}/options`, {
       method: "POST",
       retryable: true,
     }),

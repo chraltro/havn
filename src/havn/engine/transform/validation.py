@@ -34,11 +34,22 @@ def _unqualified_candidates(
     ambiguous with unrelated siblings.
     """
     scope_tables = _enclosing_select_tables(col, parsed)
+    if _merged_by_a_join(col, col_name):
+        return set()
     candidates = scope_tables if scope_tables is not None else set(depends_on)
     return {
         dep for dep in candidates
         if dep in column_catalog and col_name in column_catalog[dep]
     }
+
+
+def _merged_by_a_join(col: exp.Column, col_name: str) -> bool:
+    """Whether a join of the SELECT ``col`` sits in makes one column of the two: ``USING (id)``, or a natural join."""
+    from sqlglot import exp
+
+    select = col.find_ancestor(exp.Select)
+    joins = select.args.get("joins") or [] if select is not None else []
+    return any((j.args.get("method") or "").upper() == "NATURAL" or col_name in {i.name.lower() for i in j.args.get("using") or []} for j in joins)
 
 
 def _enclosing_select_tables(

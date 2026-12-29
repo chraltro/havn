@@ -1,7 +1,8 @@
 import { memo, useEffect, useId, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { heldText, movedAt } from "../summary";
+import { agreed, heldText, movedAt } from "../summary";
 import { spanText } from "../../charts/format";
 import TimeChart from "../../charts/TimeChart";
+import { PrintedSize } from "../../charts/useSize";
 import { useCopy } from "../context";
 import { nameBeside } from "../rowsOf";
 import { cell, cellUnit, dateText, dayBefore, decimals, difference, follows, measured, measuredAs, moment, monthsIn, percent, period, sentence, span, when } from "../format";
@@ -206,7 +207,7 @@ function Changes({ section }: { section: ReportSection }) {
           </tbody>
         </table>
       </TableScroll>
-      {rows.some((c) => how !== "thousand" && !follows(section.value!, c.value, unit, how)) && <p className="sv-small sv-hint">{t("table.rounded")}</p>}
+      {rows.some((c) => !follows(section.value!, c.value, unit, how)) && <p className="sv-small sv-hint">{t("table.rounded")}</p>}
     </>
   );
 }
@@ -244,7 +245,7 @@ function Budget({ section, budget, name }: { section: ReportSection; budget: Non
           </tbody>
         </table>
       </TableScroll>
-      {how !== "thousand" && !follows(actual, budget.value, unit, how) && <p className="sv-small sv-hint">{t("table.rounded")}</p>}
+      {!follows(actual, budget.value, unit, how) && <p className="sv-small sv-hint">{t("table.rounded")}</p>}
     </>
   );
 }
@@ -262,6 +263,12 @@ function Problem({ section, reported }: { section: ReportSection; reported: Repo
   return <p className="sv-cap">{t(id, { period: span(locale, reported) })}</p>;
 }
 
+/** What a table can hold and still stand beside its chart on paper. */
+const [BESIDE_ROWS, BESIDE_COLUMNS] = [8, 3];
+
+/** How large a chart is drawn on paper: with the width of the sheet, and with a table beside it. */
+const [PAPER, PAPER_BESIDE] = [{ height: 140 }, { width: 400, height: 140 }];
+
 /** The name that answers a question about which one it is: the first row of the table, unless the names are hidden here. */
 function firstOf({ table, metric }: ReportSection): { label: string; value: number } | null {
   const at = table?.columns.findIndex((c) => c.name === metric) ?? -1;
@@ -276,6 +283,8 @@ interface PartProps {
   number: number | null;
   write?: Writer;
   onOpen?: Opens;
+  /** It stands beside others, and what is true of all of them is said once, under them. */
+  together?: boolean;
 }
 
 /** Shows the rows behind the number at `at` in the part `slug`. */
@@ -326,6 +335,7 @@ function Lines({ section, write, onOpen, every }: { section: ReportSection; writ
   const { slug, table, notes, keys } = section;
   const beside = notes && {
     label: t("report.comment"),
+    said: (i: number) => !!notes[i],
     cell: (i: number) =>
       write && keys ? (
         <>
@@ -359,7 +369,24 @@ function Lines({ section, write, onOpen, every }: { section: ReportSection; writ
   );
 }
 
-const Section = memo(function Section({ section, reported, number, write, onOpen }: PartProps) {
+/** A key figure from a dashboard. Several after each other stand side by side. */
+const isFigure = (s: ReportSection) => s.kind === "tile" && s.tile?.form === "figure";
+
+/** Some follow the period of the report and some do not: each of them says so itself. */
+const mixed = (run: ReportSection[]) => run.some((s) => s.dated) && run.some((s) => !s.dated);
+
+/** The parts in the order they are read, with key figures that follow each other together. */
+function runs(sections: ReportSection[]): number[][] {
+  const out: number[][] = [];
+  sections.forEach((s, i) => {
+    const last = out[out.length - 1];
+    if (last && isFigure(s) && !s.new_page && isFigure(sections[last[0]])) last.push(i);
+    else out.push([i]);
+  });
+  return out;
+}
+
+const Section = memo(function Section({ section, reported, number, write, onOpen, together }: PartProps) {
   const { locale, t } = useCopy();
   const { value = null, comment } = section;
   const name = columnLabel(locale, section.metric ?? "", section.label ?? undefined);
@@ -382,6 +409,8 @@ const Section = memo(function Section({ section, reported, number, write, onOpen
   const [lines, bars] = [section.table?.rows.length ?? 0, section.picture?.rows.length ?? 0];
   const beyond = lines > bars;
   const say = measuredAs(locale, section.look?.amounts, section.unit);
+  // A small table has room beside its chart on paper.
+  const beside = listed && lines > 1 && lines <= BESIDE_ROWS && section.table!.columns.length <= BESIDE_COLUMNS && !section.notes?.some(Boolean) && !!(section.picture || section.chart);
   const notes: string[] = [];
   if (section.data_until) notes.push(t("report.data_until", { period: period(locale, section.data_until, "month") }));
   if (section.loaded_early) notes.push(t("report.loaded_early"));
@@ -400,8 +429,9 @@ const Section = memo(function Section({ section, reported, number, write, onOpen
           <Problem section={section} reported={about} />
         ) : section.tile ? (
           <>
-            {!section.dated && <p className="sv-small">{t("report.tile_undated")}</p>}
+            {!section.dated && !together && <p className="sv-small">{t("report.tile_undated")}</p>}
             <TileBody tile={section.tile} />
+            {section.tile.form === "table" && !!section.numbers && <p className="sv-tile-note">{t("report.rest_at_end")}</p>}
           </>
         ) : section.figure_off ? (
           when && <p className="sv-small">{sentence(when)}</p>
@@ -454,6 +484,8 @@ const Section = memo(function Section({ section, reported, number, write, onOpen
       ) : (
         comment.trim() && <Words label={t("report.comment")} text={comment} />
       )}
+      <PrintedSize.Provider value={beside ? PAPER_BESIDE : PAPER}>
+      <div className={beside ? "sv-chart-table sv-beside-paper" : "sv-chart-table"}>
       {!section.problem && section.picture && (section.picture.grain || section.picture.rows.length > 1) && (
         <div className="sv-chart">
           <Picture picture={section.picture} look={section.look} name={name} marked={section.picture.grain && !section.picture.split ? about : null} caption={section.picture.grain && !section.picture.split ? t(CAPTION[section.picture.grain] ?? "report.chart_month", { name, period: sentence(span(locale, about)) }) : undefined} height={176} total={section.table?.columns.some((c) => c.adds && c.name === section.metric) ? section.value : null} />
@@ -489,12 +521,15 @@ const Section = memo(function Section({ section, reported, number, write, onOpen
           )}
         </>
       )}
-      {(!section.problem || section.checks.length > 0) && !section.checks_off && (
-        <div className="sv-together sv-checked">
+      </div>
+      </PrintedSize.Provider>
+      {/* That nobody has checked it is for whoever writes the report, and not for its readers. */}
+      {(section.checks.length > 0 || (!section.problem && write)) && !section.checks_off && (
+        <div className={number && agreed(section.checks) ? "sv-together sv-checked sv-noprint" : "sv-together sv-checked"}>
           {section.checks.length ? (
             <ChecksSummary checks={section.checks} limits />
           ) : (
-            <p className="sv-line">
+            <p className="sv-line sv-noprint">
               <Mark tone="wait" />
               <span>{t(section.kind === "tile" ? "report.not_checked_tile" : "report.not_checked")}</span>
             </p>
@@ -623,9 +658,19 @@ export default function ReportBody({ report, ready, logo, write, onOpen, childre
       )}
       {report.sections.length >= CONTENTS_FROM && <Contents names={report.sections.map(nameOf)} />}
       {!report.sections.length && write && <p className="sv-section sv-noprint">{t("report.no_parts")}</p>}
-      {report.sections.map((s, i) => (
-        <Section key={s.slug} section={s} reported={report.period} number={several ? i + 1 : null} write={write} onOpen={onOpen} />
-      ))}
+      {runs(report.sections).map((run) => {
+        const parts = run.map((i) => {
+          const s = report.sections[i];
+          return <Section key={s.slug} section={s} reported={report.period} number={several ? i + 1 : null} write={write} onOpen={onOpen} together={run.length > 1 && !mixed(run.map((j) => report.sections[j]))} />;
+        });
+        if (run.length < 2) return parts[0];
+        return (
+          <div key={report.sections[run[0]].slug} className={`sv-figures${write ? " sv-figures-draft" : ""}${report.sections[run[0]].new_page ? " sv-new-page" : ""}`}>
+            {parts}
+            {run.every((i) => !report.sections[i].dated) && <p className="sv-small sv-figures-all">{t("report.tiles_undated")}</p>}
+          </div>
+        );
+      })}
       <ReportEnd report={report} ready={ready} nameOf={nameOf} />
     </article>
   );

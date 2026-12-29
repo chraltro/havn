@@ -3,13 +3,20 @@ import { flushSync } from "react-dom";
 import Waiting from "./Waiting";
 import { api } from "./api";
 import DashboardContext from "./DashboardContext";
+import { BrandContext } from "./charts/brand";
 import DashboardWidget from "./DashboardWidget";
-import { GRID_COLS, readingOrder } from "./gridLayout";
+import { useStanding } from "./dashboardPlaces";
+import { GAP, GRID_COLS, ROW_HEIGHT, readingOrder } from "./gridLayout";
+import { themed } from "./simple/themes";
 import DashboardFilterBar from "./DashboardFilterBar";
+import { openedWith } from "./filterAddress";
+import { usePaper } from "./print/Paper";
+import { engineerBoard } from "./print/engineerBoard";
 import { useTheme } from "./ThemeProvider";
 import { COLOR_THEMES } from "./themes";
 import PasswordInput from "./PasswordInput";
 import { accountProblem } from "./LoginPage";
+import { useCellSum } from "./table/cellSum";
 
 /*
  * The published, read-only view of a dashboard at /p/<key>.
@@ -23,8 +30,6 @@ import { accountProblem } from "./LoginPage";
  * theme (e.g. havn-light to match a light host page).
  */
 
-const ROW_HEIGHT = 64;
-const GAP = 12;
 const NARROW_PX = 760;
 const AUTO_REFRESH_MS = 5 * 60 * 1000;
 /** Widgets asked for together. The first request holds the top of the page. */
@@ -69,11 +74,14 @@ export function stackGroups(widgets) {
 function stackedHeight(w) {
   const h = (w.position?.h || 4) * ROW_HEIGHT;
   if (w.widget_type === "divider") return 24;
+  // A list of names keeps its height, and the others are as high as what they hold.
+  if (w.widget_type === "filter") return "auto";
   if (w.widget_type === "text") return Math.max(100, Math.min(h, 320));
   return Math.max(240, Math.min(h, 420));
 }
 
 export default function PublishedDashboard({ shareKey }) {
+  useCellSum();
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
   const embed = params.get("embed") === "1";
   const { setColorThemeId } = useTheme();
@@ -86,6 +94,8 @@ export default function PublishedDashboard({ shareKey }) {
   const [state, setState] = useState({ status: "loading" });
   const [widgetData, setWidgetData] = useState({});
   const [globalFilters, setGlobalFilters] = useState({});
+  // Those the reader has emptied, so that they do not stay as the dashboard starts.
+  const [emptied, setEmptied] = useState(() => new Set());
   const [parameters, setParameters] = useState({});
   const [freshness, setFreshness] = useState(null);
   const [loadedAt, setLoadedAt] = useState(null);
@@ -98,6 +108,8 @@ export default function PublishedDashboard({ shareKey }) {
       const defaults = {};
       for (const p of data.dashboard.settings?.parameters || []) defaults[p.name] = p.default ?? "";
       setParameters(defaults);
+      setGlobalFilters(openedWith(data.dashboard.starts, {}));
+      setEmptied(new Set());
       setFreshness(data.freshness);
       document.title = `${data.dashboard.name} · havn`;
       setState({ status: "ready", data });
@@ -135,7 +147,7 @@ export default function PublishedDashboard({ shareKey }) {
     write(targets, (_, was) => ({ ...was, loading: true, error: null }));
     const ask = async (ids) => {
       try {
-        const res = await api.queryPublished(shareKey, globalFilters, parameters, ids);
+        const res = await api.queryPublished(shareKey, { ...Object.fromEntries([...emptied].map((c) => [c, ""])), ...globalFilters }, parameters, ids);
         const now = new Date().toISOString();
         write(ids, (id) => {
           const r = res.results?.[id] || { columns: [], rows: [], row_count: 0 };
@@ -156,7 +168,7 @@ export default function PublishedDashboard({ shareKey }) {
     for (let at = 0; at < targets.length; at += AT_A_TIME) parts.push(targets.slice(at, at + AT_A_TIME));
     if (parts.length) await ask(parts[0]);
     await Promise.all(parts.slice(1).map(ask));
-  }, [dashboard, shareKey, globalFilters, parameters]);
+  }, [dashboard, shareKey, globalFilters, emptied, parameters]);
 
   const runRef = useRef(runQueries);
   runRef.current = runQueries;
@@ -168,7 +180,7 @@ export default function PublishedDashboard({ shareKey }) {
     const t = setTimeout(() => runRef.current(), begunRef.current ? 250 : 0);
     begunRef.current = true;
     return () => clearTimeout(t);
-  }, [dashboard, globalFilters, parameters]);
+  }, [dashboard, globalFilters, emptied, parameters]);
 
   // Keep a wall-mounted or long-open view current.
   useEffect(() => {
@@ -178,6 +190,7 @@ export default function PublishedDashboard({ shareKey }) {
   }, [dashboard]);
 
   const setFilter = useCallback((col, value) => {
+    setEmptied((was) => new Set([...was, col]));
     setGlobalFilters(prev => {
       const next = { ...prev };
       if (value === null || value === undefined || value === "" || (Array.isArray(value) && value.length === 0)) delete next[col];
@@ -186,14 +199,17 @@ export default function PublishedDashboard({ shareKey }) {
     });
   }, []);
 
+  const resetFilters = useCallback((start) => {
+    setEmptied(new Set(start ? [] : Object.keys(dashboard?.starts || {})));
+    setGlobalFilters(start ? openedWith(dashboard?.starts, {}) : {});
+  }, [dashboard]);
+
   const optionsCache = useRef(new Map());
-  const loadFilterOptions = useCallback(async (filter) => {
-    if (filter.options) return filter.options;
-    if (optionsCache.current.has(filter.id)) return optionsCache.current.get(filter.id);
-    const res = await api.publishedFilterOptions(shareKey, filter.id);
-    optionsCache.current.set(filter.id, res.options || []);
-    return res.options || [];
+  const loadChoices = useCallback(async (filter) => {
+    if (!optionsCache.current.has(filter.id)) optionsCache.current.set(filter.id, await api.publishedFilterOptions(shareKey, filter.id));
+    return optionsCache.current.get(filter.id);
   }, [shareKey]);
+  const loadFilterOptions = useCallback(async (filter) => filter.options || (await loadChoices(filter)).options || [], [loadChoices]);
 
   const ctx = useMemo(() => ({
     dashboard,
@@ -217,7 +233,10 @@ export default function PublishedDashboard({ shareKey }) {
     deleteView: () => {},
     showToast: () => {},
     loadFilterOptions,
-  }), [dashboard, globalFilters, widgetData, parameters, setFilter, loadFilterOptions]);
+    loadChoices,
+    resetFilters,
+    emptied,
+  }), [dashboard, globalFilters, emptied, widgetData, parameters, setFilter, resetFilters, loadChoices, loadFilterOptions]);
 
   // Width-driven layout: the page may live in a narrow iframe on a wide screen.
   const bodyRef = useRef(null);
@@ -230,6 +249,10 @@ export default function PublishedDashboard({ shareKey }) {
     return () => ro.disconnect();
   }, [state.status]);
   const narrow = width < NARROW_PX;
+
+  const pages = dashboard?.settings?.pages || [];
+  const standing = useStanding(dashboard, pages);
+  const [paper, print] = usePaper("en", () => dashboard && standing.length > 0 && engineerBoard({ dashboard, standing, pages, open: activePage || pages[0]?.id, widgetData, filters: globalFilters, parameters, foot: freshness?.as_of ? [`Data as of ${fmtWhen(freshness.as_of)}.`] : [] }));
 
   if (state.status === "loading") return <Centered><span style={s.muted}><Waiting label="Loading dashboard" /></span></Centered>;
   if (state.status === "signin") return <SignIn onSignedIn={load} />;
@@ -245,18 +268,16 @@ export default function PublishedDashboard({ shareKey }) {
     );
   }
 
-  const pages = dashboard.settings?.pages || [];
   const pageId = activePage || pages[0]?.id || null;
-  const visible = dashboard.widgets.filter(w => {
-    if (pages.length < 2) return true;
-    const wp = w.config?.page_id;
-    return wp ? wp === pageId : pageId === pages[0]?.id;
-  });
+  const on = (id) => pages.length < 2 ? standing : standing.filter(w => (w.config?.page_id || pages[0]?.id) === id);
+  const visible = on(pageId);
   const hasControls = (dashboard.filters || []).length > 0 || (dashboard.settings?.parameters || []).length > 0;
   const asOf = freshness?.as_of;
 
   return (
+    <BrandContext.Provider value={dashboard.theme?.base ?? null}>
     <DashboardContext.Provider value={ctx}>
+      {paper}
       <div style={s.page}>
         <header style={{ ...s.header, ...(embed ? s.headerEmbed : {}), ...(narrow ? s.headerNarrow : {}) }}>
           <div style={{ minWidth: 0 }}>
@@ -268,13 +289,14 @@ export default function PublishedDashboard({ shareKey }) {
               <span style={{ ...s.dot, background: asOf ? "var(--havn-green)" : "var(--havn-text-dim, #8A94A7)" }} />
               {asOf ? <>Data as of <strong style={s.strong}>{fmtWhen(asOf)}</strong> · {relativeAge(asOf)}</> : <>Data freshness unknown</>}
             </span>
+            {standing.length > 0 && !embed && <button style={s.refresh} onClick={print} title="On paper or as a PDF, as it looks here">Print</button>}
             <button style={s.refresh} onClick={() => runRef.current()} title="Reload the data">
               ↻ <span>{loadedAt ? `Loaded ${loadedAt.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}` : "Refresh"}</span>
             </button>
           </div>
         </header>
 
-        {pages.length > 1 && (
+        {pages.length > 1 && !narrow && (
           <nav style={s.pageTabs} aria-label="Dashboard pages">
             {pages.map(p => (
               <button aria-current={p.id === pageId ? "page" : undefined} key={p.id} style={{ ...s.pageTab, ...(p.id === pageId ? s.pageTabActive : {}) }} onClick={() => setActivePage(p.id)}>
@@ -290,11 +312,15 @@ export default function PublishedDashboard({ shareKey }) {
           </div>
         )}
 
-        <main ref={bodyRef} style={{ ...s.body, ...(narrow ? s.bodyNarrow : {}) }}>
+        <main ref={bodyRef} style={{ ...s.body, ...(narrow ? s.bodyNarrow : {}), ...themed(dashboard.theme) }}>
           {visible.length === 0 && <Centered><span style={s.muted}>This dashboard has no widgets yet.</span></Centered>}
           {narrow ? (
             <div style={s.stack}>
-              {stackGroups(visible).map(group => group.kpis ? (
+              {/* All the pages under each other, each under its name. */}
+              {(pages.length < 2 ? [null] : pages).flatMap(page => [
+                ...(page ? [{ key: `p-${page.id}`, name: page.name }] : []),
+                ...stackGroups(page ? on(page.id) : visible),
+              ]).map(group => group.name !== undefined ? <h2 key={group.key} style={s.pageName}>{group.name}</h2> : group.kpis ? (
                 // Headline numbers pair up on a phone instead of each taking a screen's worth of height.
                 <div key={group.key} style={s.kpiPair}>
                   {group.kpis.map(w => (
@@ -331,6 +357,7 @@ export default function PublishedDashboard({ shareKey }) {
         )}
       </div>
     </DashboardContext.Provider>
+    </BrandContext.Provider>
   );
 }
 
@@ -389,6 +416,7 @@ const s = {
   pageTabs: { display: "flex", gap: 4, padding: "8px 28px 0", borderBottom: "1px solid var(--havn-border)", overflowX: "auto" },
   pageTab: { background: "none", border: "none", borderBottom: "2px solid transparent", color: "var(--havn-text-secondary)", padding: "8px 12px", fontSize: 13, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" },
   pageTabActive: { color: "var(--havn-text)", borderBottomColor: "var(--havn-accent)", fontWeight: 500 },
+  pageName: { margin: "10px 0 0", fontSize: 16, fontWeight: 600 },
   filters: { padding: "4px 20px 0" },
   filtersNarrow: { padding: "4px 4px 0" },
   body: { flex: 1, padding: "16px 32px 28px", minWidth: 0 },

@@ -197,7 +197,7 @@ Home shows whether your data is OK, and where to click if it is not:
 - **Ask**: questions in words, answered from your metrics. See [Ask](ask.md).
 - **Tables**: every table and view by schema, with column types, profile and sample rows.
 - **DAG**: the graph of the models and the tables and scripts that feed them.
-- **Dashboards** and **Reports**: see [Dashboards and Sharing](dashboards-sharing.md).
+- **Dashboards** and **Subscriptions** (reports sent by email or Slack): see [Dashboards and Sharing](dashboards-sharing.md).
 - **Data Sources**: connect databases, APIs and files. See [Connectors](connectors.md).
 
 ### Observe

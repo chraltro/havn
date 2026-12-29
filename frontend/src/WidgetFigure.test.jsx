@@ -23,6 +23,10 @@ describe("the number over a saved answer", () => {
     expect(figureText({ ...CHART, chart_type: "hbar" }, tile)).toMatchObject({ value: "80", more: "All 37 together: 100." });
   });
 
+  it("can be taken away", () => {
+    expect(figureText({ ...CHART, config: { showFigure: false } }, TILE)).toBeNull();
+  });
+
   it("is not on a widget that says its number itself, or has its own SQL", () => {
     expect(figureText({ widget_type: "kpi" }, TILE)).toBeNull();
     expect(figureText({ ...CHART, chart_type: "gauge" }, TILE)).toBeNull();

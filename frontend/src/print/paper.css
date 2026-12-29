@@ -1,0 +1,76 @@
+/* The sheets a dashboard is printed on, on the screen before they are printed and on the paper itself. */
+
+.hv-paper {
+  position: fixed; inset: 0; z-index: 4000; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--havn-bg-secondary); color: var(--havn-text); font-family: var(--havn-font); font-size: 14px; line-height: 1.4; text-align: left;
+}
+.hv-paper-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; padding: 12px 20px; flex: none;
+  background: var(--havn-bg-tertiary, var(--havn-bg)); border-bottom: 1px solid var(--havn-border);
+}
+.hv-paper-bar h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.hv-paper-bar fieldset { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; border: 0; }
+.hv-paper-bar label { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; cursor: pointer; }
+.hv-paper-bar input { width: 16px; height: 16px; margin: 0; accent-color: var(--havn-accent); }
+.hv-paper-bar select, .hv-paper-bar button {
+  min-height: 34px; padding: 5px 12px; font: inherit; color: var(--havn-text); background: var(--havn-bg); border: 1px solid var(--havn-border-light); border-radius: var(--havn-radius); cursor: pointer;
+}
+.hv-paper-bar .hv-paper-go { color: var(--havn-on-accent, #fff); background: var(--havn-accent); border-color: var(--havn-accent); font-weight: 600; }
+.hv-paper-acts { display: flex; gap: 8px; margin-left: auto; }
+.hv-paper-desk { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: 24px; padding: 24px; }
+.hv-paper-turn { flex: none; }
+.hv-paper-turn > .hv-sheet { box-shadow: 0 2px 14px rgba(0, 0, 0, 0.25); transform-origin: 0 0; }
+
+.hv-sheet {
+  position: relative; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden;
+  /* One piece: a browser would otherwise split what is on it by the size it has before it is made smaller. */
+  contain: strict; page: havn-paper; break-inside: avoid; print-color-adjust: exact; -webkit-print-color-adjust: exact;
+}
+.hv-sheet-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; flex: none; height: 34px; overflow: hidden; }
+.hv-sheet .hv-sheet-head h1 { margin: 0; font-size: 20px; font-weight: 600; line-height: 26px; letter-spacing: 0; color: inherit; }
+.hv-sheet .hv-sheet-head p { margin: 0; font-size: 11.5px; color: var(--havn-text-secondary); }
+.hv-sheet-foot { display: flex; justify-content: space-between; gap: 24px; flex: none; margin-top: auto; height: 20px; font-size: 10.5px; line-height: 20px; color: var(--havn-text-secondary); white-space: nowrap; }
+.hv-sheet-foot span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.hv-sheet-room { position: relative; flex: none; }
+.hv-sheet-page { position: absolute; top: 0; left: 0; transform-origin: 0 0; display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 12px; background: none; font-size: 16px; }
+.hv-sheet-page > div { min-width: 0; min-height: 0; }
+
+/* What the simple view does to its tiles on paper is for a page that flows. */
+.hv-sheet.sv { --sv-side: 0px; --sv-figure: 3.5rem; --sv-h1: 2rem; font-size: 0.9375rem; min-height: 0; }
+.hv-paper .hv-sheet-page > div > .sv-tile { height: 100%; width: 100%; box-sizing: border-box; overflow: hidden; }
+.hv-paper .sv-placed .sv-tile-body { overflow: hidden; }
+/* Nobody can point at it to read the rest. */
+.hv-paper .havn-cut { flex: 1 1 14em !important; white-space: normal !important; overflow: visible !important; }
+.hv-paper .sv-tile-text { max-width: none; }
+.hv-paper .hv-paper-go:disabled { opacity: 0.55; cursor: default; }
+.hv-paper .sv-tile-foot:empty { display: none; }
+
+.hv-paper-table { flex: 1; min-height: 0; height: 100%; overflow: hidden; }
+.hv-paper-rows { width: 100%; border-collapse: collapse; font-size: 12.5px; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.hv-paper-rows th, .hv-paper-rows td { padding: 3.5px 9px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--havn-border); }
+.hv-paper-rows th { font-weight: 600; vertical-align: bottom; color: var(--havn-text-secondary); border-bottom-color: var(--havn-border-light); }
+.hv-paper-rows .hv-paper-num { text-align: right; white-space: nowrap; }
+.hv-paper-rows .hv-paper-total td { font-weight: 600; border-top: 1px solid var(--havn-text); border-bottom: 0; }
+.hv-paper-rows .hv-paper-under td { border: 0; padding-top: 5px; font-size: 11.5px; color: var(--havn-text-secondary); white-space: normal; }
+.hv-paper-under div { width: 0; min-width: 100%; }
+.hv-paper-note { margin: 0; padding: 5px 9px 0; font-size: 11.5px; color: var(--havn-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.hv-sheet-table { margin-bottom: 22px; }
+.hv-paper .hv-sheet-table h2 { margin: 0; height: 26px; font-size: 14px; font-weight: 600; color: inherit; overflow: hidden; }
+.hv-paper .hv-sheet-table h2 small { font-weight: 400; font-size: 11.5px; color: var(--havn-text-secondary); }
+.hv-sheet-table .hv-paper-rows { font-size: 11.5px; }
+.hv-paper-out { position: absolute; left: 0; top: 0; width: 0; height: 0; min-height: 0; padding: 0; overflow: hidden; }
+.hv-paper-measure { position: absolute; left: 0; top: 0; visibility: hidden; height: 0; overflow: hidden; }
+.hv-paper-measure .hv-paper-rows { width: auto; max-width: none; }
+.hv-paper-measure .hv-paper-rows td, .hv-paper-measure .hv-paper-rows th { max-width: 340px; overflow-wrap: anywhere; }
+
+@media print {
+  body:has(> .hv-paper) > *:not(.hv-paper) { display: none !important; }
+  html:has(> body > .hv-paper), body:has(> .hv-paper) { height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; background: none !important; color-scheme: light !important; }
+  .hv-paper { position: static; display: block; overflow: visible; background: none; }
+  .hv-paper-bar, .hv-paper-out { display: none !important; }
+  .hv-paper-desk { display: block; padding: 0; overflow: visible; }
+  .hv-paper-turn { width: auto !important; height: auto !important; }
+  .hv-paper-turn > .hv-sheet { width: 100% !important; box-shadow: none; transform: none !important; }
+  .hv-paper-turn:not(:last-child) > .hv-sheet { break-after: page; }
+}

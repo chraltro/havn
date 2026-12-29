@@ -14,10 +14,18 @@ export interface Action {
 /** What a page lets its reader do with a mark they have pressed, besides reading it. */
 export const ChartActions = createContext<((stop: Stop) => Action[]) | null>(null);
 
+interface Mark {
+  x: number;
+  top: number;
+  bottom: number;
+  /** How far from `x` a card stands clear of the mark, where it can stand beside it. */
+  aside?: number;
+}
+
 interface Props {
   stop: Stop;
   /** Where the mark is on the screen, asked again each time the page moves. */
-  at: () => { x: number; top: number; bottom: number } | null;
+  at: () => Mark | null;
   /** The chart the card belongs to. */
   owner: RefObject<Element | null>;
   locale: Locale;
@@ -46,6 +54,24 @@ export function placeOf(mark: { top: number; bottom: number }, chart: { top: num
   if (!chart || chart.bottom - chart.top > LOW) return near;
   const covers = (top: number) => Math.max(0, Math.min(top + tall, chart.bottom) - Math.max(top, chart.top));
   return [kept(chart.top - GAP - tall), kept(chart.bottom + GAP)].reduce((best, top) => (covers(top) < covers(best) ? top : best), near);
+}
+
+type Box = { top: number; bottom: number };
+
+/**
+ * Where the card stands on the screen. Over the mark, but not over the heading of its chart, its number and the card
+ * above it: then it stands under a chart that is low, beside the mark, or under it.
+ */
+export function standsAt(mark: Mark, chart: Box | undefined, card: { wide: number; tall: number }, screen: { wide: number; high: number }): { left: number; top: number } {
+  const inside = (left: number) => Math.max(EDGE, Math.min(left, screen.wide - EDGE - card.wide));
+  const top = placeOf(mark, chart, card.tall, screen.high);
+  const usual = { left: inside(mark.x - card.wide / 2), top };
+  if (!chart || top >= chart.top || top > mark.top) return usual;
+  if (chart.bottom - chart.top <= LOW && chart.bottom + GAP + card.tall <= screen.high - EDGE) return { ...usual, top: chart.bottom + GAP };
+  if (mark.aside === undefined) return mark.bottom + GAP + card.tall <= screen.high - EDGE ? { ...usual, top: mark.bottom + GAP } : usual;
+  const right = mark.x + mark.aside;
+  const left = right + card.wide <= screen.wide - EDGE ? right : mark.x - mark.aside - card.wide;
+  return { left: inside(left), top: Math.max(EDGE, Math.min(Math.max(chart.top, mark.top - card.tall / 2), screen.high - EDGE - card.tall)) };
 }
 
 /** What stands under the card in the page's own tree hears nothing of what is done in it. */
@@ -94,8 +120,9 @@ export default function Card({ stop, at, owner, locale, onPick, focus, onClose }
       // One drawn smaller than it is counts in its own pixels.
       const holds = it.offsetParent as HTMLElement | null;
       const scale = here && holds && holds !== document.body && here.width && holds.offsetWidth ? here.width / holds.offsetWidth : 1;
-      it.style.left = `${(Math.max(EDGE, Math.min(mark.x - wide / 2, window.innerWidth - EDGE - wide)) - dx) / scale}px`;
-      it.style.top = `${(placeOf(mark, owner.current?.getBoundingClientRect(), tall, window.innerHeight) - dy) / scale}px`;
+      const to = standsAt(mark, owner.current?.getBoundingClientRect(), { wide, tall }, { wide: window.innerWidth, high: window.innerHeight });
+      it.style.left = `${(to.left - dx) / scale}px`;
+      it.style.top = `${(to.top - dy) / scale}px`;
       it.style.visibility = mark.bottom < 0 || mark.top > window.innerHeight ? "hidden" : "";
     };
     place();

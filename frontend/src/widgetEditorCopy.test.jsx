@@ -5,8 +5,11 @@ import editor from "./WidgetEditor.jsx?raw";
 import stills from "./StillForm.jsx?raw";
 import interactions from "./WidgetInteractions.jsx?raw";
 import formats from "./NumberFormat.jsx?raw";
+import totals from "./ColumnTotals.jsx?raw";
+import figures from "./MetricPicker.jsx?raw";
+import units from "./UnitNumber.jsx?raw";
 
-const source = editor + stills + interactions + formats;
+const source = editor + stills + interactions + formats + totals + figures + units;
 
 vi.mock("./api", () => ({
   api: {
@@ -16,6 +19,7 @@ vi.mock("./api", () => ({
 const { api } = await import("./api");
 const { default: DashboardContext } = await import("./DashboardContext");
 const { default: WidgetEditor, AGG_OPTIONS, FILTER_OPS, DATE_GROUPING_OPTIONS } = await import("./WidgetEditor");
+const { HOWS } = await import("./ColumnTotals");
 const { CHART_TYPES } = await import("./charts/types");
 const { LANGUAGE_KEY, chooseLanguage } = await import("./simple/language");
 const { NB, translated } = await import("./widgetEditorCopy");
@@ -154,6 +158,7 @@ function used() {
     ...DATE_GROUPING_OPTIONS.map((option) => option.value).filter(Boolean),
     ...["Chart", "KPI Card", "Table", "Text", "Color", "Size", "Solid", "Dashed", "Dotted", "Above", "Center", "Below", "answer", "metric"],
     ...["Plain", "Compact (K/M/B)", "Percentage", "Currency", "Thousands", "Millions", "Billions", "Share of the whole", "Total of a stack"],
+    ...HOWS.map(([, name]) => name),
   ]);
 }
 

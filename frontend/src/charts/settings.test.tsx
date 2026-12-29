@@ -54,6 +54,10 @@ const TRIED: Record<Setting | "textSize" | "currency", [SavedConfig, SavedConfig
   target: [[{ target: 5000 }]],
   columns: [[{ comboBarColumns: ["b"] }]],
   right: [[{ rightColumns: ["b"] }]],
+  axisFormat: [[{ axisFormat: "#,##0.00" }]],
+  log: [[{ logScale: true }]],
+  totals: [[{ stackTotals: true }]],
+  angle: [[{ labelAngle: "upright" }]],
 };
 
 const draw = (type: string, [columns, rows]: [string[], Row[]], config: SavedConfig) => {

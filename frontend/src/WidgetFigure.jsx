@@ -1,7 +1,7 @@
 import React from "react";
-import { valueText } from "./charts/format";
 import { changeText, timeBeside } from "./simple/parts/Tile";
 import { tr } from "./simple/strings";
+import { amountIn } from "./simple/format";
 import { besideFigure, largest, saidAlready, unfinishedText } from "./simple/summary";
 
 const LOCALE = "en";
@@ -18,8 +18,8 @@ const alsoOf = (tile) => {
 /** The number a saved answer has over its chart in the simple view, with what it is of. Null when it has none. */
 export function figureText(widget, tile) {
   const own = tile?.figure;
-  if (!own || widget.widget_type === "kpi" || SAYS_IT.includes(widget.chart_type)) return null;
-  const write = (value, unit = tile.unit) => valueText(LOCALE, value, unit);
+  if (!own || widget.config?.showFigure === false || widget.widget_type === "kpi" || SAYS_IT.includes(widget.chart_type)) return null;
+  const write = (value, unit = tile.unit) => amountIn(LOCALE, tile.amounts, value, unit);
   const figure = largest(LOCALE, own, write);
   if (!figure) return null;
   const at = timeBeside(LOCALE, { ...tile, ...own });
@@ -28,7 +28,7 @@ export function figureText(widget, tile) {
     span: [...figure.said, at && !saidAlready(figure.said, at) && at, figure.among].filter(Boolean).join(", "),
     more: [
       own.value != null && besideFigure(LOCALE, own.of, write(own.value), own.share, own.lead),
-      tile.change && changeText(LOCALE, say, tile.change, tile),
+      tile.change && changeText(LOCALE, say, tile.change, { ...tile, look: { amounts: tile.amounts } }),
       ...alsoOf(tile).map((a) => a.when
         ? say("figure.also_when", { label: a.label, when: a.when, value: write(a.value, a.unit), first: a.first, own: write(a.own) })
         : say("figure.also_alone", { label: a.label, value: write(a.value, a.unit) })),
@@ -39,7 +39,8 @@ export function figureText(widget, tile) {
 /** What a reader has to know about the numbers: what is missing from them, and a month that is not over. */
 export function figureNotes(widget, tile) {
   const own = tile?.figure;
-  if (!own) return [];
+  // SQL of its own has no figure over it, but may hold fewer months than the period.
+  if (!own) return [tile?.covers].filter(Boolean);
   const running = own.unfinished && !own.so_far && !tile.covers && widget.widget_type === "chart" && !["bars", "pie"].includes(tile.form);
   return [own.left_out, tile.covers, running && unfinishedText(LOCALE, own.unfinished, tile.grain)].filter(Boolean);
 }
@@ -51,14 +52,14 @@ export default function WidgetFigure({ widget, tile }) {
     <div style={st.row} title={[said.value, said.span, said.more].filter(Boolean).join(". ")}>
       <span style={st.value}>{said.value}</span>
       <span style={st.span}>{said.span}</span>
-      {said.more && <span style={st.more}>{said.more}</span>}
+      {said.more && <span className="havn-cut" style={st.more}>{said.more}</span>}
     </div>
   );
 }
 
 export function WidgetNotes({ widget, tile }) {
   const notes = figureNotes(widget, tile).join(" ");
-  return notes ? <div style={st.notes} title={notes}>{notes}</div> : null;
+  return notes ? <div className="havn-cut" style={st.notes} title={notes}>{notes}</div> : null;
 }
 
 const cut = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
@@ -66,6 +67,6 @@ const st = {
   row: { display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "0 10px", padding: "8px 14px 0", fontSize: 12, color: "var(--havn-text-secondary)", flexShrink: 0, minWidth: 0 },
   value: { fontSize: 22, fontWeight: 600, color: "var(--havn-text)", whiteSpace: "nowrap" },
   span: { minWidth: 0 },
-  more: { ...cut, flex: 1, minWidth: 0 },
+  more: { flex: "1 1 240px", minWidth: 0, overflow: "hidden", display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2 },
   notes: { ...cut, padding: "0 14px 6px", fontSize: 12, color: "var(--havn-text-secondary)", flexShrink: 0 },
 };

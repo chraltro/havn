@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { GRID_COLS, at, nextPlace, placed, readingOrder, sizeOnPage } from "./gridLayout";
+// tests/test_dashboard_layout.py reads it too: the server moves things in the same way.
+import moves from "../../tests/dashboard_moves.json";
 
 const w = (id, x, y, width, h, locked) => ({ id, position: { x, y, w: width, h }, config: locked ? { locked: true } : {} });
 const after = (widgets, id, to) => {
@@ -51,17 +53,30 @@ describe("putting a widget somewhere", () => {
   });
 });
 
+it("ends where the server puts it", () => {
+  for (const { places, id, to, locked, now } of moves) {
+    const widgets = Object.entries(places).map(([k, position]) => ({ id: k, position, config: { locked: locked.includes(k) } }));
+    const moved = new Map(placed(widgets, id, to).map((p) => [p.id, p.position]));
+    expect(Object.fromEntries(widgets.map((v) => [v.id, moved.get(v.id) ?? v.position]))).toEqual(now);
+  }
+});
+
 it("reads from the top, and from the left", () => {
   expect(readingOrder([w("c", 1, 5, 4, 4), w("b", 9, 1, 4, 4), w("a", 1, 1, 4, 4)]).map((v) => v.id)).toEqual(["a", "b", "c"]);
 });
 
 describe("a new widget", () => {
-  it("stands beside the last one when there is room, and below everything otherwise", () => {
+  it("stands on a row of its own below everything", () => {
     expect(nextPlace([], 8, 4)).toEqual({ x: 1, y: 1, w: 8, h: 4 });
-    expect(nextPlace([w("a", 1, 1, 8, 4)], 8, 4)).toEqual({ x: 9, y: 1, w: 8, h: 4 });
-    expect(nextPlace([w("a", 1, 1, 8, 4), w("b", 9, 1, 12, 6)], 8, 4)).toEqual({ x: 1, y: 7, w: 8, h: 4 });
+    expect(nextPlace([w("a", 1, 1, 8, 4)], 24, 6)).toEqual({ x: 1, y: 5, w: 24, h: 6 });
+    expect(nextPlace([w("a", 1, 1, 8, 4), w("b", 9, 1, 12, 6)], 8, 4, true)).toEqual({ x: 1, y: 7, w: 8, h: 4 });
+  });
+
+  it("stands beside the numbers the page ends with when it is one itself", () => {
+    const kpi = { ...w("k", 1, 1, 6, 4), widget_type: "kpi" };
+    expect(nextPlace([kpi], 6, 4, true)).toEqual({ x: 7, y: 1, w: 6, h: 4 });
     // A tall one from the row above stands in the way.
-    expect(nextPlace([w("a", 9, 1, 16, 8), w("b", 1, 4, 8, 4)], 8, 4)).toEqual({ x: 1, y: 9, w: 8, h: 4 });
+    expect(nextPlace([w("a", 7, 1, 18, 8), { ...kpi, position: { x: 1, y: 4, w: 6, h: 4 } }], 6, 4, true)).toEqual({ x: 1, y: 9, w: 6, h: 4 });
   });
 });
 

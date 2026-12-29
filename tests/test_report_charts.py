@@ -259,6 +259,20 @@ def test_a_table_in_a_report_adds_up_what_adds_up():
     assert render.table_totals(_table(), data) is None
 
 
+def test_a_line_under_the_table_says_which_rows_the_total_of_a_variance_is_not_of():
+    w = {"widget_type": "table", "title": "Budget", "columns": ["month", "actual", "budget", "variance"], "row_count": 3, "truncated": False,
+         "column_types": ["VARCHAR", "DOUBLE", "DOUBLE", "DOUBLE"], "config": {"showSummary": True},
+         "rows": [["Oct", 100, 90, 10], ["Nov", 200, 180, 20], ["Dec", None, 50, None]]}
+    data = _report(w)
+    said = "Dec has budget but no actual, and is not in the total of variance."
+    assert render.table_totals(data["widgets"][0], data) == ["Total", "300", "320", "30"]
+    assert said in render.render_html(data) and said in render.render_text(data)
+    nb = _report(w, locale="nb")
+    assert "Dec har budget, men ikke actual, og er ikke med i summen av variance." in render.render_text(nb)
+    plain = _report({**w, "config": {}})
+    assert said not in render.render_html(plain)
+
+
 def test_an_amount_kept_with_all_its_decimals_is_written_as_a_number():
     # A DECIMAL comes from the warehouse as text, and digits in a text column are not a number.
     w = {"widget_type": "table", "title": "T", "columns": ["amount", "count", "postcode", "long"], "row_count": 2,
@@ -481,3 +495,26 @@ def test_groups_stand_without_the_number_they_are_sorted_by():
     assert without_order(["1 Not yet due", "2 1–30 days", "3 31–60 days", "Other"], "Other") == ["Not yet due", "1–30 days", "31–60 days", "Other"]
     for names in (["1 day", "2 days", "3 days"], ["3 Sales", "4 Goods", "5 Pay"], ["1 A", "2 B"], ["1 A", "2 B", "C"], []):
         assert without_order(names) == names
+
+
+def test_the_axis_follows_the_settings_of_the_widget():
+    from unittest.mock import MagicMock
+
+    from havn.engine import report_charts as rc
+
+    def drawn(config, kind="stacked", rows=((1000000, 500000), (1500000, 250000))):
+        c = rc.read({"chart_type": kind, "columns": ["who", "a", "b"], "column_types": ["VARCHAR", "DOUBLE", "DOUBLE"],
+                     "rows": [[f"Name {i}", *r] for i, r in enumerate(rows)], "config": config})
+        ax = MagicMock()
+        rc._values(ax, c, [float(v) for r in rows for v in r])
+        rc._places(ax, c, len(rows))
+        return ax
+
+    ticks = drawn({"axisFormat": "0.00,,"}).yaxis.set_ticks.call_args[0]
+    assert ticks[1][:2] == ["0.00", "0.50"]
+    # No two of them read the same.
+    said = [t for t in drawn({"numberFormat": "#,##0,,"}).yaxis.set_ticks.call_args[0][1] if t]
+    assert said == sorted(set(said))
+    drawn({"logScale": True}, "line").set_yscale.assert_called_once_with("log")
+    drawn({"logScale": True}, "line", ((0, 1), (2, 3))).set_yscale.assert_not_called()
+    assert drawn({"labelAngle": "upright"}).set_xticks.call_args[1]["rotation"] == 90

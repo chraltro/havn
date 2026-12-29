@@ -24,7 +24,7 @@ export default function ViewAsDialog({ dashboard, onClose }) {
     <FocusTrap labelledBy="havn-viewas-title" style={st.overlay} onClick={(e) => e.target === e.currentTarget && onClose()} onEscape={onClose}>
       <div style={st.panel}>
         <h3 id="havn-viewas-title" style={st.heading}>See “{dashboard.name}” as somebody else</h3>
-        <p style={st.text}>The page opens in a new tab with the rows and the values that person gets. Nothing can be changed there.</p>
+        <p style={st.text}>The page opens in a new tab in the simple view, with the rows and the values that person gets there. Nothing can be changed. A column that is hidden from the language model only is shown to people there; Settings, Masking says which.</p>
         <label style={st.label} htmlFor="havn-viewas-who">See it as</label>
         <select id="havn-viewas-who" style={st.select} value={who} onChange={(e) => setWho(e.target.value)}>
           <optgroup label="Anybody with a role">

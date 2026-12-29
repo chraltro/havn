@@ -219,12 +219,12 @@ describe("drafts by the language model", () => {
     const summary = (await screen.findByLabelText("Oppsummering")) as HTMLTextAreaElement;
     expect(summary.value).toBe("Omsetningen falt.");
     expect(screen.getAllByText(/Utkast skrevet av Claude/)).toHaveLength(2);
-    expect(document.querySelectorAll(".sv-printonly:not(.sv-checked *)")).toHaveLength(1);
+    expect(document.querySelectorAll(".sv-printonly:not(.sv-checked *, .sv-about-all *)")).toHaveLength(1);
     expect(saved(calls)).toEqual([]);
     await user.click(screen.getAllByRole("button", { name: "Bruk utkastet" })[0]);
     await user.click(screen.getByRole("button", { name: "Fjern utkastet" }));
     expect((screen.getByLabelText("Kommentar til Omsetning per måned") as HTMLTextAreaElement).value).toBe("");
-    expect(document.querySelectorAll(".sv-printonly:not(.sv-checked *)")).toHaveLength(2);
+    expect(document.querySelectorAll(".sv-printonly:not(.sv-checked *, .sv-about-all *)")).toHaveLength(2);
     await waitFor(() => expect(saved(calls)).toEqual([{ summary: "Omsetningen falt.", comments: { revenue: "" }, figures }]));
   });
 

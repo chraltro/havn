@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { api } from "./api";
 import { choosePeriod, chosenPeriod } from "./chosenPeriod";
+import { asChosen, openedWith, withFilters } from "./filterAddress";
 import { hasQuery } from "./widgetSource";
 
 const DashboardContext = createContext(null);
@@ -19,21 +20,15 @@ function keepResult(key, result) {
   if (lastResults.size > MOST_KEPT) lastResults.delete(lastResults.keys().next().value);
 }
 
-const MAX_UNDO = 30;
-
 /** What is pressed in the charts, as the server is told of it. */
 export const clicksOf = (crossFilters) => crossFilters.map((c) => ({ widget: c.sourceWidgetId, column: c.column, value: c.value }));
 
-const pick = (from, keys) => JSON.parse(JSON.stringify(Object.fromEntries(keys.map((k) => [k, from?.[k] ?? null]))));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-// What a widget is sent back as when it was deleted.
-const WIDGET_FIELDS = ["id", "widget_type", "chart_type", "title", "sql_query", "config", "position", "filters", "cache_ttl", "sort_order", "source", "source_ref"];
-
-// Saved views are not on the undo stack: a restored snapshot keeps the views
-// the dashboard has now instead of deleting ones saved since.
-function withCurrentViews(snapshot, current) {
-  if (!("settings" in snapshot)) return snapshot;
-  return { ...snapshot, settings: { ...(snapshot.settings || {}), saved_views: current?.settings?.saved_views } };
+/** What is new or gone in `now`, as the server merges it: null takes a setting away. */
+function settingsChanged(was = {}, now = {}) {
+  const keys = new Set([...Object.keys(was), ...Object.keys(now)]);
+  return Object.fromEntries([...keys].filter((k) => !same(was[k], now[k])).map((k) => [k, now[k] ?? null]));
 }
 
 export function DashboardProvider({ children }) {
@@ -52,10 +47,6 @@ export function DashboardProvider({ children }) {
   }, []);
   const [autoRefresh, setAutoRefresh] = useState(0);
   const refreshTimerRef = useRef(null);
-
-  // Undo/Redo stacks
-  const [undoStack, setUndoStack] = useState([]);
-  const [redoStack, setRedoStack] = useState([]);
 
   // How many changes are on their way to the server. Every change is saved as it is made.
   const [unsaved, setUnsaved] = useState(0);
@@ -89,17 +80,12 @@ export function DashboardProvider({ children }) {
     return sent.then((got) => { setLastSavedAt(new Date()); return got; }).finally(() => setUnsaved((n) => n - 1));
   }, []);
 
-  // A change that was saved, as the two calls that take it back and make it again.
-  // Noted once the write has succeeded, so a failed save leaves nothing to undo.
-  const pushUndo = useCallback((back, again) => {
-    setUndoStack((prev) => [...prev, { back, again }].slice(-MAX_UNDO));
-    setRedoStack([]);
-  }, []);
-
   // The dashboard on the screen, and the parameters a newly opened one starts with.
   const shownRef = useRef(null);
   shownRef.current = dashboard;
   const openedWithRef = useRef(null);
+  // The way a change made elsewhere was asked about: the next press takes it.
+  const sureRef = useRef(null);
 
   // Load a dashboard by ID
   const loadDashboard = useCallback(async (id) => {
@@ -107,7 +93,6 @@ export function DashboardProvider({ children }) {
       const full = await api.getDashboard(id);
       setDashboard(full);
       setWidgetData({});
-      setGlobalFilters({});
       // Auto-enter edit mode for new/empty dashboards
       if (!full.widgets || full.widgets.length === 0) setEditMode(true);
       setCrossFilters([]);
@@ -126,21 +111,9 @@ export function DashboardProvider({ children }) {
       setParameters(defaults);
       // Initialize saved views
       setSavedViews(full.settings?.saved_views || []);
-      // Reset undo/redo and dirty state on load
-      setUndoStack([]);
-      setRedoStack([]);
+      sureRef.current = null;
       setLastSavedAt(null);
-      // Restore filters from URL if present
-      try {
-        const urlParams = new URLSearchParams(window.location.search);
-        const restored = {};
-        for (const [key, val] of urlParams.entries()) {
-          if (!key.startsWith("f_")) continue;
-          const filterId = key.slice(2);
-          try { restored[filterId] = JSON.parse(val); } catch { restored[filterId] = val; }
-        }
-        if (Object.keys(restored).length > 0) setGlobalFilters(restored);
-      } catch (_) {}
+      setGlobalFilters(openedWith(full.starts));
       return full;
     } catch (e) {
       reportError("Couldn't open the dashboard", e);
@@ -157,8 +130,6 @@ export function DashboardProvider({ children }) {
     setCrossFilters([]);
     setParameters({});
     setSavedViews([]);
-    setUndoStack([]);
-    setRedoStack([]);
     setLastSavedAt(null);
   }, []);
 
@@ -235,34 +206,8 @@ export function DashboardProvider({ children }) {
 
   // Sync filter state to URL search params
   const syncFiltersToUrl = useCallback((filters) => {
-    try {
-      const url = new URL(window.location.href);
-      // Clear old filter params
-      for (const key of [...url.searchParams.keys()]) {
-        if (key.startsWith("f_")) url.searchParams.delete(key);
-      }
-      // Set new filter params
-      for (const [k, v] of Object.entries(filters)) {
-        if (v !== null && v !== undefined && v !== "") {
-          url.searchParams.set(`f_${k}`, typeof v === "object" ? JSON.stringify(v) : String(v));
-        }
-      }
-      window.history.replaceState(null, "", url.toString());
-    } catch (_) { /* ignore in non-browser env */ }
-  }, []);
-
-  // Restore filters from URL on dashboard load
-  const restoreFiltersFromUrl = useCallback(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const restored = {};
-      for (const [key, val] of params.entries()) {
-        if (!key.startsWith("f_")) continue;
-        const filterId = key.slice(2);
-        try { restored[filterId] = JSON.parse(val); } catch { restored[filterId] = val; }
-      }
-      if (Object.keys(restored).length > 0) setGlobalFilters(restored);
-    } catch (_) {}
+    const set = Object.fromEntries(Object.entries(filters).filter(([, v]) => v !== null && v !== undefined && v !== ""));
+    window.history.replaceState(null, "", withFilters(window.location.pathname + window.location.search, asChosen(set, shownRef.current?.starts)));
   }, []);
 
   // Set a global filter and re-query
@@ -279,19 +224,32 @@ export function DashboardProvider({ children }) {
     });
   }, [syncFiltersToUrl]);
 
+  /** Lets go of everything that is chosen. With `start` the dashboard is as it opens. */
+  const resetFilters = useCallback((start) => {
+    const next = start ? openedWith(shownRef.current?.starts, {}) : {};
+    setGlobalFilters(next);
+    syncFiltersToUrl(next);
+    setCrossFilters([]);
+  }, [syncFiltersToUrl]);
+
+  const loadChoices = useCallback((filter) => api.dashboardFilterOptions(shownRef.current.id, filter.id), []);
+
   // Set cross-filter from a chart click
-  const setCrossFilterValue = useCallback((widgetId, column, value) => {
+  const setCrossFilterValue = useCallback((widgetId, column, value, also) => {
+    // A piece of a stack is of two columns: March, and the product group.
+    const marks = [{ column, value }, ...(also ? [also] : [])].map((m) => ({ sourceWidgetId: widgetId, ...m }));
     setCrossFilters(prev => {
       // The mark that is pressed again lets go. Another one takes its place: in the same chart, and in one
       // that is split the same way, since nothing is in March and in April at once.
-      const others = prev.filter((c) => c.sourceWidgetId !== widgetId && c.column !== column);
-      const again = prev.some((c) => c.sourceWidgetId === widgetId && c.column === column && c.value === value);
-      return again ? others : [...others, { sourceWidgetId: widgetId, column, value }];
+      const others = prev.filter((c) => c.sourceWidgetId !== widgetId && !marks.some((m) => m.column === c.column));
+      const mine = prev.filter((c) => c.sourceWidgetId === widgetId);
+      const again = mine.length === marks.length && marks.every((m) => mine.some((c) => c.column === m.column && c.value === m.value));
+      return again ? others : [...others, ...marks];
     });
   }, []);
 
-  /** Lets go of what is pressed in one chart, or in all of them. */
-  const clearCrossFilter = useCallback((widgetId) => setCrossFilters((prev) => (typeof widgetId === "string" ? prev.filter((c) => c.sourceWidgetId !== widgetId) : [])), []);
+  /** Lets go of one mark, or of all of them. */
+  const clearCrossFilter = useCallback((widgetId, column) => setCrossFilters((prev) => (typeof widgetId === "string" ? prev.filter((c) => c.sourceWidgetId !== widgetId || c.column !== column) : [])), []);
 
   // Set parameter value
   const setParameter = useCallback((name, value) => {
@@ -343,30 +301,56 @@ export function DashboardProvider({ children }) {
   const put = useMemo(() => {
     const show = (change) => setDashboard((prev) => (prev?.id === id ? { ...prev, ...change(prev) } : prev));
     const widgets = (change) => show((d) => ({ widgets: change(d.widgets || []) }));
+    // How many steps there are now comes with every answer.
+    const saved = async (send) => {
+      const { steps, ...got } = (await write(send)) ?? {};
+      if (steps) show(() => ({ steps }));
+      sureRef.current = null;
+      return got;
+    };
+    // Others may stand elsewhere once one has come or gone.
+    const stand = (places) => (all) => (places ? all.map((w) => (places[w.id] ? { ...w, position: places[w.id] } : w)) : all);
     return {
-      async fields(updates) {
-        const result = await write(() => api.updateDashboard(id, updates));
-        show(() => ({ ...updates, ...result }));
+      async fields({ settings, ...updates }) {
+        const settings_changes = settings && settingsChanged(shownRef.current?.settings, settings);
+        const result = await saved(() => api.updateDashboard(id, { ...updates, ...(settings && { settings_changes }) }));
+        const was = shownRef.current?.starts ?? {};
+        show(() => ({ ...updates, ...(settings && { settings }), ...result }));
+        // A filter that was given another value to start with is set to it here as well.
+        const begins = Object.entries(result.starts ?? {}).filter(([k, v]) => !same(v, was[k]));
+        if (begins.length) setGlobalFilters((prev) => ({ ...prev, ...Object.fromEntries(begins) }));
       },
       async added(widget) {
-        const w = await write(() => api.addWidget(id, widget));
-        widgets((all) => [...all, w]);
+        const { places, ...w } = await saved(() => api.addWidget(id, widget));
+        widgets((all) => stand(places)([...all, w]));
         return w;
       },
       async changed(widgetId, updates) {
-        const w = await write(() => api.updateWidget(id, widgetId, updates));
+        const w = await saved(() => api.updateWidget(id, widgetId, updates));
         widgets((all) => all.map((ww) => (ww.id === widgetId ? { ...ww, ...w } : ww)));
         return w;
       },
+      async together(changes) {
+        const { widgets: made = [] } = await saved(() => api.updateWidgets(id, changes));
+        const by = new Map(made.map((w) => [w.id, w]));
+        widgets((all) => all.map((w) => (by.has(w.id) ? { ...w, ...by.get(w.id) } : w)));
+      },
       async removed(widgetId) {
-        await write(() => api.deleteWidget(id, widgetId));
-        widgets((all) => all.filter((w) => w.id !== widgetId));
+        const { places } = await saved(() => api.deleteWidget(id, widgetId));
+        show((d) => ({ on_no_page: d.on_no_page?.filter((w) => w !== widgetId) }));
+        widgets((all) => stand(places)(all.filter((w) => w.id !== widgetId)));
         setWidgetData(({ [widgetId]: _gone, ...rest }) => rest);
       },
       async moved(positions) {
-        await write(() => api.updateWidgetPositions(id, positions));
+        await saved(() => api.updateWidgetPositions(id, positions));
         const to = new Map(positions.map((p) => [p.id, p.position]));
         widgets((all) => all.map((w) => (to.has(w.id) ? { ...w, position: to.get(w.id) } : w)));
+        show(() => ({ arranged: true }));
+      },
+      async withoutPage(pageId) {
+        await saved(() => api.deletePage(id, pageId));
+        const now = await api.getDashboard(id);
+        show(() => now);
       },
     };
   }, [id, write]);
@@ -374,123 +358,117 @@ export function DashboardProvider({ children }) {
   // Update dashboard on server. Resolves true once saved, false on failure.
   const saveDashboard = useCallback(async (updates) => {
     if (!dashboard) return false;
-    const before = pick(dashboard, Object.keys(updates));
     try {
       await put.fields(updates);
-      pushUndo(
-        () => put.fields(withCurrentViews(before, shownRef.current)),
-        () => put.fields(withCurrentViews(updates, shownRef.current)),
-      );
       return true;
     } catch (e) {
       reportError("Couldn't save the dashboard", e);
       return false;
     }
-  }, [dashboard, put, pushUndo, reportError]);
+  }, [dashboard, put, reportError]);
+
+  // Take a page away with everything on it. Resolves true once it is gone.
+  const deletePage = useCallback(async (pageId) => {
+    try {
+      await put.withoutPage(pageId);
+      return true;
+    } catch (e) {
+      reportError("Couldn't delete the page", e);
+      return false;
+    }
+  }, [put, reportError]);
 
   // Add widget. Resolves to the new widget, or null on failure.
   const addWidget = useCallback(async (widgetData) => {
     if (!dashboard) return null;
     try {
-      const w = await put.added(widgetData);
-      pushUndo(() => put.removed(w.id), () => put.added(pick(w, WIDGET_FIELDS)));
-      return w;
+      return await put.added(widgetData);
     } catch (e) {
       reportError("Couldn't add the widget", e);
       return null;
     }
-  }, [dashboard, put, pushUndo, reportError]);
+  }, [dashboard, put, reportError]);
 
   // Update widget. Resolves to the saved widget, or null on failure.
   const updateWidget = useCallback(async (widgetId, updates) => {
     if (!dashboard) return null;
-    // What a widget shows and where it comes from belong together.
-    const asked = "source" in updates || "sql_query" in updates ? [...Object.keys(updates), "source", "source_ref"] : Object.keys(updates);
-    const before = pick(dashboard.widgets?.find((w) => w.id === widgetId), [...new Set(asked)]);
-    const change = async (to) => {
-      await put.changed(widgetId, to);
-      refreshWidget(widgetId);
-    };
     try {
-      const w = await put.changed(widgetId, updates);
-      pushUndo(() => change(before), () => change(updates));
-      return w;
+      return await put.changed(widgetId, updates);
     } catch (e) {
       reportError("Couldn't save the widget", e);
       return null;
     }
-  }, [dashboard, put, pushUndo, refreshWidget, reportError]);
+  }, [dashboard, put, reportError]);
 
-  // Several widgets in one step: [{ id, updates }]. Resolves true once all are saved.
+  // Several widgets in one step: [{ id, updates }]. Resolves true once all are saved; when one cannot be, none is.
   const updateWidgets = useCallback(async (changes) => {
     if (!dashboard) return false;
-    const before = changes.map(({ id: one, updates }) => ({ id: one, updates: pick(dashboard.widgets?.find((w) => w.id === one), Object.keys(updates)) }));
-    const saved = [];
-    const change = async (all) => { for (const c of all) await put.changed(c.id, c.updates); };
-    const note = () => pushUndo(() => change(before.slice(0, saved.length)), () => change(changes.slice(0, saved.length)));
     try {
-      for (const c of changes) saved.push(await put.changed(c.id, c.updates));
-      note();
+      await put.together(changes);
       return true;
     } catch (e) {
-      // What did get saved can still be taken back.
-      if (saved.length) note();
       reportError("Couldn't save the widgets", e);
       return false;
     }
-  }, [dashboard, put, pushUndo, reportError]);
+  }, [dashboard, put, reportError]);
 
   // Delete widget. Resolves true once deleted.
   const removeWidget = useCallback(async (widgetId) => {
-    const widget = dashboard?.widgets?.find((w) => w.id === widgetId);
     if (!dashboard) return false;
     try {
       await put.removed(widgetId);
-      if (widget) pushUndo(() => put.added(pick(widget, WIDGET_FIELDS)), () => put.removed(widgetId));
       return true;
     } catch (e) {
       reportError("Couldn't delete the widget", e);
       return false;
     }
-  }, [dashboard, put, pushUndo, reportError]);
+  }, [dashboard, put, reportError]);
 
   // Batch position update. The canvas only previews a drag locally, so on
   // failure the widget simply stays where the server has it.
   const updatePositions = useCallback(async (positions) => {
     if (!dashboard) return false;
-    const before = (dashboard.widgets || []).filter((w) => positions.some((p) => p.id === w.id)).map((w) => ({ id: w.id, position: w.position }));
     try {
       await put.moved(positions);
-      pushUndo(() => put.moved(before), () => put.moved(positions));
       return true;
     } catch (e) {
       reportError("Couldn't save the widget layout", e);
       return false;
     }
-  }, [dashboard, put, pushUndo, reportError]);
+  }, [dashboard, put, reportError]);
 
-  // One step at a time, so two quick presses cannot land out of order. A step
-  // that could not be saved stays where it was, to be tried again.
+  // One history for both views, kept by the server. One step at a time, so two quick presses cannot land out of order.
   const steppingRef = useRef(false);
-  const step = useCallback(async (from, setFrom, setTo, way, failed) => {
-    const entry = from[from.length - 1];
-    if (!entry || steppingRef.current) return;
+  const step = useCallback(async (way, failed) => {
+    if (!id || steppingRef.current) return;
     steppingRef.current = true;
+    const sure = sureRef.current === way;
+    sureRef.current = null;
     try {
-      await entry[way]();
-      setFrom((s) => s.filter((e) => e !== entry));
-      setTo((s) => [...s, entry]);
+      const was = new Map((shownRef.current?.widgets || []).map((w) => [w.id, w]));
+      const { ask, said, dashboard: now } = await write(() => api.stepDashboard(id, way, sure));
+      if (ask) {
+        // The next press means it.
+        sureRef.current = way;
+        showToast(ask, "info", 9000);
+        return;
+      }
+      setDashboard((d) => (d?.id === id ? now : d));
+      if (said) showToast(said);
+      const shows = ({ position: _p, sort_order: _s, ...w }) => w;
+      for (const w of now.widgets) if (was.has(w.id) && hasQuery(w) && !same(shows(was.get(w.id)), shows(w))) refreshWidget(w.id);
     } catch (e) {
       reportError(failed, e);
     } finally {
       steppingRef.current = false;
     }
-  }, [reportError]);
-  const undo = useCallback(() => step(undoStack, setUndoStack, setRedoStack, "back", "Couldn't undo"), [step, undoStack]);
-  const redo = useCallback(() => step(redoStack, setRedoStack, setUndoStack, "again", "Couldn't redo"), [step, redoStack]);
+  }, [id, refreshWidget, reportError, showToast, write]);
+  const undo = useCallback(() => step("undo", "Couldn't undo"), [step]);
+  const redo = useCallback(() => step("redo", "Couldn't redo"), [step]);
 
-  const canUndo = undoStack.length > 0;
-  const canRedo = redoStack.length > 0;
+  const steps = dashboard?.steps;
+  const canUndo = !!steps?.undo;
+  const canRedo = !!steps?.redo;
 
   // Saved filter views
   const saveView = useCallback(async (name) => {
@@ -507,7 +485,7 @@ export function DashboardProvider({ children }) {
     const updated = [...savedViews, view];
     setSavedViews(updated);
     try {
-      await write(() => api.updateDashboard(dashboard.id, { settings: { ...dashboard.settings, saved_views: updated } }));
+      await write(() => api.updateDashboard(dashboard.id, { settings_changes: { saved_views: updated } }));
       setDashboard(prev => ({ ...prev, settings: { ...prev.settings, saved_views: updated } }));
     } catch (e) {
       setSavedViews(prev => prev.filter(v => v.id !== view.id));
@@ -520,6 +498,7 @@ export function DashboardProvider({ children }) {
     if (!view) return;
     // Apply filters
     setGlobalFilters(view.filters || {});
+    syncFiltersToUrl(view.filters || {});
     const there = new Set((dashboard.widgets || []).map((w) => w.id));
     setCrossFilters((view.clicks || []).filter((c) => there.has(c.sourceWidgetId)));
     // Apply parameters
@@ -528,7 +507,7 @@ export function DashboardProvider({ children }) {
     }
     // Views saved before they had a period leave it as it is.
     if (view.period !== undefined) choose(dashboard.id, view.period);
-  }, [dashboard, savedViews, choose]);
+  }, [dashboard, savedViews, choose, syncFiltersToUrl]);
 
   const deleteView = useCallback(async (viewId) => {
     if (!dashboard) return;
@@ -538,7 +517,7 @@ export function DashboardProvider({ children }) {
     const updated = savedViews.filter(v => v.id !== viewId);
     setSavedViews(updated);
     try {
-      await write(() => api.updateDashboard(dashboard.id, { settings: { ...dashboard.settings, saved_views: updated } }));
+      await write(() => api.updateDashboard(dashboard.id, { settings_changes: { saved_views: updated } }));
       setDashboard(prev => ({ ...prev, settings: { ...prev.settings, saved_views: updated } }));
     } catch (e) {
       // Put the view back where it was.
@@ -563,6 +542,8 @@ export function DashboardProvider({ children }) {
     closeDashboard,
     saveDashboard,
     setFilter,
+    resetFilters,
+    loadChoices,
     setCrossFilter: setCrossFilterValue,
     clearCrossFilter,
     setParameter,
@@ -577,6 +558,9 @@ export function DashboardProvider({ children }) {
     redo,
     canUndo,
     canRedo,
+    undoWhat: steps?.undo_what,
+    redoWhat: steps?.redo_what,
+    deletePage,
     saving: unsaved > 0,
     lastSavedAt,
     savedViews,

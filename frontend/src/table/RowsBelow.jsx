@@ -6,7 +6,7 @@ import { formatNumber } from "./cells";
  * pressed. A scroll bar is not enough: many systems hide it until it is used.
  */
 export function RowsBelow({ box, children }) {
-  const [below, setBelow] = useState({ rows: 0, foot: 0, step: 0 });
+  const [below, setBelow] = useState({ rows: 0, step: 0, over: false });
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -17,8 +17,9 @@ export function RowsBelow({ box, children }) {
       const foot = el.querySelector("tfoot, [data-totals]")?.offsetHeight || 0;
       // Less than half a row hidden is a border or a rounding, not a row.
       const rows = row && rest > row / 2 ? Math.ceil(rest / row - 0.25) : 0;
-      const bar = el.offsetHeight - el.clientHeight;
-      setBelow((was) => (was.rows === rows && was.foot === foot + bar ? was : { rows, foot: foot + bar, step: el.clientHeight - foot - 2 * row }));
+      const over = el.scrollHeight - el.clientHeight > row / 2;
+      const step = el.clientHeight - foot - 2 * row;
+      setBelow((was) => (was.rows === rows && was.over === over && was.step === step ? was : { rows, step, over }));
     };
     look();
     el.addEventListener("scroll", look, { passive: true });
@@ -31,23 +32,26 @@ export function RowsBelow({ box, children }) {
     };
   }, [box, children]);
 
-  if (!below.rows) return null;
+  if (!below.over && !below.rows) return null;
+  // A line of its own, that stays when the end is reached: over the last row it hid a number.
+  if (!below.rows) return <div style={st.line} />;
   return (
-    <button
+    <div style={st.line}><button
       type="button"
       className="havn-rows-below"
-      style={{ ...st.more, bottom: below.foot + 6 }}
+      style={st.more}
       onClick={() => box.current?.scrollBy({ top: Math.max(below.step, 28), behavior: "smooth" })}
     >
       {formatNumber(below.rows)} more row{below.rows === 1 ? "" : "s"} <span aria-hidden="true">↓</span>
-    </button>
+    </button></div>
   );
 }
 
 const st = {
+  line: { flex: "none", height: 24, display: "flex", alignItems: "flex-end", justifyContent: "center" },
   more: {
-    position: "absolute", left: "50%", transform: "translateX(-50%)", zIndex: 5, padding: "2px 10px", fontSize: 11.5,
+    padding: "1px 10px", fontSize: 11.5,
     fontFamily: "inherit", color: "var(--havn-text)", background: "var(--havn-bg-secondary)", cursor: "pointer",
-    border: "1px solid var(--havn-border-light)", borderRadius: 999, boxShadow: "0 1px 4px rgba(0,0,0,0.25)", whiteSpace: "nowrap",
+    border: "1px solid var(--havn-border-light)", borderRadius: 999, whiteSpace: "nowrap",
   },
 };

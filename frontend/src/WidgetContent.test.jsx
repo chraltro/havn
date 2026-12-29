@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import React from "react";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import WidgetContent from "./WidgetContent";
 
 afterEach(cleanup);
@@ -15,6 +15,15 @@ describe("a widget that shows a saved answer", () => {
     const data = { columns: ["month", ...names], rows: [["2026-10-01", 1, 2, 3, 4, 5, 6], ["2026-11-01", 1, 2, 3, 4, 5, 6]], tile: { grain: "month", labels: {}, series: names.map((n) => series(n)) } };
     render(<WidgetContent widget={widget("stacked")} data={data} />);
     expect(legend()).toEqual(names);
+  });
+
+  it("says how many rows there are where a table has the largest of them", () => {
+    const data = { columns: ["kind", "spend"], column_types: ["VARCHAR", "DOUBLE"], rows: [["Wages", 3], ["Rent", 1]], row_count: 2, tile: { counts: { names: 14 } } };
+    const widget = { id: "w", widget_type: "table", config: {} };
+    const { rerender } = render(<WidgetContent widget={widget} data={data} />);
+    expect(screen.getByText("Showing 2 of 14 rows")).toBeTruthy();
+    rerender(<WidgetContent widget={widget} data={{ ...data, tile: { counts: { names: 2 } } }} />);
+    expect(screen.queryByText(/^Showing/)).toBeNull();
   });
 
   it("gives a percentage an axis of its own, and calls the numbers what the answer does", () => {

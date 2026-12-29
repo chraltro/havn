@@ -119,8 +119,9 @@ def workbook(shown: dict) -> bytes:
         parts = [_table(s.get("table"), s.get("notes"), locale)] if s.get("table") else []
         if s.get("tile") and s["tile"].get("result"):
             got = s["tile"]["result"]
-            parts.append(_table({"columns": [{"name": c, "type": k} for c, k in zip(got["columns"], got["column_types"])], "rows": got["rows"]},
-                                None, locale))
+            whole = {"columns": [{"name": c, "type": k} for c, k in zip(got["columns"], got["column_types"])], "rows": got["rows"]}
+            # The report shows the first lines of a long table, and has the rest at its end.
+            parts.append(_table(s.get("numbers") if got.get("row_count", 0) > len(got["rows"]) and s.get("numbers") else whole, None, locale))
         elif s.get("chart") or s.get("picture"):
             # A file has them whether or not the paper has them at its end.
             parts.append(_table(s.get("numbers") or of_chart(s, locale), None, locale))

@@ -1,11 +1,14 @@
 import { useRef, useState } from "react";
 import Card from "./Card";
+import { isMenuKey, useHeld } from "./marks";
 import { numberIn, withoutOrder } from "./columns";
 import type { Left } from "./fold";
 import { decimals, valueText, type Locale } from "./format";
 import type { Stop } from "./Frame";
+import { usePressed, useScale } from "./onPage";
 import { insideOf, shareText } from "./plot";
-import { amountsOf, exactText, lossColor, ownColor, restColor, scaledText, textScale } from "./style";
+import { useBrand } from "./brand";
+import { amountsOf, exactText, lossColor, ownColor, restColor, scaledText } from "./style";
 import type { ChartConfig } from "./types";
 import { word } from "./words";
 import "./charts.css";
@@ -51,6 +54,11 @@ export interface BarsProps {
 export default function Bars({ rows, aside, heads, caption, unit, write, name, locale, color, colors, losses, lines, note, textSize, amounts, adds, whole, rest, left, onPick }: BarsProps) {
   const list = useRef<HTMLOListElement>(null);
   const finger = useRef(false);
+  const touched = useRef<number | null>(null);
+  const hand = useHeld(() => touched.current !== null && ask(touched.current, false));
+  const scale = useScale(textSize);
+  const pressedAt = usePressed();
+  const usual = useBrand()?.palette?.[0];
   const [held, setHeld] = useState<{ at: number; name: string | null; focus: boolean } | null>(null);
   const against = (lines ?? []).flatMap((l) => (numberIn(l.value) === null ? [] : [{ ...l, value: numberIn(l.value)! }]));
   const numbers = rows.map((r) => r[1] ?? 0);
@@ -74,7 +82,7 @@ export default function Bars({ rows, aside, heads, caption, unit, write, name, l
       y: 0,
       head: shown[i],
       lines: [
-        { value: v === null ? word(locale, "no_number") : exact(v), ...(total > 0 && v !== null ? { share: shareText(locale, v / total) } : {}) },
+        { value: v === null ? word(locale, "no_number") : exact(v), ...(total > 0 && v !== null ? { share: shareText(locale, v / total, null) } : {}) },
         ...(aside?.[i] ? [{ name: "", value: aside[i] }] : []),
       ],
       raw: isRest(i) ? undefined : label,
@@ -82,14 +90,18 @@ export default function Bars({ rows, aside, heads, caption, unit, write, name, l
     };
   };
   const shown = withoutOrder(rows.map(([label]) => label ?? word(locale, "none")), rest);
+  const [on] = pressedAt(rows.map((r) => r[0]));
   const kept = held && rows[held.at]?.[0] === held.name && rows[held.at] ? held : null;
+  /** The other button of the mouse, the menu key, or a finger held still: what the page offers for the name. */
+  const ask = (i: number, keyboard: boolean) => rows[i] && setHeld({ at: i, name: rows[i][0], focus: keyboard });
   const press = (i: number, keyboard: boolean) => {
+    if (hand.held()) return;
     if (kept?.at === i) return setHeld(null);
     if (onPick && !isRest(i) && !finger.current) return onPick(rows[i][0]);
     setHeld({ at: i, name: rows[i][0], focus: keyboard });
   };
   return (
-    <figure className={aside ? "hv-chart hv-bars hv-bars-two" : "hv-chart hv-bars"} style={scaledText(textScale(textSize))} aria-label={name}>
+    <figure className={aside ? "hv-chart hv-bars hv-bars-two" : "hv-chart hv-bars"} style={scaledText(scale)} aria-label={name}>
       {caption && <p className={heads ? "hv-sr" : "hv-bars-of"}>{caption}</p>}
       <ol ref={list} onPointerDown={(e) => (finger.current = e.pointerType !== "mouse" && !!e.pointerType)}>
         {heads && (
@@ -102,7 +114,27 @@ export default function Bars({ rows, aside, heads, caption, unit, write, name, l
           const long = (Math.abs(v ?? 0) / span) * 100;
           const [text, whole] = [shown[i], label ?? word(locale, "none")];
           return (
-            <li key={i}>
+            <li
+              key={i}
+              className={on !== null && on !== i ? "hv-bar-quiet" : undefined}
+              onPointerDown={(e) => {
+                touched.current = i;
+                hand.down(e);
+              }}
+              onPointerMove={hand.move}
+              onPointerUp={hand.stop}
+              onPointerCancel={hand.stop}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                ask(i, false);
+              }}
+              onKeyDown={(e) => {
+                if (!isMenuKey(e)) return;
+                e.preventDefault();
+                ask(i, true);
+              }}
+            >
               <span className="hv-bar-name" title={text}>
                 <button
                   type="button"
@@ -121,7 +153,7 @@ export default function Bars({ rows, aside, heads, caption, unit, write, name, l
               <span className="hv-bar-track" aria-hidden="true">
                 <span
                   className={(v ?? 0) < 0 ? (loss(v) ? "hv-bar-below hv-bar-loss" : "hv-bar-below") : undefined}
-                  style={{ left: `${(v ?? 0) < 0 ? zero - long : zero}%`, width: `${long}%`, background: isRest(i) ? restColor({ seriesColors: colors }, text) : (ownColor({ seriesColors: colors }, whole) ?? color ?? loss(v)) }}
+                  style={{ left: `${(v ?? 0) < 0 ? zero - long : zero}%`, width: `${long}%`, background: isRest(i) ? restColor({ seriesColors: colors }, text) : (ownColor({ seriesColors: colors }, whole) ?? color ?? loss(v) ?? usual) }}
                 />
                 {against.map((l, at) => (
                   <span key={at} className="hv-bar-line" style={{ left: `${zero + (l.value / span) * 100}%`, background: l.color }} />

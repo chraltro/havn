@@ -265,6 +265,7 @@ def _header_text(text: str) -> str:
 
 def _validate_definition(conn: duckdb.DuckDBPyConnection, fields: dict, config) -> dict:
     from havn.engine.cron import CronError, parse_cron
+    from havn.engine.dashboards.filter_choices import emptied, starting
     from havn.engine.dashboards.queries import FilterValueError, load_dashboard, runs_query, validate_viewer_inputs
 
     out = dict(fields)
@@ -298,7 +299,8 @@ def _validate_definition(conn: duckdb.DuckDBPyConnection, fields: dict, config) 
         f, p, _ = validate_viewer_inputs(dashboard, out.get("filters") or {}, out.get("parameters") or {})
     except FilterValueError as e:
         raise ReportError(400, str(e))
-    out["filters"] = f
+    starts = {c: None for c in emptied(out.get("filters")) if c in starting(dashboard.get("filters"), _now().date())}
+    out["filters"] = {**f, **starts}
     out["parameters"] = {k: v for k, v in (out.get("parameters") or {}).items() if k in p}
     out["condition"] = validate_condition(out.get("condition"), query_widgets)
     out["subject"] = (out.get("subject") or "")[:300]
@@ -455,12 +457,15 @@ def collect_report_data(
     conn: duckdb.DuckDBPyConnection, report: dict, identity: QueryIdentity, config=None,
 ) -> dict:
     """Run the report's widgets as ``identity`` and return the data to render."""
+    from havn.engine import looks
+    from havn.engine.dashboards import layout
     from havn.engine.dashboards.queries import (
         FilterValueError,
         load_dashboard,
         runs_query,
         validate_viewer_inputs,
     )
+    from havn.engine.dashboards.filter_choices import emptied
     from havn.engine.dashboards.tiles import DashboardRun
     from havn.engine.governed_query import GovernedQueryError
     from havn.engine.report_render import kpi_display
@@ -474,9 +479,10 @@ def collect_report_data(
         raise ReportError(400, str(e))
     max_rows = int(getattr(getattr(config, "reports", None), "max_rows_per_widget", 1000) or 1000)
 
-    selected = dashboard["widgets"]
+    # What is chosen in a filter on the page is said under the title.
+    selected = [w for w in layout.on_pages({**dashboard, "widgets": layout.in_reading_order(dashboard)}) if w.get("widget_type") != "filter"]
     if report.get("widget_id"):
-        selected = [w for w in selected if w["id"] == report["widget_id"]]
+        selected = [w for w in dashboard["widgets"] if w["id"] == report["widget_id"]]
         if not selected:
             raise ReportError(404, "The report's widget no longer exists")
     needed = {w["id"] for w in selected}
@@ -489,21 +495,23 @@ def collect_report_data(
 
     config = config or _served_config()
     locale = _language(config)
-    run = DashboardRun(conn, dashboard, identity, config, filters=filters, parameters=params)
+    run = DashboardRun(conn, dashboard, identity, config, parameters=params)
+    # What the report does not say is as the dashboard opens.
+    filters = run.choosing({**filters, **emptied(report.get("filters"))}).filters
     results: dict[str, dict] = {}
     for w in dashboard["widgets"]:
         if w["id"] not in needed:
             continue
         entry = {
             "id": w["id"], "title": w.get("title") or "", "widget_type": w.get("widget_type"),
-            "chart_type": w.get("chart_type"), "config": w.get("config") or {},
+            "chart_type": w.get("chart_type"), "config": looks.on_widget(w.get("config"), run.look),
             "columns": [], "rows": [], "row_count": 0, "truncated": False, "error": None,
         }
         if runs_query(w):
             try:
                 r = run.result(w, row_cap=max_rows)
-                entry.update({k: r[k] for k in ("columns", "column_types", "rows", "row_count", "truncated", "tile") if k in r})
-                entry["config"] = with_currency(entry["config"], r.get("currency"))
+                entry.update({k: r[k] for k in ("columns", "column_types", "rows", "row_count", "truncated", "tile", "totals", "total_by", "per", "without") if k in r})
+                entry["config"] = with_currency({**entry["config"], **(r.get("written") or {})}, r.get("currency"))
                 entry["title"] = entry["title"] or (r.get("tile") or {}).get("title") or ""
                 if missed := r.get("unfiltered") or (r.get("tile") or {}).get("unfiltered"):
                     entry["title"] = say({"locale": locale}, "unfiltered", title=entry["title"], names=", ".join(missed))
@@ -531,6 +539,7 @@ def collect_report_data(
         "generated_at": _now().isoformat(),
         "freshness": run.freshness([w for w in dashboard["widgets"] if w["id"] in needed]),
         "filters": filters,
+        "chosen": run.said(),
         "widgets": [results[w["id"]] for w in selected if w["id"] in results],
         "_all_results": results,
         "run_as": {"username": identity.username, "role": identity.role},
