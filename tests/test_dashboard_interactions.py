@@ -55,7 +55,8 @@ def test_what_is_pressed_keeps_its_bars_and_the_others_follow(board):
     _, ids, ask = board
     before = ask()
     now = ask(click={"widget": ids["raw"], "column": "customer", "value": "Bo"})
-    assert now["raw"]["rows"] == before["raw"]["rows"] and missed(now["raw"]) == []
+    # Its query has no order, so the rows can come in another one.
+    assert sorted(now["raw"]["rows"]) == sorted(before["raw"]["rows"]) and missed(now["raw"]) == []
     assert [r[0] for r in now["renamed"]["rows"]] == ["Bo"]
     assert [r[0] for r in now["by-customer"]["rows"]] == ["Bo"]
     assert missed(now["one"]) == ["customer"]

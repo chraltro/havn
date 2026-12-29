@@ -423,6 +423,39 @@ def _first_row(c, world) -> dict:
     return dict(zip(names, body["table"]["rows"][0]))
 
 
+def test_a_number_that_is_not_made_of_rows_opens_how_it_is_worked_out(world):
+    import yaml
+
+    folder = world["project"] / "simple" / "answers"
+    a = yaml.safe_load((folder / f"{SLUG}.yml").read_text(encoding="utf-8"))
+    a["drill"] = {"sql": "SELECT customer_name, LENGTH(customer_name) AS letters FROM gold.revenue_by_customer_month "
+                         "WHERE customer_name IS NOT DISTINCT FROM $customer_name",
+                  "params": ["customer_name"], "measure_column": "letters", "aggregate": "max"}
+    a["steps"] = {"nb": ["Teller bokstavene i navnet."], "en": ["Counts the letters in the name."]}
+    copy = folder / "letters-per-customer.yml"
+    copy.write_text(yaml.safe_dump({**a, "slug": "letters-per-customer"}, allow_unicode=True), encoding="utf-8")
+    try:
+        with serve(world["project"]) as c:
+            name = _first_row(c, world)["customer_name"]
+
+            def drill():
+                r = c.get("/api/simple/answers/letters-per-customer/drill", params={"customer_name": name, "locale": "en"}, headers=h(world, "admin"))
+                assert r.status_code == 200, r.text
+                return r.json()
+
+            body = drill()
+            assert body["aggregate_value"] == len(name)
+            assert body["steps"] == ["Counts the letters in the name."]
+            assert body["rows"] == [] and body["row_count"] == 0 and body["chain"] == []
+            # A sum is made of its rows.
+            a["drill"]["aggregate"] = "sum"
+            copy.write_text(yaml.safe_dump({**a, "slug": "letters-per-customer"}, allow_unicode=True), encoding="utf-8")
+            body = drill()
+            assert body["rows"] and "steps" not in body and body["sql"].startswith("SUM(")
+    finally:
+        copy.unlink()
+
+
 def test_drill(world):
     with serve(world["project"]) as c:
         row = _first_row(c, world)

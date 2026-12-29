@@ -44,7 +44,7 @@ export function Assumed({ of }: { of: MethodOf }) {
   );
 }
 
-function Lines({ title, lines, numbered }: { title: string; lines?: string[]; numbered?: boolean }) {
+export function Lines({ title, lines, numbered }: { title: string; lines?: string[]; numbered?: boolean }) {
   if (!lines?.length) return null;
   const items = lines.map((line, i) => <li key={i}>{line}</li>);
   return (

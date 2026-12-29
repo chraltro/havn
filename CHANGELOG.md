@@ -4,6 +4,17 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- The line of SQL a number comes from, such as `LENGTH(city)`, where the page says how the number came to be.
+
+### Changed
+- Claude writes the method as whole sentences that say what is done to what, and only as many as it takes.
+
+### Fixed
+- Pressing a number that is not made of rows, such as the length of a city's name, shows how it was worked out. It showed the customers in that city, which have nothing to do with it.
+- An answer with several names no longer lists them over a chart that has the same names and numbers.
+- On a phone the first column of a table has the lines between its rows.
+
 ## [0.8.9] - 2026-12-29
 
 ### Changed

@@ -339,12 +339,16 @@ export interface Drill extends Table {
   /** Orders among the rows with the same line twice. */
   repeated?: string | null;
   aggregate_value: number | null;
+  /** How the number is worked out, in place of rows, when it belongs to what was pressed: the length of a city's name is not made of the customers there. */
+  steps?: string[];
   /** For a balance: what it was before the period, in words, and how many rows belong to the period. */
   opening?: { text: string; rows: number } | null;
   /** How old the unpaid bills among the rows are. */
   ages?: string | null;
   /** What the number is put together from. A line has a column's name, an account's own, or how many small ones it stands for. */
   parts?: { name?: string; label?: string | null; rest?: number; value: number }[];
+  /** The SQL of the number in one line. */
+  sql?: string | null;
   chain: { name: string; kind: string; label: string; words?: string; row_count: number | null; last_built_at: string | null }[];
 }
 

@@ -947,6 +947,19 @@ def _chain(conn, a: dict, locale: str, user: dict) -> list[dict]:
     return out
 
 
+def _line(a: dict, metric: str) -> str | None:
+    """The SQL of the number in one line. Whoever may read may read the model files too."""
+    from havn.engine.transform.discovery import discover_all_models
+    from havn.engine.wizard import code
+
+    m = _metrics().get(metric)
+    try:
+        return code.line(m.measure, m.model, discover_all_models(_get_project_dir(), _get_config())) if m else None
+    except Exception:  # noqa: BLE001 - the number stands without it
+        logger.warning("The SQL of %s could not be shown", metric, exc_info=True)
+        return None
+
+
 def _stretch(head: dict | None) -> tuple[date, date] | tuple[None, None]:
     """The first day the figure of a page is of and the day after the last one, where it is of one length of time."""
     from havn.engine.wizard.periods import MONTHS_IN, add_months
@@ -997,7 +1010,8 @@ def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
 
     from havn.engine.wizard import answers, behind, repeated, small_groups
     from havn.engine import account_names
-    from havn.engine.wizard.copy import t
+    from havn.engine.account_names import in_text
+    from havn.engine.wizard.copy import pick, t
     from havn.engine.wizard.plan import column_labels
 
     if not (a.get("drill") or {}).get("sql"):
@@ -1045,6 +1059,11 @@ def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
     if skip:
         return {**out, "chain": []}
     out["chain"] = _chain(conn, a, locale, user)
+    out["sql"] = _line(a, of or a["spec"]["metrics"][0])
+    if behind.of_the_group(partial(_read, conn, user=user, locale=locale), a, _metrics(), got):
+        # Its rows have nothing to do with how it came to be. How it is worked out does.
+        out.update(rows=[], row_count=0, chain=[], truncated=False, parts=[], opening=None, ages=None, repeated=None,
+                   steps=[in_text(step, locale) for step in pick(a.get("steps"), locale) or [pick(a.get("summary"), locale)] if step])
     return out
 
 

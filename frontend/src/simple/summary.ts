@@ -138,6 +138,10 @@ export function figureText(locale: Locale, h: Headline): string | null {
   return shown && [shown.text, afterFigure(locale, h, shown)].filter(Boolean).join(shown.said.length || !h.period ? ", " : " ");
 }
 
+/** Whether the chart has a mark for each of the names an answer opens with. The list would say them, and their numbers, once more. */
+export const drawsNames = (opening: Opening, picture?: Picture | null): boolean =>
+  opening.rows.length > 1 && !!picture && !picture.grain && !picture.split_grain && opening.rows.every((r) => picture.rows.some((p) => p[0] === r.label));
+
 /** What an answer to who or which opens with, line by line, for a file. */
 export const openingLines = (of: Opening): string[] =>
   [of.about, ...of.rows.map((r) => `${r.label}: ${r.text}`), [of.rest, of.where].filter(Boolean).join(" ")].filter((x): x is string => !!x);

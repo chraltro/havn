@@ -5,7 +5,7 @@ import { simpleBoard } from "../../print/simpleBoard";
 import { BrandContext, type Brand } from "../../charts/brand";
 import { laidOut, type Dashboard } from "../dashboards";
 import { dateText, moment } from "../format";
-import { figureText, headlineSentence, openingLines } from "../summary";
+import { drawsNames, figureText, headlineSentence, openingLines } from "../summary";
 import { hasBackground, themed } from "../themes";
 import type { Chart, Explanation as Text, Headline, SharedReportData, Table } from "../types";
 import { Caveat } from "./Basis";
@@ -71,7 +71,7 @@ function Answer({ page }: { page: SharedAnswer }) {
       <article className="sv-panel">
         {opening ? (
           <>
-            <Opening of={opening} label={page.title} />
+            <Opening of={opening} label={page.title} bare={chart?.type !== "table" && drawsNames(opening, headline?.picture)} />
             {page.explanation && <Explanation text={page.explanation} fallback={null} />}
           </>
         ) : headline && (

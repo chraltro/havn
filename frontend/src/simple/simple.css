@@ -404,6 +404,11 @@ h1 + .sv-lead, h1 + .sv-rows, h1 + form > .sv-lead, .sv-account { margin-top: va
 .sv-rows > * + * { border-top: 1px solid var(--havn-border); }
 .sv-rows > li { padding: var(--sv-3) 0; }
 .sv-section > .sv-rows { margin-top: var(--sv-3); }
+.sv-code {
+  margin-top: var(--sv-3); padding: var(--sv-2) var(--sv-3); white-space: pre-wrap; overflow-wrap: anywhere;
+  font: 0.8125rem/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  border: 1px solid var(--havn-border); border-radius: var(--havn-radius);
+}
 .sv-numbered { counter-reset: n; }
 .sv-numbered > li { counter-increment: n; display: flex; }
 .sv-numbered > li::before { content: counter(n); flex: none; width: 28px; color: var(--sv-soft); font-variant-numeric: tabular-nums; }
@@ -526,7 +531,8 @@ label.sv-option .sv-option-text { grid-column: 2; }
 
 .sv-table-scroll { position: relative; overflow-x: auto; }
 .sv-table-scroll:focus-visible { outline: 2px solid var(--sv-line); outline-offset: 2px; }
-.sv-table { min-width: 100%; border-collapse: collapse; font-size: 0.875rem; line-height: 1.3; }
+/* Separate, so that a column that stays put does not cover the lines between its own rows. */
+.sv-table { min-width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.875rem; line-height: 1.3; }
 .sv-table th, .sv-table td { height: 36px; padding: 0 var(--sv-6) 0 0; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--havn-border); }
 /* One thing scrolls on a phone. */
 @media (max-width: 560px), (max-height: 480px) {

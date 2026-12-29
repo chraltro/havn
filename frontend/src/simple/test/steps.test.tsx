@@ -483,6 +483,20 @@ describe("plan_review", () => {
 });
 
 describe("result", () => {
+  it("shows how a number of the whole group is worked out, with its line of SQL, and no rows that have nothing to do with it", async () => {
+    const steps = ["Teller bokstavene i navnet på hver by."];
+    serve(() => ({ body: { ...fixtures.drill, rows: [], row_count: 0, truncated: false, saved: false, parts: [], chain: [], steps, sql: "LENGTH(city)" } }));
+    const { user } = open(recorded("result"));
+    await user.click(button("Vis tallene"));
+    await user.click(button(/^293.334, vis radene bak$/));
+    const panel = await screen.findByRole("dialog", { name: "Slik ble tallet til" });
+    expect(await within(panel).findByText(steps[0])).toBeInTheDocument();
+    expect(within(panel).getByText("LENGTH(city)")).toBeInTheDocument();
+    expect(within(panel).queryByRole("table")).toBeNull();
+    expect(within(panel).queryByRole("button", { name: /Excel/ })).toBeNull();
+    expect(within(panel).queryByText(/Radene under/)).toBeNull();
+  });
+
   it("opens the rows behind a number and compares their sum with it", async () => {
     const calls = serve(() => ({ body: fixtures.drill }));
     const { user } = open(recorded("result"));

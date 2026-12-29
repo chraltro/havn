@@ -6,7 +6,7 @@ import { columnLabel, tr, type StringId } from "../strings";
 import { covers } from "../download";
 import { nameBeside } from "../rowsOf";
 import { cell, covered, dateText, decimals, isNumeric, isYesterday, measuredAs, period, whole } from "../format";
-import { checksSummary, figureText, headlineSentence, largest, afterFigure, movedText, budgetText, openingLines, unfinishedText, worthSaying } from "../summary";
+import { checksSummary, figureText, headlineSentence, largest, afterFigure, movedText, budgetText, drawsNames, openingLines, unfinishedText, worthSaying } from "../summary";
 import type { Over, Chart, Check, Drill, DrillParams, Explanation as Text, Headline, Table } from "../types";
 import { Caveat } from "./Basis";
 import Button from "./Button";
@@ -141,6 +141,7 @@ export default function ResultView({ title, company, headline, explained, caveat
   };
 
   const opening = headline && !headline.impossible ? headline.opening : null;
+  const inChart = !!opening && chart?.type !== "table" && drawsNames(opening, headline?.picture);
   // What somebody has written of it goes before the page's own words.
   const theirs = explained?.text;
   const rows = (
@@ -196,7 +197,7 @@ export default function ResultView({ title, company, headline, explained, caveat
             <p className="sv-cap">{t("figure.impossible")}</p>
           ) : opening ? (
             <>
-              <Opening of={opening} label={title} onOpen={named} />
+              <Opening of={opening} label={title} onOpen={named} bare={inChart} />
               {(theirs || explained?.onWrite || explained?.writing || explained?.own?.open) && <Explanation {...explained} fallback={null} />}
             </>
           ) : (

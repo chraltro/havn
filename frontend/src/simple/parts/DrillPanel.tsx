@@ -13,6 +13,7 @@ import Download from "./Download";
 import Waiting from "../../Waiting";
 import Disclosure from "./Disclosure";
 import Mark from "./Mark";
+import { Lines } from "./Method";
 import Statement, { told } from "./Statement";
 
 export interface DrillAt {
@@ -123,16 +124,18 @@ export default function DrillPanel({ at, load, onClose }: Props) {
   const name = t("drill.of", { value: shown });
   const less = !!got?.parts?.some((p) => p.value < 0);
   const narrow = useNarrow();
-  const [found, everywhere] = got ? once(locale, without(got, Object.keys(at.params))) : [null, ""];
+  const said = Object.keys(at.params);
+  const [found, everywhere] = got ? once(locale, without(got, said)) : [null, ""];
   const table = found && narrow ? amountNext(found) : found;
-  const bare = got && without(got, Object.keys(at.params));
+  const bare = got && without(got, said);
   const listed = narrow && bare && !!bare.rows.length && !!told(bare);
-  const adds = sum !== null && !(got?.saved && same) && (
+  const adds = sum !== null && !((got?.saved || got?.steps) && same) && (
     <p className="sv-line">
       <Mark tone={same ? "pass" : "fail"} />
-      <span>{t(same ? "drill.sum_same" : "drill.sum_differs", { value: amount(locale, sum, at.type, places), shown })}</span>
+      <span>{t(same ? "drill.sum_same" : got?.steps ? "drill.now" : "drill.sum_differs", { value: amount(locale, sum, at.type, places), shown })}</span>
     </p>
   );
+  const sql = got?.sql && <pre className="sv-code" aria-label="SQL" tabIndex={0}>{got.sql}</pre>;
   const apart = (whole: ReactNode) => (listed ? <Disclosure label={t("drill.all_columns")}>{whole}</Disclosure> : whole);
   return createPortal(
     <div className="sv sv-shade" onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -160,7 +163,9 @@ export default function DrillPanel({ at, load, onClose }: Props) {
           <Waiting label={t("drill.loading")} />
         ) : (
           <>
-            {got.saved && (
+            {got.steps && <Lines title={t("plan.steps")} lines={got.steps} numbered={got.steps.length > 1} />}
+            {got.steps && sql}
+            {got.saved && !got.steps && (
               <p className="sv-line sv-note">
                 <Mark tone="warn" />
                 <span>{t("drill.saved")}</span>
@@ -192,27 +197,32 @@ export default function DrillPanel({ at, load, onClose }: Props) {
             {same && adds}
             {sum === null && got.truncated && <p className="sv-small">{t("drill.not_added")}</p>}
             {everywhere && <p className="sv-small">{t("drill.every", { values: everywhere })}</p>}
-            {listed && <Statement table={bare} places={places ?? 0} onMore={got.rows.length < got.row_count ? more : undefined} />}
-            {apart(<DataTable
-              inFull
-              rounded={!cents}
-              tools={
-                <label className="sv-check">
-                  <input type="checkbox" checked={cents} onChange={(e) => setCents(e.target.checked)} /> {t("drill.cents")}
-                </label>
-              }
-              table={table!}
-              label={name}
-              asked={got.opening ? { top: got.opening.rows } : null}
-              onMore={got.rows.length < got.row_count ? more : undefined}
-              onAll={async () => void (await every())}
-            />)}
-            <Download
-              title={[name, at.where].filter(Boolean).join(", ")}
-              table={without(got, Object.keys(at.params))}
-              about={[got.saved ? t("drill.saved") : null, got.repeated, got.opening?.text, got.ages]}
-              all={async () => without(await every(), Object.keys(at.params))}
-            />
+            {!got.steps && (
+              <>
+                {listed && <Statement table={bare} places={places ?? 0} onMore={got.rows.length < got.row_count ? more : undefined} />}
+                {apart(<DataTable
+                  inFull
+                  rounded={!cents}
+                  tools={
+                    <label className="sv-check">
+                      <input type="checkbox" checked={cents} onChange={(e) => setCents(e.target.checked)} /> {t("drill.cents")}
+                    </label>
+                  }
+                  table={table!}
+                  label={name}
+                  asked={got.opening ? { top: got.opening.rows } : null}
+                  onMore={got.rows.length < got.row_count ? more : undefined}
+                  onAll={async () => void (await every())}
+                />)}
+                <Download
+                  title={[name, at.where].filter(Boolean).join(", ")}
+                  table={bare!}
+                  about={[got.saved ? t("drill.saved") : null, got.repeated, got.opening?.text, got.ages]}
+                  all={async () => without(await every(), said)}
+                />
+              </>
+            )}
+            {!got.steps && sql}
             {got.chain.length > 0 && (
               <section className="sv-section">
                 <h3>{t("drill.chain")}</h3>

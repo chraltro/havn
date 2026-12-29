@@ -1333,6 +1333,7 @@ export const STRINGS = {
   "drill.loading": { nb: "Henter radene", en: "Loading the rows" },
   "drill.sum_same": { nb: "Radene under gir {value}, det samme som tallet du trykket på.", en: "The rows below give {value}, the same as the number you pressed." },
   "drill.sum_differs": { nb: "Radene under gir {value}, men tallet du trykket på er {shown}.", en: "The rows below give {value}, but the number you pressed is {shown}." },
+  "drill.now": { nb: "Tallet er {value} nå, men det du trykket på er {shown}.", en: "The number is {value} now, but the one you pressed is {shown}." },
   "drill.saved": {
     nb: "Radene under er fra en tabell der tallet alt er regnet ut. De viser ikke hvilke ordrer eller bilag det er laget av.",
     en: "The rows below are from a table where the number is already worked out. They do not show which orders or vouchers it is made of.",

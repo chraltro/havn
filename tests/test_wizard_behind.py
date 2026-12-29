@@ -7,6 +7,7 @@ from datetime import date
 import duckdb
 import pytest
 
+from havn.engine.semantic import MetricDef
 from havn.engine.wizard import answers, behind
 
 SQL = ("SELECT posting_date, voucher, amount FROM gold.bank WHERE posting_date < CAST($period AS DATE) + INTERVAL 1 MONTH "
@@ -210,3 +211,31 @@ def test_a_check_that_failed_and_then_agreed_says_what_was_done(tmp_path):
     again = answers.save_checks(tmp_path, "a", [check("pass"), check("pass", "other")], built={"gold.a": "2"})
     assert len(again["mended"]) == 2 and "calculation or the sources were changed" in answers.mended(again, "en", figures=False)[1]
     assert [c["id"] for c in answers.save_checks(tmp_path, "a", [check("fail"), check("pass", "other")], built={"gold.a": "3"})["mended"]] == ["other"]
+
+
+@pytest.mark.parametrize("measure,how,belongs", [
+    ("LENGTH(city)", "max", True),
+    ("LENGTH(city)", "avg", True),
+    # Two orders of the same amount are still two orders, and another city's are not alike.
+    ("amount", "max", False),
+    ("amount", "avg", False),
+    ("LENGTH(city)", "sum", False),
+])
+def test_a_number_of_the_whole_group_is_told_from_one_made_of_its_rows(db, measure, how, belongs):
+    db.execute("CREATE TABLE gold.sale AS SELECT * FROM (VALUES ('Hamar', 'A', 5), ('Hamar', 'B', 5), ('Oslo', 'C', 7), "
+               "('Oslo', 'D', 9), ('Bodø', 'E', 3)) t(city, customer, amount)")
+    metrics = {"size": MetricDef(name="size", model="gold.sale", measure=f"{how}({measure})", dimensions=["city"])}
+    a = {"spec": {"metrics": ["size"], "dimensions": ["city"]}, "drill": {
+        "sql": f"SELECT customer, {measure} AS size FROM gold.sale WHERE city IS NOT DISTINCT FROM $city ORDER BY customer",
+        "params": ["city"], "measure_column": "size", "aggregate": how}}
+
+    def told(city, **more):
+        def rows(sql, **kw):
+            return answers.read_rows(db, sql, ADMIN, **kw)
+
+        return behind.of_the_group(rows, a, metrics, {**behind.read(rows, a, {"city": city}, "en"), **more})
+
+    assert told("Hamar") is belongs
+    # One row says nothing by itself. The other groups do.
+    assert told("Bodø") is belongs
+    assert told("Hamar", masked=["size"]) is False

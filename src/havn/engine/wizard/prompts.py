@@ -190,6 +190,8 @@ what you used instead: "Pay and employer's tax on the payslips are hidden from t
 Write all prose (title, summary, steps, assumptions, control labels) in the language given by locale,
 in plain words for someone who is not a data engineer. Name costs by what they are ("wages, rent and electricity"), never by
 the numbers of their accounts, unless the user wrote account numbers.
+Each of the steps is a whole sentence that says what is done and to what: "Counts the letters in each city's name", never
+"Counts". Write as few as it takes. One is enough when one thing is done, and reading or sorting is no step of its own.
 
 Model files. Every SQL model file starts with directive lines, then one SELECT:
   @config materialized=table, schema=silver

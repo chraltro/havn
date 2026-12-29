@@ -123,6 +123,49 @@ def under(conn, project_dir: Path, answer: dict, read_rows: Read, params: dict, 
     return opened, False
 
 
+#: How many groups are looked at to tell whose a number is.
+GROUPS_READ = 200
+
+
+def of_the_group(read_rows: Read, answer: dict, metrics: dict, got: dict) -> bool:
+    """Whether the number belongs to what was pressed and is only written once more on each row behind it, such as the
+    length of a city's name on every customer who lives there. The customers then say nothing about it.
+
+    It does when no group of the answer has rows with different numbers, and one has several rows. One customer with
+    two orders of the same amount does not make the largest order a number of the customer's.
+    """
+    import sqlglot
+    from sqlglot import exp
+
+    from havn.engine.wizard.answers import answer_sql
+
+    drill, column = answer.get("drill") or {}, str((answer.get("drill") or {}).get("measure_column") or "")
+    params = [str(p) for p in drill.get("params") or []]
+    if drill.get("aggregate") not in ("avg", "min", "max") or not params or not got["rows"] or got.get("masked"):
+        return False
+    at = next((i for i, c in enumerate(got["columns"]) if c.lower() == column.lower()), None)
+    if at is None or len(got["columns"]) < 2 or got["rows"][0][at] is None or any(r[at] != got["rows"][0][at] for r in got["rows"]):
+        return False
+    grain = (answer.get("spec") or {}).get("grain")
+    keys = {p: str(grain if p == "period" else p) for p in params}
+    try:
+        rows = sqlglot.parse_one(str(drill["sql"]), read="duckdb").transform(
+            lambda n: exp.column(keys[n.name], "k", quoted=True) if isinstance(n, exp.Placeholder) and n.name in keys else n)
+        rows.set("order", None)
+        named = ", ".join(exp.column(k, quoted=True).sql(dialect="duckdb") for k in dict.fromkeys(keys.values()))
+        value = exp.column(column, "r", quoted=True).sql(dialect="duckdb")
+        by = ", ".join(str(i + 1) for i in range(len(set(keys.values()))))
+        found = read_rows(
+            f"SELECT MAX(differing) AS differing, MAX(held) AS held FROM (SELECT k.*, COUNT(DISTINCT {value}) AS differing, COUNT(*) AS held "
+            f"FROM (SELECT DISTINCT {named} FROM ({answer_sql(answer, metrics)}) AS a LIMIT {GROUPS_READ}) AS k "
+            f"CROSS JOIN LATERAL ({rows.sql(dialect='duckdb')}) AS r GROUP BY {by}) AS g", limit=1)
+        differing, held = found["rows"][0]
+    except Exception as e:  # noqa: BLE001 - the rows stand as they are
+        logger.info("Whose the number is could not be told: %s", type(e).__name__)
+        return False
+    return differing == 1 and (held or 0) > 1
+
+
 def _date(value: Any) -> date | None:
     if isinstance(value, datetime):
         return value.date()
