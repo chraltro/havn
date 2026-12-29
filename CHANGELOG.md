@@ -4,6 +4,8 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+## [0.8.11] - 2026-12-29
+
 ### Added
 - "Show all" under a chart that has room for some of the names only. A pie opens as a list of bars.
 - What else is known of a name, such as the address of a lift, stands under it in the chart.
