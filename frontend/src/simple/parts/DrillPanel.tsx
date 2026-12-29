@@ -2,9 +2,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import FocusTrap from "../../FocusTrap";
 import { useCopy, useEngineerLink } from "../context";
-import { amount, cell, when, whole } from "../format";
+import { amount, cell, decimals, when, whole } from "../format";
 import { columnLabel } from "../strings";
 import type { Drill, DrillParams, Locale } from "../types";
+import { useBackCloses } from "../useBackCloses";
 import Button from "./Button";
 import DataTable from "./DataTable";
 import Download from "./Download";
@@ -51,8 +52,6 @@ function once(locale: Locale, table: Drill): [Drill, string] {
 /** What a page can sort and look through without standing still. */
 const MOST_ROWS = 10_000;
 
-let sheets = 0;
-
 export default function DrillPanel({ at, load, onClose }: Props) {
   const { locale, t, why } = useCopy();
   const engineer = useEngineerLink();
@@ -80,19 +79,7 @@ export default function DrillPanel({ at, load, onClose }: Props) {
   }, []);
 
   // The phone's Back closes the sheet, as it closes anything that came up over a page.
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    const back = () => close.current();
-    sheets += 1;
-    if (!window.history.state?.sheet) window.history.pushState({ sheet: true }, "");
-    window.addEventListener("popstate", back);
-    return () => {
-      sheets -= 1;
-      window.removeEventListener("popstate", back);
-      setTimeout(() => !sheets && window.history.state?.sheet && window.history.back(), 0);
-    };
-  }, []);
+  useBackCloses(true, onClose);
 
   const more = async () => {
     if (!got) return;
@@ -115,17 +102,28 @@ export default function DrillPanel({ at, load, onClose }: Props) {
     return all;
   };
 
-  const shown = amount(locale, at.value, at.type, at.places);
-  const [table, everywhere] = got ? once(locale, without(got, Object.keys(at.params))) : [null, ""];
+  const [cents, setCents] = useState(false);
+  // In full only where the difference would not be seen otherwise, or on request.
   const sum = got?.aggregate_value ?? null;
   const same = sum !== null && Math.abs(sum - at.value) < 0.005;
+  const places = cents || (sum !== null && !same) ? decimals([at.value], at.type) : at.places;
+  const shown = amount(locale, at.value, at.type, places);
+  const name = t("drill.of", { value: shown });
+  const less = !!got?.parts?.some((p) => p.value < 0);
+  const [table, everywhere] = got ? once(locale, without(got, Object.keys(at.params))) : [null, ""];
+  const adds = sum !== null && (
+    <p className="sv-line">
+      <Mark tone={same ? "pass" : "fail"} />
+      <span>{t(same ? "drill.sum_same" : "drill.sum_differs", { value: amount(locale, sum, at.type, places), shown })}</span>
+    </p>
+  );
   return createPortal(
     <div className="sv sv-shade" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <FocusTrap className="sv-sheet" labelledBy={title} onEscape={onClose} style={undefined} onClick={undefined}>
         <header className="sv-sheet-head">
           <div>
-            <h2 id={title}>{t("drill.title", { value: shown })}</h2>
-            {at.where && <p>{at.where}</p>}
+            <h2 id={title}>{t("drill.title")}</h2>
+            <p>{at.where ? `${at.where}: ${shown}` : shown}</p>
           </div>
           <Button small onClick={onClose}>
             {t("action.close")}
@@ -145,17 +143,8 @@ export default function DrillPanel({ at, load, onClose }: Props) {
           <Waiting label={t("drill.loading")} />
         ) : (
           <>
-            {sum !== null && (
-              <p className="sv-line">
-                <Mark tone={same ? "pass" : "fail"} />
-                <span>
-                  {t(same ? "drill.sum_same" : "drill.sum_differs", {
-                    value: amount(locale, sum, at.type, at.places),
-                    shown,
-                  })}
-                </span>
-              </p>
-            )}
+            {!same && adds}
+            {got.sold && <p className="sv-lead">{got.sold}</p>}
             {got.opening && <p>{got.opening.text}</p>}
             {got.ages && <p>{got.ages}</p>}
             {!!got.parts?.length && (
@@ -167,23 +156,30 @@ export default function DrillPanel({ at, load, onClose }: Props) {
                   </div>
                 ))}
                 <div>
-                  <dt>{t("drill.parts_sum")}</dt>
+                  <dt>{t(less ? "drill.parts_left" : "drill.parts_sum")}</dt>
                   <dd>{whole(locale, at.value)}</dd>
                 </div>
               </dl>
             )}
+            {same && adds}
             {sum === null && got.truncated && <p className="sv-small">{t("drill.not_added")}</p>}
             {everywhere && <p className="sv-small">{t("drill.every", { values: everywhere })}</p>}
             <DataTable
               inFull
+              rounded={!cents}
+              tools={
+                <label className="sv-check">
+                  <input type="checkbox" checked={cents} onChange={(e) => setCents(e.target.checked)} /> {t("drill.cents")}
+                </label>
+              }
               table={table!}
-              label={t("drill.title", { value: shown })}
+              label={name}
               asked={got.opening ? { top: got.opening.rows } : null}
               onMore={got.rows.length < got.row_count ? more : undefined}
               onAll={async () => void (await every())}
             />
             <Download
-              title={[t("drill.title", { value: shown }), at.where].filter(Boolean).join(", ")}
+              title={[name, at.where].filter(Boolean).join(", ")}
               table={without(got, Object.keys(at.params))}
               about={[got.opening?.text, got.ages]}
               all={async () => without(await every(), Object.keys(at.params))}

@@ -5,7 +5,7 @@
  */
 import { onWrite } from "../api";
 
-const kept = new Map<string, { value: unknown; turn: number }>();
+const kept = new Map<string, { value: unknown; turn: number; at: number }>();
 const MOST = 200;
 let turn = 0;
 
@@ -14,11 +14,13 @@ export const seen = {
     return kept.get(key)?.value as T | undefined;
   },
   has: (key: string) => kept.has(key),
+  /** When it was read. */
+  at: (key: string) => kept.get(key)?.at ?? null,
   /** Whether nothing has been written since it was read. */
   current: (key: string) => kept.get(key)?.turn === turn,
   put(key: string, value: unknown) {
     kept.delete(key);
-    kept.set(key, { value, turn });
+    kept.set(key, { value, turn, at: Date.now() });
     if (kept.size > MOST) kept.delete(kept.keys().next().value as string);
   },
   forget() {

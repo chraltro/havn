@@ -43,7 +43,7 @@ export default function MeMenu() {
             {t("settings.title")}
           </Link>
           {!contrast && (
-            <button type="button" role="menuitem" onClick={() => chooseLook(dark ? "light" : "dark")}>
+            <button type="button" role="menuitem" onClick={() => (chooseLook(dark ? "light" : "dark"), setOpen(false))}>
               {t(dark ? "look.to_light" : "look.to_dark")}
             </button>
           )}

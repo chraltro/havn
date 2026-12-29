@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useCopy } from "../context";
+import Asleep from "../parts/Asleep";
 import StepShell, { type StepProps } from "./StepShell";
 
 export default function ScheduleStep(p: StepProps) {
@@ -19,7 +20,7 @@ export default function ScheduleStep(p: StepProps) {
       </fieldset>
       {p.fieldErrors.selected && <p className="sv-field-error">{p.fieldErrors.selected}</p>}
       <p className="sv-small">{t("schedule.zone", { zone: timezone })}</p>
-      {scheduler_runs === false && selected !== "manual" && <p className="sv-small">{t("auto.asleep")}</p>}
+      {scheduler_runs === false && selected !== "manual" && <Asleep />}
     </StepShell>
   );
 }

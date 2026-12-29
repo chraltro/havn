@@ -10,6 +10,7 @@ requires:
 examples:
   nb:
     - Bruttofortjeneste per måned
+    - Hvor mye sitter vi igjen med av det vi selger for?
     - Hva er dekningsgraden vår?
     - Hvor mye sitter vi igjen med etter varekjøp?
   en:

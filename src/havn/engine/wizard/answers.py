@@ -43,10 +43,16 @@ def _path(project_dir: Path, slug: str) -> Path:
     return answers_dir(project_dir) / f"{slug}.yml"
 
 
+def exists(project_dir: Path, slug: str) -> bool:
+    return _path(project_dir, slug).is_file()
+
+
 def free_slug(project_dir: Path, slug: str) -> str:
+    from havn.engine.wizard import taken_away
+
     base = slug if valid_slug(slug) else "answer"
     candidate, n = base, 1
-    while _path(project_dir, candidate).exists():
+    while _path(project_dir, candidate).exists() or taken_away.held(project_dir, candidate):
         n += 1
         candidate = f"{base[:74]}-{n}"
     return candidate
@@ -126,6 +132,18 @@ def write_answer(project_dir: Path, plan: dict, *, origin: str, user: str, sessi
     }
     _write(_path(project_dir, slug), data)
     return slug
+
+
+def own_title(project_dir: Path, title: Any) -> Any:
+    """``title`` with a number after it where a saved answer has that name already, so that two on one page can be told apart."""
+    taken = [a.get("title") for a in list_answers(project_dir)]
+    names = {str(x).strip().casefold() for t in taken for x in (t.values() if isinstance(t, dict) else [t])}
+    words = {k: str(v) for k, v in title.items() if v} if isinstance(title, dict) else {"": str(title or "")}
+    if not any(w.strip().casefold() in names for w in words.values()):
+        return title
+    number = next(n for n in range(2, len(taken) + 3) if not any(f"{w.strip()} {n}".casefold() in names for w in words.values()))
+    new = {k: f"{w.strip()} {number}" for k, w in words.items()}
+    return new if isinstance(title, dict) else new[""]
 
 
 _parsed: dict[str, tuple[tuple[int, int], dict]] = {}
@@ -326,24 +344,102 @@ def _covered(head: dict, answer: dict, metrics: dict, run) -> None:
 
 def headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale: str = "en", *,
              project_dir: Path | None = None) -> dict:
+    """The figure that stands for the answer (:func:`_covering`), and in ``opening`` the names it opens with
+    where the question is who or which (:mod:`openings`)."""
+    from havn.engine.wizard import small_groups
+
+    answer = small_groups.guard(conn, project_dir, answer, user)
+    out = _covering(conn, answer, metrics, user, table, locale, project_dir)
+    try:
+        out["opening"] = None if out["impossible"] or out["value"] is None else opening_of(conn, answer, metrics, user, table, out, locale, project_dir)
+    except Exception:  # noqa: BLE001 - the figure still shows; the reason is logged for the engineer
+        logger.warning("What answer %s opens with could not be told", answer.get("slug"), exc_info=True)
+        out["opening"] = None
+    if out["opening"]:
+        out["lead"] = None
+    elif out["grain"] == "day" and out["value"] is not None:
+        _of_the_day(conn, out, answer, metrics, user, locale, project_dir)
+    return out
+
+
+def _of_the_day(conn, head: dict, answer: dict, metrics: dict, user: dict, locale: str, project_dir: Path | None) -> None:
+    """How the day stands against a usual one, what was left of it, and that yesterday is not here yet when it is of an earlier one."""
+    from havn.engine.currency import project_currency
+    from havn.engine.wizard import money, yesterday
+    from havn.engine.wizard.figures import day_of
+
+    unit = (money.units(answer, metrics, locale, project_currency(project_dir) if project_dir is not None else None).get(head["metric"]) or "").strip()
+    if (day := day_of(head["period"])) is None or unit == "%":
+        return
+    head["than_usual"] = yesterday.usual(head["periods"], day, unit or None, locale)
+    head["left"] = yesterday.left(conn, user, day, head["value"], unit or None, locale) if unit else None
+    if project_dir is not None and not answer.get("period"):
+        late = yesterday.missing(conn, project_dir, date.today(), answer.get("sources") or [])
+        head["late"] = late if late and str(day) < late["day"] else None
+
+
+def opening_of(conn, answer: dict, metrics: dict, user: dict, table: dict, head: dict, locale: str, project_dir: Path | None, *,
+               count: int | None = None) -> dict | None:
+    """:func:`openings.opening` of the rows in ``table``, for the time ``head`` is of. ``count`` is how many names, when it is not the usual number."""
+    from havn.engine.ai.spec import QuerySpec, compile_spec
+    from havn.engine.currency import project_currency
+    from havn.engine.dashboards import forms, numbered, pictures
+    from havn.engine.dashboards.tiles import _day, _next
+    from havn.engine.wizard import money, openings, splitting, within
+
+    form, spec = forms.default_form(answer, metrics), QuerySpec.from_dict(answer["spec"])
+    if table["truncated"] or not openings.is_list(answer, form):
+        return None
+    dim, names = spec.dimensions[0].lower(), [c.lower() for c in table["columns"]]
+    if dim not in names or dim in {m.lower() for m in table.get("masked") or []}:
+        return None
+    grain, few = spec.grain, set(table.get("few") or [])
+    of_it = [i for i, r in enumerate(table["rows"]) if not grain or r[0] == head["period"]]
+    rows = [table["rows"][i] for i in of_it if i not in few]
+    by = openings.asked_metric(answer)
+    units = money.units(answer, metrics, locale, project_currency(project_dir) if project_dir is not None else None)
+    start = _day(head["period"]) if grain else None
+
+    def read(known: dict, wanted: list[str], by: str | None, whole: bool = False) -> dict:
+        only = QuerySpec.from_dict(answer["spec"])
+        only.metrics, only.grain, only.order_by, only.limit = wanted, by, [], None
+        if whole:
+            only.start = only.end = None
+        elif start and grain:
+            only.start, only.end = start.isoformat(), _next(start, grain).isoformat()
+        return read_rows(conn, compile_spec(only, known), user)
+
+    found = openings.opening(
+        answer, table["columns"], rows, locale, form=form, unit=units.get(by), at=None if within.beside(answer) else openings.when(head, locale), by=by,
+        about=head["called"] if by == spec.metrics[0] else pictures.group_label(by, answer, metrics, locale),
+        adds=pictures.adds_up(answer, metrics, by), whole=head["value"] if by == spec.metrics[0] else None, more=len(of_it) - len(rows), count=count,
+        names=numbered.names({r[names.index(dim)] for r in rows}, spec.dimensions[0] in (answer.get("numbered") or []), locale, spec.dimensions[0]),
+        behind=openings.Behind(answer, metrics, lambda sql: read_rows(conn, sql, user), read))
+    if found and (shared := splitting.shared_said(lambda sql: read_rows(conn, sql, user)["rows"], answer, metrics, locale)):
+        found["why"].append(shared)
+    return found
+
+
+def _covering(conn, answer: dict, metrics: dict, user: dict, table: dict, locale: str, project_dir: Path | None) -> dict:
     """:func:`_headline`, with what the data does not cover taken out of the comparisons and named in ``covers``.
 
     A number for a period before that the data only has a part of is taken out
     of ``table`` too, which is why the figure is read before the rows are shown.
     """
+    from havn.engine.currency import project_currency
     from havn.engine.dashboards import tiles
     from havn.engine.dashboards.tiles import _next
     from havn.engine.wizard import compare, coverage, small_groups
 
-    answer = small_groups.guard(conn, project_dir, answer, user)
     out = {**_headline(conn, answer, metrics, user, table, locale, project_dir), "covers": None}
     if out["few"]:
         out["covers"] = small_groups.note(answer, locale)
     grain, day = out["grain"], compare._day(out["period"])
     # What a drop is about is told in words, and its totals are not of the same things.
-    if not grain and out["value"] is not None and not out["impossible"] and not out["lead"] and not out["comparison"] and not out["said"]:
-        out["also"] = [{"metric": a["metric"], "value": a["value"], "previous": None, "unit": a["unit"]}
-                       for a in tiles._beside(tiles.Reader(conn, answer, metrics, user, locale=locale), None)]
+    if not grain and out["value"] is not None and not out["impossible"] and not out["lead"] and not out["comparison"] and not answer.get("drop"):
+        reader = tiles.Reader(conn, answer, metrics, user, locale=locale)
+        reader.currency = project_currency(project_dir) if project_dir is not None else None
+        out["also"] = [{"metric": a["metric"], "value": a["value"], "previous": None, "unit": a["unit"]} for a in tiles._beside(reader, None)]
     if out["held"] and not out["impossible"]:
         out["so_far"] = coverage.so_far(coverage.of(conn, metrics.get(out["metric"]), user, project_dir), *out["held"], date.today())
     if out["impossible"] or not grain or grain == "day" or day is None:
@@ -388,14 +484,19 @@ def _uncovered(conn, answer: dict, metrics: dict, user: dict, table: dict, head:
     return coverage.note(cover, shown, grain, locale, left_out, date.today())
 
 
-def _split_said(conn, answer: dict, metrics: dict, user: dict, locale: str) -> str | None:
-    from havn.engine.wizard import splitting
+def among(project_dir: Path | None, answer: dict, locale: str) -> str | None:
+    """What the number is taken from, for the words beside it. Along time a title that says it is enough, and sales are
+    those of the web shop or of the books, where there are both."""
+    from havn.engine.wizard import yesterday
+    from havn.engine.wizard.copy import pick
+    from havn.engine.wizard.plan import scope
 
-    try:
-        found = splitting.measure(lambda sql: read_rows(conn, sql, user)["rows"], answer, metrics)
-    except Exception:  # noqa: BLE001 - somebody who may not read the books gets the numbers without the sentence
-        return None
-    return splitting.sentence(answer, found["share"] if found and not found["off"] else None, locale)
+    part, title = scope(answer, locale), str(pick(answer.get("title"), locale) or "")
+    if not (answer.get("spec") or {}).get("grain"):
+        return part
+    if part:
+        return None if part.casefold() in title.casefold() else part
+    return yesterday.whose(project_dir, answer.get("sources") or [], title, locale) if project_dir is not None else None
 
 
 def _headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale: str = "en", project_dir: Path | None = None) -> dict:
@@ -413,8 +514,7 @@ def _headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale
     from havn.engine.currency import project_currency
     from havn.engine.dashboards import forms, numbered, pictures, tiles
     from havn.engine.dashboards.look import of_answer
-    from havn.engine.wizard import compare, dropping, money, small_groups
-    from havn.engine.wizard.plan import scope
+    from havn.engine.wizard import compare, money, small_groups
     from havn.engine.wizard.reconcile import mostly_outside, out_of_bounds
 
     spec = QuerySpec.from_dict(answer["spec"])
@@ -432,9 +532,9 @@ def _headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale
     out: dict[str, Any] = {"value": None, "metric": metric, "grain": grain, "period": None, "previous": None,
                            "previous_period": None, "count": None, "top": None, "periods": [], "impossible": False,
                            "comparison": None, "also": [], "picture": None, "of": None, "share": None, "unfinished": None, "lead": None,
-                           "called": pictures.called(answer, locale, metrics), "among": scope(answer, locale),
+                           "called": pictures.called(answer, locale, metrics), "among": among(project_dir, answer, locale),
                            "look": money.look(of_answer(answer), answer, metrics, locale), "span": None, "previous_span": None, "held": None,
-                           "as_of": None, "about": None, "so_far": None, "said": None, "few": bool(whole.get("few") or table.get("few"))}
+                           "as_of": None, "about": None, "so_far": None, "few": bool(whole.get("few") or table.get("few"))}
     if not grain:
         out.update(standing(conn, project_dir, answer, user, metrics=metrics))
     names = [c.lower() for c in table["columns"]]
@@ -505,9 +605,6 @@ def _headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale
             out["top"] = {"label": shown.get(best[label_at], best[label_at]), "value": best[by_at], "lowest": lowest, "metric": by}
             if out["value"] is not None and pictures.asks_which(answer):
                 out["lead"] = {k: out["top"][k] for k in ("label", "value")}
-            if found := dropping.said(answer, names, rows, shown, locale):
-                out["said"], out["said_short"] = " ".join(filter(None, [found["text"], _split_said(conn, answer, metrics, user, locale)])), found["short"]
-                out["lead"], out["also"] = found.get("lead", out["lead"]), []
     return out
 
 
@@ -815,12 +912,12 @@ def read_rows(conn, sql: str, user: dict, *, params: dict | None = None, limit: 
 def read_answer(conn, answer: dict, metrics: dict, user: dict, locale: str, read: Callable[..., dict] = read_rows) -> dict:
     """The rows of an answer, without the numbers that are about too few persons."""
     from havn.engine.dashboards import numbered
-    from havn.engine.wizard import small_groups
+    from havn.engine.wizard import openings, small_groups
 
     got = small_groups.hide(conn, answer, metrics, answer_spec(answer), read(conn, answer_sql(answer, metrics), user), locale)
     first = metrics.get(str(((answer.get("spec") or {}).get("metrics") or [""])[0]))
     got["rows"] = numbered.from_the_first_day(got, answer_spec(answer).order_by, first.week_starts if first else 0)
-    return got
+    return openings.asked_first(answer, got)
 
 
 def opens(answer: dict) -> list[str]:
@@ -862,7 +959,7 @@ def drill_params(answer: dict, row: dict) -> dict:
 # ---------------------------------------------------------------------------
 
 #: What of a check the person sees; ``summary`` is for repair calls and stays out.
-CHECK_FIELDS = ("id", "label", "status", "detail", "left", "right", "difference", "periods")
+CHECK_FIELDS = ("id", "label", "status", "detail", "left", "right", "difference", "periods", "missing")
 
 
 def checks_path(project_dir: Path, slug: str) -> Path:
@@ -931,6 +1028,11 @@ def load_checks(project_dir: Path, slug: str) -> dict:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {"checked_at": None, "checks": []}
+
+
+def put_back_checks(project_dir: Path, slug: str, kept: dict) -> None:
+    """Write again what :func:`load_checks` read before the answer was deleted."""
+    _write_checks(project_dir, slug, kept)
 
 
 def delete_checks(project_dir: Path, slug: str) -> None:

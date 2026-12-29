@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { BACKOFF_MS, FIRST_POLL_MS, seedSession, TELL_EVERY_MS, useWizard } from "../useWizard";
+import { UNDO_MS } from "../later";
 import type { Payload } from "../types";
 import { payload, serve } from "./helpers";
 
@@ -170,6 +171,22 @@ describe("useWizard", () => {
     calls.length = 0;
     await tick(TELL_EVERY_MS * 3);
     expect(calls.filter((c) => c.at.endsWith("/cancel"))).toEqual([]);
+  });
+
+  it("lets a question that was cancelled be taken back, and stops it when the page is left", async () => {
+    const question: Payload = { ...pending, session: { ...pending.session, kind: "new_question" } };
+    const calls = serve(() => ({ body: question }));
+    const stopped = () => calls.filter((c) => c.at.endsWith("/cancel")).length;
+    const { result, unmount } = open(question);
+    act(() => result.current.cancel());
+    expect(result.current.undo).not.toBeNull();
+    act(() => result.current.undo!());
+    expect(result.current.undo).toBeNull();
+    await tick(UNDO_MS * 2);
+    expect(stopped()).toBe(0);
+    act(() => result.current.cancel());
+    unmount();
+    expect(stopped()).toBe(1);
   });
 
   it("gets out of a network that never answers", async () => {

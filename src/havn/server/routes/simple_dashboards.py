@@ -269,7 +269,7 @@ def get_dashboard(dashboard_id: str, request: Request, conn: DbConnReadOnly) -> 
     run = DashboardRun(conn, d, QueryIdentity.from_user(user, source="simple view"), _get_config(), period=period,
                        locale=locale, opens_rest=True)
     with pinned():
-        key = remembered.key_for(conn, _get_project_dir(), run.identity, "dashboard", d, run.period_id, locale,
+        key = remembered.key_for(conn, _get_project_dir(), run.identity, "dashboard", d, run.period_id, run.picked_period, locale,
                                  run.today) if remembered.enabled() else None
         body = remembered.remembered(key, lambda: _shown(conn, run, user))
     return _as_it_is_now(conn, body, user)
@@ -289,7 +289,7 @@ def _shown(conn, run, user: dict) -> dict:
     for tile in shown["tiles"]:
         if not tile["trust"]:
             continue
-        tile["trust"]["updated_at"] = _stamp(run.trust(_tile(d, tile["id"]))["updated_at"])
+        tile["trust"].update({k: _stamp(run.trust(_tile(d, tile["id"]))[k]) for k in ("updated_at", "built_at")})
         a = answers.load_answer(_get_project_dir(), tile["answer"]) if tile["answer"] else {}
         read.append(a)
         tile["caveat"] = caveat_now(conn, a, run.metrics, user, locale, run.period.range.start, run.period.range.end) if a else None
@@ -304,7 +304,8 @@ def _shown(conn, run, user: dict) -> dict:
     behind = _jobs_behind(d)
     saved = d["settings"].get("period")
     return {"id": d["id"], "title": d["name"], "theme": themes.of(d["settings"]), "front_dates": store.front_dates(d),
-            "usual_period": saved if saved and valid_period(saved) else DEFAULT_PERIOD, "front": _front(conn, user, _titles(locale)) == d["id"],
+            "usual_period": saved if saved and valid_period(saved) else DEFAULT_PERIOD,
+            "own_periods": not (saved and valid_period(saved)), "front": _front(conn, user, _titles(locale)) == d["id"],
             "own_colours": history.own_colours(d), "own_places": isinstance(d["settings"].get(store.PLACES), dict),
             "suggestions": [str(s) for s in ideas] if isinstance(ideas, list) else [], **shown, "names": names,
             "samples": samples.behind(_get_project_dir(), read, locale),
@@ -498,7 +499,7 @@ def delete_dashboard(dashboard_id: str, request: Request, conn: DbConn, answers:
     user = _user(request, "write")
     from havn.engine.dashboards import store
 
-    from havn.engine.sharing import delete_shares_for_answer
+    from havn.engine.sharing import revoke_shares_for_answer
     from havn.engine.wizard import answers as saved
 
     d, project_dir = _dashboard(conn, dashboard_id, user), _get_project_dir()
@@ -507,7 +508,7 @@ def delete_dashboard(dashboard_id: str, request: Request, conn: DbConn, answers:
     for slug in files:
         saved.delete_answer(project_dir, slug)
         saved.delete_checks(project_dir, slug)
-        delete_shares_for_answer(conn, slug)
+        revoke_shares_for_answer(conn, slug, _name(user))
     return {"deleted": dashboard_id}
 
 

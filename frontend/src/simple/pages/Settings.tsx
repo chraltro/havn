@@ -10,10 +10,12 @@ import ActionBar from "../parts/ActionBar";
 import Button, { ButtonLink } from "../parts/Button";
 import { read, unfit } from "../parts/AddOwn";
 import Field from "../parts/Field";
+import Disclosure from "../parts/Disclosure";
 import Heading from "../parts/Heading";
 import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
 import { forgetLogo, LogoPicture } from "../parts/Logo";
+import { MorningList } from "../parts/Morning";
 import { chooseTextSize, TEXT_SIZES, useTextSize, type TextSize } from "../textSize";
 import type { Locale, May, Settings as Data } from "../types";
 import { pageKey } from "../seen";
@@ -57,6 +59,7 @@ export default function Settings() {
         value={text}
         onChange={(v) => chooseTextSize(v as TextSize)}
       />
+      <MorningList />
       {data?.logins && <OwnPassword />}
       <p className="sv-section">
         <Link className="sv-textlink" href="/simple/rules">
@@ -386,11 +389,16 @@ function Model({ data }: { data: Data }) {
       <h2>{t("settings.model")}</h2>
       <p>{t(model.ready ? "settings.model_ready" : "settings.model_missing", { name: model.name })}</p>
       <p>
+        {usage.questions !== undefined && t("settings.questions", { count: usage.questions, month })} {t(model.own_sign_in ? "settings.no_bill" : "settings.bill")}
+      </p>
+      <Disclosure label={t("settings.tokens")}>
+      <p>
         {usage.cap
           ? t("settings.used_of", { tokens, month, cap: whole(locale, usage.cap), percent: whole(locale, Math.round((usage.tokens / usage.cap) * 100)) })
           : t("settings.used", { tokens, month })}{" "}
         {t("settings.token_help")}
       </p>
+      </Disclosure>
       {usage.cap_reached && <p>{t("settings.capped")}</p>}
     </section>
   );

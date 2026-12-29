@@ -52,10 +52,10 @@ def _month_before(day: date) -> tuple[date, date]:
     return (end - timedelta(days=1)).replace(day=1), end
 
 
-def shown(conn, project_dir: Path, user: dict, today: date) -> dict | None:
-    """``{"from", "start", "end", "value", "unit", "yesterday"}``, read as ``user``. None when there is nothing to show, or somebody took it away."""
+def shown(conn, project_dir: Path, user: dict, today: date, locale: str = "nb") -> dict | None:
+    """``{"from", "start", "end", "value", "unit", "yesterday", "left", "than_usual"}``, read as ``user``. None when there is nothing to show, or somebody took it away."""
     from havn.engine.currency import project_currency
-    from havn.engine.wizard import answers, house, money, warehouse
+    from havn.engine.wizard import answers, house, money, warehouse, yesterday
 
     if not house.load(project_dir)["first_number"]:
         return None
@@ -70,6 +70,11 @@ def shown(conn, project_dir: Path, user: dict, today: date) -> dict | None:
         except (TypeError, ValueError):
             return None  # no rows, or a number this reader does not see
 
+    def days(table: str, day: str, end: date) -> list[tuple]:
+        return [tuple(r) for r in answers.read_rows(
+            conn, f"SELECT CAST({day} AS VARCHAR), SUM(amount_ex_vat) FROM {table} WHERE {day} >= $start AND {day} < $end GROUP BY 1",
+            user, params={"start": (end - timedelta(weeks=9)).isoformat(), "end": end.isoformat()})["rows"]]
+
     for table, day in (_SHOP, _BOOKS):
         if not {day, "amount_ex_vat"} <= set(columns.get(table, ())):
             continue
@@ -77,9 +82,15 @@ def shown(conn, project_dir: Path, user: dict, today: date) -> dict | None:
         start, end = _month_before(today)
         if source == "shop" and (recent := read(table, day, today - timedelta(days=RECENT_DAYS), today)):
             start, end = recent[1], recent[1] + timedelta(days=1)
+            if end < today and any(kind == source and yesterday.loaded_day(conn, entry) == today for _, entry, (kind, _, _) in yesterday.sources_of(project_dir)):
+                # Everything up to today is loaded, so nothing was sold yesterday.
+                return {"from": source, "start": (today - timedelta(days=1)).isoformat(), "end": today.isoformat(), "value": 0.0,
+                        "unit": money.symbol(project_currency(project_dir)), "yesterday": True, "left": None, "than_usual": None}
         elif not read(table, day, start, end) and (older := read(table, day, date(1900, 1, 1), end)):
             start, end = _month_before((older[1].replace(day=28) + timedelta(days=4)).replace(day=1))
         if got := read(table, day, start, end):
             return {"from": source, "start": start.isoformat(), "end": end.isoformat(), "value": got[0],
-                    "unit": money.symbol(project_currency(project_dir)), "yesterday": end == today}
+                    "unit": money.symbol(project_currency(project_dir)), "yesterday": end == today,
+                    "left": yesterday.left(conn, user, start, got[0], money.symbol(project_currency(project_dir)), locale) if source == "shop" and end - start == timedelta(days=1) else None,
+                    "than_usual": yesterday.usual(days(table, day, end), start, money.symbol(project_currency(project_dir)), locale) if source == "shop" else None}
     return None

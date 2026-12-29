@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { simple, StatusError } from "./api";
-import { markMine } from "./mine";
+import { doLater, doNow, takeBack } from "./later";
+import { markCancelled, markMine } from "./mine";
 import type { Payload } from "./types";
 
 // Quicker than `poll_ms`: work that is already done by now never needs its
@@ -51,6 +52,8 @@ export interface Wizard {
   cancel: () => void;
   /** Cancelled here, while the server could not be told. */
   left: boolean;
+  /** Take back a cancel that has not been carried out yet; null when there is none. */
+  undo: (() => void) | null;
 }
 
 export function useWizard(id: string): Wizard {
@@ -61,6 +64,7 @@ export function useWizard(id: string): Wizard {
   const [offline, setOffline] = useState(false);
   const [gone, setGone] = useState(false);
   const [left, setLeft] = useState(false);
+  const [stopping, setStopping] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const again = useRef<(() => void) | null>(null);
@@ -159,12 +163,13 @@ export function useWizard(id: string): Wizard {
       if (busy.current) return;
       busy.current = true;
       setSending(true);
-      setOffline(false);
       setRefused(null);
       try {
         show(await call());
+        setOffline(false);
       } catch (e) {
         if (e instanceof StatusError) {
+          setOffline(false);
           if (e.status === 409 && e.body?.step) show(e.body);
           else if (e.status === 400) setFieldErrors(e.body?.field_errors ?? {});
           else if (e.status === 403) setRefused(e.message);
@@ -182,6 +187,21 @@ export function useWizard(id: string): Wizard {
     },
     [show],
   );
+
+  // What did not get through goes by itself when the network is back.
+  const waits = offline && !pending;
+  useEffect(() => {
+    if (!waits) return;
+    const now = () => document.visibilityState !== "hidden" && again.current?.();
+    const timer = setInterval(now, BACKOFF_MS[1]);
+    window.addEventListener("online", now);
+    document.addEventListener("visibilitychange", now);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", now);
+      document.removeEventListener("visibilitychange", now);
+    };
+  }, [waits]);
 
   const send = useCallback(
     (action: string, values?: unknown | (() => Answered), text?: string | null) => {
@@ -206,16 +226,33 @@ export function useWizard(id: string): Wizard {
       tellLater(sid);
     };
     if (offlineNow.current) return out();
+    if (now.session.kind === "new_question") {
+      // A finger slips: the work goes on for as long as it can be taken back, and stops when the page is left.
+      setStopping(sid);
+      markCancelled(sid, true);
+      doLater(sid, () => {
+        setStopping(null);
+        simple.cancel(sid).then(show, (e) => (e instanceof StatusError ? setGone(true) : out()));
+      });
+      return;
+    }
     setSending(true);
     simple
       .cancel(sid)
       .then(show, (e) => (e instanceof StatusError ? setGone(true) : out()))
       .finally(() => setSending(false));
   }, [show]);
+  useEffect(() => () => doNow(id), [id]);
+  const undo = stopping
+    ? () => {
+        if (takeBack(stopping)) markCancelled(stopping, false);
+        setStopping(null);
+      }
+    : null;
 
   const retry = useCallback(() => {
     again.current?.();
   }, []);
 
-  return { view, sending, fieldErrors, offline, retry, gone, refused, send, cancel, left };
+  return { view, sending, fieldErrors, offline, retry, gone, refused, send, cancel, left, undo };
 }

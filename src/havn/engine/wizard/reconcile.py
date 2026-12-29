@@ -350,7 +350,7 @@ def _reconcile(conn, plan: dict, metrics: dict, seed: str, sources: SourceMap | 
         if extra == (plan["answer"].get("drop") or {}).get("carries") and divided and divided[0]["status"] == "pass":
             checks.append(_check(f"metric_{extra}", label, "pass", divided[0]["detail"]))
             continue
-        found = _extra_check(conn, columns, rows, spec, extra, metrics, drill, controls, owner, agreed, seed, label, by)
+        found = _extra_check(conn, columns, rows, spec, extra, metrics, drill, controls, owner, agreed, seed, label, by, named)
         shown = [r[at[extra.lower()]] for r in rows] if extra.lower() in at else []
         # A ready question says where 0 is an ordinary number, such as nothing overdue between 31 and 60 days.
         ordinary = any(owner[i] == extra and controls[i].get("may_be_zero") for i in agreed)
@@ -542,23 +542,70 @@ def _slack(measure: str) -> Decimal:
         return TOLERANCE
 
 
+def _written_out(conn, metric, parts: list[str]) -> str | None:
+    """The formula of ``metric`` with each column its model has worked out from the columns of ``parts`` written as they are.
+
+    ``SUM(result)`` is ``(SUM(sales) - SUM(cost))`` when that is so on every row of the model as it is now, and in the whole.
+    None when there is no such column.
+    """
+    from sqlglot import exp
+
+    from havn.engine.wizard import made_of
+    from havn.engine.wizard.behind import MOST_ADDED
+    from havn.engine.wizard.parts import cover, expression
+
+    def column(tree: Any) -> str | None:
+        return tree.this.name if isinstance(tree, exp.Sum) and isinstance(tree.this, exp.Column) else None
+
+    tree = expression(metric.measure)
+    known = list(dict.fromkeys(c for p in parts if (c := column(expression(p)))))
+    missing = list(dict.fromkeys(c for one in cover(metric.measure, parts).left if (c := column(one))))
+    if tree is None or len(known) < 2 or not missing:
+        return None
+    listed = ", ".join(f'"{c}"' for c in [*known, *missing])
+    rows = conn.execute(f"SELECT {listed} FROM {metric.model} LIMIT {MOST_ADDED + 1}").fetchall()
+    if len(rows) > MOST_ADDED:
+        return None
+    instead = {}
+    for n, name in enumerate(missing):
+        if signs := made_of.signs([[r[j] for j in range(len(known))] for r in rows], [r[len(known) + n] for r in rows]):
+            instead[name] = expression("(" + " ".join(f"{'+' if s > 0 else '-'} SUM({known[j]})" for j, s in signs).removeprefix("+ ") + ")")
+    if not instead:
+        return None
+    out = tree.transform(lambda node: exp.Paren(this=instead[column(node)].copy()) if column(node) in instead else node)
+    written = replace(metric, measure=out.sql(dialect="duckdb"))
+    was, now = _total(conn, metric), _total(conn, written)
+    return written.measure if (was is None) == (now is None) and (was is None or abs(was - now) <= _slack(metric.measure)) else None
+
+
 def _extra_check(conn, columns, rows, spec, extra: str, metrics: dict, drill: dict, controls: list[dict], owner: list[str],
-                 agreed: dict, seed: str, label, by: dict[int, dict | None]) -> dict:
+                 agreed: dict, seed: str, label, by: dict[int, dict | None], named: dict) -> dict:
     """Whether a further number in the table is right: as a whole from the source, and row by row.
 
     The whole is the metric's formula over the controls that agree, those of
     the first number included. The rows are recomputed as ``drill.also``
     says. Only both together make it a checked number.
     """
-    from havn.engine.wizard.parts import cover
+    from havn.engine.wizard.parts import columns_in, cover, expression
 
     metric, cid = metrics[extra], f"metric_{extra}"
     unchecked = _check(cid, label, "warn", _t("check.not_checked"))
     whole = next((i for i in agreed if owner[i] == extra and not controls[i].get("of")), None)
     known = [whole] if whole is not None else [i for i in agreed if metrics[owner[i]].model.lower() == metric.model.lower()]
-    found = cover(metric.measure, [str(controls[i].get("of") or metrics[owner[i]].measure) for i in known])
-    if found is None or not found.used or found.left:
+    parts = [str(controls[i].get("of") or metrics[owner[i]].measure) for i in known]
+    found = cover(metric.measure, parts)
+    if found is not None and found.left and (written := _written_out(conn, metric, parts)):
+        found = cover(written, parts)
+    if found is None or not found.used:
         return unchecked
+    if found.left:
+        def names(trees: list) -> dict[str, str]:
+            columns = list(dict.fromkeys(c for tree in trees for c in columns_in(tree)))
+            return {lo: ", ".join(named[lo].get(c, c.replace("_", " ")).lower() if n else named[lo].get(c, c.replace("_", " ").capitalize())
+                                  for n, c in enumerate(columns)) for lo in LOCALES}
+
+        checked = [expression(parts[n]) for n in sorted(found.used)]
+        return _check(cid, label, "warn", _t("check.partly", checked=names(checked), left=names(found.left)))
     got = _dec(conn.execute(found.sql({n: agreed[i] for n, i in enumerate(known)})).fetchone()[0])
     slack = _slack(metric.measure)
     shown = got if whole is not None else _total(conn, metric)
@@ -699,8 +746,9 @@ def _link_check(conn, i: int, link: dict, sources: SourceMap | None) -> dict:
     if other_lost:
         parts.append(_t("check.link_lost", value=_f(other_lost)))
     status = "fail" if not found else "pass" if share >= LINK_SHARE else "warn"
+    missing = {"missing": rows - found} if status == "pass" and found < rows else {}
     return _check(f"link_{i + 1}", label, status, {lo: " ".join(p[lo] for p in parts) for lo in LOCALES},
-                  f"{found} of {rows} rows of {link['left']} have a partner in {link['right']} on the link's columns")
+                  f"{found} of {rows} rows of {link['left']} have a partner in {link['right']} on the link's columns", **missing)
 
 
 def out_of_bounds(value: Any, answer: dict) -> bool:

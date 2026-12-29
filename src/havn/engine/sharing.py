@@ -43,9 +43,11 @@ VIEW_AS_ROLES = ("viewer", "editor", "admin")
 class ShareError(Exception):
     """A share could not be created or resolved. ``status_code`` follows HTTP."""
 
-    def __init__(self, status_code: int, message: str):
+    def __init__(self, status_code: int, message: str, share: dict | None = None):
         super().__init__(message)
         self.status_code = status_code
+        #: The link that was taken back, for telling its reader who did it.
+        self.share = share
 
 
 def ensure_sharing_tables(conn: duckdb.DuckDBPyConnection) -> None:
@@ -251,11 +253,20 @@ def delete_shares_for_dashboard(conn: duckdb.DuckDBPyConnection, dashboard_id: s
     return len(rows)
 
 
-def delete_shares_for_answer(conn: duckdb.DuckDBPyConnection, slug: str) -> int:
+def revoke_shares_for_answer(conn: duckdb.DuckDBPyConnection, slug: str, revoked_by: str) -> list[str]:
+    """Stop the links to an answer that is deleted, so that whoever opens one is told so. Returns the ones that worked until now."""
     try:
-        return len(conn.execute("DELETE FROM _havn.dashboard_shares WHERE answer = ? RETURNING id", [slug]).fetchall())
+        rows = conn.execute("UPDATE _havn.dashboard_shares SET revoked_at = ?, revoked_by = ? WHERE answer = ? AND revoked_at IS NULL RETURNING id",
+                            [_now(), revoked_by, slug]).fetchall()
     except duckdb.CatalogException:
-        return 0
+        return []
+    return [r[0] for r in rows]
+
+
+def revive_shares(conn: duckdb.DuckDBPyConnection, ids: list[str]) -> None:
+    """Let links work again, for an answer that was put back."""
+    if ids:
+        conn.execute("UPDATE _havn.dashboard_shares SET revoked_at = NULL, revoked_by = NULL WHERE id IN (SELECT unnest(?))", [ids])
 
 
 @dataclass
@@ -299,7 +310,7 @@ def resolve_share(
         raise ShareError(404, "Link not found")
     share = _row_to_share(row)
     if share["status"] == "revoked":
-        raise ShareError(410, "This link has been revoked")
+        raise ShareError(410, "This link has been revoked", share)
     if share["status"] == "expired":
         raise ShareError(410, "This link has expired")
     if not share["answer"] and not conn.execute(

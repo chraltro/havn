@@ -440,10 +440,10 @@ The answer you have stays as it is until the new one has passed its checks and
 you have confirmed it. If the change does not work out, nothing has happened to
 it. A replaced answer's models stay in the project, as a deleted one's do.
 
-When the source has no schedule, you are asked how often the numbers should be
-updated. When it has one, a new answer follows it, and the last page says how
-often that is and lets you change it. A schedule concerns every number from the
-source.
+When the source has no schedule, its numbers are updated every morning at 06:00,
+or only when somebody asks if they come from an uploaded file. When it has one, a
+new answer follows it. The last page says how often that is and lets you change
+it. A schedule concerns every number from the source.
 
 ## Appearance
 
@@ -454,7 +454,7 @@ of the front page. A shared report is always light.
 
 ## Dashboards
 
-A dashboard puts saved answers on one page. "Add to a dashboard" on an answer
+A dashboard puts saved answers on one page. "Add to dashboard" on an answer
 puts it on the one there is, or asks which when there are several. The rest is
 done on the dashboard itself, after "Change": show a tile as a figure, a line,
 columns, bars, a pie or a table, or split by name over time, among the forms its
@@ -1050,10 +1050,85 @@ company's own rules with that name. When it names none they are accounts 5000 to
 already. The server works out every part again from the books, product by product
 and month by month, and sends a plan that does not agree back to be put right.
 
-To divide them another way, press "Something is wrong" and say how. The way is kept with
+To divide them another way, press "Ask about it" and say how. The way is kept with
 the company's own rules under "Division of shared costs" when the answer is
 saved, and holds for later questions. Take it away there, or ask for a division
 by sales, to go back. A company without the books in havn gets no shared costs.
+
+### Who, which and how much
+
+A question of who or which is answered by names: up to five, or as many as were
+asked for, each with the number that was asked for, and one line for the rest. A
+question of how much is answered by the number. The front page, the answer's own
+page, a link, a dashboard, a report and a download show the same names and words.
+
+Under what the company loses money on stands whether to stop selling it, and what
+would be lacking for wages and rent, which are paid anyway.
+
+Press a name to see why: how many were sold, what each gives, what it carries of
+wages and rent, and what it sells for now and must cost to break even. "Now" is
+the list price of the latest sale. "Must cost" is the list price that would have
+taken the loss away with the sales of the period: as many sold, the same share of
+discounts, and the shared costs divided again with the new income. Beside it
+stands the price that is enough without discounts. In a Norwegian project the
+price stands with 25 percent VAT as well. "What must they cost" about such an
+answer gives a list of the same prices.
+
+A question that names no time is about this year so far, or the last twelve
+months until March is over. The time stands under the title, where it can be
+changed to the last twelve months, last year or all there is.
+
+A chart by the day begins with the last 31 days. The others are a press away.
+
+"Ask about it" on an answer takes a question or an objection. Is it about a name
+in the answer, such as "that cannot be right, we sell lots of drills", the page
+says at once what the numbers have on it, without a language model. Anything else
+is worked out as a new question. "Get a new answer to this" does so too.
+
+### What you have asked before
+
+The last questions stand under the question box, with the answers, whether they
+were saved or not. The same question again on the same day opens the answer that
+is there. While one is being worked out the front page says so, and says when it
+is ready. "Undo" stands for a while after a question is stopped and after an
+answer is deleted. A deleted answer is kept for 30 days in `.havn`. Its links stop
+at once, and whoever opens one is told which company took it back.
+
+### Every morning
+
+A source is loaded every morning at 06:00 from the moment it is connected. When,
+and how often, is changed at the source on the page "Data sources". Sources that are
+loaded by one job share one time. A spreadsheet is not loaded by itself, and a
+source that a job of your own loads keeps the time it has. Projects from before
+this are left as they are. The page says so when no scheduler runs.
+
+"Get it by e-mail every morning" in the menu of an answer sends it after the first
+load of the day. The first one is sent at once, so that you see that it arrives.
+The mail holds what the page says first, the names and numbers, and a link to the
+answer. It is read with your own rights that morning, and
+stops when you may no longer see the answer. When a load fails, the mail says that
+the numbers were not loaded. It needs a [mail server](dashboards-sharing.md), and
+follows `reports.allowed_recipient_domains`. "Settings" lists what you get, and
+stops it.
+
+Under yesterday's sales stands what was left after purchase and freight, when the
+web shop has both. The front page says what has moved since you last looked.
+
+### Yesterday
+
+Sales of one day are read from the web shop when there is one, and compared with
+the same day of the week in the last eight weeks. While yesterday is not loaded
+from every source, the front page and an answer by the day say so, with when it
+will be, and "Load now" loads the sources that lack it. "Updated" is when the
+numbers were loaded, not when they were last worked out.
+
+### Without network
+
+The pages you have looked at, and the first answers on the front page, stay while
+the page is open, with a line that says when the numbers are from. A question
+asked without network is kept in the browser for up to 12 hours and
+sent once when there is network again. "Do not send it" takes it back, and so does
+signing out.
 
 ### What differs from the question
 
@@ -1183,8 +1258,15 @@ because they hold the company's figures. They are in `havn backup`.
 
 ## Links for people without a login
 
-"Del" / "Share" stands beside an answer, a dashboard and a prepared report. It
-shows first what the reader will get. Names that the language model may not see
+"Vis til noen" / "Show somebody" stands under an answer and on the page after it
+is saved. One press makes a link that lasts 30 days and opens the phone's own way
+to send it, or copies it where there is none. The browser that made it remembers
+it, so a second press gives the same link. When a name would be hidden, or when
+somebody else has to make the link, the page below opens instead.
+
+"Lag en lenke med egne valg" / "Make a link with choices of your own" in the menu of
+an answer, and "Del" / "Share" beside a dashboard and a prepared report, open that
+page. It shows first what the reader will get. Names that the language model may not see
 stand as stars there, and the sender can choose to show them. A column that is
 hidden from people is stars in every link. What a person has written is never
 changed: when it holds a hidden name, the sender is told before the link is made.

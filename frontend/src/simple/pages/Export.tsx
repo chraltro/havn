@@ -4,6 +4,7 @@ import { simple } from "../api";
 import { useCopy } from "../context";
 import { moment, whole } from "../format";
 import ActionBar from "../parts/ActionBar";
+import Asleep from "../parts/Asleep";
 import Button from "../parts/Button";
 import Heading from "../parts/Heading";
 import Link from "../parts/Link";
@@ -191,7 +192,7 @@ export default function Export({ name }: { name: string }) {
             </select>
           </div>
           <p className="sv-small">{t("schedule.zone", { zone: data.schedule.timezone })}</p>
-          {data.schedule.scheduler_runs === false && data.schedule.selected !== "manual" && <p className="sv-small">{t("auto.asleep")}</p>}
+          {data.schedule.scheduler_runs === false && data.schedule.selected !== "manual" && <Asleep jobs />}
         </section>
       )}
 

@@ -18,17 +18,24 @@ export function Caveat({ text, short }: { text?: string | null; short?: boolean 
     return () => seen.disconnect();
   }, [text, short, open]);
   if (!text) return null;
-  if (!short || open) return <p className="sv-caveat">{text}</p>;
+  // A sentence that stops in the middle can say something else, so the first one is there with all of it.
+  const first = text.match(/^.+?[.!?](?=\s+[A-ZÆØÅ])/)?.[0] ?? text;
+  if (!short || open || (cut && first === text)) return <p className="sv-caveat">{text}</p>;
   return (
     <div className="sv-caveat">
-      <div ref={at} className="sv-two-lines" data-cut={cut ? "" : undefined}>
-        {cut && (
+      <div ref={at} className="sv-two-lines" aria-hidden="true">
+        {text}
+      </div>
+      {cut ? (
+        <>
+          {first}{" "}
           <button type="button" className="sv-textlink" aria-expanded={false} onClick={() => setOpen(true)}>
             {t("caveat.more")}
           </button>
-        )}
-        {text}
-      </div>
+        </>
+      ) : (
+        text
+      )}
     </div>
   );
 }

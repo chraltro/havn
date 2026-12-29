@@ -1,7 +1,7 @@
 import { amount, covered, dateText, dayBefore, dayText, figure, figures, lastMonth, measured, percent, period, sentence, whole } from "./format";
 import { spanText } from "../charts/format";
 import { columnLabel, STRINGS, tr, type StringId } from "./strings";
-import type { Check, FigureOf, Headline, Lead, Locale, Picture, Unfinished } from "./types";
+import type { Check, FigureOf, Headline, Lead, Locale, Opening, Picture, Unfinished } from "./types";
 
 /** What happened to the number the question was about, and first of all when it is not what the question took for granted. */
 export function comparisonSentence(locale: Locale, h: Headline, short = false): string {
@@ -73,13 +73,13 @@ export interface Large {
  */
 export function largest(
   locale: Locale,
-  h: { value?: number | null; of?: FigureOf | null; lead?: Lead | null; called?: string | null; among?: string | null },
+  h: { value?: number | null; of?: FigureOf | null; lead?: Lead | null; called?: string | null; among?: string | null; grain?: string | null; count?: number | null },
   say: (value: number) => string,
 ): Large | null {
   // The largest is the largest of something, which its sentence says.
   if (h.lead) return { text: h.lead.label, said: [h.called ? `${h.called} ${say(h.lead.value)}` : say(h.lead.value)], among: h.among };
   const shown = h.value === null || h.value === undefined ? null : figureOf(locale, h.value, h.of);
-  return shown && { text: say(shown.value), said: [h.called, shown.said].filter((x): x is string => !!x), among: h.of ? h.among : undefined };
+  return shown && { text: say(shown.value), said: [h.called, shown.said].filter((x): x is string => !!x), among: h.of || h.grain || h.count === 1 ? h.among : undefined };
 }
 
 /** What a figure of a few names, or the name that answers the question, leaves unsaid: all of them together. And in words when a share is all or nothing. */
@@ -101,7 +101,14 @@ export function timeOf(locale: Locale, h: Headline, brief = false): string | nul
   if (h.period && h.stands) return tr(locale, "report.as_of", { when: h.so_far?.day ? dateText(locale, h.so_far.day) : dayBefore(locale, h.stands) });
   if (h.period) return tr(locale, h.grain === "day" ? "figure.on" : "figure.in", { period: soFar(locale, covered(locale, h.period, h.grain, h.span), h.so_far) });
   if (h.about) return tr(locale, "figure.in", { period: period(locale, h.about[1], h.about[0]) });
-  if (h.held) return soFar(locale, spanText(locale, ...h.held), h.so_far);
+  if (h.held) {
+    const [from, day] = [h.held[0], h.so_far?.day];
+    if (day && from.slice(8, 10) === "01" && from.slice(0, 7) !== day.slice(0, 7)) {
+      const since = period(locale, from, "month");
+      return tr(locale, "figure.since", { from: since, day: dayText(locale, day, since) });
+    }
+    return soFar(locale, spanText(locale, ...h.held), h.so_far);
+  }
   return h.as_of ? tr(locale, "report.as_of", { when: dateText(locale, h.as_of) }) : null;
 }
 
@@ -122,6 +129,10 @@ export function figureText(locale: Locale, h: Headline): string | null {
   return shown && [shown.text, afterFigure(locale, h, shown)].filter(Boolean).join(shown.said.length || !h.period ? ", " : " ");
 }
 
+/** What an answer to who or which opens with, line by line, for a file. */
+export const openingLines = (of: Opening): string[] =>
+  [of.first, of.about, ...of.rows.map((r) => `${r.label}: ${r.text}`), [of.rest, of.where].filter(Boolean).join(" "), of.said].filter((x): x is string => !!x);
+
 /** "4. kvartal 2026 er ikke ferdig ennå, og går til og med november." */
 export function unfinishedText(locale: Locale, u: Unfinished, grain: string | null | undefined): string {
   const words = { period: sentence(period(locale, u.at, grain ?? null)) };
@@ -131,6 +142,7 @@ export function unfinishedText(locale: Locale, u: Unfinished, grain: string | nu
 
 /** How one month or quarter stands against the one before and the same one a year ago. Null when neither is known, or the page says it. */
 export function movedText(locale: Locale, h: Headline): string | null {
+  if (h.than_usual) return h.than_usual;
   if (h.value === null || h.impossible || h.comparison || h.lead || !h.period || h.so_far || h.span || h.unfinished || !["month", "quarter"].includes(h.grain ?? "")) return null;
   const at = h.period.slice(0, 10);
   const ago = `${Number(at.slice(0, 4)) - 1}${at.slice(4)}`;
@@ -146,7 +158,7 @@ export function movedText(locale: Locale, h: Headline): string | null {
         ? tr(locale, "tile.same")
         : h.unit === "%"
           ? tr(locale, "tile.points", { value: `${moved > 0 ? "+" : ""}${amount(locale, moved, undefined, 1)}` })
-          : value > 0 && h.value! >= 0 && Math.abs(share) < 1000
+          : value > 0 && h.value! >= 0 && share <= 100
             ? percent(locale, share)
             : `${moved > 0 ? "+" : ""}${measured(locale, moved, h.unit)}`;
     return tr(locale, "tile.change", { change: i ? change.toLowerCase() : change, period: period(locale, when, h.grain) });
@@ -177,7 +189,6 @@ export function movedAt(locale: Locale, points: [string, number | null][], grain
 /** The sentence under a figure. Every part comes from the headline; a missing part is left out. `short` is for a tile. */
 export function headlineSentence(locale: Locale, h: Headline, columns: string[], short = false): string {
   if (h.few && h.value === null) return tr(locale, "tile.few");
-  if (h.said) return (short && h.said_short) || h.said;
   const parts: string[] = h.comparison ? [comparisonSentence(locale, h, short)] : [];
   if (h.value !== null && !h.comparison) parts.push(...[besideFigure(locale, h.of, measured(locale, h.value, h.unit), h.share, h.lead)].filter(Boolean));
   if (h.value === null && !h.comparison && h.period && h.periods.length) {
@@ -187,13 +198,15 @@ export function headlineSentence(locale: Locale, h: Headline, columns: string[],
   const by = columns.filter((c) => c !== h.metric && c !== h.grain);
   // "Alle 20 til sammen", here or beside the figure, has said how many there are.
   const told = h.value !== null && !h.comparison && (h.of?.kind === "listed" ? h.of.of : h.of?.kind === "all" ? h.of.count : null);
-  if (h.count !== null && by.length && told !== h.count) {
+  // One line is not the largest of anything: it is what the figure is of, which the title says.
+  const alone = h.count === 1 && h.value !== null && !h.comparison && !h.period;
+  if (h.count !== null && by.length && told !== h.count && !alone) {
     const id = `count.${by[0]}`;
     // A largest one is named only when the answer has a single dimension; what follows it is more metrics.
     const known = (by.length === 1 || h.top !== null) && id in STRINGS;
     parts.push(tr(locale, known ? (id as StringId) : "count.other", { count: figure(locale, h.count) }));
   }
-  if (h.top && !h.lead) {
+  if (h.top && !h.lead && !alone) {
     const way = h.top.lowest ? "lowest" : "largest";
     const by = h.top.metric && h.top.metric !== h.metric ? h.top.metric : null;
     // In order by another number than the figure, the sentence says which.
@@ -208,7 +221,8 @@ export function headlineSentence(locale: Locale, h: Headline, columns: string[],
     );
   }
   // On a page the line right under the figure has it.
-  if (!h.comparison && h.previous !== null && h.previous_period && (short || !movedText(locale, h))) {
+  if (h.than_usual && short) parts.push(h.than_usual);
+  else if (!h.comparison && h.previous !== null && h.previous_period && (short || !movedText(locale, h))) {
     const before = covered(locale, h.previous_period, h.grain, h.previous_span);
     parts.push(
       tr(locale, "figure.previous", {
@@ -233,12 +247,19 @@ export function headlineSentence(locale: Locale, h: Headline, columns: string[],
 /** What a check says. One that found nothing wrong and nothing to compare with says only that: its name claims more. */
 export function checkSaid(check: Check): { label: string; detail: string | null } {
   const { label, detail, left } = check;
+  // Which of the numbers it is about, and then why.
+  if (check.id.startsWith("metric_") && check.status === "warn" && detail && !left) return { label, detail: sentence(detail) };
   if (check.status !== "warn" || !detail || left !== undefined && left !== null) return { label, detail: detail ?? null };
   return { label: detail[0].toUpperCase() + detail.slice(1), detail: null };
 }
 
 /** The checks a reader is shown: that there is an answer at all, the page says already. */
 export const worthSaying = (checks: Check[]): Check[] => checks.filter((c) => c.id !== "answer_runs" || c.status !== "pass");
+
+const RANK = { fail: 0, warn: 1, pass: 2 };
+
+/** The one that needs a look first, then those where a few rows are missing. */
+export const worstFirst = (checks: Check[]): Check[] => [...checks].sort((a, b) => RANK[a.status] - RANK[b.status] || Number(!!b.missing) - Number(!!a.missing));
 
 /** What the checks add up to: what the number was compared with, and how many of them agree. */
 export function checksSummary(locale: Locale, checks: Check[], against: string[]): string {

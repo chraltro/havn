@@ -31,6 +31,8 @@ import Settings from "./pages/Settings";
 import Sources from "./pages/Sources";
 import Wizard from "./pages/Wizard";
 import { followDevice } from "./look";
+import { when } from "./format";
+import { useOldNumbers } from "./offline";
 import { problem } from "./problems";
 import { useAway } from "./useAway";
 import { useCopiedNumbers } from "./copiedNumbers";
@@ -142,6 +144,7 @@ function Shell({ off }: { off: boolean }) {
   useEnterKey();
   useCopiedNumbers();
   const away = useAway<HTMLDivElement>();
+  const old = useOldNumbers();
   return (
     <EngineerContext.Provider value={engineer}>
     <div className="sv" ref={away}>
@@ -169,6 +172,11 @@ function Shell({ off }: { off: boolean }) {
           </Link>
         )}
       </header>
+      {old && (
+        <p className="sv-old" role="status">
+          {t("state.old", { when: when(locale, new Date(old).toISOString()) })}
+        </p>
+      )}
       <main>
         {off ? (
           <div className="sv-page">

@@ -79,6 +79,8 @@ describe("the time beside a figure", () => {
 
   it("is the period, and how far one that is not over has come", () => {
     expect(timeOf("nb", head({ grain: "month", period: "2026-11-01" }))).toBe("i november 2026");
+    expect(timeOf("nb", head({ held: ["2024-12-01", "2027-01-01"], so_far: { day: "2026-12-28" } }))).toBe("siden desember 2024, til og med 28. desember 2026");
+    expect(timeOf("nb", head({ held: ["2026-12-01", "2027-01-01"], so_far: { day: "2026-12-28" } }))).toBe("desember 2026, hittil til og med 28. desember");
     expect(timeOf("nb", head({ grain: "month", period: "2026-12-01", so_far: { day: "2026-12-27" } }))).toBe("i desember 2026, hittil til og med 27. desember");
     expect(timeOf("en", head({ grain: "month", period: "2026-12-01", so_far: { day: null } }))).toBe("in December 2026, not finished yet");
   });
@@ -125,9 +127,11 @@ describe("the first page is short", () => {
   it("cuts a long warning after two lines, and a press shows all of it", async () => {
     vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(80);
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(40);
-    show(<Caveat text="Regnskapet har ingen finansposter." short />);
+    show(<Caveat text="Regnskapet har ingen finansposter. Det gjelder hele 2026." short />);
+    // The sentence that is there is a whole one.
+    expect(document.querySelector(".sv-caveat")).toHaveTextContent(/finansposter\. Les mer$/);
     await userEvent.click(screen.getByRole("button", { name: "Les mer" }));
-    expect(screen.getByText("Regnskapet har ingen finansposter.")).toBeInTheDocument();
+    expect(screen.getByText("Regnskapet har ingen finansposter. Det gjelder hele 2026.")).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
   });
 

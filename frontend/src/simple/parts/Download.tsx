@@ -40,7 +40,7 @@ export default function Download({ title, table, named = [], about = [], all }: 
     saveFile(fileName(file, "xlsx"), workbook(locale, got, lines), EXCEL);
   };
   return (
-    <p className="sv-after-table">
+    <p className="sv-after-table sv-noprint">
       <Button small disabled={busy} onClick={() => save(excel)}>
         {t("answer.excel")}
       </Button>

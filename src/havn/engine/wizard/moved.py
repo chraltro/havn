@@ -19,6 +19,8 @@ from havn.engine.wizard import warehouse
 
 #: Rows of an answer that are kept. In a longer one the total is compared and not each row.
 MOST_ROWS = 1000
+#: The measure of an answer that opens with names.
+OPENING = "opening"
 #: Lines that are told.
 MOST_TOLD = 50
 TOLD_FOR = timedelta(hours=24)
@@ -27,7 +29,14 @@ LEAST = 0.005
 
 
 def numbers(answer: dict, table: dict, head: dict | None) -> dict | None:
-    """What is kept of an answer: its first measure, by what it is split on, and its headline figure."""
+    """What is kept of an answer: its first measure, by what it is split on, and its headline figure.
+
+    Of an answer that opens with names it is those names and their numbers, which are the ones the reader has seen.
+    """
+    if opening := (head or {}).get("opening"):
+        dims = (answer.get("spec") or {}).get("dimensions") or []
+        return {"measure": OPENING, "split": dims[:1], "rows": [[r["label"], _number(r["value"])] for r in opening["rows"]],
+                "total": None, "period": (head or {}).get("period")}
     names = [str(c["name"]) for c in table["columns"]]
     measures = [str(m) for m in (answer.get("spec") or {}).get("metrics") or [] if str(m) in names]
     if not measures or any(c.get("hidden") for c in table["columns"] if c["name"] == measures[0]):

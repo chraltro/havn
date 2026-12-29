@@ -3,6 +3,7 @@ import { simple } from "../api";
 import { useCopy } from "../context";
 import { amount as money, dateText, when, whole } from "../format";
 import ActionBar from "../parts/ActionBar";
+import Asleep from "../parts/Asleep";
 import Button, { ButtonLink } from "../parts/Button";
 import Disclosure from "../parts/Disclosure";
 import { DataUseFold } from "../parts/DataUse";
@@ -11,6 +12,7 @@ import Heading from "../parts/Heading";
 import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
 import Mark from "../parts/Mark";
+import Often from "../parts/Often";
 import SourceName from "../parts/SourceName";
 import type { Decisions, Home, ReviewTable, SeenByPeople, Source, SourceTable, TableContents } from "../types";
 import { readHome } from "../home";
@@ -194,6 +196,7 @@ export default function Sources({ source }: { source: string | null }) {
                   })}
                 </span>
               </span>
+              <Often source={s} can={!!(data.can_connect || s.mine) && !s.outside} saved={reload} />
               {s.company && <span>{s.company}</span>}
               {s.test_server && <b>{t("sources.test_server", { source: s.label })}</b>}
               <span className="sv-small">
@@ -262,6 +265,7 @@ export default function Sources({ source }: { source: string | null }) {
           ))}
         </ul>
       )}
+      {data.sources.some((s) => s.often?.asleep && s.often.selected !== "manual") && <Asleep />}
       {loose.length > 0 && <LooseTables tables={loose} canDecide={!!all.data?.can_decide} />}
       <p className="sv-section">
         <Link className="sv-textlink" href="/simple/data">

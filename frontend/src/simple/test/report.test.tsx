@@ -411,7 +411,7 @@ describe("the list", () => {
     show(<Reports />);
     expect(await screen.findByRole("link", { name: /november 2026.*Klar til gjennomgang/ })).toHaveAttribute("href", "/simple/reports/m1");
     expect(screen.getByRole("link", { name: /oktober 2026.*Klargjort 10. nov. 2026/ })).toBeInTheDocument();
-    expect(screen.getByText(/Den 10. hver måned kl. 06.00/)).toHaveTextContent("Serveren starter ingen jobber av seg selv");
+    expect(screen.getByText(/Den 10. hver måned kl. 06.00/)).toHaveTextContent("Ingenting starter av seg selv ennå. Be den som drifter havn slå det på.");
   });
 });
 
@@ -499,6 +499,12 @@ describe("the shared page", () => {
     show(<SharedReport shareKey="k" />);
     expect(await screen.findByRole("heading", { name: words })).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("says who took a link back", async () => {
+    serve(() => ({ status: 410, body: { detail: { said: "This link has been revoked", by: "Nordlys AS" } } }));
+    show(<SharedReport shareKey="k" />);
+    expect(await screen.findByText(/^Nordlys AS (took it back|har tatt den tilbake)/)).toBeInTheDocument();
   });
 
   it("offers another try when the server did not answer", async () => {

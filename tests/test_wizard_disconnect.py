@@ -41,9 +41,7 @@ def start(c, kind: str, **more) -> dict:
 def ready_answer(c, playbook: str = "revenue_per_month") -> str:
     body = step_to(c, start(c, "new_question"), "continue", {"selected": [playbook]}, expect="plan_review")
     body = step_to(c, body, "build", expect="result")
-    body = step_to(c, body, "confirm")
-    if body["step"]["state"] == "schedule":  # Only for the first answer from a source.
-        step_to(c, body, "save", {"selected": "daily"}, expect="question_done")
+    step_to(c, body, "confirm", expect="question_done")
     return c.get("/api/simple/home").json()["answers"][0]["slug"]
 
 

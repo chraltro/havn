@@ -19,12 +19,13 @@ import hashlib
 import json
 import logging
 import re
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from havn.engine.wizard import answers, dropping, links, report_layout, report_tiles, samples, small_groups, warehouse
-from havn.engine.wizard.figures import percent_of
+from havn.engine.wizard import answers, links, openings, report_layout, report_tiles, samples, small_groups, warehouse
+from havn.engine.wizard.figures import percent_of, say_span
 from havn.engine.wizard.periods import MONTHS_IN, Period, add_months, aligned, compared_with
 
 logger = logging.getLogger("havn.wizard.meeting")
@@ -213,15 +214,17 @@ def _picture(conn, answer: dict, metrics: dict, user: dict, p: Period | None, ch
         return None
 
 
-def _table(conn, answer: dict, metrics: dict, user: dict, project_dir: Path, bounds: dict, locale: str,
+def _table(conn, answer: dict, metrics: dict, user: dict, project_dir: Path, bounds: dict, locale: str, at: str | None,
            changes: list[dict] | None = None) -> tuple[dict | None, dict | None]:
     """The first rows of the answer in the period, largest first unless the answer has its own order.
 
     Then all of them, with what each was in the periods of ``changes``: ``{"columns", "rows", "at", "split"}``, where
     ``at`` is the rows a reader sees who has not asked for all, and ``split`` how many columns name the row.
+    The names the section opens with come along in ``opening``, where ``at`` is which time they are of.
     """
     from havn.engine.ai.spec import OrderTerm, compile_spec
     from havn.engine.dashboards.forms import cut, ends
+    from havn.engine.wizard import money
     from havn.engine.wizard.flows.new_question import summed_columns, table_payload
     from havn.engine.wizard.plan import column_labels
 
@@ -233,20 +236,51 @@ def _table(conn, answer: dict, metrics: dict, user: dict, project_dir: Path, bou
     sql = compile_spec(spec, metrics)
     got = small_groups.hide(conn, answer, metrics, spec, answers.read_rows(conn, sql, user), locale)
     got["masked"] = answers.masked_columns(conn, project_dir, sql, got["columns"], user)
-    out = table_payload(got, column_labels(answer, locale), answer.get("numbered"), locale, summed_columns(answer, metrics, got))
+    openings.asked_first(answer, got)
+    out = table_payload(got, column_labels(answer, locale), answer.get("numbered"), locale, summed_columns(answer, metrics, got),
+                        money.columns(answer, metrics, locale, project_dir))
     shown = ends(answer, len(out["rows"]), "own" if spec.order_by[0].field in spec.dimensions else "desc", TABLE_ROWS)
     every = _every(conn, answer, metrics, user, out, cut(list(range(len(out["rows"]))), shown), changes or [], locale)
     if sum(shown) < len(out["rows"]):
         out["ends"] = list(shown)
-    if not got["masked"] and not got.get("few"):
-        out["said"] = dropping.said(answer, got["columns"], got["rows"], {}, locale)
+    out["opening"] = None if got["truncated"] else _opening(conn, answer, metrics, user, project_dir, spec, got, at, locale)
     out["rows"] = out["rows"][:report_layout.ALL_ROWS]
     return (out, every) if out["rows"] else (None, None)
 
 
+def _opening(conn, answer: dict, metrics: dict, user: dict, project_dir: Path, spec: Any, got: dict, at: str | None, locale: str) -> dict | None:
+    """What the section opens with (:mod:`openings`), over the same dates as its rows."""
+    from havn.engine.ai.spec import compile_spec
+    from havn.engine.currency import project_currency
+    from havn.engine.dashboards import forms, numbered, pictures
+    from havn.engine.wizard import money
+
+    form = forms.default_form(answer, metrics)
+    names, dims = [c.lower() for c in got["columns"]], [d.lower() for d in spec.dimensions]
+    if not openings.is_list(answer, form) or set(dims) & {m.lower() for m in got["masked"]} or not set(dims) <= set(names):
+        return None
+
+    def read(known: dict, wanted: list[str], grain: str | None, whole: bool = False) -> dict:
+        own = {"start": None, "end": None} if whole else {}
+        return answers.read_rows(conn, compile_spec(replace(spec, metrics=wanted, grain=grain, order_by=[], limit=None, **own), known), user)
+
+    few = set(got.get("few") or [])
+    rows = [r for i, r in enumerate(got["rows"]) if i not in few]
+    by = openings.asked_metric(answer)
+    try:
+        return openings.opening(
+            answer, got["columns"], rows, locale, form=form, at=at, by=by, adds=forms.adds_up(answer, metrics, by), more=len(few),
+            unit=money.units(answer, metrics, locale, project_currency(project_dir)).get(by),
+            about=None if by == spec.metrics[0] else pictures.group_label(by, answer, metrics, locale),
+            names=numbered.names([r[names.index(dims[0])] for r in rows], spec.dimensions[0] in (answer.get("numbered") or []), locale, spec.dimensions[0]),
+            behind=openings.Behind(answer, metrics, lambda sql: answers.read_rows(conn, sql, user), read))
+    except Exception:  # noqa: BLE001 - the figure and the rows still show; the reason is logged for the engineer
+        logger.warning("What section %s opens with could not be told", answer.get("slug"), exc_info=True)
+        return None
+
+
 def _every(conn, answer: dict, metrics: dict, user: dict, table: dict, at: list[int], changes: list[dict], locale: str) -> dict:
     """All rows of ``table``, each with its number in the earlier periods the figure is compared with."""
-    from havn.engine.wizard.figures import say_span
     from havn.engine.wizard.flows.new_question import _json_value
     from havn.engine.wizard.plan import column_labels
 
@@ -354,7 +388,7 @@ def _figures(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p
         own, stands = _within(answer, None, None), answers.standing(conn, project_dir, answer, user, metrics=metrics)
         about = stands["about"] and Period(stands["about"][0].replace("year", "ytd"), stands["about"][1],
                                            add_months(stands["about"][1], MONTHS_IN[stands["about"][0]]))
-        table, every = _table(conn, answer, metrics, user, project_dir, own, locale)
+        table, every = _table(conn, answer, metrics, user, project_dir, own, locale, openings.when(stands, locale))
         return {"kind": "as_of", "as_of": stands["as_of"], "held": stands.get("held"), "period": about.to_dict() if about else None, "value": _total(conn, answer, metrics, user, own),
                 "picture": _picture(conn, answer, metrics, user, None, None, locale, project_dir),
                 "table": table, "every": every}
@@ -379,7 +413,7 @@ def _figures(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p
     out["stands"] = pictures.stands_at(answer, metric, add_months(min(p.end, covered), -1), "month")
     out["changes"] = _changes(conn, answer, metrics, user, p, out["value"], points[0][0].replace(day=1), covered)
     out["picture"] = _picture(conn, answer, metrics, user, p, out.get("chart"), locale, project_dir)
-    out["table"], out["every"] = _table(conn, answer, metrics, user, project_dir, bounds, locale, out["changes"])
+    out["table"], out["every"] = _table(conn, answer, metrics, user, project_dir, bounds, locale, say_span(p.start, p.end, locale), out["changes"])
     out["budget"] = _against_budget(conn, answer, metrics, user, bounds, out["value"])
     if isinstance(loaded, _dt.datetime):
         out["loaded_early"] = loaded.date() < p.end
@@ -431,10 +465,8 @@ def section(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p:
     }
     try:
         out.update(_figures(conn, project_dir, answer, metrics, user, p, locale, loaded))
-        # Whether to drop a product, over its table. Nobody is named as the one that loses money when nobody does.
-        if out["table"] and (told := out["table"].pop("said", None)):
-            out["said"] = told["text"]
-            out["asks_which"] = out["asks_which"] and told.get("lead", True) is not None
+        if out["table"] and (opening := out["table"].pop("opening", None)):
+            out.update(opening=opening, asks_which=False)
         out["limited"] = answers.is_limited(conn, project_dir, out["relations"], user)
     except (MaskedColumnAccessError, _Unreadable):
         out.update(problem="hidden", limited=True)
@@ -664,7 +696,7 @@ def masked_for_link(conn, project_dir: Path, s: dict, metrics: dict, names_shown
     starred |= give_away([c["name"] for c in table["columns"]], starred)
     at = {i for i, c in enumerate(table["columns"]) if c["name"] in starred}
     # The colours a chart was asked for are kept by the names they are for.
-    return {**s, "picture": None, "look": None, **({"said": None} if s.get("said") else {}), "table": {**table,
+    return {**s, "picture": None, "look": None, **{k: None for k in ("said", "opening") if s.get(k)}, "table": {**table,
                            "columns": [{**c, "hidden": True} if i in at else c for i, c in enumerate(table["columns"])],
                            "rows": [["***" if i in at and v is not None else v for i, v in enumerate(r)] for r in table["rows"]]}}
 

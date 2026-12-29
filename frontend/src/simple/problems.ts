@@ -6,14 +6,16 @@
 import type { Locale } from "./types";
 
 const NETWORK = /^(Network error|Request timed out|Failed to fetch|Load failed)/;
+/** Whether a request never got its answer, and not that somebody refused it. */
+export const lostNetwork = (e: unknown): boolean => NETWORK.test(e instanceof Error ? e.message : String(e));
 const DOWN = /^Server error|^Error \(5\d\d\)/;
 
 const SETTINGS = /\bproject\.yml\b/;
 
 const GENERAL = {
   network: {
-    nb: "Fikk ikke kontakt med serveren. Prøv igjen om litt.",
-    en: "Could not reach the server. Try again in a moment.",
+    nb: "Ingen nett. Prøv igjen når du er på nett.",
+    en: "No network. Try again when you are online.",
   },
   down: { nb: "Noe gikk galt på serveren. Prøv igjen.", en: "Something went wrong on the server. Try again." },
   settings: {
@@ -49,6 +51,13 @@ export const SENTENCES: [RegExp, string][] = [
   [/^unknown (?:name|background|font)$/, "Utseendet finnes ikke."],
   [/^A tile is small, wide or full$/, "Figuren kan være smal, bred eller så bred som siden."],
   [/^Unknown period$/, "Perioden finnes ikke."],
+  [/^Email is not set up here$/, "E-post er ikke satt opp her ennå. Be den som drifter havn gjøre det."],
+  [/^The mail server did not take the e-mail$/, "E-posten ble ikke sendt. Se over adressen, eller spør den som drifter havn."],
+  [/^'.*' is not a valid email address$/, "Dette er ikke en e-postadresse."],
+  [/^'.*' is outside the allowed recipient domains.*$/, "Det kan ikke sendes til denne adressen herfra. Bruk en adresse i bedriften."],
+  [/^Another job loads this source. Change the time there$/, "Kilden hentes av en jobb i ingeniørvisningen. Endre tidspunktet der."],
+  [/^Only an administrator can change this source$/, "Bare en administrator kan endre denne kilden."],
+  [/^Not a time$/, "Svaret kan ikke vises for den tiden."],
   [/^Unknown number$/, "Radene bak tallet kunne ikke hentes."],
   [/^Unknown drill parameter: .+$/, "Radene bak tallet kunne ikke hentes."],
   [/^Invalid skip$/, "Resten av radene kunne ikke hentes."],

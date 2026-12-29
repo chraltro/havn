@@ -136,7 +136,7 @@ function Form({ id, first, board }: { id: string | null; first: ReportChoices; b
       ) : (
         !describe && <p className="sv-lead">{t("reports.need_answer")}</p>
       )}
-      <ActionBar stays note={note ?? undefined}>
+      <ActionBar note={note ?? undefined}>
         {byHand ? (
           <>
             <ButtonLink href={id ? `/simple/reports/${encodeURIComponent(id)}` : "/simple/reports"}>{t("action.cancel")}</ButtonLink>

@@ -5,6 +5,7 @@ import {
   chosenPeriod,
   choosePeriod,
   forgetPeriod,
+  itsOwnPeriods,
   dashboardKey,
   dashboards,
   lastFront,
@@ -14,7 +15,7 @@ import {
   type Dashboard,
   type DashboardList,
 } from "../dashboards";
-import { covered, measured, when } from "../format";
+import { covered, measured, over, when } from "../format";
 import { useLoad } from "../pages/useLoad";
 import { useStaleChecks } from "../pages/useStaleChecks";
 import { useProgress } from "../pages/useProgress";
@@ -80,6 +81,13 @@ function CheckLine({ answer, checking }: { answer: AnswerCard; checking: boolean
 /** An answer's number in a line of its own, with what it is of. */
 function SmallFigure({ headline: h }: { headline: Headline }) {
   const { locale } = useCopy();
+  const first = h.opening?.rows[0];
+  if (first)
+    return (
+      <span className="sv-num">
+        {first.text} <span className="sv-small">{first.label}</span>
+      </span>
+    );
   const shown = h.value === null ? null : largest(locale, h, (v) => measured(locale, v, h.unit));
   if (!shown) return null;
   const said = afterFigure(locale, h, shown, true);
@@ -113,14 +121,15 @@ export default function FrontDashboard({ dashboard, answers, pending, checking, 
     // The period on the screen is what there is to read ahead from.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, period.id, refresh.running, locale]);
+  const itsOwn = itsOwnPeriods(dashboard, chosenPeriod(id));
   const href = `/simple/d/${encodeURIComponent(dashboard.id)}`;
   const [allSaved, setAllSaved] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
   // The same choice as on the dashboard's own page.
-  const pick = async (next: string) => {
-    if (next === dashboard.usual_period) forgetPeriod(dashboard.id);
+  const pick = async (next: string | null) => {
+    if (next === null || (next === dashboard.usual_period && !dashboard.own_periods)) forgetPeriod(dashboard.id);
     else choosePeriod(dashboard.id, next);
-    setChosen(next);
+    setChosen(next ?? dashboard.usual_period ?? null);
     await reload();
     setChosen(null);
   };
@@ -144,8 +153,8 @@ export default function FrontDashboard({ dashboard, answers, pending, checking, 
             <Link href={href}>{dashboard.title}</Link>
           </h2>
         </div>
-        <PeriodPicker period={dashboard.period} chosen={chosen ?? dashboard.period.id} onPick={pick} />
-        <OwnChoice period={dashboard.period} usual={dashboard.usual_period} onPick={pick} />
+        <PeriodPicker period={dashboard.period} chosen={chosen ?? dashboard.period.id} own={itsOwn} onPick={pick} />
+        {!itsOwn && <OwnChoice period={dashboard.period} usual={dashboard.usual_period} mine={dashboard.own_periods && !!chosenPeriod(dashboard.id)} onPick={pick} onBack={() => pick(null)} />}
       </div>
       <div aria-busy={!!chosen} data-waiting={chosen ? "" : undefined} className={hasBackground(dashboard.theme) ? "sv-themed" : undefined} style={themed(dashboard.theme)}>
         <TileGrid tiles={dashboard.tiles} links plain />
@@ -164,7 +173,7 @@ export default function FrontDashboard({ dashboard, answers, pending, checking, 
           <ul className="sv-rows sv-others">
             {listed.map((a) => (
               <li key={a.slug}>
-                <Link href={`/simple/a/${encodeURIComponent(a.slug)}`}>{a.title}</Link>
+                <Link href={`/simple/a/${encodeURIComponent(a.slug)}`}>{over(a.title, a.time)}</Link>
                 {a.headline && <SmallFigure headline={a.headline} />}
                 {a.preview && <CheckLine answer={a} checking={checking.includes(a.slug)} />}
               </li>

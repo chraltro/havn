@@ -1188,7 +1188,12 @@ export const api = {
     authToken = token;
     ahead.clear();
     if (token) localStorage.setItem("havn_token", token);
-    else localStorage.removeItem("havn_token");
+    else {
+      localStorage.removeItem("havn_token");
+      // Links the person made are theirs, and not of whoever signs in next.
+      localStorage.removeItem("havn_links");
+      localStorage.removeItem("havn_question");
+    }
   },
   getToken: () => authToken,
   /** Somebody is signed in: what waited for them goes on. */

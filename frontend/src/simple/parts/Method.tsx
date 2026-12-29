@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useCopy, useEngineerLink } from "../context";
+import Disclosure from "./Disclosure";
 import Link from "./Link";
 
 export interface MethodOf {
@@ -35,6 +36,8 @@ function Lines({ title, lines, numbered }: { title: string; lines?: string[]; nu
 export default function Method({ of, children }: { of: MethodOf; children?: ReactNode }) {
   const { t } = useCopy();
   const engineer = useEngineerLink();
+  // A table's name is for somebody who works with tables, or for whoever has no words for it.
+  const tables = (engineer || !of.read_from) && of.sources?.join(", ");
   return (
     <>
       {of.summary && <p>{of.summary}</p>}
@@ -43,35 +46,36 @@ export default function Method({ of, children }: { of: MethodOf; children?: Reac
       <Lines title={t("plan.choices")} lines={of.choices} />
       <Lines title={t("answer.put_right")} lines={of.put_right} />
       {children}
-      {!!of.sources?.length && (
+      {!!of.read_from?.length && (
         <section className="sv-part">
           <h3>{t("plan.sources")}</h3>
-          {of.read_from && (
-            <ul className="sv-rows">
-              {[...new Set(of.read_from)].map((words) => (
-                <li key={words}>{words}</li>
-              ))}
-            </ul>
-          )}
-          {(engineer || !of.read_from) && <p className="sv-tables">{of.sources.join(", ")}</p>}
+          <ul className="sv-rows">
+            {[...new Set(of.read_from)].map((words) => (
+              <li key={words}>{words}</li>
+            ))}
+          </ul>
         </section>
       )}
       {of.origin && <p className="sv-small">{t(of.origin === "ready" ? "plan.origin_ready" : "plan.origin_built")}</p>}
-      {of.outside && (
-        <section className="sv-part">
-          <h3>{t("answer.outside")}</h3>
-          <p className="sv-tables">{t("answer.outside_table", { table: of.outside.table })}</p>
-          <p className="sv-inline">
-            <Link className="sv-textlink" href="/simple/connect">
-              {t("answer.outside_connect")}
-            </Link>
-            {engineer && of.outside.file && (
-              <a className="sv-textlink" href={`/build?file=${encodeURIComponent(of.outside.file)}`}>
-                {t("answer.outside_engineer")}
-              </a>
-            )}
-          </p>
-        </section>
+      {(of.outside || tables) && (
+        <Disclosure label={t(of.outside ? "answer.tables" : "plan.sources")}>
+          {tables && <p className="sv-tables">{tables}</p>}
+          {of.outside && (
+            <>
+              <p className="sv-tables">{t("answer.outside_table", { table: of.outside.table })}</p>
+              <p className="sv-inline">
+                <Link className="sv-textlink" href="/simple/connect">
+                  {t("answer.outside_connect")}
+                </Link>
+                {engineer && of.outside.file && (
+                  <a className="sv-textlink" href={`/build?file=${encodeURIComponent(of.outside.file)}`}>
+                    {t("answer.outside_engineer")}
+                  </a>
+                )}
+              </p>
+            </>
+          )}
+        </Disclosure>
       )}
     </>
   );

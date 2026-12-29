@@ -1006,9 +1006,9 @@ def _resolve(config: dict, project_dir: Path) -> dict:
 def _only_on_request(project_dir: Path, connection: str) -> None:
     """Take the connector's own schedule off the stream ``setup_connector`` wrote.
 
-    In the simple view the user picks how often the data is loaded when an
-    answer is saved, and that choice becomes a job. The stream's schedule
-    would load it every night next to the job, also for "Only when I ask".
+    In the simple view a job says how often the data is loaded
+    (:mod:`havn.engine.wizard.loading_times`). The stream's schedule would
+    load it every night next to the job, also for "Only when I ask".
     """
     from havn import yamlio
     from havn.engine.connector import _sanitize_name
@@ -1265,7 +1265,7 @@ def _preparing_tasks(ctx: Ctx) -> list[tuple[str, str]]:
 
 
 def _preparing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
-    from havn.engine.wizard import disconnect, warehouse
+    from havn.engine.wizard import disconnect, loading_times, warehouse
 
     rt, name = ctx.rt, ctx.data["connection"]
     username = str(ctx.user.get("username") or "local")
@@ -1297,6 +1297,7 @@ def _preparing_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
                 warehouse.drop_relation(cur, *relation.split(".", 1))
             forget_visibility(cur, [tuple(r.split(".", 1)) for r in [*views, *(f"landing.{t}" for t in own)]], username)
     placing.recheck(ctx, change)
+    loading_times.start(rt.project_dir, rt.config(), name)
     placing.drop(rt.project_dir, ctx.session.id)
     ctx.data.pop("staged", None)
     ctx.data.pop("fresh", None)
@@ -1446,7 +1447,8 @@ def apply_pack_visibility(cur, src: library.SourceDef, username: str) -> None:
 
 
 def _source_done_step(ctx: Ctx) -> dict:
-    from havn.engine.wizard import answers
+    from havn.engine.wizard import answers, loading_times
+    from havn.engine.wizard.meeting_schedule import scheduler_runs
 
     loaded = ctx.data.get("loaded") or []
     text = ctx.t("source_done.sheet" if ctx.data["source"] == spreadsheet.CONNECTOR else "source_done.text", rows=num(sum(t["row_count"] for t in loaded), ctx.locale),
@@ -1463,6 +1465,10 @@ def _source_done_step(ctx: Ctx) -> dict:
     if ctx.data.get("partial"):
         text += " " + ctx.t("source_done.partial", rows=num(ctx.data["partial"]["rows"], ctx.locale))
     props: dict = {"tone": "success", "text": text}
+    if (loading_times.of_sources(ctx.rt.project_dir).get(str(ctx.data.get("connection"))) or {}).get("selected") == "daily":
+        with ctx.rt.read_cursor() as cur:
+            asleep = cur is not None and not scheduler_runs(cur)
+        props.update({"asleep": True} if asleep else {"text": f"{text} {ctx.t('source_done.daily')}"})
     asked = bool(answers.list_answers(ctx.rt.project_dir))
     actions = [action("ask", ctx.t("source_done.ask_more" if asked else "source_done.ask"), "primary"),
                action("another", ctx.t("source_done.another"), "secondary"),

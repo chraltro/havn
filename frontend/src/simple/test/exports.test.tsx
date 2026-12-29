@@ -90,12 +90,12 @@ describe("one export", () => {
     const weekly = { ...page({}).schedule, scheduler_runs: false };
     serve(server({ schedule: weekly }));
     const { unmount } = show(<Export name="kundeliste" />);
-    expect(await screen.findByText(/Serveren starter ingen jobber av seg selv nå/)).toBeInTheDocument();
+    expect(await screen.findByText(/Ingenting starter av seg selv ennå/)).toBeInTheDocument();
     unmount();
     serve(server({ schedule: { ...weekly, selected: "manual" } }));
     show(<Export name="kundeliste" />);
     await screen.findByText(/Klokkeslett|Europe/);
-    expect(screen.queryByText(/Serveren starter ingen jobber/)).toBeNull();
+    expect(screen.queryByText(/Ingenting starter av seg selv/)).toBeNull();
   });
 
   it("previews what it would make as files with their rows, and never as a script", async () => {
@@ -263,7 +263,7 @@ describe("the preview step", () => {
     await user.click(screen.getByRole("button", { name: "Endre" }));
     expect(screen.getByRole("button", { name: "Tilbake til forhåndsvisningen" })).toBeInTheDocument();
     await user.type(screen.getByRole("textbox"), "Bare aktive kunder");
-    await user.click(screen.getByRole("button", { name: "Endre" }));
+    await user.click(screen.getByRole("button", { name: "Send" }));
     expect(send).toHaveBeenCalledWith("change", { text: "Bare aktive kunder" });
   });
 });

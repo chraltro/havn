@@ -3,6 +3,7 @@ import { simple } from "../api";
 import { useCopy } from "../context";
 import { dateText } from "../format";
 import type { Locale, Report, ReportSchedule as Schedule } from "../types";
+import { Wake } from "./Asleep";
 import Button from "./Button";
 
 const clock = (locale: Locale, hour: number) => `${String(hour).padStart(2, "0")}${locale === "nb" ? "." : ":"}00`;
@@ -48,6 +49,7 @@ export default function ReportSchedule({ report, onChange }: { report: Report; o
     <section className="sv-section sv-noprint">
       <h2>{t("auto.title")}</h2>
       <p>{t("auto.text")}</p>
+      {schedule?.next_run_at && !schedule.scheduler_runs && <Wake />}
       {schedule ? (
         <ul className="sv-rows sv-open">
           <li>

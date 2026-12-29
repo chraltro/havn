@@ -171,3 +171,24 @@ def test_percent_is_left_out_where_it_says_nothing(moved, before, percent):
     from havn.engine.wizard.figures import percent_of
 
     assert percent_of(moved, before) == percent
+
+
+def test_the_parts_and_how_many_were_sold_come_from_the_table_of_the_number(db):
+    from havn.engine.semantic import MetricDef
+
+    db.execute("""CREATE TABLE gold.goods AS SELECT * FROM (VALUES
+        ('Drill', DATE '2026-01-01', 4, 2000.0, 1400.0, 750.0), ('Drill', DATE '2026-02-01', 3, 1500.0, 1300.0, 300.0), ('Saw', DATE '2026-01-01', 1, 900.0, 100.0, 90.0)
+        ) t(product, month, quantity, sales, cost, shared_costs)""")
+    metrics = {"result": MetricDef(name="result", model="gold.goods", measure="SUM(sales) - SUM(cost) - SUM(shared_costs)",
+                                   dimensions=["product"], time_dimension="month")}
+    asked = {"spec": {"metrics": ["result"], "dimensions": ["product"]}, "drill": {"params": ["product"]}}
+
+    def beside(value, **params):
+        return behind.beside(lambda sql: answers.read_rows(db, sql, ADMIN), asked, metrics, "result", params, value)
+
+    got = beside(-250, product="Drill")
+    assert got["parts"] == [{"name": "sales", "value": 3500.0}, {"name": "cost", "value": -2700.0}, {"name": "shared_costs", "value": -1050.0}]
+    assert behind.sold(got["units"], -250, got["parts"], "kr", "nb") == "7 solgt. Dere taper 36\u00a0kr på hver."
+    assert behind.sold(7, 3500, [], "kr", "en").startswith("7 sold. That is ")
+    assert behind.sold(7, 3500, [], None, "nb") is None
+    assert beside(-249, product="Drill") == {}, "another number than the one that was pressed"

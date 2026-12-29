@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
 import { StatusError } from "../api";
+import { oldNumbers } from "../offline";
 import { useAgain } from "../useAgain";
 import { peekEarly, same, seen, takeEarly } from "../seen";
 
@@ -64,6 +65,7 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[], name?: () =>
       const got = await (early ? early.catch(load) : load());
       if (mine !== run.current) return;
       setFailure(null);
+      oldNumbers(null);
       const before = key !== null && shown.current === key ? (seen.get<T>(key) ?? hit) : undefined;
       const unchanged = before !== undefined && same(before, got);
       keep(key, unchanged ? before : got);
@@ -73,6 +75,7 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[], name?: () =>
     } catch (e) {
       if (mine !== run.current) return;
       const status = e instanceof StatusError ? e.status : 0;
+      if (!(e as { status?: number }).status && key !== null && seen.has(key)) oldNumbers(seen.at(key));
       setFailure({ kind: status === 404 ? "missing" : status === 403 ? "refused" : "failed", message: (e as Error).message, told: !!(e as { status?: number }).status });
     } finally {
       if (reading.current === mine) reading.current = 0;

@@ -21,7 +21,7 @@ from pydantic import BaseModel
 from havn.server.deps import DbConn, DbConnReadOnly, _get_config, _get_project_dir
 from havn.server.deps import _require_simple_permission as _require_permission
 from havn.server.routes.sharing import MANAGE_PUBLIC_LINKS_PERMISSION
-from havn.server.routes.simple import _has, _locale, _metrics, _require_enabled
+from havn.server.routes.simple import _company, _has, _locale, _metrics, _require_enabled
 
 logger = logging.getLogger("havn.server.simple")
 router = APIRouter()
@@ -34,6 +34,8 @@ class NewLink(BaseModel):
     days: int = 30
     #: Show the names a language model may not see.
     names: bool = False
+    #: The stretch of time an answer is shown for, when it is not its own.
+    time: str | None = None
 
 
 def _sender(request: Request, kind: str) -> dict:
@@ -46,13 +48,16 @@ def _sender(request: Request, kind: str) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def _answer(conn, slug: str, user: dict, locale: str, texts: bool) -> dict:
+def _answer(conn, slug: str, user: dict, locale: str, texts: bool, time: str | None = None) -> dict:
     from havn.server.routes.simple import _answer_or_404, _answer_page
 
-    page = _answer_page(conn, _answer_or_404(slug), user, locale)
+    page = _answer_page(conn, _answer_or_404(slug), user, locale, time)
     said = page["answer"]
+    if (opening := (page["headline"] or {}).get("opening")) and opening.get("asked"):
+        # Somebody's own words are not for those who were sent a link.
+        opening["asked"] = opening["ask"]
     return {"title": said["title"], "caveat": said["caveat"], "explanation": page["explanation"] if texts else None,
-            **{k: page[k] for k in ("headline", "table", "chart", "samples")}, "updated_at": page["freshness"]["last_built_at"]}
+            "time": (page["time"] or {}).get("label"), **{k: page[k] for k in ("headline", "table", "chart", "samples")}, "updated_at": page["freshness"]["last_built_at"]}
 
 
 def _dashboard(conn, dashboard_id: str, user: dict, locale: str) -> dict:
@@ -69,20 +74,29 @@ def _dashboard(conn, dashboard_id: str, user: dict, locale: str) -> dict:
     return {k: page[k] for k in ("title", "period", "tiles", "own_colours", "theme", "samples")}
 
 
-def _copy(conn, kind: str, about: str, locale: str, names: bool, sender: dict | None = None) -> tuple[dict, list[str]]:
+def _copy(conn, kind: str, about: str, locale: str, names: bool, sender: dict | None = None, time: str | None = None) -> tuple[dict, list[str]]:
     """What the reader gets, and the names left out of it. ``sender`` is who the names are looked for as."""
     from havn.engine.governance.catalog import pinned
     from havn.engine.governance.viewer import on_page
     from havn.engine.wizard import links
 
     def read(user: dict, texts: bool) -> dict:
-        return _answer(conn, about, user, locale, texts) if kind == "answer" else _dashboard(conn, about, user, locale)
+        return _answer(conn, about, user, locale, texts, time) if kind == "answer" else _dashboard(conn, about, user, locale)
 
     with pinned():
         page = read(links.reader(names), names)
         full = read(on_page(sender) if sender else links.reader(True), False)
     hidden = links.left_out(full, page)
-    return links.without(page, hidden), hidden
+    # Whose numbers they are is said by the one who sends them, whatever is left out of the page.
+    return {**links.without(page, hidden), "company": _company()}, hidden
+
+
+def _time(kind: str, time: str | None) -> str | None:
+    from havn.engine.wizard import within
+
+    if time and (kind != "answer" or time not in within.CHOICES):
+        raise HTTPException(400, "Not a time")
+    return time or None
 
 
 def _report_copy(conn, report: dict, names: bool | None) -> tuple[dict, list[str]]:
@@ -109,7 +123,7 @@ def _title(conn, kind: str, about: str, user: dict, locale: str) -> str:
 
 
 @router.get("/api/simple/share/{kind}/{about}")
-def share_preview(kind: Kind, about: str, request: Request, conn: DbConnReadOnly, names: bool = False) -> dict:
+def share_preview(kind: Kind, about: str, request: Request, conn: DbConnReadOnly, names: bool = False, time: str | None = None) -> dict:
     """What the reader of a link would get, and the names it leaves out, before there is a link.
 
     Whoever may change the thing may see this. ``may`` says whether they can make the link too, or have to ask.
@@ -126,7 +140,7 @@ def share_preview(kind: Kind, about: str, request: Request, conn: DbConnReadOnly
     if kind == "report":
         page, hidden = _report_copy(conn, report_to_share(conn, about, user), names)
     else:
-        page, hidden = _copy(conn, kind, about, locale, names, user)
+        page, hidden = _copy(conn, kind, about, locale, names, user, _time(kind, time))
     may = _has(user, _NEEDS[kind])
     who = "" if may else asked.administrators(SimpleNamespace(read_cursor=lambda: nullcontext(conn)))
     return {"title": title, "sharing": _sharing(), "may": may, "administrators": who, "copy": {"kind": kind, **page}, "hidden": hidden[: links.SHOWN_NAMES],
@@ -151,10 +165,11 @@ def make_link(kind: Kind, about: str, body: NewLink, request: Request, conn: DbC
         return simple_reports.make_report_link(about, body.days, body.names, request, conn, user)
     _title(conn, kind, about, user, _locale(request))
     simple_reports.check_days(body.days)
+    time = _time(kind, body.time)
     try:
         share, key = create_share(
             conn, dashboard_id=about if kind == "dashboard" else "", answer=about if kind == "answer" else None, mode="public",
-            created_by=str(user.get("username") or "local"), view_as_role="viewer", names=body.names,
+            created_by=str(user.get("username") or "local"), view_as_role="viewer", names=body.names, label=time or "",
             expires_at=(datetime.now() + timedelta(days=body.days)).replace(microsecond=0))
     except ShareError as e:
         raise HTTPException(e.status_code, str(e))
@@ -247,6 +262,7 @@ def open_share(conn, resolved, locale: str) -> dict:
     """What a link to an answer or a dashboard shows its reader."""
     from havn.engine import logo
     from havn.engine.sharing import ShareError
+    from havn.engine.wizard import within
     from havn.server.routes.simple import _answer_or_404
 
     share = resolved.share
@@ -255,7 +271,7 @@ def open_share(conn, resolved, locale: str) -> dict:
         raise ShareError(404, "Link not found")
     if kind == "answer" and _younger(_answer_or_404(about), share):
         raise ShareError(404, "Link not found")
-    page, hidden = _copy(conn, kind, about, locale, share["names"])
+    page, hidden = _copy(conn, kind, about, locale, share["names"], time=share["label"] if kind == "answer" and share["label"] in within.CHOICES else None)
     from havn.server.routes.simple import _stamp
 
     return {"kind": kind, **page, "locale": locale, "logo": logo.load(_get_project_dir()), "starred": bool(hidden),

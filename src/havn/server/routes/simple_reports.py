@@ -646,6 +646,18 @@ def shared_report_as_excel(key: str, request: Request, response: Response, conn:
     return _excel(page)
 
 
+def _taken_back(conn, link: dict | None) -> dict | None:
+    """What the reader of a link somebody took back is told: by whom, with a person's name only where the link showed names."""
+    from havn.engine.auth import list_users
+
+    if not link:
+        return None
+    by = None
+    if link.get("names"):
+        by = next((str(u["display_name"] or "").strip() for u in list_users(conn) if u["username"] == link["revoked_by"]), None)
+    return {"said": "This link has been revoked", "by": by or _company()}
+
+
 def _open_shared(key: str, request: Request, response: Response, conn) -> dict:
     from havn.engine import logo
     from havn.engine import meeting_store as store
@@ -662,13 +674,13 @@ def _open_shared(key: str, request: Request, response: Response, conn) -> dict:
     try:
         link, report = store.open_link(conn, key)
     except store.LinkError as e:
-        refused = HTTPException(e.status_code, str(e), headers=headers)
+        refused = HTTPException(e.status_code, _taken_back(conn, e.link) or str(e), headers=headers)
         if e.status_code == 404:
             try:
                 share = resolve_share(conn, key)
                 link, refused = share.share, None
             except ShareError as err:
-                refused = HTTPException(err.status_code, str(err), headers=headers)
+                refused = HTTPException(err.status_code, _taken_back(conn, err.share) or str(err), headers=headers)
     # Keys that open nothing share one budget per client, so trying them is slow.
     if not check_rate_limit(link["id"] if link else "meeting-report", client):
         raise HTTPException(429, "Too many requests. Try again in a minute.", headers=headers)

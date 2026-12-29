@@ -1,0 +1,55 @@
+"""What somebody has asked before, saved or not: so that it is opened, and not worked out again."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Callable
+
+#: So many are told, the newest first.
+MOST = 30
+#: Where an answer that is not saved waits.
+READY = ("result", "swap")
+
+
+def asked(project_dir: Path, user: str, locale: str, about: Callable) -> list[dict]:
+    """``[{"text", "at", "id" | "slug" | "deleted"}]`` of what ``user`` has asked, the last first.
+
+    ``id`` is a conversation whose answer is not saved, ``slug`` a saved answer and ``deleted`` one that can be had back.
+    ``about`` says what may stand of a conversation on a page that others may see.
+    """
+    from havn.engine.ai.gate import speaks_of_people
+    from havn.engine.wizard import answers, sessions, taken_away
+    from havn.engine.wizard.copy import pick
+
+    out = []
+    for s in sessions.list_open(project_dir, user):
+        if s.kind != "new_question" or s.state not in READY:
+            continue
+        said = about(s)
+        if said.get("about") and (s.data.get("change") or s.data.get("replaces")):
+            # "Per month instead" says nothing by itself: the answer it became has a name.
+            said = {**said, "about": pick((s.data.get("plan") or {}).get("title"), locale) or said["about"], "changed": True}
+        out.append({"id": s.id, "text": said.get("about"), "private": bool(said.get("private")), "at": s.updated_at, "changed": bool(said.get("changed"))})
+    for a in answers.list_answers(project_dir):
+        if a.get("created_by") != user:
+            continue
+        title, words = str(pick(a.get("title"), locale) or a["slug"]), " ".join(str(a.get("question") or "").split())
+        fits = words and len(words) <= 80 and not speaks_of_people(words)
+        out.append({"slug": a["slug"], "text": words if fits else title, "at": str(a.get("changed_at") or a.get("created_at") or ""), "changed": not fits})
+    out += [{"deleted": k["slug"], "text": str(pick(k["title"], locale) or k["slug"]), "at": k["at"], "changed": True}
+            for k in taken_away.content(project_dir) if k["by"] == user]
+    told, seen = [], set()
+    for x in sorted(out, key=lambda x: x["at"], reverse=True):
+        # The same question asked three times is one question, with its last answer.
+        words = same(str(x["text"] or ""))
+        if words and not x.get("deleted"):
+            if words in seen:
+                continue
+            seen.add(words)
+        told.append(x)
+    return told[:MOST]
+
+
+def same(text: str) -> str:
+    """The words of a question with nothing else, so that two ways to type it are one."""
+    return " ".join("".join(c if c.isalnum() else " " for c in text.casefold()).split())

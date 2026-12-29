@@ -19,7 +19,7 @@ from havn.engine.wizard.dashboard_sets import (
 )
 from havn.engine.wizard.prompts import MAX_NEW_TILES
 from tests.test_wizard_new_question import TestWhatIsThere as Engineered
-from tests.test_wizard_new_question import built_plan, connect_sample, step_to
+from tests.test_wizard_new_question import built_plan, connect_sample, set_often, step_to
 from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
     answer,
     client_for,
@@ -122,8 +122,8 @@ def test_a_set_keeps_the_schedule_someone_chose(project, provider):
         connect_sample(c)
         body = c.post("/api/wizard/sessions", json={"kind": "new_question", "locale": "en"}).json()
         body = step_to(c, body, "continue", {"selected": ["revenue_per_month"]}, expect="plan_review")
-        body = step_to(c, step_to(c, body, "build", expect="result"), "confirm", expect="schedule")
-        step_to(c, body, "save", {"selected": "weekly"}, expect="question_done")
+        body = step_to(c, step_to(c, body, "build", expect="result"), "confirm", expect="question_done")
+        set_often(c, body, "weekly")
         step_to(c, start(c), "continue", {"selected": ["sales"]}, expect="dashboard_done")
     job = yaml.safe_load((project / "orchestration/simple-demo-accounting.yml").read_text())
     assert job["schedules"] == ["0 6 * * 1"] and "gold.outstanding_by_customer" in job["targets"]

@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { copyText } from "../../clipboard";
+import { dropLink } from "../keptLinks";
 import { simple } from "../api";
 import { InsideContext, useCopy } from "../context";
 import ActionBar from "../parts/ActionBar";
@@ -10,6 +11,7 @@ import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
 import Mark from "../parts/Mark";
 import QrCode from "../parts/QrCode";
+import { canSend, hand, makeLink } from "../parts/ShowSomebody";
 import SharedBody from "../parts/SharedBody";
 import type { SentLink } from "../types";
 import { useLoad } from "./useLoad";
@@ -22,7 +24,8 @@ const NAMED = 3;
 export default function Share({ kind, about }: { kind: SentLink["kind"]; about: string }) {
   const { locale, t, why } = useCopy();
   const [names, setNames] = useState(false);
-  const { data, setData, failure, reload } = useLoad(() => simple.shareCopy(kind, about, names, locale), [kind, about, names, locale]);
+  const [time] = useState(() => new URLSearchParams(window.location.search).get("time"));
+  const { data, setData, failure, reload } = useLoad(() => simple.shareCopy(kind, about, names, locale, time), [kind, about, names, locale, time]);
   const [chosen, setDays] = useState<number | null>(null);
   const [made, setMade] = useState<{ url: string; id: string } | null>(null);
   const [copied, setCopied] = useState<"done" | "refused" | null>(null);
@@ -30,7 +33,7 @@ export default function Share({ kind, about }: { kind: SentLink["kind"]; about: 
   const [asked, setAsked] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
-  const back = PAGES[kind] + encodeURIComponent(about);
+  const back = PAGES[kind] + encodeURIComponent(about) + (time ? `?time=${time}` : "");
   if (!data) return <LoadState failure={failure} retry={reload} />;
 
   const { sharing, hidden, written, links } = data;
@@ -39,9 +42,11 @@ export default function Share({ kind, about }: { kind: SentLink["kind"]; about: 
     setBusy(true);
     setProblem(null);
     try {
-      const got = await simple.share(kind, about, days, names);
-      setMade({ url: got.url ?? window.location.origin + got.path, id: got.id ?? got.link?.id ?? "" });
+      const link = await makeLink(kind, about, days, names, time);
+      setMade(link);
       setCopied(null);
+      // One press is enough where the phone or the browser lets it be.
+      if ((await hand(data.title, link.url)) === "copied") setCopied("done");
       await reload();
     } catch (e) {
       setProblem(why(e));
@@ -133,6 +138,7 @@ export default function Share({ kind, about }: { kind: SentLink["kind"]; about: 
             links={links}
             onChange={(gone) => {
               if (gone === made?.id) setMade(null);
+              dropLink(gone);
               setData((now) => now && { ...now, links: now.links.filter((x) => x.id !== gone) });
             }}
           />
@@ -153,8 +159,8 @@ export default function Share({ kind, about }: { kind: SentLink["kind"]; about: 
           </div>
         </section>
       )}
-      <ActionBar stays note={problem ?? undefined}>
-        <ButtonLink kind={made || asked ? "primary" : "secondary"} href={back}>
+      <ActionBar note={problem ?? undefined}>
+        <ButtonLink kind={asked ? "primary" : "secondary"} href={back}>
           {t(made ? "dash.done" : "share.back")}
         </ButtonLink>
         {sharing.enabled && !made && !asked && (
@@ -162,7 +168,11 @@ export default function Share({ kind, about }: { kind: SentLink["kind"]; about: 
             {t(data.may ? "share.create" : "share.ask_button")}
           </Button>
         )}
-        {made && "share" in navigator && <Button onClick={send}>{t("share.send")}</Button>}
+        {made && canSend() && (
+          <Button kind="primary" onClick={send}>
+            {t("share.send")}
+          </Button>
+        )}
       </ActionBar>
     </div>
   );

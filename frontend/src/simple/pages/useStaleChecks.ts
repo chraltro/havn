@@ -14,7 +14,7 @@ export function useStaleChecks(tiles: Tile[] | undefined, reload: () => Promise<
         (tiles ?? [])
           .filter((x) => x.answer && x.trust?.stale && !x.trust.refresh.running && x.problem !== "deleted")
           // A new build is a new reason to check.
-          .map((x) => `${x.answer}\n${x.trust!.updated_at}`),
+          .map((x) => `${x.answer}\n${x.trust!.built_at ?? x.trust!.updated_at}`),
       ),
     ].filter((key) => !done.current.has(key));
     if (!due.length) return;

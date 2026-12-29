@@ -7,6 +7,7 @@ on every row, so that they cannot say anything else than the number does.
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from itertools import combinations, product
 from typing import Any
@@ -18,6 +19,8 @@ MOST_NAMES = 4
 
 _NUMBER = ("DECIMAL", "DOUBLE", "FLOAT", "REAL", "INTEGER", "BIGINT", "HUGEINT", "SMALLINT", "TINYINT", "UBIGINT", "UINTEGER")
 _NAMES = "account_name"
+#: A column that is what is left of another one.
+_LEFT = re.compile(r"result|profit|margin|contribution|(^|_)(after|net|left|loss|earnings)(_|$)", re.IGNORECASE)
 
 
 def _amount(value: Any) -> float:
@@ -31,20 +34,28 @@ def candidates(columns: list[str], types: list[Any], measure: str, masked: list[
     return found if len(found) <= MOST_COLUMNS else []
 
 
-def _signs(rows: list[list[float]], totals: list[float]) -> list[tuple[int, int]] | None:
-    """``(column, 1 or -1)`` of the fewest columns that give the total on every row."""
+def _signs(rows: list[list[float]], totals: list[float], most_first: bool = False) -> list[tuple[int, int]] | None:
+    """``(column, 1 or -1)`` of the fewest columns that give the total on every row, or of the most."""
     def close(a: float, b: float) -> bool:
         return abs(a - b) <= 0.006 + 1e-9 * abs(b)
 
     used = [j for j in range(len(rows[0])) if any(r[j] for r in rows)]
     # The rows with the most in them tell the columns apart the fastest.
     order = sorted(range(len(rows)), key=lambda i: -sum(1 for j in used if rows[i][j]))
-    for size in range(2, min(len(used), MOST_PARTS) + 1):
+    sizes = range(2, min(len(used), MOST_PARTS) + 1)
+    for size in reversed(sizes) if most_first else sizes:
         for columns in combinations(used, size):
             for signs in product((1, -1), repeat=size):
                 if all(close(sum(s * rows[i][j] for j, s in zip(columns, signs)), totals[i]) for i in order):
                     return list(zip(columns, signs))
     return None
+
+
+def signs(rows: list[list[Any]], totals: list[Any]) -> list[tuple[int, int]] | None:
+    """``(column, 1 or -1)`` of the columns that give the total on every row, as many of them as do."""
+    if len({t for t in totals}) < 2 or len(rows[0]) > MOST_COLUMNS:
+        return None
+    return _signs([[_amount(v) for v in r] for r in rows], [_amount(t) for t in totals], most_first=True)
 
 
 def by_columns(columns: list[str], rows: list, measure: str, offered: list[str]) -> list[dict]:
@@ -58,8 +69,17 @@ def by_columns(columns: list[str], rows: list, measure: str, offered: list[str])
     # One amount on every row can be met by chance: a quantity of 1 and an amount of 1.
     if len(set(totals)) < 2:
         return []
-    found = _signs(amounts, totals)
-    if found is None:
+    # What stands before the number in its table is what it was worked out from: sales, less each cost, and not what is
+    # left after yet another one.
+    order = [c.lower() for c in columns]
+    before = [j for j, c in enumerate(picked) if order.index(c.lower()) < order.index(measure.lower()) and not _LEFT.search(c)]
+    found = _signs([[r[j] for j in before] for r in amounts], totals, most_first=True) if len(before) > 1 else None
+    if found:
+        found = [(before[j], s) for j, s in found]
+    else:
+        found = _signs(amounts, totals)
+    # A number that is another one plus what is left of it is told backwards.
+    if found is None or all(s > 0 for _, s in found) and any(_LEFT.search(picked[j]) for j, _ in found):
         return []
     parts = [{"name": picked[j], "value": round(s * sum(r[j] for r in amounts), 2)} for j, s in found]
     return sorted(parts, key=lambda p: p["value"] < 0)

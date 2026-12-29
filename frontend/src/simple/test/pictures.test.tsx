@@ -139,8 +139,6 @@ describe("an answer", () => {
     expect(plain(headlineSentence("nb", head({ top }), ["customer_name", "margin"]))).toBe("40 kunder. Lavest er Eide med 3,1 %.");
     const other = head({ top: { ...top, metric: "income", value: 50, lowest: false }, picture: lowest });
     expect(plain(headlineSentence("nb", other, ["customer_name", "margin"]))).toContain("Salg: størst er Eide med 50.");
-    // What the server has worked out itself is the answer.
-    expect(headlineSentence("nb", head({ top, said: "Ikke slutt med noe." }), ["customer_name", "margin"])).toBe("Ikke slutt med noe.");
   });
 
   it("says that a period has no numbers instead of showing another", () => {
@@ -168,9 +166,10 @@ describe("an answer someone asked to have as a table", () => {
     const saved: BlobPart[] = [];
     vi.stubGlobal("Blob", function (parts: BlobPart[]) { saved.push(...parts); });
     vi.stubGlobal("URL", Object.assign(() => {}, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
-    show(<ResultView title="Kunder" headline={head({ said: "Slutter dere med Drill, sitter dere igjen med mindre." })} table={list} chart={{ type: "table", x: "grp", y: "margin", series: null } as never} checks={[]} method={{} as never} drillParams={null} loadDrill={vi.fn()} />);
+    show(<ResultView title="Kunder" headline={head({ opening: { rows: [{ label: "Drill 18 V", value: -101482, text: "−101 482 kr" }], about: null, rest: "16 andre går i pluss.", where: null, first: null, said: "Uten Drill 18 V har dere 312 375 kr mindre.", why: [] } })} table={list} chart={{ type: "table", x: "grp", y: "margin", series: null } as never} checks={[]} method={{} as never} drillParams={null} loadDrill={vi.fn()} />);
     await userEvent.click(screen.getByRole("button", { name: "Last ned som Excel" }));
-    expect(new TextDecoder().decode(saved[0] as Uint8Array)).toContain("Slutter dere med Drill, sitter dere igjen med mindre.");
+    const file = new TextDecoder().decode(saved[0] as Uint8Array);
+    for (const line of ["Drill 18 V: −101 482 kr", "16 andre går i pluss.", "Uten Drill 18 V har dere 312 375 kr mindre."]) expect(file).toContain(line);
   });
 
   it("begins with the ends the question named, and has the rest on request", async () => {

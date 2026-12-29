@@ -363,6 +363,38 @@ All notable changes to havn are documented in this file.
 - **A sum and its parts are one bar.** Where one number is the sum of the others, such as
   owed, not due and overdue, the parts follow one another in one bar per name.
 
+- **An answer opens with the answer** in the simple view. A question of who or
+  which gives the names, each with its number, and one line for the rest. No
+  total stands over them. Under what you lose money on it says whether to stop
+  selling it. The front page, links, dashboards, reports and downloads say the
+  same.
+- **What a product must cost, in kroner.** Press a product you lose money on to
+  see how many were sold, what each gives, what it sells for now and what it must
+  cost to break even, with and without VAT. Ask "what must they cost" for the list.
+- **This year first.** A question without a time is about this year so far. The
+  time stands under the title and is changed there.
+- **What you have asked before** stands under the question box, saved or not, and
+  opens at once. "Undo" brings back a question you stopped and an answer you
+  deleted. A link you take back says so to whoever opens it.
+- **A source is loaded every morning from the moment it is connected**, and the
+  time is changed on the page of the sources. Existing projects are left as they
+  are.
+- **An answer by e-mail every morning**, from the menu of the answer, where a mail
+  server is set up. The front page says what has moved since you last looked, and
+  what was left of yesterday's sales after purchase and freight.
+- **Without network the last numbers stay** on the page, with when they are from.
+- **Ask about an answer, or say that it cannot be right.** Is it about a name in
+  the answer, the page says at once what the numbers have on it. Anything else is
+  worked out as a new question. "Something is wrong" and "Ask more" are one field.
+- **Show an answer to somebody with one press**, also right after it is saved. It
+  makes a link that lasts 30 days and opens the phone's own way to send it.
+- **Saving an answer asks nothing.** The numbers of a source without a schedule
+  are updated every morning. The page says so and lets you change it.
+- **The simple view says when yesterday is not loaded yet**, when it will be, and
+  loads it when you ask. Sales of a day are compared with a usual one of the same
+  weekday, and say whether they are from the web shop or the books.
+- **A question asked without network is kept** and sent once when it is back.
+
 ### Security
 
 - **Salaries are held back when they are loaded.** A new column that looks like
@@ -778,6 +810,12 @@ All notable changes to havn are documented in this file.
 - **Automatic updates in the simple view** say so when the server was not
   started with `--schedule`, since nothing starts them then.
 - **A tablet gets the layout made for touch.**
+- **A question where one check failed for two numbers no longer stops** with an
+  error. It is put right and tried again, as other failed checks are.
+- **A dashboard shows an answer over its own time until a period is picked.** The
+  same product had one number on the answer and another on the dashboard.
+- **"Updated" on a number is when its data was loaded**, not when its table was
+  last built.
 
 ## [0.8.5] - 2026-12-28
 

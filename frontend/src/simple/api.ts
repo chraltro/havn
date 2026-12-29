@@ -1,5 +1,6 @@
 import { request, signedFetch, StatusError } from "../api";
 import type {
+  Morning,
   House,
   Answer,
   AnswerUses,
@@ -21,6 +22,7 @@ import type {
   Payload,
   Report,
   ReportChoices,
+  ReplyTo,
   ReportLink,
   ReportLook,
   SentLink,
@@ -58,6 +60,8 @@ async function fetched(path: string): Promise<Blob> {
   return res.blob();
 }
 const lang = (locale: Locale) => `locale=${locale}`;
+/** The stretch of time a reader has picked, when it is not the answer's own. */
+const timed = (time?: string | null) => (time ? `&time=${time}` : "");
 /** A query string has no null: `null=customer_name` says the row's own cell is empty. */
 const drillQuery = (params: DrillParams, locale: Locale, skip = 0, of?: string) =>
   new URLSearchParams([
@@ -89,7 +93,7 @@ export const simple = {
       accept: [400, 403, 404, 409, 413],
     }),
   // Nobody waits minutes to get out: a network that is gone may never answer at all.
-  cancel: (id: string) => request<Payload>(`${at(id)}/cancel`, { ...body({}), accept: [404], timeoutMs: 6_000 }),
+  cancel: (id: string) => request<Payload>(`${at(id)}/cancel`, { ...body({}), accept: [404], timeoutMs: 6_000, keepalive: true }),
   /** Cancel a session unless it has left its first step. With `idle`, also unless someone was at it lately: for one another tab may have open. */
   cancelUnused: (id: string, idle = false) =>
     request<Payload>(`${at(id)}/cancel?unused=true${idle ? "&idle=true" : ""}`, { ...body({}), accept: [404] }),
@@ -107,14 +111,22 @@ export const simple = {
   saveNumber: (choice: ByHand & { title: string }, locale: Locale) =>
     request<{ slug: string }>(`/simple/numbers?${lang(locale)}`, { ...body(choice), accept: [400, 403] }),
   /** `reveal`: with the hidden values, for an administrator. It is written in the audit log. */
-  getAnswer: (slug: string, locale: Locale, reveal = false) =>
-    request<Answer>(`${answerAt(slug)}?${lang(locale)}${reveal ? "&reveal=1" : ""}`, { accept: [403, 404] }),
+  getAnswer: (slug: string, locale: Locale, reveal = false, time?: string | null) =>
+    request<Answer>(`${answerAt(slug)}?${lang(locale)}${reveal ? "&reveal=1" : ""}${timed(time)}`, { accept: [403, 404] }),
   check: (slug: string, locale: Locale) =>
     request<{ checked_at: string; checks: Check[]; against?: string[] }>(`${answerAt(slug)}/check?${lang(locale)}`, { method: "POST" }),
   refresh: (slug: string) => request(`${answerAt(slug)}/refresh`, { method: "POST", accept: [409] }),
   progress: (slug: string) => request<Answer["refresh"]>(`${answerAt(slug)}/refresh`),
-  remove: (slug: string, all = false) => request(`${answerAt(slug)}${all ? "?all=true" : ""}`, { method: "DELETE", accept: [403, 404, 409] }),
+  remove: (slug: string, all = false) => request(`${answerAt(slug)}${all ? "?all=true&later=true" : ""}`, { method: "DELETE", accept: [403, 404, 409] }),
+  /** What only a deleted answer used, when it is not wanted back. */
+  removeRest: (slug: string) => request(`${answerAt(slug)}/rest`, { method: "DELETE", keepalive: true, accept: [403, 404, 409] }),
+  putBack: (slug: string) => request<{ slug: string }>(`${answerAt(slug)}/put-back`, { ...body({}), accept: [404] }),
   /** What it is on, and what nothing else uses. */
+  morning: (slug: string) => request<Morning>(`${answerAt(slug)}/morning`, { accept: [403, 404] }),
+  setMorning: (slug: string, to: string, locale: Locale) =>
+    request<Morning>(`${answerAt(slug)}/morning?${lang(locale)}`, { ...body({ to }), method: "PUT", accept: [400, 403, 409, 502] }),
+  stopMorning: (slug: string) => request(`${answerAt(slug)}/morning`, { method: "DELETE" }),
+  mornings: () => request<{ mail: { slug: string; title: string; to: string; problem?: string | null }[] }>("/simple/morning"),
   uses: (slug: string) => request<AnswerUses>(`${answerAt(slug)}/uses`),
   rename: (slug: string, title: string, locale: Locale) =>
     request<{ title: string }>(`${answerAt(slug)}?${lang(locale)}`, { ...body({ title }), method: "PATCH" }),
@@ -124,8 +136,8 @@ export const simple = {
   /** Give the answer's own chart another form. */
   reform: (slug: string, form: string, locale: Locale) =>
     request<{ form: string }>(`${answerAt(slug)}?${lang(locale)}`, { ...body({ form }), method: "PATCH" }),
-  drill: (slug: string, params: DrillParams, locale: Locale, reveal = false, skip = 0, of?: string) =>
-    request<Drill>(`${answerAt(slug)}/drill?${drillQuery(params, locale, skip, of)}${reveal ? "&reveal=1" : ""}`, { accept: [403] }),
+  drill: (slug: string, params: DrillParams, locale: Locale, reveal = false, skip = 0, of?: string, time?: string | null) =>
+    request<Drill>(`${answerAt(slug)}/drill?${drillQuery(params, locale, skip, of)}${reveal ? "&reveal=1" : ""}${timed(time)}`, { accept: [403] }),
 
   /** What came in from a source: rows, dates, vouchers and sums, table by table. */
   contents: (name: string, locale: Locale) => request<{ tables: TableContents[] }>(`/simple/sources/${encodeURIComponent(name)}/contents?locale=${locale}`),
@@ -141,6 +153,8 @@ export const simple = {
       body: JSON.stringify({ label }),
       accept: [403, 404, 409],
     }),
+  setOften: (name: string, selected: string) =>
+    request(`/simple/sources/${encodeURIComponent(name)}/often`, { ...body({ selected }), method: "PUT", accept: [403, 404, 409] }),
   saveVisibility: (name: string, decisions: Decisions, people: SeenByPeople, locale: Locale) =>
     request<{ tables: ReviewTable[] }>(`/simple/sources/${encodeURIComponent(name)}/visibility?${lang(locale)}`, {
       method: "PUT",
@@ -196,10 +210,13 @@ export const simple = {
     request<Report>(`${reportAt(id)}/restore?${lang(locale)}`, { method: "POST" }),
   deleteReport: (id: string) => request(reportAt(id), { method: "DELETE" }),
   /** What the reader of a link gets, before there is one. */
-  shareCopy: (kind: SentLink["kind"], about: string, names: boolean, locale: Locale) =>
-    request<ShareCopy>(`${shareAt(kind, about)}?names=${names}&${lang(locale)}`),
-  share: (kind: SentLink["kind"], about: string, days: number, names: boolean) =>
-    request<{ path: string; url: string | null; id?: string; link?: ReportLink }>(shareAt(kind, about), { ...body({ days, names }), accept: [403] }),
+  /** `time` comes back when the sentence only asks for the same answer over another stretch of time. */
+  reply: (slug: string, text: string, locale: Locale, time?: string | null) =>
+    request<{ reply: ReplyTo | null; time?: string | null }>(`/simple/answers/${encodeURIComponent(slug)}/reply?${lang(locale)}`, body({ text, ...(time ? { time } : {}) })),
+  shareCopy: (kind: SentLink["kind"], about: string, names: boolean, locale: Locale, time?: string | null) =>
+    request<ShareCopy>(`${shareAt(kind, about)}?names=${names}&${lang(locale)}${timed(time)}`),
+  share: (kind: SentLink["kind"], about: string, days: number, names: boolean, time?: string | null) =>
+    request<{ path: string; url: string | null; id?: string; link?: ReportLink }>(shareAt(kind, about), { ...body({ days, names, ...(time ? { time } : {}) }), accept: [403] }),
   /** Saves the number as an answer, from the same place. */
   followFirstNumber: (locale: Locale) => request<{ slug: string }>(`/simple/first-number?${lang(locale)}`, { ...body({}), accept: [400, 403, 404, 409] }),
   takeAwayFirstNumber: () => request("/simple/first-number", { method: "DELETE" }),

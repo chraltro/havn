@@ -353,6 +353,16 @@ def record_call(conn, row: dict) -> str:
     return call_id
 
 
+def month_questions(conn) -> int:
+    """How many questions the wizard has had an answer planned for this calendar month (UTC)."""
+    from havn.engine.ai.gate import ensure_ai_tables
+
+    ensure_ai_tables(conn)
+    return int(conn.execute(
+        "SELECT count(DISTINCT session_id) FROM _havn.ai_calls WHERE called_at >= ? AND purpose IN ('route_question', 'build_plan')",
+        [month_start()]).fetchone()[0])
+
+
 def usage_sql(month: str | None = None, *, by_day: bool = False) -> str:
     """Token use for a ``YYYY-MM`` month or this one.
 

@@ -1,7 +1,7 @@
 import { useCopy } from "../context";
 import type { Dashboard } from "../dashboards";
-import { when } from "../format";
-import { figureText, headlineSentence } from "../summary";
+import { moment } from "../format";
+import { figureText, headlineSentence, openingLines } from "../summary";
 import { hasBackground, themed } from "../themes";
 import type { Chart, Explanation as Text, Headline, SharedReportData, Table } from "../types";
 import { Caveat } from "./Basis";
@@ -12,6 +12,7 @@ import Explanation from "./Explanation";
 import Heading from "./Heading";
 import Logo, { LogoPicture } from "./Logo";
 import { usePeriodSpan } from "./PeriodPicker";
+import Opening from "./Opening";
 import ReportBody from "./ReportBody";
 import ResultChart from "./ResultChart";
 import Samples from "./Samples";
@@ -28,29 +29,40 @@ export interface SharedAnswer {
   table: Table;
   chart: Chart | null;
   updated_at: string | null;
+  /** The stretch of time its numbers are of. */
+  time?: string | null;
   samples?: string[];
 }
 
 export type SharedDashboard = { kind: "dashboard" } & Pick<Dashboard, "title" | "period" | "tiles" | "own_colours" | "theme" | "samples">;
 
 /** The logo comes along where the reader has no login to fetch it with. */
-export type Shared = (SharedAnswer | SharedDashboard | ({ kind: "report" } & SharedReportData)) & { logo?: string | null };
+export type Shared = (SharedAnswer | SharedDashboard | ({ kind: "report" } & SharedReportData)) & { logo?: string | null; company?: string | null };
 
 function Answer({ page }: { page: SharedAnswer }) {
   const { locale, t } = useCopy();
   const { headline, table, chart } = page;
+  const opening = headline && !headline.impossible ? headline.opening : null;
   const rows = (
     <>
       <DataTable table={table} label={page.title} openColumn={null} canOpen={() => false} onOpen={() => {}} asked={chart} />
-      <Download title={page.title} table={table} about={[headline && figureText(locale, headline), headline?.said, page.caveat]} />
+      <Download title={page.title} table={table} about={[...(opening ? openingLines(opening) : [headline && figureText(locale, headline)]), page.caveat]} />
     </>
   );
   const asTable = chart?.type === "table" && !headline?.impossible;
   return (
     <>
       <Heading name={page.title} />
+      {page.time && <p className="sv-over sv-over-under">{page.time}</p>}
       <article className="sv-panel">
-        {headline && (
+        {opening ? (
+          <>
+            <Opening of={page.explanation ? { ...opening, said: null } : opening} label={page.title} page>
+              {opening.said && <Caveat text={page.caveat} />}
+            </Opening>
+            {page.explanation && <Explanation text={page.explanation} fallback={null} />}
+          </>
+        ) : headline && (
           <>
             <Figure headline={headline} />
             {headline.impossible ? (
@@ -60,7 +72,7 @@ function Answer({ page }: { page: SharedAnswer }) {
             )}
           </>
         )}
-        <Caveat text={page.caveat} />
+        {!opening?.said && <Caveat text={page.caveat} />}
         {asTable ? <div className="sv-chart">{rows}</div> : !headline?.impossible && <ResultChart headline={headline} table={table} chart={chart} />}
         {headline?.covers && <p className="sv-small">{headline.covers}</p>}
         {!asTable && (
@@ -71,7 +83,7 @@ function Answer({ page }: { page: SharedAnswer }) {
           </div>
         )}
         <Samples names={page.samples} />
-        {page.updated_at && <p className="sv-small">{t("shared.updated", { when: when(locale, page.updated_at) })}</p>}
+        {page.updated_at && <p className="sv-small">{t("shared.updated", { when: moment(locale, page.updated_at) })}</p>}
       </article>
     </>
   );
@@ -98,7 +110,10 @@ export default function SharedBody({ page }: { page: Shared }) {
   if (page.kind === "report") return <ReportBody report={page} logo={page.logo} ready />;
   return (
     <>
-      {page.logo === undefined ? <Logo /> : <LogoPicture src={page.logo} />}
+      <div className="sv-from">
+        {page.logo === undefined ? <Logo /> : <LogoPicture src={page.logo} />}
+        {page.company && <p>{page.company}</p>}
+      </div>
       {page.kind === "answer" ? <Answer page={page} /> : <Board page={page} />}
     </>
   );

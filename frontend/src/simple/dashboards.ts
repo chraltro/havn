@@ -6,7 +6,7 @@ import type { WidgetData } from "../charts/WidgetChart";
 import { safeGetItem, safeSetItem } from "../safeStorage";
 import { seen } from "./seen";
 import type { Theme } from "./themes";
-import type { Check, FigureOf, Lead, Locale, OneName, Picture, Table, Unfinished } from "./types";
+import type { Check, FigureOf, Lead, Locale, OneName, Opening, Picture, Table, Unfinished } from "./types";
 
 export { WITH_THIS_MONTH, choosePeriod, chosenPeriod, forgetPeriod } from "../chosenPeriod";
 
@@ -74,6 +74,8 @@ export interface Trust {
   /** Built again since its checks were run. */
   stale: boolean;
   updated_at: string | null;
+  /** When it was last calculated. */
+  built_at?: string | null;
   refresh: { running: boolean; failed: boolean };
 }
 
@@ -131,8 +133,8 @@ export interface Tile {
   called?: string | null;
   /** The question is which of them it is: the name that answers it, and its number. */
   lead?: Lead | null;
-  /** Whether to drop one of the names, where that is what the answer is about. */
-  said?: string | null;
+  /** As in `Headline`. */
+  opening?: Opening | null;
   unit?: string | null;
   /** How the number differs from what was asked. */
   caveat?: string | null;
@@ -142,6 +144,8 @@ export interface Tile {
   timed: boolean;
   /** The dashboard's period decides what this tile shows. */
   in_period: boolean;
+  /** The stretch of time the numbers are of by themselves, said beside the name. */
+  time?: string | null;
   /** Its name says which time it is of, so it stays at that whatever the page's period is. */
   fixed?: boolean;
   /** The day a figure with no time in it stands at, or the period its name gives. */
@@ -155,6 +159,9 @@ export interface Tile {
   over?: "sum" | "one" | "last" | null;
   value?: number | null;
   change?: TileChange | null;
+  /** As in `Headline`. */
+  than_usual?: string | null;
+  left?: string | null;
   /** The same against the year before, for a month or a quarter. */
   year_change?: TileChange | null;
   /** The numbers begin here, too late for the period to be held against the one before. */
@@ -224,6 +231,8 @@ export interface Dashboard {
   front_dates?: [string, string] | null;
   /** The period of the dashboard itself, whatever this reader has chosen. */
   usual_period?: string;
+  /** Nobody has chosen a period: an answer without a step of time is then of the time it was asked about. */
+  own_periods?: boolean;
   period: Period;
   tiles: Tile[];
   /** The front page shows this one. */
@@ -263,6 +272,10 @@ export const dashboards = {
   removeTile: (id: string, tile: string, locale: Locale) =>
     request<DashboardCard>(`${tileAt(id, tile)}?locale=${locale}`, send("DELETE")),
 };
+
+/** Nobody has chosen a period, and no tile follows the page's. */
+export const itsOwnPeriods = (d: Pick<Dashboard, "id" | "own_periods" | "tiles">, chosen: string | null): boolean =>
+  !!d.own_periods && !chosen && d.tiles.some((x) => x.answer) && !d.tiles.some((x) => x.in_period);
 
 export const PERIODS = ["last12", "this_year", "last_year", "all"] as const;
 /** Named by where today is; engine/dashboards/windows.py says their dates. */

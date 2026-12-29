@@ -29,9 +29,9 @@ function Lines({ moved }: { moved: MovedAnswer }) {
 
 /**
  * What is not as this reader saw it last, in one line that opens. Nothing when nothing has moved, except right after
- * an update (`updates` goes up): then it says so.
+ * an update (`updates` goes up): then it says so. With `brief` the first of several is told in the line itself.
  */
-export default function Moved({ answers, updates = 0 }: { answers: string[]; updates?: number }) {
+export default function Moved({ answers, updates = 0, brief }: { answers: string[]; updates?: number; brief?: boolean }) {
   const { locale, t } = useCopy();
   const [found, setFound] = useState<{ moved: MovedAnswer[]; after: number } | null>(null);
   const names = answers.join("\n");
@@ -60,7 +60,15 @@ export default function Moved({ answers, updates = 0 }: { answers: string[]; upd
       const say = (v: number) => measured(locale, v, m.unit, Math.abs(by) < 1 ? [by] : [before, after]);
       return t("moved.total", { before: say(before), after: say(after), difference: difference(locale, by) });
     }
-    return t(m.rows.length + m.more === 1 ? "moved.one_row" : "moved.rows", { count: m.rows.length + m.more });
+    const all = m.rows.length + m.more;
+    const [name, was, now] = m.columns.length === 1 && m.rows.length ? m.rows[0] : [null, null, null];
+    if (name !== null && typeof was === "number" && typeof now === "number") {
+      const by = now - was;
+      const way = was < 0 && now < 0 ? (by > 0 ? "less_minus" : "more_minus") : by > 0 ? "more_of" : "less";
+      const one = t(`moved.${way}`, { name: String(name), amount: measured(locale, Math.abs(by), m.unit, [by]) });
+      return all > 1 ? t("moved.and_rows", { one, rows: all - 1 }) : `${one}.`;
+    }
+    return t(all === 1 ? "moved.one_row" : "moved.rows", { count: all });
   };
   const since = when(locale, moved[0].since);
   if (answers.length === 1) {
@@ -73,8 +81,12 @@ export default function Moved({ answers, updates = 0 }: { answers: string[]; upd
       <p role="status">{line}</p>
     );
   }
+  const [first] = moved;
+  const several = brief
+    ? `${t("moved.since", { when: since })} ${first.total ? `${first.title}, ` : ""}${said(first)}${moved.length > 1 ? ` ${t("moved.and_answers", { answers: moved.length - 1 })}` : ""}`
+    : null;
   return (
-    <Disclosure label={t(moved.length === 1 ? "moved.one_answer" : "moved.answers", { count: moved.length, when: since })} words={{ open: t("moved.open"), close: t("moved.close") }}>
+    <Disclosure label={several ?? t(moved.length === 1 ? "moved.one_answer" : "moved.answers", { count: moved.length, when: since })} words={{ open: t("moved.open"), close: t("moved.close") }}>
       {moved.map((m) => (
         <section key={m.slug}>
           <h3>{m.title}</h3>

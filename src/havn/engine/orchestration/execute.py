@@ -500,6 +500,7 @@ def execute_job(
         if plan.problems:
             result.error = "; ".join(x for x in (result.error, *plan.problems) if x)
         run_after_job(job, result, conn, home_of(project_dir))
+        _send_morning_mail(job, trigger, result, conn, home_of(project_dir))
         result.duration_ms = int((time.perf_counter() - start) * 1000)
 
         # The run says itself why it failed, and not only one of its steps.
@@ -573,6 +574,12 @@ def run_after_job(job: Job, result: JobResult, conn, project_dir: Path) -> None:
             if result.status == "success":
                 result.status = "failure"
             result.error = "; ".join(x for x in (result.error, f"after: {entry}: {why}") if x)
+
+
+def _send_morning_mail(job: Job, trigger: str, result: JobResult, conn, project_dir: Path) -> None:
+    from havn.engine.wizard import morning
+
+    morning.after_job(job, trigger, result, conn, project_dir)
 
 
 def _alert_job_result(job: Job, result: JobResult, conn, project_dir: Path) -> None:

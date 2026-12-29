@@ -218,16 +218,15 @@ class TestReady:
             assert [col["name"] for col in table["columns"]] == ["month", "customer_name", "customer_revenue"]
             assert table["row_count"] > 100
 
-            body = step_to(c, body, "confirm", expect="schedule")
-            # Nothing runs the jobs here, and the page has to say so.
-            assert body["step"]["props"]["scheduler_runs"] is False
+            body = step_to(c, body, "confirm", expect="question_done")
+            # Every morning without being asked, and nothing runs the jobs here, which the page has to say.
+            assert "every morning at 06:00" in body["step"]["props"]["text"] and body["step"]["props"]["asleep"] is True
             saved = yaml.safe_load((project / "simple/answers/revenue-per-customer-per-month.yml").read_text())
             assert saved["origin"] == "playbook:revenue_per_customer_month"
             assert saved["models"] == ["silver.sales_invoices", "gold.revenue_by_customer_month"]
             assert "landing.demo_invoice" in saved["sources"]
             assert saved["created_by"] == "local" and saved["session_id"] == body["session"]["id"]
 
-            body = step_to(c, body, "save", {"selected": "daily"}, expect="question_done")
             job = yaml.safe_load((project / "orchestration/simple-demo-accounting.yml").read_text())
             assert job["targets"][0] == "ingest/connector_demo_accounting.py"
             assert "gold.revenue_by_customer_month" in job["targets"]
@@ -253,7 +252,7 @@ class TestReady:
                 assert {ch["status"] for ch in body["step"]["props"]["checks"]} == {"pass"}
                 body = step_to(c, body, "confirm")
                 if pb == "revenue_per_customer_month":
-                    body = step_to(c, body, "save", {"selected": "weekly"})
+                    body = set_often(c, body, "weekly")
                 assert body["step"]["state"] == "question_done"
                 assert (project / f"simple/answers/{slug}.yml").is_file()
             job = yaml.safe_load((project / "orchestration/simple-demo-accounting.yml").read_text())
@@ -299,8 +298,8 @@ class TestBuilt:
             assert body["step"]["props"]["origin"] == "built"
             body = step_to(c, body, "build", expect="result")
             assert {ch["status"] for ch in body["step"]["props"]["checks"]} == {"pass"}
-            body = step_to(c, body, "confirm", expect="schedule")
-            step_to(c, body, "save", {"selected": "manual"}, expect="question_done")
+            body = step_to(c, body, "confirm", expect="question_done")
+            assert set_often(c, body, "manual")["step"]["props"]["asleep"] is False, "nothing waits for a server that starts jobs"
 
         assert fake.purposes() == ["route_question", "build_plan"]
         assert [r[0] for r in ai_calls()] == ["route_question", "build_plan"]
@@ -341,7 +340,7 @@ class TestBuilt:
             drill = c.get(f"/api/wizard/sessions/{body['session']['id']}/drill", params=customer).json()
             # A column the plan did not name falls back to its own name in the client.
             assert [col.get("label") for col in drill["columns"]] == ["Invoice", None]
-            step_to(c, body, "confirm", expect="schedule")
+            step_to(c, body, "confirm", expect="question_done")
 
             saved = c.get("/api/simple/answers/revenue-per-customer").json()
             assert [col["label"] for col in saved["table"]["columns"]] == ["Buyer", "Bought for"]
@@ -361,7 +360,7 @@ class TestBuilt:
             body = step_to(c, body, "build", expect="result")
             shown = body["step"]["props"]["answer"]
             assert shown["caveat"] == said and shown["assumptions"] == plan["assumptions"]
-            step_to(c, body, "confirm", expect="schedule")
+            step_to(c, body, "confirm", expect="question_done")
             path = project / "simple/answers/revenue-per-customer.yml"
             assert yaml.safe_load(path.read_text())["caveat"] == {"en": said}
             assert c.get("/api/simple/answers/revenue-per-customer").json()["answer"]["caveat"] == said
@@ -386,7 +385,7 @@ class TestBuilt:
             month, value = props["table"]["rows"][0]
             url = f"/api/wizard/sessions/{body['session']['id']}/drill"
             assert c.get(url, params={"period": month}).json()["aggregate_value"] == pytest.approx(value, abs=0.005)
-            step_to(c, body, "confirm", expect="schedule")
+            step_to(c, body, "confirm", expect="question_done")
             at = "/api/simple/answers/driftsmargin-per-maaned"
             got = c.get(at + "/drill", params={"period": month}).json()
             assert got["aggregate_value"] == pytest.approx(value, abs=0.005)
@@ -411,7 +410,7 @@ class TestBuilt:
             assert head["value"] == pytest.approx(months["2026-10-01"])
             assert head["previous_period"][:10] == "2026-09-01" and head["comparison"] is None
             assert head["previous"] == pytest.approx(months["2026-09-01"])
-            step_to(c, body, "confirm", expect="schedule")
+            step_to(c, body, "confirm", expect="question_done")
             saved = c.get("/api/simple/answers/driftsmargin-per-maaned").json()["headline"]
             assert saved["period"][:10] == "2026-10-01"
 
@@ -446,7 +445,7 @@ class TestBuilt:
             checks = {ch["id"]: ch["status"] for ch in props["checks"]}
             assert checks["comparison"] == "pass" and set(checks.values()) == {"pass"}
 
-            step_to(c, body, "confirm", expect="schedule")
+            step_to(c, body, "confirm", expect="question_done")
             at = "/api/simple/answers/driftsmargin-per-maaned"
             assert c.get(at).json()["headline"]["comparison"] == found
             assert c.get("/api/simple/home").json()["answers"][0]["headline"]["comparison"] == found
@@ -489,7 +488,7 @@ class TestBuilt:
             # "Change something" builds on the same choice and does not ask again.
             body = step_to(c, body, "wrong", text="a shorter title", expect="result")
             assert fake.calls[-1]["payload"]["clarifications"][-1]["answer"] == inside
-            step_to(c, body, "confirm", expect="schedule")
+            step_to(c, body, "confirm", expect="question_done")
             again = c.post("/api/simple/answers/nettbutikkens-andel/check").json()["checks"]
             assert {ch["id"]: ch["status"] for ch in again} == {k: "pass" for k in checks}
         cand = yaml.safe_load(next((project.parent / "registry/inbox/playbooks").glob("*.yml")).read_text())
@@ -528,9 +527,10 @@ class TestBuilt:
             add_orders()
             (project / "ingest/webshop_orders.py").write_text('db.execute("CREATE OR REPLACE TABLE landing.nettbutikk_ordre AS SELECT 1")\n')
             body = step_to(c, ask_typed(c, "share from the webshop"), "continue", {"selected": ["o1"]}, expect="plan_review")
-            body = step_to(c, step_to(c, body, "build", expect="result"), "confirm", expect="schedule")
+            body = step_to(c, step_to(c, body, "build", expect="result"), "confirm", expect="question_done")
+            assert "webshop orders" in body["step"]["props"]["text"]
+            body = step_to(c, body, "often", expect="schedule")
             assert "webshop orders" in body["step"]["title"] and "webshop orders" in body["step"]["body"]
-            step_to(c, body, "save", {"selected": "daily"}, expect="question_done")
         from havn.engine.orchestration import preview_plan
         from havn.engine.transform.discovery import build_dag, discover_all_models
 
@@ -587,6 +587,28 @@ class TestBuilt:
 
 
 class TestRepair:
+    def test_the_same_part_failing_for_two_numbers_is_put_right_once(self, project, provider, monkeypatch):
+        from havn.engine.wizard import reconcile
+
+        real, times = reconcile.reconcile, []
+
+        def twice(*args, **kw):
+            checks = real(*args, **kw)
+            times.append(1)
+            if len(times) == 1:
+                control = next(c for c in checks if c["id"].startswith("control_"))
+                bad = {**control, "status": "fail", "summary": "Off by 1."}
+                return [*(c for c in checks if c is not control), bad, {**bad, "id": f"{control['id']}_again"}]
+            return checks
+
+        monkeypatch.setattr(reconcile, "reconcile", twice)
+        fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan()], repair_plan=[built_plan()])
+        with client_for(project) as c:
+            connect_sample(c)
+            body = step_to(c, ask_typed(c), "build", expect="result")
+            assert {ch["status"] for ch in body["step"]["props"]["checks"]} == {"pass"}
+        assert [f["summary"] for f in fake.calls[-1]["payload"]["failures"]] == ["Off by 1."]
+
     def test_failed_verification_is_repaired_once(self, project, provider):
         fake = provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[CAST_FAILS],
                                         repair_plan=[built_plan()])
@@ -695,7 +717,7 @@ class TestImpossible:
         with client_for(project) as c:
             connect_sample(c)
             body = step_to(c, ask_typed(c), "build", expect="result")
-            step_to(c, body, "confirm", expect="schedule")
+            step_to(c, body, "confirm", expect="question_done")
             at = "/api/simple/answers/revenue-per-customer"
             assert c.get(at).json()["headline"]["value"] > 0
             query("UPDATE gold.wz_revenue_by_customer SET revenue = 2e9")
@@ -785,7 +807,7 @@ class TestCannot:
             body = step_to(c, body, "continue", {"selected": [anyway]}, expect="result")
             checks = {ch["id"]: ch["status"] for ch in body["step"]["props"]["checks"]}
             assert checks["empty_part"] == "warn"
-            step_to(c, body, "confirm", expect="schedule")
+            step_to(c, body, "confirm", expect="question_done")
             again = c.post("/api/simple/answers/revenue-per-customer/check").json()["checks"]
             assert {ch["id"]: ch["status"] for ch in again}["empty_part"] == "warn"
         cand = yaml.safe_load(next((project.parent / "registry/inbox/playbooks").glob("*.yml")).read_text())
@@ -825,7 +847,12 @@ def built(c, text="revenue per customer") -> dict:
 
 
 def saved(c) -> dict:
-    return step_to(c, step_to(c, built(c), "confirm", expect="schedule"), "save", {"selected": "weekly"}, expect="question_done")
+    return set_often(c, step_to(c, built(c), "confirm", expect="question_done"), "weekly")
+
+
+def set_often(c, body: dict, how: str) -> dict:
+    """The saved page, where how often the numbers are loaded is changed."""
+    return step_to(c, step_to(c, body, "often", expect="schedule"), "save", {"selected": how}, expect="question_done")
 
 
 def follow_up(c, slug: str, text: str, expect: str | None = None) -> dict:
@@ -904,7 +931,7 @@ class TestChange:
             body = step_to(c, body, "previous", expect="result")
             assert total(body) > before
 
-            body = step_to(c, body, "confirm", expect="schedule")
+            body = step_to(c, body, "confirm", expect="question_done")
             assert gone("wz_revenue_by_customer") and "wz_revenue_by_customer_2" in relations("gold")
             assert not (project / "transform/gold/wz_revenue_by_customer.sql").exists()
             assert not (project / "metrics/wz_revenue.yml").exists()
@@ -945,7 +972,7 @@ class TestChange:
             props = body["step"]["props"]
             assert props["answer"]["title"] == "Sales per customer" and props["chart"]["type"] == "table"
             assert query("SELECT count(*) FROM _havn.run_log")[0][0] == runs
-            step_to(c, body, "confirm", expect="schedule")
+            step_to(c, body, "confirm", expect="question_done")
             assert answer_file(project, "revenue-per-customer")["models"] == ["silver.wz_invoices", "gold.wz_revenue_by_customer"]
 
     def test_a_ready_question_is_changed_from_its_own_plan(self, project, provider):
@@ -981,7 +1008,11 @@ class TestSaved:
             body = follow_up(c, slug, "leave out credit notes", expect="plan_review")
             assert next(a for a in body["step"]["actions"] if a["id"] == "keep")["href"] == f"/simple/a/{slug}"
             body = step_to(c, body, "build", expect="result")
-            assert [a["id"] for a in body["step"]["actions"]] == ["replace", "confirm", "wrong"]
+            # The green one keeps what is there, and says the same as for a new question.
+            assert [(a["id"], a["kind"]) for a in body["step"]["actions"]] == [("confirm", "primary"), ("wrong", "secondary"), ("swap", "quiet")]
+            body = step_to(c, body, "swap", expect="swap")
+            assert "Money" in body["step"]["props"]["text"] and [a["id"] for a in body["step"]["actions"]] == ["confirm", "replace", "to_answer"]
+            body = step_to(c, step_to(c, body, "to_answer", expect="result"), "swap", expect="swap")
             # Not replaced yet: the saved one is what it was.
             assert c.get(f"/api/simple/answers/{slug}").json()["table"] == before["table"]
             body = step_to(c, body, "replace", expect="question_done")
@@ -1132,7 +1163,7 @@ class TestWhatIsThere:
             hidden = {f"{t['schema']}.{t['name']}": {col["name"]: col["visible"] and "name" not in col["name"] for col in t["columns"]}
                       for t in tables}
             assert c.put(at, json={"decisions": hidden}).status_code == 200
-            step_to(c, built(c), "confirm", expect="schedule")
+            step_to(c, built(c), "confirm", expect="question_done")
             names = [r[0] for r in query("SELECT DISTINCT customer_name FROM bronze.acc_customer")]
             ask_typed(c, "something else about customers")
         sent = json.dumps(fake.calls[-1]["payload"]["existing_models"], ensure_ascii=False)
@@ -1249,7 +1280,7 @@ def test_schedule_options(project, provider, cron_id, cron):
                        expect="plan_review")
         body = step_to(c, body, "build", expect="result")
         assert {ch["status"] for ch in body["step"]["props"]["checks"]} == {"pass"}
-        body = step_to(c, body, "confirm", expect="schedule")
+        body = step_to(c, step_to(c, body, "confirm", expect="question_done"), "often", expect="schedule")
         assert [o["id"] for o in body["step"]["props"]["options"]] == ["daily", "weekly", "hourly", "manual"]
         step_to(c, body, "save", {"selected": cron_id}, expect="question_done")
     job = yaml.safe_load((project / "orchestration/simple-demo-accounting.yml").read_text())
@@ -1259,10 +1290,7 @@ def test_schedule_options(project, provider, cron_id, cron):
 def _ask_and_schedule(c, playbook: str) -> dict:
     body = step_to(c, start_question(c), "continue", {"selected": [playbook]}, expect="plan_review")
     body = step_to(c, body, "build", expect="result")
-    body = step_to(c, body, "confirm", expect="schedule")
-    asked = body["step"]
-    step_to(c, body, "save", {"selected": "daily"}, expect="question_done")
-    return asked
+    return step_to(c, step_to(c, body, "confirm", expect="question_done"), "often", expect="schedule")["step"]
 
 
 def _job_spec(project):

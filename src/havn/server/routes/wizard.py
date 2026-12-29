@@ -87,6 +87,15 @@ def _check_id(session_id: str) -> None:
         raise HTTPException(404, "Session not found")
 
 
+def _without_yesterday(rt) -> bool:
+    """Whether any source has not been loaded since yesterday ended."""
+    from havn.engine.dashboards.windows import workspace_today
+    from havn.engine.wizard import yesterday
+
+    with rt.read_cursor() as cur:
+        return cur is not None and yesterday.missing(cur, rt.project_dir, workspace_today(rt.config())) is not None
+
+
 @router.post("/api/wizard/sessions")
 def create_session(body: CreateRequest, request: Request):
     _require_enabled()
@@ -136,6 +145,8 @@ def create_session(body: CreateRequest, request: Request):
         other = flow.kind in ("new_dashboard", "new_question")
         # A source made outside the simple view can be loaded from it, and no more: it is changed where it was made.
         known = project_sources(rt.project_dir) if flow.kind == "load_source" else connections(rt.project_dir)
+        if flow.kind == "load_source" and body.source is None and _without_yesterday(rt):
+            return _session_call(lambda: flows.create(rt, body.kind, user, _locale(body.locale), source=""))
         if flow.begin is None or other or body.source not in known:
             raise HTTPException(404, "Source not found")
     if body.dashboard is not None:

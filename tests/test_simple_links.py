@@ -127,6 +127,22 @@ def test_a_link_opens_nothing_that_took_the_answers_place(c, world):  # noqa: F8
     assert c.get(f"/api/simple/shared/{key}").status_code == 200
 
 
+def test_whoever_opens_a_dead_link_is_told_who_took_it_back(c, world):  # noqa: F811
+    admin = h(world, "admin")
+    plain, named = share(c, admin, "answer", SLUG), share(c, admin, "answer", SLUG, names=True)
+    assert c.get(f"/api/simple/shared/{plain}").status_code == 200
+    uses = c.get(f"/api/simple/answers/{SLUG}/uses", headers=admin).json()
+    assert uses["links"] >= 2 and uses["views"] >= 1
+    assert c.delete(f"/api/simple/answers/{SLUG}", headers=admin).status_code == 200
+    try:
+        told = [c.get(f"/api/simple/shared/{key}") for key in (plain, named)]
+        assert [r.status_code for r in told] == [410, 410]
+        assert told[0].json()["detail"]["by"] and "admin" not in told[0].json()["detail"]["by"].lower(), "no person's name where the link had none"
+    finally:
+        assert c.post(f"/api/simple/answers/{SLUG}/put-back", headers=admin).status_code == 200
+    assert c.get(f"/api/simple/shared/{plain}").status_code == 200, "and it works again when the answer is back"
+
+
 def test_names_are_found_where_the_two_copies_differ():
     own = {"title": "Nord AS best", "rows": [["Nord AS", 3], ["Øst", 2]], "caveat": "Nord AS is counted twice."}
     theirs = {"title": "Nord AS best", "rows": [["***", 3], ["***", 2]], "caveat": "Nord AS is counted twice."}

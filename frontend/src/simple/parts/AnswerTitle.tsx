@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useCopy } from "../context";
+import Button from "./Button";
 import GrowingName from "./GrowingName";
 import Heading from "./Heading";
 import More, { type MoreItem } from "./More";
@@ -25,6 +26,7 @@ export default function AnswerTitle({ title, shown, rename, items = [], button, 
   const own = useRef<HTMLButtonElement>(null);
   const again = button ?? own;
   const was = useRef(false);
+  const drop = useRef(false);
   // The field is gone, and the keyboard with it.
   useEffect(() => {
     if (was.current && !editing && document.activeElement === document.body) again.current?.focus();
@@ -35,7 +37,18 @@ export default function AnswerTitle({ title, shown, rename, items = [], button, 
     <div className="sv-titlerow">
       <Heading name={shown || title} hidden={editing} />
       {editing ? (
-        <GrowingName className="sv-title-input" label={t("answer.name")} name={title} maxLength={120} autoFocus save={(next) => rename?.(next)} done={() => setEditing(false)} />
+        <>
+          <GrowingName className="sv-title-input" label={t("answer.name")} name={title} maxLength={120} autoFocus marked drop={drop} save={(next) => rename?.(next)} done={() => setEditing(false)} />
+          <span className="sv-inline">
+            {/* Leaving the field saves it, and a press here leaves it. */}
+            <Button small onClick={() => setEditing(false)}>
+              {t("action.save")}
+            </Button>
+            <Button small kind="quiet" onPointerDown={() => (drop.current = true)} onClick={() => setEditing(false)}>
+              {t("action.cancel")}
+            </Button>
+          </span>
+        </>
       ) : (
         <>
           {children}

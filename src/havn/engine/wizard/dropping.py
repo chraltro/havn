@@ -60,6 +60,8 @@ def _amount(value: Any) -> Decimal | None:
     return Decimal(str(value)) if isinstance(value, (int, float, Decimal)) and not isinstance(value, bool) else None
 
 
+#: A dimension that several of what can be dropped are in.
+_GROUP = re.compile(r"group|gruppe|categor|kategori|type|brand|merke", re.IGNORECASE)
 #: The number the server adds itself: what is left when the shared costs are taken off too.
 AFTER = "after_shared_costs"
 
@@ -83,8 +85,12 @@ def fitted(plan: dict, locale: str, sources: SourceMap | None = None) -> dict:
     known = {**{n: str(e["name"]) for n, (_, e) in entries.items()}, **{m.lower(): m for m in metrics}}
     given = drop if isinstance(drop, dict) else {}
     saves, carries = (known.get(str(given.get(k) or "").lower()) for k in ("saves", "carries"))
-    if not saves or len(spec.get("dimensions") or []) != 1:
+    if not saves or not spec.get("dimensions"):
         return {**plan, "answer": {k: v for k, v in answer.items() if k != "drop"}}
+    if len(spec["dimensions"]) > 1:
+        plan = _by_one(plan)
+        answer = plan["answer"]
+        spec = answer["spec"]
     carries, after = None if carries == saves else carries, None
     drop = {"saves": saves, "carries": carries, "about": given["about"] if isinstance(given.get("about"), str) else None,
             **({"split": given["split"]} if carries and given.get("split") is not None else {})}
@@ -113,6 +119,34 @@ def fitted(plan: dict, locale: str, sources: SourceMap | None = None) -> dict:
         order = [f"{after} asc"]
     answer = {**answer, "spec": {**spec, "metrics": metrics, "order_by": order}, "drop": drop, **({"labels": labels} if labels is not None else {})}
     return {**plan, "answer": answer, "files": files}
+
+
+def _by_one(plan: dict) -> dict:
+    """``plan`` split by what can be dropped and by nothing else: a product, without the group it is in.
+
+    Where the rows behind a number are found by the others too, the plan is as it was, and is sent back.
+    """
+    answer = plan["answer"]
+    spec, drill = answer["spec"], plan.get("drill") or {}
+    dims = [str(d) for d in spec["dimensions"]]
+    kept = next((d for d in dims if not _GROUP.search(d)), dims[0])
+    gone = [d for d in dims if d != kept]
+
+    def without(sql: Any) -> Any:
+        for d in gone if isinstance(sql, str) else ():
+            is_it = rf"[\w.\"]+\s+(?:IS\s+NOT\s+DISTINCT\s+FROM|=)\s+\${re.escape(d)}\b"
+            sql = re.sub(rf"\s+AND\s+{is_it}|{is_it}\s+AND\s+", " ", sql, flags=re.IGNORECASE)
+        return sql
+
+    drill = {**drill, **({"sql": without(drill["sql"])} if "sql" in drill else {}),
+             **({"params": [p for p in drill["params"] if p not in gone]} if isinstance(drill.get("params"), list) else {}),
+             **({"also": [{**a, "sql": without(a["sql"])} if isinstance(a, dict) and a.get("sql") else a for a in drill["also"]]}
+                if isinstance(drill.get("also"), list) else {})}
+    read = " ".join(str(d.get("sql") or "") for d in [drill, *(a for a in drill.get("also") or [] if isinstance(a, dict))])
+    if any(re.search(rf"\${re.escape(d)}\b", read) for d in gone):
+        return plan
+    order = [o for o in spec.get("order_by") or [] if (str(o.get("field")) if isinstance(o, dict) else str(o).split(" ")[0]) not in gone]
+    return {**plan, "answer": {**answer, "spec": {**spec, "dimensions": [kept], "order_by": order}}, **({"drill": drill} if plan.get("drill") else {})}
 
 
 def _taken_off(sources: SourceMap | None, entry: dict, one: dict, other: dict) -> bool:
@@ -151,15 +185,6 @@ def _columns(entry: dict) -> set[str]:
     return set(columns_in(tree)) if tree is not None else set()
 
 
-def names_one(answer: dict, value: Any) -> bool:
-    """Whether ``value``, the first in the answer's order, is a loss to put a name on. The lowest of what all bring something in is none."""
-    drop, metrics = answer.get("drop"), (answer.get("spec") or {}).get("metrics") or [None]
-    if not isinstance(drop, dict) or str(drop.get("saves")).lower() != str(metrics[0]).lower():
-        return True
-    amount = _amount(value)
-    return amount is not None and amount < 0
-
-
 def asked(answer: dict, names: list[str]) -> int | None:
     """The place in ``names`` of the one thing the question is about, as it was written; None when it is about all of them."""
     drop = answer.get("drop")
@@ -180,86 +205,190 @@ def alike(answer: dict, columns: list[str], rows: list[list]) -> bool:
     return all(len({row[i] is None for i in at}) < 2 for row in rows)
 
 
-def said(answer: dict, columns: list[str], rows: list[list], names: dict[Any, str], locale: str) -> dict | None:
-    """``{"text", "short", "lead"}``: whether to drop it and what stays, the same without a list of names, and the name and number to stand largest.
-
-    ``rows`` are those of the answer in the period of the page, and ``names``
-    what a name is shown as when that is something else. ``lead`` is left out
-    where the answer's own order says it, and None where there is nobody to
-    name. None when the numbers do not say.
-    """
-    from havn.engine.wizard.copy import t
-    from havn.engine.wizard.figures import say
-    from havn.engine.wizard.splitting import costs
-
+def _found(answer: dict, columns: list[str], rows: list[list], names: dict[Any, str]) -> list[_Row]:
+    """The names with their numbers. Empty when the answer has no ``drop`` that can be read."""
     drop, spec = answer.get("drop"), answer.get("spec") or {}
     if not isinstance(drop, dict) or problems(drop, spec.get("metrics") or [], spec.get("dimensions") or []):
-        return None
+        return []
     at = {c.lower(): i for i, c in enumerate(columns)}
     try:
-        label, saves, first = at[spec["dimensions"][0].lower()], at[drop["saves"].lower()], at[str(spec["metrics"][0]).lower()]
+        label, saves = at[spec["dimensions"][0].lower()], at[drop["saves"].lower()]
         carries = at[drop["carries"].lower()] if drop.get("carries") else None
     except KeyError:
-        return None
-    found = [_Row(str(names.get(r[label], r[label])), amount, _amount(r[carries]) if carries is not None else None, _amount(r[first]))
-             for r in rows if r[label] is not None and (amount := _amount(r[saves])) is not None]
+        return []
+    return [_Row(str(names.get(r[label], r[label])), amount, _amount(r[carries]) if carries is not None else None, r[label])
+            for r in rows if r[label] is not None and (amount := _amount(r[saves])) is not None]
+
+
+def told(answer: dict, columns: list[str], rows: list[list], names: dict[Any, str], locale: str, *, count: int | None, most: int,
+         unit: str | None = None, behind: Any = None, stop: bool = False) -> dict | None:
+    """What :func:`openings.opening` says of an answer about losses: who loses and how much, whether to drop them, and why.
+
+    ``count`` is how many names the question asks for, else those that lose, at most ``most``. ``behind`` is an
+    :class:`openings.Behind`, which knows how many of each were sold and what each must cost. ``stop`` is whether the question is what to
+    drop, which gets its yes or no before anything else. None when the numbers do not say.
+    """
+    from havn.engine.wizard import pricing
+    from havn.engine.wizard.copy import t
+    from havn.engine.wizard.openings import SAME, amount, question
+    from havn.engine.wizard.splitting import costs
+
+    found = sorted(_found(answer, columns, rows, names), key=lambda f: f.left)
     if not found:
         return None
-
-    def money(value: Decimal) -> str:
-        return say(abs(value).quantize(Decimal(1)), "kr" if locale == "nb" else "NOK", locale) or ""
-
-    all_of_them, shared = everyone(answer, locale), costs(answer, locale)
     place = asked(answer, [f.name for f in found])
     one = found[place] if place is not None else None
-    losing = sorted((f for f in found if f.saves < 0), key=lambda f: f.saves)
-    worst = min(found, key=lambda f: f.saves)
-    paper = sorted((f for f in found if f.after is not None and f.after < 0), key=lambda f: f.after or 0)
-    # The answer is itself the result after the shared costs, or the loss, which is the same with the other sign.
-    own = saves != first and all(f.after is not None and f.first is not None and abs(abs(f.first) - abs(f.after)) < 1 for f in found)
+    losing = [f for f in found if f.left < 0]
+    shown = [one] if one else found[:count] if count else losing[:most] or found[:most]
+    others = [f for f in found if f not in shown]
+    unit = unit or ("kr" if locale == "nb" else "NOK")
+
+    def money(value: Decimal) -> str:
+        return amount(abs(value), unit, locale)
 
     def listed(rows: list[_Row]) -> str:
-        parts = [t("drop.with", locale, name=f.name, amount=money(f.after or Decimal(0))) for f in rows]
+        parts = [f.name.replace(" ", SAME) for f in rows]
         return parts[0] if len(parts) == 1 else t("drop.and", locale, first=", ".join(parts[:-1]), last=parts[-1])
 
-    def on_paper(rows: list[_Row], short: bool = False, what: str = shared) -> str:
-        key = "drop.paper_one" if len(rows) == 1 else "drop.paper_count" if short else "drop.paper_few" if len(rows) <= NAMED else "drop.paper_many"
-        text = t(key, locale, count=len(rows), name=rows[0].name, amount=money(rows[0].after or Decimal(0)), everyone=all_of_them, costs=what,
-                 names=listed(rows if len(rows) <= NAMED else rows[:3]))
-        return f"{text} " + (t("drop.stay_and_lose", locale, name=rows[0].name, amount=money(rows[0].saves)) if rows[0].saves > 0 else t("drop.stay", locale))
+    shared = costs(answer, locale)
+    # The long name of them all is for the explanation.
+    fixed = t("split.some", locale) if shared == t("split.costs", locale) else shared
+    sold_of = behind.sold() if behind else {}
+    dead, paper = [f for f in shown if f.saves < 0], [f for f in shown if f.saves >= 0 and f.left < 0]
+    top, goods = shown[0], everyone(answer, locale) == t("drop.goods", locale)
+    freight = _freight(answer, locale)
+    # What one of them must cost is told when it is asked about, also of one that earns money.
+    prices = behind.prices([f.key for f in shown if f.left < 0 or one], freight) if behind and (paper or one) else {}
 
-    def whole(short: bool) -> str:
-        if one:
-            return about_one(one)
-        if losing:
-            text = t("drop.some", locale, count=len(losing), total=len(found), name=worst.name, amount=money(worst.saves))
-            if rest := [f for f in paper if f not in losing]:
-                return f"{text} {on_paper(rest, short)}"
-            return f"{text} {t('drop.stay_whatever', locale, costs=shared[:1].upper() + shared[1:])}" if paper else text
+    def each_one(f: _Row) -> str | None:
+        """How many were sold, what one gives and what it carries, or the two amounts of all of them where nobody knows how many."""
+        units = _amount(sold_of.get(f.key))
+        if units and units > 0:
+            return per_unit(f, units, unit, fixed, freight, locale)
+        if f.carries is None or f.saves < 0:
+            return None
+        return t("open.all_but" if f.left < 0 else "open.all_and", locale, name=listed([f]), amount=money(f.saves),
+                 after=t("open.after_freight" if freight else "open.after_goods", locale), carried=money(f.carries), costs=fixed)
+
+    def detail(f: _Row) -> dict | None:
+        """What stands behind the name when it is pressed."""
+        price, line = prices.get(f.key), each_one(f)
+        lines = [line] if line else []
+        if price and price.must is None:
+            lines.append(t("open.rise_it" if goods else "open.rise", locale, percent=price.percent, name=listed([f])))
+        written = pricing.payload(price, unit, locale)
+        return {"lines": lines, "price": written} if lines or written else None
+
+    out: dict[str, Any] = {"rows": [{"label": f.name, "value": float(f.left), "text": amount(f.left, unit, locale), "detail": detail(f)} for f in shown],
+                           "rest": None, "first": None, "why": [],
+                           # What is taken off is said where the numbers stand, and not only behind them.
+                           "counted": t("open.counted", locale, costs=fixed) if any(f.carries for f in found) else None}
+    if others and not one:
+        minus = sum(f.left < 0 for f in others)
+        key = "open.more" if not losing else "open.plus" if not minus else "open.minus" if minus == len(others) else "open.both"
+        out["rest"] = t(key, locale, count=len(others), minus=minus, plus=len(others) - minus)
+
+    said: list[str] = []
+    if dead:
+        verdict = t("open.yes", locale) if not paper else t("open.yes_some", locale, names=listed(dead))
+        each, sold = dead[0], _amount(sold_of.get(dead[0].key))
+        if sold and sold > 0:
+            said.append(t("open.each_costs_it" if len(shown) == 1 else "open.each_costs", locale, name=listed([each]), amount=money(each.saves / sold)))
+        said.append(t("open.saves_one" if len(dead) == 1 else "open.saves", locale, count=len(dead), name=listed([each]), amount=money(sum((f.saves for f in dead), Decimal(0)))))
         if paper:
-            return on_paper(paper, short) if own else (
-                t("drop.none_before", locale, total=len(found), costs=shared) + " " + on_paper(paper, short, t("split.they", locale)))
-        return t("drop.none_after" if carries is not None else "drop.none", locale, total=len(found), name=worst.name, amount=money(worst.saves),
-                 everyone=all_of_them, costs=shared)
+            said.append(t("open.not_these", locale, names=listed(paper), costs=fixed))
+    else:
+        verdict = t("open.none_now" if paper and stop and len(shown) > 1 else "open.not_now" if paper else "open.no", locale)
+        if paper:
+            said.append(t("open.stay", locale, costs=fixed[:1].upper() + fixed[1:]))
+        less = sum((f.saves for f in shown), Decimal(0))
+        if less > 0:
+            who = listed([top]) if len(shown) == 1 else t("open.those", locale, count=in_words(len(shown), locale))
+            of = "open.short_of_them" if re.search(r",| og | and ", fixed) else "open.short_of_it"
+            said.append(t(of if paper else "open.without", locale, who=who, amount=money(less)))
+        if paper and len(shown) == 1 and (row := out["rows"][0]["detail"]):
+            # Where it is about one of them, what to do about it is said at once.
+            said += [row["price"]["said"]] if row["price"] else row["lines"][1:]
+    if not losing:
+        out["first"] = t("open.none", locale, total=len(found))
+        ask = t("open.ask_any", locale)
+    else:
+        ask = t("open.ask_one", locale, name=listed([top])) if len(shown) == 1 else t("open.ask", locale)
+    if stop and losing:
+        out.update(first=verdict, said=" ".join(said), asked=question(answer), ask=ask)
+    else:
+        out["said"] = " ".join([ask, verdict, *said])
 
-    def about_one(one: _Row) -> str:
-        text = t("drop.this_one" if one.saves < 0 else "drop.not_this_one", locale, name=one.name, amount=money(one.saves))
-        if one.saves >= 0 and one in paper:
-            return text + " " + t("drop.this_paper", locale, name=one.name, amount=money(one.after or Decimal(0)), everyone=all_of_them, costs=shared)
-        if one.carries:
-            return text + " " + t("drop.shared", locale, name=one.name, amount=money(one.carries))
-        return text
-
-    told = {"text": whole(False), "short": whole(True)}
-    if one:
-        return {**told, "lead": {"label": one.name, "value": one.first if one.first is not None else one.saves}}
-    if saves != first:
-        return told
-    return {**told, "lead": {"label": worst.name, "value": worst.saves} if worst.saves < 0 else None}
+    for row in out["rows"]:
+        behind_it = row["detail"] or {"lines": [], "price": None}
+        written = behind_it["price"]
+        if line := " ".join([*behind_it["lines"][:1], *([written["said"]] if written else [])]):
+            out["why"].append(line)
+    if prices:
+        first = [t("price.all_without_vat", locale)] if any(p.without_vat for p in prices.values()) else []
+        out["why"].append(" ".join([*first, t("open.rise_why" if not any(p.discount for p in prices.values()) else "open.rise_why_discount", locale, costs=fixed)]))
+    if carried := [f for f in found if f.carries is not None]:
+        if losing and all(f.saves >= 0 for f in carried):
+            out["why"].append(t("drop.none_before", locale, total=len(found), costs=shared))
+    return out
 
 
-#: So many that lose money are named with their amounts. Of more, the three that lose the most.
-NAMED = 4
+def in_words(count: int, locale: str) -> str:
+    """The number written out, and as a figure above ten."""
+    from havn.engine.wizard.figures import _NUMERALS
+
+    return next((w for w, n in _NUMERALS[locale].items() if n == count), str(count)) if 1 < count <= 10 else str(count)
+
+
+def per_unit(f: _Row, units: Decimal, unit: str, costs: str, freight: bool, locale: str) -> str:
+    """How many were sold, what each one gives, and what it carries of the shared costs."""
+    from havn.engine.wizard.copy import num, t
+    from havn.engine.wizard.openings import SAME, amount
+
+    each = amount(abs(f.saves / units), unit, locale)
+    text = t("open.sold", locale, name=f.name.replace(" ", SAME), units=num(units, locale))
+    after = t("open.after_freight" if freight else "open.after_goods", locale)
+    if f.carries is None or f.saves < 0:
+        return f"{text} {t('open.gives' if f.saves >= 0 else 'open.costs', locale, amount=each, after=after)}"
+    return f"{text} " + t("open.gives_but" if f.left < 0 else "open.gives_and", locale, amount=each, after=after, costs=costs,
+                         carried=amount(f.carries / units, unit, locale))
+
+
+def _freight(answer: dict, locale: str, labels: dict[str, str] | None = None) -> bool:
+    from havn.engine.wizard.copy import pick
+    from havn.engine.wizard.plan import column_labels
+
+    labels = column_labels(answer, locale) if labels is None else labels
+    said = f"{labels.get(str(answer['drop']['saves']).lower())} {pick(answer.get('caveat'), locale)}"
+    return bool(_FREIGHT.search(said))
+
+
+def labels(answer: dict, said: dict[str, str], locale: str) -> dict[str, str]:
+    """What the two amounts of an answer about losses are called, the same in every such answer: each says what is taken off.
+
+    ``said`` are the names the language model gave them. A number of what is lost, above 0, keeps its own.
+    """
+    from havn.engine.wizard.copy import t
+    from havn.engine.wizard.splitting import costs
+
+    drop, metrics = answer.get("drop"), [str(m).lower() for m in (answer.get("spec") or {}).get("metrics") or []]
+    if not isinstance(drop, dict) or not drop.get("saves") or not said:
+        return {}
+    saves, carries = str(drop["saves"]).lower(), str(drop.get("carries") or "").lower()
+    after = t("open.after_freight" if _freight(answer, locale, said) else "open.after_goods", locale)
+    out = {saves: t("label.earned", locale, after=after)}
+    shared = costs(answer, locale)
+    fixed = t("split.some", locale) if shared == t("split.costs", locale) else shared
+    if carries:
+        out[carries] = t("label.carried", locale, costs=fixed)
+    left = [m for m in metrics if m not in (saves, carries)]
+    if carries and len(left) == 1 and not _LOST.search(f"{left[0]} {said.get(left[0], '')}"):
+        out[left[0]] = t("label.earned_after", locale, costs=fixed)
+    return {k: v for k, v in out.items() if k in said}
+
+
+_FREIGHT = re.compile(r"frakt|freight|shipping", re.IGNORECASE)
+_LOST = re.compile(r"\btap|taper|loss|lose", re.IGNORECASE)
 
 
 @dataclass
@@ -267,9 +396,10 @@ class _Row:
     name: str
     saves: Decimal
     carries: Decimal | None
-    #: The answer's first number, which stands beside the name.
-    first: Decimal | None
+    #: The name as it is in the data.
+    key: Any
 
     @property
-    def after(self) -> Decimal | None:
-        return self.saves - self.carries if self.carries is not None else None
+    def left(self) -> Decimal:
+        """What is left when its part of the shared costs is taken off too."""
+        return self.saves - (self.carries or 0)

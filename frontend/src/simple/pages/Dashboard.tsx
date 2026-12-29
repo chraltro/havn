@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { simple, StatusError } from "../api";
 import { dashboardPath } from "../../navigation";
 import { useCopy, useEngineerLink } from "../context";
@@ -6,6 +6,7 @@ import {
   chosenPeriod,
   choosePeriod,
   forgetPeriod,
+  itsOwnPeriods,
   dashboardKey,
   dropOthers,
   dashboards,
@@ -30,6 +31,7 @@ import Link from "../parts/Link";
 import Logo from "../parts/Logo";
 import LoadState from "../parts/LoadState";
 import More from "../parts/More";
+import ShowSomebody from "../parts/ShowSomebody";
 import Moved from "../parts/Moved";
 import OneName from "../parts/OneName";
 import Samples from "../parts/Samples";
@@ -130,7 +132,7 @@ export default function Dashboard({ id }: { id: string }) {
   }, [asking]);
   const [dating, setDating] = useState(false);
   const [starting, setStarting] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<ReactNode>(null);
   const [said, setSaid] = useState("");
   const added = useRef<string | null>(null);
 
@@ -138,6 +140,7 @@ export default function Dashboard({ id }: { id: string }) {
   const narrow = useNarrow();
   const [typing, setTyping] = useState(false);
   const empty = data?.tiles.length === 0;
+  const eachItsOwn = !!data && itsOwnPeriods(data, chosenPeriod(id));
   const edit = !!data?.can.change && (editing || empty);
   // Filling it is more than one answer: it stays open for the next until Done.
   useEffect(() => {
@@ -251,10 +254,11 @@ export default function Dashboard({ id }: { id: string }) {
 
   if (!data) return <LoadState failure={failure} retry={reload} />;
 
-  const pick = async (next: string) => {
-    setChosen(next);
+  const pick = async (next: string | null) => {
+    const usual = next === null || (next === data.usual_period && !data.own_periods);
+    setChosen(next ?? data.usual_period ?? null);
     setWaiting(true);
-    if (edit || next === data.usual_period) {
+    if (edit || usual) {
       // The dashboard's own, for everybody who has not chosen one.
       period.current = null;
       forgetPeriod(id);
@@ -262,7 +266,7 @@ export default function Dashboard({ id }: { id: string }) {
       period.current = next;
       choosePeriod(id, next);
     }
-    if (edit && next !== data.usual_period) {
+    if (edit && !usual) {
       await save(null, () => dashboards.change(id, { period: next }, locale), true);
       setWaiting(false);
       return;
@@ -430,15 +434,13 @@ export default function Dashboard({ id }: { id: string }) {
         )}
         <p className="sv-period sv-printonly">{t("print.on", { period: shownFor(data.period), date: dateText(locale, new Date().toLocaleDateString("sv-SE")) })}</p>
         <div className="sv-dash-tools">
-          {!empty && <PeriodPicker period={data.period} chosen={waiting && chosen ? chosen : data.period.id} onPick={pick} />}
+          {!empty && <PeriodPicker period={data.period} chosen={waiting && chosen ? chosen : data.period.id} own={eachItsOwn} onPick={pick} />}
           {data.can.share && !empty && !edit && (
-            <Link className="sv-textlink sv-small" href={`/simple/share?dashboard=${encodeURIComponent(id)}`}>
-              {t("action.share")}
-            </Link>
+            <ShowSomebody as="link" kind="dashboard" about={id} title={data.title} say={setNote} />
           )}
           {more}
         </div>
-        {!empty && !edit && !waiting && <OwnChoice period={data.period} usual={data.usual_period} onPick={pick} />}
+        {!empty && !edit && !waiting && !eachItsOwn && <OwnChoice period={data.period} usual={data.usual_period} mine={data.own_periods && !!chosenPeriod(id)} onPick={pick} onBack={() => pick(null)} />}
         {edit && (
           <p className="sv-small">
             {t("dash.name_hint")} {!empty && t("period.for_all")}
@@ -460,11 +462,6 @@ export default function Dashboard({ id }: { id: string }) {
           </Disclosure>
         )}
       </div>
-      {!edit && !empty && (
-        <div className="sv-wide sv-noprint">
-          <Moved answers={[...new Set(data.tiles.flatMap((x) => x.answer ?? []))]} updates={updates} />
-        </div>
-      )}
       {empty && <p className="sv-lead">{t(edit ? "dash.empty" : "dash.empty_reader")}</p>}
       <div className="sv-wide" aria-busy={waiting} data-waiting={waiting ? "" : undefined}>
         {edit && changeBox}
@@ -474,6 +471,11 @@ export default function Dashboard({ id }: { id: string }) {
           </TileGrid>
         </div>
         {checked && <p className="sv-front-checked sv-small">{checked}</p>}
+        {!edit && !empty && (
+          <div className="sv-noprint sv-moved">
+            <Moved answers={[...new Set(data.tiles.flatMap((x) => x.answer ?? []))]} updates={updates} />
+          </div>
+        )}
         {begins && <p className="sv-small">{t("front.begins", { month: named(locale, begins, "month") })}</p>}
         <Samples names={data.samples} />
         {!edit && <OneName names={data.names} />}

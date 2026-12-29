@@ -12,6 +12,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import yaml
+
 from havn.engine.wizard import answers, library, warehouse
 from havn.engine.wizard.disconnect import _strip_jobs, _wizard_texts, digest
 
@@ -45,13 +47,13 @@ def _names(words: str, text: str) -> bool:
     return re.search(rf"(?<![\w]){re.escape(words)}(?![\w])", text) is not None
 
 
-def plan(conn, project_dir: Path, config, slug: str) -> Unused:
-    """What only the answer ``slug`` uses."""
+def plan(conn, project_dir: Path, config, slug: str, file: str | None = None) -> Unused:
+    """What only the answer ``slug`` uses. ``file`` is its text, when it is deleted already."""
     from havn.engine.orchestration import discover_jobs
     from havn.engine.semantic import load_metrics
     from havn.engine.transform.discovery import discover_all_models
 
-    answer = answers.load_answer(project_dir, slug)
+    answer = (yaml.safe_load(file) or {}) if file is not None else answers.load_answer(project_dir, slug)
     models = {m.full_name.lower(): m for m in discover_all_models(project_dir, config)}
     rel = {n: Path(m.path).resolve().relative_to(project_dir.resolve()).as_posix() for n, m in models.items()}
     reads = {n: {d.lower() for d in m.depends_on} for n, m in models.items()}

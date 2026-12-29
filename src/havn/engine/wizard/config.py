@@ -29,6 +29,7 @@ without these sections loads and the simple view is simply off.
 from __future__ import annotations
 
 import dataclasses
+import os
 from dataclasses import dataclass
 from typing import Any
 
@@ -170,7 +171,10 @@ def provider_name(config: Any) -> dict:
     import shutil
 
     names = {"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI"}
-    return {"provider": "agent", "name": names[ai.agent], "ready": shutil.which(ai.agent) is not None}
+    # Claude Code is started without a key, so it is always its own sign-in. The other two take one they find.
+    keyed = {"codex": "OPENAI_API_KEY", "gemini": "GEMINI_API_KEY"}.get(ai.agent)
+    return {"provider": "agent", "name": names[ai.agent], "ready": shutil.which(ai.agent) is not None,
+            "own_sign_in": not (keyed and os.environ.get(keyed))}
 
 
 def provider_for(tier: str, config: Any, wizard: WizardConfig | None = None):

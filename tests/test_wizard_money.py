@@ -29,16 +29,18 @@ def metric(measure: str, name: str = "m") -> MetricDef:
     ("SUM(amount_usd)", None, False),
     ("SUM(amount)", "Antall fakturaer", False),
     ("SUM(something)", None, False),
+    ("SUM(freight)", None, True),
+    ("SUM(frakt)", None, True),
 ])
 def test_an_amount_is_told_from_what_is_counted(measure, label, said):
     assert money.is_money(metric(measure), label, "NOK") is said
 
 
-def test_the_currency_stands_after_an_amount_and_nothing_after_a_count():
+def test_the_currency_stands_after_an_amount_and_pieces_after_what_was_sold():
     metrics = {"sales": metric("SUM(revenue)", "sales"), "sold": metric("SUM(units_sold)", "sold"), "days": metric("SUM(cost)", "days")}
     answer = {"spec": {"metrics": ["sales", "sold", "days"]}, "units": {"days": {"nb": "tusen kr", "en": "thousand kr"}},
               "labels": {"nb": {"sales": "Salg (kr)"}}}
-    assert money.units(answer, metrics, "nb", "NOK") == {"sales": "kr", "sold": None, "days": "tusen kr"}
+    assert money.units(answer, metrics, "nb", "NOK") == {"sales": "kr", "sold": "stk", "days": "tusen kr"}
     assert money.units(answer, metrics, "nb", "EUR")["sales"] == "EUR"
     assert money.units(answer, metrics, "nb", None)["sales"] is None, "no currency is better than a wrong one"
     assert money.named("Salg (kr)", "kr") == "Salg" and money.named("Salg (kr)", None) == "Salg (kr)"

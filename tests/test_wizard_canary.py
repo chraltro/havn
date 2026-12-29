@@ -143,8 +143,7 @@ def test_nothing_hidden_or_secret_leaves(project, provider, fake_source, caplog,
         assert {ch["status"] for ch in body["step"]["props"]["checks"]} == {"pass"}
         # The reader gets the hidden name back in the text; the model wrote it without having seen it.
         assert body["step"]["props"]["explanation"]["text"].startswith(CANARY)
-        body = step_to(c, body, "confirm", expect="schedule")
-        step_to(c, body, "save", {"selected": "daily"}, expect="question_done")
+        step_to(c, body, "confirm", expect="question_done")
         slug = next((project / "simple/answers").glob("*.yml")).stem
         fake.queues["plan_report"][0]["items"][0]["id"] = f"answer:{slug}"
         body = c.post("/api/wizard/sessions", json={"kind": "new_report", "locale": "en"}).json()

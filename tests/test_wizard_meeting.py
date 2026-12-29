@@ -217,9 +217,11 @@ def test_an_answer_about_what_to_drop_says_it_over_its_table(shop):
     answer(project, "kept", "kept", grain=None, dims=("product",), spec={"metrics": ["kept", "shared"], "order_by": ["kept asc"]}, drop=drop)
     answer(project, "loss", "loss", grain=None, dims=("product",), spec={"metrics": ["loss", "kept", "shared"], "order_by": ["loss desc"]}, drop=drop)
     kept, loss = one(shop, "kept", "month:2026-11"), one(shop, "loss", "month:2026-11")
-    assert not kept["asks_which"] and kept["said"].startswith("None of the 2 loses money before wages and rent")
-    assert loss["asks_which"] and loss["table"]["rows"][0][:2] == ["Drill", 100]
-    assert loss["said"].replace("\u00a0", " ").startswith("Drill loses 100 NOK when wages and rent are divided")
+    for s in (kept, loss):
+        assert [(r["label"], r["value"]) for r in s["opening"]["rows"]] == [("Drill", -100)]
+        assert "None of the 2 loses money before wages and rent" in " ".join(s["opening"]["why"])
+        assert "Not now. Wages and rent must be paid either way." in s["opening"]["said"]
+    assert loss["table"]["rows"][0][:2] == ["Drill", 100]
 
 
 def test_the_table_is_cut_and_says_how_many_rows_there_are(shop):

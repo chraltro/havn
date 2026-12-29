@@ -333,7 +333,8 @@ def test_links_expire_and_are_revoked(c, team):
     r = c.delete(f"/api/simple/reports/{rid}/links/{link['id']}", headers=ed)
     assert r.json()["link"]["status"] == "revoked"
     gone = c.get(f"/api/simple/shared/{key}")
-    assert gone.status_code == 410 and "shop" not in gone.text and gone.headers["cache-control"] == "no-store"
+    title = c.get(f"/api/simple/shared/{other}").json()["title"]
+    assert gone.status_code == 410 and title not in gone.text and gone.headers["cache-control"] == "no-store"
     assert c.get(f"/api/simple/shared/{other}").status_code == 200
     _get_shared_conn().cursor().execute(
         "UPDATE _havn.meeting_report_links SET expires_at = ? WHERE token_hint = ?",

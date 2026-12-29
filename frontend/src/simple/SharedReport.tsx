@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import Waiting from "../Waiting";
 import { useAgain } from "./useAgain";
 import { BarContext, LocaleContext, useCopy } from "./context";
 import { useCopiedNumbers } from "./copiedNumbers";
@@ -7,7 +8,7 @@ import ActionBar from "./parts/ActionBar";
 import Button from "./parts/Button";
 import Heading from "./parts/Heading";
 import SharedBody, { type Shared } from "./parts/SharedBody";
-import type { StringId } from "./strings";
+import { tr, type StringId } from "./strings";
 import { useTextSizes, useZoom } from "./textSize";
 import type { Locale } from "./types";
 import "./simple.css";
@@ -22,8 +23,15 @@ const REFUSED: Record<number, { title: StringId; text?: StringId; again?: boolea
 const OWN: Locale = /^(nb|nn|no|da|sv)\b/i.test(navigator.language) ? "nb" : "en";
 const FAILED = { title: "state.load_failed_title", text: "state.load_failed", again: true } as const;
 
-function Refused({ status, retry }: { status: number; retry: () => void }) {
+function Refused({ status, by, retry }: { status: number; by: string | null; retry: () => void }) {
   const { t } = useCopy();
+  if (status === 410 && by)
+    return (
+      <div className="sv-page">
+        <Heading name={t("shared.taken")} />
+        <p className="sv-lead">{t("shared.taken_text", { by })}</p>
+      </div>
+    );
   const said = REFUSED[status] ?? FAILED;
   return (
     <div className="sv-page">
@@ -49,16 +57,16 @@ function Page({ page, file }: { page: Opened; file: string }) {
     <div className="sv-page">
       <SharedBody page={page} />
       {page.starred && <p className="sv-small sv-starred">{t("shared.starred")}</p>}
-      <ActionBar left={page.expires_at ? <span>{t("shared.until", { date: dateText(locale, page.expires_at) })}</span> : undefined}>
+      {/* The numbers are what the reader came for: what can be done with them stands after them, and not over them. */}
+      <div className="sv-shared-end sv-noprint">
+        {page.expires_at && <span className="sv-small">{t("shared.until", { date: dateText(locale, page.expires_at) })}</span>}
         {page.kind === "report" && (
           <a className="sv-btn sv-btn-secondary" href={file} download>
             {t("report.excel")}
           </a>
         )}
-        <Button kind="primary" onClick={() => window.print()}>
-          {t("report.print")}
-        </Button>
-      </ActionBar>
+        <Button onClick={() => window.print()}>{t("report.print")}</Button>
+      </div>
     </div>
   );
 }
@@ -71,11 +79,15 @@ function Page({ page, file }: { page: Opened; file: string }) {
 export default function SharedReport({ shareKey }: { shareKey: string }) {
   const [report, setReport] = useState<Opened | null>(null);
   const [refused, setRefused] = useState<number | null>(null);
+  /** Who took the link back. */
+  const [by, setBy] = useState<string | null>(null);
   const [bar, setBar] = useState<HTMLElement | null>(null);
   const load = useCallback(() => {
     fetch(`/api/simple/shared/${encodeURIComponent(shareKey)}?locale=${OWN}`, { credentials: "omit", cache: "no-store" }).then(
       async (res) => {
-        if (res.ok) setReport(await res.json());
+        const got = await res.json().catch(() => null);
+        if (res.ok) setReport(got);
+        else setBy(got?.detail?.by ?? null);
         setRefused(res.ok ? null : res.status);
       },
       () => setRefused(0),
@@ -102,7 +114,7 @@ export default function SharedReport({ shareKey }: { shareKey: string }) {
     <LocaleContext.Provider value={locale}>
       <div className="sv sv-shared">
         <BarContext.Provider value={bar}>
-          <main>{bar && (report ? <Page page={report} file={`/api/simple/shared/${encodeURIComponent(shareKey)}/excel`} /> : refused !== null && <Refused status={refused} retry={load} />)}</main>
+          <main>{bar && (report ? <Page page={report} file={`/api/simple/shared/${encodeURIComponent(shareKey)}/excel`} /> : refused === null ? <Waiting label={tr(locale, "state.loading")} lines={6} /> : <Refused status={refused} by={by} retry={load} />)}</main>
         </BarContext.Provider>
         <div className="sv-bar" ref={setBar} />
       </div>

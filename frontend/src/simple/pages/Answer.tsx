@@ -11,18 +11,24 @@ import Deleting from "../parts/Deleting";
 import AnswerTitle from "../parts/AnswerTitle";
 import { useWriting } from "../parts/Explanation";
 import FollowUp from "../parts/FollowUp";
-import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
+import Morning from "../parts/Morning";
 import Moved from "../parts/Moved";
 import { saidOnCard, type Opened } from "../parts/pressed";
+import Over from "../parts/Over";
+import Reply from "../parts/Reply";
+import ShowSomebody from "../parts/ShowSomebody";
+import Logo from "../parts/Logo";
 import ResultView from "../parts/ResultView";
 import { listed, samplesText } from "../parts/Samples";
+import { doLater } from "../later";
 import { navigate } from "../route";
 import { useZoom } from "../textSize";
-import type { Answer as AnswerData, AnswerUses, DrillParams } from "../types";
+import type { Answer as AnswerData, AnswerUses, DrillParams, ReplyTo } from "../types";
 import { answerKey } from "../seen";
 import { useLoad } from "./useLoad";
 import { useProgress } from "./useProgress";
+import { useStart } from "./useStart";
 
 export default function Answer({ slug }: { slug: string }) {
   useZoom();
@@ -30,7 +36,11 @@ export default function Answer({ slug }: { slug: string }) {
   // What an administrator asked to see is for this page only: it is not kept with what the page remembers.
   const [revealed, setRevealed] = useState<AnswerData | null>(null);
   useEffect(() => setRevealed(null), [slug, locale]);
-  const { data, setData, failure, reload } = useLoad<AnswerData>(() => simple.getAnswer(slug, locale), [slug, locale], () => answerKey(slug, locale));
+  const { data: own, setData, failure, reload } = useLoad<AnswerData>(() => simple.getAnswer(slug, locale), [slug, locale], () => answerKey(slug, locale));
+  /** The stretch of time the reader has picked, when it is not the answer's own. The address has it, for a reload and for the way back. */
+  const [time, setTime] = useState(() => new URLSearchParams(window.location.search).get("time"));
+  const [over, setOver] = useState<AnswerData | null>(null);
+  const data = own && over && time ? { ...own, ...over, answer: { ...over.answer, title: own.answer.title }, checks: own.checks, checked_at: own.checked_at, stale: own.stale, against: own.against, refresh: own.refresh } : own;
   const [busy, setBusy] = useState<"check" | "refresh" | "delete" | "form" | null>(null);
   // Kept from the start: a panel that opens puts a step of its own in the history.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -47,13 +57,47 @@ export default function Answer({ slug }: { slug: string }) {
   }, [asking, slug]);
   const [note, setNote] = useState<ReactNode>(null);
   const [wording, setWording] = useState(false);
+  const [mailing, setMailing] = useState(false);
+  /** The box to ask in stands under the title, where somebody pressed for it, and else under the answer. */
+  const [asksAtTop, setAsksAtTop] = useState(false);
+  const [reply, setReply] = useState<ReplyTo | null>(null);
+  const { start: again, starting, problem: refused } = useStart(null);
+  useEffect(() => {
+    setReply(null);
+    setAsksAtTop(false);
+    setTime(new URLSearchParams(window.location.search).get("time"));
+  }, [slug]);
   /** When somebody pressed for the checks here, which else look the same as before. */
   const [checkedAt, setCheckedAt] = useState<string | null>(null);
   /** The answer whose form was changed here just now. */
   const [formed, setFormed] = useState<string | null>(null);
   const deleteLink = useRef<HTMLButtonElement>(null);
   const text = useWriting(slug, reload);
-  const loadDrill = useCallback((params: DrillParams, skip?: number, of?: string) => simple.drill(slug, params, locale, !!revealed, skip, of), [slug, locale, revealed]);
+  const loadDrill = useCallback((params: DrillParams, skip?: number, of?: string) => simple.drill(slug, params, locale, !!revealed, skip, of, time), [slug, locale, revealed, time]);
+  const loaded = own?.freshness.last_built_at;
+  useEffect(() => {
+    if (!time) return setOver(null);
+    let gone = false;
+    simple.getAnswer(slug, locale, false, time).then(
+      (got) => !gone && setOver(got),
+      (e) => {
+        if (gone) return;
+        setTime(null);
+        setNote(why(e));
+      },
+    );
+    return () => {
+      gone = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug, locale, time, loaded]);
+  const pickTime = (id: string) => {
+    const to = id === own?.time?.id ? null : id;
+    setNote(null);
+    setRevealed(null);
+    setTime(to);
+    window.history.replaceState(window.history.state, "", window.location.pathname + (to ? `?time=${to}` : ""));
+  };
   const running = !!data?.refresh.running;
   const runFailed = !!data?.refresh.failed;
 
@@ -126,7 +170,8 @@ export default function Answer({ slug }: { slug: string }) {
     setBusy("delete");
     try {
       await simple.remove(slug, all);
-      navigate("/simple", { replace: true });
+      if (all) doLater(`rest ${slug}`, () => void simple.removeRest(slug).catch(() => null));
+      navigate("/simple", { replace: true, state: { deleted: slug, title: data.answer.title, whole: all } });
     } catch (e) {
       setNote(why(e));
       setBusy(null);
@@ -160,7 +205,7 @@ export default function Answer({ slug }: { slug: string }) {
   const reveal = async () => {
     setNote(null);
     try {
-      setRevealed(await simple.getAnswer(slug, locale, true));
+      setRevealed(await simple.getAnswer(slug, locale, true, time));
     } catch (e) {
       setNote(why(e));
     }
@@ -181,22 +226,55 @@ export default function Answer({ slug }: { slug: string }) {
   };
 
   const { answer, can } = data;
+  const followUp = (
+    <FollowUp
+      slug={slug}
+      disabled={busy === "delete"}
+      onText={setTyping}
+      autoFocus={asksAtTop}
+      time={time}
+      onTime={(id) => {
+        pickTime(id);
+        setAsksAtTop(false);
+        window.scrollTo({ top: 0 });
+      }}
+      onReply={(got) => {
+        setReply(got);
+        if (got) {
+          setAsksAtTop(false);
+          window.scrollTo({ top: 0 });
+        }
+      }}
+    />
+  );
   const worn = from?.worn;
   const dressed = (h: AnswerData["headline"]) => (h && worn?.colours ? { ...h, look: { ...h.look, ...worn.colours } } : h);
   const off = busy !== null || running;
   return (
-    <div className="sv-page">
+    <div className="sv-page sv-one-answer">
+      <div className="sv-from sv-printonly">
+        <Logo />
+        {data.company && <p>{data.company}</p>}
+      </div>
       <AnswerTitle
         title={answer.title}
         shown={worn?.title}
         rename={can.rename ? rename : undefined}
+        children={
+          <>
+            <Over time={data.time} pick={pickTime} />
+            {can.ask && !asksAtTop && (
+              <button type="button" className="sv-textlink sv-small sv-noprint" onClick={() => setAsksAtTop(true)}>
+                {t("follow.ask")}
+              </button>
+            )}
+          </>
+        }
         button={deleteLink}
-        children={can.share && <Link className="sv-textlink sv-small sv-noprint" href={`/simple/share?answer=${encodeURIComponent(slug)}`}>{t("action.share")}</Link>}
-        items={[can.rename && !!data.headline && !data.headline.impossible && { label: t("explain.edit"), onPick: () => setWording(true) }, { label: t("report.print"), onPick: () => window.print() }, can.delete && !off && { label: t("answer.delete"), danger: true, onPick: () => setAsking(true) }]}
+        items={[can.rename && !!data.headline && !data.headline.impossible && { label: t("explain.edit"), onPick: () => setWording(true) }, can.share && { label: t("show.with"), onPick: () => navigate(`/simple/share?answer=${encodeURIComponent(slug)}${time ? `&time=${time}` : ""}`) }, can.rename && { label: t("morning.ask"), onPick: () => setMailing(true) }, { label: t("report.print"), onPick: () => window.print() }, can.delete && !off && { label: t("answer.delete"), danger: true, onPick: () => setAsking(true) }]}
       />
-      <div className="sv-noprint">
-        <Moved answers={[slug]} updates={updates} />
-      </div>
+      {asksAtTop && can.ask && followUp}
+      {reply && <Reply to={reply} change={can.ask ? () => again("new_question", { answer: slug, ask: { text: reply.asked } }) : undefined} disabled={starting} />}
       <article className="sv-panel">
         <ResultView
           title={answer.title}
@@ -261,11 +339,14 @@ export default function Answer({ slug }: { slug: string }) {
           loadDrill={loadDrill}
         />
       </article>
-      {can.ask && <FollowUp slug={slug} disabled={busy === "delete"} onText={setTyping} />}
+      <div className="sv-noprint sv-moved">
+        <Moved answers={[slug]} updates={updates} />
+      </div>
+      {can.ask && !asksAtTop && followUp}
       {asking ? (
         <ActionBar note={note ?? undefined} left={
             <Deleting
-              text={[t(uses?.tables.length ? "answer.delete_short" : "answer.delete_ask"), !!on.length && t("answer.delete_on", { names: listed(t, on) })].filter(Boolean).join(" ")}
+              text={[t(uses?.tables.length ? "answer.delete_short" : "answer.delete_ask"), !!on.length && t("answer.delete_on", { names: listed(t, on) }), !!uses?.links && t("answer.delete_links", { links: uses.links, views: uses.views ?? 0 })].filter(Boolean).join(" ")}
               more={!!uses?.tables.length && t(uses.jobs ? "answer.delete_all_jobs" : "answer.delete_all")}
               on={all}
               change={setAll}
@@ -278,12 +359,21 @@ export default function Answer({ slug }: { slug: string }) {
             {t("answer.delete")}
           </Button>
         </ActionBar>
+      ) : mailing ? (
+        <Morning
+          slug={slug}
+          close={(said) => {
+            setMailing(false);
+            setNote(said ?? null);
+          }}
+        />
       ) : (
         <ActionBar
-          note={note ?? (text.failed ? t("explain.failed") : undefined)}
+          note={note ?? refused ?? (text.failed ? t("explain.failed") : undefined)}
           left={<span role="status">{running && t("answer.refreshing")}</span>}
         >
-          <AddToDashboard slug={slug} disabled={off} quiet={typing} say={setNote} />
+          <AddToDashboard slug={slug} disabled={off} quiet={typing || can.share} say={setNote} />
+          {can.share && <ShowSomebody kind="answer" about={slug} title={answer.title} time={time} disabled={off} quiet={typing} say={setNote} />}
         </ActionBar>
       )}
     </div>

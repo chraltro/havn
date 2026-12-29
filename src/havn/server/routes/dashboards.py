@@ -263,7 +263,8 @@ def _kept_under(run) -> str | None:
     if not remembered.enabled():
         return None
     return remembered.key_for(run.conn, _get_project_dir(), run.identity, "widgets", run.identity.cache_key(),
-                              run.dashboard["id"], run.filters, run.clicks, run.parameters, run.period_id, run.locale, run.today)
+                              run.dashboard["id"], run.filters, run.clicks, run.parameters, run.period_id, run.picked_period,
+                              run.locale, run.today)
 
 
 def _kept_result(run, widget: dict, under: str | None, *, fresh: bool = False, timeout: int | None = None) -> dict:

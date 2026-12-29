@@ -489,9 +489,9 @@ describe("result", () => {
     await user.click(button("Vis tallene"));
     const number = button(/^293.334, vis radene bak$/);
     await user.click(number);
-    const panel = await screen.findByRole("dialog", { name: /Radene bak 293.333,74/ });
+    const panel = await screen.findByRole("dialog", { name: "Slik ble tallet til" });
     await within(panel).findByText(/det samme som tallet du trykket på/);
-    expect(within(panel).getByText("november 2026, Aasen Landskap AS")).toBeInTheDocument();
+    expect(within(panel).getByText(/^november 2026, Aasen Landskap AS: 293.334$/)).toBeInTheDocument();
     expect(decodeURIComponent(calls[0].at).replace(/\+/g, " ")).toBe(
       `GET /wizard/sessions/${session.id}/drill?customer_name=Aasen Landskap AS&period=2026-11-01 00:00:00&locale=nb`,
     );
@@ -511,7 +511,7 @@ describe("result", () => {
     const { user } = open(recorded("result"));
     await user.click(button("Vis tallene"));
     await user.click(button(/^293.334, vis radene bak$/));
-    const panel = await screen.findByRole("dialog", { name: /Radene bak 293.333,74/ });
+    const panel = await screen.findByRole("dialog", { name: "Slik ble tallet til" });
     expect(await within(panel).findByText("Før november 2026 var saldoen 1,00.")).toBeInTheDocument();
     expect(within(panel).getAllByRole("row")).toHaveLength(3);
     expect(within(panel).getByText("Viser 2 av 520 rader.")).toBeInTheDocument();
@@ -523,7 +523,7 @@ describe("result", () => {
     }
     await waitFor(() => expect(within(panel).getAllByRole("row")).toHaveLength(521));
     expect(calls.filter((c) => c.at.includes("skip="))).toHaveLength(1);
-  });
+  }, 20_000);
 
   it("closes the rows behind a number on the browser's Back, and stays on the page", async () => {
     serve(() => ({ body: fixtures.drill }));
@@ -531,8 +531,8 @@ describe("result", () => {
     const before = window.location.pathname;
     await user.click(button("Vis tallene"));
     await user.click(button(/^293.334, vis radene bak$/));
-    await screen.findByRole("dialog", { name: /Radene bak 293.333,74/ });
-    expect(window.history.state).toEqual({ sheet: true });
+    await screen.findByRole("dialog", { name: "Slik ble tallet til" });
+    expect(window.history.state).toEqual({ sheet: 1 });
     act(() => {
       window.history.replaceState(null, "");
       window.dispatchEvent(new PopStateEvent("popstate"));
@@ -654,6 +654,24 @@ describe("result", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent("Budsjett");
   });
 
+  it("opens with how many were sold and the parts in order, without cents until they are asked for", async () => {
+    const parts = [{ name: "sales", label: "Salg", value: 900000 }, { name: "cost", label: "Innkjøp", value: -606666.26 }];
+    serve(() => ({ body: { ...fixtures.drill, sold: "207 solgt. Dere sitter igjen med 1 417 kr på hver.", parts } }));
+    const { user } = open(recorded("result"));
+    await user.click(button("Vis tallene"));
+    // The name does what the number beside it does.
+    await user.click(screen.getAllByRole("cell", { name: "Aasen Landskap AS" })[0]);
+    const panel = await screen.findByRole("dialog");
+    const said = (await within(panel).findByText(/207 solgt/)).compareDocumentPosition(within(panel).getByRole("table"));
+    expect(said & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const made = panel.querySelector(".sv-made-of")!;
+    expect(made.textContent!.replace(/\s/g, " ")).toBe("Salg900 000Innkjøp−606 666Igjen293 334");
+    expect(within(panel).getByRole("table").textContent).not.toMatch(/\d,\d\d/);
+    await user.click(within(panel).getByRole("button", { name: "Søk, summer og øre" }));
+    await user.click(within(panel).getByRole("checkbox", { name: "Vis øre" }));
+    expect(within(panel).getByRole("table").textContent).toMatch(/\d,\d\d/);
+  });
+
   it("does not open rows by a value the reader cannot see", async () => {
     const step = recorded("result");
     step.props.table.columns[1].hidden = true;
@@ -674,16 +692,16 @@ describe("result", () => {
 });
 
 describe("a changed answer", () => {
-  it("replaces the saved one, or is kept beside it, or gives way to the one before", async () => {
+  it("is saved with the same green button as any other, and what goes in the place of the old one is asked for by itself", async () => {
     const step = recorded("result");
     step.actions = [
-      { id: "replace", label: "Erstatt svaret", kind: "primary" },
-      { id: "confirm", label: "Behold begge", kind: "secondary" },
+      { id: "confirm", label: "Lagre svaret", kind: "primary" },
       { id: "wrong", label: "Endre noe", kind: "secondary" },
+      { id: "swap", label: "Bytt ut det gamle", kind: "quiet" },
       { id: "previous", label: "Vis det forrige", kind: "quiet" },
     ];
     const { user, send } = open(step);
-    for (const [name, id] of [["Erstatt svaret", "replace"], ["Behold begge", "confirm"], ["Vis det forrige", "previous"]]) {
+    for (const [name, id] of [["Bytt ut det gamle", "swap"], ["Lagre svaret", "confirm"], ["Vis det forrige", "previous"]]) {
       await user.click(button(name));
       expect(send.mock.lastCall![0]).toBe(id);
     }

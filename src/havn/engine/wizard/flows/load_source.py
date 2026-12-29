@@ -1,4 +1,4 @@
-"""Flow ``load_source``: load a source again now, with everything built on it.
+"""Flow ``load_source``: load a source again now, or every one that does not have yesterday yet, with everything built on it.
 
 loading → loaded, or load_failed with the reason and what can be done about it.
 A load that fails leaves the rows from the last one where they are.
@@ -6,6 +6,7 @@ A load that fails leaves the rows from the last one where they are.
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from havn.engine.ingest_sources import project_sources
@@ -16,11 +17,26 @@ from havn.engine.wizard.flows import Answer, Ctx, Flow, Go, State, register_flow
 from havn.engine.wizard.flows.new_source import source_label
 from havn.engine.wizard.steps import action, make_step
 
+logger = logging.getLogger("havn.wizard")
+
 
 def _begin(ctx: Ctx, source: str) -> str:
-    entry = project_sources(ctx.rt.project_dir)[source]
-    ctx.data.update({"connection": source, "label": source_label(source, entry, ctx.locale)})
+    """``source`` is one of them, or empty for all that have not been loaded since yesterday ended."""
+    known = project_sources(ctx.rt.project_dir)
+    names = [source] if source else late(ctx)
+    labels = [source_label(n, known[n], ctx.locale) for n in names]
+    ctx.data.update({"connection": names[0], "label": labels[0], "sources": names, "left": names, "labels": labels})
     return "loading"
+
+
+def late(ctx: Ctx) -> list[str]:
+    """The sources that do not have yesterday yet."""
+    from havn.engine.dashboards.windows import workspace_today
+    from havn.engine.wizard import yesterday
+
+    with ctx.rt.read_cursor() as cur:
+        found = yesterday.missing(cur, ctx.rt.project_dir, workspace_today(ctx.rt.config())) if cur is not None else None
+    return list(found["sources"]) if found else []
 
 
 def _loading_step(ctx: Ctx) -> dict:
@@ -30,36 +46,58 @@ def _loading_step(ctx: Ctx) -> dict:
 def _loading_job(ctx: Ctx, handle: jobs.JobHandle) -> str:
     from havn.engine.circuit_breaker import default_breaker
 
-    rt, name = ctx.rt, ctx.data["connection"]
-    entry = project_sources(rt.project_dir).get(name)
-    if entry is None:  # disconnected in another tab
-        ctx.data["reason"] = ctx.t("load_source.gone", source=ctx.data["label"])
-        return "load_failed"
-    script = str(entry["script"])
+    rt = ctx.rt
+    known = project_sources(rt.project_dir)
+    names = ctx.data.get("sources") or [ctx.data["connection"]]
     handle.task("load", "running")
-    # A script that failed several times is left alone for a while. Somebody asking for it now has a reason to.
-    default_breaker.reset(Path(script).name)
-    run = handle.wait_for_gate(lambda: rt.run_script(script, ctx.user), ctx.t("progress.waiting_gate"), "load")
-    if run.get("status") != "success":
-        ctx.data["reason"] = why(rt.project_dir, name, entry, str(run.get("error") or ""), ctx.locale)
-        return "load_failed"
+    # What was loaded before one of them stopped is not loaded twice.
+    for name in list(ctx.data.get("left") or names):
+        entry = known.get(name)
+        ctx.data.update({"connection": name, "label": source_label(name, entry, ctx.locale) if entry else ctx.data["label"]})
+        if entry is None:  # disconnected in another tab
+            ctx.data["reason"] = ctx.t("load_source.gone", source=ctx.data["label"])
+            return "load_failed"
+        script = str(entry["script"])
+        # A script that failed several times is left alone for a while. Somebody asking for it now has a reason to.
+        default_breaker.reset(Path(script).name)
+        run = handle.wait_for_gate(lambda script=script: rt.run_script(script, ctx.user), ctx.t("progress.waiting_gate"), "load")
+        if run.get("status") != "success":
+            ctx.data["reason"] = why(rt.project_dir, name, entry, str(run.get("error") or ""), ctx.locale)
+            return "load_failed"
+        ctx.data["held"] = [*(ctx.data.get("held") or []), *(str(h["column"]) for h in run.get("held") or [])]
+        ctx.data["left"] = [n for n in ctx.data.get("left") or names if n != name]
+    entries = {n: known[n] for n in names if n in known}
     with rt.read_cursor() as cur:
-        ctx.data["rows"] = sum(warehouse.row_count(cur, "landing", t) for t in entry.get("tables") or []
+        ctx.data["rows"] = sum(warehouse.row_count(cur, "landing", t) for e in entries.values() for t in e.get("tables") or []
                                if warehouse.table_exists(cur, "landing", t))
-    ctx.data["held"] = [str(h["column"]) for h in run.get("held") or []]
     handle.task("load", "done", ctx.t("choose_tables.rows", rows=num(ctx.data["rows"], ctx.locale)))
 
-    change = placing.Change(connection=name, tables=list(entry.get("tables") or []))
-    built, _ = placing.behind(ctx, change)
+    changes = [placing.Change(connection=n, tables=list(e.get("tables") or [])) for n, e in entries.items()]
+    built = {x for change in changes for x in placing.behind(ctx, change)[0]}
     if built:
         handle.task("build", "running")
         models = placing._models(rt.project_dir, rt.config())
         run = handle.wait_for_gate(lambda: rt.run_transform([models[n].full_name for n in sorted(built)]),
                                    ctx.t("progress.waiting_gate"), "build")
         ctx.data["not_built"] = [] if run.get("status") == "success" else sorted(str(n) for n in run.get("failed") or [])
-        placing.recheck(ctx, change)
+        for change in changes:
+            placing.recheck(ctx, change)
     handle.task("build", "done")
+    ctx.data["sold"] = _sold(ctx, names)
     return "loaded"
+
+
+def _sold(ctx: Ctx, names: list[str]) -> str | None:
+    """What was sold on the newest day that came, as this person may see it."""
+    from havn.engine.dashboards.windows import workspace_today
+    from havn.engine.wizard import yesterday
+
+    try:
+        with ctx.rt.read_cursor() as cur:
+            return yesterday.newest(cur, ctx.rt.project_dir, ctx.user, names, workspace_today(ctx.rt.config()), ctx.locale)
+    except Exception:  # noqa: BLE001 - the load went well, and the page says that
+        logger.warning("What was sold on the newest day could not be read", exc_info=True)
+        return None
 
 
 def why(project_dir: Path, name: str, entry: dict, error: str, locale: str) -> str:
@@ -74,7 +112,11 @@ def why(project_dir: Path, name: str, entry: dict, error: str, locale: str) -> s
 
 
 def _loaded_step(ctx: Ctx) -> dict:
-    text = ctx.t("load_source.done", source=ctx.data["label"], rows=num(ctx.data["rows"], ctx.locale))
+    if ctx.data.get("sold"):
+        text = f"{ctx.data['sold']} {ctx.t('load_source.again')}"
+    else:
+        text = ctx.t("load_source.done", source=" og ".join(ctx.data.get("labels") or [ctx.data["label"]]) if ctx.locale == "nb"
+                     else " and ".join(ctx.data.get("labels") or [ctx.data["label"]]), rows=num(ctx.data["rows"], ctx.locale))
     if ctx.data.get("held"):
         text += " " + ctx.t("load_source.held", columns=", ".join(ctx.data["held"][:5]))
     if ctx.data.get("not_built"):
@@ -126,7 +168,7 @@ FLOW = register_flow(Flow(
     start="loading",
     total=1,
     permissions=("execute",),
-    identifiers=lambda ctx: [ctx.data.get("connection") or ""],
+    identifiers=lambda ctx: list(ctx.data.get("sources") or [ctx.data.get("connection") or ""]),
     begin=_begin,
     states={
         "loading": State("loading", _loading_step, job=_loading_job,

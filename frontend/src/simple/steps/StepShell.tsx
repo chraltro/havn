@@ -3,9 +3,9 @@ import { useCopy } from "../context";
 import type { Session, Step } from "../types";
 import ActionBar from "../parts/ActionBar";
 import Button, { ButtonLink } from "../parts/Button";
-import Field from "../parts/Field";
 import Heading from "../parts/Heading";
 import Mark from "../parts/Mark";
+import Sentence from "../parts/Sentence";
 import { LeavingContext } from "../parts/StepFrame";
 import type { Tell } from "../tellWhenReady";
 import type { Send } from "../useWizard";
@@ -104,7 +104,7 @@ export default function StepShell(props: ShellProps) {
     <form ref={form} id={FORM_ID} className="sv-page" onSubmit={submit} noValidate aria-busy={sending}>
       <div className="sv-titlerow">
         <Heading name={step.title} />
-        {step.progress && <span>{t("step.of", step.progress)}</span>}
+        {step.progress && step.component !== "result" && <span>{t("step.of", step.progress)}</span>}
       </div>
       {step.error && (
         <p className="sv-line sv-error" role="alert">
@@ -114,25 +114,23 @@ export default function StepShell(props: ShellProps) {
       )}
       {step.body && <p className="sv-lead">{step.body}</p>}
       {flat ? children : <div className="sv-panel">{children}</div>}
-      {ask && (
-        <div className="sv-panel sv-asks">
-          <Field
-            field={{ name: "text", type: "sentence", label: ask.label, placeholder: step.free_text.placeholder ?? undefined }}
-            value={text}
-            onChange={setText}
-            disabled={off}
-            autoFocus
-          />
-        </div>
-      )}
       {after}
       {ask ? (
-        <ActionBar note={note}>
+        <ActionBar
+          note={note}
+          left={
+            // Where the button was pressed, and not at the far end of the page.
+            <div className="sv-bar-ask">
+              <label htmlFor="sv-bar-ask">{ask.label}</label>
+              <Sentence id="sv-bar-ask" form={FORM_ID} placeholder={step.free_text.placeholder ?? undefined} value={text} onChange={setText} disabled={off} autoFocus />
+            </div>
+          }
+        >
           <Button disabled={off} onClick={() => setAsking(false)}>
             {asks!.back}
           </Button>
           <Button kind="primary" type="submit" form={FORM_ID} disabled={off || !text.trim()}>
-            {ask.label}
+            {t("follow.send")}
           </Button>
         </ActionBar>
       ) : (

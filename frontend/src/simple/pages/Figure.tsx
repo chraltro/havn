@@ -284,7 +284,7 @@ export default function Figure({ to }: { to: string | null }) {
           </div>
         )}
       </section>
-      <ActionBar stays>
+      <ActionBar>
         <ButtonLink href={back}>{t("action.cancel")}</ButtonLink>
         <Button kind="primary" disabled={saving || reading || !!problem || !choice || empty || !name.trim()} onClick={save}>
           {t(to ? "figure.save_to" : "figure.save")}

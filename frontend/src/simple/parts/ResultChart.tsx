@@ -1,16 +1,40 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import TimeChart from "../../charts/TimeChart";
 import { useCopy } from "../context";
 import { measured, period, sentence } from "../format";
 import { ofOne } from "../chartLook";
 import { columnLabel } from "../strings";
 import { movedAt } from "../summary";
-import type { Chart, Headline, Table } from "../types";
+import type { Chart, Headline, Picture as PictureOf, Table } from "../types";
 import Picture, { totalOfAll } from "./Picture";
+
+/** With more days than this, a chart begins with the last ones. */
+const MANY_DAYS = 92;
+const DAYS_SHOWN = 31;
+
+/**
+ * The days a chart begins with. A day is read among the ones just before it, and years of days are a press away.
+ * `periods` are in order, and `own` the one the figure is about.
+ */
+function useLastDays(periods: string[], own: string | null, grain: string | null) {
+  const { t } = useCopy();
+  const [all, setAll] = useState(false);
+  const cut = grain === "day" && periods.length > MANY_DAYS;
+  const last = periods.indexOf(own ?? "") + 1 || periods.length;
+  const shown: [number, number] = cut && !all ? [Math.max(0, last - DAYS_SHOWN), last] : [0, periods.length];
+  const more = cut && (
+    <button type="button" className="sv-textlink sv-small" onClick={() => setAll(!all)}>
+      {t(all ? "chart.last_days" : "chart.all_days", { count: all ? DAYS_SHOWN : periods.length })}
+    </button>
+  );
+  return { from: shown[0], to: shown[1], more };
+}
 
 function OverTime({ headline, name, line }: { headline: Headline; name: string; line: boolean }) {
   const { locale, t } = useCopy();
-  const points = [...headline.periods].reverse();
+  const every = [...headline.periods].reverse();
+  const { from, to, more } = useLastDays(every.map((p) => p[0]), headline.period, headline.grain);
+  const points = every.slice(from, to);
   // The chart reads the period the figure above is about.
   const own = points.findIndex((p) => p[0] === headline.period);
   const against = useMemo(() => movedAt(locale, headline.periods, headline.grain, headline.unit), [locale, headline]);
@@ -34,7 +58,39 @@ function OverTime({ headline, name, line }: { headline: Headline; name: string; 
     />
   );
   const odd = said.filter(([, count]) => count > 0).map(([id, count]) => t(id, { count }));
-  return odd.length ? <>{chart}<p className="sv-small sv-tile-note">{odd.join(" ")}</p></> : chart;
+  return (
+    <>
+      {chart}
+      {odd.length > 0 && <p className="sv-small sv-tile-note">{odd.join(" ")}</p>}
+      {more}
+    </>
+  );
+}
+
+/** Several numbers, a split, bars per name or shares, the way the server drew them. */
+function Drawn({ headline, picture, name }: { headline: Headline; picture: PictureOf; name: string }) {
+  const { locale } = useCopy();
+  const { periods } = headline;
+  const days = picture.grain && !picture.split_grain ? picture.rows.map((r) => String(r[0]).slice(0, 10)) : [];
+  const { from, to, more } = useLastDays(days, headline.period?.slice(0, 10) ?? null, picture.grain ?? null);
+  const shown = useMemo(() => (more ? { ...picture, rows: picture.rows.slice(from, to) } : picture), [picture, from, to, !!more]);
+  const own = periods.findIndex((p) => p[0] === headline.period);
+  const at = periods[own];
+  return (
+    <>
+      <Picture
+        picture={shown}
+        look={headline.look}
+        name={name}
+        marked={at && !picture.split ? { start: at[0].slice(0, 10), end: periods[own - 1]?.[0].slice(0, 10) ?? "9999-12-31" } : null}
+        // Bars of an answer over time are of the figure's own period.
+        caption={!picture.grain && !picture.split_grain && picture.series.length === 1 && headline.grain && headline.period ? sentence(period(locale, headline.period, headline.grain)) : undefined}
+        height={picture.form === "pie" ? 260 : undefined}
+        total={totalOfAll(headline.of, headline.value)}
+      />
+      {more}
+    </>
+  );
 }
 
 /** What the server drew the answer as: several numbers, a split, bars per name or shares; else its one number over time. */
@@ -47,20 +103,9 @@ export default function ResultChart({ headline, table, chart }: { headline: Head
   if (picture) {
     // One bar alone has nothing to be held against.
     if (!picture.grain && picture.rows.length < 2) return null;
-    const own = periods.findIndex((p) => p[0] === headline.period);
-    const at = periods[own];
     return (
       <div className="sv-chart">
-        <Picture
-          picture={picture}
-          look={headline.look}
-          name={name}
-          marked={at && !picture.split ? { start: at[0].slice(0, 10), end: periods[own - 1]?.[0].slice(0, 10) ?? "9999-12-31" } : null}
-          // Bars of an answer over time are of the figure's own period.
-          caption={!picture.grain && !picture.split_grain && picture.series.length === 1 && headline.grain && headline.period ? sentence(period(locale, headline.period, headline.grain)) : undefined}
-          height={picture.form === "pie" ? 260 : undefined}
-          total={totalOfAll(headline.of, headline.value)}
-        />
+        <Drawn headline={headline} picture={picture} name={name} />
       </div>
     );
   }

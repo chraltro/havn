@@ -15,6 +15,7 @@ import DataTable from "./DataTable";
 import Heading from "./Heading";
 import Logo, { LogoPicture } from "./Logo";
 import Mark from "./Mark";
+import Opening from "./Opening";
 import Picture from "./Picture";
 import Samples from "./Samples";
 import ReportEnd from "./ReportEnd";
@@ -297,6 +298,8 @@ const Section = memo(function Section({ section, reported, number, write }: Part
           </>
         ) : value === null ? (
           <p className="sv-cap">{asOf ? t("table.empty") : t("report.no_figure", { period: span(locale, about) })}</p>
+        ) : section.opening ? (
+          <Opening of={section.opening} label={section.title} page />
         ) : (
           <p className={first ? "sv-figure sv-named" : "sv-figure"}>
             {first ? first.label : measured(locale, value, section.unit)}
@@ -310,7 +313,7 @@ const Section = memo(function Section({ section, reported, number, write }: Part
             )}
           </p>
         )}
-        {!section.problem && section.said && <p className="sv-cap">{section.said}</p>}
+        {!section.problem && !section.opening && section.said && <p className="sv-cap">{section.said}</p>}
         {!section.problem && <Caveat text={section.caveat} />}
         {notes.map((n) => (
           <p key={n} className="sv-line sv-note">

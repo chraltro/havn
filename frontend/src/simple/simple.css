@@ -120,7 +120,15 @@
 .sv h2 { font-size: 1.25rem; line-height: 1.3; font-weight: 500; }
 .sv h3 { font-size: 0.9375rem; line-height: 1.5; font-weight: 500; }
 .sv-titlerow { display: flex; align-items: baseline; gap: var(--sv-4); flex-wrap: wrap; margin-bottom: var(--sv-4); }
-.sv-titlerow > span:not(.sv-menu) { font-size: 1.0625rem; color: var(--sv-soft); }
+/* The stretch of time beside the name: words with a list under them, and only words on paper. */
+.sv-over { position: relative; font-size: 1.0625rem; font-weight: 500; color: var(--havn-text); }
+.sv-over-under { margin: 0 0 var(--sv-3); }
+.sv-over-pick { display: inline-flex; align-items: center; gap: 0.4em; border-bottom: 1px solid currentColor; }
+.sv-over-pick::after { content: ""; width: 0.4em; height: 0.4em; margin-top: -0.25em; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.sv-over-pick select { position: absolute; inset: -10px -6px; width: calc(100% + 12px); height: calc(100% + 20px); opacity: 0; font-size: 1rem; cursor: pointer; }
+.sv-over-pick:focus-within { outline: 2px solid var(--sv-line); outline-offset: 3px; }
+@media print { .sv-over-pick { border: 0; } .sv-over-pick::after, .sv-over-pick select { display: none; } }
+.sv-titlerow > span:not(.sv-menu, .sv-over) { font-size: 1.0625rem; color: var(--sv-soft); }
 .sv-asked { overflow-wrap: anywhere; }
 .sv-lead > .sv-asked { margin-top: var(--sv-4); }
 .sv-lead { font-size: 1.0625rem; line-height: 1.5; color: var(--sv-soft); max-width: 62ch; margin-bottom: var(--sv-6); }
@@ -214,12 +222,12 @@ h1 + .sv-lead, h1 + .sv-rows { margin-top: var(--sv-4); }
 .sv-bar:empty { display: none; }
 /* Someone who may do nothing on the page has no bar: an empty strip looks like something was taken out. */
 .sv-bar:has(.sv-bar-actions:empty):has(.sv-bar-left > [role="status"]:only-child:empty):not(:has(.sv-bar-note)) { display: none; }
-/* Where the bar takes much of the screen, it leaves with the top line while somebody reads. */
-@media (max-width: 900px), (max-height: 560px) {
+/* The bar stays where it was pressed last. Only on a phone on its side, where it takes much of the screen, does it leave
+   with the top line while somebody reads. */
+@media (max-height: 480px) {
   .sv[data-away] > .sv-bar { transform: translateY(100%); }
-}
-@media (min-height: 561px) {
-  .sv[data-away] > .sv-bar:has(.sv-bar-stays) { transform: none; }
+  .sv > .sv-top { position: relative; height: 44px; }
+  .sv > .sv-bar .sv-bar-in { padding-block: 6px calc(6px + env(safe-area-inset-bottom)); }
 }
 .sv-bar-in {
   display: flex;
@@ -278,16 +286,52 @@ h1 + .sv-lead, h1 + .sv-rows { margin-top: var(--sv-4); }
 .sv-figure small { line-height: 1.4; font-size: 1.125rem; font-weight: 400; letter-spacing: 0; color: var(--sv-soft); }
 /* A name can be long, and wraps between its words. */
 .sv-named { overflow-wrap: anywhere; }
+/* The names that answer who or which, large enough to be read out from. An amount is never cut in two. */
+.sv-opening-asked { color: var(--sv-soft); line-height: 1.4; overflow-wrap: break-word; }
+.sv-opening-first { font-size: 1.75rem; line-height: 1.15; font-weight: 500; letter-spacing: -0.01em; }
+.sv-opening-about { color: var(--sv-soft); font-size: 0.9375rem; }
+.sv-opening-names { width: 100%; max-width: 30rem; border-collapse: collapse; font-size: 1.375rem; line-height: 1.2; }
+.sv-opening-names :is(th, td) { padding: 5px 0; font-weight: 500; vertical-align: baseline; }
+.sv-opening-names th { padding-right: var(--sv-3); text-align: left; white-space: normal; overflow-wrap: break-word; }
+.sv-opening-names .sv-cell { height: auto; text-decoration-color: var(--havn-border-light); text-decoration-thickness: 1px; text-underline-offset: 5px; }
+.sv-opening-names td { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sv-opening-names .sv-cell-more::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 10px; border: solid var(--sv-soft); border-width: 0 1.5px 1.5px 0; transform: translateY(-4px) rotate(45deg); }
+.sv-opening-names .sv-cell-more[aria-expanded="true"]::after { transform: translateY(0) rotate(225deg); }
+.sv-opening-names .sv-opening-more > td { padding: 0 0 var(--sv-3); text-align: left; white-space: normal; font-size: 1rem; font-weight: 400; line-height: 1.45; letter-spacing: 0; }
+.sv-opening-detail { display: grid; gap: var(--sv-2); justify-items: start; padding-left: var(--sv-3); border-left: 2px solid var(--havn-border); }
+.sv-prices { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.sv-prices :is(th, td) { padding: 3px 0 3px var(--sv-4); font-size: 1rem; font-weight: 400; text-align: right; white-space: nowrap; vertical-align: baseline; }
+.sv-prices :is(th, td):first-child { padding-left: 0; text-align: left; white-space: normal; }
+.sv-prices thead th { color: var(--sv-soft); font-size: 0.875rem; }
+.sv-prices b { font-weight: 600; }
+.sv-prices[data-list] { width: 100%; max-width: 30rem; margin-top: var(--sv-2); }
+.sv-prices[data-list] tbody > tr:first-child > * { padding-top: 10px; font-weight: 500; }
+.sv-prices .sv-small > * { font-size: 0.875rem; color: var(--sv-soft); }
+.sv-opening-names[data-one] tr:first-child > :is(th, td) { display: block; padding: 0; text-align: left; font-size: var(--sv-figure); line-height: 1.05; letter-spacing: -0.02em; }
+.sv-opening-names[data-one] tr:first-child > td { margin-top: var(--sv-1); font-size: 1.75rem; }
+.sv-opening-first + .sv-opening-names, .sv-opening-first + .sv-opening-about { margin-top: var(--sv-2); }
+.sv-opening-rest { margin-top: var(--sv-1); color: var(--sv-soft); font-size: 0.9375rem; line-height: 1.4; }
+.sv-opening-said { margin-top: var(--sv-3); font-size: 1.0625rem; line-height: 1.4; max-width: 62ch; }
+.sv-opening .sv-fold { margin-top: var(--sv-3); }
+.sv-opening-why { max-width: 66ch; margin-top: var(--sv-2); font-size: 0.9375rem; }
+.sv-tile .sv-opening-names { font-size: 1.125rem; }
+.sv-tile .sv-opening-names[data-one] th { font-size: 1.75rem; }
+.sv-tile .sv-opening-names[data-one] td { font-size: 1.25rem; }
+.sv-tile .sv-opening-first { font-size: 1.375rem; }
+.sv-tile .sv-opening-said { margin-top: var(--sv-2); font-size: 0.9375rem; }
+.sv-tile .sv-opening-rest { font-size: 0.875rem; }
+.sv-shown { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sv-1) var(--sv-4); width: 100%; }
+.sv-shown > :first-child { flex: 1 1 14rem; }
+.sv-moved { margin-top: var(--sv-4); }
+.sv-minus { color: var(--sv-problem); }
 .sv-cap { margin-top: var(--sv-3); font-size: 1.0625rem; line-height: 1.5; max-width: 62ch; }
 .sv-by { margin-top: var(--sv-2); }
 .sv-tile .sv-cap { margin-top: var(--sv-2); font-size: 0.9375rem; color: var(--sv-soft); }
 .sv-caveat { margin-top: var(--sv-3); padding-left: var(--sv-3); border-left: 2px solid var(--havn-yellow); font-size: 0.9375rem; max-width: 66ch; }
 .sv-tile .sv-caveat { font-size: 0.875rem; }
-.sv-two-lines { max-height: 3em; line-height: 1.5; overflow: hidden; }
-/* The link stands at the end of the second line, and the words run up to it. */
-.sv-two-lines[data-cut] { height: 3em; }
-.sv-two-lines[data-cut]::before { content: ""; float: right; height: 1.5em; }
-.sv-two-lines > .sv-textlink { float: right; clear: both; margin-left: 0.75em; line-height: 1.5; min-height: 0; padding: 0; }
+/* What tells whether two lines hold it. It is never seen. */
+.sv-caveat { position: relative; }
+.sv-two-lines { position: absolute; inset: 0 0 auto var(--sv-3); height: 3em; line-height: 1.5; overflow: hidden; visibility: hidden; }
 .sv-cards .hv-chart { margin-top: var(--sv-4); }
 .sv-actions { display: flex; flex-wrap: wrap; gap: var(--sv-3); }
 .sv-dated { display: flex; flex-wrap: wrap; gap: 0 var(--sv-4); margin-top: -10px; padding-bottom: 14px; }
@@ -409,6 +453,13 @@ label.sv-option .sv-option-text { grid-column: 2; }
   font: 400 1rem/1.3 var(--havn-font);
 }
 .sv-undecided { margin-top: var(--sv-4); }
+.sv-reply { margin-bottom: var(--sv-4); }
+.sv-reply > * + * { margin-top: var(--sv-2); }
+.sv-bar-ask { flex: 1 1 100%; }
+.sv-bar-ask label { display: block; margin-bottom: var(--sv-1); font-weight: 500; }
+.sv-bar-ask .sv-sentence { width: 100%; min-height: 48px; padding: 11px 14px; border: 1px solid var(--havn-text-secondary); border-radius: var(--havn-radius); background: var(--havn-bg); color: var(--havn-text); font: 400 1rem/1.5 var(--havn-font); }
+.sv-bar-ask .sv-sentence::placeholder { color: var(--sv-soft); opacity: 1; }
+.sv-bar-ask .sv-sentence:focus { box-shadow: none; }
 .sv-follow { margin-top: var(--sv-6); }
 .sv-follow label { font-weight: 500; }
 .sv-follow .sv-ask-row { margin-top: var(--sv-2); }
@@ -463,6 +514,10 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-table-scroll:focus-visible { outline: 2px solid var(--sv-line); outline-offset: 2px; }
 .sv-table { min-width: 100%; border-collapse: collapse; font-size: 0.875rem; line-height: 1.3; }
 .sv-table th, .sv-table td { height: 36px; padding: 0 var(--sv-6) 0 0; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--havn-border); }
+/* One thing scrolls on a phone. */
+@media (max-width: 560px), (max-height: 480px) {
+  .sv .sv-table-scroll[data-tall] { max-height: none; }
+}
 /* A long list has a window of its own, where the headings and the first column stay while the rest moves. */
 .sv-table-scroll[data-tall] { max-height: max(320px, calc(100vh - 220px)); max-height: max(320px, calc(100dvh - 220px)); overflow: auto; }
 [data-tall] > .sv-table > thead { position: sticky; top: 0; z-index: 2; background: var(--sv-under, var(--sv-surface)); }
@@ -531,13 +586,17 @@ label.sv-option .sv-option-text { grid-column: 2; }
   width: min(980px, 100%);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--sv-6) var(--sv-side) var(--sv-9);
+  padding: 0 var(--sv-side) var(--sv-9);
   background: var(--havn-bg);
   border-left: 1px solid var(--havn-border-light);
 }
-.sv-sheet-head { position: sticky; top: 0; z-index: 3; margin-top: calc(-1 * var(--sv-6)); padding-block: var(--sv-4) var(--sv-3); background: var(--havn-bg); display: flex; justify-content: space-between; align-items: flex-start; gap: var(--sv-4); margin-bottom: var(--sv-3); }
+.sv-sheet-head { position: sticky; top: 0; z-index: 3; padding-block: var(--sv-4) var(--sv-3); background: var(--havn-bg); display: flex; justify-content: space-between; align-items: flex-start; gap: var(--sv-4); margin-bottom: var(--sv-3); }
 .sv-sheet-head p { color: var(--sv-soft); }
 .sv-sheet > .sv-line { margin-bottom: var(--sv-4); }
+.sv-sheet > .sv-lead { margin-bottom: var(--sv-2); color: var(--havn-text); }
+.sv-sheet .sv-check { display: flex; align-items: center; gap: var(--sv-2); min-height: var(--sv-row-button); }
+.sv-sheet .sv-check input { width: 18px; height: 18px; }
+[data-opens] { cursor: pointer; }
 @keyframes sv-fade { from { opacity: 0; } }
 
 /* ── Sources ── */
@@ -568,14 +627,21 @@ label.sv-option .sv-option-text { grid-column: 2; }
   .sv-table td:first-child:not(.sv-num) { white-space: normal; min-width: 7em; padding-block: 6px; }
   .sv-table td.sv-words:not(:first-child) { min-width: 13em; }
   /* The number is what the table is read for, so it stays on screen when the rest scrolls. */
+  .sv-by-name tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--sv-under, var(--sv-surface)); }
   .sv-table .sv-kept { position: sticky; right: 0; padding-left: var(--sv-2); background: var(--sv-surface); }
   .sv-bar-in { padding-top: 12px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
   .sv-bar-left { flex-basis: 100%; }
   .sv .sv-more { position: static; }
   .sv-titlerow, .sv-dash-tools { position: relative; }
+  /* What the answer says belongs on the first screen, whole. Its name says less than it does. */
+  .sv-one-answer { --sv-h1: 1.375rem; padding-top: var(--sv-4); }
+  .sv-one-answer > .sv-titlerow { gap: var(--sv-1) var(--sv-4); margin-bottom: var(--sv-3); }
+  .sv-one-answer h1 { text-wrap: wrap; }
   .sv .sv-dash-tools .sv-more .sv-menu-list { left: 0; right: auto; }
   .sv-bar-actions { flex: 1; gap: var(--sv-2); margin-left: 0; }
   .sv-bar-actions .sv-btn { flex: 1 1 auto; padding: var(--sv-1) 10px; font-size: 0.875rem; }
+  /* One alone is no wider than its word, so that the empty bar beside it does nothing. */
+  .sv-bar-actions .sv-btn-quiet:only-child { flex: none; margin-inline: auto; }
   .sv-bar-actions .sv-menu { flex: 1 1 auto; display: flex; }
   .sv-facts { grid-template-columns: 1fr; gap: 0; }
   .sv-facts dd + dt { margin-top: var(--sv-3); }
@@ -595,9 +661,9 @@ label.sv-option .sv-option-text { grid-column: 2; }
   .sv-home { padding-top: var(--sv-3); }
   .sv-home .sv-ask { margin: 0 auto var(--sv-6); }
   .sv-home .sv-ask-row { margin-top: var(--sv-2); }
-  .sv-home .sv-ask-ready { flex-direction: row; flex-wrap: nowrap; gap: var(--sv-4); margin-block: calc(var(--sv-3) - 6px) -6px; padding-block: 6px; margin-inline: calc(-1 * var(--sv-side)); padding-inline: var(--sv-side); overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; white-space: nowrap; }
+  .sv-home .sv-ask-ready { flex-direction: row; margin-block: var(--sv-3) 0; }
+  .sv-home .sv-ask > .sv-ask-ready > li:nth-child(n + 3), .sv-home .sv-ask > .sv-ask-ready[data-asked] { display: none; }
   .sv-home .sv-open { margin-bottom: var(--sv-4); }
-  .sv-ask-ready::-webkit-scrollbar { display: none; }
   /* The dashboard's name and its period share one line when both fit; a long name keeps its line and the
      period goes under it. Two dates of the reader's own take a line to themselves. */
   .sv-front .sv-dash-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sv-2) var(--sv-3); margin-bottom: var(--sv-3); }
@@ -827,6 +893,16 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-home .sv-ask-ready .sv-textlink { display: inline-block; padding: 5px 12px; border: 1px solid var(--havn-btn-border); border-radius: 999px; font-size: 0.875rem; text-decoration: none; }
 .sv-home .sv-ask-ready .sv-textlink:hover:not(:disabled) { border-color: var(--sv-soft); color: var(--havn-text); }
 .sv-home .sv-ask-ready { gap: var(--sv-2); }
+.sv-ask-before { margin-top: var(--sv-3); }
+.sv-ask-more { display: none; }
+@media (max-width: 640px) { .sv-ask-more { display: block; } .sv-ask-ready.sv-ask-more { display: flex; } }
+.sv-recent li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sv-1) var(--sv-4); }
+.sv-recent li > :first-child { overflow-wrap: anywhere; }
+.sv-ask-before .sv-fold { border-top: 0; }
+.sv .sv-working li { flex-wrap: nowrap; }
+.sv .sv-working li > :first-child { flex: 1 1 auto; }
+.sv-recent + .sv-textlink, .sv-recent + .sv-ask-ready, .sv-recent + .sv-textlink + .sv-ask-ready { margin-top: var(--sv-3); }
+.sv-recent li > .sv-small { flex: none; display: flex; gap: var(--sv-3); }
 .sv-front-title a, .sv-others a { color: inherit; text-decoration: none; }
 .sv-front-title a:hover, .sv-others a:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .sv-others > li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--sv-4); }
@@ -867,6 +943,10 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 .sv-present .sv-tile-figure { font-size: calc(72 * var(--u)); }
 .sv.sv-present .sv-tile-grown { font-size: min(calc(72 * var(--u) * var(--sv-grown)), 21cqw); }
 .sv-present .sv-tile-figure small { font-size: calc(22 * var(--u)); line-height: 1.4; margin-top: 0; }
+.sv-present .sv-opening { font-size: calc(22 * var(--u)); }
+.sv-present .sv-opening-names { font-size: calc(38 * var(--u)); max-width: none; }
+.sv-present .sv-opening :is(.sv-opening-rest, .sv-opening-said, .sv-opening-about) { font-size: calc(22 * var(--u)); line-height: 1.4; }
+.sv-present .sv-opening-first { font-size: calc(48 * var(--u)); }
 .sv-present .sv-tile-change { font-size: calc(22 * var(--u)); line-height: 1.4; }
 .sv-present .hv-chart, .sv-present .sv-table-scroll { margin-top: calc(12 * var(--u)); }
 /* As high as its rows, so that the tile can tell how many there is room for. */
@@ -1001,6 +1081,10 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 .sv-typed { font-size: 1.03125rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sv-printonly { display: none; }
 .sv-shared { padding-top: var(--sv-6); }
+.sv-from { margin-bottom: var(--sv-4); color: var(--sv-soft); }
+.sv-from .sv-logo { margin-bottom: var(--sv-2); }
+.sv-shared-end { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sv-3); margin-top: var(--sv-8); }
+.sv-shared-end > .sv-small { margin-right: auto; }
 .sv-qr { display: block; width: 200px; height: 200px; margin: var(--sv-6) 0 var(--sv-2); }
 .sv-share .sv-field { max-width: 260px; }
 .sv-share .sv-made .sv-field { max-width: none; }
@@ -1054,7 +1138,9 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 
 @media print {
   .sv-dash { page: board; }
-  .sv-dash-tools, .sv-changebox, .sv-dash .sv-section, .sv-follow, .sv-fold-word, .sv-shown-as, .sv-dated button, .sv-fold:has(> .sv-fold-plain[aria-expanded="false"]) { display: none; }
+  .sv-dash-tools, .sv-changebox, .sv-dash .sv-section, .sv-follow, .sv-fold-word, .sv-shown-as, .sv-dated button, .sv-fold:not([data-print]):has(> .sv-fold-plain[aria-expanded="false"]) { display: none; }
+  .sv-fold[data-print] > .sv-fold-body { display: block; }
+  .sv-fold[data-print] > .sv-fold-line::after { display: none; }
   .sv-dash .sv-wide { width: auto; max-width: none; margin-inline: 0; }
   .sv-grid-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
   .sv-grid-tiles > li { break-inside: avoid; }
@@ -1089,6 +1175,8 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
   .sv-root, .sv-root body, .sv-themed { background: #ffffff !important; }
   .sv { --sv-side: 0px; --sv-figure: 2.75rem; --sv-h1: 1.75rem; font-size: 0.875rem; print-color-adjust: exact; }
   .sv-top, .sv-bar, .sv-noprint { display: none !important; }
+  .sv-cell { text-decoration: none !important; }
+  .sv-cell-more::after { display: none !important; }
   .sv-printonly { display: block; }
   .sv-table tr.sv-printonly { display: table-row; }
   .sv-page, .sv-shared { padding: 0; max-width: none; }
@@ -1126,7 +1214,6 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
   .sv-table-scroll[data-tall] { max-height: none; }
   .sv-table [data-cut] { visibility: visible; }
   .sv-table tr[data-bare] { display: table-row; }
-  .sv-two-lines { height: auto; max-height: none; }
   .sv-table th, .sv-table td { height: 25px; white-space: normal; }
 }
 
@@ -1145,6 +1232,13 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
   border: 1px solid var(--havn-border); border-radius: var(--havn-radius);
 }
 .sv-made + .sv-line { margin-top: var(--sv-6); }
+.sv-old { padding: var(--sv-2) var(--sv-4); background: var(--havn-bg-secondary); border-bottom: 1px solid var(--havn-border); text-align: center; font-size: 0.875rem; }
+.sv-source-often select { width: auto; max-width: 100%; min-height: 0; padding: 0 1.4em 2px 0; border: 0; border-bottom: 1px solid var(--havn-text-dim); border-radius: 0; background-color: transparent; font: inherit; color: inherit; }
+.sv-morning { width: 100%; }
+.sv-morning label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sv-2); }
+.sv-morning input { flex: 1 1 14rem; min-width: 0; min-height: 44px; padding: 0 var(--sv-3); border: 1px solid var(--havn-border-light); border-radius: 6px; background: var(--sv-surface); color: var(--havn-text); font: inherit; }
+/* Two frames inside the page leave less room than the page itself has. */
+.sv .sv-inside .sv-opening-names { font-size: min(1.375rem, 5.4vw); }
 .sv-often { margin-top: var(--sv-3); max-width: 28rem; }
 .sv-open li.sv-open-shown { flex-wrap: wrap; }
 .sv-open-view { flex: 0 0 100%; margin-top: var(--sv-2); }
@@ -1170,6 +1264,10 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
    the height of a row, and a long button beside a field goes under it so the field can be read. */
 @media (max-width: 560px) {
   .sv-top { gap: var(--sv-4); }
+  /* Large letters have room for the whole of the name, and for an amount beside what it is of. */
+  .sv .sv-top :is(a, .sv-me > button) { font-size: min(0.875rem, 4.6vw); }
+  .sv .sv-top > a:first-child { font-size: min(1rem, 4.6vw); }
+  .sv-opening-names { font-size: min(1.375rem, 7.2vw); }
   .sv-me-rest { display: none; }
   .sv-top-links { gap: var(--sv-4); }
   .sv-top :is(a, .sv-me > button) { padding-block: 10px; }
@@ -1181,7 +1279,14 @@ html:has(.sv-present) { overflow: hidden; scrollbar-gutter: auto; }
 .sv .sv-datause h3 { margin: var(--sv-6) 0 var(--sv-1); }
 .sv .sv-datause > h3:first-child { margin-top: var(--sv-2); }
 .sv-datause p { max-width: 62ch; }
-.sv-first-number:not(:last-child) { margin-bottom: var(--sv-5); }
+.sv-asleep { margin-top: var(--sv-2); }
+.sv-shown-below { flex-basis: 100%; }
+.sv-late { margin-bottom: var(--sv-4); }
+.sv-panel .sv-late { margin: var(--sv-2) 0; }
+.sv-waits { margin-top: var(--sv-2); flex-wrap: wrap; }
+.sv-waits > span:not(.sv-mark) { flex: 1; }
+.sv-waits > button { flex-basis: 100%; text-align: left; padding-left: calc(10px + var(--sv-2)); }
+.sv-first-number:not(:last-child) { margin-bottom: var(--sv-6); }
 .sv-first-number .sv-inline { margin-top: var(--sv-3); }
 
 /* A device in high contrast draws text and frames in its own few colours. What the page only says with a grey, a

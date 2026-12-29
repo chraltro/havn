@@ -45,18 +45,27 @@ export function runningMonth({ id, start, end, last }: Period): string | null {
   return start && last.slice(0, 7) >= day.slice(0, 7) ? day.slice(0, 7) : null;
 }
 
+interface Choice {
+  period: Period;
+  usual?: string;
+  /** The reader has chosen, on a page where each answer else is of a time of its own. */
+  mine?: boolean;
+  onPick: (id: string) => void;
+  onBack: () => void;
+}
+
 /**
  * Says that the month that is running is left out of the last twelve, or that the period shown is the reader's own.
  * One press for the other. Nothing when there is nothing to say.
  */
-export function OwnChoice({ period, usual, onPick }: { period: Period; usual?: string; onPick: (id: string) => void }) {
+export function OwnChoice({ period, usual, mine, onPick, onBack }: Choice) {
   const { locale, t } = useCopy();
   const name = usePeriodName();
   const running = runningMonth(period);
   // "Yesterday" does not say which day that is.
   const dates = (ROLLING as readonly string[]).includes(period.id) && period.start && period.end ? spanText(locale, period.start, period.end) : null;
   const month = running && periodText(locale, `${running}-01`, "month").split(" ")[0];
-  const own = !!usual && period.id !== usual && !(month && usual === "last12");
+  const own = mine || !!usual && period.id !== usual && !(month && usual === "last12");
   if (!month && !own && !dates) return null;
   const whole = period.id === "last12";
   return (
@@ -73,8 +82,8 @@ export function OwnChoice({ period, usual, onPick }: { period: Period; usual?: s
       {own && (
         <span className="sv-noprint">
           {t("period.yours")}{" "}
-          <button type="button" className="sv-textlink" onClick={() => onPick(usual)}>
-            {t("period.back_to", { period: name(usual) })}
+          <button type="button" className="sv-textlink" onClick={onBack}>
+            {mine ? t("period.back_own") : t("period.back_to", { period: name(usual!) })}
           </button>
         </span>
       )}
@@ -86,6 +95,8 @@ interface Props {
   period: Period;
   /** The one just chosen, while its numbers are on their way. */
   chosen: string;
+  /** Nobody has chosen, and each answer is of the time it was asked about. */
+  own?: boolean;
   onPick: (id: string) => void;
 }
 
@@ -127,13 +138,13 @@ function OwnDates({ period, chosen, onPick, short }: Props & { short?: boolean }
  * One period for every tile: the usual ones at hand, and any year, quarter, month or dates behind one choice.
  * On a phone it is one choice that names the period shown, so that it takes one line.
  */
-export default function PeriodPicker({ period, chosen: given, onPick }: Props) {
+export default function PeriodPicker({ period, chosen: given, own: itself, onPick }: Props) {
   // With the running month or without it, it is the last twelve months; the line below says which.
   const chosen = given === WITH_THIS_MONTH ? "last12" : given;
   const { t } = useCopy();
   const name = usePeriodName();
   const narrow = useNarrow();
-  const usual = (PERIODS as readonly string[]).includes(chosen);
+  const usual = !itself && (PERIODS as readonly string[]).includes(chosen);
   const own = DATES.test(chosen);
   const [open, setOpen] = useState(own);
   const groups: { label: string; ids: readonly string[] }[] = [
@@ -143,7 +154,7 @@ export default function PeriodPicker({ period, chosen: given, onPick }: Props) {
     { label: t("period.months"), ids: ["this_month", "last_month", ...period.months] },
   ].filter((g) => g.ids.length);
   // A period from an earlier visit may have left the data since.
-  const gone = !usual && !own && !groups.some((g) => g.ids.includes(chosen));
+  const gone = !usual && !itself && !own && !groups.some((g) => g.ids.includes(chosen));
   const pick = (id: string) => {
     setOpen(id === OWN);
     if (id !== OWN) onPick(id);
@@ -166,7 +177,8 @@ export default function PeriodPicker({ period, chosen: given, onPick }: Props) {
   if (narrow)
     return (
       <div className="sv-periods sv-periods-one">
-        <select className="sv-btn sv-btn-row" aria-label={t("period.label")} data-on="" value={open ? OWN : chosen} onChange={(e) => pick(e.target.value)}>
+        <select className="sv-btn sv-btn-row" aria-label={t("period.label")} data-on="" value={open ? OWN : itself ? "" : chosen} onChange={(e) => pick(e.target.value)}>
+          {itself && <option value="">{t("period.each_own")}</option>}
           {PERIODS.map((id) => (
             <option key={id} value={id}>
               {t(`period.${id}`)}
@@ -180,19 +192,19 @@ export default function PeriodPicker({ period, chosen: given, onPick }: Props) {
   return (
     <div className="sv-periods" role="group" aria-label={t("period.label")}>
       {PERIODS.map((id) => (
-        <button key={id} type="button" className="sv-btn sv-btn-row" aria-pressed={!open && chosen === id} onClick={() => pick(id)}>
+        <button key={id} type="button" className="sv-btn sv-btn-row" aria-pressed={!open && !itself && chosen === id} onClick={() => pick(id)}>
           {t(`period.${id}`)}
         </button>
       ))}
       <select
         className="sv-btn sv-btn-row"
         aria-label={t("period.other")}
-        data-on={open || !usual ? "" : undefined}
-        value={open ? OWN : usual ? "" : chosen}
+        data-on={open || !(usual || itself) ? "" : undefined}
+        value={open ? OWN : usual || itself ? "" : chosen}
         onChange={(e) => e.target.value && pick(e.target.value)}
       >
         <option value="" disabled hidden>
-          {t("period.other")}
+          {t(itself ? "period.each_own" : "period.other")}
         </option>
         {rest}
       </select>

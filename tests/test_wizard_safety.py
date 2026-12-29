@@ -191,8 +191,7 @@ def test_undo_keeps_what_another_answer_uses(project, provider):  # noqa: F811
     with client_for(project) as c:
         connect_sample(c)
         first, second = ready(c, "revenue_per_month"), ready(c, "revenue_per_month")
-        saved = step_to(c, second, "confirm", expect="schedule")
-        step_to(c, saved, "save", {"selected": "daily"}, expect="question_done")
+        step_to(c, second, "confirm", expect="question_done")
         c.post(f"/api/wizard/sessions/{first['session']['id']}/cancel")
         quiet(first["session"]["id"])
         home = c.get("/api/simple/home").json()
@@ -296,7 +295,7 @@ def test_a_registry_that_cannot_be_written_does_not_stop_the_answer(project, pro
         connect_sample(c)
         body = step_to(c, ask_typed(c), "build", expect="result")
         monkeypatch.setenv("HAVN_REGISTRY_DIR", str(blocked))
-        step_to(c, body, "confirm", expect="schedule")
+        step_to(c, body, "confirm", expect="question_done")
         assert len(list((project / "simple/answers").glob("*.yml"))) == 1
 
 
@@ -369,7 +368,7 @@ def test_checks_are_stored_in_both_languages(project, provider):  # noqa: F811
     with client_for(project) as c:
         connect_sample(c)
         body = ready(c, "revenue_per_month")
-        step_to(c, body, "confirm", expect="schedule")
+        step_to(c, body, "confirm", expect="question_done")
         words = {lo: [ch["label"] for ch in c.get(f"/api/simple/answers/revenue-per-month?locale={lo}").json()["checks"]]
                  for lo in ("nb", "en")}
         assert len(words["nb"]) == len(words["en"]) >= 3
@@ -564,7 +563,7 @@ def test_a_metric_name_taken_meanwhile_gets_another(project, provider):  # noqa:
         waiting = ask_typed(c)
         assert waiting["step"]["state"] == "plan_review"
         provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[built_plan()], repair_plan=[])
-        step_to(c, step_to(c, ask_typed(c), "build", expect="result"), "confirm", expect="schedule")
+        step_to(c, step_to(c, ask_typed(c), "build", expect="result"), "confirm", expect="question_done")
         figure = c.get("/api/simple/answers/revenue-per-customer").json()["headline"]["value"]
         provider["p"] = Scripted(repair_plan=[])
         assert step_to(c, waiting, "build", expect="result")["step"]["props"]["headline"]["metric"] == "wz_revenue_2"
@@ -581,7 +580,7 @@ def test_undo_keeps_what_another_answers_drill_reads(project, provider):  # noqa
         provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[second_plan(
             "b_revenue", "b", drill="SELECT invoice_id, amount_ex_vat FROM silver.wz_invoices "
                                     "WHERE customer_name IS NOT DISTINCT FROM $customer_name")])
-        step_to(c, step_to(c, ask_typed(c), "build", expect="result"), "confirm", expect="schedule")
+        step_to(c, step_to(c, ask_typed(c), "build", expect="result"), "confirm", expect="question_done")
         c.post(f"/api/wizard/sessions/{first['session']['id']}/cancel")
         jobs.wait(first["session"]["id"], timeout=30)
         checks = c.post("/api/simple/answers/second/check").json()["checks"]

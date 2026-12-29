@@ -30,7 +30,7 @@ describe("what went wrong", () => {
     const full = new Error("Error (400): a dashboard holds at most 100 answers");
     expect(problem("nb", full)).toBe("Det er plass til 100 svar på et dashbord. Ta bort et først.");
     expect(problem("en", full)).toBe("A dashboard holds at most 100 answers.");
-    expect(problem("nb", new Error("Network error: Unable to reach the server. Check that havn is running."))).toMatch(/kontakt med serveren/);
+    expect(problem("nb", new Error("Network error: Unable to reach the server. Check that havn is running."))).toMatch(/^Ingen nett/);
     expect(problem("nb", new Error("Server error (502). The server may be restarting."))).toBe("Noe gikk galt på serveren. Prøv igjen.");
     expect(problem("nb", new Error("Error (403): Permission denied: requires write"))).toBe("Brukeren din har ikke lov til dette.");
     expect(problem("en", new Error("Error (404): Dashboard not found"))).toBe("Dashboard not found.");

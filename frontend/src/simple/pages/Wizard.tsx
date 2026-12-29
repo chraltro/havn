@@ -61,6 +61,12 @@ export default function Wizard({ id }: { id: string }) {
     if (forward) navigate(forward, { replace: true });
   }, [forward]);
 
+  if (w.undo)
+    return (
+      <Notice title={t("state.left_title")} undo={w.undo}>
+        {w.view?.session.asked && <span className="sv-asked">{w.view.session.asked}</span>}
+      </Notice>
+    );
   if (w.left)
     return (
       <Notice title={t("state.left_title")}>

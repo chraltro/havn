@@ -57,6 +57,8 @@ export interface Column {
   names?: Record<string, string>;
   /** Its rows can be added up. */
   adds?: boolean;
+  /** The currency, where it holds amounts. */
+  unit?: string;
 }
 
 export interface Table {
@@ -80,6 +82,14 @@ export interface Check {
   detail?: string;
   /** The answer's number, where the check compared it with another. */
   left?: string | null;
+  /** How many rows found nothing to go with, where so few did not that the check agrees. */
+  missing?: number;
+}
+
+/** The day that is not loaded yet, and when the next load begins by itself. */
+export interface NotLoaded {
+  day: string;
+  at: string | null;
 }
 
 export interface Headline {
@@ -119,6 +129,12 @@ export interface Headline {
   share?: "all" | "none" | null;
   /** The newest period is still running. */
   unfinished?: Unfinished | null;
+  /** How the day stands against the same day of the week lately, in a sentence. */
+  than_usual?: string | null;
+  /** What was left of the web shop's day, in a sentence. */
+  left?: string | null;
+  /** The figure is of an earlier day than yesterday, because yesterday is not loaded yet. */
+  late?: NotLoaded | null;
   /** What the figure counts: "%", "dager". */
   unit?: string | null;
   /** The number came out as something that cannot be, and is left out. */
@@ -133,12 +149,60 @@ export interface Headline {
   picture?: Picture | null;
   /** What someone has said of how the chart is to look, as the chart engine takes it (engine/dashboards/look.py). */
   look?: ChartConfig | null;
-  /** What the numbers answer, put together by the server: whether to drop a product. It stands in place of a text. */
-  said?: string | null;
-  /** The same without a list of names, for a card. */
-  said_short?: string | null;
+  /** The names an answer to who or which opens with, in place of a number of all of them. */
+  opening?: Opening | null;
   /** Which of the periods shown the data has only a part of. */
   covers?: string | null;
+}
+
+/** What the numbers say to an objection or a question about one of the names (engine/wizard/replying.py). */
+export interface ReplyTo {
+  asked: string;
+  /** Yes or no, where that was asked. */
+  first: string | null;
+  /** The names it is about, when they are several. */
+  rows?: OpeningRow[];
+  /** Whether it is what they cost that was asked. */
+  prices?: boolean;
+  lines: string[];
+}
+
+/** What a product is sold for now and must cost to break even, as the server wrote it (engine/wizard/pricing.py). */
+export interface Price {
+  now: string | null;
+  must: string;
+  /** Whether it breaks even at the price it has. */
+  enough: boolean;
+  vat: { now: string | null; must: string; label: string } | null;
+  said: string;
+  note: string;
+}
+
+export interface OpeningRow {
+  label: string;
+  value: number;
+  text: string;
+  /** What a press on it opens, where there is more to say of it. */
+  detail?: { lines: string[]; price: Price | null } | null;
+}
+
+/** What an answer to who or which opens with (engine/wizard/openings.py). Every text is the server's. */
+export interface Opening {
+  rows: OpeningRow[];
+  /** What the numbers are, where the title does not say it. */
+  about: string | null;
+  /** What the names that are not listed do or have together. */
+  rest: string | null;
+  /** The part of the company and the time it is of. */
+  where: string | null;
+  /** Yes or no, where that is what was asked. */
+  first: string | null;
+  /** The question `first` answers, as it was asked. */
+  asked?: string | null;
+  /** What to make of it: whether to stop selling them. */
+  said: string | null;
+  /** How it comes to be so, a sentence each. */
+  why: string[];
 }
 
 export interface Lead {
@@ -261,6 +325,8 @@ export interface Drill extends Table {
   aggregate_value: number | null;
   /** For a balance: what it was before the period, in words, and how many rows belong to the period. */
   opening?: { text: string; rows: number } | null;
+  /** How many were sold, and what each one gives. */
+  sold?: string | null;
   /** How old the unpaid bills among the rows are. */
   ages?: string | null;
   /** What the number is put together from. A line has a column's name, an account's own, or how many small ones it stands for. */
@@ -306,6 +372,8 @@ export interface AnswerCard {
   slug: string;
   title: string;
   updated_at: string | null;
+  /** The stretch of time its numbers are of. */
+  time?: string | null;
   status: "ok" | "stale" | "failed";
   preview: { columns: string[]; rows: any[][] } | null;
   headline: Headline | null;
@@ -320,6 +388,9 @@ export interface AnswerCard {
 export interface AnswerUses {
   dashboards: string[];
   reports: string[];
+  /** The links to it that work, and how often they have been opened. */
+  links?: number;
+  views?: number;
   tables: string[];
   jobs: number;
 }
@@ -365,6 +436,17 @@ export interface Source {
   /** A file this reader uploaded. */
   mine?: boolean;
   replaceable?: boolean;
+  /** When it is loaded by itself: `selected` is null for a time set in the engineer view, `with` are the sources that follow it, and `asleep` is that nothing starts by itself on this server. */
+  often?: { selected: "daily" | "weekly" | "hourly" | "manual" | null; next: string | null; with: string[]; asleep?: boolean };
+}
+
+/** An answer by e-mail in the morning (engine/wizard/morning.py): `mail` is whether e-mail is set up here at all. */
+export interface Morning {
+  mail: boolean;
+  by_itself: boolean;
+  on: { to: string; sent: string | null; problem: string | null } | null;
+  /** Where the person's last one goes. */
+  last: string | null;
 }
 
 /** What a person may do: see, ask as well, or also connect sources and invite others. */
@@ -409,8 +491,8 @@ export interface Settings {
   can_manage: boolean;
   logins?: boolean;
   people?: { username: string; name: string; may: May; simple_only: boolean }[];
-  model?: { provider: string; name: string; ready: boolean };
-  usage?: { month: string; tokens: number; cap: number | null; cap_reached: boolean };
+  model?: { provider: string; name: string; ready: boolean; own_sign_in?: boolean };
+  usage?: { month: string; questions?: number; tokens: number; cap: number | null; cap_reached: boolean };
 }
 
 /** A table a question can read. `source` is null when it was loaded outside this view. */
@@ -428,7 +510,9 @@ export interface Home {
   /** May upload files of their own, also without the right to connect systems. */
   can_upload?: boolean;
   /** A number havn chose before there was an answer. It stays until somebody takes it away or follows it. */
-  first_number?: { from: "shop" | "books"; start: string; end: string; value: number; unit?: string | null; yesterday: boolean } | null;
+  first_number?: { from: "shop" | "books"; start: string; end: string; value: number; unit?: string | null; yesterday: boolean; than_usual?: string | null; left?: string | null } | null;
+  /** Yesterday is not loaded yet. */
+  late?: NotLoaded | null;
   /** What others have asked an administrator to connect. */
   asked?: { id: string; at: string; name: string; what: string; share?: Pick<SentLink, "kind" | "about"> | null }[];
   can_ask: boolean;
@@ -444,13 +528,27 @@ export interface Home {
   can_load?: boolean;
   sources: Source[];
   /** Ready questions that have no saved answer yet, as a person asks them. */
-  ready?: { id: string; text: string }[];
+  ready?: { id: string; text: string; ask?: string }[];
   answers: AnswerCard[];
   /** The answers' numbers are still to come. */
   pending?: boolean;
   open_sessions: { id: string; kind: string; state: string; updated_at: string; about?: string | null; private?: boolean }[];
+  /** What the person has asked before, saved or not, the last first. */
+  recent?: Asked[];
   /** Drafts a schedule made that nobody has prepared yet. */
   review?: (ReportCard & { refresh_failed: boolean })[];
+}
+
+/** Something asked before (engine/wizard/recent.py): `id` when the answer is not saved, `slug` when it is, `deleted` when it can be had back. */
+export interface Asked {
+  id?: string;
+  slug?: string;
+  deleted?: string;
+  text?: string | null;
+  private?: boolean;
+  /** The text is the answer's name, and not what was asked. */
+  changed?: boolean;
+  at: string;
 }
 
 /** What the language model wrote about an answer's figures. */
@@ -476,7 +574,15 @@ export interface OneName {
   unit: string | null;
 }
 
+/** The stretch of time an answer's numbers are of, and those it can be shown for (engine/wizard/within.py). */
+export interface Over {
+  id: string;
+  label: string;
+  choices: { id: string; label: string }[];
+}
+
 export interface Answer {
+  time?: Over | null;
   /** Other answers where the name of this number means something else. */
   names?: OneName[];
   /** Set when its models were changed after its words were written: what they count now, and how to ask for new words. */
@@ -651,7 +757,8 @@ export interface ReportSection extends ReportWords {
   caveat?: string | null;
   /** The question is which of the names it is: the first in the table. */
   asks_which?: boolean;
-  /** Whether to drop a product, in words, where that is what the answer is about. */
+  /** As in `Headline`. A report prepared before there was one may have `said`, whether to drop a product in words. */
+  opening?: Opening | null;
   said?: string | null;
   among?: string | null;
   /** What the figure is called, where the title does not say which of several numbers it is. */

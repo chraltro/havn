@@ -729,7 +729,7 @@ describe("from an answer", () => {
     const said: any[] = [];
     const calls = serve((at) => (at.startsWith("GET") ? { body: list(over) } : { body: card("a", { title: "Penger" }) }));
     show(<AddToDashboard slug="svar" say={(x) => said.push(x)} />);
-    const button = await screen.findByRole("button", { name: "Legg til på dashbord" });
+    const button = await screen.findByRole("button", { name: "Legg på dashbord" });
     await act(() => userEvent.click(button));
     return { calls, said };
   };

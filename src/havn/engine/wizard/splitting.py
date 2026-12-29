@@ -70,6 +70,14 @@ def _where(accounts: list[tuple[int, int]]) -> str:
     return "(" + " OR ".join(f"account_number BETWEEN {a} AND {b}" for a, b in accounts) + ")"
 
 
+def _months(accounts: list[tuple[int, int]]) -> str:
+    """The SQL that gives the shared costs and the income of each month."""
+    income = "-SUM(CASE WHEN account_number BETWEEN 3000 AND 3999 THEN amount ELSE 0 END)"
+    return (f"SELECT CAST(date_trunc('month', posting_date) AS DATE) AS month, "
+            f"CAST(SUM(CASE WHEN {_where(accounts)} THEN amount ELSE 0 END) AS DOUBLE) AS costs, CAST({income} AS DOUBLE) AS income "
+            f"FROM {LEDGER} GROUP BY 1 HAVING {income} > 0")
+
+
 def rate(accounts: list[tuple[int, int]]) -> str:
     """The SQL that gives the shared costs of each month for one krone of income."""
     income = "-SUM(CASE WHEN account_number BETWEEN 3000 AND 3999 THEN amount ELSE 0 END)"
@@ -183,6 +191,17 @@ def sentence(answer: dict, share: float | None, locale: str) -> str | None:
         return t("split.whole", locale, costs=what[:1].upper() + what[1:], who=who)
     who = " ".join(filter(None, [who, scope]))
     return t("split.share", locale, who=who[:1].upper() + who[1:], costs=what, share=round(100 * share))
+
+
+def shared_said(run: Callable[[str], list], answer: dict, metrics: dict, locale: str) -> str | None:
+    """:func:`sentence` with the part measured from the books. None for somebody who may not read them."""
+    if not (answer.get("drop") or {}).get("split"):
+        return None
+    try:
+        found = measure(run, answer, metrics)
+    except Exception:  # noqa: BLE001 - somebody who may not read the books gets the numbers without the sentence
+        return None
+    return sentence(answer, found["share"] if found and not found["off"] else None, locale)
 
 
 def own_way(project_dir: Path | None) -> str | None:

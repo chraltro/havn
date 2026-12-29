@@ -81,10 +81,11 @@ def test_what_was_written_is_said_afterwards_to_those_who_can_open_it(project, p
     with client_for(project) as c:
         connect_sample(c)
         before = files(project)
-        body = step_to(c, ask_typed(c), "confirm", expect="schedule")
-        done = step_to(c, body, "save", {"selected": "daily"}, expect="question_done")
+        done = step_to(c, ask_typed(c), "confirm", expect="question_done")
         told = done["step"]["props"]["files"]
-        assert set(told["paths"]) == {p for p in files(project) - before if not re.search(r"candidates|checks|explan|notes", p)}
+        job = "orchestration/simple-demo-accounting.yml"
+        assert job in before, "the source is loaded every morning from the start, and the answer joins that job"
+        assert set(told["paths"]) == {job} | {p for p in files(project) - before if not re.search(r"candidates|checks|explan|notes", p)}
         assert str(len(told["paths"])) in told["text"]
 
 

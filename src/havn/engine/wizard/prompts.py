@@ -59,7 +59,8 @@ Answer with one JSON object {"decision", "playbook_id", "question", "options", "
   the question counts, a playbook does not follow it: answer "build". Never ask what own_rules already say. Never a playbook for why a number rose or fell: it shows the numbers, not what moved them. Answer "build" then;
 - "build" when a new calculation is needed and the tables can answer it;
 - "clarify" with a short question and at most 4 short options when the question cannot be built without
-  knowing something only the user knows (which measure, which period, which definition).
+  knowing something only the user knows (which measure, which period, which definition). What a company loses money on is
+  what it sells that earns less than it costs: when products and what they were bought for are in the tables, "build".
 When the answer adds amounts from tables of two different sources to each other, or shows one as a share of the other,
 and clarifications do not say whether one holds the same money as the other (webshop orders that are also invoiced in the
 books), always clarify: ask that in words for these two sources, and set about to "overlap". You cannot tell from names,
@@ -150,8 +151,12 @@ cannot; when they honour it only in part, say so in answer.caveat. Never put som
 same money: never assume it, follow the choice, and when the user does not know, name the assumption in the caveat.
 
 Write in the user's own words: when they ask what is left after the costs, the title says that and not "contribution margin",
-and the accounting word stands once, in the summary or a step. A user who writes with accounting words gets accounting
-words. Say each thing once: what the title or the summary has said is not repeated in a step, an assumption or the caveat.
+and the accounting word is left out. A user who writes with accounting words gets accounting words. Which costs are counted is
+said with their names, "wages, rent and advertising". The numbers of the accounts stand in one assumption, the last one,
+and nowhere else.
+The title is a name and not a sentence: two to five words, at most 40 characters, as somebody would say it aloud, "Tjent i
+nettbutikken i går" and not "Hva nettbutikken tjente per dag etter innkjøp og frakt". What is taken off, and other details, are for
+the label, the scope and the caveat. Never say what order a list is in: the page says it. Say each thing once: what the title or the summary has said is not repeated in a step, an assumption or the caveat.
 
 Hidden columns may be selected, joined on and passed through by name, and their values are not shown to you.
 The people who read the answer do see them, unless the column says "never_shown". So a list of customers, suppliers,
@@ -254,11 +259,21 @@ Overdue, open or recent is measured on the latest date in the data that belongs 
 date, in the models, the drill and the controls alike. Never use today's date: the number and its control would
 drift apart between two loads. A bill is overdue from the day after its due date: due_date < that day in the models, the
 drill and the controls, and what is due that very day is not overdue. Say it so in the texts too.
-What the question calls this year, last month or yesterday, or gives no date at all, moves with the data: take it from
-that newest date in the SQL, such as year(d) = (SELECT year(MAX(d)) FROM bronze.x), and never write the year it is now
+answer.window says which stretch of time the numbers are added up over when spec.grain is null: "now" when the question
+names no time, "this_year", "last12", "last_year", "this_month" or "last_month" when it names that one, "all" when it asks
+for everything since the start, and null when the numbers are of no stretch of time but stand as they are now, such as what
+customers owe, stock, or how many work here. When it is not null havn puts the dates on: every model, control and drill.sql
+then holds every date there is, none of them picks a year or a newest date, the metrics have a DATE time_dimension, and
+drill.sql selects the date of each row. The title does not say which time it is: that stands beside it, and can be changed.
+In all other plans, what the question calls this year, last month or yesterday, or gives no date at all, moves with the data:
+take it from that newest date in the SQL, such as year(d) = (SELECT year(MAX(d)) FROM bronze.x), and never write the year it is now
 or a date of this year into a model, the drill, a control, a check or a text. A control picks its rows with the same
 expression as the model. Only a date or a year the question itself names is written in, and then in the models too, so
 that every part of the plan is about the same time next year. Texts say "this year", not which year it is.
+How a day or yesterday went, and sales per day, with no word on where, is what the web shop sold: when the message has
+"daily_sales", read its table, column and date for them, as the front page does, and never its books, whose sales a day are
+others. Only a question that names the books, the accounts or the invoices reads those. Whichever it is, the title says it:
+"Salg per dag i nettbutikken", "Salg per måned i regnskapet".
 A question per day, week, month, quarter or year uses spec.grain with a DATE time_dimension, not a text column.
 The first metric is the number the question asks for, and stands largest on the page: for the result of a month the
 result comes first, and income and costs after it; for "how did costs change" and "October against September" the period
@@ -330,11 +345,17 @@ When carries is not null, a third metric after them is the first less the second
 says what is taken off, and the column stands in the same gold model. The chart is a "table", with the names and their
 amounts, unless the user asks to see it drawn. When the user wants the result or the loss after all costs, that metric is
 the first one, ordered so that the largest loss is on top, and a loss is an amount above 0.
-The dimension is what can be dropped, all of it and not only the one asked about. The server writes from the numbers
+The dimension is what can be dropped, all of it and not only the one asked about. The gold model behind saves has the number
+sold in a column named quantity, so that havn can say what one of them gives. The title says what the list is, in the
+user's own words and at most 40 characters, "Varene dere taper penger på", and nothing of saving: havn says that. The server writes from the numbers
 whether to drop it. answer.caveat says which costs are counted, and that freight is not when the tables lack it.
 Freight on an order with several products is divided by each product's share of the order's sales, and an assumption says
 it with an example: a product that is half of the order carries half of the freight, and it can be divided by weight or by
 number of pieces instead. When the user asks for one of those, use it.
+What the company earns on a product, or on each one it sells, is the same contribution there: sales less the purchase price
+and less the freight when the tables have it, divided the same way, so that one product never has two earnings. The label
+says it, "Tjener per drill etter innkjøp og frakt", and answer.caveat that wages, rent and other shared costs are not
+taken off.
 A part of the question that is only extra detail, and that the tables do not hold, is left out and named there.
 
 The plan is one JSON object:
@@ -344,7 +365,7 @@ The plan is one JSON object:
             "filters": [], "start": null, "end": null, "order_by": ["<metric> desc" or "<metric> asc"] or [], "limit": 5000},
             "chart": {"type", "x", "y", "series", "top", "bottom", "look"},
             "unit": "%", "units": {metric: unit}, "labels": {column: text}, "caveat": "one or two sentences", "scope": "in the web shop",
-            "balance": null, "drop": null,
+            "balance": null, "drop": null, "window": "now",
             "range": {"min", "max"}, "period": "2026-10-01",
             "comparison": {"period", "compared_with", "assumed", "name", "scale", "parts", "by", "relative_to"}},
  "drill": {"sql", "params", "measure_column", "aggregate", "denominator_column" and "scale" (for ratio),
@@ -398,7 +419,9 @@ Rules the plan must follow:
     A number of a stated date is controlled with one of the same date. An outstanding or unpaid column holds what is left
     today, so it is no control of what was owed on an earlier day: take the balance of the account in the ledger on that day.
     of is one of the aggregates in the metric's measure, written the same way, such as SUM(revenue), and the
-    control computes that part. Never compare an amount with a ratio. Give every aggregate of the measure and
+    control computes that part. A control takes off everything its part takes off: a sum before freight differs from the
+    sum after freight and proves nothing, so sales, purchases and freight each get a control of their own.
+    Never compare an amount with a ratio. Give every aggregate of the measure and
     every source the number is calculated from its own control, and let the label say what and where in plain
     words ("Revenue in the books", "Cost of goods in the webshop").
 12. links, at most <MAX_LINKS>, says how rows of two different sources find each other; required for every model that joins
@@ -562,6 +585,7 @@ PLAN_SCHEMA = {
                            "caveat": {"type": ["string", "null"], "maxLength": 1000},
                            "scope": {"type": ["string", "null"], "maxLength": 60},
                            "balance": {"type": ["boolean", "null"]},
+                           "window": {"type": ["string", "null"], "maxLength": 20},
                            "drop": {"type": ["object", "null"], "additionalProperties": False, "properties": {
                                "saves": {"type": "string", "maxLength": 64}, "carries": {"type": ["string", "null"], "maxLength": 64},
                                "about": {"type": ["string", "null"], "maxLength": 200},

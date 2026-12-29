@@ -1,8 +1,8 @@
-import { simple } from "./api";
+import { simple, StatusError } from "./api";
 import { navigate } from "./route";
 import { markMine } from "./mine";
 import { keepDraft } from "./steps/drafts";
-import type { Locale } from "./types";
+import type { Locale, Payload } from "./types";
 import { seedSession } from "./useWizard";
 
 export interface Known {
@@ -17,18 +17,44 @@ export interface Known {
   answer?: string;
 }
 
-/** Start a conversation and open it, with what is known already. */
-export async function start(kind: string, locale: Locale, { text, ask, ...about }: Known = {}) {
-  let payload = await simple.create(kind, locale, about);
-  markMine(payload.session.id);
-  if (ask) {
-    const ready = "ready" in ask;
-    payload = await simple.answer(payload.session.id, {
-      step_id: payload.step.id,
-      action: "continue",
-      values: { selected: ready ? [ask.ready] : [] },
-      text: ready ? null : ask.text,
+/** How far a start has come, so that one that lost its network goes on from there. */
+export interface Begun {
+  session?: string;
+  step?: string;
+}
+
+async function begin(kind: string, locale: Locale, about: Omit<Known, "text" | "ask">, begun: Begun): Promise<Payload> {
+  if (begun.session) {
+    const again = await simple.session(begun.session).catch((e) => {
+      if (e instanceof StatusError) return null;
+      throw e;
     });
+    if (again) return again;
+  }
+  const payload = await simple.create(kind, locale, about);
+  Object.assign(begun, { session: payload.session.id, step: payload.step.id });
+  markMine(payload.session.id);
+  return payload;
+}
+
+/** Start a conversation and open it, with what is known already. */
+export async function start(kind: string, locale: Locale, { text, ask, ...about }: Known = {}, begun: Begun = {}, onBegun?: () => void) {
+  let payload = await begin(kind, locale, about, begun);
+  onBegun?.();
+  // Past its first step the question has arrived, and only the word back was lost.
+  if (ask && payload.step.id === begun.step) {
+    const ready = "ready" in ask;
+    payload = await simple
+      .answer(payload.session.id, {
+        step_id: payload.step.id,
+        action: "continue",
+        values: { selected: ready ? [ask.ready] : [] },
+        text: ready ? null : ask.text,
+      })
+      .catch((e) => {
+        if (e instanceof StatusError && e.status === 409 && e.body?.step) return e.body as Payload;
+        throw e;
+      });
   }
   if (text) keepDraft(payload.step.id, "text", text);
   seedSession(payload);

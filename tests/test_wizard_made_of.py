@@ -17,6 +17,18 @@ def test_a_result_is_its_sales_less_its_costs():
     assert parts() == [{"name": "sales", "value": 1380.0}, {"name": "cost", "value": -1050.0}, {"name": "freight", "value": -70.25}]
 
 
+def test_a_result_is_told_from_the_first_amount_and_never_backwards():
+    columns = ["sales", "cost", "freight", "contribution", "shared_costs", "result"]
+    rows = [[1000.0, 700.0, 50.0, 250.0, 300.0, -50.0], [300.0, 200.0, 20.0, 80.0, 90.0, -10.0], [80.0, 10.0, 5.0, 65.0, 24.0, 41.0]]
+    given = made_of.candidates(columns, ["DOUBLE"] * 6, "result")
+    assert [(p["name"], p["value"]) for p in made_of.by_columns(columns, rows, "result", given)] == [
+        ("sales", 1380.0), ("cost", -910.0), ("freight", -75.0), ("shared_costs", -414.0)]
+    # Not "shared costs and result": that is what is left, added to what took it.
+    both = [[r[3], r[4], r[5]] for r in rows]
+    assert made_of.by_columns(["contribution", "shared_costs", "result"], both, "contribution", ["shared_costs", "result"]) == []
+    assert [p["value"] for p in made_of.by_columns(["contribution", "shared_costs", "result"], both, "result", ["contribution", "shared_costs"])] == [395.0, -414.0]
+
+
 def test_nothing_is_said_when_one_row_does_not_add_up_or_a_part_is_hidden():
     assert parts([*ROWS, ["d", 1, 10.0, 5.0, 0.0, 6.0]]) == []
     assert parts(masked=["cost"]) == []

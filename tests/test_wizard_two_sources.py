@@ -8,7 +8,7 @@ from contextlib import contextmanager
 import yaml
 
 from havn.engine.wizard import library
-from tests.test_wizard_new_question import start_question, step_to
+from tests.test_wizard_new_question import set_often, start_question, step_to
 from tests.test_wizard_new_source import (  # noqa: F401 - fixtures
     answer,
     client_for,
@@ -74,17 +74,18 @@ def test_an_answer_over_both_sources(project, provider):  # noqa: F811
     from havn.engine.transform.discovery import build_dag, discover_all_models
 
     with connected(project, "demo_accounting", "demo_webshop") as c:
-        # A question about the books alone gets the books' job and nothing else.
+        # Each source is loaded every morning from the start. A question about the books alone joins the books' job.
         body = step_to(c, start_question(c), "continue", {"selected": ["gross_margin_per_month"]}, expect="plan_review")
         body = step_to(c, body, "build", expect="result")
         head, rows = body["step"]["props"]["headline"], body["step"]["props"]["table"]["rows"]
         (also,) = head["also"]
         assert also["label"] and [also["value"], also["previous"]] == [r[2] for r in rows[:2]] and rows[0][0] == head["period"]
-        body = step_to(c, body, "confirm", expect="schedule")
-        step_to(c, body, "save", {"selected": "weekly"}, expect="question_done")
+        body = step_to(c, body, "confirm", expect="question_done")
+        set_often(c, body, "weekly")
         assert c.get("/api/simple/answers/gross-margin-per-month").json()["headline"]["also"] == head["also"]
         jobs = project / "orchestration"
-        assert [p.name for p in jobs.glob("*.yml")] == ["simple-demo-accounting.yml"]
+        shop = yaml.safe_load((jobs / "simple-demo-webshop.yml").read_text())
+        assert shop["targets"] == ["ingest/connector_demo_webshop.py"] and shop["schedules"] == ["0 6 * * *"]
         books = yaml.safe_load((jobs / "simple-demo-accounting.yml").read_text())
         steps = [s["target"] for s in preview_plan(
             books["targets"], build_dag(discover_all_models(project)), project, resolve="upstream")["steps"]]
@@ -100,7 +101,7 @@ def test_an_answer_over_both_sources(project, provider):  # noqa: F811
 
         # It joins the job that builds the books already, which loads the webshop too and keeps its schedule.
         saved = {p.name: yaml.safe_load(p.read_text()) for p in jobs.glob("*.yml")}
-        assert set(saved) == {"simple-demo-accounting.yml"}
+        assert saved.pop("simple-demo-webshop.yml") == shop and set(saved) == {"simple-demo-accounting.yml"}, "the shop still comes every morning"
         job = saved["simple-demo-accounting.yml"]
         assert job["targets"][:2] == ["ingest/connector_demo_accounting.py", "ingest/connector_demo_webshop.py"]
         assert "gold.product_group_margin_by_month" in job["targets"] and job["schedules"] == ["0 6 * * 1"]

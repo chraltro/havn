@@ -19,15 +19,17 @@ _CODES = {"kr", "nok", "sek", "dkk", "eur", "usd", "gbp", "chf"}
 #: One of these words in the name of a column makes it an amount of money.
 _AMOUNTS = set("""amount amounts sales revenue turnover income cost costs expense expenses profit loss result margin contribution price
     value balance cash debt owed outstanding overdue due unpaid paid salary salaries wage wages pay payroll fee fees discount tax vat
-    budget ebit ebitda equity receivable receivables payable payables credit debit
+    freight shipping budget ebit ebitda equity receivable receivables payable payables credit debit
     salg omsetning inntekt inntekter kostnad kostnader utgift utgifter fortjeneste resultat dekningsbidrag beløp belop belop pris verdi saldo
-    gjeld skyldig utestående utestaende forfalt lønn lonn rabatt avgift mva budsjett""".split())
+    gjeld skyldig utestående utestaende forfalt lønn lonn rabatt avgift mva frakt innkjøp budsjett""".split())
 _ENDINGS = ("beløp", "belop", "inntekt", "inntekter", "kostnad", "kostnader", "omsetning", "fortjeneste", "salg", "pris", "lønn")
 #: And one of these makes it something else, whatever stands beside it. Thousands and other currencies are said by the answer itself.
 _OTHER = set("""units unit_count quantity qty count number no antall stk pieces day days dager dag hour hours timer minutes shift shifts vakter
     orders ordre invoices fakturaer customers kunder employees ansatte persons people rows lines pct percent prosent share andel rate ratio
     index rank score tnok mnok thousand thousands tusen million millions kg tonnes liter liters litres km stock leave vacation holiday ferie
     currency valuta""".split())
+#: What is counted one by one.
+_PIECES = {"units", "quantity", "qty", "antall", "stk", "pieces"}
 _SAID = re.compile(r"\b(?:antall|number of|prosent|percent|dager|days|timer|hours|tusen|thousand|million|andel|share|enheter|units)\b|%", re.IGNORECASE)
 
 
@@ -89,6 +91,17 @@ def is_money(metric: Any, label: str | None, currency: str | None) -> bool:
     return True
 
 
+def pieces(metric: Any, label: str | None, locale: str) -> str | None:
+    """"stk" for a number that adds up how many were sold, so that 549 does not stand alone."""
+    from havn.engine.wizard.parts import expression, is_ratio
+
+    tree = expression(str(getattr(metric, "measure", "") or ""))
+    if tree is None or is_ratio(tree) or not tree.find(exp.Sum):
+        return None
+    counted = _counted(tree)
+    return ("stk" if locale == "nb" else "units") if counted and all(_words(c) & _PIECES for c in counted) else None
+
+
 def units(answer: dict, metrics: dict, locale: str, currency: str | None) -> dict[str, str | None]:
     """What stands after each of the answer's numbers: its own unit, or the currency for an amount."""
     from havn.engine.dashboards.pictures import units_of
@@ -99,6 +112,8 @@ def units(answer: dict, metrics: dict, locale: str, currency: str | None) -> dic
     for name, unit in given.items():
         if unit is None and own and is_money(metrics.get(name), labels.get(name.lower()), currency):
             unit = own
+        elif unit is None:
+            unit = pieces(metrics.get(name), labels.get(name.lower()), locale)
         out[name] = (unit or "").strip() or None
     return out
 
@@ -109,6 +124,14 @@ def first(answer: dict, metrics: dict, locale: str, project_dir: Path | None) ->
 
     found = units(answer, metrics, locale, project_currency(project_dir) if project_dir is not None else None)
     return next(iter(found.values()), None)
+
+
+def columns(answer: dict, metrics: dict, locale: str, project_dir: Path | None) -> dict[str, str]:
+    """The currency of each of the answer's columns that holds amounts, by the column's name in small letters."""
+    from havn.engine.currency import project_currency
+
+    currency = project_currency(project_dir) if project_dir is not None else None
+    return {name.lower(): unit for name, unit in units(answer, metrics, locale, currency).items() if unit and unit == symbol(currency)}
 
 
 def named(label: str, unit: str | None) -> str:

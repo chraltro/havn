@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import ShowSomebody from "../parts/ShowSomebody";
 import Links from "../pages/Links";
 import Share from "../pages/Share";
 import { qrCode } from "../qr";
@@ -10,6 +11,7 @@ import { serve, show } from "./helpers";
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -38,8 +40,6 @@ describe("sending something to a person without a login", () => {
     show(<Share kind="answer" about="revenue" />);
     expect(await screen.findByRole("heading", { level: 1, name: "Del «Omsetning for Fjord»" })).toBeInTheDocument();
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
-    // The button does not leave while the sender reads what the reader gets.
-    expect(screen.getByRole("button", { name: "Lag en lenke" }).closest(".sv-bar-stays")).not.toBeNull();
     expect(screen.getByText("Nå står disse som stjerner: Aasen, Bakke, Fjord og 1 til.")).toBeInTheDocument();
     expect(screen.getByText(/Fjord står i noe som er skrevet/)).toBeInTheDocument();
     expect(document.querySelector(".sv-inside")).toHaveTextContent("***");
@@ -50,6 +50,47 @@ describe("sending something to a person without a login", () => {
     expect(await screen.findByLabelText("Ny lenke")).toHaveValue(`${window.location.origin}/r/key-wxyz`);
     expect(screen.getByRole("img", { name: "QR-kode til lenken" })).toBeInTheDocument();
     expect(calls.find((c) => c.at.startsWith("POST"))!.body).toEqual({ days: 7, names: true });
+  });
+
+  const plain = { ...copy(true), title: "Omsetning", hidden: [], written: [] };
+
+  it("says who will see it before the link is made, and uses the same link the next time", async () => {
+    const calls = serve((at) => ({ body: at.startsWith("POST") ? { path: "/r/key-wxyz", url: null, id: "s1" } : plain }));
+    const sent: unknown[] = [];
+    vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { share: async (what: unknown) => void sent.push(what) }));
+    const said = vi.fn();
+    const user = userEvent.setup();
+    show(<ShowSomebody kind="answer" about="revenue" title="Omsetning" say={said} />);
+    await user.click(screen.getByRole("button", { name: "Vis til noen" }));
+    await waitFor(() => expect(said.mock.lastCall![0]).toBeTruthy());
+    const first = show(<>{said.mock.lastCall![0]}</>);
+    expect(first.container).toHaveTextContent("Alle som får lenken, kan se tallene til");
+    expect(calls.some((c) => c.at.startsWith("POST"))).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Send lenken" }));
+    first.unmount();
+    await waitFor(() => expect(sent).toEqual([{ title: "Omsetning", url: `${window.location.origin}/r/key-wxyz` }]));
+    expect(calls.find((c) => c.at.startsWith("POST"))!.body).toEqual({ days: 30, names: false });
+    const { container } = show(<>{said.mock.lastCall![0]}</>);
+    expect(container).toHaveTextContent("Lenken er klar, og virker til");
+    // The one to press now is the only green one.
+    expect([...document.querySelectorAll(".sv-btn-primary")].map((b) => b.textContent)).toEqual(["Send"]);
+    expect(screen.getByRole("link", { name: "Se det de ser" })).toHaveAttribute("href", `${window.location.origin}/r/key-wxyz`);
+    expect(screen.getByRole("link", { name: "Dager og navn" })).toHaveAttribute("href", "/simple/share?answer=revenue");
+    await user.click(screen.getByRole("button", { name: "Vis til noen" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(calls.filter((c) => c.at.startsWith("POST"))).toHaveLength(1);
+  });
+
+  it("asks first when there are names somebody has to decide about, or somebody else makes the link", async () => {
+    for (const found of [copy(false), { ...plain, may: false, administrators: "Kari Nordmann" }]) {
+      const calls = serve(() => ({ body: found }));
+      const { unmount } = show(<ShowSomebody kind="answer" about="revenue" title="Omsetning" say={vi.fn()} />);
+      await userEvent.click(screen.getByRole("button", { name: "Vis til noen" }));
+      await waitFor(() => expect(window.location.search).toBe("?answer=revenue"));
+      expect(calls.some((c) => c.at.startsWith("POST"))).toBe(false);
+      window.history.replaceState(null, "", "/");
+      unmount();
+    }
   });
 
   it("asks an administrator for whoever may not make a link", async () => {

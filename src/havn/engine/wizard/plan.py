@@ -30,7 +30,8 @@ _LINK_KEYS = {"left", "left_column", "left_amount", "right", "right_column", "ri
 MAX_FILE_CHARS = 20_000
 MAX_CAVEAT = 240
 #: What ``answer`` may hold beyond its query and chart; each is optional, and an answer file has the same keys.
-ANSWER_EXTRAS = ("unit", "labels", "caveat", "range", "comparison", "period", "units", "scope", "balance", "numbered", "drop")
+ANSWER_EXTRAS = ("unit", "labels", "caveat", "range", "comparison", "period", "units", "scope", "balance", "numbered", "drop",
+                 "window")
 #: Those of them that hold words in the session's language.
 _ANSWER_TEXTS = ("unit", "labels", "caveat", "scope")
 _LINK_TEXTS = ("rows", "finds")
@@ -972,8 +973,12 @@ def column_labels(answer: dict, locale: str) -> dict[str, str]:
     """What the answer calls its columns in words, by lower-cased column name; empty for a ready question."""
     from havn.engine.wizard.copy import pick
 
-    return {str(k).lower(): str(v).strip() for k, v in (pick(answer.get("labels"), locale) or {}).items()
-            if str(v or "").strip()}
+    said = {str(k).lower(): str(v).strip() for k, v in (pick(answer.get("labels"), locale) or {}).items() if str(v or "").strip()}
+    from havn.engine.wizard import dropping
+
+    said.update(dropping.labels(answer, said, locale))
+    # The second number of a name ("loss_2") is still a loss in the table it is counted in.
+    return {**{re.sub(r"_\d+$", "", k): v for k, v in said.items()}, **said}
 
 
 #: What a number that is a share of something is called.
@@ -998,10 +1003,11 @@ def caveat(answer: dict, locale: str, *, as_planned: bool = False) -> str | None
     The period of the number stands beside it wherever it is shown, so what the caveat says of that is only for the
     one who reads the plan (``as_planned``).
     """
+    from havn.engine.wizard import in_order
     from havn.engine.wizard.copy import pick
     from havn.engine.wizard.fixed_dates import without_the_period
 
-    said = str(pick(answer.get("caveat"), locale) or "").strip()
+    said = in_order.without(pick(answer.get("caveat"), locale))
     return (said if as_planned else without_the_period(said)) or None
 
 

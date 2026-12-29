@@ -1,9 +1,10 @@
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { useCopy } from "../context";
-import { cell, decimals, isNumeric, whole } from "../format";
+import { cell, decimals, headingOf, isNumeric, whole } from "../format";
 import { found, grouping, groups, pressed, sorted, totalOf, type Order } from "../rowsOf";
 import { columnLabel, type StringId } from "../strings";
 import type { Chart, Table } from "../types";
+import Disclosure from "./Disclosure";
 import TableScroll from "./TableScroll";
 
 const PAGE = 50;
@@ -39,6 +40,10 @@ interface Props {
   printed?: boolean;
   /** Amounts with every decimal: the rows a number is made of, and a source as it is. */
   inFull?: boolean;
+  /** What searches and adds up stands behind one line, with the page's own `tools` beside it. */
+  tools?: ReactNode;
+  /** With `inFull`: amounts from a hundred up are whole all the same. */
+  rounded?: boolean;
   /** A last column of the page's own: what is written beside each line. */
   beside?: { label: string; cell: (row: number) => ReactNode };
 }
@@ -49,7 +54,7 @@ function endsOf(asked: Props["asked"], total: number, own?: [number, number]): [
   return first + last > 0 && first + last < total ? [first, last] : null;
 }
 
-export default function DataTable({ table, label, hiddenWords = "table.hidden", openColumn, canOpen, onOpen, asked, onMore, onAll, still = false, printed = false, inFull = false, beside }: Props) {
+export default function DataTable({ table, label, hiddenWords = "table.hidden", openColumn, canOpen, onOpen, asked, onMore, onAll, still = false, printed = false, inFull = false, rounded = false, tools, beside }: Props) {
   const { locale, t, why } = useCopy();
   const [limit, setLimit] = useState(PAGE);
   const [all, setAll] = useState(false);
@@ -59,7 +64,7 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
   const [words, setWords] = useState("");
   const [by, setBy] = useState<number | null>(null);
   const { columns, row_count: total, truncated } = table;
-  const places = useMemo(() => columns.map((c, j) => decimals(table.rows.map((r) => r[j]), c.type, !inFull)), [table, columns, inFull]);
+  const places = useMemo(() => columns.map((c, j) => decimals(table.rows.map((r) => r[j]), c.type, !inFull || rounded, inFull ? 100 : undefined)), [table, columns, inFull, rounded]);
   const rows = useMemo(() => sorted(locale, table, found(locale, table, table.rows, places, words), order), [locale, table, places, words, order]);
   const held = table.rows.length;
   if (!held) return <p>{t("table.empty")}</p>;
@@ -72,9 +77,12 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
   const onPaper = (printed || (ends && still)) && shown.length < rows.length ? new Set(shown) : null;
   // The number a narrow screen keeps in view while the rest scrolls. A table that opens nothing has no such number.
   const kept = columns.findIndex((c) => c.name === openColumn);
+  // The names stay in sight while the rest is dragged, and a number further in does too.
+  const byName = !isNumeric(columns[0].type);
   const long = columns.map((c, j) => !isNumeric(c.type) && shown.some((r) => typeof r[j] === "string" && r[j].length > SENTENCE && r[j].includes(" ")));
   const classOf = (type: string | undefined, i: number) =>
-    isNumeric(type) ? (i === kept ? "sv-num sv-kept" : "sv-num") : long[i] ? "sv-words" : undefined;
+    isNumeric(type) ? (i === kept && (!byName || kept > 1) ? "sv-num sv-kept" : "sv-num") : long[i] ? "sv-words" : undefined;
+  const heading = (c: Table["columns"][number]) => headingOf(locale, c);
   const complete = held >= total && !truncated;
   const more = Math.min(PAGE, (onMore && own ? total : rows.length) - shown.length);
   const sums = complete && rows.length > 1 && columns.some((c) => c.adds);
@@ -114,7 +122,7 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
     }
     setLimit(limit + PAGE);
   };
-  return (
+  const search = (
     <>
       {!still && total >= SEARCHED && (
         <input
@@ -142,20 +150,26 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
           ))}
         </select>
       )}
+      {tools}
+    </>
+  );
+  return (
+    <>
+      {tools ? <Disclosure label={t("table.tools")}>{search}</Disclosure> : search}
       {same.length > 0 && (
         <p className="sv-small">{t("table.same", { what: same.map((j) => `${columnLabel(locale, columns[j].name, columns[j].label)}: ${cell(locale, table.rows[0][j], columns[j], 0)}`).join(", ") })}</p>
       )}
       <TableScroll label={label} columns={columns.length - same.length + (beside ? 1 : 0)} tall={!still && shown.length > (inFull ? SIGHT : PAGE)}>
-        <table className="sv-table">
+        <table className={byName ? "sv-table sv-by-name" : "sv-table"}>
           <thead>
             <tr>
               {columns.map((c, j) => !same.includes(j) && (
                 <th key={c.name} scope="col" className={classOf(c.type, j)} aria-sort={order?.at === j ? (order.down ? "descending" : "ascending") : undefined}>
                   {still || held < 2 ? (
-                    columnLabel(locale, c.name, c.label)
+                    heading(c)
                   ) : (
                     <button type="button" className="sv-sort" disabled={loading} onClick={() => change(() => setOrder(pressed(table, order, j)))}>
-                      {columnLabel(locale, c.name, c.label)}
+                      {heading(c)}
                       {order?.at === j && <span aria-hidden="true"> {order.down ? "\u2193" : "\u2191"}</span>}
                     </button>
                   )}
@@ -178,8 +192,10 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
                   {columns.map((c, j) => {
                     if (same.includes(j)) return null;
                     const text = cell(locale, row[j], c, places[j]);
+                    // Who presses a name wants the number beside it.
+                    const byIt = !isNumeric(c.type) && c.name !== openColumn && !!onOpen && !!openColumn && canOpen?.(row, openColumn);
                     return (
-                      <td key={c.name} className={classOf(c.type, j)}>
+                      <td key={c.name} data-opens={byIt ? "" : undefined} onClick={byIt ? () => onOpen(row, openColumn) : undefined} className={isNumeric(c.type) && Number(row[j]) < 0 ? `${classOf(c.type, j)} sv-minus` : classOf(c.type, j)}>
                         {text === "" && (row[j] === null || row[j] === undefined) ? (
                           // A name that is missing is said, and else what is empty is empty.
                           <span className={j === named ? "sv-none" : "sv-sr"}>{t("value.none")}</span>
@@ -220,7 +236,7 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
                   <td key={c.name} className={classOf(c.type, j)}>
                     {c.adds
                       ? cell(locale, totalOf(rows, j), c, places[j])
-                      : j === named && (shown.length < rows.length ? t("table.sum_of", { count: whole(locale, rows.length) }) : t("table.sum"))}
+                      : j === named && ((/^(DATE|TIMESTAMP)/i.test(c.type ?? "") && shown.length === rows.length) || rows.length < table.rows.length ? t("table.sum") : t("table.sum_of", { count: whole(locale, rows.length) }))}
                   </td>
                 ))}
                 {beside && <td />}

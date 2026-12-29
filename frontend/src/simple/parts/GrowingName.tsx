@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 interface Props {
   label: string;
@@ -11,18 +11,23 @@ interface Props {
   save: (name: string) => void;
   /** Whether nothing at all is a name too: it gives the thing its own name back. */
   empty?: boolean;
+  /** All of the old name is marked, so that the first key writes a new one. */
+  marked?: boolean;
+  /** Set to true by a button that leaves the name as it was. */
+  drop?: RefObject<boolean>;
   /** The field is left, saved or not. */
   done?: () => void;
 }
 
 /**
  * A name typed over where it stands. All of it is in sight, on as many lines as it takes, and the mark stands
- * after it, so the first key adds to the name and does not replace it. Enter or leaving it saves, Escape does not.
+ * after it, so the first key adds to the name and does not replace it, except when it is `marked`. Enter or leaving it saves, Escape does not.
  */
-export default function GrowingName({ label, className, name, maxLength, placeholder, autoFocus, save, empty, done }: Props) {
+export default function GrowingName({ label, className, name, maxLength, placeholder, autoFocus, marked, drop, save, empty, done }: Props) {
   const [text, setText] = useState(name);
   const field = useRef<HTMLTextAreaElement>(null);
-  const dropped = useRef(false);
+  const own = useRef(false);
+  const dropped = drop ?? own;
   useEffect(() => setText(name), [name]);
   useLayoutEffect(() => {
     const el = field.current!;
@@ -50,7 +55,7 @@ export default function GrowingName({ label, className, name, maxLength, placeho
       placeholder={placeholder}
       maxLength={maxLength}
       autoFocus={autoFocus}
-      onFocus={(e) => autoFocus && e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
+      onFocus={(e) => autoFocus && e.target.setSelectionRange(marked ? 0 : e.target.value.length, e.target.value.length)}
       onChange={(e) => setText(e.target.value.replace(/\n/g, " "))}
       onBlur={() => {
         const next = text.trim();

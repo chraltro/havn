@@ -149,6 +149,8 @@ describe("the first page", () => {
     await user.click(screen.getByRole("menuitem", { name: "Bytt til mørk" }));
     expect(localStorage.getItem("havn_simple_theme")).toBe("dark");
     expect(localStorage.getItem("havn_color_theme")).toBeNull();
+    expect(screen.queryByRole("menu"), "the menu does not stay open over the page").toBeNull();
+    await user.click(screen.getByRole("button", { name: "Meny" }));
     await user.click(screen.getByRole("menuitem", { name: "Bytt til lys" }));
     expect(localStorage.getItem("havn_simple_theme")).toBe("light");
   });
@@ -326,7 +328,7 @@ describe("a wizard session", () => {
     const field = await screen.findByLabelText("Med egne ord");
     down = true;
     await user.type(field, "snittbeløp{Enter}");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Fikk ikke kontakt med serveren");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ingen nett. Det sendes når du er på nett igjen");
     expect(field).toHaveValue("snittbeløp");
   });
 });
@@ -500,11 +502,16 @@ describe("an answer", () => {
     expect(calls.some((c) => c.at.startsWith("PATCH"))).toBe(false);
     await user.click(screen.getByRole("button", { name: "Mer" }));
     await user.click(screen.getByRole("menuitem", { name: "Gi nytt navn" }));
-    // The mark stands after the name, which one key does not wipe.
-    await user.keyboard("!");
-    expect(screen.getByLabelText("Navn på svaret")).toHaveValue(`${old}!`);
-    await user.clear(screen.getByLabelText("Navn på svaret"));
-    await user.keyboard("Salg{Enter}");
+    // The old name is marked, so a new one is written over it, and "Avbryt" takes it back.
+    await user.keyboard("Feil igjen");
+    expect(screen.getByLabelText("Navn på svaret")).toHaveValue("Feil igjen");
+    await user.click(screen.getByRole("button", { name: "Avbryt" }));
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(old);
+    expect(calls.some((c) => c.at.startsWith("PATCH"))).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Mer" }));
+    await user.click(screen.getByRole("menuitem", { name: "Gi nytt navn" }));
+    await user.keyboard("Salg");
+    await user.click(screen.getByRole("button", { name: "Lagre" }));
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Salg");
     expect(calls.filter((c) => c.at.startsWith("PATCH")).map((c) => c.body)).toEqual([{ title: "Salg" }]);
     ok = false;
@@ -526,7 +533,7 @@ describe("an answer", () => {
   it("lets sending be the next thing to do once something is written", async () => {
     const { user } = await visit(`/simple/a/${SLUG}`, (at) => (at.startsWith("GET /simple/dashboards") ? { body: { dashboards: [], answers: [], front: null, can: { change: true, build: true } } } : answer(CAN)));
     const send = await screen.findByRole("button", { name: "Send" });
-    const add = await screen.findByRole("button", { name: "Legg til på dashbord" });
+    const add = await screen.findByRole("button", { name: "Legg på dashbord" });
     expect([send, add].map((b) => b.className.includes("primary"))).toEqual([false, true]);
     await user.type(screen.getByLabelText("Spør videre eller endre"), "per år");
     expect([send, add].map((b) => b.className.includes("primary"))).toEqual([true, false]);
@@ -734,8 +741,8 @@ describe("settings", () => {
     can_manage: true,
     logins: true,
     people: [{ username: "kari", name: "Kari", may: "connect", simple_only: false }],
-    model: { provider: "agent", name: "Claude Code", ready: true },
-    usage: { month: "2026-12", tokens: 250000, cap: 1000000, cap_reached: false },
+    model: { provider: "agent", name: "Claude Code", ready: true, own_sign_in: true },
+    usage: { month: "2026-12", questions: 12, tokens: 250000, cap: 1000000, cap_reached: false },
   };
   const at = (settings: unknown, invite?: Handler): Handler => (url, init) =>
     url === "GET /simple/settings" ? { body: settings } : url.startsWith("POST /simple/people") && invite ? invite(url, init) : home()(url, init);
@@ -842,13 +849,18 @@ describe("settings", () => {
       title: "Dette taper vi på",
       chart: { type: "table" },
       headline: { ...(first.body.answers[0].headline as object), metric: "loss", grain: null, period: null, value: 200, unit: "kr", picture: null, lead: { label: "Drill", value: 120 },
-        said: "2 går i minus: Drill og Lim.", said_short: "2 går i minus." },
+        opening: { rows: [{ label: "Drill", value: -120, text: "−120 kr" }, { label: "Lim", value: -80, text: "−80 kr" }], about: null, rest: "16 andre går i pluss.",
+          where: "Siden desember 2024.", first: null, said: "Bør dere slutte med dem? Ikke nå.", why: ["Drill: 5 solgt."] } },
       preview: { columns: ["product", "loss"], rows: [["Drill", 120], ["Lim", 80]] },
     };
     await visit("/simple", home({ answers: [card] }));
     const list = await screen.findByRole("table", { name: "Dette taper vi på" });
-    expect(within(list).getAllByRole("row").map((r) => r.textContent!.replace(/\s/g, " "))).toEqual(["Drill120 kr", "Lim80 kr"]);
-    expect(screen.getByText("2 går i minus.")).toBeInTheDocument();
+    expect(within(list).getAllByRole("row").map((r) => r.textContent!.replace(/\s/g, " "))).toEqual(["Drill−120 kr", "Lim−80 kr"]);
+    // The same words as on its own page, and no sum of them all.
+    expect(screen.getByText("16 andre går i pluss. Siden desember 2024.")).toBeInTheDocument();
+    expect(screen.getByText("Bør dere slutte med dem? Ikke nå.")).toBeInTheDocument();
+    expect(screen.queryByText(/200/)).toBeNull();
+    expect(screen.queryByText("Drill: 5 solgt.")).toBeNull();
   });
 
   it("follows that very number without a question, and shows it beside the answers", async () => {
@@ -895,6 +907,9 @@ describe("settings", () => {
   it("invites a person, and shows the password once", async () => {
     const { calls, user } = await visit("/simple/settings", at(SETTINGS, () => ({ body: { username: "ola", password: "abcd-efgh-jkmn-pqrs" } })));
     expect(await screen.findByText(/Claude Code/)).toBeInTheDocument();
+    expect(screen.getByText(/12 spørsmål i desember 2026\. Spørsmålene går på abonnementet/)).toBeInTheDocument();
+    expect(screen.queryByText(/tokens/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Hvor mye som er brukt" }));
     expect(screen.getByText(/tokens brukt i desember 2026, 25 %/)).toBeInTheDocument();
     await user.type(screen.getByLabelText("Brukernavn"), "ola");
     await user.click(screen.getByRole("button", { name: "Lag innlogging" }));

@@ -648,3 +648,47 @@ def test_a_credit_note_has_no_good_margin(conn):
     assert [r[1] for r in missing.blank(plan["answer"], loose, got)["rows"]] == [30.0, None, 25.0]
     ledger = {**got, "rows": [["1", 30.0, -100.0], ["2", 25.0, -80.0]]}
     assert [r[1] for r in missing.blank(plan["answer"], loose, ledger)["rows"]] == [30.0, 25.0]
+
+
+def goods(conn, measure: str, freight: bool = True) -> list[dict]:
+    """The checks of an answer about goods, with ``measure`` as its further number."""
+    from havn.engine.semantic import MetricDef
+
+    conn.execute("""CREATE OR REPLACE TABLE bronze.line AS SELECT * FROM (VALUES
+        ('Drill', 4, 2000.0, 1400.0, 90.0), ('Drill', 3, 1500.0, 1300.0, 60.0), ('Saw', 1, 900.0, 100.0, 45.0)) t(product, quantity, sales, cost, freight)""")
+    conn.execute("CREATE SCHEMA IF NOT EXISTS gold")
+    conn.execute("CREATE OR REPLACE TABLE gold.line AS SELECT *, sales - cost - freight AS result FROM bronze.line")
+    metrics = {n: MetricDef(name=n, model="gold.line", measure=m, dimensions=["product"]) for n, m in {"sold": "SUM(quantity)", "each": measure}.items()}
+    controls = [{"id": c, "label": c, "sql": f"SELECT SUM({c}) AS value FROM bronze.line", "strict": True, "of": f"SUM({c})", "metric": "sold" if c == "quantity" else "each"}
+                for c in ("quantity", "sales", "cost", *(["freight"] if freight else []))]
+    rows = "SELECT product, quantity, result FROM gold.line WHERE product = $product"
+    plan = {"answer": {"spec": {"metrics": ["sold", "each"], "dimensions": ["product"]}, "labels": {"nb": {"each": "Per stykk", "sales": "Salg", "cost": "Innkjøp", "freight": "Frakt", "quantity": "Antall"}}},
+            "drill": {"sql": rows, "params": ["product"], "measure_column": "quantity", "aggregate": "sum",
+                      "also": [{"metric": "each", "sql": rows, "measure_column": "result", "denominator_column": "quantity", "aggregate": "ratio"}]},
+            "controls": controls}
+    return reconcile(conn, plan, metrics, seed="s", locale="nb")
+
+
+def test_a_number_from_a_column_the_model_worked_out_is_checked_by_its_parts(conn):
+    each = {c["id"]: c for c in goods(conn, "SUM(result) / NULLIF(SUM(quantity), 0)")}["metric_each"]
+    assert each["status"] == "pass", each
+
+
+def test_a_part_that_is_not_checked_is_named(conn):
+    each = {c["id"]: c for c in goods(conn, "(SUM(sales) - SUM(cost) - SUM(freight)) / NULLIF(SUM(quantity), 0)", freight=False)}["metric_each"]
+    assert (each["status"], each["detail"]) == ("warn", "Antall, salg, innkjøp stemmer med kilden. Frakt er ikke kontrollert")
+    # The column is not taken for its parts where they do not make it up on every row.
+    each = {c["id"]: c for c in goods(conn, "SUM(result) / NULLIF(SUM(quantity), 0)", freight=False)}["metric_each"]
+    assert each["status"] == "warn" and "result er ikke kontrollert" in each["detail"].lower()
+
+
+def test_a_few_rows_without_a_match_are_counted(conn):
+    from havn.engine.wizard.reconcile import _link_check
+
+    conn.execute("CREATE TABLE bronze.a AS SELECT CASE WHEN i < 3 THEN -i ELSE i END AS k FROM range(1, 401) t(i)")
+    conn.execute("CREATE TABLE bronze.b AS SELECT i AS k FROM range(1, 401) t(i)")
+    link = {"left": "bronze.a", "left_column": "k", "right": "bronze.b", "right_column": "k", "rows": {"nb": "rader"}, "finds": {"nb": "treff"}}
+    got = _link_check(conn, 0, link, None)
+    assert got["status"] == "pass" and got["missing"] == 2
+    conn.execute("UPDATE bronze.a SET k = abs(k)")
+    assert "missing" not in _link_check(conn, 0, link, None)

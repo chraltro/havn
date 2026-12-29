@@ -295,19 +295,16 @@ def _cancel_builds(rt, removal: Removal) -> None:
 def _strip_jobs(project_dir: Path, name: str, script: str, models: set[str]) -> None:
     """Take the source out of the jobs the wizard saved; a job with nothing left to do is deleted."""
     from havn.engine.orchestration import delete_job, discover_jobs, save_job
-    from havn.engine.wizard.flows.new_source import connections
 
     import yaml
 
-    scripts = {str(e.get("script")) for e in connections(project_dir).values()} - {script}
     for job in discover_jobs(project_dir):
         if not job.name.startswith("simple-"):
             continue
         left = [t for t in job.targets if t != script and t.lower() not in models]
         if left == job.targets:
             continue
-        # A source's own job that has lost its answers would only load data nobody reads.
-        if not left or (job.name == f"simple-{name}" and all(t in scripts for t in left)):
+        if not left:
             delete_job(project_dir, job.name)
             continue
         raw = yaml.safe_load(job.file_path.read_text(encoding="utf-8")) or {}

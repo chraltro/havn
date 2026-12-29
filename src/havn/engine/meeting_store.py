@@ -46,9 +46,11 @@ _JSON = {"answers", "comments", "content", "drafts", "choices"}
 class LinkError(Exception):
     """A link that opens nothing. ``status_code`` follows HTTP."""
 
-    def __init__(self, status_code: int, message: str) -> None:
+    def __init__(self, status_code: int, message: str, link: dict | None = None) -> None:
         super().__init__(message)
         self.status_code = status_code
+        #: The link that was taken back, for telling its reader who did it.
+        self.link = link
 
 
 def _now() -> _dt.datetime:
@@ -291,7 +293,7 @@ def open_link(conn, key: str) -> tuple[dict, dict]:
         raise LinkError(404, "Link not found")
     link = _link(rows[0])
     if link["status"] != "active":
-        raise LinkError(410, f"This link has {'been revoked' if link['status'] == 'revoked' else 'expired'}")
+        raise LinkError(410, f"This link has {'been revoked' if link['status'] == 'revoked' else 'expired'}", link if link["status"] == "revoked" else None)
     report = get_report(conn, link["report_id"])
     if report is None or report["content"] is None:
         raise LinkError(404, "Link not found")

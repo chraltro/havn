@@ -2,10 +2,10 @@ import { useState, type ReactNode } from "react";
 import { ChartActions } from "../../charts/Card";
 import type { Stop } from "../../charts/Frame";
 import { useCopy } from "../context";
-import { columnLabel, type StringId } from "../strings";
+import { columnLabel, tr, type StringId } from "../strings";
 import { covers } from "../download";
-import { cell, covered, dateText, decimals, measured, period, whole } from "../format";
-import { checksSummary, figureText, headlineSentence, largest, afterFigure, movedText, unfinishedText, worthSaying } from "../summary";
+import { cell, covered, dateText, decimals, isNumeric, isYesterday, measured, period, whole } from "../format";
+import { checksSummary, figureText, headlineSentence, largest, afterFigure, movedText, openingLines, unfinishedText, worthSaying } from "../summary";
 import type { Chart, Check, Drill, DrillParams, Explanation as Text, Headline, Table } from "../types";
 import { Caveat } from "./Basis";
 import Button from "./Button";
@@ -13,17 +13,21 @@ import Change from "./Change";
 import ChecksSummary from "./ChecksSummary";
 import DataTable from "./DataTable";
 import Download from "./Download";
+import Late from "./Late";
+import Opening from "./Opening";
 import Explanation, { type OwnWords } from "./Explanation";
 import Disclosure from "./Disclosure";
 import DrillPanel, { type DrillAt } from "./DrillPanel";
 import Method, { type MethodOf } from "./Method";
 import ResultChart from "./ResultChart";
 
-export function Figure({ headline }: { headline: Headline }) {
+/** `live` where it is read when it is shown, so that yesterday is called that. */
+export function Figure({ headline, live }: { headline: Headline; live?: boolean }) {
   const { locale } = useCopy();
   const shown = headline.value === null ? null : largest(locale, headline, (v) => measured(locale, v, headline.unit));
   if (!shown) return null;
-  const after = afterFigure(locale, headline, shown);
+  const yesterday = live && headline.grain === "day" && headline.period && isYesterday(headline.period);
+  const after = [yesterday && tr(locale, "figure.yesterday"), afterFigure(locale, headline, shown)].filter(Boolean).join(", ");
   return (
     <p className={headline.lead ? "sv-figure sv-named" : "sv-figure"}>
       {shown.text}
@@ -103,13 +107,20 @@ export default function ResultView({ title, company, headline, explained, caveat
       ...(name !== measure && name ? { of: name } : {}),
       value: row[i],
       type: table.columns[i].type,
-      places: decimals(table.rows.map((r) => r[i]), table.columns[i].type),
+      places: decimals(table.rows.map((r) => r[i]), table.columns[i].type, true),
       where: [...from]
         .sort((a, b) => a.at - b.at)
         .map((f) => cell(locale, row[f.at], table.columns[f.at]) || t("value.none"))
         .concat(name !== measure && name ? columnLabel(locale, name, table.columns[i].label) : [])
         .join(", "),
     });
+  };
+
+  /** The row of a name in the opening: the one with that name and that number. */
+  const named = (r: { label: string; value: number }) => {
+    const found = table.rows.filter((row) => row.includes(r.label));
+    const at = table.columns.find((c, i) => isNumeric(c.type) && Math.abs(Number(found[0]?.[i]) - r.value) < 0.005)?.name;
+    return found.length === 1 && at && canOpen(found[0], at) ? () => open(found[0], at) : undefined;
   };
 
   // The row behind a mark, when the mark stands for one row and no more.
@@ -120,32 +131,44 @@ export default function ResultView({ title, company, headline, explained, caveat
     return found.length === 1 ? [{ label: t("answer.behind"), run: () => open(found[0]) }] : [];
   };
 
+  const opening = headline && !headline.impossible ? headline.opening : null;
+  // What somebody has written of it goes before the page's own words.
+  const theirs = explained?.text;
   const rows = (
     <>
-      {table.rows.some((row) => canOpen(row)) && <p className="sv-small sv-hint">{t("answer.drill_hint")}</p>}
-      <DataTable table={askedFirst(table, headline)} label={title} openColumn={measure} canOpen={canOpen} onOpen={open} asked={chart} />
-      <Download title={title} named={[covers(locale, table, headline), company]} table={askedFirst(fileTable ?? table, headline)} about={[company, headline && figureText(locale, headline), headline?.said, caveat, checks.length && !checksState ? checksSummary(locale, worthSaying(checks), against ?? []) : null]} />
+      {table.rows.some((row) => canOpen(row)) && <p className="sv-small sv-hint sv-noprint">{t("answer.drill_hint")}</p>}
+      <DataTable table={askedFirst(table, headline)} label={title} openColumn={opening ? table.columns.find((c) => isNumeric(c.type))?.name : measure} canOpen={canOpen} onOpen={open} asked={chart} />
+      <Download title={title} named={[covers(locale, table, headline), company]} table={askedFirst(fileTable ?? table, headline)} about={[company, ...(opening ? openingLines(opening) : [headline && figureText(locale, headline)]), caveat, checks.length && !checksState ? checksSummary(locale, worthSaying(checks), against ?? []) : null]} />
     </>
   );
   // Someone who asked for a table gets it where the chart would stand, and not once more further down.
   const asTable = chart?.type === "table" && !headline?.impossible;
 
-  const moved = headline && movedText(locale, headline);
+  const moved = headline && !opening && movedText(locale, headline);
   return (
     <>
       {headline && (
         <>
-          <Figure headline={headline} />
+          {!opening && <Figure headline={headline} live />}
+          {headline.late && <Late of={headline.late} />}
           {moved && <p className="sv-small sv-moved">{moved}</p>}
+          {!opening && headline.left && <p className="sv-small sv-moved">{headline.left}</p>}
           {onCard && <p className="sv-small sv-on-card">{t("figure.pressed", { value: onCard })}</p>}
           {headline.impossible ? (
             <p className="sv-cap">{t("figure.impossible")}</p>
+          ) : opening ? (
+            <>
+              <Opening of={theirs ? { ...opening, said: null } : opening} label={title} page onOpen={named}>
+                {opening.said && <Caveat text={caveat} />}
+              </Opening>
+              {(theirs || explained?.onWrite || explained?.writing || explained?.own?.open) && <Explanation {...explained} fallback={null} />}
+            </>
           ) : (
             <Explanation {...explained} fallback={headlineSentence(locale, headline, table.columns.map((c) => c.name))} />
           )}
         </>
       )}
-      <Caveat text={caveat} />
+      {!opening?.said && <Caveat text={caveat} />}
       {stars}
       {shownAs && shownAs.forms.length > 1 && !headline?.impossible && (
         <label className="sv-shown-as">

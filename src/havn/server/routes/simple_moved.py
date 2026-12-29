@@ -28,6 +28,7 @@ def what_moved(
         _headline,
         _locale,
         _metrics,
+        _over,
         _read,
         _require_enabled,
         _table,
@@ -44,7 +45,7 @@ def what_moved(
     for slug in dict.fromkeys(answer):
         try:
             a = _answer_or_404(slug)
-            a = small_groups.guard(conn, _get_project_dir(), a, user)
+            a = _over(conn, small_groups.guard(conn, _get_project_dir(), a, user), metrics, user, locale)
             got = answers.read_answer(conn, a, metrics, user, locale, partial(_read, locale=locale))
             table = _table(got, a, locale)
             now = moved.numbers(a, table, _headline(conn, a, metrics, user, got, locale))
@@ -55,7 +56,7 @@ def what_moved(
             logger.warning("Could not compare the numbers of %s", slug, exc_info=True)
             continue
         if found:
-            columns = {c["name"]: c for c in table["columns"]}
+            columns = {moved.OPENING: {"name": moved.OPENING, "type": "DOUBLE"}, **{c["name"]: c for c in table["columns"]}}
             out.append({
                 "slug": slug, "title": pick(a.get("title"), locale), "unit": money.first(a, metrics, locale, _get_project_dir()),
                 "since": found["since"].replace(tzinfo=timezone.utc).isoformat(timespec="seconds"),

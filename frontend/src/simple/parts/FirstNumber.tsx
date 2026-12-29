@@ -46,6 +46,8 @@ export default function FirstNumber({ number, mayChange, onFollowed }: Props) {
       <h2>{t(number.yesterday ? "first.yesterday" : number.from === "shop" ? "first.shop" : "first.books")}</h2>
       <p className="sv-figure">{measured(locale, Math.round(number.value), number.unit)}</p>
       <p className="sv-small">{t("first.when", { when: spanText(locale, number.start, number.end) })}</p>
+      {number.than_usual && <p className="sv-cap">{number.than_usual}</p>}
+      {number.left && <p className="sv-cap">{number.left}</p>}
       {mayChange && (
         <p className="sv-inline">
           <Button small disabled={saving} onClick={follow}>

@@ -69,7 +69,7 @@ def test_the_number_comes_first_and_can_be_read_from_the_table_there(project, pr
         assert body["step"]["props"]["sources"] == ["gold.customer_turnover"], "a plan that calculates it again is refused"
         step = step_to(c, body, "build", expect="result")["step"]
         assert step["props"]["headline"]["value"] == figure and step["body"] is None
-        step_to(c, {**body, "step": step}, "confirm", expect="schedule")
+        step_to(c, {**body, "step": step}, "confirm", expect="question_done")
         until = time.monotonic() + 30  # it is removed in the background
         while "wz_invoices" in relations("silver") and time.monotonic() < until:
             time.sleep(0.05)
@@ -81,7 +81,7 @@ def test_the_user_can_keep_a_number_of_its_own(project, provider):  # noqa: F811
     with client_for(project) as c:
         connect_sample(c)
         make_turnover(c, project)
-        step_to(c, step_to(c, ask_typed(c), "build", expect="result"), "confirm", expect="schedule")
+        step_to(c, step_to(c, ask_typed(c), "build", expect="result"), "confirm", expect="question_done")
         assert fake.purposes().count("build_plan") == 1
         assert "wz_revenue_by_customer" in relations("gold")
 

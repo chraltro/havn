@@ -72,8 +72,7 @@ def world(tmp_path_factory):
         body = step_to(c, start_question(c), "continue", {"selected": ["revenue_per_customer_month"]},
                        expect="plan_review")
         body = step_to(c, body, "build", expect="result")
-        body = step_to(c, body, "confirm", expect="schedule")
-        step_to(c, body, "save", {"selected": "daily"}, expect="question_done")
+        step_to(c, body, "confirm", expect="question_done")
     # These logins are not the ones a test makes, also when it is the first to run.
     deps._login_attempts.clear()
     yield {"project": project, "tokens": tokens}
@@ -583,7 +582,7 @@ def test_usage(world):
     with serve(world["project"]) as c:
         assert c.get("/api/simple/usage", headers=h(world, "ed")).status_code == 403
         body = c.get("/api/simple/usage", headers=h(world, "admin")).json()
-        assert body["cap"] == 1000 and body["tokens"] == 0 and body["cap_reached"] is False
+        assert body["cap"] == 1000 and body["tokens"] == body["questions"] == 0 and body["cap_reached"] is False
         assert body["models"] == []
 
 

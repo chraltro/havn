@@ -2,7 +2,7 @@ import { UNSIGNED_ZERO, dateFormat, decimals as shared, spanText, valueText } fr
 import { amountsOf } from "../charts/style";
 import type { ChartConfig } from "../charts/types";
 import { isCode } from "../table/totals";
-import { tr } from "./strings";
+import { columnLabel, tr } from "./strings";
 import type { Column, Locale, ReportPeriod } from "./types";
 
 const TAG: Record<Locale, string> = { nb: "nb-NO", en: "en-GB" };
@@ -25,8 +25,8 @@ export const whole = (locale: Locale, v: number) => numberFormat(locale, 0, 0).f
 const isWhole = (v: number) => Number.isInteger(Math.round(v * 100) / 100);
 
 /** How many decimals a column of numbers needs: the same for every one of them. `whole` leaves them out where one is a thousand or more. */
-export function decimals(values: unknown[], type = "DECIMAL", whole = false): 0 | 2 {
-  if (whole && values.some((v) => typeof v !== "boolean" && v !== null && Math.abs(Number(v)) >= 1000)) return 0;
+export function decimals(values: unknown[], type = "DECIMAL", whole = false, from = 1000): 0 | 2 {
+  if (whole && values.some((v) => typeof v !== "boolean" && v !== null && Math.abs(Number(v)) >= from)) return 0;
   return /^DECIMAL/i.test(type) || values.some((v) => typeof v === "number" && !isWhole(v)) ? 2 : 0;
 }
 
@@ -107,6 +107,13 @@ export function dayText(locale: Locale, v: string, period = ""): string {
   return dateFormat(TAG[locale], { day: "numeric", month: "long", ...year, timeZone: "UTC" }).format(d);
 }
 
+/** Whether a day is the one before today, on this clock. */
+export function isYesterday(day: string, now = new Date()): boolean {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return day.slice(0, 10) === `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
 /** A moment, near ones in words. */
 export function when(locale: Locale, v: string | null | undefined, now = new Date()): string {
   const d = v ? new Date(v) : null;
@@ -117,6 +124,7 @@ export function when(locale: Locale, v: string | null | undefined, now = new Dat
   const days = Math.round((day(now) - day(d)) / 86_400_000);
   if (days === 0) return tr(locale, "when.today", { time });
   if (days === 1) return tr(locale, "when.yesterday", { time });
+  if (days === -1) return tr(locale, "when.tomorrow", { time });
   const date = dateFormat(TAG[locale], { day: "numeric", month: "short", year: "numeric" }).format(d);
   return tr(locale, "when.date", { date, time });
 }
@@ -210,5 +218,14 @@ export function cell(locale: Locale, v: unknown, column: Column, places?: number
   }
   return text;
 }
+
+/** The name of a column, with the currency where it holds amounts and does not say so itself. */
+export function headingOf(locale: Locale, { name, label, unit }: Column): string {
+  const said = columnLabel(locale, name, label);
+  return unit && !new RegExp(`\\b${unit}\\b`, "i").test(said) ? `${said} (${unit})` : said;
+}
+
+/** The name of an answer with the stretch of time its numbers are of: "Varene dere taper penger på, i år". */
+export const over = (title: string, time?: string | null) => (time ? `${title}, ${time.charAt(0).toLowerCase()}${time.slice(1)}` : title);
 
 export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

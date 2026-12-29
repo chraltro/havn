@@ -33,21 +33,37 @@ export default function AddToDashboard({ slug, disabled, quiet, say }: Props) {
 
   if (!list?.can.change) return null;
 
-  const done = (id: string, words: string) =>
+  const done = (id: string, words: string, undo?: () => void) =>
     say(
       <>
         <span role="status">{words}</span>
         <Link className="sv-textlink" href={`/simple/d/${encodeURIComponent(id)}`}>
           {t("dash.open")}
         </Link>
+        {undo && (
+          <button type="button" className="sv-textlink" onClick={undo}>
+            {t("dash.undo")}
+          </button>
+        )}
       </>,
     );
   const put = async (id: string | null) => {
     setOpen(false);
     setBusy(true);
     try {
-      const got = id ? await dashboards.add(id, { answer: slug }, locale) : await dashboards.create(t("dash.first_name"), slug, locale);
-      done(got.id, t(id ? "dash.added" : "dash.added_new", { title: got.title }));
+      const placed = id ? await dashboards.add(id, { answer: slug }, locale) : null;
+      const got = placed ?? (await dashboards.create(t("dash.first_name"), slug, locale));
+      // What was made for it alone goes with it.
+      const undo = async () => {
+        try {
+          await (placed ? dashboards.removeTile(got.id, placed.added, locale) : dashboards.remove(got.id));
+          say(<span role="status">{t("dash.taken_off", { title: got.title })}</span>);
+          setList(await dashboards.list(locale));
+        } catch (e) {
+          say(why(e));
+        }
+      };
+      done(got.id, t(id ? "dash.added" : "dash.added_new", { title: got.title }), undo);
       setList((now) => now && { ...now, dashboards: [...now.dashboards.filter((d) => d.id !== got.id), got] });
     } catch (e) {
       say(why(e));

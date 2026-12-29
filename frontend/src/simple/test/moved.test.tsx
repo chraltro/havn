@@ -44,7 +44,13 @@ it("counts the answers of a dashboard", async () => {
   render(<Moved answers={["overdue", "b", "c"]} updates={1} />);
   await userEvent.click(await screen.findByRole("button", { name: /2 svar har andre tall enn/ }));
   expect(screen.getByRole("heading", { name: "Forfalt per kunde" })).toBeInTheDocument();
-  expect(screen.getByText("2 linjer har andre tall.")).toBeInTheDocument();
+  expect(screen.getByText(/^Aasen AS er 29.025 mindre, og 1 linje til er endret\.$/)).toBeInTheDocument();
+});
+
+it("tells on the front page what moved in the first of them", async () => {
+  moved.mockResolvedValue({ moved: [{ ...OVERDUE, unit: "kr", total: null, rows: [["Drill 18 V", -71325, -71076]] }, { ...OVERDUE, slug: "b" }] });
+  render(<Moved answers={["overdue", "b", "c"]} brief />);
+  expect((await screen.findByRole("button", { name: /Drill/ })).textContent!.replace(/\s/g, " ")).toContain("Drill 18 V er 249 kr mindre i minus. Og 1 svar til.");
 });
 
 it("writes the amounts as the figure on the page is written, and in full when only øre moved", async () => {

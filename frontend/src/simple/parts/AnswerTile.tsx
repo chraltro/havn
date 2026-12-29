@@ -1,7 +1,7 @@
 import Waiting from "../../Waiting";
 import TimeChart from "../../charts/TimeChart";
 import { useCopy } from "../context";
-import { measured, when } from "../format";
+import { measured, over, when } from "../format";
 import { ofOne } from "../chartLook";
 import { columnLabel } from "../strings";
 import { checksLine, headlineSentence, trustLine } from "../summary";
@@ -10,6 +10,7 @@ import Link from "./Link";
 import Mark from "./Mark";
 import Picture, { totalOfAll } from "./Picture";
 import { openTile } from "./openTile";
+import Opening from "./Opening";
 import { Figure } from "./ResultView";
 import { Caveat } from "./Basis";
 import ToAnswer from "./ToAnswer";
@@ -81,28 +82,33 @@ function SmallList({ answer }: { answer: AnswerCard }) {
 export default function AnswerTile({ answer, pending, checking }: { answer: AnswerCard; pending?: boolean; checking: boolean }) {
   const { locale, t } = useCopy();
   const { headline, preview } = answer;
+  const opening = headline && !headline.impossible ? headline.opening : null;
   const line = checksLine(locale, answer.checks, answer.status, checking);
   const href = `/simple/a/${encodeURIComponent(answer.slug)}`;
   return (
     <li>
       <article className="sv-tile sv-tile-open" onClick={openTile(href)}>
         <h2>
-          <Link href={href}>{answer.title}</Link>
+          <Link href={href}>{over(answer.title, answer.time)}</Link>
         </h2>
         {pending ? (
           <Waiting label={t("state.loading")} />
+        ) : opening ? (
+          <Opening of={opening} label={answer.title} />
         ) : headline && headline.value !== null ? (
           <>
-            <Figure headline={headline} />
+            <Figure headline={headline} live />
             <p className="sv-cap">{headlineSentence(locale, headline, preview?.columns ?? [], true)}</p>
           </>
         ) : (
           <p className="sv-cap">{headline?.period && !headline.impossible ? headlineSentence(locale, headline, []) : t(headline?.few ? "tile.few" : headline?.impossible ? "figure.impossible" : preview ? "home.no_figure" : "home.unreadable")}</p>
         )}
-        <Caveat text={answer.caveat} short />
-        <ToAnswer href={href}>
-          {isList(answer) ? <SmallList answer={answer} /> : <SmallChart answer={answer} />}
-        </ToAnswer>
+        {!opening?.said && <Caveat text={answer.caveat} short />}
+        {!opening && (
+          <ToAnswer href={href}>
+            {isList(answer) ? <SmallList answer={answer} /> : <SmallChart answer={answer} />}
+          </ToAnswer>
+        )}
         {headline?.covers && <p className="sv-tile-note">{headline.covers}</p>}
         {preview && (
           <p className="sv-line sv-tile-foot">

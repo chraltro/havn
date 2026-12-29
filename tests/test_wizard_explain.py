@@ -422,7 +422,7 @@ def build(c, text="revenue per customer") -> dict:
 
 
 def save(c, body) -> str:
-    step_to(c, body, "confirm", expect="schedule")
+    step_to(c, body, "confirm", expect="question_done")
     return next((c.root / "simple" / "answers").glob("*.yml")).stem
 
 

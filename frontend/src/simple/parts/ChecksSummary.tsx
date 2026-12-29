@@ -45,7 +45,7 @@ export default function ChecksSummary({ checks: found, against = [], state, limi
   return (
     <>
       {open.length > 0 && <ChecksList checks={open} />}
-      <Disclosure label={checksSummary(locale, checks, against)} words={{ open: t("checks.show"), close: t("checks.hide") }}>
+      <Disclosure label={checksSummary(locale, checks, against)} words={{ open: t("checks.show"), close: t("checks.hide") }} back>
         <ChecksList checks={checks} />
         {!limits && <p className="sv-small">{t("checks.not_tested")}</p>}
       </Disclosure>

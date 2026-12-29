@@ -9,15 +9,21 @@ import Button, { ButtonLink } from "../parts/Button";
 import FirstNumber from "../parts/FirstNumber";
 import FrontDashboard, { useFront } from "../parts/FrontDashboard";
 import Heading from "../parts/Heading";
+import Late from "../parts/Late";
 import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
 import Mark from "../parts/Mark";
+import Moved from "../parts/Moved";
 import PageFoot from "../parts/PageFoot";
+import Recent from "../parts/Recent";
 import SourcesLine from "../parts/SourcesLine";
+import Working from "../parts/Working";
 import { readHome } from "../home";
+import { isWaiting, takeBack as takeItBack } from "../later";
+import { wasCancelled, wasRead } from "../mine";
 import { navigate } from "../route";
 import type { Home as HomeData } from "../types";
-import { homeKey } from "../seen";
+import { answerKey, homeKey, seen } from "../seen";
 import { useLoad } from "./useLoad";
 import { isUnused, useStart } from "./useStart";
 
@@ -32,13 +38,39 @@ const OPEN = {
   load_source: "home.open_load_source",
 } as const;
 
+/** Answers that are held against what the reader saw last. */
+const MOVED = 8;
+/** Answers that are read before anybody opens them, after the page itself is done. */
+const AHEAD = 4;
+const AHEAD_MS = 1500;
+const ANSWERED = ["result", "swap"];
+const WORKING = ["planning", "building"];
+type Deleted = { deleted: string; title: string; whole: boolean };
+
+const sameWords = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ");
+/** An answer that is not saved is not kept up to date: the day after, it is worked out again. */
+const isToday = (at: string) => new Date(at).toDateString() === new Date().toDateString();
+
 export default function Home() {
-  const { locale, t } = useCopy();
+  const { locale, t, why } = useCopy();
   const { data, setData, failure, reload } = useLoad<HomeData>(() => readHome(locale), [locale], () => homeKey(locale));
   const { front, reload: reloadFront } = useFront();
   const [allOpen, setAllOpen] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  /** The answer that was deleted just now, which can be had back. */
+  const [gone, setGone] = useState(() => {
+    const was = window.history.state as Deleted | null;
+    // What only it used goes after a while, and then there is nothing to have back.
+    return was?.deleted && (!was.whole || isWaiting(`rest ${was.deleted}`)) ? was : null;
+  });
+  useEffect(() => {
+    if (!gone?.whole) return;
+    const timer = setInterval(() => !isWaiting(`rest ${gone.deleted}`) && setGone(null), 1000);
+    return () => clearInterval(timer);
+  }, [gone]);
+  const [followed, setFollowed] = useState(false);
   const [checking, setChecking] = useState<string[]>([]);
-  const { start, starting, problem } = useStart(data);
+  const { start, starting, problem, waiting, takeBack } = useStart(data, true);
   const checked = useRef(new Set<string>());
 
   const pending = !!data?.pending;
@@ -77,21 +109,63 @@ export default function Home() {
     })();
   }, [data, front, locale, setData]);
 
+  // The answers on this page open at once, also where there is no signal.
+  const ahead = (data?.answers ?? []).slice(0, AHEAD).map((a) => a.slug).join("\n");
+  useEffect(() => {
+    if (!ahead || pending) return;
+    let gone = false;
+    const later = setTimeout(async () => {
+      for (const slug of ahead.split("\n")) {
+        if (gone || seen.has(answerKey(slug, locale))) continue;
+        const turn = seen.turn();
+        const got = await simple.getAnswer(slug, locale).catch(() => null);
+        if (!got) return;
+        if (seen.turn() === turn) seen.put(answerKey(slug, locale), got);
+      }
+    }, AHEAD_MS);
+    return () => {
+      gone = true;
+      clearTimeout(later);
+    };
+  }, [ahead, pending, locale]);
+
   if (!data) return <LoadState failure={failure} retry={reload} />;
 
   const discard = async (id: string) => {
     await simple.cancel(id).catch(() => null);
     reload();
   };
+  const putBack = async (slug: string) => {
+    takeItBack(`rest ${slug}`);
+    try {
+      await simple.putBack(slug);
+      navigate(`/simple/a/${encodeURIComponent(slug)}`);
+    } catch (e) {
+      setNote(why(e));
+      setGone(null);
+      reload();
+    }
+  };
 
-  const open = data.open_sessions.filter((s) => !isUnused(s)).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+  const begun = data.open_sessions.filter((s) => !isUnused(s) && !wasCancelled(s.id)).sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+  // An answer that has been read is not work left undone. It is among what was asked before.
+  const answeredOnes = begun.filter((s) => s.kind === "new_question" && ANSWERED.includes(s.state));
+  const working = begun.filter((s) => s.kind === "new_question" && WORKING.includes(s.state));
+  const open = begun.filter((s) => !answeredOnes.includes(s) && !working.includes(s));
+  const recent = (data.recent ?? []).filter((a) => !a.id || !wasCancelled(a.id));
+  const before = (text: string) => recent.find((a) => !a.changed && !a.deleted && a.text && sameWords(a.text) === sameWords(text) && (a.slug || isToday(a.at)));
+  const ask = (known: Parameters<typeof start>[1] & object) => {
+    const there = known.ask && "text" in known.ask ? before(known.ask.text) : undefined;
+    if (there) navigate(there.slug ? `/simple/a/${encodeURIComponent(there.slug)}` : `/simple/new/${encodeURIComponent(there.id!)}`);
+    else start("new_question", known);
+  };
   const empty = !data.sources.length && !data.answers.length && !data.has_data;
   const canAsk = data.can_ask && !empty;
   const mayAdd = data.can_connect || data.can_upload;
-  const alert = problem && (
+  const alert = (problem || note) && (
     <p className="sv-line sv-error" role="alert">
       <Mark tone="fail" />
-      <span>{problem}</span>
+      <span>{problem || note}</span>
     </p>
   );
   const answered = async (id: string) => {
@@ -141,10 +215,13 @@ export default function Home() {
     <div className="sv-page sv-wide sv-home">
       {canAsk ? (
         <AskBox
-          ready={data.ready ?? []}
+          ready={(data.ready ?? []).filter((r) => !recent.some((a) => a.text && sameWords(a.text) === sameWords(r.text)))}
           busy={starting}
-          lead={data.answers.length ? undefined : t("home.no_answers_text")}
-          onAsk={(ask) => start("new_question", { ask })}
+          waiting={waiting}
+          onTakeBack={takeBack}
+          lead={data.answers.length || data.first_number ? undefined : t("home.no_answers_text")}
+          onAsk={(known) => ask({ ask: known })}
+          before={recent.length > 0 && <Recent asked={recent} discard={discard} putBack={putBack} />}
         >
           {data.by_hand && (
             <Link className="sv-textlink" href="/simple/figure">
@@ -158,6 +235,17 @@ export default function Home() {
         </Heading>
       )}
       {alert}
+      {gone && (
+        <p className="sv-line" role="status">
+          <span>
+            {t("answer.gone", { title: gone.title })}{" "}
+            <button type="button" className="sv-textlink" onClick={() => putBack(gone.deleted)}>
+              {t("tile.undo")}
+            </button>
+          </span>
+        </p>
+      )}
+      <Working running={working} ready={answeredOnes.filter((s) => !wasRead(s.id) && isToday(s.updated_at)).slice(0, 1)} reload={reload} />
       {data.given_password && (
         <p className="sv-line sv-given">
           {t("home.given_password")}{" "}
@@ -166,7 +254,23 @@ export default function Home() {
           </Link>
         </p>
       )}
-      {data.first_number && front && !front.dashboard && <FirstNumber number={data.first_number} mayChange={canAsk} onFollowed={reload} />}
+      {data.late && <Late of={data.late} busy={starting} onLoad={data.can_load ? () => start("load_source") : undefined} />}
+      {data.first_number && front && !front.dashboard && (
+        <FirstNumber
+          number={data.first_number}
+          mayChange={canAsk}
+          onFollowed={() => {
+            setFollowed(true);
+            reload();
+          }}
+        />
+      )}
+      {followed && !data.first_number && (
+        <p className="sv-line" role="status">
+          <Mark tone="pass" />
+          <span>{t("first.followed")}</span>
+        </p>
+      )}
       {asked}
       {!!data.review?.length && (
         <ul className="sv-rows sv-open">
@@ -180,6 +284,20 @@ export default function Home() {
                 {t("reports.open")}
               </ButtonLink>
             </li>
+          ))}
+        </ul>
+      )}
+      {front?.dashboard && <FrontDashboard dashboard={front.dashboard} answers={data.answers} pending={pending} checking={checking} reload={reloadFront} />}
+      {front && !pending && data.answers.length > 0 && (
+        <div className="sv-noprint sv-moved">
+          <Moved brief answers={data.answers.slice(0, MOVED).map((a) => a.slug)} />
+        </div>
+      )}
+      {!front && <Waiting label={t("state.loading")} lines={6} />}
+      {data.answers.length > 0 && front && !front.dashboard && (
+        <ul className="sv-cards">
+          {data.answers.map((a) => (
+            <AnswerTile key={a.slug} answer={a} pending={pending} checking={checking.includes(a.slug)} />
           ))}
         </ul>
       )}
@@ -205,15 +323,6 @@ export default function Home() {
                 {t("action.resume")}
               </Button>
             </li>
-          ))}
-        </ul>
-      )}
-      {front?.dashboard && <FrontDashboard dashboard={front.dashboard} answers={data.answers} pending={pending} checking={checking} reload={reloadFront} />}
-      {!front && <Waiting label={t("state.loading")} lines={6} />}
-      {data.answers.length > 0 && front && !front.dashboard && (
-        <ul className="sv-cards">
-          {data.answers.map((a) => (
-            <AnswerTile key={a.slug} answer={a} pending={pending} checking={checking.includes(a.slug)} />
           ))}
         </ul>
       )}

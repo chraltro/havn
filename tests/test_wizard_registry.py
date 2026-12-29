@@ -44,7 +44,7 @@ def confirm(project: Path, provider, plan: dict) -> str:  # noqa: F811
     with client_for(project) as c:
         connect_sample(c)
         body = step_to(c, ask_typed(c, "how much did each customer buy?"), "build", expect="result")
-        step_to(c, body, "confirm", expect="schedule")
+        step_to(c, body, "confirm", expect="question_done")
     provider["p"] = NoModel()
     (cid,) = set(registry.candidates(project)) - before
     return cid
@@ -104,7 +104,7 @@ def test_a_second_workspace_gets_the_question_without_a_model_call(project, prov
         assert body["step"]["props"]["origin"] == "ready"
         body = step_to(c, body, "build", expect="result")
         assert {ch["status"] for ch in body["step"]["props"]["checks"]} == {"pass"}
-        step_to(c, body, "confirm", expect="schedule")
+        step_to(c, body, "confirm", expect="question_done")
         assert ai_calls() == []
     # A question that came from the registry is not a new candidate.
     assert registry.candidates(project) == {}
@@ -125,7 +125,7 @@ def test_a_candidate_brings_the_project_models_it_reads(project, provider):  # n
     provider["p"] = Scripted(route_question=[ROUTE_BUILD], build_plan=[again])
     with client_for(project) as c:
         body = step_to(c, ask_typed(c), "build", expect="result")
-        step_to(c, body, "confirm", expect="schedule")
+        step_to(c, body, "confirm", expect="question_done")
     cid = next(i for i in registry.candidates(project) if i.startswith("sold-per-customer"))
     files = [f["path"] for f in registry.entry(project, cid)[1]["plan"]["files"]]
     assert files == ["transform/silver/wz_invoices.sql", "transform/gold/wz_sold_by_customer.sql", "metrics/wz_sold.yml"]

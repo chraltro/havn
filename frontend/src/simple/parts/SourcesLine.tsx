@@ -11,11 +11,13 @@ export default function SourcesLine({ sources }: { sources: Source[] }) {
   // The oldest one: nothing here is older than the line says.
   const oldest = loaded.map((s) => s.last_sync_at!).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
   const count = sources.length;
+  const next = sources.flatMap((s) => s.often?.next ?? []).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
   return (
     <div className="sv-sources-line">
       <p>
         {oldest && loaded.length === count ? t("home.sources", { count, when: when(locale, oldest) }) : t("home.sources_count", { count })}
         {". "}
+        {next && `${t("home.sources_next", { when: when(locale, next) })} `}
         <Link className="sv-textlink" href="/simple/sources">
           {t("home.sources_link")}
         </Link>

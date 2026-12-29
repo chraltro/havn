@@ -13,7 +13,7 @@ import { number, periodText, spanText, TAG, valueText } from "../../charts/forma
 import { totalOf } from "../../table/totals";
 import { useCopy } from "../context";
 import type { Form, Tile as TileData, TileChange } from "../dashboards";
-import { cellUnit, amountIn, cell, dateText, decimals, isNumeric, monthsIn, sentence, when, whole } from "../format";
+import { isYesterday, cellUnit, amountIn, cell, dateText, decimals, headingOf, isNumeric, monthsIn, over, sentence, when, whole } from "../format";
 import { ofOne } from "../chartLook";
 import { columnLabel, tr, type StringId } from "../strings";
 import { saidAlready, besideFigure, checksLine, figureOf, largest, movedAt, soFar, trustLine, unfinishedText } from "../summary";
@@ -22,6 +22,7 @@ import type { Column, Locale, Picture as PictureData, Table } from "../types";
 import { Caveat } from "./Basis";
 import Link from "./Link";
 import Mark from "./Mark";
+import Opening from "./Opening";
 import Picture, { totalOfAll, useLeftOut } from "./Picture";
 import { openTile } from "./openTile";
 import { pressedOf, wornBy } from "./pressed";
@@ -120,7 +121,7 @@ function SmallTable({ table: given, label, most, measured, plain, config, amount
   // Written the way somebody has asked for in the engineer view.
   const asked = table.columns.map((c) => (config?.columnFormats as Record<string, ColumnFormat> | undefined)?.[c.name]);
   const ways = asked.map((a) => cellWriter(a, locale, config?.currency as string | undefined));
-  const heads = table.columns.map((c, j) => [columnLabel(locale, c.name, c.label), headingNote(asked[j], c.label ?? c.name, locale)] as const);
+  const heads = table.columns.map((c, j) => [asked[j] || thousands(c) ? columnLabel(locale, c.name, c.label) : headingOf(locale, c), headingNote(asked[j], c.label ?? c.name, locale)] as const);
   const shown = few(table.rows, most, undefined, null, measured).items;
   const places = table.columns.map((c, j) => (thousands(c) ? 0 : decimals(table.rows.map((row) => row[j]), c.type, amounts !== "ore")));
   // The sum of some of the rows is not the total.
@@ -147,7 +148,7 @@ function SmallTable({ table: given, label, most, measured, plain, config, amount
             {shown.map((row, i) => (
               <tr key={i}>
                 {table.columns.map((c, j) => (
-                  <td key={c.name} className={isNumeric(c.type) ? "sv-num" : undefined} style={ruleStyle(rules, [c.name, c.label ?? undefined], row[j])}>
+                  <td key={c.name} className={isNumeric(c.type) ? (Number(row[j]) < 0 ? "sv-num sv-minus" : "sv-num") : undefined} style={ruleStyle(rules, [c.name, c.label ?? undefined], row[j])}>
                     {ways[j]?.(row[j]) || cell(locale, row[j], c, places[j], thousands(c)) || <span className={j === 0 ? "sv-none" : "sv-sr"}>{t("value.none")}</span>}
                   </td>
                 ))}
@@ -159,7 +160,7 @@ function SmallTable({ table: given, label, most, measured, plain, config, amount
               <tr>
                 {table.columns.map((c, j) => (
                   <td key={c.name} className={isNumeric(c.type) ? "sv-num" : undefined} data-said={j === first ? "" : undefined}>
-                    {totals[j] !== null ? ways[j]?.(totals[j]) || cell(locale, totals[j], c, places[j], thousands(c)) : j === first ? (table.row_count > shown.length ? t("table.sum_of", { count: whole(locale, table.row_count) }) : t("table.sum")) : null}
+                    {totals[j] !== null ? ways[j]?.(totals[j]) || cell(locale, totals[j], c, places[j], thousands(c)) : j === first ? t("table.sum_of", { count: whole(locale, table.row_count) }) : null}
                   </td>
                 ))}
               </tr>
@@ -300,11 +301,14 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
 
   const at = timeBeside(locale, tile);
   const figure = tile.value === null || tile.value === undefined ? null : figureOf(locale, tile.value, tile.of);
-  const has = figure !== null || !!tile.lead;
+  const opening = tile.opening;
+  // A chart or a table of the names has their numbers on it: only what stands around them is said.
+  const listed = !!opening && (form === "figure" || !!opening.said || (form === "table" && !!plain));
+  const has = !opening && (figure !== null || !!tile.lead);
   const how = tile.look?.amounts;
   const say = (v: number, unit = tile.unit) => amountIn(locale, how, v, unit);
   // Whether to drop a product says more than the sums of its numbers do.
-  const beside = has ? tile.said || besideFigure(locale, tile.of, say(tile.value!), tile.share, tile.lead) : "";
+  const beside = has ? besideFigure(locale, tile.of, say(tile.value!), tile.share, tile.lead) : "";
   const top = has ? largest(locale, tile, (v) => say(v)) : null;
   const text = large ? 20 * large : 12.5;
   const marked = tile.mark && (tile.in_period || tile.fixed) && tile.from && tile.to ? { start: tile.from.slice(0, 10), end: tile.to.slice(0, 10) } : null;
@@ -326,7 +330,8 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
   // These say the number themselves.
   const meter = !!chart && METERS.includes(chart.chart_type ?? "");
   const wordFor = (c: string) => made?.labels?.[c] ?? (form === "table" || tile.metric === c ? columnLabel(locale, c) : c === "previous_period" ? nameOf(c, locale) : c);
-  const span = top && [...top.said, at !== said && at && !saidAlready(top.said, at) && at, top.among, at && ownTime(locale, tile) && t("period.whatever")].filter(Boolean).join(", ");
+  const lately = tile.grain === "day" && tile.fixed && tile.mark && isYesterday(tile.mark) ? t("figure.yesterday") : null;
+  const span = top && [...top.said, lately, at !== said && at && !saidAlready(top.said, at) && at, top.among, at && ownTime(locale, tile) && t("period.whatever")].filter(Boolean).join(", ");
   return (
     <>
       {has && !meter && (
@@ -338,13 +343,15 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
           {span && <small>{span}</small>}
         </p>
       )}
+      {opening && <Opening of={opening} label={name} bare={!listed} />}
       {meter && span && <p className="sv-tile-change">{span}</p>}
+      {has && tile.left && <p className="sv-tile-change">{tile.left}</p>}
       {card && (made!.config as KpiConfig).kpiSubtitle && <p className="sv-tile-change">{(made!.config as KpiConfig).kpiSubtitle}</p>}
       {beside && <p className="sv-tile-change">{beside}</p>}
-      {has && (tile.change || tile.year_change) && (
-        <p className="sv-tile-change">{(plain ? [tile.change ?? tile.year_change] : [tile.change, tile.year_change]).filter((c) => !!c).map((c, i) => changeText(locale, t, c, tile, i > 0)).join(", ")}</p>
+      {has && (tile.than_usual || tile.change || tile.year_change) && (
+        <p className="sv-tile-change">{tile.than_usual || (plain ? [tile.change ?? tile.year_change] : [tile.change, tile.year_change]).filter((c) => !!c).map((c, i) => changeText(locale, t, c, tile, i > 0)).join(", ")}</p>
       )}
-      {has && form !== "table" && !tile.said && !!tile.also?.length && (
+      {has && form !== "table" && !!tile.also?.length && (
         <p className="sv-tile-change">
           {(tile.also.length > 4 ? tile.also.slice(0, 1) : tile.also)
             .map((a) =>
@@ -355,13 +362,13 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
             .join(" ")}
         </p>
       )}
-      <Caveat text={tile.caveat} short={plain} />
+      {!opening?.said && <Caveat text={tile.caveat} short={plain} />}
       {picture && picture.form !== form && (
         <p className="sv-tile-apart">
           {form === "pie" ? t("tile.no_pie") : t("tile.other_form", { asked: t(`form.${form}` as StringId), drawn: t(`form.${picture.form}` as StringId) })}
         </p>
       )}
-      {chart && (
+      {chart && !(listed && plain) && (
         <WidgetChart
           type={chart.chart_type ?? "bar"}
           data={{ ...chart, labels: Object.fromEntries(chart.columns.map((c) => [c, wordFor(c)])) }}
@@ -375,7 +382,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
         />
       )}
       {chart && picture && <LeftOut of={picture} />}
-      {!chart && picture && (
+      {!chart && picture && !(listed && plain) && (
         <Picture
           picture={drawn ? { ...picture, rows: all ? picture.rows : drawn.items, rest: picture.rest && all, left: all ? picture.left : null, shown: drawn.items.length, ends: drawn.ends } : picture}
           name={name}
@@ -403,7 +410,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
           text={text}
         />
       )}
-      {!chart && !picture && form === "bars" && bars.length > 0 && (
+      {!chart && !picture && form === "bars" && bars.length > 0 && !(listed && plain) && (
         <Bars
           rows={bars}
           // Eight times "dager" says no more than once in the figure above.
@@ -421,7 +428,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
           note={left}
         />
       )}
-      {!chart && form === "table" && tile.table && (
+      {!chart && form === "table" && tile.table && !(listed && (plain || tile.table.columns.length < 3)) && (
         <SmallTable table={tile.table} label={name} most={most} measured={!!large} plain={plain} config={made?.config} amounts={how} of={tile.metric} />
       )}
       {how === "thousand" && form !== "figure" && <p className="sv-tile-note">{t("tile.in_thousands")}</p>}
@@ -506,10 +513,10 @@ export function PeriodNote({ tile }: { tile: TileData }) {
   const { locale, t } = useCopy();
   if (tile.in_period && tile.whole_only && tile.from && tile.to)
     return <p className="sv-tile-apart">{t(`period.whole_${tile.whole_only}`, { period: spanText(locale, tile.from, tile.to) })}</p>;
-  if (tile.in_period || tile.form === "text" || (tile.problem && tile.problem !== "empty" && tile.problem !== "few")) return null;
+  if (tile.time || tile.in_period || tile.form === "text" || (tile.problem && tile.problem !== "empty" && tile.problem !== "few")) return null;
   // The line beside the figure has its day, and that the period does not change it.
-  const beside = tile.lead || (typeof tile.value === "number" && figureOf(locale, tile.value, tile.of));
-  if (beside && !tile.problem && tile.source !== "sql" && timeBeside(locale, tile)) return null;
+  const beside = tile.opening || tile.lead || (typeof tile.value === "number" && figureOf(locale, tile.value, tile.of));
+  if (beside && !tile.problem && tile.source !== "sql" && (tile.opening || timeBeside(locale, tile))) return null;
   if (tile.as_of) return <p className="sv-tile-apart">{t("period.as_of", { when: dateText(locale, tile.as_of) })}</p>;
   const at = !tile.problem && (tile.about ? periodText(locale, tile.about[1], tile.about[0]) : datesOf(locale, tile));
   return (
@@ -542,9 +549,10 @@ export default function Tile({ tile, large, said, href, plain, quiet = plain, cr
   const { locale } = useCopy();
   const state = useMemo(() => (href ? { ...pressedOf(locale, tile, timeBeside(locale, tile)), worn: wornBy(tile) } : null), [href, locale, tile]);
   const units = unitsNote(tile.made?.config, tile.title, locale);
+  const named = namesTime(locale, tile) ? tile.title : over(tile.title, tile.time);
   return (
     <article className={`sv-tile${href ? " sv-tile-open" : ""}${tile.note?.plain ? " sv-tile-bare" : ""}`} style={surface(tile.background)} onClick={openTile(href, state)}>
-      {tile.title && <h2>{href ? <Link href={href} state={state}>{tile.title}</Link> : tile.title}{units && <span className="sv-small">{` ${units}`}</span>}</h2>}
+      {tile.title && <h2>{href ? <Link href={href} state={state}>{named}</Link> : named}{units && <span className="sv-small">{` ${units}`}</span>}</h2>}
       {children}
       {!plain && <PeriodNote tile={tile} />}
       <div ref={body} className="sv-tile-body">

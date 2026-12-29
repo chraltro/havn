@@ -514,7 +514,10 @@ def test_figures_are_the_metric_over_the_period(c):
 
 def test_a_split_with_no_step_of_time_is_added_up_over_the_period(c):
     d = made(c, "by-customer", "standing")
-    got = seen(c, d)
+    # Until somebody picks a period the answer is of the time it was asked about, as on its own page.
+    itself = seen(c, d)
+    assert itself["own_periods"] and (itself["tiles"][0]["in_period"], itself["tiles"][0]["value"]) == (False, revenue(0, 22))
+    got = seen(c, d, "last12")
     # The months come from the numbers behind it, so the page ends where they do.
     assert (got["period"]["first"], got["period"]["last"]) == ("2025-01-01", "2026-11-01")
     by, standing = got["tiles"]
@@ -548,8 +551,9 @@ def test_a_question_about_which_one_is_answered_with_its_name(c, shop, policies)
 
     d = made(c, "best", "worst", "by-customer", "both")
     best, worst, every, both = seen(c, d, "all")["tiles"]
-    assert best["lead"]["label"] == "Cy" and best["lead"]["value"] == best["bars"][0][1] and best["called"] is None
-    assert worst["lead"]["label"] == "Al" and "lead" not in every
+    first = best["opening"]["rows"][0]
+    assert (first["label"], first["value"]) == tuple(best["bars"][0]) and first["label"] == "Cy" and best["called"] is None
+    assert worst["opening"]["rows"][0]["label"] == "Al" and not every.get("opening")
     # What the number leaves out goes with it, also to those who see the dashboard in the engineer view or by a link.
     assert best["caveat"] == "Only the web shop."
     at = f"/api/dashboards/{d}"
@@ -558,16 +562,17 @@ def test_a_question_about_which_one_is_answered_with_its_name(c, shop, policies)
     # All of them together is said beside it, in every form it can take.
     ok(c.patch(f"/api/simple/dashboards/{d}/tiles/{best['id']}", json={"form": "figure"}))
     figure = seen(c, d, "all")["tiles"][0]
-    assert figure["lead"] == best["lead"] and figure["of"] == {"kind": "all", "count": 3, "adds": True}
+    assert figure["opening"] == best["opening"] and figure["of"] == {"kind": "all", "count": 3, "adds": True}
     # The first of several numbers has its name with it, unless the title says it.
     assert both["called"] is None
     page = ok(c.get("/api/simple/answers/worst"))["headline"]
-    assert page["lead"]["label"] == "Al"
+    assert page["opening"] == worst["opening"], "the page and the dashboard say the same"
     cur = policies().cursor()
     create_policy(cur, schema_name="gold", table_name="sales", column_name="customer", method="redact", exempted_roles=["admin"])
     cur.close()
-    assert not any("lead" in t for t in seen(c, d, headers=h(shop, "vi"))["tiles"])
-    assert ok(c.get("/api/simple/answers/worst", headers=h(shop, "vi")))["headline"]["lead"] is None
+    hidden = seen(c, d, headers=h(shop, "vi"))["tiles"]
+    assert not any("lead" in t or t.get("opening") for t in hidden)
+    assert ok(c.get("/api/simple/answers/worst", headers=h(shop, "vi")))["headline"]["opening"] is None
 
 
 def test_a_month_is_held_against_the_one_before_and_the_same_one_a_year_ago(c):
@@ -1526,11 +1531,11 @@ def test_a_chart_adds_up_as_many_rows_here_as_in_the_engineer_view(c):
 def test_the_looks_of_a_tile_change_nothing_it_says(c, change):
     """A colour, an order or another chart leaves the number and the name that stands largest as they were."""
     d = made(c, "best")
-    said = ("value", "lead", "as_of", "about", "held", "among", "unit", "over")
+    said = ("value", "opening", "as_of", "about", "held", "among", "unit", "over")
     before = seen(c, d)["tiles"][0]
     ok(c.patch(f"/api/simple/dashboards/{d}/tiles/{before['id']}", json=change))
     after = seen(c, d)["tiles"][0]
-    assert {k: after.get(k) for k in said} == {k: before.get(k) for k in said} and after["value"] is not None and after["lead"]
+    assert {k: after.get(k) for k in said} == {k: before.get(k) for k in said} and after["value"] is not None and after["opening"]
 
 
 def test_amounts_have_their_currency_once_the_accounts_or_the_project_say_which(c, shop):
