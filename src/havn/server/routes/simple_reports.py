@@ -35,10 +35,19 @@ class SectionChoice(BaseModel):
     title: str | None = Field(default=None, max_length=TITLE_MAX)
     #: The line under the heading; an empty one leaves it out.
     about: str | None = Field(default=None, max_length=ABOUT_MAX)
+    #: The figure itself, and what it is held against: earlier periods and a budget.
+    figure: bool | None = None
+    compared: bool | None = None
     caveat: bool | None = None
     chart: bool | None = None
     table: bool | None = None
     all_rows: bool | None = None
+    #: Whether every line goes on paper, however many the page shows.
+    paper_rows: bool | None = None
+    #: The columns of the table that are left out.
+    without: list[Annotated[str, Field(max_length=200)]] | None = Field(default=None, max_length=100)
+    #: Amounts with two decimals.
+    ore: bool | None = None
     checks: bool | None = None
     new_page: bool | None = None
     #: Whether there is a comment beside each line, and what they say, by the line's key.
@@ -57,6 +66,7 @@ class Choices(BaseModel):
     model_config = {"extra": "forbid"}
 
     author: str | None = Field(default=None, max_length=TITLE_MAX)
+    ore: bool | None = None
     appendix: AppendixChoice | None = None
     sections: dict[str, SectionChoice] | None = None
 
@@ -78,7 +88,8 @@ class NewReport(BaseModel):
     title: str = Field(default="", max_length=TITLE_MAX)
     company: str = Field(default="", max_length=TITLE_MAX)
     period: str
-    answers: list[str] = Field(min_length=1)
+    #: None is a report somebody starts with their own words and puts answers in later.
+    answers: list[str] = []
     choices: Choices | None = None
 
 
@@ -86,7 +97,7 @@ class ReportChange(BaseModel):
     title: str | None = Field(default=None, max_length=TITLE_MAX)
     company: str | None = Field(default=None, max_length=TITLE_MAX)
     period: str | None = None
-    answers: list[str] | None = Field(default=None, min_length=1)
+    answers: list[str] | None = None
     summary: str | None = Field(default=None, max_length=SUMMARY_MAX)
     comments: dict[str, str] | None = None
     #: The figures on the page while the words were written, as the report gave them: ``{slug: digest}``.
@@ -227,7 +238,9 @@ def _sharing() -> dict:
 
 def _shown(conn, report: dict, user: dict, locale: str, version: int | None = None) -> dict:
     """The report as ``user`` gets it: frozen when it is ready, else read now. ``version`` is one it was prepared in."""
+    from havn.engine import locked_months
     from havn.engine import meeting_store as store
+    from havn.engine.dashboards.windows import workspace_today
     from havn.engine.wizard import meeting, meeting_text, report_layout
 
     project_dir = _get_project_dir()
@@ -260,7 +273,8 @@ def _shown(conn, report: dict, user: dict, locale: str, version: int | None = No
         **({"summary": ""} if hidden & set(shown.get("summary_from") or []) else {}),
         "id": report["id"],
         "state": store.DRAFT if draft else store.READY,
-        "sections": [{**meeting.public_section(report_layout.numbered(s, shown["locale"]), hide=s["slug"] in hidden), **texts.get(s["slug"], {})}
+        "sections": [{**meeting.public_section(report_layout.numbered(s, shown["locale"]), hide=s["slug"] in hidden), **texts.get(s["slug"], {}),
+                      "drill": None if s["slug"] in hidden else _opens(s, report)}
                      for s in shown["sections"]],
         "summary_text": texts.get(meeting_text.SUMMARY),
         "figures": figures,
@@ -269,6 +283,8 @@ def _shown(conn, report: dict, user: dict, locale: str, version: int | None = No
         "prepared_by": report["prepared_by"],
         "versions": versions,
         "version": version,
+        "revised": None if draft else meeting.revised(versions, version),
+        "open_month": locked_months.still_open(conn, shown["period"], workspace_today(_get_config())) if draft else None,
         "newer_data": bool(not draft and version is None and can_edit and meeting.newer_data(conn, project_dir, report)),
         "schedule": _schedule(conn, schedule) if schedule and can_edit else None,
         "links": store.list_links(conn, report["id"]) if can_edit else [],
@@ -276,6 +292,38 @@ def _shown(conn, report: dict, user: dict, locale: str, version: int | None = No
         "can": {"edit": can_edit, "schedule": _has(user, "write", "execute"),
                 "draft": draft and meeting_text.available(_get_config())},
     }
+
+
+def _answer(slug: str) -> dict | None:
+    from havn.engine.wizard import answers
+
+    try:
+        return answers.load_answer(_get_project_dir(), slug)
+    except (KeyError, ValueError):
+        return None
+
+
+def _opens(section: dict, report: dict) -> dict | None:
+    from havn.engine.wizard import meeting
+
+    answer = _answer(section["slug"])
+    return meeting.opens(answer, section, meeting.report_period(report)) if answer else None
+
+
+@router.get("/api/simple/reports/{report_id}/drill/{slug}")
+def report_drill(report_id: str, slug: str, request: Request, conn: DbConnReadOnly) -> dict:
+    """The rows behind a number in the report, as they stood on the day the report has it from."""
+    _require_enabled()
+    user = _require_permission(request, "read")
+    from havn.engine.wizard import as_it_stood, meeting
+    from havn.server.routes.simple import _as_asked, drill_payload
+
+    report, project_dir = _report_or_404(conn, report_id), _get_project_dir()
+    answer = _answer(slug) if slug in report["answers"] else None
+    if answer is None or (report["content"] is not None and slug in meeting.withheld(conn, project_dir, report, user)):
+        raise HTTPException(404, "Not in this report")
+    with as_it_stood.on(project_dir, None if answer["spec"].get("grain") else meeting.stands_then(conn, project_dir, answer, meeting.report_period(report))):
+        return drill_payload(conn, answer, _as_asked(request, user, slug), request)
 
 
 def _laid_out(shown: dict, report: dict, user: dict, *, draft: bool) -> dict:
@@ -352,7 +400,7 @@ def new_report_choices(request: Request, conn: DbConnReadOnly, board: str | None
 
     today = meeting.workspace_today(_get_config())
     locale = _locale(request)
-    offered = meeting.offered_answers(_get_project_dir(), locale)
+    offered = meeting.offered_answers(_get_project_dir(), locale, conn)
     title, chosen = _title("", locale), periods.last_closed("month", today)
     if board:
         from havn.server.routes.simple_dashboards import _dashboard

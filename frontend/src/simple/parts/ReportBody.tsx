@@ -1,17 +1,19 @@
-import { memo, useEffect, useId, useMemo, useState, type MouseEvent, type ReactNode } from "react";
-import { movedAt } from "../summary";
+import { memo, useEffect, useId, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { heldText, movedAt } from "../summary";
 import { spanText } from "../../charts/format";
 import TimeChart from "../../charts/TimeChart";
 import { useCopy } from "../context";
-import { between, cellUnit, dateText, dayBefore, difference, measured, moment, monthsIn, percent, period, sentence, span, when } from "../format";
+import { nameBeside } from "../rowsOf";
+import { cell, cellUnit, dateText, dayBefore, decimals, difference, follows, measured, measuredAs, moment, monthsIn, percent, period, sentence, span, when } from "../format";
 import { reducedMotion } from "../motion";
 import { ofOne } from "../chartLook";
-import { columnLabel, type StringId } from "../strings";
+import { columnLabel, tr, type StringId } from "../strings";
 import type { Locale, ReportContent, ReportPeriod, ReportSection, ReportWords } from "../types";
 import { Caveat } from "./Basis";
 import Button from "./Button";
 import ChecksSummary from "./ChecksSummary";
 import DataTable from "./DataTable";
+import type { DrillAt } from "./DrillPanel";
 import Heading from "./Heading";
 import Logo, { LogoPicture } from "./Logo";
 import Mark from "./Mark";
@@ -43,6 +45,8 @@ export interface Writer {
   propose?: (box: string) => void;
   /** The language model is writing. */
   writing: boolean;
+  /** What is another number than when the report was last prepared, for the figures a box is written from. */
+  moved?: (box: string) => string[];
   /** Choose what a part shows, and write beside a line in its table. */
   tune: Tune;
   note: (slug: string, key: string, text: string) => void;
@@ -122,6 +126,13 @@ function Writing({ box, label, named, text, about, max, write }: WritingProps) {
           <span>{t(own ? "drafts.outdated" : "drafts.outdated_draft")}</span>
         </p>
       )}
+      {!draft && own && outdated && (write.moved?.(box).length ?? 0) > 0 && (
+        <ul className="sv-moved sv-small sv-noprint">
+          {write.moved!(box).map((x) => (
+            <li key={x}>{x}</li>
+          ))}
+        </ul>
+      )}
       {!draft && !own && !outdated && skipped && <p className="sv-small sv-noprint">{t(`drafts.skipped_${skipped}`)}</p>}
       {!draft && (own || outdated) && write.propose && !write.writing && (
         <p className="sv-small sv-noprint">
@@ -139,57 +150,102 @@ function Writing({ box, label, named, text, about, max, write }: WritingProps) {
   );
 }
 
+/** A number stays on one line, with what it is counted in. */
+const unbroken = (text: string) => text.replace(/(\d) (?=\d{3}(?!\d))/g, "$1\u00a0").replace(/(\d) (?=(?:kr|%|prosent|percent)(?![a-zæøå]))/gi, "$1\u00a0");
+
 function Words({ label, text }: { label: string; text: string }) {
   return (
     <div className="sv-words">
       <p className="sv-small">{label}</p>
-      <p className="sv-typed">{text.trim()}</p>
+      <p className="sv-typed">{unbroken(text.trim())}</p>
     </div>
   );
 }
 
+/** The figure against the same in earlier periods: what it was, and the true difference, rounded. */
 function Changes({ section }: { section: ReportSection }) {
   const { locale, t } = useCopy();
-  const points = section.unit === "%";
-  const rows = [
-    ...(section.changes ?? []).map((c) => ({ ...c, name: sentence(span(locale, c.period)) })),
-    ...(section.budget ? [{ ...section.budget, name: t("report.budget") }] : []),
-  ];
+  const [unit, how] = [section.unit === "%" ? "%" : cellUnit(section.unit), section.look?.amounts];
+  const points = unit === "%";
+  const rows = (section.changes ?? []).map((c) => ({ ...c, name: sentence(span(locale, c.period)), moved: section.value! - c.value }));
+  const values = [section.value!, ...rows.map((c) => c.value)];
+  const shares = rows.filter(says).map((c) => c.percent!);
   return (
-    <TableScroll label={t("report.compared")} columns={points ? 3 : 4}>
-      <table className="sv-table sv-compare">
-        <thead>
-          <tr>
-            <th scope="col">{t("report.compared")}</th>
-            <th scope="col" className="sv-num">
-              {t("report.was")}
-            </th>
-            <th scope="col" className="sv-num">
-              {t("report.change")}
-            </th>
-            {!points && (
+    <>
+      <TableScroll label={t("report.compared")} columns={points ? 3 : 4}>
+        <table className="sv-table sv-compare">
+          <thead>
+            <tr>
+              <th scope="col">{t("report.compared")}</th>
               <th scope="col" className="sv-num">
-                {t("report.percent")}
+                {t("report.was")}
               </th>
-            )}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((c) => (
-            <tr key={c.name}>
-              <th scope="row">{c.name}</th>
-              <td className="sv-num">{measured(locale, c.value, cellUnit(section.unit))}</td>
-              <td className="sv-num">
-                {points ? t("report.points", { value: difference(locale, between(section.value!, c.value)) }) : difference(locale, between(section.value!, c.value))}
-              </td>
+              <th scope="col" className="sv-num">
+                {t("report.change")}
+              </th>
               {!points && (
-                <td className="sv-num">{says(c) ? percent(locale, c.percent!) : <span className="sv-none">{t("report.no_percent")}</span>}</td>
+                <th scope="col" className="sv-num">
+                  {t("report.percent")}
+                </th>
               )}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </TableScroll>
+          </thead>
+          <tbody>
+            {rows.map((c) => (
+              <tr key={c.name}>
+                <th scope="row">{c.name}</th>
+                <td className="sv-num">{measured(locale, c.value, unit, values, how)}</td>
+                <td className="sv-num">
+                  {points ? t("report.points", { value: difference(locale, c.moved, values, "points", how) }) : difference(locale, c.moved, values, unit, how)}
+                </td>
+                {!points && (
+                  <td className="sv-num">{says(c) ? percent(locale, c.percent!, shares, how) : <span title={t("report.no_percent")}>-<span className="sv-sr">{t("report.no_percent")}</span></span>}</td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
+      {rows.some((c) => how !== "thousand" && !follows(section.value!, c.value, unit, how)) && <p className="sv-small sv-hint">{t("table.rounded")}</p>}
+    </>
+  );
+}
+
+/** What it became, what it was planned to be, and how far apart the two are. */
+function Budget({ section, budget, name }: { section: ReportSection; budget: NonNullable<ReportSection["budget"]>; name: string }) {
+  const { locale, t } = useCopy();
+  const [unit, how] = [cellUnit(section.unit), section.look?.amounts];
+  const actual = budget.actual ?? section.value!;
+  const both = [actual, budget.value];
+  const apart = actual - budget.value;
+  const rows: [string, string][] = [
+    [budget.label ?? name, measured(locale, actual, unit, both, how)],
+    [t("report.budget"), measured(locale, budget.value, unit, both, how)],
+    [t("report.deviation"), difference(locale, apart, both, unit, how)],
+  ];
+  if (budget.percent !== null) rows.push([t("report.deviation_percent"), percent(locale, budget.percent, [budget.percent], how)]);
+  return (
+    <>
+      <TableScroll label={t("report.budget")} columns={2}>
+        <table className="sv-table sv-compare">
+          <thead className="sv-sr">
+            <tr>
+              <th scope="col">{t("report.budget")}</th>
+              <th scope="col">{t("report.value")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(([label, value]) => (
+              <tr key={label}>
+                <th scope="row">{sentence(label)}</th>
+                <td className="sv-num">{value}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
+      {how !== "thousand" && !follows(actual, budget.value, unit, how) && <p className="sv-small sv-hint">{t("table.rounded")}</p>}
+    </>
   );
 }
 
@@ -206,9 +262,6 @@ function Problem({ section, reported }: { section: ReportSection; reported: Repo
   return <p className="sv-cap">{t(id, { period: span(locale, reported) })}</p>;
 }
 
-/** More names than this are not printed under a chart that shows the largest of them. */
-const ON_PAPER = 60;
-
 /** The name that answers a question about which one it is: the first row of the table, unless the names are hidden here. */
 function firstOf({ table, metric }: ReportSection): { label: string; value: number } | null {
   const at = table?.columns.findIndex((c) => c.name === metric) ?? -1;
@@ -222,13 +275,54 @@ interface PartProps {
   /** Its number in the report, where there is more than one. */
   number: number | null;
   write?: Writer;
+  onOpen?: Opens;
+}
+
+/** Shows the rows behind the number at `at` in the part `slug`. */
+export type Opens = (slug: string, at: DrillAt) => void;
+
+/** What is asked for when the number in `name` of a row is pressed, or null where nothing can be opened. `row` is null for the figure over the table. */
+function behind(locale: Locale, section: ReportSection, row: any[] | null, name: string): DrillAt | null {
+  const { drill, table, metric } = section;
+  if (!drill) return null;
+  const was = drill.was[name];
+  const of = was ? metric : name;
+  if (!of || !drill.opens.includes(of)) return null;
+  const columns = table?.columns ?? [];
+  const at = columns.findIndex((c) => c.name === name);
+  const value = row ? row[at] : section.value;
+  if (typeof value !== "number") return null;
+  const params: DrillAt["params"] = {};
+  const where: string[] = [];
+  for (const p of drill.params) {
+    if (p === "period") {
+      const day = was ?? drill.period;
+      if (!day) return null;
+      params[p] = day;
+      continue;
+    }
+    const j = columns.findIndex((c) => c.name === p && !c.hidden);
+    if (!row || j < 0) return null;
+    params[p] = row[j] === null ? null : String(row[j]);
+    where.push([cell(locale, row[j], columns[j]) || tr(locale, "value.none"), nameBeside(locale, table!, row, j)].filter(Boolean).join(" "));
+  }
+  const kind = columns[at];
+  return { params, ...(of !== metric ? { of } : {}), value, type: kind?.type ?? "DOUBLE", places: decimals([value], kind ?? { unit: section.unit }), where: where.concat(row && of !== metric ? columnLabel(locale, of, kind.label) : []).join(", ") };
 }
 
 const partId = (number: number) => `sv-part-${number}`;
 
+/** Enter goes on to the line under, as in a sheet of numbers. */
+function toNext(e: KeyboardEvent<HTMLInputElement>) {
+  if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+  e.preventDefault();
+  const all = [...(e.currentTarget.closest("table")?.querySelectorAll<HTMLInputElement>(".sv-line-note") ?? [])];
+  all[all.indexOf(e.currentTarget) + (e.shiftKey ? -1 : 1)]?.focus();
+}
+
 /** The numbers of a part, line by line, with what is written beside each. `every`: somebody asked for all of them. */
-function Lines({ section, write, every }: { section: ReportSection; write?: Writer; every: boolean }) {
-  const { t } = useCopy();
+function Lines({ section, write, onOpen, every }: { section: ReportSection; write?: Writer; onOpen?: Opens; every: boolean }) {
+  const { locale, t } = useCopy();
   const { slug, table, notes, keys } = section;
   const beside = notes && {
     label: t("report.comment"),
@@ -242,6 +336,7 @@ function Lines({ section, write, every }: { section: ReportSection; write?: Writ
             maxLength={NOTE_MAX}
             value={notes[i] ?? ""}
             onChange={(e) => write.note(slug, keys[i], e.target.value)}
+            onKeyDown={toNext}
           />
           <span className="sv-printonly">{notes[i]}</span>
         </>
@@ -250,11 +345,21 @@ function Lines({ section, write, every }: { section: ReportSection; write?: Writ
       ),
   };
   return (
-    <DataTable still printed table={every ? { ...table!, ends: undefined, at: undefined } : table!} label={section.title} beside={beside} />
+    <DataTable
+      still
+      sortable
+      canOpen={onOpen && ((row, name) => behind(locale, section, row, name) !== null)}
+      onOpen={onOpen && ((row, name) => onOpen(slug, behind(locale, section, row, name)!))}
+      printed={section.paper_rows !== false}
+      amounts={section.look?.amounts}
+      table={every ? { ...table!, ends: undefined, at: undefined } : table!}
+      label={section.title}
+      beside={beside}
+    />
   );
 }
 
-const Section = memo(function Section({ section, reported, number, write }: PartProps) {
+const Section = memo(function Section({ section, reported, number, write, onOpen }: PartProps) {
   const { locale, t } = useCopy();
   const { value = null, comment } = section;
   const name = columnLabel(locale, section.metric ?? "", section.label ?? undefined);
@@ -265,16 +370,18 @@ const Section = memo(function Section({ section, reported, number, write }: Part
   const first = section.asks_which ? firstOf(section) : null;
   const when =
     asOf && !section.period
-      ? read && (section.held ? spanText(locale, ...section.held) : t("report.as_of", { when: dateText(locale, read) }))
+      ? read && (section.held ? heldText(locale, section) : t("report.as_of", { when: dateText(locale, read) }))
       : section.stands
         ? t("report.as_of", { when: dayBefore(locale, section.stands) })
         : t("figure.in", { period: span(locale, about) });
   const [every, setEvery] = useState(false);
-  const against = useMemo(() => movedAt(locale, section.chart?.points ?? [], section.chart?.grain, section.unit), [locale, section]);
+  const opened = onOpen && !first && section.metric ? behind(locale, section, null, section.metric) : null;
+  const against = useMemo(() => section.budget?.deviates ? undefined : movedAt(locale, section.chart?.points ?? [], section.chart?.grain, section.unit), [locale, section]);
   const drawn = section.picture?.form === "bars" && section.picture.rows.length > 1;
   const listed = !drawn || section.show_table;
   const [lines, bars] = [section.table?.rows.length ?? 0, section.picture?.rows.length ?? 0];
-  const beyond = lines > bars && lines <= ON_PAPER;
+  const beyond = lines > bars;
+  const say = measuredAs(locale, section.look?.amounts, section.unit);
   const notes: string[] = [];
   if (section.data_until) notes.push(t("report.data_until", { period: period(locale, section.data_until, "month") }));
   if (section.loaded_early) notes.push(t("report.loaded_early"));
@@ -296,15 +403,25 @@ const Section = memo(function Section({ section, reported, number, write }: Part
             {!section.dated && <p className="sv-small">{t("report.tile_undated")}</p>}
             <TileBody tile={section.tile} />
           </>
+        ) : section.figure_off ? (
+          when && <p className="sv-small">{sentence(when)}</p>
         ) : value === null ? (
           <p className="sv-cap">{asOf ? t("table.empty") : t("report.no_figure", { period: span(locale, about) })}</p>
         ) : section.opening ? (
           <Opening of={section.opening} label={section.title} page />
         ) : (
           <p className={first ? "sv-figure sv-named" : "sv-figure"}>
-            {first ? first.label : measured(locale, value, section.unit)}
             {first ? (
-              <small> {[[section.called, measured(locale, first.value, section.unit)].filter(Boolean).join(" "), when, section.among].filter(Boolean).join(", ")}</small>
+              first.label
+            ) : opened ? (
+              <button type="button" className="sv-cell" aria-label={t("table.open", { value: say(value) })} onClick={() => onOpen!(section.slug, opened)}>
+                {say(value)}
+              </button>
+            ) : (
+              say(value)
+            )}
+            {first ? (
+              <small> {[[section.called, say(first.value)].filter(Boolean).join(" "), when, section.among].filter(Boolean).join(", ")}</small>
             ) : (
               <>
                 {section.called && <small> {section.called}</small>}
@@ -321,7 +438,8 @@ const Section = memo(function Section({ section, reported, number, write }: Part
             <span>{n}</span>
           </p>
         ))}
-        {(!!section.changes?.length || section.budget) && <Changes section={section} />}
+        {!!section.changes?.length && <Changes section={section} />}
+        {section.budget && <Budget section={section} budget={section.budget} name={name} />}
       </div>
       {write ? (
         <Writing
@@ -364,9 +482,11 @@ const Section = memo(function Section({ section, reported, number, write }: Part
               {t("table.all", { total: String(section.table.rows.length) })}
             </button>
           )}
-          <div className={listed || every ? "sv-short" : "sv-printonly"}>
-            <Lines section={section} write={write} every={!listed && every} />
-          </div>
+          {(listed || every) && (
+            <div className={listed ? "sv-short" : "sv-short sv-noprint"}>
+              <Lines section={section} write={write} onOpen={onOpen} every={!listed && every} />
+            </div>
+          )}
         </>
       )}
       {(!section.problem || section.checks.length > 0) && !section.checks_off && (
@@ -401,6 +521,8 @@ interface Props {
   logo?: string | null;
   /** Present on a draft: the words can be changed. */
   write?: Writer;
+  /** Opens the rows behind a number of a part, for a reader who is logged in. */
+  onOpen?: Opens;
   /** What the screen has to say about the report, under its title. */
   children?: ReactNode;
 }
@@ -457,13 +579,13 @@ function Contents({ names }: { names: string[] }) {
 }
 
 /** The report itself: the same on the draft, the prepared page, the shared page and paper. */
-export default function ReportBody({ report, ready, logo, write, children }: Props) {
+export default function ReportBody({ report, ready, logo, write, onOpen, children }: Props) {
   const { locale, t } = useCopy();
   const { refresh_failed: failed, prepared_at: prepared } = report;
   const several = report.sections.length > 1;
   const nameOf = (s: ReportSection, i: number) => (several ? `${i + 1}. ${s.title}` : s.title);
   const at = prepared ? moment(locale, prepared) : "";
-  useEveryPage(`${report.company}. ${report.title}, ${span(locale, report.period)}`);
+  useEveryPage([`${report.company}. ${report.title}`, !saysPeriod(locale, report) && span(locale, report.period)].filter(Boolean).join(", "));
   return (
     <article className="sv-panel sv-report">
       <header>
@@ -471,9 +593,10 @@ export default function ReportBody({ report, ready, logo, write, children }: Pro
         <p className="sv-company">{report.company}</p>
         <Heading name={report.title} tab={reportName(locale, report)} />
         {!saysPeriod(locale, report) && <p className="sv-period">{sentence(span(locale, report.period))}</p>}
-        <p className="sv-small">{!ready || !prepared ? t("report.draft") : report.author ? t("report.prepared_by", { who: report.author, when: at }) : t("report.prepared", { when: at })}</p>
+        <p className="sv-small">{!ready || !prepared ? [t("report.draft"), report.author && t("report.by", { who: report.author })].filter(Boolean).join(". ") : report.author ? t("report.prepared_by", { who: report.author, when: at }) : t("report.prepared", { when: at })}</p>
         <Samples names={report.samples} />
-        {report.later && <p className="sv-small">{t("report.later", { months: monthsIn(locale, report.later) })}</p>}
+        {report.revised && <p className="sv-small">{t("report.revised", { number: report.revised.number, first: moment(locale, report.revised.first) })}</p>}
+        {report.later && !(ready && prepared) && <p className="sv-small">{t("report.later", { months: monthsIn(locale, report.later) })}</p>}
         {failed && (
           <p className="sv-line sv-note">
             <Mark tone="fail" />
@@ -498,9 +621,10 @@ export default function ReportBody({ report, ready, logo, write, children }: Pro
       ) : (
         report.summary.trim() && <Words label={t("report.summary")} text={report.summary} />
       )}
-      {ready && report.sections.length >= CONTENTS_FROM && <Contents names={report.sections.map(nameOf)} />}
+      {report.sections.length >= CONTENTS_FROM && <Contents names={report.sections.map(nameOf)} />}
+      {!report.sections.length && write && <p className="sv-section sv-noprint">{t("report.no_parts")}</p>}
       {report.sections.map((s, i) => (
-        <Section key={s.slug} section={s} reported={report.period} number={several ? i + 1 : null} write={write} />
+        <Section key={s.slug} section={s} reported={report.period} number={several ? i + 1 : null} write={write} onOpen={onOpen} />
       ))}
       <ReportEnd report={report} ready={ready} nameOf={nameOf} />
     </article>

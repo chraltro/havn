@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime
+from datetime import date, datetime, timezone
 from functools import partial
 from typing import Any, Iterable, Literal
 
@@ -596,7 +596,9 @@ def _answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None
     from havn.engine.wizard.copy import pick
     from havn.engine.ingest_sources import project_sources
     from havn.engine.wizard.flows.new_question import explanation, summed_columns
-    from havn.engine.wizard.plan import caveat_now
+    from havn.engine.ai.spec import QuerySpec
+    from havn.engine.wizard import whole
+    from havn.engine.wizard.plan import caveat_now, summary_of
 
     slug = a["slug"]
     metrics = _metrics()
@@ -608,7 +610,10 @@ def _answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None
         if any(f"landing.{t}".lower() in {s.lower() for s in a.get("sources") or []} for t in entry.get("tables") or []):
             synced.append(_last_sync(conn, str(entry.get("script") or "")))
     loads = [loaded for loaded, _, _ in synced if loaded is not None]
-    head, table = _headline(conn, a, metrics, user, got, locale), _table(got, a, locale, summed_columns(a, metrics, got))
+    head = _headline(conn, a, metrics, user, got, locale)
+    got["whole"] = whole.shares(conn, a, metrics, user, QuerySpec.from_dict(a["spec"]), got)
+    got["by"] = whole.subtotals(a, got)
+    table = _table(got, a, locale, summed_columns(a, metrics, got))
     checks = answers.shown_checks(conn, _get_project_dir(), stored.get("checks") or [], a, user, locale, (head or {}).get("period"))
     limited = bool(checks) and not any("detail" in c for c in checks)
     text = explanation(conn, _get_project_dir(), a, metrics, answers.explanation_in(stored, locale), on_page(user), locale, table, head)
@@ -619,8 +624,8 @@ def _answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None
         "answer": {
             "slug": slug,
             "title": pick(a.get("title"), locale),
-            "summary": in_text(in_order.without(pick(a.get("summary"), locale)), locale),
-            "caveat": " ".join(filter(None, [caveat_now(conn, a, metrics, user, locale), replying.elsewhere(conn, a, metrics, user, locale, _get_project_dir())])) or None,
+            "summary": in_text(in_order.without(summary_of(a, locale)), locale),
+            "caveat": " ".join(filter(None, [caveat_now(conn, a, metrics, user, locale, figure=_stretch(head)), replying.elsewhere(conn, a, metrics, user, locale, _get_project_dir())])) or None,
             "steps": [in_text(s, locale) for s in in_order.steps(pick(a.get("steps"), locale), a, locale)],
             "assumptions": [in_text(s, locale) for s in pick(a.get("assumptions"), locale) or []],
             "sources": list(a.get("sources") or []),
@@ -628,7 +633,9 @@ def _answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None
             "outside": _outside(a, metrics, user),
             "origin": a.get("origin"),
             "created_at": a.get("created_at"),
-            "put_right": answers.put_right(a.get("put_right"), locale, figures=bool(checks) and not limited),
+            # A ready calculation is never rewritten: what stands there is about a number built before it.
+            "put_right": [*answers.put_right(None if str(a.get("origin") or "").startswith("playbook:") else a.get("put_right"), locale, figures=bool(checks) and not limited),
+                          *answers.mended(stored, locale, figures=bool(checks) and not limited)],
         },
         "time": a.get("over"),
         # Whose numbers they are, for the name of the file they are downloaded as.
@@ -832,7 +839,15 @@ def _drill_params(a: dict, request: Request) -> dict:
     missing = [p for p in allowed if p not in given]
     if missing:
         raise HTTPException(400, f"Missing drill parameter: {', '.join(missing)}")
-    return {p: given[p] for p in allowed}
+    return {p: _as_day(given[p]) if p == "period" else given[p] for p in allowed}
+
+
+def _as_day(value: str | None) -> date | str | None:
+    """A period as the date it is: the month before it is worked out from a date and not from a text."""
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return value
 
 
 def _skipped(request: Request) -> int:
@@ -886,6 +901,17 @@ def _chain(conn, a: dict, locale: str, user: dict) -> list[dict]:
     return out
 
 
+def _stretch(head: dict | None) -> tuple[date, date] | tuple[None, None]:
+    """The first day the figure of a page is of and the day after the last one, where it is of one length of time."""
+    from havn.engine.wizard.periods import MONTHS_IN, add_months
+
+    grain, period = (head or {}).get("grain"), (head or {}).get("period")
+    if grain not in ("month", "quarter", "year") or not period:
+        return None, None
+    first = date.fromisoformat(str(period)[:10])
+    return first, add_months(first, MONTHS_IN[grain])
+
+
 @router.get("/api/simple/answers/{slug}/drill")
 def drill_answer(slug: str, request: Request, conn: DbConnReadOnly) -> dict:
     _require_enabled()
@@ -907,18 +933,32 @@ def _who_and_what(conn, got: dict, a: dict, user: dict, locale: str) -> dict[str
     return about.tell(got, warehouse.source_columns(conn), read, column_labels(a, locale), locale)
 
 
+def _as_named(a: dict, locale: str) -> dict[str, str]:
+    """What the answer calls each of its numbers, by the column its rows have for it."""
+    from havn.engine.wizard.plan import column_labels
+
+    labels, drill = column_labels(a, locale), a["drill"]
+    names = [(x.get("measure_column") or drill.get("measure_column"), x.get("metric")) for x in drill.get("also") or []]
+    names.append((drill.get("measure_column"), (a["spec"].get("metrics") or [None])[0]))
+    # A column more than one number is worked out from is none of them.
+    used = [str(column).lower() for column, _ in names]
+    return {str(column).lower(): labels[str(metric).lower()] for column, metric in names if used.count(str(column).lower()) == 1 and str(metric).lower() in labels}
+
+
 def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
     """The rows behind one number of ``a``: a confirmed answer, or the one a wizard session shows."""
     from functools import partial
 
-    from havn.engine.wizard import answers, behind, money, small_groups
+    from havn.engine.wizard import answers, behind, money, repeated, small_groups
     from havn.engine import account_names
     from havn.engine.wizard.copy import t
     from havn.engine.wizard.plan import column_labels
 
     if not (a.get("drill") or {}).get("sql"):
         raise HTTPException(404, "This answer has no drill")
-    a = _over(conn, a, _metrics(), user, _locale(request), request.query_params.get("time"))
+    locale = _locale(request)
+    a = _over(conn, a, _metrics(), user, locale, request.query_params.get("time"))
+    named = _as_named(a, locale)
     if of := request.query_params.get("of"):
         try:
             a = answers.drill_of(a, of)
@@ -928,21 +968,25 @@ def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
     params = _drill_params(a, request)
     a = small_groups.guard(conn, _get_project_dir(), a, user)
     if limit := small_groups.few_behind(conn, a, params):
-        raise HTTPException(403, t("few.rows", _locale(request), limit=limit))
+        raise HTTPException(403, t("few.rows", locale, limit=limit))
     skip = _skipped(request)
-    locale = _locale(request)
 
     def read(answer: dict) -> dict:
         return behind.read(partial(_read, conn, user=user, locale=locale), answer, params, locale, skip=skip,
                            today=lambda: answers.standing(conn, _get_project_dir(), a, user)["as_of"])
 
+    under, saved = behind.under(conn, _get_project_dir(), a, partial(_read, conn, user=user, locale=locale), params, locale)
+    if under and not small_groups.few_behind(conn, {**a, "drill": under}, params):
+        a, drill, saved = {**a, "drill": under}, under, False
     # Several numbers can share their rows. One that is 0 keeps them all: they are why it is 0.
     own = behind.its_own(drill) if len(answers.opens(a)) > 1 else None
     got = read({**a, "drill": own}) if own else None
     if not got or not got["rows"]:
         got = read(a)
-    out = _table(got, a, locale, [str(drill["measure_column"])] if drill.get("aggregate") == "sum" else [], _who_and_what(conn, got, a, user, locale))
+    out = _table(got, a, locale, [str(drill["measure_column"])] if drill.get("aggregate") == "sum" else [], {**_who_and_what(conn, got, a, user, locale), **named})
     out["aggregate_value"] = _json(got["value"])
+    out["saved"] = saved
+    out["repeated"] = repeated.in_rows(got["columns"], got["rows"], locale, got.get("masked") or [])
     out["opening"] = got["opening"]
     out["ages"] = got["ages"]
     out["sold"] = None
@@ -1706,13 +1750,15 @@ class HouseRequest(BaseModel):
     week_starts: int | None = None
     #: Every question shows how it will be calculated before it is.
     plan_first: bool | None = None
+    #: The invoice a payment is counted against: the one it was posted on, or the customer's oldest.
+    payments: str | None = Field(default=None, max_length=20)
 
 
 @router.put("/api/simple/settings/house")
 def save_house(body: HouseRequest, request: Request):
-    """What the workspace has decided about its numbers. An administrator chooses, but for the week, which is one of the rules."""
+    """What the workspace has decided about its numbers. An administrator chooses, but for what is one of the rules."""
     _require_enabled()
-    user = _require_permission(request, "write" if body.model_fields_set == {"week_starts"} else "manage_users")
+    user = _require_permission(request, "write" if body.model_fields_set <= {"week_starts", "payments"} else "manage_users")
     from fastapi.responses import JSONResponse
 
     from havn.engine.audit import log_audit
@@ -1721,6 +1767,10 @@ def save_house(body: HouseRequest, request: Request):
     from havn.server.deps import _get_shared_conn
 
     changes = body.model_dump(exclude_unset=True)
+    before = house.load(_get_project_dir())["payments"]
+    if changes.get("payments", before) != before:
+        changes["payments_changed"] = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                       "by": str(user.get("display_name") or user.get("username") or "local").strip(), "before": before}
     try:
         kept = house.save(_get_project_dir(), changes)
     except house.HouseError as e:

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, screen } from "@testing-library/react";
 import ChecksList from "../parts/ChecksList";
-import { together } from "../parts/ChecksSummary";
+import ChecksSummary, { together } from "../parts/ChecksSummary";
 import userEvent from "@testing-library/user-event";
 import Method from "../parts/Method";
 import { EngineerContext } from "../context";
@@ -72,6 +72,12 @@ describe("the notes of the checks", () => {
     const other = { id: "control_x", label: "Salg", status: "warn" as const, detail: "avviker" };
     expect(together([note("Frakt"), other, note("Lønn")]).map((c) => c.detail)).toEqual(["ikke kontrollert mot kilden: Frakt, Lønn", "avviker"]);
     expect(together([note("Frakt"), note("Lønn", "0 på alle rader")]).map((c) => c.detail)).toEqual(["ikke kontrollert mot kilden: Frakt", "0 på alle rader: Lønn"]);
+  });
+  it("say that something did not agree first, and what was done", async () => {
+    const line = "Kostnader i regnskapet: 10 mot 12. Beregningen ble skrevet om.";
+    show(<ChecksSummary checks={[{ id: "a", label: "Kostnader", status: "pass" }, { id: "b", label: "Salg", status: "pass" }]} mended={[line]} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: /Noe stemte ikke først, og ble rettet/ }));
+    expect(screen.getByText(line)).toBeInTheDocument();
   });
 });
 

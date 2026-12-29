@@ -33,7 +33,7 @@ def test_each_section_shows_what_was_chosen_and_the_usual_comes_back(c, team):  
     rid = make(c, ed)
     usual = read(c, ed, rid)["sections"][0]
     assert usual["about"].startswith("The invoiced amount") and usual["numbers"]["rows"]
-    assert usual["choices"] == report_layout.SECTION and all(usual["can"][k] for k in ("about", "chart", "table", "checks", "all_rows", "lines"))
+    assert usual["choices"] == {**report_layout.SECTION, "ore": False} and all(usual["can"][k] for k in ("about", "chart", "table", "checks", "all_rows", "lines"))
     s = section_with(c, ed, rid, title=" Sales  by customer ", about="", chart=False, checks=False)
     assert (s["title"], s["about"], s["chart"], s["picture"], s["checks"], s["checks_off"]) == ("Sales by customer", None, None, None, [], True)
     assert "numbers" not in s and s["usual"]["title"] == usual["title"]
@@ -81,6 +81,37 @@ def test_a_comment_stands_beside_its_line_and_is_frozen_with_it(c, team):  # noq
     assert ready["notes"][1] == "Paid late" and "keys" not in ready and "choices" not in ready and "can" not in ready
     _, key = share(c, ed, rid)
     assert c.get(f"/api/simple/shared/{key}").json()["sections"][0]["notes"][1] == "Paid late"
+
+
+def test_every_part_can_be_left_out(c, team):  # noqa: F811
+    ed = h(team, "ed")
+    rid = make(c, ed)
+    s = read(c, ed, rid)["sections"][0]
+    assert s["can"]["figure"] and s["can"]["compared"] and s["changes"]
+    names, width = [col["name"] for col in s["columns"]], len(s["table"]["columns"])
+    assert len(names) == width - 1, "the first says what each line is"
+    s = section_with(c, ed, rid, compared=False)
+    assert s["changes"] == [] and not [col for col in s["table"]["columns"] if col["name"].startswith("was")]
+    assert all(len(row) == len(s["table"]["columns"]) for row in s["table"]["rows"])
+    s = section_with(c, ed, rid, compared=True, without=[names[0]], ore=True)
+    assert names[0] not in [col["name"] for col in s["table"]["columns"]] and names[0] in [col["name"] for col in s["columns"]]
+    assert s["look"]["amounts"] == "ore" and all(len(row) == width - 1 for row in s["table"]["rows"])
+    s = section_with(c, ed, rid, figure=False, paper_rows=False, compared=False)
+    assert s["figure_off"] and s["value"] is None and s["paper_rows"] is False
+    # The words of the draft are about the same figures whatever is shown of them.
+    ready = prepare(c, ed, rid)["sections"][0]
+    assert ready["value"] is None and names[0] not in [col["name"] for col in ready["table"]["columns"]]
+    url = f"/api/simple/reports/{rid}"
+    assert names[0] not in _text(c.get(f"{url}/excel", headers=ed).content)
+
+
+def test_the_whole_report_can_have_every_amount_in_full(c, team):  # noqa: F811
+    ed = h(team, "ed")
+    rid = make(c, ed)
+    body = choose(c, ed, rid, ore=True)
+    assert body["ore"] is True and body["sections"][0]["look"]["amounts"] == "ore" and body["sections"][0]["choices"]["ore"]
+    assert (section_with(c, ed, rid, ore=False).get("look") or {}).get("amounts") is None
+    assert prepare(c, ed, rid)["ore"] is True
 
 
 def test_names_hidden_from_a_link_are_not_in_a_chart_whose_table_was_turned_off(c, team):  # noqa: F811
@@ -195,12 +226,55 @@ def test_the_budget_stands_among_the_comparisons(shop):  # noqa: F811
             for n, col in (("sold", "amount"), ("budget", "budget"))]
     (project / "metrics" / "m.yml").write_text(yaml.safe_dump({"metrics": [*METRICS["metrics"], *more]}))
     answer(project, "plan", "sold", dims=("customer",), models=["gold.plan"], spec={"metrics": ["sold", "budget"]})
-    assert one(shop, "plan", NOVEMBER)["budget"] == {"value": 420.0, "difference": -210.0, "percent": -50.0}
+    held = {"value": 420.0, "difference": -210.0, "percent": -50.0, "actual": 210.0, "label": None, "budget_label": None}
+    found = one(shop, "plan", NOVEMBER)
+    assert found["budget"] == {**held, "deviates": False} and found["changes"]
     # A budget for some of the months only is not held against all of them.
     conn.execute("UPDATE gold.plan SET budget = NULL WHERE day < DATE '2026-07-01'")
     assert one(shop, "plan", "ytd:2026-11")["budget"] is None
     answer(project, "rev", "revenue")
     assert one(shop, "rev", NOVEMBER)["budget"] is None
+
+
+def test_the_month_before_is_not_there_twice(shop):  # noqa: F811
+    import yaml
+
+    project, conn = shop
+    conn.execute("CREATE TABLE gold.beside AS SELECT day, customer, amount, lag(amount) OVER (PARTITION BY customer ORDER BY day) AS before FROM gold.sales "
+                 "WHERE day >= DATE '2026-01-01'")
+    more = [{"name": n, "model": "gold.beside", "measure": f"SUM({n})", "time_dimension": "day", "dimensions": ["customer"]} for n in ("amount", "before")]
+    (project / "metrics" / "m.yml").write_text(yaml.safe_dump({"metrics": [*METRICS["metrics"], *more]}))
+    answer(project, "beside", "amount", dims=("customer",), models=["gold.beside"], spec={"metrics": ["amount", "before"]})
+    s = one(shop, "beside", NOVEMBER)
+    assert s["changes"][0]["kind"] == "previous" and [r[1:] for r in s["table"]["rows"]] == [[150.0, 100.0], [60.0, 10.0]]
+    columns = report_layout.laid_out({"locale": "en", "sections": [s]}, None, draft=False)["sections"][0]["table"]["columns"]
+    assert "was_previous" not in [col["name"] for col in columns]
+
+
+@pytest.mark.parametrize("apart", ["amount - budget", "budget - amount"])
+def test_a_deviation_is_not_held_against_the_budget_once_more(shop, apart):  # noqa: F811
+    import yaml
+
+    project, conn = shop
+    conn.execute("CREATE TABLE gold.plan AS SELECT day, customer, amount, amount * 2 AS budget FROM gold.sales")
+    more = [{"name": n, "model": "gold.plan", "measure": f"SUM({col})", "time_dimension": "day", "dimensions": ["customer"]}
+            for n, col in (("sold", "amount"), ("budget", "budget"), ("deviation", apart))]
+    (project / "metrics" / "m.yml").write_text(yaml.safe_dump({"metrics": [*METRICS["metrics"], *more]}))
+    answer(project, "gap", "deviation", dims=("customer",), models=["gold.plan"], spec={"metrics": ["deviation", "sold", "budget"]},
+           labels={"en": {"deviation": "Deviation", "sold": "Sold", "budget": "Budget"}})
+    found = one(shop, "gap", NOVEMBER)
+    assert abs(found["value"]) == 210.0
+    assert found["budget"] == {"value": 420.0, "difference": -210.0, "percent": -50.0, "actual": 210.0, "label": "Sold",
+                               "budget_label": "Budget", "deviates": True}
+    # The page of the answer has the same amounts, and neither holds one month's deviation against another's.
+    from havn.engine.semantic import load_metrics
+    from havn.engine.wizard import answers
+
+    metrics, saved = load_metrics(project)[0], answers.load_answer(project, "gap")
+    user = {"username": "a", "role": "admin"}
+    head = answers.headline(conn, saved, metrics, user, answers.read_answer(conn, saved, metrics, user, "en"), "en")
+    assert head["budget"]["deviates"] and head["budget"]["actual"] == abs(head["value"]) == head["budget"]["value"] / 2 and (head["previous"], head["previous_period"]) == (None, None)
+    assert found["changes"] == [] and not any(col["name"].startswith("was") for col in found["table"]["columns"])
 
 
 def test_what_was_prepared_before_versions_were_kept_is_the_first(shop):  # noqa: F811
@@ -307,3 +381,36 @@ def test_a_long_table_from_a_dashboard_shows_as_many_lines_as_the_others():
     assert shown(770) == (10, 770, True)
     assert shown(770, all_rows=True) == (770, None, True)
     assert shown(12) == (12, None, False)
+
+
+def test_a_number_in_a_report_opens_its_rows_for_who_may_read_it(c, team):  # noqa: F811
+    ed = h(team, "ed")
+    rid = make(c, ed)
+    section = read(c, ed, rid)["sections"][0]
+    params = section["drill"]["params"]
+    assert section["metric"] in section["drill"]["opens"] and params
+    columns = [x["name"] for x in section["table"]["columns"]]
+    row = next(r for r in section["table"]["rows"] if r[columns.index(section["metric"])])
+    asked = {p: section["drill"]["period"] if p == "period" else row[columns.index(p)] for p in params}
+    got = c.get(f"/api/simple/reports/{rid}/drill/{SLUG}", params=asked, headers=ed)
+    assert got.status_code == 200, got.text
+    assert got.json()["aggregate_value"] == pytest.approx(row[columns.index(section["metric"])]) and got.json()["row_count"] > 0
+    assert c.get(f"/api/simple/reports/{rid}/drill/not-in-it", params=asked, headers=ed).status_code == 404
+    assert c.get(f"/api/simple/reports/{rid}/drill/{SLUG}", params=asked).status_code in (401, 403)
+    # Who has the link has the report and not the books behind it.
+    prepare(c, ed, rid)
+    shared = share(c, ed, rid)
+    assert "drill" not in json.dumps(shared if isinstance(shared, dict) else {})
+
+
+def test_a_column_with_an_earlier_period_opens_that_one():
+    section = {"slug": "a", "kind": "period", "problem": None, "period": None,
+               "changes": [{"kind": "previous", "period": {"start": "2026-10-01", "end": "2026-11-01"}}, {"kind": "year_ago", "period": {"start": "2025-11-01", "end": "2025-12-01"}}]}
+    monthly = {"spec": {"grain": "month", "metrics": ["m"]}, "drill": {"sql": "SELECT 1 AS m", "params": ["period"], "measure_column": "m"}}
+    got = meeting.opens(monthly, section, periods.parse_period(NOVEMBER))
+    assert (got["period"], got["was"]) == ("2026-11-01", {"was_previous": "2026-10-01", "was_year_ago": "2025-11-01"})
+    # Three months are no one month, so their sum has no one step to open.
+    quarter = periods.parse_period("quarter:2026-10")
+    assert meeting.opens(monthly, {**section, "changes": []}, quarter)["period"] is None
+    assert meeting.opens({**monthly, "drill": {}}, section, quarter) is None
+    assert meeting.opens(monthly, {**section, "problem": "hidden"}, quarter) is None

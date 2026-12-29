@@ -100,13 +100,14 @@ def _time(kind: str, time: str | None) -> str | None:
 
 
 def _report_copy(conn, report: dict, names: bool | None) -> tuple[dict, list[str]]:
+    from havn.engine import meeting_store as store
     from havn.engine.wizard import meeting, report_layout
 
     shown = report["content"]
     got = meeting.for_link(conn, _get_project_dir(), shown, _metrics(), names)
     hidden = got.pop("hidden")
     return {**{k: shown.get(k) for k in ("title", "company", "period", "locale", "later", "refresh_failed", "samples")}, **report_layout.public(shown), **got,
-            "prepared_at": report["prepared_at"]}, hidden
+            "prepared_at": report["prepared_at"], "revised": meeting.revised(store.list_versions(conn, report["id"]))}, hidden
 
 
 def _title(conn, kind: str, about: str, user: dict, locale: str) -> str:

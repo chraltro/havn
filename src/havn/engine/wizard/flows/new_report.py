@@ -138,7 +138,8 @@ def _plan_new(ctx: Ctx, handle: jobs.JobHandle) -> str:
 
 def _setup_step(ctx: Ctx) -> dict:
     offered = _offered(ctx)
-    saved = {SAVED + a["slug"]: a for a in meeting.offered_answers(ctx.rt.project_dir, ctx.locale)}
+    with ctx.rt.read_cursor() as cur:
+        saved = {SAVED + a["slug"]: a for a in meeting.offered_answers(ctx.rt.project_dir, ctx.locale, cur)}
     rows: list[dict] = []
     for i in ctx.data["items"]:
         if i["id"] in saved:

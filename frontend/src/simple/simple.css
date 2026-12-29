@@ -534,6 +534,7 @@ label.sv-option .sv-option-text { grid-column: 2; }
 .sv-tell { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sv-2) var(--sv-3); margin-top: var(--sv-4); color: var(--sv-soft); }
 .sv-table-find { display: inline-block; vertical-align: top; width: 100%; margin-right: var(--sv-3) !important; max-width: 260px; min-height: 40px; margin: var(--sv-2) 0 var(--sv-3); padding: 0 var(--sv-3); border: 1px solid var(--havn-border-light); border-radius: 6px; background: var(--sv-surface); color: inherit; font: inherit; font-size: 1rem; }
 .sv-table-by { display: inline-block; max-width: 100%; min-height: 40px; margin: var(--sv-2) 0 var(--sv-3); padding: 0 var(--sv-2); border: 1px solid var(--havn-border-light); border-radius: 6px; background: var(--sv-surface); color: inherit; font: inherit; font-size: 0.9375rem; }
+.sv-table tr[aria-current] td { font-weight: 500; }
 .sv-table .sv-subtotal td { font-weight: 500; }
 .sv-table tr.sv-printonly { display: none; }
 .sv-table-find:focus-visible, .sv-table-by:focus-visible { outline: 2px solid var(--sv-line); outline-offset: 2px; }
@@ -566,6 +567,8 @@ label.sv-option .sv-option-text { grid-column: 2; }
   cursor: pointer;
 }
 .sv-cell:hover:not(:disabled) { filter: none; text-decoration-color: currentColor; background: var(--havn-bg-tertiary); }
+/* Nothing can be pressed on paper. */
+@media print { .sv-cell { display: inline; height: auto; margin: 0; padding: 0; text-decoration: none; } }
 .sv-table-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sv-3); margin-top: var(--sv-3); font-size: 0.84375rem; color: var(--sv-soft); }
 .sv-hint { margin: var(--sv-6) 0 var(--sv-2) !important; }
 

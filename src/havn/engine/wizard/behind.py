@@ -7,13 +7,17 @@ the month itself was past the last row that was loaded.
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import date, datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import Any, Callable
 
 from havn.engine.wizard.answers import DRILL_ROW_CAP
 from havn.engine.wizard.due_dates import DUE
+
+logger = logging.getLogger("havn.wizard.behind")
 
 #: How many rows are added up again. Past it the page says that the sum is not worked out.
 MOST_ADDED = 200_000
@@ -86,6 +90,37 @@ def its_own(drill: dict) -> dict | None:
         out.set("order", exp.Order(expressions=[exp.Ordered(this=exp.column(t.this.name, quoted=True), desc=t.args.get("desc"),
                                                             nulls_first=t.args.get("nulls_first")) for t in order.expressions]))
     return {**drill, "sql": out.sql(dialect="duckdb")}
+
+
+def under(conn, project_dir: Path, answer: dict, read_rows: Read, params: dict, locale: str) -> tuple[dict | None, bool]:
+    """``(drill, saved)``: the answer's drill with the rows its number is added up from, where its own reads a sum somebody saved.
+
+    ``saved`` when the own query only finds the number itself once more. The rows are used when they add up to the
+    same as it does: a table that was built before the last orders came in does not say what they are.
+    """
+    from havn.engine.wizard import below
+    from havn.engine.wizard.reconcile import drill_value
+
+    drill = answer["drill"]
+    sql, saved = below.rows(conn, project_dir, drill)
+    if not sql:
+        return None, saved
+    opened = {**drill, "sql": sql}
+
+    def value(of: dict) -> Any:
+        """What the rows add up to, over all of them."""
+        total = f'SELECT SUM("{drill["measure_column"]}") AS "{drill["measure_column"]}" FROM ({of["sql"]}) AS behind'
+        got = read_rows(total, limit=1, params=params or None)
+        return None if got.get("masked") else drill_value(got["columns"], got["rows"], drill)
+
+    try:
+        before, after = value(drill), value(opened)
+    except Exception as e:  # noqa: BLE001 - some of the tables below are not for this reader, or are gone
+        logger.info("The rows under a saved table could not be read: %s", type(e).__name__)
+        return None, saved
+    if before is None or after is None or abs(Decimal(str(before)) - Decimal(str(after))) >= Decimal("0.005"):
+        return None, saved
+    return opened, False
 
 
 def _date(value: Any) -> date | None:

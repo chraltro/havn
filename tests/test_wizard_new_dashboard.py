@@ -129,6 +129,21 @@ def test_a_set_keeps_the_schedule_someone_chose(project, provider):
     assert job["schedules"] == ["0 6 * * 1"] and "gold.outstanding_by_customer" in job["targets"]
 
 
+def test_what_was_put_right_for_one_number_is_not_said_of_the_next(monkeypatch):
+    from types import SimpleNamespace
+
+    from havn.engine.wizard.flows import new_dashboard, new_question
+
+    ctx = SimpleNamespace(data={"goal": "Costs per account?", "put_right": [{"label": "x"}], "feedback": ["per month"], "clarifications": [{"a": 1}]})
+    monkeypatch.setattr(new_question, "_workspace", lambda ctx: {})
+    monkeypatch.setattr(new_question, "_remember_names", lambda *a: None)
+    monkeypatch.setattr(new_question, "ready_plan", lambda *a: ({}, "playbook"))
+    monkeypatch.setattr(new_question, "_attempt", lambda *a: {"ok": True, "checks": []})
+    monkeypatch.setattr(new_dashboard, "_save", lambda ctx: "overdue")
+    assert new_dashboard._build_one(ctx, None, {"id": f"{new_dashboard.READY}overdue_per_customer"}) == "overdue"
+    assert (ctx.data["goal"], ctx.data["put_right"], ctx.data["feedback"], ctx.data["clarifications"]) == ("", None, [], [])
+
+
 def fail_once(monkeypatch, playbook: str) -> None:
     """The first build of ``playbook`` does not pass its checks."""
     from havn.engine.wizard.flows import new_question

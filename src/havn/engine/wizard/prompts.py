@@ -544,7 +544,9 @@ CLOSE_BY_SCHEMA = {
 CONVENTIONS = """\
 Amounts are in the company's currency as DECIMAL(18,2). In the accounting.v1 tables (bronze.acc_*), credit
 notes carry negative amounts, and ledger amounts are signed with debit positive and credit negative, so revenue
-on accounts 3000 to 3999 is negative in the ledger. Name models after what one row is."""
+on accounts 3000 to 3999 is negative in the ledger. Name models after what one row is. Where a sale can be counted by the
+date of its order or of its invoice, the title says which one it is. Never write that the numbers are the same as in
+another answer."""
 
 _TEXT = {"type": "string", "maxLength": 1000}
 _TEXTS = {"type": "array", "maxItems": 12, "items": {"type": "string", "maxLength": 400}}

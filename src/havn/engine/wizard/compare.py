@@ -41,6 +41,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any, Callable
 
+from havn.engine.rounding import rounded
 from havn.engine.wizard.periods import MONTHS_IN, add_months
 
 MAX_PARTS = 6
@@ -326,7 +327,7 @@ def effects(comparison: dict, before: list[Decimal], after: list[Decimal]) -> li
 
 def _rounded(exact: list[Decimal], total: Decimal) -> list[Decimal]:
     """``exact`` to two decimals, with what rounding leaves over on the largest, so they add up to ``total``."""
-    out = [e.quantize(_CENT) for e in exact]
+    out = [rounded(e, 2) for e in exact]
     largest = max(range(len(out)), key=lambda i: abs(out[i]))
     out[largest] += total - sum(out, Decimal(0))
     return out
@@ -407,7 +408,7 @@ def result(answer: dict, rows: list, by_group: list | None = None, part: Window 
         return out
     if part is not None and not part.even:
         return {**out, "missing": False, "uneven": True, "value": value}
-    change = value.quantize(_CENT) - previous.quantize(_CENT)
+    change = rounded(value - previous, 2)
     out.update(missing=False, value=value, previous=previous, change=change)
     if out["assumed"]:
         out["holds"] = change > 0 if out["assumed"] == "up" else change < 0

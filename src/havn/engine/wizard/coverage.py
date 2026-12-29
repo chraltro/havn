@@ -79,7 +79,7 @@ def of(conn, metric: Any, user: dict, project_dir: Path | None) -> Coverage | No
     if metric is None or not metric.time_dimension:
         return None
     try:
-        found = [c for c in (_read(conn, *o, user) for o in _dated_columns(conn, metric, user, project_dir)) if c]
+        found = [c for c in (_read(conn, *o, user) for o in dated_columns(conn, metric, user, project_dir)) if c]
     except Exception:  # noqa: BLE001 - the numbers still show; the reason is logged for the engineer
         logger.warning("What the data behind %s covers could not be read", metric.name, exc_info=True)
         return None
@@ -89,7 +89,7 @@ def of(conn, metric: Any, user: dict, project_dir: Path | None) -> Coverage | No
                     all(c.monthly for c in found))
 
 
-def _dated_columns(conn, metric: Any, user: dict, project_dir: Path | None) -> list[tuple[str, str]]:
+def dated_columns(conn, metric: Any, user: dict, project_dir: Path | None) -> list[tuple[str, str]]:
     """The ``(relation, column)`` furthest back that hold the dates the metric's time column is made from."""
     from havn.engine.wizard.answers import policies_for
     from havn.engine.wizard.parts import is_planned

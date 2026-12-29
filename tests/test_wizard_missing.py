@@ -50,7 +50,7 @@ def test_the_budget_stops_where_there_is_none():
 def test_two_numbers_are_of_the_same_months(budget, want):
     r = reader([(m, 10 if m < 4 else None, b) for m, b in enumerate(budget, 1)])
     (got,) = _beside(r, YEAR)
-    assert {k: got[k] for k in got if k not in ("metric", "unit")} == want
+    assert {k: got[k] for k in got if k not in ("metric", "unit", "of")} == want
 
 
 def test_only_a_planned_amount_is_missing_when_it_is_nought():

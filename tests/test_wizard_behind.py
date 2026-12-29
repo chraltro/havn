@@ -149,7 +149,7 @@ def test_every_number_with_rows_behind_it_opens_its_own():
 
 
 @pytest.mark.parametrize("sql, more, days", [
-    ("SELECT customer, invoice_date, amount FROM t WHERE amount > 1 AND customer = $customer", {}, [date(2026, 1, 5), date(2026, 3, 2)]),
+    ("SELECT customer, invoice_date, amount FROM t WHERE amount > 1 AND customer = $customer", {}, ([date(2026, 1, 5), date(2026, 3, 2)], None)),
     ("SELECT customer, invoice_date, amount FROM t", {"balance": True}, None),
     ("SELECT customer, invoice_date, paid_date, amount FROM t", {}, None),
     ("SELECT customer, invoice_date, due_date, amount FROM t", {}, None),
@@ -192,3 +192,18 @@ def test_the_parts_and_how_many_were_sold_come_from_the_table_of_the_number(db):
     assert behind.sold(7, 3500, [], "kr", "en").startswith("7 sold. That is ")
     assert behind.sold(7, 3500, [], None, "nb") is None
     assert beside(-249, product="Drill") == {}, "another number than the one that was pressed"
+
+
+def test_a_check_that_failed_and_then_agreed_says_what_was_done(tmp_path):
+    def check(status, cid="cost_total", **more):
+        return {"id": cid, "label": {"nb": "Kostnader i regnskapet", "en": "Costs in the ledger"}, "status": status, "detail": {"nb": "10 mot 12.", "en": "10 against 12."}, **more}
+
+    answers.save_checks(tmp_path, "a", [check("fail"), check("fail", "other")], built={"gold.a": "1"})
+    saved = answers.save_checks(tmp_path, "a", [check("pass"), check("fail", "other")], built={"gold.a": "2"})
+    (line,) = answers.mended(saved, "nb", figures=True)
+    assert line.startswith("Kostnader i regnskapet: stemte ikke ") and "Tallene ble oppdatert" in line and line.endswith("Da sto det: 10 mot 12.")
+    assert "10 mot 12" not in answers.mended(saved, "nb", figures=False)[0]
+    # It stays said, and is gone when the check fails once more.
+    again = answers.save_checks(tmp_path, "a", [check("pass"), check("pass", "other")], built={"gold.a": "2"})
+    assert len(again["mended"]) == 2 and "calculation or the sources were changed" in answers.mended(again, "en", figures=False)[1]
+    assert [c["id"] for c in answers.save_checks(tmp_path, "a", [check("fail"), check("pass", "other")], built={"gold.a": "3"})["mended"]] == ["other"]

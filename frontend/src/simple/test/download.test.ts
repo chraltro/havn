@@ -18,12 +18,12 @@ describe("the numbers as a file", () => {
   it("is written the way a Norwegian spreadsheet reads it", () => {
     const lines = tableFile("nb", table).split("\r\n");
     expect(lines[0]).toBe("\uFEFFMåned;Customer;Beløp");
-    expect(lines[1]).toBe('2026-11-01;"Berg; Sønn AS";1234,5');
+    expect(lines[1]).toBe('november 2026;"Berg; Sønn AS";1234,5');
     expect(lines[3]).toBe('2026-09-01 08:30:00;"Line\nbreak";');
   });
 
   it("uses commas and points in English", () => {
-    expect(tableFile("en", table).split("\r\n")[1]).toBe("2026-11-01,Berg; Sønn AS,1234.5");
+    expect(tableFile("en", table).split("\r\n")[1]).toBe("November 2026,Berg; Sønn AS,1234.5");
   });
 
   it("leaves out a column the reader may not see", () => {
@@ -32,7 +32,7 @@ describe("the numbers as a file", () => {
 
   it("does not let a cell run as a formula, and keeps a negative number a number", () => {
     const line = tableFile("nb", table).split("\r\n")[2];
-    expect(line).toBe('2026-10-01;"\'=HYPERLINK(""x"")";-20');
+    expect(line).toBe('oktober 2026;"\'=HYPERLINK(""x"")";-20,0');
   });
 
   it("says in the file's name what the numbers are, for when and whose, each once", () => {

@@ -34,6 +34,7 @@ from havn.engine.report_charts import (
 )
 from havn.engine.report_charts import draw as draw_chart
 from havn.engine.report_charts import format_number as number_as
+from havn.engine.rounding import rounded
 
 logger = logging.getLogger("havn.engine.report_render")
 
@@ -282,7 +283,7 @@ def _usual_way(w: dict, at: int, name: str, cells: list, locale: str) -> Callabl
         if _is_code(name, numbers) or (whole and max(map(abs, numbers)) < 10000):
             return lambda v: str(int(_num(v))) if float(_num(v)).is_integer() else str(v)
         unit = next((s.get("unit") for s in (w.get("tile") or {}).get("series") or [] if s.get("name") == name), None)
-        digits = 0 if whole else 1 if unit == "%" and decimals(numbers, unit) == 1 else 2
+        digits = 0 if whole else decimals(numbers, unit) if unit == "%" else 2
         return lambda v: value_text(_num(v), locale, None, digits)
     days = [day_in(v) for v in known]
     if known and None not in days:
@@ -314,8 +315,9 @@ def _delta(k: dict, locale: str) -> str | None:
     if change is None:
         return None
     if k.get("delta_points") is not None:
-        points = round(k["delta_points"], 1)
-        return f"{'+' if points > 0 else ''}{value_text(points, locale, None, 1)} {'prosentpoeng' if locale == 'nb' else 'percentage points'}"
+        digits = decimals([k["delta_points"]], "points")
+        points = float(rounded(k["delta_points"], digits))
+        return f"{'+' if points > 0 else ''}{value_text(points, locale, None, digits)} {'prosentpoeng' if locale == 'nb' else 'percentage points'}"
     return ("+" if change > 0 else "") + number_as(change / 100, "percent", None, None, locale)
 
 

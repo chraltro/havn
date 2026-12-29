@@ -799,6 +799,9 @@ whoever may change answers may change it:
 - **The first day of the week.** Numbers per week and weekdays in charts follow
   it. An answer that adds up weeks inside its own calculation does not, and is
   listed there.
+- **Payments.** Whether a payment counts against the invoice it was posted on, or
+  against the customer's oldest invoice first. It decides what is overdue, not
+  what is owed in all. A change is said under the numbers it concerns.
 - **Locked months.** The figures up to and including the chosen month stand still
   in answers, dashboards and reports. The rows those months have in the models
   behind the saved answers are copied to `_havn`, and masks and row policies
@@ -894,6 +897,11 @@ An answer is shown only after these checks have run on the real tables:
 Two more are listed only when they find something: that a year was written into
 one part of the calculation, so that the number will stop being right at New
 Year, and that a bill was counted as overdue on the day it is due.
+
+A check that failed and later agrees keeps a line about it: when it failed, when it
+agreed, and whether the numbers were updated or the calculation was changed. The
+same line twice on one order is said under the number as something to look at. It
+is not corrected.
 
 The checks say whether the numbers are worked out right from what was entered.
 They cannot say whether what was entered is right, and the list ends by saying so.
@@ -1179,7 +1187,9 @@ each answer shows:
 - how the figure was checked, or that it was not, for the period of the report
   where the control can be divided by date.
 
-An answer without time in it, such as what is outstanding, is shown as it
+What customers owe, and what of it is overdue, is worked out as it was at the end
+of the period, from the ledger and the invoices, when the two agree about today.
+Any other answer without time in it is shown as it
 stands, with the day it is about. For what is overdue that is the last date in the
 data it is measured to, such as the latest invoice date. When the answer has no such
 date, it is the day the data was loaded, and a draft names no day. An answer whose table has one row
@@ -1190,8 +1200,15 @@ per quarter has no figure for a single month, and the report says so.
 chart made in the engineer view comes along, marked as not checked.
 
 **Shape it.** "Tilpass" / "Customize" under each part of a draft has the heading,
-the explanation, the chart, the table, a comment for each line, the checks and
-whether the part starts on a new page. An answer with a budget is compared with it.
+the explanation, the figure, the comparison, the note, the chart, the table and
+which of its columns, a comment for each line, the checks and whether the part
+starts on a new page. On paper a table has all its rows unless you take that tick
+away. At the top you choose whether amounts have two decimals in all of the
+report. An answer with a budget is compared with it.
+
+**Look behind it.** Press a figure, or an amount in a table, to see the rows it is
+made of, as they were at the end of the period. Press a heading to sort the table
+while you read. Neither changes the report. Someone with a link cannot do it.
 
 **Write on it.** There is a summary at the top and a comment for each answer.
 Both are plain text and are saved as you type.
@@ -1235,7 +1252,13 @@ without a login, for 7, 30 or 90 days, and the report lists the links that work.
 
 **Download as Excel** gives a sheet with the overview and one for each part.
 **Earlier versions** at the bottom opens the report as it was each time it was
-prepared.
+prepared. A report that was prepared again says which version it is and when the
+first one was prepared, also behind a link. In a draft, "Endret siden den som ble
+klargjort" / "Changed since the one prepared" lists the figures that moved, from what to
+what.
+
+**The month.** A draft about a month that is over and not [locked](#our-rules)
+says so by **Prepare**, with a button that locks it for everybody.
 
 **Print or save as PDF** opens the browser's print dialog. The page is laid out
 for A4, in light colours and without buttons, with company, title and period on

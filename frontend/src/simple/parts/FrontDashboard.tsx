@@ -15,7 +15,7 @@ import {
   type Dashboard,
   type DashboardList,
 } from "../dashboards";
-import { covered, measured, over, when } from "../format";
+import { covered, measuredAs, over, when } from "../format";
 import { useLoad } from "../pages/useLoad";
 import { useStaleChecks } from "../pages/useStaleChecks";
 import { useProgress } from "../pages/useProgress";
@@ -88,7 +88,7 @@ function SmallFigure({ headline: h }: { headline: Headline }) {
         {first.text} <span className="sv-small">{first.label}</span>
       </span>
     );
-  const shown = h.value === null ? null : largest(locale, h, (v) => measured(locale, v, h.unit));
+  const shown = h.value === null ? null : largest(locale, h, measuredAs(locale, h.look?.amounts, h.unit));
   if (!shown) return null;
   const said = afterFigure(locale, h, shown, true);
   return (

@@ -31,7 +31,7 @@ function Lines({ moved }: { moved: MovedAnswer }) {
  * What is not as this reader saw it last, in one line that opens. Nothing when nothing has moved, except right after
  * an update (`updates` goes up): then it says so. With `brief` the first of several is told in the line itself.
  */
-export default function Moved({ answers, updates = 0, brief }: { answers: string[]; updates?: number; brief?: boolean }) {
+export default function Moved({ answers, updates = 0, brief, onFound }: { answers: string[]; updates?: number; brief?: boolean; onFound?: (count: number) => void }) {
   const { locale, t } = useCopy();
   const [found, setFound] = useState<{ moved: MovedAnswer[]; after: number } | null>(null);
   const names = answers.join("\n");
@@ -40,13 +40,21 @@ export default function Moved({ answers, updates = 0, brief }: { answers: string
     let here = true;
     const ask = () =>
       // A line that is only there to help says nothing when it cannot be read.
-      simple.moved(names.split("\n"), updates > 0, locale).then((got) => here && setFound({ moved: got.moved ?? [], after: updates }), () => {});
+      simple.moved(names.split("\n"), updates > 0, locale).then(
+        (got) => {
+          if (!here) return;
+          setFound({ moved: got.moved ?? [], after: updates });
+          onFound?.(got.moved?.length ?? 0);
+        },
+        () => {},
+      );
     // The page itself comes first.
     const later = setTimeout(ask, updates > 0 ? 0 : AFTER_THE_PAGE_MS);
     return () => {
       here = false;
       clearTimeout(later);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [names, updates, locale]);
   if (!found || found.after !== updates) return null;
   const { moved } = found;
@@ -57,8 +65,9 @@ export default function Moved({ answers, updates = 0, brief }: { answers: string
     if (before !== null && after !== null) {
       const by = after - before;
       // Whole as the figure on the page is, unless that would hide what moved.
-      const say = (v: number) => measured(locale, v, m.unit, Math.abs(by) < 1 ? [by] : [before, after]);
-      return t("moved.total", { before: say(before), after: say(after), difference: difference(locale, by) });
+      const beside = Math.abs(by) < 1 ? [by] : [before, after];
+      const say = (v: number) => measured(locale, v, m.unit, beside);
+      return t("moved.total", { before: say(before), after: say(after), difference: difference(locale, by, beside, m.unit) });
     }
     const all = m.rows.length + m.more;
     const [name, was, now] = m.columns.length === 1 && m.rows.length ? m.rows[0] : [null, null, null];

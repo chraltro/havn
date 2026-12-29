@@ -37,7 +37,7 @@ function OverTime({ headline, name, line }: { headline: Headline; name: string; 
   const points = every.slice(from, to);
   // The chart reads the period the figure above is about.
   const own = points.findIndex((p) => p[0] === headline.period);
-  const against = useMemo(() => movedAt(locale, headline.periods, headline.grain, headline.unit), [locale, headline]);
+  const against = useMemo(() => headline.budget?.deviates ? undefined : movedAt(locale, headline.periods, headline.grain, headline.unit), [locale, headline]);
   const [day, value] = points[own < 0 ? points.length - 1 : own];
   const next = own < 0 ? undefined : points[own + 1]?.[0].slice(0, 10);
   // Said for days, where an odd one makes the reader wonder whether something is missing.

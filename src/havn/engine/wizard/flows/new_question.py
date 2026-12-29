@@ -891,6 +891,8 @@ def _build_payload(ctx: Ctx, columns: dict[str, set[str]], pctx: plans.PlanConte
         conventions += "\n" + prompts.SHOWN_AS.format(form=form)
     if called := ctx.data.get("called"):
         conventions += "\n" + prompts.CALLED.format(names=", ".join(f"“{n}”" for n in called))
+    if overdue := rules.on_overdue(ctx.rt.project_dir, columns):
+        conventions += "\n" + overdue
     if own := rules.for_model(ctx.rt.project_dir):
         conventions += "\n" + prompts.OWN_RULES + own
     return {
@@ -1293,7 +1295,7 @@ def _plan_review_step(ctx: Ctx) -> dict:
         "plan_review", "plan_review", ctx.t("plan_review.title"),
         body=pick(plan.get("title"), ctx.locale),
         props={
-            "summary": in_order.without(pick(plan.get("summary"), ctx.locale)),
+            "summary": in_order.without(plans.summary_of(plan, ctx.locale)),
             "caveat": plans.caveat(plan["answer"], ctx.locale, as_planned=True),
             "hidden": _hidden_in(ctx, plan),
             "sources": plans.source_tables_read(plan),
@@ -1607,7 +1609,8 @@ def table_payload(got: dict, labels: dict[str, str] | None = None, numbered: lis
 
     A column whose names start with a number for the sorting (``numbered`` are those the plan wrote so) says so. The
     values stay as they are: the rows behind one are found by it. So do accounts, which in English come with ``names``.
-    ``adds`` are the columns whose rows can be added up, and ``units`` the currency of those that hold amounts.
+    ``adds`` are the columns whose rows can be added up, ``units`` the currency of those that hold amounts, and ``whole`` in ``got`` the
+    shares of all of them.
     """
     from havn.engine import account_names
     from havn.engine.ai.gate import give_away
@@ -1627,6 +1630,7 @@ def table_payload(got: dict, labels: dict[str, str] | None = None, numbered: lis
     few, words = set(got.get("few") or []), got.get("few_text")
     # A sum without what is hidden or left out would be a wrong one.
     summed = {n.lower() for n in adds} - {n.lower() for n in masked} if not few else set()
+    whole = got.get("whole") or {}
     english = {n: {v: f"{name} ({v})" for v, name in account_names.names([row[i] for row in got["rows"]], locale, n).items()}
                for i, n in enumerate(got["columns"]) if locale == "en" and n not in masked}
     return {
@@ -1635,12 +1639,14 @@ def table_payload(got: dict, labels: dict[str, str] | None = None, numbered: lis
                      **({"label": labels[n.lower()]} if n.lower() in labels else {}),
                      **({"numbered": True} if n in sorting else {}),
                      **({"adds": True} if n.lower() in summed else {}),
-                     **({"unit": units[n.lower()]} if units and n.lower() in units else {})}
+                     **({"unit": units[n.lower()]} if units and n.lower() in units else {}),
+                     **({"total": _json_value(whole[n])} if whole.get(n) is not None else {})}
                     for n, t in zip(got["columns"], got["column_types"])],
         "rows": [[words if v is None and at in few else _json_value("***" if i in plain and v is not None else v)
                   for i, v in enumerate(row)] for at, row in enumerate(got["rows"])],
         "row_count": got["row_count"],
         "truncated": got["truncated"],
+        **({"by": got["by"]} if got.get("by") else {}),
     }
 
 
@@ -1680,11 +1686,11 @@ def headline_payload(head: dict, unit: str | None, locale: str, labels: dict[str
     """``labels`` are the answer's words for its columns: a second metric is only told of by name."""
     from havn.engine.wizard import money
 
-    left_out = ("top", "periods", "comparison", "also", "picture", "span", "previous_span", "held", "of", "unfinished", "lead")
+    left_out = ("top", "periods", "comparison", "also", "picture", "span", "previous_span", "held", "held_before", "of", "unfinished", "lead", "budget")
     out = {k: _json_value(v) for k, v in head.items() if k not in left_out}
-    out.update({k: _plain(head.get(k)) for k in ("span", "previous_span", "held")})
+    out.update({k: _plain(head.get(k)) for k in ("span", "previous_span", "held", "held_before")})
     out["also"] = [{"label": money.named(labels[a["metric"].lower()], a.get("unit")), "value": _json_value(a["value"]), "previous": _json_value(a["previous"]),
-                    "unit": a.get("unit")}
+                    "unit": a.get("unit"), "of": a.get("of")}
                    for a in head.get("also") or [] if a["metric"].lower() in labels]
     out["comparison"] = _comparison_payload(head["comparison"], locale) if head.get("comparison") else None
     top = head.get("top")
@@ -1693,7 +1699,7 @@ def headline_payload(head: dict, unit: str | None, locale: str, labels: dict[str
     out["unit"] = unit
     if out.get("called"):
         out["called"] = money.named(out["called"], unit)
-    out.update({k: _plain(head.get(k)) for k in ("picture", "of", "unfinished", "lead")})
+    out.update({k: _plain(head.get(k)) for k in ("picture", "of", "unfinished", "lead", "budget")})
     return out
 
 
@@ -1716,7 +1722,8 @@ def _answer_table(ctx: Ctx, plan: dict) -> tuple[dict, dict, dict | None]:
     from havn.engine.dashboards import forms, look
     from havn.engine.dashboards.tiles import Reader
     from havn.engine.semantic import load_metrics
-    from havn.engine.wizard import answers, money, small_groups
+    from havn.engine.ai.spec import QuerySpec
+    from havn.engine.wizard import answers, money, small_groups, whole
 
     metrics, _ = load_metrics(ctx.rt.project_dir)
     with ctx.rt.read_cursor() as cur:
@@ -1730,6 +1737,8 @@ def _answer_table(ctx: Ctx, plan: dict) -> tuple[dict, dict, dict | None]:
         head.update(look=settings or None, look_notes=[*notes, *(f"{n}." for n in look.unseen(settings, ctx.locale))])
         labels = plans.column_labels(plan["answer"], ctx.locale)
         got["masked"] = answers.masked_columns(cur, ctx.rt.project_dir, answers.answer_sql(answer, metrics), got["columns"], ctx.user)
+        got["whole"] = whole.shares(cur, answer, metrics, ctx.user, QuerySpec.from_dict(answer["spec"]), got)
+        got["by"] = whole.subtotals(_as_answer(plan), got)
         table, head = table_payload(got, labels, answer.get("numbered"), ctx.locale, summed_columns(answer, metrics, got),
                                     money.columns(answer, metrics, ctx.locale, ctx.rt.project_dir)), headline_payload(
             head, money.first(answer, metrics, ctx.locale, ctx.rt.project_dir), ctx.locale, labels)
@@ -1817,7 +1826,7 @@ def _result_step(ctx: Ctx) -> dict:
         "result", "result", ctx.t("result.title"),
         body=f"{ctx.data['twice']['said']} {ctx.t('twice.stored')}" if ctx.data.get("twice") else None,
         props={
-            "answer": {"title": pick(plan.get("title"), ctx.locale), "summary": in_order.without(pick(plan.get("summary"), ctx.locale)),
+            "answer": {"title": pick(plan.get("title"), ctx.locale), "summary": in_order.without(plans.summary_of(plan, ctx.locale)),
                        "caveat": " ".join(filter(None, [plans.caveat(plan["answer"], ctx.locale), *head.pop("look_notes"), _elsewhere(ctx, plan)])) or None,
                        "steps": in_order.steps(pick(plan.get("steps"), ctx.locale), plan["answer"], ctx.locale),
                        "sources": plans.source_tables_read(plan),

@@ -1011,12 +1011,32 @@ def caveat(answer: dict, locale: str, *, as_planned: bool = False) -> str | None
     return (said if as_planned else without_the_period(said)) or None
 
 
-def caveat_now(conn, answer: dict, metrics: dict, user: dict, locale: str, start=None, end=None) -> str | None:
-    """:func:`caveat`, and what was posted in a locked month between ``start`` and ``end`` after it was locked."""
+def caveat_now(conn, answer: dict, metrics: dict, user: dict, locale: str, start=None, end=None, figure=None) -> str | None:
+    """:func:`caveat`, what was posted in a locked month between ``start`` and ``end`` after it was locked, how a
+    payment is counted where the company has said so, which date the number goes by where another answer goes by another,
+    and the orders with the same line twice between those dates, or in ``figure``, the first day the page's number is of and the day after the last."""
     from havn.engine import locked_months
+    from havn.engine.wizard import as_it_stood, dated_by, repeated
 
     later = locked_months.later_postings(conn, answer, metrics, user, locale, start, end)
-    return " ".join(filter(None, [caveat(answer, locale), later])) or None
+    project_dir = as_it_stood.project_of(conn)
+    return " ".join(filter(None, [caveat(answer, locale), later, as_it_stood.rule_said(project_dir, answer, locale),
+                                  dated_by.said(conn, project_dir, answer, metrics, user, locale),
+                                  repeated.said(conn, project_dir, answer, user, locale, *(figure or (start, end)))])) or None
+
+
+#: "so they are the same as in other answers": nobody has compared them, and they need not be.
+_THE_SAME = re.compile(
+    r",?\s*(?:så|slik at|og|so|so that|and)\s+(?:de|tallene|they|the (?:numbers|figures))\s+(?:er|blir|vil være|are|will be)\s+(?:de|det|the)?\s*(?:samme|like|same|equal)"
+    r"[^.]*\b(?:andre|other)\s+(?:svar|answers)[^.]*", re.IGNORECASE)
+
+
+def summary_of(answer: dict, locale: str) -> str | None:
+    """What the answer says it shows, without a claim that its numbers are those of other answers."""
+    from havn.engine.wizard.copy import pick
+
+    said = pick(answer.get("summary"), locale)
+    return _THE_SAME.sub("", said) if isinstance(said, str) else said
 
 
 def scope(answer: dict, locale: str) -> str | None:

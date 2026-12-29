@@ -50,6 +50,19 @@ describe("a mark that was pressed", () => {
     expect(card()).toBeNull();
   });
 
+  it("is not marked on paper, so that the same page printed twice is the same", () => {
+    const { container } = show("bar");
+    const drawn = () => container.querySelector("svg")!.innerHTML;
+    const plainly = drawn();
+    press(2);
+    expect(drawn()).not.toBe(plainly);
+    fireEvent(window, new Event("beforeprint"));
+    expect(drawn()).toBe(plainly);
+    expect(card()).toBeNull();
+    fireEvent(window, new Event("afterprint"));
+    expect(card()).not.toBeNull();
+  });
+
   it("says how much of the whole it is", () => {
     show("donut");
     press(1);

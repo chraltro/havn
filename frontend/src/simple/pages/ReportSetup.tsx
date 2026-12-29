@@ -24,7 +24,8 @@ async function load(id: string | null, locale: "nb" | "en", from: From): Promise
   if (!report) return choices;
   const used = report.sections.map((s) => {
     const known = choices.answers.find((a) => a.slug === s.slug);
-    return { ...(known ?? { slug: s.slug, title: s.title, kind: "period" as const, split: false, failed: false }), selected: true };
+    // By the name it has in the report, which somebody may have given it there.
+    return { ...(known ?? { slug: s.slug, kind: "period" as const, split: false, failed: false }), title: s.title, selected: true };
   });
   const rest = choices.answers.filter((a) => !used.some((u) => u.slug === a.slug)).map((a) => ({ ...a, selected: false }));
   const offered = choices.periods.some((p) => p.id === report.period.id);
@@ -36,6 +37,7 @@ async function load(id: string | null, locale: "nb" | "en", from: From): Promise
     answers: [...used, ...rest],
     author: report.author ?? "",
     appendix: report.appendix ?? undefined,
+    ore: !!report.ore,
   };
 }
 
@@ -99,7 +101,6 @@ function Form({ id, first, board }: { id: string | null; first: ReportChoices; b
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const describe = !id && !board && !!first.can_describe;
-  const byHand = first.answers.length > 0;
 
   const run = async (what: () => Promise<unknown>) => {
     setBusy(true);
@@ -115,7 +116,6 @@ function Form({ id, first, board }: { id: string | null; first: ReportChoices; b
   const save = () => {
     const looks = looksOf(value, first);
     const data = { ...chosen(value), ...(looks ? { choices: looks } : {}) };
-    if (!data.answers.length) return setNote(t("setup.pick_one"));
     return run(async () => {
       const to = id ?? (await simple.createReport(data, locale)).id;
       if (id) await simple.changeReport(id, data, locale);
@@ -127,28 +127,14 @@ function Form({ id, first, board }: { id: string | null; first: ReportChoices; b
     <div className="sv-page">
       <Heading name={t(id ? "setup.edit" : "setup.new")} />
       {describe && <Describe busy={busy} onSend={(text) => run(() => start("new_report", locale, { ask: { text } }))} />}
-      {byHand ? (
-        <>
-          {describe && <h2 className="sv-by-hand">{t("setup.by_hand")}</h2>}
-          {!id && !!first.boards?.length && <StartFrom boards={first.boards} board={board} />}
-          <ReportForm value={value} onChange={setValue} disabled={busy} />
-        </>
-      ) : (
-        !describe && <p className="sv-lead">{t("reports.need_answer")}</p>
-      )}
+      {describe && <h2 className="sv-by-hand">{t("setup.by_hand")}</h2>}
+      {!id && !!first.boards?.length && <StartFrom boards={first.boards} board={board} />}
+      <ReportForm value={value} onChange={setValue} disabled={busy} />
       <ActionBar note={note ?? undefined}>
-        {byHand ? (
-          <>
-            <ButtonLink href={id ? `/simple/reports/${encodeURIComponent(id)}` : "/simple/reports"}>{t("action.cancel")}</ButtonLink>
-            <Button kind="primary" disabled={busy} onClick={save}>
-              {t(id ? "setup.save" : "setup.create")}
-            </Button>
-          </>
-        ) : (
-          <ButtonLink kind={describe ? "secondary" : "primary"} href="/simple">
-            {t("action.home")}
-          </ButtonLink>
-        )}
+        <ButtonLink href={id ? `/simple/reports/${encodeURIComponent(id)}` : "/simple/reports"}>{t("action.cancel")}</ButtonLink>
+        <Button kind="primary" disabled={busy} onClick={save}>
+          {t(id ? "setup.save" : "setup.create")}
+        </Button>
       </ActionBar>
     </div>
   );

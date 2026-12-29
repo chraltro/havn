@@ -896,7 +896,9 @@ def _build_new(ctx: Ctx, handle: jobs.JobHandle, item: dict) -> str:
 
 def _build_one(ctx: Ctx, handle: jobs.JobHandle, item: dict) -> str:
     """Build, check and save one ready question; returns the answer's slug."""
-    ctx.data.update({"playbook_id": item["id"].removeprefix(READY), "plan_source": "playbook", "plan": None})
+    # What was asked, answered and put right for the number built before this one is not about this one.
+    ctx.data.update({"playbook_id": item["id"].removeprefix(READY), "plan_source": "playbook", "plan": None,
+                     "goal": "", "clarifications": [], "feedback": [], "put_right": None})
     columns = new_question._workspace(ctx)
     new_question._remember_names(ctx, columns, None)
     plan, source = new_question.ready_plan(ctx, handle, columns)

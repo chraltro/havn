@@ -1,7 +1,7 @@
 import Waiting from "../../Waiting";
 import TimeChart from "../../charts/TimeChart";
 import { useCopy } from "../context";
-import { measured, over, when } from "../format";
+import { measuredAs, over, when } from "../format";
 import { ofOne } from "../chartLook";
 import { columnLabel } from "../strings";
 import { checksLine, headlineSentence, trustLine } from "../summary";
@@ -70,7 +70,7 @@ function SmallList({ answer }: { answer: AnswerCard }) {
         {preview!.rows.map(({ 0: name, [at]: value }, i) => (
           <tr key={i}>
             <td>{name === null ? t("value.none") : String(name)}</td>
-            <td className="sv-num">{typeof value === "number" ? measured(locale, value, headline!.unit) : t("value.none")}</td>
+            <td className="sv-num">{typeof value === "number" ? measuredAs(locale, headline!.look?.amounts, headline!.unit)(value) : t("value.none")}</td>
           </tr>
         ))}
       </tbody>

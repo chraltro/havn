@@ -107,7 +107,7 @@ plan:
           - name: cost_increase_percent
             description: The increase as a percentage of the costs a year earlier
             model: gold.cost_growth_by_account
-            measure: ROUND(100 * SUM(cost_increase) / NULLIF(SUM(cost_year_before), 0), 1)
+            measure: 100 * SUM(cost_increase) / NULLIF(SUM(cost_year_before), 0)
             dimensions: [account]
   answer:
     slug: cost-growth

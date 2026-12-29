@@ -2,21 +2,25 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { simple, StatusError } from "../api";
 import { LocaleContext, useCopy } from "../context";
 import ActionBar from "../parts/ActionBar";
+import OpenMonth from "../parts/OpenMonth";
 import Button, { ButtonLink } from "../parts/Button";
 import Link from "../parts/Link";
 import LoadState from "../parts/LoadState";
 import Mark from "../parts/Mark";
 import { useWriting } from "../parts/Explanation";
 import Disclosure from "../parts/Disclosure";
-import ReportBody, { SUMMARY, reportName, type Writer } from "../parts/ReportBody";
+import DrillPanel, { type DrillAt } from "../parts/DrillPanel";
+import ReportBody, { SUMMARY, reportName, type Opens, type Writer } from "../parts/ReportBody";
 import ReportSchedule from "../parts/ReportSchedule";
 import ReportShare, { SHARE_ID } from "../parts/ReportShare";
 import { reducedMotion } from "../motion";
 import { fileName, saveFile } from "../download";
+import { numbersMoved, ofReport } from "../numbersMoved";
 import { moment } from "../format";
+import NumbersMoved from "../parts/NumbersMoved";
 import { navigate } from "../route";
 import { useZoom } from "../textSize";
-import type { Report as ReportData, ReportWords } from "../types";
+import type { DrillParams, Report as ReportData, ReportWords } from "../types";
 import { useSaving } from "../useSaving";
 import { pageKey } from "../seen";
 import { useLoad } from "./useLoad";
@@ -42,6 +46,24 @@ const noted = (report: ReportData, slug: string, key: string, text: string): Rep
   sections: report.sections.map((s) => (s.slug === slug ? { ...s, notes: s.keys?.map((k, i) => (k === key ? text : (s.notes?.[i] ?? ""))) } : s)),
 });
 
+/** The version to hold what is shown against: the last one prepared for a draft, else the one before. */
+function useEarlier(id: string, data: ReportData | null, locale: "nb" | "en"): ReportData | null {
+  const [earlier, setEarlier] = useState<ReportData | null>(null);
+  const versions = data?.versions ?? [];
+  const at = data?.version ?? (data?.state === "draft" ? Infinity : versions[0]?.version);
+  const before = versions.find((v) => v.version < (at ?? 0))?.version;
+  useEffect(() => {
+    if (!before) return setEarlier(null);
+    let here = true;
+    // Who cannot be told what changed still has the report.
+    simple.report(id, locale, before).then((r) => here && setEarlier(r), () => {});
+    return () => {
+      here = false;
+    };
+  }, [id, before, locale]);
+  return before ? earlier : null;
+}
+
 export default function Report({ id, version }: { id: string; version?: number }) {
   useZoom();
   const { locale, t, why } = useCopy();
@@ -56,6 +78,8 @@ export default function Report({ id, version }: { id: string; version?: number }
   /** "Prepare" was pressed while drafts nobody had taken were on the page. */
   const [undecided, setUndecided] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  /** What moved between the page somebody looked at and the one that took its place when they pressed "prepare". */
+  const [since, setSince] = useState<string[]>([]);
   const { change, flush, trouble } = useSaving((text) => simple.changeReport(id, text, locale));
   const figures = data?.figures;
   const put = useCallback(
@@ -83,6 +107,11 @@ export default function Report({ id, version }: { id: string; version?: number }
       };
     });
   }, [flush, id, locale, setData]);
+  const beside = useEarlier(id, data, locale);
+  const moved = useMemo(() => {
+    if (!data || !beside || beside.period.id !== data.period.id) return null;
+    return numbersMoved(locale, ofReport(beside), ofReport(data));
+  }, [beside, data, locale]);
   const { start, writing, failed, problem } = useWriting(id, drafted, "draft_report");
   const canDraft = !!data?.can.draft;
   const ask = useCallback(
@@ -108,9 +137,14 @@ export default function Report({ id, version }: { id: string; version?: number }
     [change, setData],
   );
   const write = useMemo<Writer>(
-    () => ({ change: put, propose: canDraft ? ask : undefined, writing, tune, note: noteOn }),
-    [put, ask, canDraft, writing, tune, noteOn],
+    () => ({ change: put, propose: canDraft ? ask : undefined, writing, tune, note: noteOn, moved: (box) => (moved && (box === SUMMARY ? Object.values(moved).flat() : moved[box])) || [] }),
+    [put, ask, canDraft, writing, tune, noteOn, moved],
   );
+
+  const [opened, setOpened] = useState<{ slug: string; at: DrillAt } | null>(null);
+  const open = useCallback<Opens>((slug, at) => setOpened({ slug, at }), []);
+  const slug = opened?.slug;
+  const loadDrill = useCallback((params: DrillParams, skip?: number, of?: string) => simple.reportDrill(id, slug!, params, locale, skip, of), [id, slug, locale]);
 
   const deleteLink = useRef<HTMLButtonElement>(null);
   const wasAsking = useRef(false);
@@ -125,17 +159,20 @@ export default function Report({ id, version }: { id: string; version?: number }
       setNote(null);
       try {
         setData(await what());
+        setSince([]);
         window.scrollTo?.(0, 0);
       } catch (e) {
         if (!(e instanceof StatusError && e.status === 409)) return setNote(why(e));
         // Either the figures moved or another window prepared it. The page shows which.
-        await reload();
+        const fresh = await simple.report(id, locale);
+        setSince(data ? Object.values(numbersMoved(locale, ofReport(data), ofReport(fresh))).flat() : []);
+        setData(fresh);
         setNote(t("report.figures_changed"));
       } finally {
         setBusy(false);
       }
     },
-    [reload, setData, t],
+    [data, id, locale, setData, t, why],
   );
 
   if (!data) return <LoadState failure={failure} retry={reload} />;
@@ -182,7 +219,7 @@ export default function Report({ id, version }: { id: string; version?: number }
   return (
     <div className="sv-page">
       <LocaleContext.Provider value={data.locale}>
-        <ReportBody key={`${data.state}${data.prepared_at}`} report={data} ready={!draft} write={draft ? write : undefined}>
+        <ReportBody key={`${data.state}${data.prepared_at}`} report={data} ready={!draft} write={draft ? write : undefined} onOpen={open}>
           {draft && <p className="sv-small sv-noprint">{t("report.draft_text")}</p>}
           {!!data.version && <p className="sv-small sv-noprint">{t("report.earlier_shown")}</p>}
           {draft && (writing || waiting.length > 0 || (canDraft && bare > 0)) && (
@@ -206,6 +243,13 @@ export default function Report({ id, version }: { id: string; version?: number }
               )}
             </div>
           )}
+          {moved && beside?.prepared_at && (
+            <NumbersMoved
+              label={t(Object.keys(moved).length ? "report.moved" : "report.not_moved", { when: moment(locale, beside.prepared_at) })}
+              said={Object.values(moved).flat()}
+            />
+          )}
+          {since.length > 0 && <NumbersMoved label={t("report.moved_now")} said={since} />}
           {data.newer_data && (
             <p className="sv-line sv-note sv-noprint">
               <Mark tone="warn" />
@@ -213,6 +257,7 @@ export default function Report({ id, version }: { id: string; version?: number }
             </p>
           )}
         </ReportBody>
+        {opened && <DrillPanel at={opened.at} load={loadDrill} onClose={() => setOpened(null)} />}
       </LocaleContext.Provider>
       {!version && edit && (!draft || data.links.length > 0) && <ReportShare report={data} onChange={reload} />}
       {!version && data.can.schedule && <ReportSchedule report={data} onChange={reload} />}
@@ -231,6 +276,7 @@ export default function Report({ id, version }: { id: string; version?: number }
           </Disclosure>
         </section>
       )}
+      {draft && data.open_month && <OpenMonth month={data.open_month} />}
       {version ? (
         <ActionBar note={said ?? undefined} left={<button type="button" className="sv-textlink" onClick={excel}>{t("report.excel")}</button>}>
           <ButtonLink href={own}>{t("report.newest")}</ButtonLink>

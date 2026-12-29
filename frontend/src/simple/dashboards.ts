@@ -150,6 +150,13 @@ export interface Tile {
   fixed?: boolean;
   /** The day a figure with no time in it stands at, or the period its name gives. */
   as_of?: string | null;
+  /** The dates such a figure is added up over, and those it is held against. */
+  held?: [string, string] | null;
+  held_before?: [string, string] | null;
+  /** It stands as it did at the end of the period chosen for the page. */
+  followed?: boolean;
+  /** A period is chosen for the page, and this figure cannot follow it. */
+  apart?: boolean;
   /** The dates chosen are a part of a longer stretch the numbers cannot be cut in: `from` and `to` are then all of it. */
   whole_only?: "month" | "quarter" | "year" | null;
   about?: [string, string] | null;
@@ -164,6 +171,8 @@ export interface Tile {
   left?: string | null;
   /** The same against the year before, for a month or a quarter. */
   year_change?: TileChange | null;
+  /** The figure is how far something is from its budget, which is not held against how far it was before. */
+  deviates?: boolean;
   /** The numbers begin here, too late for the period to be held against the one before. */
   begins?: string | null;
   points?: [string, number | null][];
@@ -188,7 +197,7 @@ export interface Tile {
   rows?: number | null;
   /** The answer's other numbers over the same dates. */
   /** `when`, `first` and `own` where one of the two has months without the other: the figure over the months both have. */
-  also?: { label: string; value: number; unit: string | null; when?: string; first?: string; own?: number }[];
+  also?: { label: string; value: number; unit: string | null; of?: "all" | "one" | "highest" | "lowest" | null; when?: string; first?: string; own?: number }[];
   /** What `form` is drawn from when it takes more than `points` and `bars`. */
   picture?: Picture | null;
   look?: ChartConfig | null;

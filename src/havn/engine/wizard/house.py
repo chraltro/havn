@@ -24,6 +24,10 @@ DEFAULTS: dict[str, Any] = {
     "first_number": True,
     #: The day a week begins on: 0 is Monday, 6 is Sunday.
     "week_starts": 0,
+    #: Which invoice a payment is counted against, see :mod:`.as_it_stood`.
+    "payments": "invoice",
+    #: Who changed it last, when, and what it was before.
+    "payments_changed": None,
 }
 
 
@@ -53,6 +57,10 @@ def _checked(key: str, value: Any) -> Any:
     if key in ("plan_first", "first_number") and isinstance(value, bool):
         return value
     if key == "week_starts" and type(value) is int and 0 <= value <= 6:
+        return value
+    if key == "payments" and value in ("invoice", "oldest"):
+        return value
+    if key == "payments_changed" and (value is None or isinstance(value, dict) and {"at", "by", "before"} <= set(value)):
         return value
     raise HouseError("house.unknown")
 

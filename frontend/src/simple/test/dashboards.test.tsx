@@ -136,7 +136,7 @@ describe("updating the numbers", () => {
       expect(calls.filter((c) => c.at.startsWith(`GET ${AT}?`))).toHaveLength(1);
       now = refresh;
       await act(() => vi.advanceTimersByTimeAsync(3100));
-      expect(await screen.findByText("Tallene er oppdatert.")).toBeInTheDocument();
+      expect(await screen.findByText(/^Tallene er oppdatert\./)).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }

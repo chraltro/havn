@@ -14,6 +14,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Callable
 
+from havn.engine.rounding import rounded
 from havn.engine.wizard import compare
 from havn.engine.wizard.periods import MONTHS_IN, add_months
 
@@ -64,7 +65,7 @@ def groups(answer: dict, grain: str, now: tuple[date, Decimal], then: tuple[date
                                 drill.get("denominator_column"), drill.get("aggregate"))
     if drill.get("params") != ["period"] or not sql or not measure or how not in ("sum", "ratio") or (how == "ratio") != bool(below):
         return None
-    change = now[1].quantize(_CENT) - then[1].quantize(_CENT)
+    change = rounded(now[1] - then[1], 2)
     if not change:
         return None
     from havn.engine.wizard.warehouse import _q

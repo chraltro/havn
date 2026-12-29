@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { usePrinting } from "./usePrinting";
 
 const measures = new Map<Element, () => void>();
 let watch: ResizeObserver | undefined;
@@ -21,12 +22,12 @@ function follow(el: Element, measure: () => void) {
 
 /**
  * The size to draw at: the element's own, with `print` for its width while the
- * page is printed. A drawing scaled to the paper would have its text scaled too.
+ * page is printed, and whether it is being printed. A drawing scaled to the paper would have its text scaled too.
  */
 export function useSize<T extends HTMLElement = HTMLElement>(print?: number) {
   const ref = useRef<T>(null);
   const [size, setSize] = useState({ width: 720, height: 0 });
-  const [printing, setPrinting] = useState(false);
+  const printing = usePrinting();
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -37,17 +38,5 @@ export function useSize<T extends HTMLElement = HTMLElement>(print?: number) {
     measure();
     return follow(el, measure);
   }, []);
-  useEffect(() => {
-    if (!print) return;
-    // The browser takes its picture of the page as soon as these return.
-    const before = () => flushSync(() => setPrinting(true));
-    const after = () => setPrinting(false);
-    window.addEventListener("beforeprint", before);
-    window.addEventListener("afterprint", after);
-    return () => {
-      window.removeEventListener("beforeprint", before);
-      window.removeEventListener("afterprint", after);
-    };
-  }, [print]);
-  return [ref, printing && print ? print : size.width, size.height] as const;
+  return [ref, printing && print ? print : size.width, size.height, printing] as const;
 }

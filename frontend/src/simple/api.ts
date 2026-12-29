@@ -136,6 +136,8 @@ export const simple = {
   /** Give the answer's own chart another form. */
   reform: (slug: string, form: string, locale: Locale) =>
     request<{ form: string }>(`${answerAt(slug)}?${lang(locale)}`, { ...body({ form }), method: "PATCH" }),
+  reportDrill: (id: string, slug: string, params: DrillParams, locale: Locale, skip = 0, of?: string) =>
+    request<Drill>(`${reportAt(id)}/drill/${encodeURIComponent(slug)}?${drillQuery(params, locale, skip, of)}`, { accept: [403] }),
   drill: (slug: string, params: DrillParams, locale: Locale, reveal = false, skip = 0, of?: string, time?: string | null) =>
     request<Drill>(`${answerAt(slug)}/drill?${drillQuery(params, locale, skip, of)}${reveal ? "&reveal=1" : ""}${timed(time)}`, { accept: [403] }),
 

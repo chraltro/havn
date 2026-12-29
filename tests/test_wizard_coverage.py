@@ -131,7 +131,7 @@ def test_a_number_beside_another_is_only_the_year_before_when_the_data_says_so(c
 
 
 def test_who_may_not_see_the_dates_still_gets_the_numbers(conn, monkeypatch):
-    monkeypatch.setattr(coverage, "_dated_columns", lambda *a: 1 / 0)
+    monkeypatch.setattr(coverage, "dated_columns", lambda *a: 1 / 0)
     a = answer("sold", grain="quarter")
     got = answers.read_rows(conn, answers.answer_sql(a, METRICS), USER)
     head = answers.headline(conn, a, METRICS, USER, got, "en")

@@ -26,6 +26,7 @@ export default function Rules() {
       <p className="sv-lead">{t("rules.text")}</p>
       <Written data={data} />
       {data.can_change && <Week data={data} onChange={reload} />}
+      {data.can_change && data.accounts.length > 0 && <Payments house={data.house} />}
       {data.can_change && <LockedMonths locked={data.locked} />}
       {data.can_manage && (
         <>
@@ -304,6 +305,49 @@ function Week({ data, onChange }: { data: Data; onChange: () => void }) {
             </span>
           ))}
         </p>
+      )}
+    </section>
+  );
+}
+
+/** Which invoice a payment is counted against. It decides what is overdue, everywhere. Saved as soon as it is chosen. */
+function Payments({ house }: { house: House }) {
+  const { locale, t, why } = useCopy();
+  const [kept, setKept] = useState(house);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string>();
+  const choose = async (payments: string) => {
+    setError(undefined);
+    setSaved(false);
+    try {
+      setKept(await simple.saveHouse({ payments: payments as House["payments"] }, locale));
+      setSaved(true);
+    } catch (e) {
+      setError(why(e));
+    }
+  };
+  return (
+    <section className="sv-section">
+      <h2>{t("rules.payments")}</h2>
+      <Field
+        field={{
+          name: "payments",
+          label: t("rules.payments_against"),
+          help: t("rules.payments_help"),
+          type: "select",
+          required: true,
+          options: [
+            { id: "invoice", label: t("rules.payments_invoice") },
+            { id: "oldest", label: t("rules.payments_oldest") },
+          ],
+        }}
+        value={kept.payments}
+        onChange={choose}
+        error={error}
+      />
+      {saved && <p role="status">{t("settings.numbers_saved")}</p>}
+      {kept.payments_changed && (
+        <p className="sv-small">{t("rules.payments_changed", { who: kept.payments_changed.by, when: moment(locale, kept.payments_changed.at) })}</p>
       )}
     </section>
   );

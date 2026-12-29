@@ -8,6 +8,9 @@ const isYear = (v: unknown) => v === null || v === undefined || (Number.isIntege
 /** Whether the numbers of a column are codes or years, written without spaces and never added up. */
 export const isCode = (name = "", values: unknown[] = []): boolean => NAMES.test(name) || (YEARS.test(name) && values.every(isYear));
 
+/** Whether a name says that its numbers are percentages. */
+export const isShare = (name: string): boolean => SHARES.test(name);
+
 /** What a column of numbers adds up to; nothing for codes, years and percentages, which do not add up to anything. */
 export function totalOf(name: string, values: unknown[]): number | null {
   if (SHARES.test(name) || isCode(name, values)) return null;

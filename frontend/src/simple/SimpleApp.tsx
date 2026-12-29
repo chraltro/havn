@@ -94,14 +94,25 @@ function Page() {
 /** Enter presses the screen's primary action while nothing else has the keyboard. */
 function useEnterKey() {
   useEffect(() => {
+    // Somebody who types while nothing has the keyboard believes it goes somewhere: their Enter is for that.
+    let typing = false;
+    const moved = () => {
+      typing = false;
+    };
     const press = (e: KeyboardEvent) => {
-      if (e.key !== "Enter" || e.repeat || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.repeat || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       const at = e.target as HTMLElement;
       if (at !== document.body && at.tagName !== "H1") return;
+      if (e.key.length === 1 && e.key !== " ") typing = true;
+      if (e.key !== "Enter" || typing) return;
       document.querySelector<HTMLElement>(".sv-bar [data-sv-primary], .sv-first [data-sv-primary]")?.click();
     };
     document.addEventListener("keydown", press);
-    return () => document.removeEventListener("keydown", press);
+    document.addEventListener("focusin", moved);
+    return () => {
+      document.removeEventListener("keydown", press);
+      document.removeEventListener("focusin", moved);
+    };
   }, []);
 }
 

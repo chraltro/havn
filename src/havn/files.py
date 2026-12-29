@@ -18,6 +18,7 @@ import csv
 import re
 import textwrap
 import zipfile
+from dataclasses import dataclass
 from datetime import date, datetime, time
 from decimal import Decimal
 from pathlib import Path
@@ -71,9 +72,17 @@ def _plain(value: Any, decimal: str) -> str:
     return str(value)
 
 
+@dataclass(frozen=True)
+class SumAbove:
+    """A cell that adds up the ``rows`` cells right over it, as a formula. ``value`` is what they add up to, for programs that do not calculate."""
+
+    rows: int
+    value: int | float | Decimal
+
+
 def write_xlsx(path: str | Path | IO[bytes], columns: Sequence[str] | Mapping[str, tuple[Sequence[str], Rows]],
                rows: Rows | None = None, *, sheet: str = "Data",
-               above: Sequence[str] | Mapping[str, Sequence[str]] | None = None) -> int:
+               above: Sequence[str] | Mapping[str, Sequence[str]] | None = None, filters: bool = False) -> int:
     """Write an Excel file: the column names in bold on a row that stays in view, the rows under it.
 
     One sheet from ``columns`` and ``rows``, or several from ``{sheet name: (columns, rows)}``.
@@ -81,6 +90,7 @@ def write_xlsx(path: str | Path | IO[bytes], columns: Sequence[str] | Mapping[st
     ``above`` are lines of text over the table, such as the company, the period and where the numbers are from:
     the same on every sheet, or ``{sheet name: lines}``. The first is in bold, and stands on every printed page
     with the number of the page. The column names are printed on every page too.
+    ``filters`` puts a filter on the column names. A :class:`SumAbove` in a row is a sum Excel works out.
     """
     sheets = dict(columns) if isinstance(columns, Mapping) else {sheet: (columns, rows or [])}
     if not sheets:
@@ -101,7 +111,7 @@ def write_xlsx(path: str | Path | IO[bytes], columns: Sequence[str] | Mapping[st
         z.writestr("xl/_rels/workbook.xml.rels", _workbook_rels(len(names)))
         z.writestr("xl/styles.xml", _STYLES)
         for i, (cols, body) in enumerate(sheets.values(), start=1):
-            xml, written = _sheet(cols, body, over[i - 1])
+            xml, written = _sheet(cols, body, over[i - 1], filters)
             z.writestr(f"xl/worksheets/sheet{i}.xml", xml)
             count += written
     return count
@@ -126,6 +136,10 @@ def _cell(ref: str, value: Any, head: bool = False, code: bool = False, long: bo
     if head:
         text = _UNWRITABLE.sub("", str(value))
         return f'<c r="{ref}" s="{_HEAD}" t="inlineStr"><is><t xml:space="preserve">{escape(text)}</t></is></c>', len(text)
+    if isinstance(value, SumAbove):
+        column, row = re.fullmatch(r"([A-Z]+)(\d+)", ref).groups()
+        xml, width = _cell(ref, value.value)
+        return xml.replace("<v>", f"<f>SUM({column}{int(row) - value.rows}:{column}{int(row) - 1})</f><v>", 1), width
     if isinstance(value, bool):
         return f'<c r="{ref}" t="b"><v>{int(value)}</v></c>', 5
     if isinstance(value, int):
@@ -148,7 +162,7 @@ def _cell(ref: str, value: Any, head: bool = False, code: bool = False, long: bo
     return f'<c r="{ref}"{look} t="inlineStr"><is><t xml:space="preserve">{escape(text)}</t></is></c>', len(text)
 
 
-def _sheet(columns: Sequence[str], rows: Rows, above: Sequence[str] = ()) -> tuple[str, int]:
+def _sheet(columns: Sequence[str], rows: Rows, above: Sequence[str] = (), filters: bool = False) -> tuple[str, int]:
     widths = [0] * len(columns)
     codes = [bool(_CODES.search(str(c))) for c in columns]
     lines: list[str] = []
@@ -167,9 +181,12 @@ def _sheet(columns: Sequence[str], rows: Rows, above: Sequence[str] = ()) -> tup
     # An empty row keeps the table apart from what is said about it, also when Excel sorts it.
     top = len(above) + 2 if above else 1
     line(top, list(columns), head=True)
-    count = 0
+    count = held = 0
     for row in rows:
         count += 1
+        # A sum and what stands under it are not among the rows that are filtered.
+        if held == count - 1 and row and not any(isinstance(v, SumAbove) for v in row):
+            held = count
         line(top + count, list(row))
     cols = "".join(
         f'<col min="{i + 1}" max="{i + 1}" width="{min(max(w + 2, 8), _WIDEST)}" customWidth="1"/>' for i, w in enumerate(widths)
@@ -182,8 +199,9 @@ def _sheet(columns: Sequence[str], rows: Rows, above: Sequence[str] = ()) -> tup
            "</sheetView></sheetViews>" if top <= _IN_VIEW else "")
         + (f"<cols>{cols}</cols>" if cols else "")
         + f'<sheetData>{"".join(lines)}</sheetData>'
+        + (f'<autoFilter ref="A{top}:{_letters(len(columns) - 1)}{top + held}"/>' if filters and columns and held > 1 else "")
         # As wide as the page, and as long as it takes.
-        f'<pageSetup paperSize="9" orientation="{"landscape" if len(columns) > 5 else "portrait"}" fitToWidth="1" fitToHeight="0"/>'
+        + f'<pageSetup paperSize="9" orientation="{"landscape" if len(columns) > 5 else "portrait"}" fitToWidth="1" fitToHeight="0"/>'
         f"<headerFooter><oddFooter>{escape(_footer(above))}</oddFooter></headerFooter></worksheet>"
     ), count
 

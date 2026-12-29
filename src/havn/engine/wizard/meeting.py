@@ -24,9 +24,11 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from havn.engine.wizard import answers, links, openings, report_layout, report_tiles, samples, small_groups, warehouse
+from havn.engine.rounding import rounded
+from havn.engine.wizard import answers, as_it_stood, links, openings, report_layout, report_tiles, samples, small_groups, warehouse, whole
 from havn.engine.wizard.figures import percent_of, say_span
 from havn.engine.wizard.periods import MONTHS_IN, Period, add_months, aligned, compared_with
+from havn.engine.wizard.reconcile import _fmt
 
 logger = logging.getLogger("havn.wizard.meeting")
 
@@ -237,6 +239,8 @@ def _table(conn, answer: dict, metrics: dict, user: dict, project_dir: Path, bou
     got = small_groups.hide(conn, answer, metrics, spec, answers.read_rows(conn, sql, user), locale)
     got["masked"] = answers.masked_columns(conn, project_dir, sql, got["columns"], user)
     openings.asked_first(answer, got)
+    got["whole"] = whole.shares(conn, answer, metrics, user, spec, got)
+    got["by"] = whole.subtotals(answer, got)
     out = table_payload(got, column_labels(answer, locale), answer.get("numbered"), locale, summed_columns(answer, metrics, got),
                         money.columns(answer, metrics, locale, project_dir))
     shown = ends(answer, len(out["rows"]), "own" if spec.order_by[0].field in spec.dimensions else "desc", TABLE_ROWS)
@@ -279,6 +283,11 @@ def _opening(conn, answer: dict, metrics: dict, user: dict, project_dir: Path, s
         return None
 
 
+def _same_number(a: Any, b: Any) -> bool:
+    """Whether two amounts are the same to the øre. Nothing is the same as 0 here."""
+    return all(v is None or _is_number(v) for v in (a, b)) and abs(float(a or 0) - float(b or 0)) < 0.005
+
+
 def _every(conn, answer: dict, metrics: dict, user: dict, table: dict, at: list[int], changes: list[dict], locale: str) -> dict:
     """All rows of ``table``, each with its number in the earlier periods the figure is compared with."""
     from havn.engine.wizard.flows.new_question import _json_value
@@ -295,6 +304,10 @@ def _every(conn, answer: dict, metrics: dict, user: dict, table: dict, at: list[
         spec.metrics = spec.metrics[:1]
         got = _read(conn, answer, spec, metrics, user)
         before = {tuple(_json_value(v) for v in r[:split]): _json_value(r[split]) for r in got["rows"]}
+        # An answer about each month beside the one before has these numbers in a column of its own.
+        own = [i for i in range(split + 1, len(table["columns"])) if all(_same_number(r[i], before.get(k)) for k, r in zip(keys, rows))]
+        if own and all(_same_number(before[k], None) for k in before if k not in keys):
+            continue
         for key in (k for k in before if k not in keys):
             keys.append(key)
             rows.append([*key, *[None] * (len(columns) - split)])
@@ -314,26 +327,19 @@ def _every(conn, answer: dict, metrics: dict, user: dict, table: dict, at: list[
     return {"columns": columns, "rows": rows[:EVERY_ROWS], "at": [i for i in at if i < EVERY_ROWS], "split": split}
 
 
-def _against_budget(conn, answer: dict, metrics: dict, user: dict, bounds: dict, value: Any) -> dict | None:
-    """The answer's own budget for the same dates, and how far the figure is from it.
+def _against_budget(conn, answer: dict, metrics: dict, user: dict, bounds: dict, value: Any, locale: str) -> dict | None:
+    """The answer's own budget for the same dates (:func:`budgeted.against`)."""
+    from havn.engine.wizard import budgeted
 
-    Nothing where one of the two has months the other lacks: the difference would be of the missing months.
-    """
-    from havn.engine.wizard.flows.new_question import _json_value
-    from havn.engine.wizard.missing import _planned_names
+    def one(name: str) -> dict:
+        return {**answer, "spec": {**answer["spec"], "metrics": [name], "order_by": []}}
 
-    names, planned = [str(m) for m in answer["spec"]["metrics"]], _planned_names(answer, metrics)
-    found = next((n for n in names[1:] if n.lower() in planned), None)
-    if found is None or names[0].lower() in planned:
-        return None
-    budget = {**answer, "spec": {**answer["spec"], "metrics": [found], "order_by": []}}
-    months = [{d for d, _ in _buckets(conn, {**a, "spec": {**a["spec"], **bounds}}, metrics, user, answer["spec"]["grain"], None)}
-              for a in (answer, budget)]
-    was = _total(conn, budget, metrics, user, bounds) if months[0] == months[1] else None
-    if not was:
-        return None
-    diff = value - was
-    return {"value": _json_value(was), "difference": _json_value(diff), "percent": float(diff) / float(was) * 100 if was > 0 else None}
+    def same_months(planned: str) -> bool:
+        ours, theirs = ({d for d, _ in _buckets(conn, {**a, "spec": {**a["spec"], **bounds}}, metrics, user, answer["spec"]["grain"], None)}
+                        for a in (answer, one(planned)))
+        return ours == theirs
+
+    return budgeted.against(answer, metrics, value, lambda name: _total(conn, one(name), metrics, user, bounds), locale, same_months)
 
 
 def _stamp(value: Any) -> str | None:
@@ -378,6 +384,17 @@ def current_checks(conn, project_dir: Path, answer: dict, metrics: dict) -> dict
     return answers.save_checks(project_dir, answer["slug"], checks, built=built)
 
 
+def _standing(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, locale: str, last: _dt.date | None = None) -> dict:
+    """The numbers of an answer without a period, with the day or the dates they are of; ``last`` is the day a report takes them at."""
+    own, stands = _within(answer, None, None), answers.standing(conn, project_dir, answer, user, metrics=metrics)
+    about = stands["about"] and Period(stands["about"][0].replace("year", "ytd"), stands["about"][1],
+                                       add_months(stands["about"][1], MONTHS_IN[stands["about"][0]]))
+    table, every = _table(conn, answer, metrics, user, project_dir, own, locale, openings.when({"as_of": last} if last else stands, locale))
+    return {"kind": "as_of", "as_of": stands["as_of"], "held": stands.get("held"), "held_before": stands.get("held_before"), "period": about.to_dict() if about else None,
+            "value": _total(conn, answer, metrics, user, own),
+            "picture": _picture(conn, answer, metrics, user, None, None, locale, project_dir), "table": table, "every": every}
+
+
 def _figures(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p: Period, locale: str,
              loaded: Any) -> dict:
     """What the section says in numbers, or ``problem`` for why it cannot."""
@@ -385,13 +402,10 @@ def _figures(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p
 
     answer = small_groups.guard(conn, project_dir, answer, user)
     if not answer["spec"].get("grain"):
-        own, stands = _within(answer, None, None), answers.standing(conn, project_dir, answer, user, metrics=metrics)
-        about = stands["about"] and Period(stands["about"][0].replace("year", "ytd"), stands["about"][1],
-                                           add_months(stands["about"][1], MONTHS_IN[stands["about"][0]]))
-        table, every = _table(conn, answer, metrics, user, project_dir, own, locale, openings.when(stands, locale))
-        return {"kind": "as_of", "as_of": stands["as_of"], "held": stands.get("held"), "period": about.to_dict() if about else None, "value": _total(conn, answer, metrics, user, own),
-                "picture": _picture(conn, answer, metrics, user, None, None, locale, project_dir),
-                "table": table, "every": every}
+        if last := stands_then(conn, project_dir, answer, p):
+            with as_it_stood.on(project_dir, last):
+                return {**_standing(conn, project_dir, answer, metrics, user, locale, last), "as_of": last, "period_end": True}
+        return _standing(conn, project_dir, answer, metrics, user, locale)
     unit = _unit(conn, answer, metrics, user, p.end)
     out: dict[str, Any] = {"kind": "period", "by_week": unit == "week"}
     if unit != "week" and not (aligned(p.start, unit) and aligned(p.end, unit)):
@@ -411,13 +425,71 @@ def _figures(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p
         return out
     metric = metrics.get(str((answer["spec"].get("metrics") or [""])[0]))
     out["stands"] = pictures.stands_at(answer, metric, add_months(min(p.end, covered), -1), "month")
-    out["changes"] = _changes(conn, answer, metrics, user, p, out["value"], points[0][0].replace(day=1), covered)
+    out["budget"] = _against_budget(conn, answer, metrics, user, bounds, out["value"], locale)
+    # How far one month was from its budget says nothing of how far another is.
+    out["changes"] = [] if (out["budget"] or {}).get("deviates") else _changes(
+        conn, answer, metrics, user, p, out["value"], points[0][0].replace(day=1), covered)
     out["picture"] = _picture(conn, answer, metrics, user, p, out.get("chart"), locale, project_dir)
     out["table"], out["every"] = _table(conn, answer, metrics, user, project_dir, bounds, locale, say_span(p.start, p.end, locale), out["changes"])
-    out["budget"] = _against_budget(conn, answer, metrics, user, bounds, out["value"])
     if isinstance(loaded, _dt.datetime):
         out["loaded_early"] = loaded.date() < p.end
     return out
+
+
+def _checked_then(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, day: _dt.date, locale: str) -> dict:
+    """The checks of a number taken at the end of an earlier day: the answer's own controls, read as things stood then, and
+    what the customers owe against their account in the ledger."""
+    from havn.engine.wizard import hidden
+    from havn.engine.wizard.copy import pick, t
+    from havn.engine.wizard.figures import say_period
+
+    out, when = [], say_period(day, "day", locale)
+
+    def add(cid: str, label: str, left: Any, right: Any) -> None:
+        left, right = rounded(left or 0, 2), rounded(right or 0, 2)
+        same = abs(left - right) <= Decimal("0.01")
+        shown = {"value": _fmt(right, locale)} if same else {"left": _fmt(left, locale), "right": _fmt(right, locale), "difference": _fmt(left - right, locale)}
+        out.append({"id": cid, "label": f"{label} ({when})", "status": "pass" if same else "fail",
+                    "detail": t("check.control_pass" if same else "check.warn_both", locale, **shown)})
+
+    with as_it_stood.on(project_dir, day):
+        for control in answer.get("controls") or []:
+            name = str(control.get("metric") or answer["spec"]["metrics"][0])
+            if control.get("of") or name not in answer["spec"]["metrics"]:
+                continue
+            one = {**answer, "spec": {**answer["spec"], "metrics": [name], "order_by": []}}
+            got = answers.read_rows(conn, str(control["sql"]), user)["rows"]
+            add(f"control_{control.get('id')}", pick(control.get("label"), locale) or str(control.get("id")),
+                _total(conn, one, metrics, user, _within(answer, None, None)), got[0][0] if got else None)
+        if as_it_stood.owes(project_dir, answer):
+            left, right = as_it_stood.owed(conn, day)
+            add("ledger_owed", t("check.ledger_owed", locale), left, right)
+    if answers.is_limited(conn, project_dir, answers.relations_behind(answer), user) or hidden.of_answer(conn, project_dir, answer, {}):
+        out = [{k: c[k] for k in ("id", "label", "status")} for c in out]
+    return {"checks": out, "checked_at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")}
+
+
+def stands_then(conn, project_dir: Path, answer: dict, p: Period) -> _dt.date | None:
+    """The last day of ``p``, for an answer about a moment that a report takes then, else None."""
+    last = p.end - _dt.timedelta(days=1)
+    # A period that is not over has no end to stand at yet.
+    return last if last < workspace_today(None) and as_it_stood.follows(conn, project_dir, answer) else None
+
+
+def opens(answer: dict, section: dict, p: Period) -> dict | None:
+    """What a reader who presses a number in the section is shown the rows of, see ``ReportSection.drill`` on the page."""
+    drill, grain = answer.get("drill") or {}, answer["spec"].get("grain")
+    if not drill.get("sql") or section.get("problem") or section["kind"] == "tile":
+        return None
+    p, params = period_of(section, p), [str(x) for x in drill.get("params") or []]
+
+    def begins(start: _dt.date, end: _dt.date) -> str | None:
+        """The first day of the one step of the answer from ``start`` to ``end``: its rows are asked for a step at a time."""
+        return start.isoformat() if grain in ("month", "quarter", "year") and aligned(start, grain) and add_months(start, MONTHS_IN[grain]) == end else None
+
+    was = {f"was_{c['kind']}": begins(_day(c["period"]["start"]), _day(c["period"]["end"])) for c in section.get("changes") or []}
+    return {"params": params, "opens": answers.opens(answer), "period": begins(p.start, p.end),
+            "was": {name: day for name, day in was.items() if day and "period" in params}}
 
 
 def _named(answer: dict) -> Period | None:
@@ -441,9 +513,8 @@ def section(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p:
     from havn.engine.dashboards.look import of_answer
     from havn.engine.masking_rewriter import MaskedColumnAccessError
     from havn.engine.wizard.copy import pick
-    from havn.engine.wizard.flows.new_question import _json_value, _plain
     from havn.engine.wizard import money
-    from havn.engine.wizard.plan import caveat_now, column_labels, scope
+    from havn.engine.wizard.plan import caveat_now, column_labels, scope, summary_of
 
     loaded, own = loaded_at(conn, project_dir, answer), _named(answer)
     p, own = own or p, own if own and own != p else None
@@ -452,13 +523,13 @@ def section(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p:
     out: dict[str, Any] = {
         "slug": answer["slug"], "title": pick(answer.get("title"), locale), "metric": metric,
         "label": column_labels(answer, locale).get(metric.lower()), "unit": counts,
-        "caveat": caveat_now(conn, answer, metrics, user, locale, p.start, p.end), "about": report_layout.in_short(pick(answer.get("summary"), locale)),
+        "caveat": caveat_now(conn, answer, metrics, user, locale, p.start, p.end), "about": report_layout.in_short(summary_of(answer, locale)),
         "asks_which": pictures.asks_which(answer), "called": money.named(pictures.called(answer, locale, metrics) or "", counts) or None,
         "among": scope(answer, locale),
         "kind": "period" if answer["spec"].get("grain") else "as_of",
         "value": None, "changes": [], "chart": None, "picture": None, "look": money.look(of_answer(answer), answer, metrics, locale), "table": None, "problem": None,
         "every": None, "budget": None,
-        "data_until": None, "as_of": None, "stands": None, "held": None, "period": own.to_dict() if own else None,
+        "data_until": None, "as_of": None, "stands": None, "held": None, "held_before": None, "period": own.to_dict() if own else None,
         "loaded_early": False, "later": None, "by_week": False, "limited": False, "checks": [], "checked_at": None,
         "loaded_at": _stamp(loaded), "built_at": _stamp(built_at(conn, answer)),
         "relations": sorted(answers.relations_behind(answer)),
@@ -475,19 +546,29 @@ def section(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p:
         out["problem"] = "failed"
     if out["problem"] is None:
         try:
+            if out.get("period_end"):
+                out.update(_checked_then(conn, project_dir, answer, metrics, user, out["as_of"], locale))
+                return _finished(out)
             stored = current_checks(conn, project_dir, answer, metrics)
             out["checks"] = answers.shown_checks(conn, project_dir, stored.get("checks") or [], answer, user, locale,
                                                  p.start if out["kind"] == "period" else None)
             out["checked_at"] = stored.get("checked_at")
         except Exception:  # noqa: BLE001 - no checks are shown, and the report says that it was not checked
             logger.warning("Answer %s could not be checked for a report", answer["slug"], exc_info=True)
+    return _finished(out)
+
+
+def _finished(out: dict) -> dict:
+    """A section with plain values in it, as it is stored and sent."""
+    from havn.engine.wizard.flows.new_question import _json_value, _plain
+
     if out["chart"]:
         out["chart"]["points"] = [[_json_value(d), _json_value(v)] for d, v in out["chart"]["points"]]
     out["picture"] = _plain(out["picture"])
     for change in out["changes"]:
         change.update({k: _json_value(change[k]) for k in ("value", "difference")})
     return {**out, "value": _json_value(out["value"]), "data_until": _json_value(out["data_until"]),
-            "as_of": _json_value(out["as_of"]), "stands": _json_value(out["stands"]), "held": out["held"] and [_json_value(d) for d in out["held"]]}
+            "as_of": _json_value(out["as_of"]), "stands": _json_value(out["stands"]), **{k: out[k] and [_json_value(d) for d in out[k]] for k in ("held", "held_before")}}
 
 
 # ---------------------------------------------------------------------------
@@ -580,6 +661,12 @@ def digest(shown: dict) -> str:
     return hashlib.sha256(json.dumps([shown["period"], kept], sort_keys=True, default=str).encode()).hexdigest()[:32]
 
 
+def revised(versions: list[dict], version: int | None = None) -> dict | None:
+    """Which version of a report it is and when the first was prepared, for one that was prepared more than once."""
+    number = version or max((v["version"] for v in versions), default=1)
+    return {"number": number, "first": min(versions, key=lambda v: v["version"])["prepared_at"]} if number > 1 and versions else None
+
+
 def newer_data(conn, project_dir: Path, report: dict) -> bool:
     """Whether a model behind a ready report was built after it was prepared."""
     prepared = _dt.datetime.fromisoformat(report["prepared_at"])
@@ -611,8 +698,14 @@ def public_section(s: dict, *, hide: bool = False) -> dict:
     if hide:
         return {"slug": s["slug"], "title": s["title"], "problem": "withheld", "checks": [], "comment": "",
                 "limited": False}
-    gone = ("relations", "named", "columns_read", "every", "table_off", *(("table",) if s.get("table_off") else ()))
-    return {k: v for k, v in s.items() if k not in gone}
+    gone = ("relations", "named", "columns_read", "every", "table_off", "columns_off", *(("table",) if s.get("table_off") else ()))
+    out = {k: v for k, v in s.items() if k not in gone}
+    if out.get("table") and s.get("columns_off"):
+        kept = [i for i, c in enumerate(out["table"]["columns"]) if c["name"] not in s["columns_off"]]
+        out["table"] = {**out["table"], "columns": [out["table"]["columns"][i] for i in kept], "rows": [[r[i] for i in kept] for r in out["table"]["rows"]]}
+    if s.get("figure_off") and not s.get("changes") and not s.get("budget"):
+        out["value"] = None
+    return out
 
 
 def name_pattern(names) -> re.Pattern[str]:
@@ -701,14 +794,21 @@ def masked_for_link(conn, project_dir: Path, s: dict, metrics: dict, names_shown
                            "rows": [["***" if i in at and v is not None else v for i, v in enumerate(r)] for r in table["rows"]]}}
 
 
-def offered_answers(project_dir: Path, locale: str) -> list[dict]:
+def offered_answers(project_dir: Path, locale: str, conn=None) -> list[dict]:
     """The saved answers in the order a new report has them, with the ones already ticked.
 
     Totals per period come first, then the ones split by something, then the
     ones that stand as of a date. An answer whose checks failed is offered
-    without a tick.
+    without a tick. ``stands`` is ``end`` for one without a period that is
+    taken at the end of the report's, and ``own`` for one whose name has a day.
     """
+    from havn.engine.wizard import fixed_dates
     from havn.engine.wizard.copy import pick
+
+    def stands(a: dict) -> str:
+        if fixed_dates.names_a_time(*fixed_dates.asked_in(a)):
+            return "own"
+        return "end" if conn is not None and as_it_stood.follows(conn, project_dir, a) else "now"
 
     out = []
     for a in answers.list_answers(project_dir):
@@ -716,6 +816,7 @@ def offered_answers(project_dir: Path, locale: str) -> list[dict]:
         stored = answers.load_checks(project_dir, a["slug"]).get("checks") or []
         out.append({"slug": a["slug"], "title": pick(a.get("title"), locale),
                     "kind": "period" if spec.get("grain") else "as_of", "split": bool(spec.get("dimensions")),
+                    **({} if spec.get("grain") else {"stands": stands(a)}),
                     "failed": any(c.get("status") == "fail" for c in stored)})
     out.sort(key=lambda a: (a["kind"] == "as_of", a["split"]))
     for a in out:

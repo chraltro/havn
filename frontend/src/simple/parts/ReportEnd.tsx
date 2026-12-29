@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useCopy } from "../context";
-import { moment } from "../format";
+import { moment, monthsIn } from "../format";
 import type { ReportContent, ReportSection } from "../types";
 import ChecksList from "./ChecksList";
 import DataTable from "./DataTable";
@@ -40,9 +40,16 @@ function About({ report, ready }: { report: ReportContent; ready: boolean }) {
     lines.push(first === last ? t("report.loaded", { when: first }) : t("report.loaded_between", { first, last }));
   }
   if (!loaded.length && built.length) lines.push(t("report.built", { when: moment(locale, built[0]) }));
-  if (checked.length) lines.push(t("report.checks_whole", { when: moment(locale, checked[0]) }));
+  if (checked.length) {
+    // One time for all of them, or which part was checked when.
+    const at = [...new Set(checked.map((x) => moment(locale, x)))];
+    const parts = (when: string) => sections.flatMap((s, i) => (s.checked_at && moment(locale, s.checked_at) === when ? [String(i + 1)] : []));
+    const and = (all: string[]) => (all.length < 2 ? all.join("") : t("list.and", { first: all.slice(0, -1).join(", "), last: all[all.length - 1] }));
+    lines.push(t("report.checks_whole", { when: at.length === 1 ? at[0] : and(at.map((when) => t("report.checked_part", { when, parts: and(parts(when)) }))) }));
+  }
   // Whether there is a budget is known for reports made since they have one.
   if (sections.some((s) => s.budget !== undefined) && !sections.some((s) => s.budget)) lines.push(t("report.no_budget"));
+  if (ready && report.later) lines.push(t("report.later", { months: monthsIn(locale, report.later) }));
   const said = lines.filter(Boolean);
   if (!said.length) return null;
   return (
@@ -75,7 +82,7 @@ export default function ReportEnd({ report, ready, nameOf }: { report: ReportCon
                 {numbers.map(({ section, name }) => (
                   <div key={section.slug} className="sv-appendix-part">
                     <h4>{name}</h4>
-                    <DataTable still printed table={section.numbers!} label={name} />
+                    <DataTable still printed amounts={section.look?.amounts} table={section.numbers!} label={name} />
                   </div>
                 ))}
               </div>

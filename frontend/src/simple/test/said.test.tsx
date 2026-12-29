@@ -1,13 +1,13 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { slotsOf } from "../../charts/style";
-import { between, cell } from "../format";
+import { cell, difference, follows } from "../format";
 import Shown from "../parts/Shown";
 import DataTable from "../parts/DataTable";
 import Heading from "../parts/Heading";
 import { saysPeriod } from "../parts/ReportBody";
 import { askedFirst } from "../parts/ResultView";
-import { movedAt, movedText } from "../summary";
+import { budgetText, headlineSentence, movedAt, movedText } from "../summary";
 import type { Headline, Table } from "../types";
 import { show } from "./helpers";
 
@@ -33,6 +33,19 @@ describe("what is said about a number", () => {
     expect(movedText("nb", head({ so_far: { day: null } }))).toBeNull();
   });
 
+  it("says what was planned, and does not hold a deviation against another one", () => {
+    const budget = { value: 1161000, difference: -264689.64, percent: -22.798, actual: 896310.36, label: "Salg", budget_label: "Budsjett" };
+    const apart = head({ value: -264689.64, budget: { ...budget, deviates: true } });
+    expect(plain(budgetText("nb", apart))).toBe("Salg: 896 310 kr. Budsjett: 1 161 000 kr. Avviket er \u221222,8 % av budsjettet.");
+    expect(movedText("nb", apart)).toBeNull();
+    const sold = head({ value: 896310.36, budget: { ...budget, deviates: false } });
+    expect(plain(budgetText("nb", sold))).toBe("Budsjett: 1 161 000 kr. Avvik: \u2212264 690 kr, \u221222,8 % av budsjettet.");
+    expect(movedText("nb", sold)).not.toBeNull();
+    // A page has it on a line of its own.
+    expect(headlineSentence("nb", apart, ["month", "amount"])).not.toContain("Budsjett");
+    expect(budgetText("nb", head({}))).toBeNull();
+  });
+
   it("holds the month that is pressed in a chart against its neighbours, and one that is running against nothing", () => {
     const points: [string, number | null][] = [["2025-08-01", 50], ["2026-07-01", 80], ["2026-08-01", 100], ["2026-10-01", 120], ["2099-01-01", 5], ["2099-02-01", 6]];
     const at = movedAt("nb", points, "month", "kr")!;
@@ -43,15 +56,22 @@ describe("what is said about a number", () => {
     expect(movedAt("nb", points, "day", "kr")).toBeUndefined();
   });
 
-  it("has the period that was asked for first in the table, and the rest as they were", () => {
-    expect(askedFirst(months, head({})).rows.map((r) => r[0])).toEqual(["2026-10-01", "2026-11-01", "2026-09-01", "2026-08-01"]);
+  it("has the rows of the period that was asked for first, and marks it in a series of periods", () => {
+    const two = { ...months, rows: months.rows.flatMap((r) => [r, r]), row_count: 8 };
+    expect(askedFirst(two, head({})).rows.map((r) => r[0]).filter((_, i) => i % 2 === 0)).toEqual(["2026-10-01", "2026-11-01", "2026-09-01", "2026-08-01"]);
+    expect(askedFirst(months, head({}))).toEqual({ ...months, marked: months.rows.find((r) => r[0] === "2026-10-01") });
     expect(askedFirst(months, head({ period: "2026-11-01" }))).toBe(months);
     expect(askedFirst(months, null)).toBe(months);
   });
 
-  it("changes by the difference between the numbers as they are shown", () => {
-    expect(between(-68698.16, -112887.6)).toBe(44190);
-    expect(between(34.474, 40.706)).toBe(-6.24);
+  it("changes by the true difference, rounded once", () => {
+    // 44 189,44 is 44 189, whatever the two rounded numbers beside it give.
+    const [now, then] = [-68698.16, -112887.6];
+    expect(plain(difference("nb", now - then, [now, then], "kr"))).toBe("+44 189");
+    expect(plain(difference("nb", now - then, [now, then], "kr", "ore"))).toBe("+44 189,44");
+    expect(follows(now, then, "kr")).toBe(false);
+    expect(follows(now, then, "kr", "ore")).toBe(true);
+    expect(plain(difference("nb", 34.474 - 40.706, [34.474, 40.706], "points"))).toBe("−6,2");
   });
 
   it("names a report's period only where its title does not", () => {

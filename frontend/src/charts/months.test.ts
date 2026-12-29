@@ -14,15 +14,15 @@ function named(n: number, band: number) {
 it("names every month where there is room, with the year under the first of each", () => {
   const { names, height } = named(12, 48);
   expect(names).toHaveLength(12);
-  expect(names.slice(0, 3)).toEqual(["des./2025", "jan./2026", "feb"]);
+  expect(names.slice(0, 3)).toEqual(["des/2025", "jan/2026", "feb"]);
   expect(height).toBeGreaterThan(named(12, 90).height);
-  expect(named(12, 90).names[1]).toBe("jan. 2026");
+  expect(named(12, 90).names[1]).toBe("jan 2026");
 });
 
 it("names the first and the last when some have to go", () => {
   for (const [n, band] of [[12, 27], [13, 24], [24, 20], [24, 13], [36, 10]]) {
     const { names } = named(n, band);
-    expect(names[0]).toMatch(/^des\..2025$/);
+    expect(names[0]).toMatch(/^des.2025$/);
     expect(names.length).toBeLessThan(n + 1);
     expect(names[names.length - 1]).toMatch(new RegExp(`^${tickText("nb", months(n)[n - 1], "month", months(n)[n - 2])}`));
   }

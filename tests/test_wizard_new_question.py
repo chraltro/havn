@@ -338,8 +338,8 @@ class TestBuilt:
             assert props["headline"]["unit"] == "kr"
             customer = {"customer_name": props["table"]["rows"][0][0]}
             drill = c.get(f"/api/wizard/sessions/{body['session']['id']}/drill", params=customer).json()
-            # A column the plan did not name falls back to its own name in the client.
-            assert [col.get("label") for col in drill["columns"]] == ["Invoice", None]
+            # The rows behind say it with the words of the answer, also where the drill has not named the column.
+            assert [col.get("label") for col in drill["columns"]] == ["Invoice", "Bought for"]
             step_to(c, body, "confirm", expect="question_done")
 
             saved = c.get("/api/simple/answers/revenue-per-customer").json()

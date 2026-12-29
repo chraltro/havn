@@ -88,7 +88,7 @@ def test_several_numbers_over_time_share_a_panel_when_they_are_alike(shop):
 def test_a_percentage_gets_a_panel_of_its_own(shop):
     got = head(shop, ["result", "margin_percent", "orders"], grain="month", labels={"en": {"margin_percent": "Margin"}})
     marks = [(s["panel"], s["unit"], s["mark"], s["label"]) for s in got["picture"]["series"]]
-    assert marks == [(0, None, "column", "Result"), (1, "%", "line", "Margin"), (2, None, "column", "Orders")]
+    assert marks == [(0, None, "column", "Result"), (1, "%", "line", "Margin"), (2, "", "column", "Orders")]
 
 
 @pytest.mark.parametrize("kind,marks", [("line", ["line", "line"]), ("combo", ["column", "line"]), ("stacked", ["stack", "stack"])])
@@ -257,6 +257,12 @@ def test_the_number_a_name_is_sorted_by_is_not_shown(shop):
     plan = {"answer": {"spec": {"dimensions": ["place", "grp"]}}, "files": [{"path": "transform/gold/x.sql", "content": (
         "@config materialized=table, schema=gold\nSELECT name AS place, CASE WHEN n < 4 THEN '1 Topp 3' ELSE '2 Andre' END AS grp FROM silver.x")}]}
     assert numbered.in_plan(plan) == ["grp"]
+    # Groups in a list of their own.
+    plan["files"][0]["content"] = ("@config materialized=table, schema=silver\nSELECT v.grp, v.first FROM (VALUES "
+                                   "(1, '1 Varekostnad', 4300), (1, '1 Varekostnad', 6100), (2, '2 Personal', 5000)) AS v (nr, grp, first)")
+    assert numbered.in_plan(plan) == ["grp"]
+    plan["files"][0]["content"] = plan["files"][0]["content"].replace("2 Personal", "Personal")
+    assert numbered.in_plan(plan) == []
 
 
 def test_a_group_with_a_colour_is_in_the_chart(shop):

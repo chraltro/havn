@@ -582,9 +582,9 @@ describe("result", () => {
     const table = screen.getByRole("region", { name: "Hva som endret tallet" });
     const rows = within(table).getAllByRole("row").map((r) => r.textContent!.replace(/[\u00a0\u202f]/g, " "));
     expect(rows[0]).toBe("Del av tallet" + "september 2026" + "oktober 2026" + "Virkning, prosentpoeng");
-    expect(rows[1]).toBe("Salgsinntekt" + "1 000 000" + "1 300 000" + "+5,10");
-    expect(rows[2]).toContain("−0,17");
-    expect(rows[3]).toBe("Endring i alt" + "+4,93");
+    expect(rows[1]).toBe("Salgsinntekt" + "1 000 000" + "1 300 000" + "+5,1");
+    expect(rows[2]).toContain("−0,2");
+    expect(rows[3]).toBe("Endring i alt" + "+4,9");
   });
 
   it("lists which group moved the number, and names it at the figure", () => {
@@ -607,14 +607,14 @@ describe("result", () => {
       },
     });
     open(step);
-    expect(screen.getByText(/Størst utslag ga Elektroverktøy, der tallet gikk fra 30,89.% til 3,93.%\. Det som trakk mest der, var: Rabatt\./))
+    expect(screen.getByText(/Størst utslag ga Elektroverktøy, der tallet gikk fra 30,9.% til 3,9.%\. Det som trakk mest der, var: Rabatt\./))
       .toBeInTheDocument();
     const table = screen.getByRole("region", { name: "Endringen per varegruppe" });
     const rows = within(table).getAllByRole("row").map((r) => r.textContent!.replace(/[\u00a0\u202f]/g, " "));
-    expect(rows[1]).toBe("Elektroverktøy" + "30,89 %" + "3,93 %" + "−8,65");
-    expect(rows[2]).toMatch(/12,00 %\+0,04$/);
-    expect(rows[3]).toBe("3 til" + "−0,30");
-    expect(rows[4]).toBe("Endring i alt" + "−8,91");
+    expect(rows[1]).toBe("Elektroverktøy" + "30,9 %" + "3,9 %" + "−8,7");
+    expect(rows[2]).toMatch(/12,0 %0,0$/);
+    expect(rows[3]).toBe("3 til" + "−0,3");
+    expect(rows[4]).toBe("Endring i alt" + "−8,9");
     expect(screen.getByText(/Delene er målt mot «Salg før rabatt»/)).toBeInTheDocument();
   });
 

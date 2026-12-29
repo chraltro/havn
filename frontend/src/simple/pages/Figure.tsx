@@ -19,6 +19,9 @@ import { useLoad } from "./useLoad";
 /** Names shown before the rest are asked for: a page that is all checkboxes hides what they are for. */
 const FIRST_NAMES = 12;
 
+/** A number no saved answer has, such as one of a question that was left. */
+const isLeft = (n: NumberChoice) => !n.used_in && !n.group;
+
 /** The numbers in words, in the order of the words. Two with the same word are told apart by the answer they were last used in. */
 export function worded(numbers: NumberChoice[], locale: Locale): NumberChoice[] {
   const named = numbers.map((n) => ({
@@ -30,7 +33,8 @@ export function worded(numbers: NumberChoice[], locale: Locale): NumberChoice[] 
   for (const n of named) times.set(n.label, (times.get(n.label) ?? 0) + 1);
   return named
     .map((n) => ({ ...n, listed: times.get(n.label)! > 1 && n.used_in ? `${n.label} (${n.used_in})` : n.label }))
-    .sort((a, b) => a.listed.localeCompare(b.listed, locale));
+    // What no saved answer has stands last.
+    .sort((a, b) => Number(isLeft(a)) - Number(isLeft(b)) || a.listed.localeCompare(b.listed, locale));
 }
 
 const options = (numbers: NumberChoice[]) =>
@@ -67,6 +71,7 @@ export default function Figure({ to }: { to: string | null }) {
   const run = useRef(0);
 
   const known = useMemo(() => worded(data?.numbers ?? [], locale), [data, locale]);
+  const left = known.filter(isLeft);
   const numbers = useMemo(() => [...known, ...(fields ?? []).map((n) => ({ ...n, label: n.label!, listed: n.label! }))], [known, fields]);
   const groups = [...new Set((fields ?? []).map((n) => n.group!))];
   const more = useCallback(async () => {
@@ -166,9 +171,10 @@ export default function Figure({ to }: { to: string | null }) {
         <label htmlFor="sv-number">{t("figure.number")}</label>
         {number.used_in && <p className="sv-small">{t("figure.used_in", { title: number.used_in })}</p>}
         <select id="sv-number" value={number.metric} onChange={(e) => choose(e.target.value)}>
-          {groups.length ? (
+          {groups.length || (left.length > 0 && left.length < known.length) ? (
             <>
-              {known.length > 0 && <optgroup label={t("figure.known")}>{options(known)}</optgroup>}
+              {known.length > left.length && <optgroup label={t("figure.known")}>{options(known.filter((n) => !isLeft(n)))}</optgroup>}
+              {left.length > 0 && <optgroup label={t("figure.left")}>{options(left)}</optgroup>}
               {groups.map((g) => (
                 <optgroup key={g} label={g}>
                   {options(numbers.filter((n) => n.group === g))}

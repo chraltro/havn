@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import FocusTrap from "../../FocusTrap";
 import { useCopy, useEngineerLink } from "../context";
-import { amount, cell, decimals, when, whole } from "../format";
+import { amount, cell, decimals, isNumeric, when, whole } from "../format";
 import { columnLabel } from "../strings";
 import type { Drill, DrillParams, Locale } from "../types";
 import { useBackCloses } from "../useBackCloses";
@@ -37,7 +37,7 @@ function without(table: Drill, names: string[]): Drill {
   return { ...table, columns: keep.map((i) => table.columns[i]), rows: table.rows.map((r) => keep.map((i) => r[i])) };
 }
 
-/** The columns with one value on every row say it once, over the table: `[the table without them, "label: value" of each]`. */
+/** The columns with one value on every row say it once, and one of nothing but zeros is another number's and says nothing, over the table: `[the table without them, "label: value" of each]`. */
 function once(locale: Locale, table: Drill): [Drill, string] {
   const at = table.columns.map((c, i) => {
     const first = table.rows[0]?.[i];
@@ -45,7 +45,7 @@ function once(locale: Locale, table: Drill): [Drill, string] {
   });
   // Something has to be left to tell the rows apart by.
   if (!at.includes(true) || at.filter((same) => !same).length < 2) return [table, ""];
-  const said = table.columns.flatMap((c, i) => (at[i] ? [`${columnLabel(locale, c.name, c.label)}: ${cell(locale, table.rows[0][i], c)}`] : []));
+  const said = table.columns.flatMap((c, i) => (at[i] && !(isNumeric(c.type) && Number(table.rows[0][i]) === 0) ? [`${columnLabel(locale, c.name, c.label)}: ${cell(locale, table.rows[0][i], c)}`] : []));
   return [without(table, table.columns.filter((_, i) => at[i]).map((c) => c.name)), said.join(", ")];
 }
 
@@ -105,13 +105,14 @@ export default function DrillPanel({ at, load, onClose }: Props) {
   const [cents, setCents] = useState(false);
   // In full only where the difference would not be seen otherwise, or on request.
   const sum = got?.aggregate_value ?? null;
-  const same = sum !== null && Math.abs(sum - at.value) < 0.005;
+  // A share that was rounded in its own table is the same as the one the rows give when both are written alike.
+  const same = sum !== null && (Math.abs(sum - at.value) < 0.005 || (at.places !== 0 && amount(locale, sum, at.type, at.places) === amount(locale, at.value, at.type, at.places)));
   const places = cents || (sum !== null && !same) ? decimals([at.value], at.type) : at.places;
   const shown = amount(locale, at.value, at.type, places);
   const name = t("drill.of", { value: shown });
   const less = !!got?.parts?.some((p) => p.value < 0);
   const [table, everywhere] = got ? once(locale, without(got, Object.keys(at.params))) : [null, ""];
-  const adds = sum !== null && (
+  const adds = sum !== null && !(got?.saved && same) && (
     <p className="sv-line">
       <Mark tone={same ? "pass" : "fail"} />
       <span>{t(same ? "drill.sum_same" : "drill.sum_differs", { value: amount(locale, sum, at.type, places), shown })}</span>
@@ -143,7 +144,19 @@ export default function DrillPanel({ at, load, onClose }: Props) {
           <Waiting label={t("drill.loading")} />
         ) : (
           <>
+            {got.saved && (
+              <p className="sv-line sv-note">
+                <Mark tone="warn" />
+                <span>{t("drill.saved")}</span>
+              </p>
+            )}
             {!same && adds}
+            {got.repeated && (
+              <p className="sv-line sv-note">
+                <Mark tone="warn" />
+                <span>{got.repeated}</span>
+              </p>
+            )}
             {got.sold && <p className="sv-lead">{got.sold}</p>}
             {got.opening && <p>{got.opening.text}</p>}
             {got.ages && <p>{got.ages}</p>}
@@ -181,7 +194,7 @@ export default function DrillPanel({ at, load, onClose }: Props) {
             <Download
               title={[name, at.where].filter(Boolean).join(", ")}
               table={without(got, Object.keys(at.params))}
-              about={[got.opening?.text, got.ages]}
+              about={[got.saved ? t("drill.saved") : null, got.repeated, got.opening?.text, got.ages]}
               all={async () => without(await every(), Object.keys(at.params))}
             />
             {got.chain.length > 0 && (

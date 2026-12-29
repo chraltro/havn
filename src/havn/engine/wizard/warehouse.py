@@ -76,6 +76,13 @@ def columns_in(conn, schemas: tuple[str, ...]) -> dict[tuple[str, str], list[str
     return out
 
 
+def every_column(conn) -> list[tuple[str, str, str, str]]:
+    """``(schema, table, column, type)`` of every table and view, in the order the columns stand."""
+    return conn.execute(
+        "SELECT schema_name, table_name, column_name, data_type FROM duckdb_columns() WHERE NOT internal AND database_name = current_database() "
+        "ORDER BY schema_name, table_name, column_index").fetchall()
+
+
 def relations(conn) -> set[str]:
     """``schema.table`` of every table and view that holds the workspace's data: not havn's own, not the catalog."""
     return {f"{schema}.{table}" for schema, table in conn.execute(

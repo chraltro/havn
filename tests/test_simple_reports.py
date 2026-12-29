@@ -13,7 +13,7 @@ from havn.engine.masking import create_policy
 from tests.test_simple_api import SLUG, h, serve, world  # noqa: F401 - fixture
 
 MONTH = "month:2026-11"
-KEYS_SHARED = {"logo", "title", "company", "period", "summary", "locale", "later", "refresh_failed", "sections", "prepared_at", "expires_at", "kind", "starred",
+KEYS_SHARED = {"logo", "title", "company", "period", "summary", "locale", "later", "ore", "revised", "refresh_failed", "sections", "prepared_at", "expires_at", "kind", "starred",
                "appendix", "author", "wrote", "samples"}
 
 
@@ -115,7 +115,7 @@ def test_a_report_says_which_later_months_there_are_figures_for(c, team):
 
 def test_what_cannot_be_asked_for(c, team):
     ed = h(team, "ed")
-    for body in ({"period": "month:2199-01"}, {"period": "week:2026-01"}, {"answers": []}, {"answers": ["../x"]},
+    for body in ({"period": "month:2199-01"}, {"period": "week:2026-01"}, {"answers": ["../x"]},
                  {"answers": ["nope"]}, {"title": "x" * 121}):
         r = c.post("/api/simple/reports", json={"period": MONTH, "answers": [SLUG], **body}, headers=ed)
         assert r.status_code in (400, 422), body
@@ -204,6 +204,8 @@ def test_a_link_shows_the_frozen_report_without_a_login(c, team):
     (shown,), (own,) = r.json()["sections"], ready["sections"]
     # The names were turned off for the model, and are masked outside the simple view.
     changed = ("table", "picture", "look", "numbers")
+    # Whoever has the link has no login to read the rows behind a number with.
+    assert own.pop("drill") and "drill" not in shown
     assert {k: v for k, v in shown.items() if k not in changed} == {k: v for k, v in own.items() if k not in changed}
     names = [row[0] for row in own["table"]["rows"]]
     assert names[0] in json.dumps(own["picture"], ensure_ascii=False), "the chart has the names too"

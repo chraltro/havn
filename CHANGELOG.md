@@ -6,6 +6,28 @@ All notable changes to havn are documented in this file.
 
 ### Added
 
+- **Press a number in a report to see what it is made of.** In a draft and in a
+  report that is ready, a figure and every amount in a table open the rows
+  behind it, as they stood at the end of the period. Columns can be sorted while
+  reading, without changing the report or the paper. This holds for people who
+  are signed in, not for links.
+- **What was owed on a date in the past.** A report for October has what
+  customers owed and what was overdue on 31 October, worked out from the ledger
+  and the invoices, and the total is held against the balance of the ledger.
+  Under **Our rules** you choose whether a payment counts against the invoice it
+  was posted on or against the oldest first. A change is said under the numbers
+  it moves.
+- **Choose what a part of a report shows.** Under **Customize** the figure, the
+  comparison, the note, the chart, the table and each of its columns can be
+  taken away one by one. "All rows on paper" is its own tick. Another is for
+  every amount in the report with two decimals.
+- **A report with nothing in it to begin with.** It can be made without the
+  language model and without answers, and be filled afterwards.
+- **What changed since last time.** A draft, an earlier version and "The numbers
+  are updated" on a dashboard say which figures moved, from what to what. A
+  report that was prepared again says which version it is, also behind a link.
+- **Lock the month from the report.** A draft about a month that is not locked
+  says so by **Prepare**, with a button that locks it.
 - **You decide how many names a chart shows.** A pie of eleven cities showed
   six and "Other", with no way to change it. That is still how it starts. In
   both views you can now choose any number or all of them, whether the others
@@ -446,6 +468,34 @@ All notable changes to havn are documented in this file.
 
 ### Fixed
 
+- **Whole kroner add up in one way everywhere.** A change was worked out from
+  exact amounts in one place and from rounded ones in another, so 1 in the last
+  digit could differ between a report, an answer, a dashboard and the paper.
+  Every amount is now rounded by itself, from the exact number, by the same rule
+  on the server and in the browser, and percentages have one decimal. Where a
+  sum differs from the lines above it by that, the table says so. **With
+  decimals** shows them all.
+- **Sentences beside a number said things that were not true.** "Of which
+  overdue" had a larger amount than the total, the oldest invoice of all stood
+  beside the largest customer, "7 others" were eight, and a rise was dated from
+  the wrong month. Each is now worked out from the rows on the page.
+- **The rows behind a number no longer use the number itself as proof.** An
+  answer that reads a finished table goes on down to the postings or the
+  invoices. Where that cannot be done, the panel says so. The same line twice on
+  one order is said under the number, and is not corrected.
+- **The same question twice gives the same number.** A new answer names the date
+  it goes by when another answer goes by another one, such as the date of the
+  order or of the invoice.
+- **Shares have a total.** A margin or a deviation in per cent has the one of all
+  the rows on the line with the sums, also in Excel, where sums are formulas and
+  the headings have filters.
+- **Subtotals that were asked for are there from the start**, the months of a
+  series keep their order with the one asked for in bold, and groups are shown
+  without the number they are sorted by.
+- **A check that failed and agrees now says what was done**, and a new name on a
+  source is used in the checks that were already made.
+- **Enter no longer saves an answer** when somebody types while no field is
+  chosen.
 - **Amounts such as `196 000,00` in a CSV file come in as numbers** in the engineer
   view too. A column that is text in the table already stays text.
 - **A number chosen for a new widget is added up.** Before, it was shown value by

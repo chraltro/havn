@@ -87,3 +87,20 @@ def aligned(day: _dt.date, unit: str) -> bool:
     if unit == "week":
         return day.weekday() == 0
     return day.day == 1 and (day.month - 1) % MONTHS_IN[unit] == 0
+
+
+#: What a column of dates says it holds, for the one date that could be the first day of a month, a quarter and a year.
+_NAMED = (("year", re.compile(r"(^|_)(year|aar|[åa]r)(_|$)", re.IGNORECASE)), ("quarter", re.compile(r"(^|_)(quarter|kvartal)(_|$)", re.IGNORECASE)))
+
+
+def stands_for(days: list[_dt.date], column: str | None = None) -> str:
+    """The longest stretch each of ``days`` can be the first day of, or ``day`` when they are dates of every kind.
+
+    1 October alone is the first day of a quarter too. It is taken for a month then, unless ``column`` is named after
+    something longer.
+    """
+    longest = next((u for u in ("year", "quarter", "month") if days and all(aligned(d, u) for d in days)), "day")
+    if longest in ("year", "quarter") and len(set(days)) == 1:
+        named = next((u for u, name in _NAMED if name.search(str(column or ""))), "month")
+        return named if aligned(days[0], named) else "month"
+    return longest

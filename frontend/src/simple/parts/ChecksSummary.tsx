@@ -24,12 +24,14 @@ interface Props {
   against?: string[];
   /** Said in place of the count: being checked now, or not checked since the last update. */
   state?: "running" | "stale" | null;
+  /** What did not agree first, and what was done, a line for each. */
+  mended?: string[];
   /** The page says itself what the checks do not test. */
   limits?: boolean;
 }
 
 /** One line about the checks. Whatever did not pass stands in the open above it. */
-export default function ChecksSummary({ checks: found, against = [], state, limits }: Props) {
+export default function ChecksSummary({ checks: found, against = [], state, mended = [], limits }: Props) {
   const { locale, t } = useCopy();
   const checks = worthSaying(found);
   if (!checks.length || state)
@@ -45,8 +47,15 @@ export default function ChecksSummary({ checks: found, against = [], state, limi
   return (
     <>
       {open.length > 0 && <ChecksList checks={open} />}
-      <Disclosure label={checksSummary(locale, checks, against)} words={{ open: t("checks.show"), close: t("checks.hide") }} back>
+      <Disclosure label={[checksSummary(locale, checks, against), mended.length > 0 && t("checks.mended")].filter(Boolean).join(" ")} words={{ open: t("checks.show"), close: t("checks.hide") }} back>
         <ChecksList checks={checks} />
+        {mended.length > 0 && (
+          <ul className="sv-moved sv-small">
+            {mended.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ul>
+        )}
         {!limits && <p className="sv-small">{t("checks.not_tested")}</p>}
       </Disclosure>
     </>

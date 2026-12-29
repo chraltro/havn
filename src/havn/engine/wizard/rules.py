@@ -11,12 +11,13 @@ from __future__ import annotations
 import os
 import re
 import uuid
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from havn.engine.wizard import house
+from havn.engine.wizard import as_it_stood, house
 
 _DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 MAX_WORDS, MAX_GROUPS = 40, 60
@@ -132,6 +133,16 @@ def for_model(project_dir: Path | None) -> str:
             f"in the drill too. Weekdays are numbered from there, \"1 {day}\".")
     lines += [f"- The group “{g['name']}” holds the accounts {g['accounts']} and no others." for g in rules["groups"]]
     return "\n".join(lines)
+
+
+def on_overdue(project_dir: Path | None, tables: Iterable[str]) -> str:
+    """How what is overdue is counted, for a plan where ``tables`` has the invoices. The ready answers follow it by themselves."""
+    if as_it_stood.INVOICES not in tables:
+        return ""
+    against = "the customer's oldest invoice first" if house.load(project_dir)["payments"] == "oldest" else "the invoice they were posted on"
+    return ("Unless the company has said otherwise, an invoice is overdue from the day after its due date: one that is due on the day itself "
+            f"is not overdue. Payments and credit notes are counted against {against}. What a customer has overdue is the sum of what is "
+            "unpaid on such invoices, never the balance less the invoices that are not yet due.")
 
 
 def other_weeks(project_dir: Path, locale: str) -> list[dict[str, str]]:

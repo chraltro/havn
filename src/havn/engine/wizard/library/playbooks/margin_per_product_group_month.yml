@@ -102,7 +102,7 @@ plan:
           - name: product_group_margin_percent
             description: Profit as a percentage of sales after discount
             model: gold.product_group_margin_by_month
-            measure: ROUND(100 * SUM(profit) / CASE WHEN SUM(sales) > 0 THEN SUM(sales) END, 1)
+            measure: 100 * SUM(profit) / CASE WHEN SUM(sales) > 0 THEN SUM(sales) END
             dimensions: [product_group]
             time_dimension: sales_month
   answer:

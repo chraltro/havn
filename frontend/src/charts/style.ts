@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { axisText, isSmall, number, valueText, type Locale } from "./format";
+import { places } from "./rounding";
 import type { ChartConfig } from "./types";
 
 /*
@@ -234,13 +235,13 @@ export const lossColor = (config: ChartConfig | null | undefined, v: number | nu
 
 /** A number in full, whatever is rounded or shortened elsewhere. */
 export const exactText = (locale: Locale, v: number, unit?: string | null): string =>
-  valueText(locale, v, unit, Number.isInteger(Math.round(v * 1e6) / 1e6) ? 0 : 2);
+  valueText(locale, v, unit, Number.isInteger(Math.round(v * 1e6) / 1e6) ? 0 : places([v], unit, "ore"));
 
 /** The numbers of a page that says how amounts are written. A percentage is not one of them. */
 export function amountsOf(locale: Locale, how: ChartConfig["amounts"], unit?: string | null, usual?: number): Numbers {
   const axis = (v: number, step?: number, top?: number) => axisText(locale, v, step, false, top);
-  const inFull = (v: number) => valueText(locale, v, unit, unit === "%" ? undefined : 2);
-  if (how === "ore" && unit !== "%") return { value: inFull, axis, exact: inFull };
+  const inFull = (v: number) => valueText(locale, v, unit, places([v], unit, "ore"));
+  if (how === "ore") return { value: inFull, axis, exact: inFull };
   if (how === "thousand" && unit !== "%")
     return {
       value: (v) => valueText(locale, v / 1000, null, Math.abs(v) >= 10_000 || !v ? 0 : 1),

@@ -1,7 +1,7 @@
 import type { Tile } from "../dashboards";
 import type { ChartConfig } from "../../charts/types";
 import type { Headline, Locale } from "../types";
-import { valueText } from "../../charts/format";
+import { measuredAs } from "../format";
 import { largest } from "../summary";
 
 /** What a card said when it was pressed. It goes with the page it opened, which may be about another period. */
@@ -33,7 +33,7 @@ export function pressedOf(locale: Locale, tile: Tile, at: string | null | undefi
   // The names on the tile are the ones on the page, unless they are of another time.
   const first = tile.opening?.rows[0];
   if (first) return { card: tile.answer, value: first.value, text: [`${first.label} ${first.text}`, tile.opening!.where].filter(Boolean).join(", ") };
-  const top = largest(locale, tile, (v) => valueText(locale, v, tile.unit));
+  const top = largest(locale, tile, measuredAs(locale, tile.look?.amounts, tile.unit));
   const value = tile.lead?.value ?? (tile.of?.kind === "listed" ? tile.of.value : tile.value);
   return top && { card: tile.answer, value, text: [`${top.text}${top.said.length ? `, ${top.said.join(", ")}` : ""}`, at].filter(Boolean).join(", ") };
 }

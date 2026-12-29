@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import DataTable from "../parts/DataTable";
+import { nameBeside } from "../rowsOf";
 import type { Table } from "../types";
 import { show } from "./helpers";
 
@@ -110,6 +111,23 @@ describe("a table", () => {
     await userEvent.selectOptions(screen.getByRole("combobox"), "Sum per gruppe");
     expect(lines()).toEqual(["5000|Personal|300|30", "5400|Personal|40|4", "Sum Personal||340|", "6300|Lokaler|100|10", "6340|Lokaler|20|2", "Sum Lokaler||120|"]);
     expect(sum()).toEqual(["Alle 4", "", "460", ""]);
+  });
+
+  it("has them from the start where the question asked for them, and one sum when somebody takes them away", async () => {
+    const accounts = {
+      columns: [{ name: "account", type: "VARCHAR", label: "Konto" }, { name: "name", type: "VARCHAR", label: "Navn" }, { name: "kind", type: "VARCHAR", label: "Gruppe" }, { name: "cost", type: "INTEGER", label: "Kostnad", adds: true }],
+      rows: [["5000", "Lønn", "Personal", 300], ["6300", "Husleie", "Lokaler", 100], ["5400", "Avgift", "Personal", 40], ["6340", "Strøm", "Lokaler", 20]],
+      row_count: 4,
+      truncated: false,
+      by: "kind",
+    };
+    const { container } = show(<DataTable table={accounts} label="Kostnader" />);
+    expect(container.querySelectorAll(".sv-subtotal")).toHaveLength(2);
+    await userEvent.selectOptions(screen.getByRole("combobox"), "Én sum");
+    expect(container.querySelectorAll(".sv-subtotal")).toHaveLength(0);
+    // The number of an account is said with its name.
+    expect(nameBeside("nb", accounts, accounts.rows[1], 0)).toBe("Husleie");
+    expect(nameBeside("nb", accounts, accounts.rows[1], 2)).toBe("");
   });
 
   it("shows the first ones of a report and has all of them on paper, with one sum", async () => {

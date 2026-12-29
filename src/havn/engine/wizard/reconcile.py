@@ -45,11 +45,13 @@ from __future__ import annotations
 import random
 import re
 import time
+from collections.abc import Callable
 from dataclasses import replace
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
-from havn.engine.wizard import by_period, due_dates
+from havn.engine.rounding import rounded
+from havn.engine.wizard import as_it_stood, by_period, due_dates
 
 if TYPE_CHECKING:
     from havn.engine.wizard.parts import SourceMap
@@ -143,7 +145,7 @@ def _fmt(value: Decimal | None, locale: str) -> str:
         return "null"
     # A count has no decimals to show; an amount keeps its two even when they are zero.
     whole = value.as_tuple().exponent == 0
-    text = f"{value:,}" if whole else f"{value.quantize(Decimal('0.01')):,}"
+    text = f"{value:,}" if whole else f"{rounded(value, 2):,}"
     if locale == "nb":
         text = text.replace(",", "\u00a0").replace(".", ",").replace("-", "\u2212")
     return text
@@ -181,7 +183,7 @@ def reconcile(conn, plan: dict, metrics: dict, *, seed: str, locale: str | None 
     Without a ``locale`` every text is ``{nb, en}``: checks are stored, and
     read later by someone who may use the other language.
     """
-    checks = _reconcile(conn, plan, metrics, seed, sources)
+    checks = _reconcile(as_it_stood.through(conn), plan, metrics, seed, sources)
     return checks if locale is None else in_locale(checks, locale)
 
 
@@ -498,7 +500,7 @@ def _empty_check(conn, metric, controls: list[dict], shown: list, named: dict, p
         values = {v.quantize(Decimal("0.0001")) for v in (_dec(s) for s in shown) if v is not None}
         if is_ratio(tree) and len(shown) >= 3 and len(values) == 1 and abs(next(iter(values))) in (0, 1, 100):
             detail = _t("check.always_same", name={lo: named[lo].get(metric.name.lower(), metric.name) for lo in LOCALES},
-                        value=_f(next(iter(values)).quantize(Decimal(1))), rows=len(shown))
+                        value=_f(rounded(next(iter(values)))), rows=len(shown))
             summary = "the metric has the same value, 0 or the whole, on every row"
     if detail is None:
         return []
@@ -911,3 +913,21 @@ def _drill_check(conn, columns, rows, spec, metric_name, drill, seed, label, alw
 def failures(checks: list[dict]) -> list[dict]:
     """What a repair call may see: id, status and the (already scrubbed) summary."""
     return [{"check": c["id"], "summary": c["summary"]} for c in checks if c["status"] == "fail"]
+
+
+def read_books(conn, sql: str, params: list | None = None) -> list[tuple]:
+    """The ledger and the invoices as they stood on a day, read as the system: totals to hold against each other, never shown as they are."""
+    return conn.execute(sql, params or []).fetchall()
+
+
+class Rewritten:
+    """A connection that sends every statement through ``change`` first."""
+
+    def __init__(self, conn, change: Callable[[str], str]) -> None:
+        self._conn, self._change = conn, change
+
+    def execute(self, sql: str, *params: Any):
+        return self._conn.execute(self._change(sql), *params)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._conn, name)

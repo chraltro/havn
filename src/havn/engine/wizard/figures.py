@@ -26,8 +26,10 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from typing import Any
+
+from havn.engine.rounding import places, rounded
 
 MONTHS = {
     "nb": ("januar", "februar", "mars", "april", "mai", "juni", "juli", "august", "september", "oktober", "november",
@@ -97,10 +99,9 @@ def say(value: Any, unit: str | None = None, locale: str = "nb", *, signed: bool
     """``value`` as a person writes it: whole from a thousand up, one decimal for a percentage."""
     if value is None or isinstance(value, bool):
         return None
-    v = value if isinstance(value, Decimal) else Decimal(str(value))
-    places = 0 if abs(v) >= 1000 or v == v.to_integral_value() else 1 if unit in ("%", "points") and abs(v) >= 1 else 2
-    v = v.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
-    text = f"{abs(v):,.{places}f}"
+    digits = places([value], unit)
+    v = rounded(value, digits)
+    text = f"{abs(v):,.{digits}f}"
     if locale == "nb":
         text = text.replace(",", " ").replace(".", ",")
     sign = "-" if v < 0 else "+" if signed and v > 0 else ""

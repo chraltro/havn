@@ -9,10 +9,13 @@ from __future__ import annotations
 import datetime as _dt
 import io
 import re
+from decimal import Decimal
 from typing import Any
 
+from havn.engine.rounding import exact
 from havn.engine.wizard.copy import t
 from havn.engine.wizard.figures import say_period, say_span
+from havn.engine.wizard.report_layout import of_chart
 
 
 def _date(value: Any) -> _dt.date:
@@ -24,9 +27,18 @@ def _of(period: dict, locale: str) -> str:
     return said[:1].upper() + said[1:]
 
 
+def _called(shown: dict) -> str:
+    """The title, with the period after it when it does not say it."""
+    period = _of(shown["period"], shown["locale"])
+    said = period.lower() if shown["locale"] == "nb" else period
+    return shown["title"] if period.lower() in shown["title"].lower() else f"{shown['title']}, {said}"
+
+
 def file_name(shown: dict) -> str:
     """The same words as the page is called by, without the signs a file system refuses."""
-    name = f"{shown['title']}, {_of(shown['period'], shown['locale']).lower()}, {shown['company']}"
+    title = shown["title"]
+    said = _called(shown) if shown["locale"] == "nb" or title == _called(shown) else f"{title}, {_of(shown['period'], shown['locale']).lower()}"
+    name = f"{said}, {shown['company']}"
     return " ".join(re.sub(r'[\\/:*?"<>|\x00-\x1f]', " ", name).split()).strip(". ")[:150] + ".xlsx"
 
 
@@ -37,10 +49,24 @@ def _table(table: dict | None, notes: list[str] | None, locale: str) -> list[lis
     kept = [(i, c) for i, c in enumerate(table["columns"]) if not c.get("hidden")]
     heads = [_word(c, locale) for _, c in kept]
     rows = [[_cell(row[i], c) for i, c in kept] for row in table["rows"]]
+    sums = _sums(table, kept, rows, locale)
     if notes:
         heads.append(t("report.file.comment", locale))
         rows = [[*row, note or None] for row, note in zip(rows, notes)]
-    return [heads, *rows] if kept else []
+    return [heads, *rows, *sums] if kept else []
+
+
+def _sums(table: dict, kept: list[tuple[int, dict]], rows: list[list], locale: str) -> list[list]:
+    """The row the page has under the table: the columns whose numbers add up, over all of the rows."""
+    from havn.files import SumAbove
+
+    if len(rows) < 2 or table.get("truncated") or not any(c.get("adds") for _, c in kept) or len(rows) < (table.get("row_count") or 0):
+        return []
+    out = [SumAbove(len(rows), sum((exact(row[j]) for row in rows if row[j] is not None), Decimal(0))) if c.get("adds") else c.get("total")
+           for j, (_, c) in enumerate(kept)]
+    if (free := next((j for j, x in enumerate(out) if x is None), None)) is not None:
+        out[free] = t("report.file.sum", locale)
+    return [out]
 
 
 def _word(column: dict, locale: str) -> str:
@@ -63,8 +89,7 @@ def workbook(shown: dict) -> bytes:
     from havn.files import write_xlsx
 
     locale = shown["locale"]
-    period = _of(shown["period"], locale)
-    head = [f"{shown['company']}. {shown['title']}, {period.lower() if locale == 'nb' else period}"]
+    head = [f"{shown['company']}. {_called(shown)}"]
     made = []
     if shown.get("prepared_at"):
         at = say_period(_date(shown["prepared_at"]), "day", locale)
@@ -81,8 +106,12 @@ def workbook(shown: dict) -> bytes:
         when = say_period(s.get("as_of"), "day", locale) if s.get("as_of") else _of(about, locale)
         against = [(_of(c["period"], locale), c) for c in s.get("changes") or []]
         if s.get("budget"):
+            if s["budget"].get("deviates"):
+                # The figure is the difference already: what it is the difference between stands beside it.
+                against.append((s["budget"].get("label"), {"value": s["budget"]["actual"]}))
             against.append((t("report.file.budget", locale), s["budget"]))
-        first = [f"{n}. {s['title']}", s.get("value"), s.get("unit"), when if s.get("value") is not None else None]
+        value = None if s.get("figure_off") else s.get("value")
+        first = [f"{n}. {s['title']}", value, s.get("unit"), when if value is not None else None]
         problem = s.get("problem") and t("report.file.no_figure", locale)
         for i, (name, c) in enumerate(against or [(None, {})]):
             rows.append([*(first if not i else [first[0], None, None, None]), name, c.get("value"), c.get("difference"), None if s.get("unit") == "%" else c.get("percent"),
@@ -92,8 +121,9 @@ def workbook(shown: dict) -> bytes:
             got = s["tile"]["result"]
             parts.append(_table({"columns": [{"name": c, "type": k} for c, k in zip(got["columns"], got["column_types"])], "rows": got["rows"]},
                                 None, locale))
-        elif s.get("numbers"):
-            parts.append(_table(s["numbers"], None, locale))
+        elif s.get("chart") or s.get("picture"):
+            # A file has them whether or not the paper has them at its end.
+            parts.append(_table(s.get("numbers") or of_chart(s, locale), None, locale))
         parts = [p for p in parts if p]
         if not parts:
             continue
@@ -111,7 +141,7 @@ def workbook(shown: dict) -> bytes:
             sheets[name] = ([t("report.file.part", locale), t("report.file.check", locale), t("report.file.result", locale), ""], checks)
             above[name] = head
     out = io.BytesIO()
-    write_xlsx(out, sheets, above=above)
+    write_xlsx(out, sheets, above=above, filters=True)
     return out.getvalue()
 
 

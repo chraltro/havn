@@ -52,6 +52,11 @@ describe("the first page", () => {
     expect(await screen.findByRole("heading", { name: "Få svar fra egne tall" })).toHaveFocus();
     expect(screen.getAllByRole("button", { name: "Koble til en datakilde" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Still et nytt spørsmål" })).toBeNull();
+    // Words that go nowhere are not a press of the button.
+    await user.keyboard("Hva solgte vi for?{Enter}");
+    expect(calls.some((c) => c.at.startsWith("POST"))).toBe(false);
+    document.querySelector("h1")!.blur();
+    document.querySelector("h1")!.focus();
     await user.keyboard("{Enter}");
     expect(await screen.findByRole("heading", { name: "Hvor ligger dataene?" })).toBeInTheDocument();
     expect(window.location.pathname).toBe(`/simple/new/${fixtures.choose_source.session.id}`);

@@ -14,8 +14,10 @@ import operator
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from decimal import ROUND_HALF_UP, Context, Decimal
+from decimal import Decimal
 from typing import Any
+
+from havn.engine.rounding import places, rounded
 
 # The light half of the colours in frontend/src/charts/charts.css, in the order they are given out.
 SERIES_COLORS = ["#17907a", "#d95a1a", "#257de0", "#a97a00", "#d8528f", "#4d8b12", "#7a4fd8", "#c93a3a"]
@@ -87,13 +89,10 @@ def number_in(v: Any) -> float | None:
     return n if math.isfinite(n) else None
 
 
-_WIDE = Context(prec=400)
-
-
 def _grouped(v: float, digits: int, locale: str, least: int | None = None) -> str:
     """``v`` with at most ``digits`` decimals and at least ``least``, the same number of them when it is left out."""
     # Halves away from zero, as the browser rounds them.
-    text = f"{Decimal(repr(float(v))).quantize(Decimal(1).scaleb(-digits), ROUND_HALF_UP, _WIDE):,.{digits}f}"
+    text = f"{rounded(float(v), digits):,.{digits}f}"
     if least is not None and digits > least:
         whole, _, rest = text.partition(".")
         rest = rest[:least] + rest[least:].rstrip("0")
@@ -124,7 +123,7 @@ def compact(v: float, locale: str, digits: int | None = None, most: int | None =
     while True:
         size = abs(v) / 1000**at
         kept = digits if digits is not None else most if most is not None else 0 if size >= 99.95 else 1 if size >= 9.995 else 2
-        if at == 4 or Decimal(repr(size)).quantize(Decimal(1).scaleb(-kept), ROUND_HALF_UP, _WIDE) < 1000:
+        if at == 4 or rounded(size, kept) < 1000:
             break
         at += 1
     return _grouped(math.copysign(size, v), kept, locale, digits if digits is not None else 0) + _UNITS[locale][at]
@@ -142,11 +141,8 @@ def _least(v: float, locale: str, digits: int = 2, power: bool | None = None) ->
 
 
 def decimals(values: list[float | None], unit: str | None = None) -> int:
-    """The decimals for numbers read together: none when one of them is a thousand or more. A percentage has one where one is enough."""
-    known = [v for v in values if v is not None]
-    if any(abs(v) >= 1000 for v in known) or all(map(_is_whole, known)):
-        return 0
-    return 1 if unit == "%" and all(_is_whole(v * 10) for v in known) else 2
+    """The decimals for numbers read together, see :mod:`havn.engine.rounding`."""
+    return places(values, unit)
 
 
 def value_text(v: float, locale: str, unit: str | None = None, digits: int | None = None) -> str:
@@ -186,7 +182,7 @@ def axis_text(v: float, step: float, locale: str, whole: bool = False, top: floa
 
 def percent_text(v: float, locale: str, among: list[float] | None = None) -> str:
     """A share. The ones in ``among`` are read together with it, and all have a decimal where one of them needs it."""
-    digits = int(any(n and abs(n) < 0.1 and (abs(n) < 0.0005 or not _is_whole(round(n * 100, 1))) for n in (among or [v])))
+    digits = int(any(n and abs(n) < 0.1 and (abs(n) < 0.0005 or not _is_whole(float(rounded(n * 100, 1)))) for n in (among or [v])))
     if 0 < v < 0.0005:
         return "<" + _grouped(0.1, 1, locale) + ("\u00a0%" if locale == "nb" else "%")
     return _grouped(v * 100, digits, locale) + ("\u00a0%" if locale == "nb" else "%")
@@ -1951,7 +1947,7 @@ def _progress(ax: Any, c: Input) -> None:
     y, thick = tall / 2, 10.0
     label = c.names(c.other[0])[0] if c.other else c.columns[column]
     # It is 100 % when it is there and 0 % when nothing is, and not a little before.
-    said = "<" + percent_text(0.01, c.locale) if 0 < share < 0.005 else percent_text(0.99 if 0.99 < share < 1 else round(share, 2), c.locale)
+    said = "<" + percent_text(0.01, c.locale) if 0 < share < 0.005 else percent_text(0.99 if 0.99 < share < 1 else float(rounded(share, 2)), c.locale)
     ax.text(0, y - 6, said, ha="left", va="bottom", fontsize=20, fontweight="bold", color=INK)
     beside = f"{c.value(value)} / {c.value(goal or 0)}"
     if len(beside) * c.text * 0.56 > wide * 0.6:

@@ -29,7 +29,7 @@ describe("format", () => {
   it("writes numbers the way each language does", () => {
     expect(plain(amount("nb", 1230111.78, "DECIMAL(38,2)"))).toBe("1 230 111,78");
     expect(amount("en", 1230111.78, "DECIMAL(38,2)")).toBe("1,230,111.78");
-    expect(amount("nb", 7.3, "DOUBLE")).toBe("7,30");
+    expect(amount("nb", 7.3, "DOUBLE")).toBe("7,3");
     expect(amount("nb", 7, "DOUBLE")).toBe("7");
     expect(plain(figure("nb", 1230111.78))).toBe("1 230 112");
     expect(figure("nb", 12.345)).toBe("12,35");
@@ -123,17 +123,17 @@ describe("the lines under a figure", () => {
     };
     const says = (c: Partial<typeof margin.comparison>, locale: "nb" | "en" = "nb") =>
       plain(headlineSentence(locale, { ...margin, comparison: { ...margin.comparison, ...c } as any }, []));
-    expect(says({})).toBe("Driftsmarginen falt ikke i oktober 2026. Tallet steg fra 79,61 % i september 2026 til 84,54 %.");
+    expect(says({})).toBe("Driftsmarginen falt ikke i oktober 2026. Tallet steg fra 79,6 % i september 2026 til 84,5 %.");
     expect(says({ name: "the operating margin" }, "en")).toBe(
-      "The operating margin did not fall in October 2026. It rose from 79.61% in September 2026 to 84.54%.",
+      "The operating margin did not fall in October 2026. It rose from 79.6% in September 2026 to 84.5%.",
     );
     expect(says({ change: 0, value: 79.61 })).toBe(
-      "Driftsmarginen falt ikke i oktober 2026. Tallet var 79,61 % i september 2026 også.",
+      "Driftsmarginen falt ikke i oktober 2026. Tallet var 79,6 % i september 2026 også.",
     );
     expect(says({ assumed: "up", holds: true })).toBe(
-      "Driftsmarginen steg fra 79,61 % i september 2026 til 84,54 % i oktober 2026.",
+      "Driftsmarginen steg fra 79,6 % i september 2026 til 84,5 % i oktober 2026.",
     );
-    expect(says({ assumed: null, holds: null, change: -4.93, value: 79.61, previous: 84.54 })).toContain("Driftsmarginen falt fra 84,54 %");
+    expect(says({ assumed: null, holds: null, change: -4.93, value: 79.61, previous: 84.54 })).toContain("Driftsmarginen falt fra 84,5 %");
     expect(says({ missing: true, value: null })).toContain("har ikke tall for både september 2026 og oktober 2026");
   });
 

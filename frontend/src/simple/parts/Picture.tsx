@@ -3,10 +3,11 @@ import Bars from "../../charts/Bars";
 import Chart from "../../charts/Chart";
 import SeriesChart from "../../charts/SeriesChart";
 import { restColor } from "../../charts/style";
+import { addsUp, places } from "../../charts/rounding";
 import type { ChartConfig } from "../../charts/types";
 import { periodText } from "../../charts/format";
 import { useCopy } from "../context";
-import { amountIn, cellUnit, measured, sentence, whole } from "../format";
+import { cellUnit, measured, sentence, whole } from "../format";
 import { ofSeveral } from "../chartLook";
 import { columnLabel } from "../strings";
 import { whichOf } from "../summary";
@@ -31,7 +32,8 @@ interface Props {
 export interface Others {
   total?: number | null;
   drawn: (number | null)[];
-  write: (v: number) => string;
+  unit?: string | null;
+  amounts?: ChartConfig["amounts"];
 }
 
 /** What the figure is, when it is all of the names added up. */
@@ -47,13 +49,18 @@ export function useLeftOut(p: Pick<PictureData, "names" | "shown" | "order"> & P
   if (p.names && p.shown && p.names > p.shown) {
     const most = top(p.split_order ?? p.order, p.shown, p.names, p.split ? null : p.ends);
     const total = others?.total ?? null;
+    const drawn = others?.drawn ?? [];
+    const rest = total === null ? 0 : total - drawn.reduce<number>((n, v) => n + (v ?? 0), 0);
+    const beside = [...drawn, rest].filter((v): v is number => v !== null);
+    const apart = !p.rest && !p.split && total !== null && others!.amounts !== "thousand" && !addsUp(beside, total, places([...beside, total], others!.unit, others!.amounts));
     said.push(
       p.rest || p.series?.some((s) => s.rest)
         ? t("chart.rest", { top: most })
         : total !== null && !p.split
-          ? t("chart.others", { top: most, value: others!.write(total - others!.drawn.reduce<number>((n, v) => n + (v ?? 0), 0)) })
+          ? t("chart.others", { top: most, value: measured(locale, rest, others!.unit, beside, others!.amounts) })
           : most,
     );
+    if (apart) said.push(t("table.rounded"));
   }
   if (p.along && p.along_shown && p.along > p.along_shown) said.push(p.picked ? t("chart.picked", { shown: p.along_shown, total: whole(locale, p.along) }) : top(p.order, p.along_shown, p.along, p.ends));
   if (by) said.push(by);
@@ -64,7 +71,7 @@ export function useLeftOut(p: Pick<PictureData, "names" | "shown" | "order"> & P
 /** A chart of more than one number over time: several of them, a split, bars per name, or shares of a whole. */
 export default function Picture({ picture: p, name, look, marked, caption, height = 240, fill, text, total }: Props) {
   const { locale, t } = useCopy();
-  const others = { total: p.form === "bars" ? total : null, drawn: p.rows.map((r) => r[1]), write: (v: number) => amountIn(locale, look?.amounts, v, p.series[0]?.unit) };
+  const others = { total: p.form === "bars" ? total : null, drawn: p.rows.map((r) => r[1]), unit: p.series[0]?.unit, amounts: look?.amounts };
   const { note, alone } = { note: useLeftOut(p, others), alone: p.form === "pie" ? p.rows.filter((r) => r[1]) : [] };
   const series = useMemo(
     () =>
@@ -127,7 +134,7 @@ export default function Picture({ picture: p, name, look, marked, caption, heigh
       return (
         <Bars
           rows={rows.map((r) => [r[0], r[1]])}
-          aside={others.length ? p.rows.map(([, , ...values]) => others.map((s, i) => (values[i] === null ? "" : measured(locale, values[i], cellUnit(s.unit), all[i]))).join(", ")) : undefined}
+          aside={others.length ? p.rows.map(([, , ...values]) => others.map((s, i) => (values[i] === null ? "" : measured(locale, values[i], cellUnit(s.unit), all[i]))).join(" · ")) : undefined}
           heads={others.length === 1 && !caption ? [series[0].name, others[0].name] : undefined}
           caption={caption ?? (others.length ? t("chart.beside", { first: series[0].name, others: others.map((s) => s.name).join(", ") }) : undefined)}
           // Eight times "dager" says no more than once in the figure above.

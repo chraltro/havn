@@ -1,38 +1,43 @@
-import { UNSIGNED_ZERO, dateFormat, decimals as shared, spanText, valueText } from "../charts/format";
+import { dateFormat, number, spanText, valueText } from "../charts/format";
+import { places as shared, rounded } from "../charts/rounding";
 import { amountsOf } from "../charts/style";
 import type { ChartConfig } from "../charts/types";
-import { isCode } from "../table/totals";
+import { isCode, isShare } from "../table/totals";
 import { columnLabel, tr } from "./strings";
 import type { Column, Locale, ReportPeriod } from "./types";
 
 const TAG: Record<Locale, string> = { nb: "nb-NO", en: "en-GB" };
 
-const cache = new Map<string, Intl.NumberFormat>();
-function numberFormat(locale: Locale, min: number, max: number) {
-  const key = `${locale}${min}${max}`;
-  let f = cache.get(key);
-  if (!f) cache.set(key, (f = new Intl.NumberFormat(TAG[locale], { ...UNSIGNED_ZERO, minimumFractionDigits: min, maximumFractionDigits: max })));
-  return f;
-}
-
 export function isNumeric(type = ""): boolean {
   return /^(U?(TINY|SMALL|BIG|HUGE)INT|U?INTEGER|DECIMAL|DOUBLE|FLOAT|REAL)/i.test(type);
 }
 
-export const whole = (locale: Locale, v: number) => numberFormat(locale, 0, 0).format(v);
+const written = (locale: Locale, v: number, digits: number) => number(locale, v, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
-/** Whole at two decimals. A sum of floats is 100.00000000000001 as often as 100. */
-const isWhole = (v: number) => Number.isInteger(Math.round(v * 100) / 100);
+export const whole = (locale: Locale, v: number) => written(locale, v, 0);
 
-/** How many decimals a column of numbers needs: the same for every one of them. `whole` leaves them out where one is a thousand or more. */
-export function decimals(values: unknown[], type = "DECIMAL", whole = false, from = 1000): 0 | 2 {
-  if (whole && values.some((v) => typeof v !== "boolean" && v !== null && Math.abs(Number(v)) >= from)) return 0;
-  return /^DECIMAL/i.test(type) || values.some((v) => typeof v === "number" && !isWhole(v)) ? 2 : 0;
+/** Whether a column holds percentages. Reports from before the server said so have only its name. */
+export const isPercent = (c: Pick<Column, "name" | "label" | "percent">): boolean => !!c.percent || isShare(c.name) || isShare(c.label ?? "");
+
+/**
+ * How many decimals a column of numbers gets, the same for every one of them (`places` in charts/rounding.ts).
+ * `whole` leaves them out where one is `from` or more.
+ */
+export function decimals(values: unknown[], of: string | Partial<Column> = "DECIMAL", whole = false, from = 1000): 0 | 1 | 2 {
+  const column = typeof of === "string" ? { type: of } : of;
+  const known = values.flatMap((v) => (typeof v === "boolean" || v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? [] : [Number(v)]));
+  const how = whole ? null : "ore";
+  if (column.name && isPercent({ ...column, name: column.name })) return shared(known, "%", how);
+  if (whole && known.some((v) => Math.abs(v) >= from)) return 0;
+  if (/^DECIMAL/i.test(column.type ?? "")) return 2;
+  const needed = shared(known, "count", how);
+  // What is added up is mostly an amount, and those are written with both decimals or none.
+  return needed && column.adds ? 2 : needed;
 }
 
 /** An amount as a table shows it. Give `places` for a number that stands in a column with others. */
 export function amount(locale: Locale, v: number, type = "DECIMAL", places: number = decimals([v], type)): string {
-  return numberFormat(locale, places, places).format(v);
+  return written(locale, v, places);
 }
 
 /** The same amount at sign size: whole from a thousand up. */
@@ -46,17 +51,18 @@ export function figures(locale: Locale, values: number[]): (v: number) => string
   return (v) => valueText(locale, v, null, places);
 }
 
-/** A change with its sign: "+4,93". */
-export function signed(locale: Locale, v: number): string {
-  return (v > 0 ? "+" : "") + amount(locale, v);
-}
+/** A figure with what it counts. Give `beside` for a number that is read together with others, and `how` where the page says how amounts are written. */
+export const measured = (locale: Locale, v: number, unit?: string | null, beside: number[] = [v], how?: ChartConfig["amounts"]): string =>
+  how === "thousand" ? amountIn(locale, how, v, unit) : valueText(locale, v, unit, shared(beside, unit, how));
 
-/** A figure with what it counts. Give `beside` for a number that is read together with others. */
-export const measured = (locale: Locale, v: number, unit?: string | null, beside: number[] = [v]): string =>
-  valueText(locale, v, unit, shared(beside, unit));
+/** `measured` for the numbers of an answer, written the way it was asked for. */
+export const measuredAs =
+  (locale: Locale, how: ChartConfig["amounts"], own?: string | null) =>
+  (v: number, unit: string | null | undefined = own, beside: number[] = [v]): string =>
+    measured(locale, v, unit, beside, how);
 
 /** The unit where every cell of a table would repeat it. A percentage keeps its sign, an amount of money says it once, by the figure. */
-export const cellUnit = (unit?: string | null): string | null => (unit && !/^(kr|[A-Z]{3})$/.test(unit) ? unit : null);
+export const cellUnit = (unit?: string | null): string | null => (typeof unit === "string" && !/^(kr|[A-Z]{3})$/.test(unit) ? unit : null);
 
 // Dates without an offset are calendar dates: read and written in UTC, so no
 // reader's time zone can move them to the day before.
@@ -145,24 +151,25 @@ export function amountIn(locale: Locale, how: ChartConfig["amounts"], v: number,
   return how === "thousand" && unit !== "%" ? `${text}\u00a0${tr(locale, "unit.thousand")}` : text;
 }
 
-/** A difference, with its sign. */
-export function difference(locale: Locale, v: number): string {
-  const digits = Math.abs(v) >= 1000 || Number.isInteger(v) ? 0 : 2;
-  return new Intl.NumberFormat(TAG[locale], {
-    signDisplay: "exceptZero",
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  }).format(v);
+/**
+ * A difference with its sign, rounded from all its decimals and written with those of the numbers it stands beside.
+ * Whether it is what the written numbers give is for `follows` to say.
+ */
+export function difference(locale: Locale, v: number, beside: number[] = [v], unit?: string | null, how?: ChartConfig["amounts"]): string {
+  const digits = shared(beside, unit, how);
+  return (rounded(v, digits) > 0 ? "+" : "") + written(locale, v, digits);
 }
 
-/** `now` less `then`, as the two are written: a reader who takes one from the other gets the same. */
-export function between(now: number, then: number): number {
-  const by = Math.max(Math.abs(now), Math.abs(then)) >= 1000 ? 1 : 100;
-  return (Math.round(now * by) - Math.round(then * by)) / by;
+/** Whether a reader who takes the one written number from the other gets the written difference. */
+export function follows(now: number, then: number, unit?: string | null, how?: ChartConfig["amounts"]): boolean {
+  const digits = shared([now, then], unit, how);
+  return rounded(rounded(now, digits) - rounded(then, digits), digits) === rounded(now - then, digits);
 }
 
-export function percent(locale: Locale, v: number): string {
-  return new Intl.NumberFormat(TAG[locale], { style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 1 }).format(v / 100);
+/** A change in percent, with its sign. Give `beside` for the ones it stands in a column with. */
+export function percent(locale: Locale, v: number, beside: number[] = [v], how?: ChartConfig["amounts"]): string {
+  const digits = shared(beside, "%", how);
+  return (rounded(v, digits) > 0 ? "+" : "") + valueText(locale, v, "%", digits);
 }
 
 /** A report's period: "november 2026", "4. kvartal 2026", "januar til november 2026", "2026". */

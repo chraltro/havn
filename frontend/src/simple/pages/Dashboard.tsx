@@ -163,10 +163,14 @@ export default function Dashboard({ id }: { id: string }) {
   // Said to whoever saw it start.
   const [fresh, setFresh] = useState(false);
   const [updates, setUpdates] = useState(0);
+  /** How many answers the last update changed, when that is known. */
+  const [changed, setChanged] = useState<number | null>(null);
   const wasUpdating = useRef(false);
   useEffect(() => {
-    if (updating) setFresh(false);
-    else if (wasUpdating.current) {
+    if (updating) {
+      setFresh(false);
+      setChanged(null);
+    } else if (wasUpdating.current) {
       setFresh(true);
       setUpdates((n) => n + 1);
     }
@@ -407,7 +411,7 @@ export default function Dashboard({ id }: { id: string }) {
     ? t(load.total > 1 ? "dash.refreshing_of" : "dash.refreshing", { done: load.done, total: load.total })
     : load.failed.length > 0
       ? data.can.refresh && t("dash.refresh_failed", { sources: load.failed.join(", ") })
-      : fresh && t("dash.refreshed");
+      : fresh && t(changed === null ? "dash.refreshed" : changed === 0 ? "dash.refreshed_none" : changed === 1 ? "dash.refreshed_one" : "dash.refreshed_some", { count: changed ?? 0 });
   return (
     <div className="sv-page sv-dash">
       <div className="sv-dash-head sv-wide">
@@ -473,7 +477,7 @@ export default function Dashboard({ id }: { id: string }) {
         {checked && <p className="sv-front-checked sv-small">{checked}</p>}
         {!edit && !empty && (
           <div className="sv-noprint sv-moved">
-            <Moved answers={[...new Set(data.tiles.flatMap((x) => x.answer ?? []))]} updates={updates} />
+            <Moved answers={[...new Set(data.tiles.flatMap((x) => x.answer ?? []))]} updates={updates} onFound={setChanged} />
           </div>
         )}
         {begins && <p className="sv-small">{t("front.begins", { month: named(locale, begins, "month") })}</p>}

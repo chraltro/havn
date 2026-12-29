@@ -3,6 +3,8 @@
  * offset is a calendar date: it is read and written in UTC, so no reader's
  * time zone can move it to the day before.
  */
+import { places, rounded } from "./rounding";
+
 export type Locale = "nb" | "en";
 
 export const TAG: Record<Locale, string> = { nb: "nb-NO", en: "en-GB" };
@@ -26,18 +28,13 @@ export function number(locale: Locale, v: number, options: Intl.NumberFormatOpti
   // British English writes 1.2k, 3m and US$; K, M and $ are what the rest of the page says.
   const tag = locale === "en" && (options.notation || options.currency) ? "en-US" : TAG[locale];
   if (!f) formats.set(key, (f = new Intl.NumberFormat(tag, { ...UNSIGNED_ZERO, ...options })));
-  return f.format(v);
+  const { maximumFractionDigits: most, notation, style } = options;
+  // Rounded here and not by the formatter, which reads 1.005 as a little less.
+  return f.format(most === undefined || notation || style === "percent" ? v : rounded(v, most));
 }
 
-// Whole at two decimals. A sum of floats is 100.00000000000001 as often as 100.
-const isWhole = (v: number) => Number.isInteger(Math.round(v * 100) / 100);
-
-/** The decimals for numbers read together, the same for each: none when one of them is a thousand or more. A percentage has one where one is enough. */
-export function decimals(values: (number | null)[], unit?: string | null): 0 | 1 | 2 {
-  const known = values.filter((v) => v !== null);
-  if (known.some((v) => Math.abs(v) >= 1000) || known.every(isWhole)) return 0;
-  return unit === "%" && known.every((v) => isWhole(v * 10)) ? 1 : 2;
-}
+/** The decimals for numbers read together, the same for each of them (`places` in rounding.ts). */
+export const decimals = (values: (number | null)[], unit?: string | null): 0 | 1 | 2 => places(values, unit);
 
 /** Little, but more than what a sum of floats leaves behind where it should have come to nothing. */
 export const isSmall = (v: number, than: number) => Math.abs(v) < than && Math.abs(v) > 1e-9;
@@ -123,6 +120,11 @@ export function tickText(locale: Locale, v: string, grain: string | null | undef
     return newYear ? `${q} ${d.getUTCFullYear()}` : q;
   }
   const year = newYear ? ({ year: "numeric" } as const) : {};
+  if (grain === "month" && locale === "nb") {
+    // "jan." beside "mars" and "mai" is three ways of being short.
+    const name = date(locale, d, { month: "long" }).slice(0, 3);
+    return newYear ? `${name} ${d.getUTCFullYear()}` : name;
+  }
   return date(locale, d, { ...(grain === "month" ? {} : { day: "numeric" }), month: "short", ...year });
 }
 

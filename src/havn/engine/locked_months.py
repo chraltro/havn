@@ -60,6 +60,19 @@ def described(conn: duckdb.DuckDBPyConnection, today: _dt.date) -> dict[str, Any
             "months": months if last in (None, *months) else [*months, last]}
 
 
+def still_open(conn: duckdb.DuckDBPyConnection, period: dict, today: _dt.date) -> str | None:
+    """The last month of ``period`` as YYYY-MM, when it is over and its figures can still change; None else."""
+    try:
+        last = _dt.date.fromisoformat(str(period["end"])[:10]) - _dt.timedelta(days=1)
+        held = until(conn)
+    except (KeyError, ValueError, duckdb.Error):
+        return None
+    month = last.replace(day=1)
+    if month >= today.replace(day=1) or (held and month < held):
+        return None
+    return f"{month:%Y-%m}" if f"{month:%Y-%m}" in described(conn, today)["months"] else None
+
+
 def _models(project_dir: Path, metrics: dict) -> dict[str, tuple[str, set[str]]]:
     """``{relation: (time column, grains)}`` of the models the saved answers read their numbers from."""
     from havn.engine.wizard import answers

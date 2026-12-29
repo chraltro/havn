@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
 
+from havn.engine.rounding import rounded
+
 logger = logging.getLogger("havn.wizard.definitions")
 
 #: What means the same in two languages and in the words of a bookkeeper and a shopkeeper.
@@ -351,7 +353,7 @@ def told_apart(reader: Reader, found: list[Meaning], value: Any, *, everything: 
         items = [{"slug": m.slug, "title": m.title, "label": m.label, "value": v, "from": reader.basis(m)} for m, v in [(a, first), *rest]]
         whole = key != "gross_margin"
         out.append({"name": named(key, reader.locale), "count": len(kinds), "items": items, "why": reader.why([m for m, _ in kinds], everything),
-                    "difference": float(round(first - rest[0][1], 2)) if len(rest) == 1 else None, "unit": None if whole else "%"})
+                    "difference": float(rounded(first - rest[0][1], 2)) if len(rest) == 1 else None, "unit": None if whole else "%"})
     return out
 
 

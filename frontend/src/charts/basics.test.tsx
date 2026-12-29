@@ -42,7 +42,7 @@ describe("dates and numbers", () => {
   });
 
   it("writes the year on an axis only where it changes", () => {
-    expect(tickText("nb", "2026-01-01", "month", "2025-12-01")).toBe("jan. 2026");
+    expect(tickText("nb", "2026-01-01", "month", "2025-12-01")).toBe("jan 2026");
     expect(tickText("nb", "2026-02-01", "month", "2026-01-01")).toBe("feb");
     expect(tickText("en", "2026-04-01", "quarter", "2026-01-01")).toBe("Q2");
     expect(periodText("nb", "2026-10-01", "quarter")).toBe("4. kvartal 2026");

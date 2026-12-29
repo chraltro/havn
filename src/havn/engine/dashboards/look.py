@@ -21,6 +21,7 @@ from typing import Any
 from havn.engine import account_names
 from havn.engine.dashboards import numbered
 from havn.engine.dashboards.forms import SPLITS, default_form, metrics_of
+from havn.engine.rounding import rounded
 from havn.engine.wizard.copy import t
 
 logger = logging.getLogger("havn.engine.dashboards")
@@ -405,10 +406,16 @@ def of_board(widgets: list[dict], answer: dict, form: str | None = None) -> dict
     return out
 
 
+#: A question that asks for amounts with every decimal, also one that a ready answer is the answer to.
+_IN_ORE = re.compile(r"\b(?:med|på) ører?\b|\b(?:med|with|to) (?:to |two |2 |the )?(?:desimaler|decimals|(?:decimal|desimal) ?(?:places|plasser))\b|\bto the (?:cent|penny)\b", re.IGNORECASE)
+
+
 def of_answer(answer: dict, form: str | None = None) -> dict:
     """The settings an answer's own chart was asked for with, for a chart shown as ``form`` or as the answer has it."""
     chart = answer.get("chart")
     settings = read(chart.get("look") if isinstance(chart, dict) else None, answer)[0]
+    if not settings.get("amounts") and _IN_ORE.search(str(answer.get("goal") or "")):
+        settings = {**settings, "amounts": "ore"}
     return of_config(merged({}, spread(settings, form or default_form(answer), answer))) if settings else {}
 
 
@@ -499,7 +506,7 @@ def _colour_word(setting: str, locale: str) -> str:
 
 
 def _amount(value: Any, locale: str) -> str:
-    text = f"{value:,.2f}".removesuffix(".00")
+    text = f"{rounded(value, 2):,}".removesuffix(".00")
     return text.replace(",", "\u00a0").replace(".", ",") if locale == "nb" else text
 
 

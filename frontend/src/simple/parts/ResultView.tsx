@@ -4,8 +4,9 @@ import type { Stop } from "../../charts/Frame";
 import { useCopy } from "../context";
 import { columnLabel, tr, type StringId } from "../strings";
 import { covers } from "../download";
-import { cell, covered, dateText, decimals, isNumeric, isYesterday, measured, period, whole } from "../format";
-import { checksSummary, figureText, headlineSentence, largest, afterFigure, movedText, openingLines, unfinishedText, worthSaying } from "../summary";
+import { nameBeside } from "../rowsOf";
+import { cell, covered, dateText, decimals, isNumeric, isYesterday, measuredAs, period, whole } from "../format";
+import { checksSummary, figureText, headlineSentence, largest, afterFigure, movedText, budgetText, openingLines, unfinishedText, worthSaying } from "../summary";
 import type { Chart, Check, Drill, DrillParams, Explanation as Text, Headline, Table } from "../types";
 import { Caveat } from "./Basis";
 import Button from "./Button";
@@ -24,7 +25,7 @@ import ResultChart from "./ResultChart";
 /** `live` where it is read when it is shown, so that yesterday is called that. */
 export function Figure({ headline, live }: { headline: Headline; live?: boolean }) {
   const { locale } = useCopy();
-  const shown = headline.value === null ? null : largest(locale, headline, (v) => measured(locale, v, headline.unit));
+  const shown = headline.value === null ? null : largest(locale, headline, measuredAs(locale, headline.look?.amounts, headline.unit));
   if (!shown) return null;
   const yesterday = live && headline.grain === "day" && headline.period && isYesterday(headline.period);
   const after = [yesterday && tr(locale, "figure.yesterday"), afterFigure(locale, headline, shown)].filter(Boolean).join(", ");
@@ -36,6 +37,9 @@ export function Figure({ headline, live }: { headline: Headline; live?: boolean 
   );
 }
 
+/** This far down a row is still seen where it stands. */
+const SERIES = 24;
+
 /** The rows of the period the answer is about first, when the table begins with another. The others keep their order. */
 export function askedFirst(table: Table, headline: Headline | null): Table {
   const i = headline?.period ? table.columns.findIndex((c) => c.name === headline.grain) : -1;
@@ -43,6 +47,8 @@ export function askedFirst(table: Table, headline: Headline | null): Table {
   const at = headline!.period!.slice(0, 10);
   const own = (row: any[]) => String(row[i]).slice(0, 10) === at;
   if (own(table.rows[0]) || !table.rows.some(own)) return table;
+  // One row for each period is a series: it keeps its order, and the row is marked.
+  if (table.rows.findIndex(own) < SERIES && new Set(table.rows.map((r) => String(r[i]))).size === table.rows.length) return { ...table, marked: table.rows.find(own) };
   return { ...table, rows: [...table.rows.filter(own), ...table.rows.filter((r) => !own(r))] };
 }
 
@@ -107,10 +113,10 @@ export default function ResultView({ title, company, headline, explained, caveat
       ...(name !== measure && name ? { of: name } : {}),
       value: row[i],
       type: table.columns[i].type,
-      places: decimals(table.rows.map((r) => r[i]), table.columns[i].type, true),
+      places: decimals(table.rows.map((r) => r[i]), table.columns[i], true),
       where: [...from]
         .sort((a, b) => a.at - b.at)
-        .map((f) => cell(locale, row[f.at], table.columns[f.at]) || t("value.none"))
+        .map((f) => [cell(locale, row[f.at], table.columns[f.at]) || t("value.none"), nameBeside(locale, table, row, f.at)].filter(Boolean).join(" "))
         .concat(name !== measure && name ? columnLabel(locale, name, table.columns[i].label) : [])
         .join(", "),
     });
@@ -137,7 +143,7 @@ export default function ResultView({ title, company, headline, explained, caveat
   const rows = (
     <>
       {table.rows.some((row) => canOpen(row)) && <p className="sv-small sv-hint sv-noprint">{t("answer.drill_hint")}</p>}
-      <DataTable table={askedFirst(table, headline)} label={title} openColumn={opening ? table.columns.find((c) => isNumeric(c.type))?.name : measure} canOpen={canOpen} onOpen={open} asked={chart} />
+      <DataTable table={askedFirst(table, headline)} label={title} openColumn={opening ? table.columns.find((c) => isNumeric(c.type))?.name : measure} canOpen={canOpen} onOpen={open} asked={chart} amounts={headline?.look?.amounts} />
       <Download title={title} named={[covers(locale, table, headline), company]} table={askedFirst(fileTable ?? table, headline)} about={[company, ...(opening ? openingLines(opening) : [headline && figureText(locale, headline)]), caveat, checks.length && !checksState ? checksSummary(locale, worthSaying(checks), against ?? []) : null]} />
     </>
   );
@@ -145,6 +151,7 @@ export default function ResultView({ title, company, headline, explained, caveat
   const asTable = chart?.type === "table" && !headline?.impossible;
 
   const moved = headline && !opening && movedText(locale, headline);
+  const budget = headline && !opening && budgetText(locale, headline);
   return (
     <>
       {headline && (
@@ -153,6 +160,7 @@ export default function ResultView({ title, company, headline, explained, caveat
           {headline.late && <Late of={headline.late} />}
           {moved && <p className="sv-small sv-moved">{moved}</p>}
           {!opening && headline.left && <p className="sv-small sv-moved">{headline.left}</p>}
+          {budget && <p className="sv-small sv-moved">{budget}</p>}
           {onCard && <p className="sv-small sv-on-card">{t("figure.pressed", { value: onCard })}</p>}
           {headline.impossible ? (
             <p className="sv-cap">{t("figure.impossible")}</p>
@@ -200,7 +208,7 @@ export default function ResultView({ title, company, headline, explained, caveat
       {headline?.comparison && <Change headline={headline} />}
       <div className="sv-folds">
         <div>
-          <ChecksSummary checks={checks} against={against} state={checksState} />
+          <ChecksSummary checks={checks} against={against} state={checksState} mended={method.put_right} />
           {dated && <div className="sv-small sv-dated">{dated}</div>}
         </div>
         {!asTable && (

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import datetime as dt
+
+import duckdb
 import pytest
 from test_dashboard_tiles import c, made, ok, seen, shop  # noqa: F401 - the fixtures
 
@@ -127,3 +130,14 @@ def test_a_reader_does_not_lock_and_only_months_that_are_over(c, shop):  # noqa:
         assert r.status_code == 400 and r.json()["field_errors"]["locked_month"] == "Velg en måned som er over."
     shown = ok(c.get("/api/simple/rules"))["locked"]
     assert shown["month"] is None and len(shown["months"]) == locked_months.MONTHS_BACK
+
+
+def test_a_report_knows_whether_its_month_is_still_open():
+    conn, today = duckdb.connect(), dt.date(2026, 12, 29)
+    conn.execute("CREATE SCHEMA _havn; CREATE TABLE _havn.locked_months (until DATE, locked_by VARCHAR, locked_at TIMESTAMP)")
+    october = {"kind": "month", "start": "2026-10-01", "end": "2026-11-01"}
+    assert locked_months.still_open(conn, october, today) == "2026-10"
+    assert locked_months.still_open(conn, {**october, "end": "2027-01-01"}, today) is None, "December is not over"
+    conn.execute("INSERT INTO _havn.locked_months (until, locked_by, locked_at) VALUES (DATE '2026-11-01', 'kari', now())")
+    assert locked_months.still_open(conn, october, today) is None
+    assert locked_months.still_open(conn, {**october, "end": "2026-12-01"}, today) == "2026-11"

@@ -7,6 +7,7 @@ answer. Dashboards, reports and the widget editor have it like any other.
 
 from __future__ import annotations
 
+import datetime as _dt
 import re
 from pathlib import Path
 from typing import Any
@@ -30,7 +31,9 @@ def _known(project_dir: Path) -> dict[str, dict]:
         metrics = [str(m) for m in (a.get("spec") or {}).get("metrics") or []]
         for name in metrics:
             got = out.setdefault(name, {"labels": {}, "units": {}, "unit": None, "numbered": [], "sources": [], "models": [],
-                                        "title": a.get("title")})
+                                        "title": a.get("title"), "number_of": None})
+            if a.get("origin") != "by_hand":
+                got["number_of"] = got["number_of"] or a.get("slug")
             for locale, words in (a.get("labels") or {}).items():
                 got["labels"][locale] = {**(words or {}), **got["labels"].get(locale, {})}
             got["units"] = {**(a.get("units") or {}), **got["units"]}
@@ -45,18 +48,20 @@ def _known(project_dir: Path) -> dict[str, dict]:
 def _steps(conn, metric, user: dict) -> list[str]:
     """What the number can be shown per: nothing shorter than one row of its model covers, and nothing without a date."""
     from havn.engine.wizard import answers
+    from havn.engine.wizard.periods import stands_for
 
     column = metric.time_dimension
     if not column:
         return []
     sql = (f'SELECT bool_and(month("{column}") = 1 AND day("{column}") = 1), '
-           f'bool_and(month("{column}") IN (1, 4, 7, 10) AND day("{column}") = 1), bool_and(day("{column}") = 1) '
+           f'bool_and(month("{column}") IN (1, 4, 7, 10) AND day("{column}") = 1), bool_and(day("{column}") = 1), '
+           f'CASE WHEN MIN("{column}") = MAX("{column}") THEN CAST(MIN("{column}") AS DATE) END '
            f"FROM {f'({metric.from_sql}) AS x' if metric.from_sql else metric.model}")
     try:
-        row = answers.read_rows(conn, sql, user, limit=1)["rows"][0]
+        *whole, alone = answers.read_rows(conn, sql, user, limit=1)["rows"][0]
     except Exception:  # noqa: BLE001 - a model that cannot be read has no steps to offer; the preview says why
         return []
-    covers = next((step for step, whole in zip(("year", "quarter", "month"), row) if whole), "day")
+    covers = stands_for([_dt.date.fromisoformat(str(alone)[:10])], column) if alone else next((step for step, every in zip(("year", "quarter", "month"), whole) if every), "day")
     return list(STEPS[STEPS.index(covers):])
 
 
@@ -102,7 +107,7 @@ def draft(conn, project_dir: Path, metrics: dict, user: dict, *, metric: str, sp
     if errors:
         raise ValueError("; ".join(errors))
     known = _known(project_dir).get(metric) or {}
-    kept = {k: known[k] for k in ("labels", "units", "unit") if known.get(k)}
+    kept = {k: known[k] for k in ("labels", "units", "unit", "number_of") if known.get(k)}
     if split and split in (known.get("numbered") or []):
         kept["numbered"] = [split]
     return {"title": {locale: title} if title else None, "spec": spec, **kept, "models": [m.model],

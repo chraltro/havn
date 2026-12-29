@@ -30,7 +30,13 @@ def test_invented_data_is_named_where_it_is_used(tmp_path):
 def test_a_source_has_the_name_it_is_given(tmp_path):
     p = _project(tmp_path)
     called = lambda: new_source.source_label("demo_webshop", new_source.connections(p)["demo_webshop"], "nb")  # noqa: E731
+    from havn.engine.wizard import answers
+
+    answers.save_checks(p, "sales", [{"id": "sources", "status": "pass", "label": {"nb": "Alle kildene", "en": "All sources"},
+                                      "detail": {"nb": "stemmer med Eksempelnettbutikk, Budsjett", "en": "agrees with Sample webshop, Budget"}}])
     assert new_source.rename_connection(p, "demo_webshop", "  Nordlys   nettbutikk ", "nb") is None
+    # What the checks said was written with the name it had.
+    assert answers.load_checks(p, "sales")["checks"][0]["detail"] == {"nb": "stemmer med Nordlys nettbutikk, Budsjett", "en": "agrees with Nordlys nettbutikk, Budget"}
     assert called() == "Nordlys nettbutikk" and samples.behind(p, ANSWERS, "nb") == ["Nordlys nettbutikk"]
     assert "tripletex" in new_source.rename_connection(p, "demo_webshop", "tripletex", "nb").lower(), "another source has it"
     assert called() == "Nordlys nettbutikk"

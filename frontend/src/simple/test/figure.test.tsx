@@ -36,6 +36,11 @@ describe("the numbers a figure is put together from", () => {
     expect(got.map((n) => n.label)).toEqual(["Kostnad", "Omsetning", "Omsetning"]);
   });
 
+  it("stand after the others when no saved answer has them", () => {
+    const got = worded([number({ metric: "gross_margin_2026_09" }), number({ metric: "a", label: "Utestående", used_in: "Utestående per kunde" })], "nb");
+    expect(got.map((n) => n.metric)).toEqual(["a", "gross_margin_2026_09"]);
+  });
+
   it("give the figure a name from what was chosen", () => {
     const n = number({ label: "Omsetning", splits: [{ name: "customer", label: "Kunde" }] });
     const per = (s: string) => `Per ${s}`;
@@ -112,7 +117,7 @@ describe("the page behind a card", () => {
   const state = pressedOf("en", card, "in total, January to November 2026")!;
 
   it("says what the card said when it shows another number", () => {
-    expect(saidOnCard(state, "margin", page(40.73))).toBe("39.85%, in total, January to November 2026");
+    expect(saidOnCard(state, "margin", page(40.73))).toBe("39.9%, in total, January to November 2026");
   });
   it("says nothing when it is the same, or when another way led there", () => {
     expect(saidOnCard(state, "margin", page(39.85))).toBeNull();

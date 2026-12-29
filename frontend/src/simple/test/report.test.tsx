@@ -104,7 +104,7 @@ describe("routes and words", () => {
     const says = (later: ReportData["later"]) => {
       cleanup();
       open(ready({ later }));
-      return screen.findByText("Klargjort", { exact: false }).then(() => document.querySelector(".sv-report header")!.textContent);
+      return screen.findByText("Klargjort", { exact: false }).then(() => document.querySelector(".sv-about-all")!.textContent);
     };
     expect(await says({ start: "2026-12-01", end: "2027-01-01" })).toContain("Det finnes tall for desember 2026 også. De er ikke med her.");
     expect(await says({ start: "2026-11-01", end: "2027-01-01" })).toContain("november og desember 2026");
@@ -143,15 +143,15 @@ describe("a report from a sentence", () => {
     expect(screen.getByRole("heading", { name: "Eller velg innholdet selv" })).toBeInTheDocument();
   });
 
-  it("can be described before there is a saved answer, and not without a model", async () => {
+  it("can be made before there is a saved answer, also without a model", async () => {
     serve(() => ({ body: { ...choices, answers: [] } }));
     show(<ReportSetup id={null} />);
     expect(await screen.findByLabelText("Beskriv rapporten")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Lag utkastet" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Lag utkastet" })).toBeInTheDocument();
     cleanup();
     serve(() => ({ body: { ...choices, can_describe: false, answers: [] } }));
     show(<ReportSetup id={null} />);
-    expect(await screen.findByText(/trenger minst ett lagret svar/)).toBeInTheDocument();
+    expect(await screen.findByText(/Det er ingen lagrede svar/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Beskriv rapporten")).toBeNull();
   });
 
@@ -338,7 +338,7 @@ describe("a draft", () => {
   it("writes a share as percentage points", async () => {
     const share = { ...revenue, unit: "%", value: 84.5, changes: [{ kind: "previous" as const, period: OCT, value: 80, difference: 4.5, percent: 5.6 }] };
     open(draft({ sections: [share] }));
-    expect(plain((await screen.findByRole("row", { name: /Oktober 2026/ })).textContent!)).toBe("Oktober 202680 %+4,50 prosentpoeng");
+    expect(plain((await screen.findByRole("row", { name: /Oktober 2026/ })).textContent!)).toBe("Oktober 202680,0 %+4,5 prosentpoeng");
   });
 });
 
@@ -445,13 +445,39 @@ describe("setting up", () => {
     });
   });
 
-  it("asks for at least one answer", async () => {
-    const calls = serve(() => ({ body: { ...choices, answers: [{ ...choices.answers[0], selected: false }] } }));
+  it("can be made with the words of a person and no answer yet", async () => {
+    const calls = serve((at) => ({ body: at.startsWith("POST") ? { id: "m9" } : { ...choices, answers: [{ ...choices.answers[0], selected: false }] } }));
     const user = userEvent.setup();
     show(<ReportSetup id={null} />);
     await user.click(await screen.findByRole("button", { name: "Lag utkastet" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("Velg minst ett svar.");
-    expect(calls.some((c) => c.at.startsWith("POST"))).toBe(false);
+    await waitFor(() => expect(window.location.pathname).toBe("/simple/reports/m9"));
+    expect(calls.find((c) => c.at.startsWith("POST"))!.body.answers).toEqual([]);
+  });
+
+  it("adds an answer last, and moves the same one on when the button is pressed again where it was", async () => {
+    const four = ["a", "b", "c", "d"].map((slug, i) => ({ ...choices.answers[0], slug, title: `Svar ${slug}`, selected: i < 3 }));
+    const calls = serve((at) => ({ body: at.startsWith("POST") ? { id: "m9" } : { ...choices, answers: four } }));
+    const user = userEvent.setup();
+    show(<ReportSetup id={null} />);
+    expect(await screen.findByRole("heading", { name: "Legg til et svar" })).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: /Svar d/ }));
+    expect(screen.getByText("Alle de lagrede svarene er med.")).toBeInTheDocument();
+    // The neighbour slides in under a mouse that stays where it is.
+    fireEvent.click(screen.getByRole("button", { name: "Flytt Svar d opp" }), { clientX: 400, clientY: 300, detail: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "Flytt Svar c opp" }), { clientX: 401, clientY: 300, detail: 2 });
+    // Another place is another row, and one that is unticked stays where it can be ticked again.
+    fireEvent.click(screen.getByRole("button", { name: "Flytt Svar b opp" }), { clientX: 400, clientY: 200, detail: 1 });
+    await user.click(screen.getByRole("checkbox", { name: /Svar c/ }));
+    await user.click(screen.getByRole("button", { name: "Lag utkastet" }));
+    await waitFor(() => expect(calls.some((c) => c.at.startsWith("POST"))).toBe(true));
+    expect(calls.find((c) => c.at.startsWith("POST"))!.body.answers).toEqual(["a", "b", "d"]);
+  });
+
+  it("calls an answer what it is called in the report", async () => {
+    serve((at) => ({ body: at.startsWith("GET /simple/reports/new") ? choices : draft({ sections: [{ ...owed, slug: "b", title: "Kunder som skylder" }] }) }));
+    show(<ReportSetup id="m1" />);
+    expect(await screen.findByRole("checkbox", { name: /Kunder som skylder/ })).toBeChecked();
+    expect(screen.queryByRole("checkbox", { name: /Utestående/ })).toBeNull();
   });
 
   it("opens an existing report with its own choices first", async () => {

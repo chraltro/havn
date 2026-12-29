@@ -87,7 +87,7 @@ const PLACES = ["top", "bottom", "left", "right"];
 
 /** What every chart has in common: its size, pointer and keyboard, tooltip, legend and the table behind it. */
 export default function Frame({ draw, name, locale, caption, legend, legendAt, height: least, fill, need = 0, close = need, text, scale = 1, print, onPick, svg }: FrameProps) {
-  const [ref, width, room] = useSize<HTMLDivElement>(print);
+  const [ref, width, room, printing] = useSize<HTMLDivElement>(print);
   const [at, setAt] = useState<number | null>(null);
   // The mark whose card stays after a press, and by its name too: a new drawing may have another one in its place.
   const [held, setHeld] = useState<{ at: number; head: string; focus: boolean } | null>(null);
@@ -101,7 +101,8 @@ export default function Frame({ draw, name, locale, caption, legend, legendAt, h
   const { stops, keys, table } = drawing;
   const last = stops.length - 1;
   const kept = held && stops[held.at]?.head === held.head ? held : null;
-  const read = kept ? kept.at : at !== null && at <= last ? at : null;
+  // What the pointer was over is nothing to a reader of the paper, and would be marked there.
+  const read = printing ? null : kept ? kept.at : at !== null && at <= last ? at : null;
   const stop = read === null ? null : stops[read];
   // A press on a piece that holds several names opens it, so that nobody is sent to a name that is none.
   const picks = (s: Stop | null) => (onPick && s && s.raw !== undefined && !s.inside ? () => onPick(s.raw) : undefined);

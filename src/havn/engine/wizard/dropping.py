@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
+
 if TYPE_CHECKING:
     from havn.engine.wizard.parts import SourceMap
 

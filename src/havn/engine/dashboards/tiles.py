@@ -88,10 +88,10 @@ from havn.engine.dashboards.queries import (
 )
 from havn.engine.governed_query import GovernedQueryError, QueryIdentity
 from havn.engine.sharing import strip_sql
-from havn.engine.wizard import answers, coverage, house, missing, small_groups, within
+from havn.engine.wizard import answers, as_it_stood, coverage, house, missing, small_groups, whole, within
 from havn.engine.wizard.figures import percent_of
 from havn.engine.wizard.fixed_dates import the_time, window_of
-from havn.engine.wizard.periods import MONTHS_IN, add_months, aligned
+from havn.engine.wizard.periods import MONTHS_IN, add_months, aligned, stands_for
 
 logger = logging.getLogger("havn.engine.dashboards")
 
@@ -105,11 +105,14 @@ FREE_POINTS = 24
 #: Rows of a widget's own SQL in a table. A chart adds them up, so it is made from as many as in the engineer view.
 SQL_TILE_ROWS = 1000
 
+#: Periods that end today or where the data ends: what is owed is then what is owed now.
+_ROLLING_ON = ("last12", "last12_now", "this_year", "all", "today", "this_week", "last7", "this_month")
+
 _COARSER = {"day": ("week", "month"), "week": ("month",)}
 
 
 #: The number over a chart and what stands with it, the same in both views.
-_FIGURE = ("value", "of", "lead", "opening", "called", "among", "also", "share", "unfinished", "left_out", "mark", "fixed", "about", "as_of", "so_far", "over", "than_usual", "left")
+_FIGURE = ("value", "of", "lead", "opening", "called", "among", "also", "share", "unfinished", "left_out", "mark", "fixed", "about", "as_of", "so_far", "over", "than_usual", "left", "held", "held_before", "apart")
 
 
 class SourceGone(LookupError):
@@ -278,7 +281,7 @@ class Reader:
     def rows_per(self) -> str:
         """The longest stretch of time one row of the answer's model covers; ``day`` when it holds dates of every kind."""
         days = [d for d, _ in self.series("day")]
-        return next((u for u in ("year", "quarter", "month") if days and all(aligned(d, u) for d in days)), "day")
+        return stands_for(days, getattr(self.metrics.get(self.metric), "time_dimension", None))
 
     def parts(self, r: Range | None = None) -> list[tuple[Any, Any]]:
         """The first number per value of the first dimension, in the answer's own order or largest first."""
@@ -313,7 +316,8 @@ class Reader:
         adds = [i for i, c in enumerate(payload["columns"]) if c.get("adds")]
         if len(adds) > 1 and len(payload["rows"]) > 1 and not got["truncated"]:
             # One number alone has its sum in the figure above. Of all rows, also those that are not shown.
-            payload["sums"] = [_json_value(sum(row[i] for row in got["rows"] if row[i] is not None)) if i in adds else None
+            of_all = whole.shares(self.conn, self.answer, self.metrics, self.user, self._specs[sql], got)
+            payload["sums"] = [_json_value(sum(row[i] for row in got["rows"] if row[i] is not None)) if i in adds else _json_value(of_all.get(payload["columns"][i]["name"]))
                                for i in range(len(payload["columns"]))]
         # Whether a name has a number for the sorting takes all of them to see.
         payload["rows"] = cut(payload["rows"], ends(self.answer if not grain else {}, len(payload["rows"]), own, TILE_ROWS, rows))
@@ -456,6 +460,16 @@ def _in_range(reader: Reader, history: list[tuple[_dt.date, Any]], period: Windo
     return _readable(reader, out, r)
 
 
+def _deviates(reader: Reader, r: Range | None, value: Any, locale: str) -> bool:
+    """Whether the figure is the difference from a budget the answer has beside it."""
+    from havn.engine.wizard import budgeted
+
+    try:
+        return bool((budgeted.against(reader.answer, reader.metrics, value, lambda name: reader.total(r, name), locale) or {}).get("deviates"))
+    except Unreadable:
+        return False
+
+
 def unfinished(reader: Reader, at: _dt.date | None, grain: str | None, today: _dt.date) -> dict | None:
     """``{"at", "until", "day"}`` when the period that begins at ``at`` is still running: it holds the months before
     ``until``, or None there when nothing shorter is known. ``day`` is then the last one there is something in. A running period is no fall from a whole one."""
@@ -538,6 +552,18 @@ def _span(out: dict) -> Range | None:
     return Range(points[0][0], _next(points[-1][0], str(out["grain"]))) if points else None
 
 
+def _taken(reader: Reader, name: str) -> str | None:
+    """What the number of all the names together is: their sum, the highest or lowest of them, or a share of them all as one."""
+    from havn.engine.dashboards.forms import adds_up
+
+    if not reader.spec.get("dimensions"):
+        return None
+    measure = str(getattr(reader.metrics.get(name), "measure", "") or "").strip().upper()
+    if measure.startswith(("MAX(", "MIN(")) and measure.count("(") == measure.count(")") and measure.endswith(")"):
+        return "highest" if measure.startswith("MAX") else "lowest"
+    return "all" if adds_up(reader.answer, reader.metrics, name) else "one"
+
+
 def _beside(reader: Reader, r: Range | None) -> list[dict]:
     """The answer's other numbers over the same dates as its figure."""
     out = []
@@ -547,7 +573,8 @@ def _beside(reader: Reader, r: Range | None) -> list[dict]:
         except Unreadable:
             continue
         if value is not None:
-            out.append({"metric": name, "unit": pictures.shown_unit(reader, name), **missing.beside(reader, name, r, value)})
+            out.append({"metric": name, "unit": pictures.shown_unit(reader, name), "of": _taken(reader, name),
+                        **missing.beside(reader, name, r, value)})
     return out
 
 
@@ -586,6 +613,9 @@ def _figures(reader: Reader, form: str, history: list | None, period: Window, pr
             return {**out, "problem": "few" if reader.few else "empty"}
     else:
         out = {"in_period": False, "value": reader.total()}
+    if _deviates(reader, r, out["value"], locale):
+        # How far one month was from its budget says nothing of how far another is.
+        out.update(change=None, year_change=None, begins=None, deviates=True)
     if out.get("from") and out.get("to") and period.kind != "custom" and out.get("grain") != "day":
         out["so_far"] = coverage.so_far(reader.cover, out["from"], out["to"], today)
     # Points and bars come along whatever the form is, so that switching shows at once.
@@ -736,12 +766,13 @@ def _locale(config) -> str:
         return "en"
 
 
-def _guarded(name: str, read) -> tuple[Any, str | None]:
-    """What ``read()`` returns, or why this tile has no numbers. The other tiles still show."""
+def _guarded(name: str, read, day: _dt.date | None = None, project_dir: Path | None = None) -> tuple[Any, str | None]:
+    """What ``read()`` returns, or why this tile has no numbers. The other tiles still show. With ``day`` it is as it stood then."""
     from havn.engine.masking_rewriter import MaskedColumnAccessError
 
     try:
-        return read(), None
+        with as_it_stood.on(project_dir, day):
+            return read(), None
     except (MaskedColumnAccessError, Unreadable):
         return None, "hidden"
     except GovernedQueryError as e:
@@ -1077,11 +1108,15 @@ class DashboardRun:
         if problem is None:
             reader = self._reader(answer, widget)
             which = (reader if asked is answer else self._reader(asked, widget)) if pictures.asks_which(asked) else None
+            # What is owed at the end of October, on a page that is set to October.
+            chosen = self.period.id not in _ROLLING_ON and self.period.range.end and self.period.range.end <= self.today and not dates and not named
+            day = (self.period.range.end - _dt.timedelta(days=1)
+                   if chosen and not spec.get("grain") and not reader.dated and as_it_stood.follows(self.conn, self.project_dir, answer) else None)
             read, problem = _guarded(self._name(widget), lambda: _figures(
                 reader, form, rows, period, self.project_dir, self.locale, step, self.today, shown_rows,
                 bool((widget.get("config") or {}).get("oneChart")),
                 {"series": chosen_rows(widget), "along": along_of(widget), "rest": rest_of(widget)},
-                which=which, page=self.period if named and named != "all" and spec.get("grain") else None, last=last))
+                which=which, page=self.period if named and named != "all" and spec.get("grain") else None, last=last), day, self.project_dir)
             got = read or {}
             if last and got:
                 got["fixed"] = True
@@ -1091,16 +1126,19 @@ class DashboardRun:
             if got.get("from") and got.get("to") and _next(got["from"], str(got.get("grain") or spec.get("grain") or "month")) < got["to"]:
                 got["over"] = pictures.over_all(title, answer, self.metrics, metric)
             if got and not spec.get("grain") and (named == "all" or not got.get("from")):
-                got.update(answers.standing(self.conn, self.project_dir, answer, self.user, title))
+                with as_it_stood.on(self.project_dir, day):
+                    got.update(answers.standing(self.conn, self.project_dir, answer, self.user, title, self.metrics))
+                got.update({"as_of": day, "followed": True} if day else {"apart": True} if chosen and not got.get("about") else {})
             if got and problem is None:
-                got["opening"], _ = _guarded(self._name(widget), lambda: _opening(reader, asked, form, got, self.project_dir, chosen_rows(widget)))
+                with as_it_stood.on(self.project_dir, day):
+                    got["opening"], _ = _guarded(self._name(widget), lambda: _opening(reader, asked, form, got, self.project_dir, chosen_rows(widget)))
                 if got["opening"]:
                     # A dashboard is often on a wall, and the words somebody asked in are theirs.
                     got["opening"].pop("asked", None)
                     got["lead"] = None
-            if step == "day" and counts != "%" and (day := _day_of(got)):
-                got["than_usual"] = yesterday.usual(rows or [], day, counts, self.locale)
-                got["left"] = yesterday.left(self.conn, self.user, day, got.get("value"), counts, self.locale) if counts else None
+            if step == "day" and counts != "%" and (read_day := _day_of(got)):
+                got["than_usual"] = yesterday.usual(rows or [], read_day, counts, self.locale)
+                got["left"] = yesterday.left(self.conn, self.user, read_day, got.get("value"), counts, self.locale) if counts else None
             if got.get("picture") and not self.opens_rest:
                 got["picture"].pop("left", None)
             pictures.label(got.get("picture"), answer, self.locale)
@@ -1280,7 +1318,7 @@ class DashboardRun:
                 "adds": bool(self._adds(got)), "whole": self._whole(got), "counts": self._counts(got),
                 "labels": labels, "grain": got.get("grain"), "from": got.get("from"), "to": got.get("to"),
                 "in_period": got["in_period"], "period": self.period.id, "change": got.get("change"),
-                "year_change": got.get("year_change"), "begins": got.get("begins"),
+                "year_change": got.get("year_change"), "begins": got.get("begins"), "deviates": bool(got.get("deviates")),
                 "unfiltered": got["unfiltered"], "covers": got.get("covers"), "caveat": caveat(answer, self.locale), "checked": checked(t), "checked_at": t["checked_at"],
                 "updated_at": t["updated_at"],
                 # A link shows what it showed when it was made: the chart, and no sum of names that are not on it.

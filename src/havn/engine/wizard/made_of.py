@@ -12,6 +12,8 @@ from decimal import Decimal
 from itertools import combinations, product
 from typing import Any
 
+from havn.engine.rounding import rounded
+
 #: The columns that are tried against each other, and how many of them a number is explained with.
 MOST_COLUMNS, MOST_PARTS = 9, 5
 #: The largest accounts are named. The rest stand together.
@@ -81,7 +83,7 @@ def by_columns(columns: list[str], rows: list, measure: str, offered: list[str])
     # A number that is another one plus what is left of it is told backwards.
     if found is None or all(s > 0 for _, s in found) and any(_LEFT.search(picked[j]) for j, _ in found):
         return []
-    parts = [{"name": picked[j], "value": round(s * sum(r[j] for r in amounts), 2)} for j, s in found]
+    parts = [{"name": picked[j], "value": float(rounded(s * sum(r[j] for r in amounts), 2))} for j, s in found]
     return sorted(parts, key=lambda p: p["value"] < 0)
 
 
@@ -99,5 +101,5 @@ def by_name(columns: list[str], rows: list, measure: str, masked: list[str] = ()
     ordered = sorted(sums.items(), key=lambda x: (-abs(x[1]), str(x[0])))
     named = ordered if len(ordered) <= MOST_NAMES + 1 else ordered[:MOST_NAMES]
     rest = ordered[len(named):]
-    return [{"label": str(n), "value": round(float(v), 2)} for n, v in named] + (
-        [{"rest": len(rest), "value": round(float(sum(v for _, v in rest)), 2)}] if rest else [])
+    return [{"label": str(n), "value": float(rounded(v, 2))} for n, v in named] + (
+        [{"rest": len(rest), "value": float(rounded(sum(v for _, v in rest), 2))}] if rest else [])

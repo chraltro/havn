@@ -1,4 +1,4 @@
-import { amount, covered, dateText, dayBefore, dayText, figure, figures, lastMonth, measured, percent, period, sentence, whole } from "./format";
+import { covered, dateText, dayBefore, dayText, difference, figure, figures, lastMonth, measured, measuredAs, percent, period, sentence, whole } from "./format";
 import { spanText } from "../charts/format";
 import { columnLabel, STRINGS, tr, type StringId } from "./strings";
 import type { Check, FigureOf, Headline, Lead, Locale, Opening, Picture, Unfinished } from "./types";
@@ -13,7 +13,8 @@ export function comparisonSentence(locale: Locale, h: Headline, short = false): 
   };
   if (c.uneven) return tr(locale, "compare.uneven", words);
   if (c.missing || c.value === null || c.previous === null || c.change === null) return tr(locale, "compare.missing", words);
-  const all = { ...words, from: measured(locale, c.previous, h.unit), to: measured(locale, c.value, h.unit) };
+  const say = measuredAs(locale, h.look?.amounts, h.unit);
+  const all = { ...words, from: say(c.previous), to: say(c.value) };
   const way = c.change > 0 ? "up" : c.change < 0 ? "down" : "same";
   const most = short ? "" : largestMover(locale, h);
   if (c.spans) {
@@ -31,11 +32,8 @@ function largestMover(locale: Locale, h: Headline): string {
   const c = h.comparison!;
   const top = c.groups?.[0];
   if (!top || top.label === null || top.from === null || top.to === null || !c.change || top.effect * c.change <= 0) return "";
-  const said = tr(locale, "compare.most", {
-    label: top.label,
-    from: measured(locale, top.from, h.unit),
-    to: measured(locale, top.to, h.unit),
-  });
+  const say = measuredAs(locale, h.look?.amounts, h.unit);
+  const said = tr(locale, "compare.most", { label: top.label, from: say(top.from), to: say(top.to) });
   return ` ${said}${top.part ? ` ${tr(locale, "compare.most_part", { part: top.part })}` : ""}`;
 }
 
@@ -95,6 +93,17 @@ export function soFar(locale: Locale, when: string, so_far: { day: string | null
   return so_far.day ? tr(locale, "figure.by", { when, day: dayText(locale, so_far.day, when) }) : tr(locale, "figure.running", { when });
 }
 
+/** The dates a figure is added up over, and those it is held against: "juni til november 2026 mot juni til november 2025". */
+export function heldText(locale: Locale, h: { held?: [string, string] | null; held_before?: [string, string] | null; so_far?: { day: string | null } | null }): string {
+  const at = soFar(locale, spanText(locale, ...h.held!), h.so_far);
+  return h.held_before ? tr(locale, "figure.against", { period: at, before: spanText(locale, ...h.held_before) }) : at;
+}
+
+/** One of the answer's other numbers. Beside a list it says that it is of all the names, and not of the one that is named. */
+export function alsoText(locale: Locale, a: { label: string; of?: string | null }, value: string): string {
+  return tr(locale, a.of ? (`figure.also_${a.of}` as StringId) : "figure.also_alone", { label: a.label, value });
+}
+
 /** Which time an answer's figure is of, in the words beside it. Null when nothing says it. `brief` leaves the last day to the answer's page. */
 export function timeOf(locale: Locale, h: Headline, brief = false): string | null {
   if (brief && h.so_far && h.period && !h.stands && h.grain !== "day") return tr(locale, "figure.so_far", { when: tr(locale, "figure.in", { period: covered(locale, h.period, h.grain, h.span) }) });
@@ -103,11 +112,11 @@ export function timeOf(locale: Locale, h: Headline, brief = false): string | nul
   if (h.about) return tr(locale, "figure.in", { period: period(locale, h.about[1], h.about[0]) });
   if (h.held) {
     const [from, day] = [h.held[0], h.so_far?.day];
-    if (day && from.slice(8, 10) === "01" && from.slice(0, 7) !== day.slice(0, 7)) {
+    if (!h.held_before && day && from.slice(8, 10) === "01" && from.slice(0, 7) !== day.slice(0, 7)) {
       const since = period(locale, from, "month");
       return tr(locale, "figure.since", { from: since, day: dayText(locale, day, since) });
     }
-    return soFar(locale, spanText(locale, ...h.held), h.so_far);
+    return heldText(locale, h);
   }
   return h.as_of ? tr(locale, "report.as_of", { when: dateText(locale, h.as_of) }) : null;
 }
@@ -125,7 +134,7 @@ export function afterFigure(locale: Locale, h: Headline, shown: NonNullable<Retu
 
 /** The figure and what stands after it, in one line for a file. */
 export function figureText(locale: Locale, h: Headline): string | null {
-  const shown = h.value === null || h.impossible ? null : largest(locale, h, (v) => measured(locale, v, h.unit));
+  const shown = h.value === null || h.impossible ? null : largest(locale, h, measuredAs(locale, h.look?.amounts, h.unit));
   return shown && [shown.text, afterFigure(locale, h, shown)].filter(Boolean).join(shown.said.length || !h.period ? ", " : " ");
 }
 
@@ -142,6 +151,7 @@ export function unfinishedText(locale: Locale, u: Unfinished, grain: string | nu
 
 /** How one month or quarter stands against the one before and the same one a year ago. Null when neither is known, or the page says it. */
 export function movedText(locale: Locale, h: Headline): string | null {
+  if (h.budget?.deviates) return null;
   if (h.than_usual) return h.than_usual;
   if (h.value === null || h.impossible || h.comparison || h.lead || !h.period || h.so_far || h.span || h.unfinished || !["month", "quarter"].includes(h.grain ?? "")) return null;
   const at = h.period.slice(0, 10);
@@ -157,10 +167,10 @@ export function movedText(locale: Locale, h: Headline): string | null {
       moved === 0
         ? tr(locale, "tile.same")
         : h.unit === "%"
-          ? tr(locale, "tile.points", { value: `${moved > 0 ? "+" : ""}${amount(locale, moved, undefined, 1)}` })
+          ? tr(locale, "tile.points", { value: difference(locale, moved, [moved], "points") })
           : value > 0 && h.value! >= 0 && share <= 100
             ? percent(locale, share)
-            : `${moved > 0 ? "+" : ""}${measured(locale, moved, h.unit)}`;
+            : `${moved > 0 ? "+" : ""}${measuredAs(locale, h.look?.amounts, h.unit)(moved)}`;
     return tr(locale, "tile.change", { change: i ? change.toLowerCase() : change, period: period(locale, when, h.grain) });
   });
   return said.length ? said.join(", ") : null;
@@ -186,15 +196,34 @@ export function movedAt(locale: Locale, points: [string, number | null][], grain
   };
 }
 
+/** What a figure is held against in its budget: both amounts, and how far apart they are, each said once. */
+export function budgetText(locale: Locale, h: Headline): string | null {
+  const b = h.budget;
+  if (!b || h.value === null || h.impossible) return null;
+  const actual = b.actual ?? h.value;
+  const both = [actual, b.value];
+  const say = (v: number) => measured(locale, v, h.unit, both, h.look?.amounts);
+  const parts = b.deviates ? [tr(locale, "figure.actual", { name: b.label ?? tr(locale, "report.value"), value: say(actual) })] : [];
+  parts.push(tr(locale, "figure.budget", { value: say(b.value) }));
+  const share = b.percent === null ? null : percent(locale, b.percent, [b.percent], h.look?.amounts);
+  if (!b.deviates) parts.push(tr(locale, share ? "figure.apart" : "figure.apart_only", { value: `${actual > b.value ? "+" : ""}${say(actual - b.value)}`, share: share ?? "" }));
+  else if (share) parts.push(tr(locale, "figure.apart_share", { share }));
+  return parts.join(" ");
+}
+
 /** The sentence under a figure. Every part comes from the headline; a missing part is left out. `short` is for a tile. */
 export function headlineSentence(locale: Locale, h: Headline, columns: string[], short = false): string {
   if (h.few && h.value === null) return tr(locale, "tile.few");
+  const measured = measuredAs(locale, h.look?.amounts, h.unit);
   const parts: string[] = h.comparison ? [comparisonSentence(locale, h, short)] : [];
-  if (h.value !== null && !h.comparison) parts.push(...[besideFigure(locale, h.of, measured(locale, h.value, h.unit), h.share, h.lead)].filter(Boolean));
+  if (h.value !== null && !h.comparison) parts.push(...[besideFigure(locale, h.of, measured(h.value), h.share, h.lead)].filter(Boolean));
   if (h.value === null && !h.comparison && h.period && h.periods.length) {
     const [from, to] = [h.periods[h.periods.length - 1][0], h.periods[0][0]].map((p) => period(locale, p, h.grain));
     return tr(locale, "figure.no_period", { period: period(locale, h.period, h.grain), from, to });
   }
+  // On a page it has a line of its own.
+  const budget = short ? budgetText(locale, h) : null;
+  if (budget) parts.push(budget);
   const by = columns.filter((c) => c !== h.metric && c !== h.grain);
   // "Alle 20 til sammen", here or beside the figure, has said how many there are.
   const told = h.value !== null && !h.comparison && (h.of?.kind === "listed" ? h.of.of : h.of?.kind === "all" ? h.of.count : null);
@@ -206,12 +235,13 @@ export function headlineSentence(locale: Locale, h: Headline, columns: string[],
     const known = (by.length === 1 || h.top !== null) && id in STRINGS;
     parts.push(tr(locale, known ? (id as StringId) : "count.other", { count: figure(locale, h.count) }));
   }
+  const all = h.top && !h.lead && !alone ? parts.length : Infinity;
   if (h.top && !h.lead && !alone) {
     const way = h.top.lowest ? "lowest" : "largest";
     const by = h.top.metric && h.top.metric !== h.metric ? h.top.metric : null;
     // In order by another number than the figure, the sentence says which.
     const of = by ? h.picture?.series.find((s) => s.metric === by) : undefined;
-    const said = { label: h.top.label, value: measured(locale, h.top.value, by ? of?.unit : h.unit) };
+    const said = { label: h.top.label, value: measured(h.top.value, by ? of?.unit : h.unit) };
     parts.push(
       by
         ? tr(locale, `figure.${way}_in`, { ...said, name: of?.label ?? columnLabel(locale, by) })
@@ -227,20 +257,25 @@ export function headlineSentence(locale: Locale, h: Headline, columns: string[],
     parts.push(
       tr(locale, "figure.previous", {
         period: before.charAt(0).toUpperCase() + before.slice(1),
-        value: measured(locale, h.previous, h.unit),
+        value: measured(h.previous),
       }),
     );
   }
-  for (const a of h.also ?? []) {
-    const say = a.unit ? (v: number) => measured(locale, v, a.unit) : figures(locale, a.previous === null ? [a.value] : [a.value, a.previous]);
+  const beside: string[] = [];
+  // The budget and what it is a budget of are already said.
+  const said = h.budget ? [h.budget.label, h.budget.budget_label] : [];
+  for (const a of (h.also ?? []).filter((x) => !said.includes(x.label))) {
+    const say = typeof a.unit === "string" || h.look?.amounts ? (v: number) => measured(v, a.unit ?? null, a.previous === null ? [v] : [a.value, a.previous]) : figures(locale, a.previous === null ? [a.value] : [a.value, a.previous]);
     const value = say(a.value);
     const before = a.previous !== null && h.previous_period;
-    parts.push(
+    beside.push(
       before
         ? tr(locale, "figure.also", { label: a.label, value, previous: say(a.previous!), period: covered(locale, h.previous_period!, h.grain, h.previous_span) })
-        : tr(locale, "figure.also_alone", { label: a.label, value }),
+        : alsoText(locale, a, value),
     );
   }
+  // What is of all of them stands before the one that is named.
+  parts.splice(all, 0, ...beside);
   return parts.join(" ");
 }
 

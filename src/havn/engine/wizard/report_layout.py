@@ -5,7 +5,7 @@ shown is decided here, last: just before a draft is sent to the page and just
 before a report is frozen. What is turned off is not in what is sent. The
 choices change no figure, so a text written about the figures stays valid.
 
-``choices`` is ``{"author", "appendix": {"figures", "checks"}, "sections": {slug: …}}``
+``choices`` is ``{"author", "ore", "appendix": {"figures", "checks"}, "sections": {slug: …}}``
 and holds only what differs from the usual.
 """
 
@@ -17,8 +17,10 @@ import re
 from typing import Any
 
 #: What a section shows unless somebody chose otherwise. ``table`` None is the usual: a table the chart does not say already.
-SECTION = {"title": None, "about": None, "caveat": True, "chart": True, "table": None, "all_rows": False, "checks": True,
-           "new_page": False, "lines": False}
+#: ``compared`` is every comparison with another period or a budget, ``without`` the columns that are left out, and
+#: ``ore`` whether amounts have two decimals, None for what is chosen for the whole report.
+SECTION = {"title": None, "about": None, "figure": True, "compared": True, "caveat": True, "chart": True, "table": None, "all_rows": False,
+           "paper_rows": True, "checks": True, "new_page": False, "lines": False, "ore": None, "without": []}
 APPENDIX = {"figures": True, "checks": False}
 #: The part of an answer's explanation that fits under its heading.
 ABOUT_MAX = 240
@@ -98,6 +100,12 @@ def numbered(s: dict, locale: str) -> dict:
     return out
 
 
+def _uncompared(every: dict, table: dict) -> dict:
+    """``every`` without what each row was in the earlier periods, and without the rows only they have."""
+    width, held = len(table["columns"]), min(len(table["rows"]), len(every["rows"]))
+    return {**every, "columns": every["columns"][:width], "rows": [r[:width] for r in every["rows"][:held]], "at": [i for i in every["at"] if i < held]}
+
+
 def _table(s: dict, every: dict, own: dict, noted: list[int]) -> dict:
     """The rows with what each was in the earlier periods, and which of them are shown before somebody asks for the rest.
 
@@ -125,17 +133,27 @@ def _table(s: dict, every: dict, own: dict, noted: list[int]) -> dict:
 def laid_out(content: dict, choices: dict | None, *, draft: bool) -> dict:
     """``content`` with only what is to be shown. For a ``draft`` with what can be chosen as well."""
     locale, at_end = content["locale"], appendix(choices)
-    return {**content, "appendix": at_end, "choices": choices or None,
+    return {**content, "appendix": at_end, "ore": bool((choices or {}).get("ore")), "choices": choices or None,
             "sections": [_section(s, chosen(choices, s["slug"]), ((choices or {}).get("sections") or {}).get(s["slug"]) or {},
-                                  at_end, locale, draft) for s in content["sections"]]}
+                                  at_end, locale, draft, bool((choices or {}).get("ore"))) for s in content["sections"]]}
 
 
-def _section(s: dict, own: dict, raw: dict, at_end: dict, locale: str, draft: bool) -> dict:
+def _section(s: dict, own: dict, raw: dict, at_end: dict, locale: str, draft: bool, ore: bool) -> dict:
     every = s.get("every")
+    beside = bool(every and s.get("table") and len(every["columns"]) > len(s["table"]["columns"]))
     out: dict[str, Any] = {k: v for k, v in s.items() if k != "every"}
     can = {"about": bool(s.get("about")), "caveat": bool(s.get("caveat")), "checks": bool(s.get("checks")),
            "chart": bool(s.get("chart") or s.get("picture")), "table": bool(s.get("table")) or bool(of_chart(s, locale)) and not s.get("tile"),
-           "all_rows": bool(every and len(every["rows"]) > len(every["at"])), "lines": False}
+           "all_rows": bool(every and len(every["rows"]) > len(every["at"])), "lines": False,
+           "figure": s.get("value") is not None, "compared": bool(s.get("changes") or s.get("budget") or beside)}
+    if not own["compared"]:
+        out.update(changes=[], budget=None)
+        every = _uncompared(every, s["table"]) if beside else every
+    if not own["figure"]:
+        out["figure_off"] = True
+    if ore if own["ore"] is None else own["ore"]:
+        out["look"] = {**(s.get("look") or {}), "amounts": "ore"}
+    out["paper_rows"] = own["paper_rows"]
     if draft:
         out["usual"] = {"title": s["title"], "about": s.get("about") or ""}
     out["title"] = own["title"] or s["title"]
@@ -160,6 +178,12 @@ def _section(s: dict, own: dict, raw: dict, at_end: dict, locale: str, draft: bo
                     del out["notes"]
             # The bars say each number themselves, and not what it was before.
             out["show_table"] = bool(earlier or own["table"] or own["lines"] or own["all_rows"])
+        if out.get("table"):
+            # The first column says what each line is.
+            columns = [{"name": c["name"], "label": c.get("label")} for c in out["table"]["columns"][1:]]
+            if gone := [c["name"] for c in columns if c["name"] in own["without"]]:
+                # They stay with the report, as the table does: which names are to be hidden is read from it.
+                out["columns_off"] = gone
         if own["table"] is False:
             # It stays with the report: which names are in the chart, and are to be hidden, is read from it.
             out["table_off"] = True
@@ -182,10 +206,12 @@ def _section(s: dict, own: dict, raw: dict, at_end: dict, locale: str, draft: bo
         # What does not agree is said whatever was chosen.
         out["checks_off"], out["checks"] = True, []
     if draft:
-        out["choices"], out["can"] = own, can
+        out["choices"], out["can"] = {**own, "ore": bool(ore if own["ore"] is None else own["ore"])}, {**can, "ore": True}
+        if s.get("problem") is None and out.get("table") and not out.get("table_off"):
+            out["columns"] = columns
     return out
 
 
 def public(content: dict) -> dict:
     """What the whole report says of itself beside its sections."""
-    return {k: content.get(k) for k in ("appendix", "author", "wrote")}
+    return {k: content.get(k) for k in ("appendix", "ore", "author", "wrote")}

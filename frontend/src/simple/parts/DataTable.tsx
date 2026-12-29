@@ -2,7 +2,10 @@ import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { useCopy } from "../context";
 import { cell, decimals, headingOf, isNumeric, whole } from "../format";
 import { found, grouping, groups, pressed, sorted, totalOf, type Order } from "../rowsOf";
+import { roundsApart } from "../roundingNote";
 import { columnLabel, type StringId } from "../strings";
+import type { ChartConfig } from "../../charts/types";
+import { usePrinting } from "../../charts/usePrinting";
 import type { Chart, Table } from "../types";
 import Disclosure from "./Disclosure";
 import TableScroll from "./TableScroll";
@@ -36,7 +39,9 @@ interface Props {
   onAll?: () => Promise<void>;
   /** On paper and in a preview: no sorting and no filter. */
   still?: boolean;
-  /** Every row that is here goes on paper, however many the screen shows. */
+  /** With `still`: the headings put the rows in another order on the screen, and the paper keeps the one they have. */
+  sortable?: boolean;
+  /** Every row that is here goes on paper, however many the screen shows. False for only those on the screen. */
   printed?: boolean;
   /** Amounts with every decimal: the rows a number is made of, and a source as it is. */
   inFull?: boolean;
@@ -44,6 +49,8 @@ interface Props {
   tools?: ReactNode;
   /** With `inFull`: amounts from a hundred up are whole all the same. */
   rounded?: boolean;
+  /** How the page was asked to write its amounts. */
+  amounts?: ChartConfig["amounts"];
   /** A last column of the page's own: what is written beside each line. */
   beside?: { label: string; cell: (row: number) => ReactNode };
 }
@@ -54,27 +61,35 @@ function endsOf(asked: Props["asked"], total: number, own?: [number, number]): [
   return first + last > 0 && first + last < total ? [first, last] : null;
 }
 
-export default function DataTable({ table, label, hiddenWords = "table.hidden", openColumn, canOpen, onOpen, asked, onMore, onAll, still = false, printed = false, inFull = false, rounded = false, tools, beside }: Props) {
+export default function DataTable({ table, label, hiddenWords = "table.hidden", openColumn, canOpen, onOpen, asked, onMore, onAll, still = false, sortable = !still, printed, inFull: every = false, rounded = false, amounts, tools, beside }: Props) {
   const { locale, t, why } = useCopy();
   const [limit, setLimit] = useState(PAGE);
   const [all, setAll] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [order, setOrder] = useState<Order>(null);
+  const [chosen, setOrder] = useState<Order>(null);
+  const printing = usePrinting();
+  const order = still && printing ? null : chosen;
   const [words, setWords] = useState("");
-  const [by, setBy] = useState<number | null>(null);
+  const [asGroups, setBy] = useState<number | null>();
+  const [ore, setOre] = useState<boolean | null>(null);
+  const inOre = ore ?? amounts === "ore";
+  const inFull = every || inOre;
   const { columns, row_count: total, truncated } = table;
-  const places = useMemo(() => columns.map((c, j) => decimals(table.rows.map((r) => r[j]), c.type, !inFull || rounded, inFull ? 100 : undefined)), [table, columns, inFull, rounded]);
+  const places = useMemo(() => columns.map((c, j) => decimals(table.rows.map((r) => r[j]), c, !inFull || rounded, inFull ? 100 : undefined)), [table, columns, inFull, rounded]);
+  const hides = useMemo(() => !still && !every && columns.some((c, j) => decimals(table.rows.map((r) => r[j]), c) > decimals(table.rows.map((r) => r[j]), c, true)), [table, columns, still, every]);
   const rows = useMemo(() => sorted(locale, table, found(locale, table, table.rows, places, words), order), [locale, table, places, words, order]);
   const held = table.rows.length;
   if (!held) return <p>{t("table.empty")}</p>;
   const own = !order && !words.trim();
   const pair = endsOf(asked, rows.length, table.ends);
   const ends = all || !own ? null : table.at ? table.at.map((i) => rows[i]) : pair && [...rows.slice(0, pair[0]), ...(pair[1] ? rows.slice(-pair[1]) : [])];
+  const from = table.by && !(still && ends) ? columns.findIndex((c) => c.name === table.by && !c.hidden) : -1;
+  const by = asGroups !== undefined ? asGroups : from >= 0 && held >= total && !truncated && grouping(table).includes(from) ? from : null;
   const parts = groups(table, rows, by);
   const shown = parts ? parts.flatMap((g) => g.rows) : (ends ?? rows.slice(0, limit));
   // Nobody can press "show all" on paper.
-  const onPaper = (printed || (ends && still)) && shown.length < rows.length ? new Set(shown) : null;
+  const onPaper = (printed ?? (ends && still)) && shown.length < rows.length ? new Set(shown) : null;
   // The number a narrow screen keeps in view while the rest scrolls. A table that opens nothing has no such number.
   const kept = columns.findIndex((c) => c.name === openColumn);
   // The names stay in sight while the rest is dragged, and a number further in does too.
@@ -88,9 +103,10 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
   const sums = complete && rows.length > 1 && columns.some((c) => c.adds);
   const divided = !still && sums ? grouping(table) : [];
   // What every row says is said once, over the table.
-  const alike = inFull || !complete || held < ALIKE ? [] : columns.flatMap((c, j) => (!c.hidden && !isNumeric(c.type) && table.rows[0][j] !== null && table.rows.every((r) => r[j] === table.rows[0][j]) ? [j] : []));
+  const alike = every || !complete || held < ALIKE ? [] : columns.flatMap((c, j) => (!c.hidden && !isNumeric(c.type) && table.rows[0][j] !== null && table.rows.every((r) => r[j] === table.rows[0][j]) ? [j] : []));
   const same = columns.length - alike.length > 1 ? alike : [];
   const named = columns.findIndex((c, j) => !c.adds && !same.includes(j));
+  const apart = roundsApart(columns, rows, places, sums) || (!!parts && parts.some((g) => roundsApart(columns, g.rows, places, true)));
   /** Another order or some of the rows: of all there are, so the rest is loaded first. */
   const change = async (then: () => void) => {
     setError(null);
@@ -159,13 +175,13 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
       {same.length > 0 && (
         <p className="sv-small">{t("table.same", { what: same.map((j) => `${columnLabel(locale, columns[j].name, columns[j].label)}: ${cell(locale, table.rows[0][j], columns[j], 0)}`).join(", ") })}</p>
       )}
-      <TableScroll label={label} columns={columns.length - same.length + (beside ? 1 : 0)} tall={!still && shown.length > (inFull ? SIGHT : PAGE)}>
+      <TableScroll label={label} columns={columns.length - same.length + (beside ? 1 : 0)} tall={!still && shown.length > (every ? SIGHT : PAGE)}>
         <table className={byName ? "sv-table sv-by-name" : "sv-table"}>
           <thead>
             <tr>
               {columns.map((c, j) => !same.includes(j) && (
                 <th key={c.name} scope="col" className={classOf(c.type, j)} aria-sort={order?.at === j ? (order.down ? "descending" : "ascending") : undefined}>
-                  {still || held < 2 ? (
+                  {!sortable || held < 2 || (still && printing) ? (
                     heading(c)
                   ) : (
                     <button type="button" className="sv-sort" disabled={loading} onClick={() => change(() => setOrder(pressed(table, order, j)))}>
@@ -188,7 +204,7 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
               const group = parts?.find((g) => g.rows[g.rows.length - 1] === row);
               return (
                 <Fragment key={i}>
-                <tr className={onPaper && !onPaper.has(row) ? "sv-printonly" : undefined}>
+                <tr className={onPaper && !onPaper.has(row) ? "sv-printonly" : undefined} aria-current={table.marked === row || undefined}>
                   {columns.map((c, j) => {
                     if (same.includes(j)) return null;
                     const text = cell(locale, row[j], c, places[j]);
@@ -236,6 +252,8 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
                   <td key={c.name} className={classOf(c.type, j)}>
                     {c.adds
                       ? cell(locale, totalOf(rows, j), c, places[j])
+                      : typeof c.total === "number"
+                      ? !words.trim() && cell(locale, c.total, c, places[j])
                       : j === named && ((/^(DATE|TIMESTAMP)/i.test(c.type ?? "") && shown.length === rows.length) || rows.length < table.rows.length ? t("table.sum") : t("table.sum_of", { count: whole(locale, rows.length) }))}
                   </td>
                 ))}
@@ -245,10 +263,16 @@ export default function DataTable({ table, label, hiddenWords = "table.hidden", 
           )}
         </table>
       </TableScroll>
+      {apart && <p className="sv-small sv-hint">{t("table.rounded")}</p>}
+      {hides && (
+        <label className="sv-check sv-small sv-noprint">
+          <input type="checkbox" checked={inOre} onChange={(e) => setOre(e.target.checked)} /> {t("table.ore")}
+        </label>
+      )}
       {ends && !parts && (
-        <div className={still ? "sv-table-foot sv-noprint" : "sv-table-foot"}>
+        <div className={still && onPaper ? "sv-table-foot sv-noprint" : "sv-table-foot"}>
           <span>{t("table.shown", { shown: whole(locale, shown.length), total: whole(locale, total) })}</span>
-          <button type="button" className="sv-btn sv-btn-secondary sv-btn-row" onClick={() => {
+          <button type="button" className="sv-btn sv-btn-secondary sv-btn-row sv-noprint" onClick={() => {
               setAll(true);
               setLimit(Math.max(PAGE, shown.length));
             }}

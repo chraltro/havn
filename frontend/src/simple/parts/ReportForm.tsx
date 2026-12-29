@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { useCopy } from "../context";
 import { sentence, span } from "../format";
 import type { ReportChoices, ReportLook } from "../types";
@@ -15,11 +15,19 @@ const GROUPS = [
   { kind: "ytd", label: "setup.years" },
 ] as const;
 
+/** The mouse has not been moved to another button when it is this near, in pixels. */
+const STILL = 6;
+
 function Order({ answers, disabled, onChange }: { answers: Choice[]; disabled?: boolean; onChange: (a: Choice[]) => void }) {
   const { t } = useCopy();
   const list = useRef<HTMLUListElement>(null);
   const moved = useRef<{ slug: string; up: boolean } | null>(null);
   const [said, setSaid] = useState("");
+  // What is unticked keeps its place while the page is open, so that a wrong press can be taken back where it was made.
+  const [placed, setPlaced] = useState(() => new Set(answers.filter((a) => a.selected).map((a) => a.slug)));
+  const last = useRef<{ slug: string; up: boolean; x: number; y: number } | null>(null);
+  const stands = answers.filter((a) => a.selected || placed.has(a.slug));
+  const rest = answers.filter((a) => !stands.includes(a));
 
   // Moving a row takes the keyboard off its button. It goes back, or to the other button at the end of the list.
   useLayoutEffect(() => {
@@ -42,42 +50,70 @@ function Order({ answers, disabled, onChange }: { answers: Choice[]; disabled?: 
     setSaid(t("setup.moved", { title: answers[from].title, at: at + 1, total: inReport.length }));
     onChange(next);
   };
+  /** A second press with the mouse where it was moves the same row on, and not the one that slid in under it. */
+  const press = (e: MouseEvent, at: number, up: boolean) => {
+    const was = last.current;
+    const still = e.detail > 0 && was && was.up === up && Math.abs(was.x - e.clientX) < STILL && Math.abs(was.y - e.clientY) < STILL;
+    const from = still ? answers.findIndex((a) => a.slug === was.slug) : at;
+    if (from === inReport[up ? 0 : inReport.length - 1]) return;
+    last.current = { slug: answers[from].slug, up, x: e.clientX, y: e.clientY };
+    move(from, up);
+  };
+  /** Last of those in the report, under the ones it is read after. */
+  const add = (a: Choice) => {
+    const end = answers.reduce((at, x, i) => (stands.includes(x) ? i + 1 : at), 0);
+    const without = answers.filter((x) => x !== a);
+    const to = Math.min(end, without.length);
+    setPlaced(new Set([...placed, a.slug]));
+    setSaid(t("setup.moved", { title: a.title, at: inReport.length + 1, total: inReport.length + 1 }));
+    onChange([...without.slice(0, to), { ...a, selected: true }, ...without.slice(to)]);
+  };
+  const row = (a: Choice, inIt: boolean) => {
+    const i = answers.indexOf(a);
+    return (
+      <li key={a.slug} data-slug={a.slug}>
+        <label className="sv-option">
+          <input
+            type="checkbox"
+            checked={a.selected}
+            disabled={disabled}
+            onChange={(e) => (inIt ? onChange(answers.map((x) => (x === a ? { ...x, selected: e.target.checked } : x))) : add(a))}
+          />
+          <span className="sv-option-name">{a.title}</span>
+          {a.kind === "as_of" && a.stands !== "own" && <span className="sv-option-text">{t(a.stands === "end" ? "setup.at_period_end" : "setup.as_of")}</span>}
+          {a.kind === "tile" && <span className="sv-option-text">{t("setup.tile")}</span>}
+          {a.how && <span className="sv-option-text">{t("setup.made", { how: a.how })}</span>}
+          {a.failed && <span className="sv-option-text">{t("setup.failed")}</span>}
+        </label>
+        {a.selected && inReport.length > 1 && (
+          <>
+            <Button small disabled={disabled || i === inReport[0]} aria-label={t("setup.up_named", { title: a.title })} onClick={(e) => press(e, i, true)}>
+              {t("setup.up")}
+            </Button>
+            <Button
+              small
+              disabled={disabled || i === inReport[inReport.length - 1]}
+              aria-label={t("setup.down_named", { title: a.title })}
+              onClick={(e) => press(e, i, false)}
+            >
+              {t("setup.down")}
+            </Button>
+          </>
+        )}
+      </li>
+    );
+  };
   return (
     <>
-      <ul className="sv-rows sv-order" ref={list}>
-        {answers.map((a, i) => (
-          <li key={a.slug} data-slug={a.slug}>
-            <label className="sv-option">
-              <input
-                type="checkbox"
-                checked={a.selected}
-                disabled={disabled}
-                onChange={(e) => onChange(answers.map((x) => (x === a ? { ...x, selected: e.target.checked } : x)))}
-              />
-              <span className="sv-option-name">{a.title}</span>
-              {a.kind === "as_of" && <span className="sv-option-text">{t("setup.as_of")}</span>}
-              {a.kind === "tile" && <span className="sv-option-text">{t("setup.tile")}</span>}
-              {a.how && <span className="sv-option-text">{t("setup.made", { how: a.how })}</span>}
-              {a.failed && <span className="sv-option-text">{t("setup.failed")}</span>}
-            </label>
-            {a.selected && inReport.length > 1 && (
-              <>
-                <Button small disabled={disabled || i === inReport[0]} aria-label={t("setup.up_named", { title: a.title })} onClick={() => move(i, true)}>
-                  {t("setup.up")}
-                </Button>
-                <Button
-                  small
-                  disabled={disabled || i === inReport[inReport.length - 1]}
-                  aria-label={t("setup.down_named", { title: a.title })}
-                  onClick={() => move(i, false)}
-                >
-                  {t("setup.down")}
-                </Button>
-              </>
-            )}
-          </li>
-        ))}
-      </ul>
+      {stands.length > 0 ? (
+        <ul className="sv-rows sv-order" ref={list}>
+          {stands.map((a) => row(a, true))}
+        </ul>
+      ) : (
+        <p className="sv-small">{t("setup.none_in")}</p>
+      )}
+      <h3>{t("setup.add")}</h3>
+      {rest.length > 0 ? <ul className="sv-rows sv-order">{rest.map((a) => row(a, false))}</ul> : <p className="sv-small">{t(answers.length ? "setup.all_in" : "setup.none_saved")}</p>}
       <p className="sv-sr" role="status">
         {said}
       </p>
@@ -99,6 +135,7 @@ export function looksOf(r: ReportChoices, first: ReportChoices): ReportLook | nu
   const looks: ReportLook = {
     ...((r.author ?? "") !== (first.author ?? "") ? { author: r.author ?? "" } : {}),
     ...(r.appendix && r.appendix !== first.appendix ? { appendix: r.appendix } : {}),
+    ...(!!r.ore !== !!first.ore ? { ore: !!r.ore } : {}),
     ...(named.length ? { sections: Object.fromEntries(named.map((a) => [a.slug, { title: a.title.slice(0, 120) }])) } : {}),
   };
   return Object.keys(looks).length ? looks : null;
@@ -188,6 +225,10 @@ export default function ReportForm({ value, onChange, disabled, periodNote }: Pr
               </label>
             ))}
           </fieldset>
+          <label className="sv-option">
+            <input type="checkbox" checked={!!value.ore} disabled={disabled} onChange={(e) => set({ ore: e.target.checked })} />
+            <span className="sv-option-name">{t("setup.ore")}</span>
+          </label>
         </Disclosure>
       )}
     </>

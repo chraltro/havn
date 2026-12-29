@@ -1,5 +1,6 @@
 import { useCopy } from "../context";
-import { cellUnit, covered, figures, measured, signed } from "../format";
+import { addsUp, places } from "../../charts/rounding";
+import { cellUnit, covered, figures, measured, difference } from "../format";
 import type { Headline } from "../types";
 import TableScroll from "./TableScroll";
 
@@ -34,6 +35,9 @@ export default function Change({ headline }: { headline: Headline }) {
 
   const table = (title: string, first: string, lines: Line[], note: string) => {
     const effects = lines.every((l) => l.effect !== null);
+    const moved = [...lines.map((l) => l.effect), c.change].filter((v) => v !== null);
+    const say = (v: number) => difference(locale, v, moved, headline.unit === "%" ? "points" : headline.unit);
+    const apart = effects && !addsUp(moved.slice(0, -1), c.change!, places(moved, headline.unit === "%" ? "points" : headline.unit));
     return (
       <section className="sv-section">
         <h2>{title}</h2>
@@ -55,7 +59,7 @@ export default function Change({ headline }: { headline: Headline }) {
                   <th scope="row">{l.label}</th>
                   <td className="sv-num">{l.from}</td>
                   <td className="sv-num">{l.to}</td>
-                  {effects && <td className="sv-num">{signed(locale, l.effect!)}</td>}
+                  {effects && <td className="sv-num">{say(l.effect!)}</td>}
                 </tr>
               ))}
             </tbody>
@@ -63,13 +67,13 @@ export default function Change({ headline }: { headline: Headline }) {
               <tfoot>
                 <tr>
                   <th scope="row" colSpan={3}>{t("compare.sum")}</th>
-                  <td className="sv-num">{signed(locale, c.change!)}</td>
+                  <td className="sv-num">{say(c.change!)}</td>
                 </tr>
               </tfoot>
             )}
           </table>
         </TableScroll>
-        {effects && <p className="sv-small sv-hint">{note}</p>}
+        {effects && <p className="sv-small sv-hint">{apart ? `${note} ${t("table.rounded")}` : note}</p>}
       </section>
     );
   };

@@ -56,3 +56,18 @@ export function groups(table: Table, rows: any[][], by: number | null): { rows: 
   }
   return [...found.values()].map((own) => ({ rows: own }));
 }
+
+/** The name that goes with a number in column `at` of a row, such as the one of an account: the first column with words that says one thing for each number. */
+export function nameBeside(locale: Locale, table: Table, row: any[], at: number): string {
+  if (!/^\d+$/.test(String(row[at] ?? ""))) return "";
+  const j = table.columns.findIndex((c, i) => {
+    if (i === at || c.hidden || isNumeric(c.type) || !/^VARCHAR/i.test(c.type ?? "") || typeof row[i] !== "string" || /^\d+$/.test(row[i])) return false;
+    const told = new Map<string, unknown>();
+    return table.rows.every((r) => {
+      const key = String(r[at]);
+      if (!told.has(key)) told.set(key, r[i]);
+      return told.get(key) === r[i];
+    }) && (table.rows.length < 3 || new Set(table.rows.map((r) => r[i])).size > told.size / 2);
+  });
+  return j < 0 ? "" : cell(locale, row[j], table.columns[j]);
+}

@@ -335,6 +335,7 @@ def _record_connection(project_dir: Path, name: str, entry: dict) -> None:
 
 def rename_connection(project_dir: Path, name: str, label: str, locale: str) -> str | None:
     """Call the source ``label`` from now on, or by its own name when that is empty. Returns what is wrong with it."""
+    from havn.engine.wizard import answers
     from havn.engine.wizard.copy import t
 
     known = connections(project_dir)
@@ -348,6 +349,7 @@ def rename_connection(project_dir: Path, name: str, label: str, locale: str) -> 
             return t("source_name.taken", locale, label=label)
         entry["label"] = label
     _record_connection(project_dir, name, entry)
+    answers.name_source(project_dir, {at: (source_label(name, known[name], at), source_label(name, entry, at)) for at in ("nb", "en")})
     return None
 
 

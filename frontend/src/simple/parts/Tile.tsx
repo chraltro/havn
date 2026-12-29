@@ -9,14 +9,15 @@ import { ruleStyle, type CellRule } from "../../charts/rules";
 import { surface, unitsNote } from "../../charts/style";
 import { builtLabel, nameOf, readable } from "../../charts/columns";
 import TimeChart from "../../charts/TimeChart";
-import { number, periodText, spanText, TAG, valueText } from "../../charts/format";
+import { periodText, spanText, valueText } from "../../charts/format";
 import { totalOf } from "../../table/totals";
 import { useCopy } from "../context";
 import type { Form, Tile as TileData, TileChange } from "../dashboards";
-import { isYesterday, cellUnit, amountIn, cell, dateText, decimals, headingOf, isNumeric, monthsIn, over, sentence, when, whole } from "../format";
+import { isYesterday, cellUnit, amountIn, cell, dateText, decimals, difference, headingOf, isNumeric, monthsIn, over, percent, sentence, when, whole } from "../format";
 import { ofOne } from "../chartLook";
+import { roundsApart } from "../roundingNote";
 import { columnLabel, tr, type StringId } from "../strings";
-import { saidAlready, besideFigure, checksLine, figureOf, largest, movedAt, soFar, trustLine, unfinishedText } from "../summary";
+import { alsoText, heldText, saidAlready, besideFigure, checksLine, figureOf, largest, movedAt, soFar, trustLine, unfinishedText } from "../summary";
 import type { ChartConfig } from "../../charts/types";
 import type { Column, Locale, Picture as PictureData, Table } from "../types";
 import { Caveat } from "./Basis";
@@ -75,15 +76,14 @@ function useRoom(tile: TileData, large: number | undefined, cramped?: (tile: str
 }
 
 export function changeText(locale: Locale, t: ReturnType<typeof useCopy>["t"], c: TileChange, tile: Pick<TileData, "unit" | "grain" | "to" | "look">, next = false): string {
-  const sign = { signDisplay: "exceptZero", maximumFractionDigits: 1 } as const;
   const unit = tile.unit;
   const amount =
     c.difference === 0
       ? t("tile.same")
       : unit === "%"
-        ? t("tile.points", { value: number(locale, c.difference, sign) })
+        ? t("tile.points", { value: difference(locale, c.difference, [c.difference], "points") })
         : c.percent !== null
-          ? new Intl.NumberFormat(TAG[locale], { ...sign, style: "percent" }).format(c.percent / 100)
+          ? percent(locale, c.percent)
           : `${c.difference > 0 ? "+" : ""}${amountIn(locale, tile.look?.amounts, c.difference, unit)}`;
   const then =
     c.kind === "last12"
@@ -123,12 +123,15 @@ function SmallTable({ table: given, label, most, measured, plain, config, amount
   const ways = asked.map((a) => cellWriter(a, locale, config?.currency as string | undefined));
   const heads = table.columns.map((c, j) => [asked[j] || thousands(c) ? columnLabel(locale, c.name, c.label) : headingOf(locale, c), headingNote(asked[j], c.label ?? c.name, locale)] as const);
   const shown = few(table.rows, most, undefined, null, measured).items;
-  const places = table.columns.map((c, j) => (thousands(c) ? 0 : decimals(table.rows.map((row) => row[j]), c.type, amounts !== "ore")));
+  const places = table.columns.map((c, j) => (thousands(c) ? 0 : decimals(table.rows.map((row) => row[j]), c, amounts !== "ore")));
   // The sum of some of the rows is not the total.
   const complete = table.rows.length >= (table.row_count ?? 0);
   const totals = table.sums ?? table.columns.map((c, j) => (complete && isNumeric(c.type) ? totalOf(c.name, table.rows.map((row) => row[j])) : null));
   const first = totals.findIndex((v) => v === null);
   const cutRows = table.row_count > shown.length && [t("table.shown", { shown: shown.length, total: whole(locale, table.row_count) }), table.truncated && t("table.truncated", { total: whole(locale, table.row_count) })].filter(Boolean).join(" ");
+  const summed = !!config?.showSummary || (!!table.sums && !plain);
+  // In thousands, and written another way, a number is not what the rule for amounts says of it.
+  const apart = summed && complete && table.columns.every((c, j) => !asked[j] && !thousands(c)) && roundsApart(table.columns, table.rows, places, true);
   return (
     <>
       <TableScroll label={label} columns={table.columns.length} small fit={measured} note={cutRows}>
@@ -155,7 +158,7 @@ function SmallTable({ table: given, label, most, measured, plain, config, amount
               </tr>
             ))}
           </tbody>
-          {(!!config?.showSummary || (table.sums && !plain)) && (
+          {summed && (
             <tfoot>
               <tr>
                 {table.columns.map((c, j) => (
@@ -168,6 +171,7 @@ function SmallTable({ table: given, label, most, measured, plain, config, amount
           )}
         </table>
       </TableScroll>
+      {apart && <p className="sv-tile-note">{t("table.rounded")}</p>}
     </>
   );
 }
@@ -249,7 +253,7 @@ const GROWN: Record<string, number> = { small: 0.75, large: 1.5, huge: 2.4 };
 
 const PROBLEM = { failed: "tile.failed", hidden: "tile.hidden", deleted: "tile.deleted" } as const;
 
-type Dated = Pick<TileData, "in_period" | "fixed" | "grain" | "from" | "to" | "mark" | "about" | "as_of" | "so_far" | "over">;
+type Dated = Pick<TileData, "in_period" | "fixed" | "grain" | "from" | "to" | "mark" | "about" | "as_of" | "so_far" | "over" | "held" | "held_before">;
 
 /** The stretch of time the figure is of. A year still running is named by the months it holds. */
 const datesOf = (locale: Locale, tile: Dated): string | null | undefined =>
@@ -260,6 +264,7 @@ const datesOf = (locale: Locale, tile: Dated): string | null | undefined =>
 /** The time beside the figure: its dates and how far they have come, or the day it stands at. */
 export function timeBeside(locale: Locale, tile: Dated): string | null | undefined {
   if (tile.about) return periodText(locale, tile.about[1], tile.about[0]);
+  if (tile.held) return heldText(locale, tile);
   if (tile.as_of) return tr(locale, "report.as_of", { when: dateText(locale, tile.as_of) });
   const at = datesOf(locale, tile);
   if (!at) return at;
@@ -273,7 +278,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
   const { form, problem } = tile;
   const name = tile.title;
   const narrow = useNarrow();
-  const against = useMemo(() => movedAt(locale, tile.points ?? [], tile.grain, tile.unit), [locale, tile.points, tile.grain, tile.unit]);
+  const against = useMemo(() => (tile.deviates ? undefined : movedAt(locale, tile.points ?? [], tile.grain, tile.unit)), [locale, tile.deviates, tile.points, tile.grain, tile.unit]);
   const brief = narrow ? PLAIN_NARROW : PLAIN_WIDE;
   const most = large ? rows : plain && !tile.chosen?.rows ? brief : null;
   // Another number of rows was just chosen: what is here of them shows at once.
@@ -283,7 +288,8 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
   const left = useLeftOut({ names: tile.bar_count ?? null, shown: bars.length, order: tile.bar_order ?? "desc", ends }, {
     total: tile.lead ? null : totalOfAll(tile.of, tile.value),
     drawn: bars.map((b) => b[1]),
-    write: (v) => amountIn(locale, tile.look?.amounts, v, tile.unit),
+    unit: tile.unit,
+    amounts: tile.look?.amounts,
   });
   if (tile.image) return <img className="hv-image" src={tile.image.src} alt={tile.title} style={{ objectFit: tile.image.fit as "contain" }} />;
   if (form === "text") return <div className="sv-tile-text"><Note text={tile.text ?? ""} look={tile.note} /></div>;
@@ -357,7 +363,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, href
             .map((a) =>
               a.when
                 ? t("figure.also_when", { label: a.label, when: a.when, value: say(a.value, a.unit), first: a.first!, own: say(a.own!) })
-                : t("figure.also_alone", { label: a.label, value: say(a.value, a.unit) }),
+                : alsoText(locale, a, say(a.value, a.unit)),
             )
             .join(" ")}
         </p>
@@ -505,7 +511,7 @@ function namesTime(locale: Locale, tile: TileData): boolean {
 
 /** Whether the number is of a time of its own, and nothing but the line beside it would say so. */
 function ownTime(locale: Locale, tile: TileData): boolean {
-  return !tile.in_period && tile.source !== "sql" && !tile.fixed && !namesTime(locale, tile);
+  return !tile.in_period && !tile.followed && !tile.apart && tile.source !== "sql" && !tile.fixed && !namesTime(locale, tile);
 }
 
 /** Says so when the period above does not decide what this tile shows. */
@@ -513,7 +519,9 @@ export function PeriodNote({ tile }: { tile: TileData }) {
   const { locale, t } = useCopy();
   if (tile.in_period && tile.whole_only && tile.from && tile.to)
     return <p className="sv-tile-apart">{t(`period.whole_${tile.whole_only}`, { period: spanText(locale, tile.from, tile.to) })}</p>;
-  if (tile.time || tile.in_period || tile.form === "text" || (tile.problem && tile.problem !== "empty" && tile.problem !== "few")) return null;
+  if (tile.time || tile.in_period || tile.followed || tile.form === "text" || (tile.problem && tile.problem !== "empty" && tile.problem !== "few")) return null;
+  // Somebody has chosen a time for the page, and this number is not of it.
+  if (tile.apart && !tile.problem && !namesTime(locale, tile)) return <p className="sv-tile-apart">{t("period.apart")}</p>;
   // The line beside the figure has its day, and that the period does not change it.
   const beside = tile.opening || tile.lead || (typeof tile.value === "number" && figureOf(locale, tile.value, tile.of));
   if (beside && !tile.problem && tile.source !== "sql" && (tile.opening || timeBeside(locale, tile))) return null;

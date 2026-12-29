@@ -27,7 +27,11 @@ export default function Sentence({ value, onChange, field, maxLength = 2000, ...
       maxLength={maxLength}
       autoComplete="off"
       enterKeyHint="send"
-      onChange={(e) => onChange(e.target.value.replace(/\s*[\r\n]+\s*/g, " "))}
+      onChange={(e) => {
+        // What stands under the field stays where it is while somebody empties it.
+        if (e.target.value.length < value.length) e.target.style.minHeight = `${e.target.offsetHeight}px`;
+        onChange(e.target.value.replace(/\s*[\r\n]+\s*/g, " "));
+      }}
       onKeyDown={(e) => {
         if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
         e.preventDefault();

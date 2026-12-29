@@ -8,6 +8,7 @@ import Link from "./Link";
 /** The numbers that share one name, for the same dates, and what keeps them apart. */
 export function Apart({ name, own }: { name: Name; own?: string }) {
   const { locale, t } = useCopy();
+  const beside = name.items.map((x) => x.value);
   return (
     <>
       {name.span && <p className="sv-small">{name.span}</p>}
@@ -19,13 +20,13 @@ export function Apart({ name, own }: { name: Name; own?: string }) {
                 {x.slug === own ? x.title : <Link href={`/simple/a/${encodeURIComponent(x.slug)}`}>{x.title}</Link>}
                 <small>{[columnLabel(locale, x.label), x.from].filter(Boolean).join(", ")}</small>
               </span>
-              <span className="sv-num">{measured(locale, x.value, name.unit)}</span>
+              <span className="sv-num">{measured(locale, x.value, name.unit, beside)}</span>
             </li>
           ))}
           {name.difference !== null && (
             <li>
               <span>{t("names.difference")}</span>
-              <span className="sv-num">{measured(locale, name.difference, name.unit === "%" ? t("names.points") : name.unit)}</span>
+              <span className="sv-num">{measured(locale, name.difference, name.unit === "%" ? t("names.points") : name.unit, name.unit === "%" ? undefined : beside)}</span>
             </li>
           )}
         </ul>

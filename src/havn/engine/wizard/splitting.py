@@ -20,6 +20,7 @@ import re
 from pathlib import Path
 from typing import Any, Callable
 
+from havn.engine.rounding import rounded
 from havn.engine.wizard import rules
 
 LEDGER = "bronze.acc_ledger_posting"
@@ -190,7 +191,7 @@ def sentence(answer: dict, share: float | None, locale: str) -> str | None:
     if share >= 0.995:
         return t("split.whole", locale, costs=what[:1].upper() + what[1:], who=who)
     who = " ".join(filter(None, [who, scope]))
-    return t("split.share", locale, who=who[:1].upper() + who[1:], costs=what, share=round(100 * share))
+    return t("split.share", locale, who=who[:1].upper() + who[1:], costs=what, share=rounded(100 * share))
 
 
 def shared_said(run: Callable[[str], list], answer: dict, metrics: dict, locale: str) -> str | None:

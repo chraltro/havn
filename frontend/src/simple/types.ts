@@ -59,6 +59,10 @@ export interface Column {
   adds?: boolean;
   /** The currency, where it holds amounts. */
   unit?: string;
+  /** For a share, which cannot be added up: what it is of all the rows. */
+  total?: number | null;
+  /** Its numbers are percentages. */
+  percent?: boolean;
 }
 
 export interface Table {
@@ -72,6 +76,10 @@ export interface Table {
   at?: number[];
   /** The sum of each column over all rows there are, where a tile has several that can be added up. */
   sums?: (number | null)[];
+  /** The column it has a sum for each value of from the start, where that was asked for. */
+  by?: string;
+  /** The row the figure over the table is from, where the rows keep their own order. */
+  marked?: any[];
 }
 
 export interface Check {
@@ -106,6 +114,8 @@ export interface Headline {
   as_of?: string | null;
   /** What such a figure is added up over: its first day, and the day after its last. */
   held?: [string, string] | null;
+  /** The dates it is held against, where it is the difference between two stretches of time. */
+  held_before?: [string, string] | null;
   /** The month, quarter or year the name of a figure without a period gives: its kind and its first day. */
   about?: [string, string] | null;
   /** The period of the figure is not over; `day` is the last one it holds, when that is known. */
@@ -116,7 +126,7 @@ export interface Headline {
   /** The first of them in the order the question asked for; `lowest` when that is from below. */
   top: { label: string; value: number; lowest?: boolean; metric?: string } | null;
   /** The answer's other numbers in the same period, and in the one before. */
-  also?: { label: string; value: number; previous: number | null; unit?: string | null }[];
+  also?: { label: string; value: number; previous: number | null; unit?: string | null; of?: "all" | "one" | "highest" | "lowest" | null }[];
   /** What the figure is of, when it stands above a list. */
   of?: FigureOf | null;
   /** The question is which of them it is: the name that answers it, and its number. */
@@ -145,6 +155,8 @@ export interface Headline {
   periods: [string, number | null][];
   /** Set when the question was about a change: `value` and `period` are then the ones asked about. */
   comparison?: Comparison | null;
+  /** The budget the answer has beside its figure, for the same period. */
+  budget?: Budget | null;
   /** What the chart is drawn from; null for one number over time, which `periods` holds. */
   picture?: Picture | null;
   /** What someone has said of how the chart is to look, as the chart engine takes it (engine/dashboards/look.py). */
@@ -322,6 +334,10 @@ export interface Chart {
 export type DrillParams = Record<string, string | null>;
 
 export interface Drill extends Table {
+  /** The rows are from a table that has the number worked out already, so that they do not prove it. */
+  saved?: boolean;
+  /** Orders among the rows with the same line twice. */
+  repeated?: string | null;
   aggregate_value: number | null;
   /** For a balance: what it was before the period, in words, and how many rows belong to the period. */
   opening?: { text: string; rows: number } | null;
@@ -459,6 +475,9 @@ export interface House {
   plan_first: boolean;
   /** The day a week begins on, 0 for Monday. */
   week_starts: number;
+  /** The invoice a payment is counted against: the one it was posted on, or the customer's oldest. */
+  payments: "invoice" | "oldest";
+  payments_changed: { at: string; by: string; before: string } | null;
 }
 
 /** Months whose figures stand still in answers, dashboards and reports. */
@@ -710,10 +729,12 @@ export interface ReportChoices {
   company: string;
   period: string;
   periods: ReportPeriod[];
-  answers: { slug: string; title: string; kind: "period" | "as_of" | "tile"; split: boolean; failed: boolean; selected: boolean; how?: string; named?: boolean }[];
+  answers: { slug: string; title: string; kind: "period" | "as_of" | "tile"; split: boolean; failed: boolean; selected: boolean; how?: string; named?: boolean; stands?: "now" | "end" | "own" }[];
   /** Whose name is to stand on it, and what goes at its end. */
   author?: string | null;
   appendix?: { figures: boolean; checks: boolean };
+  /** Every amount in it with two decimals. */
+  ore?: boolean;
   /** The dashboards a new one can start from. */
   boards?: { id: string; title: string }[];
   /** Whether the language model can suggest a report from a sentence. */
@@ -780,6 +801,9 @@ export interface ReportSection extends ReportWords {
   /** The last date in the data a figure without a period counts up to. */
   as_of?: string | null;
   held?: [string, string] | null;
+  held_before?: [string, string] | null;
+  /** It is as it stood at the end of the report's period, and not as it is now. */
+  period_end?: boolean;
   built_at?: string | null;
   /** The last month there is data for, when that is before the period's end. */
   data_until?: string | null;
@@ -787,7 +811,8 @@ export interface ReportSection extends ReportWords {
   by_week?: boolean;
   /** What the figure is made of, in a sentence or two. */
   about?: string | null;
-  budget?: { value: number; difference: number; percent: number | null } | null;
+  /** The budget, and what it is held against: `actual` is absent on older reports, where it is the section's figure. */
+  budget?: Budget | null;
   /** A chart or table from a dashboard, that is no saved answer. */
   tile?: import("./dashboards").Tile | null;
   /** Whether it follows the period of the report. */
@@ -804,7 +829,15 @@ export interface ReportSection extends ReportWords {
   /** On a draft: a name for each line, what is chosen, what can be, and what stands there when nothing is. */
   keys?: string[];
   choices?: SectionChoice;
-  can?: Record<"about" | "caveat" | "chart" | "table" | "all_rows" | "checks" | "lines", boolean>;
+  can?: Record<"about" | "caveat" | "chart" | "table" | "all_rows" | "checks" | "lines", boolean> & Partial<Record<"figure" | "compared" | "ore", boolean>>;
+  /** On a draft: the columns that can be left out, also those that are. */
+  columns?: { name: string; label?: string | null }[];
+  /** Somebody chose to leave the figure out. */
+  figure_off?: boolean;
+  /** Whether paper has every line of the table. Absent on older reports, which have them. */
+  paper_rows?: boolean;
+  /** What opens the rows behind a number of it, for a reader who is logged in. `was` has the period of each column with an earlier one. */
+  drill?: { params: string[]; opens: string[]; period: string | null; was: Record<string, string> } | null;
   usual?: { title: string; about: string };
 }
 
@@ -812,10 +845,19 @@ export interface ReportSection extends ReportWords {
 export interface SectionChoice {
   title: string | null;
   about: string | null;
+  /** The figure itself, and what it is held against. */
+  figure: boolean;
+  compared: boolean;
   caveat: boolean;
   chart: boolean;
   table: boolean | null;
   all_rows: boolean;
+  /** Every line on paper, however many the page shows. */
+  paper_rows: boolean;
+  /** The columns that are left out. */
+  without: string[];
+  /** Amounts with two decimals. */
+  ore: boolean;
   checks: boolean;
   new_page: boolean;
   lines: boolean;
@@ -823,6 +865,7 @@ export interface SectionChoice {
 
 export interface ReportLook {
   author?: string | null;
+  ore?: boolean;
   appendix?: { figures?: boolean; checks?: boolean };
   sections?: Record<string, { [K in keyof SectionChoice]?: SectionChoice[K] | null } & { notes?: Record<string, string | null> }>;
 }
@@ -842,6 +885,9 @@ export interface ReportContent {
   prepared_at: string | null;
   /** The three below are not on older reports. */
   appendix?: { figures: boolean; checks: boolean } | null;
+  ore?: boolean | null;
+  /** For one that was prepared again: which version this is, and when the first was prepared. */
+  revised?: { number: number; first: string } | null;
   /** Whose name stands on it. */
   author?: string | null;
   /** Whose words the comments are. */
@@ -903,6 +949,8 @@ export interface Report extends ReportContent {
   figures?: Record<string, string>;
   prepared_by: string | null;
   newer_data: boolean;
+  /** The month it is about, YYYY-MM, when that can still be locked. On a draft. */
+  open_month?: string | null;
   /** Every time it was prepared, the newest first, and which of them this is when it is an earlier one. */
   versions?: { version: number; prepared_at: string; prepared_by: string | null }[];
   version?: number | null;
@@ -973,4 +1021,15 @@ export interface ExportPreview {
   ok: boolean;
   error: string | null;
   children: import("./parts/Shown").ShownChild[];
+}
+
+export interface Budget {
+  value: number;
+  difference: number;
+  percent: number | null;
+  actual?: number;
+  label?: string | null;
+  budget_label?: string | null;
+  /** The figure is the difference itself. */
+  deviates?: boolean;
 }

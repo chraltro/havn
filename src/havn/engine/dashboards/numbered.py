@@ -90,8 +90,14 @@ def in_plan(plan: dict) -> list[str]:
             tree = sqlglot.parse_one(sql_body(str(f.get("content") or "")), read="duckdb")
         except Exception:  # noqa: BLE001 - what is wrong with the SQL is told where the plan is checked
             continue
-        for alias in tree.find_all(exp.Alias) if tree else ():
-            written = [s.this for s in alias.this.find_all(exp.Literal) if s.is_string and _NUMBERED.fullmatch(s.this)]
-            if alias.alias.lower() in dims and is_numbered(written, known=True) and len(set(written)) > 1:
-                out.add(dims[alias.alias.lower()])
+        found = [(alias.alias, [s.this for s in alias.this.find_all(exp.Literal) if s.is_string and _NUMBERED.fullmatch(s.this)])
+                 for alias in tree.find_all(exp.Alias)] if tree else []
+        # A list of groups written out: every name in the column has its number.
+        for listed in tree.find_all(exp.Values) if tree else ():
+            for i, name in enumerate(listed.alias_column_names):
+                cells = [row.expressions[i] for row in listed.expressions if isinstance(row, exp.Tuple) and i < len(row.expressions)]
+                found.append((name, [c.this if isinstance(c, exp.Literal) and c.is_string else None for c in cells]))
+        for name, written in found:
+            if name.lower() in dims and is_numbered(written, known=True) and len(set(written)) > 1:
+                out.add(dims[name.lower()])
     return sorted(out)

@@ -103,7 +103,10 @@ def pieces(metric: Any, label: str | None, locale: str) -> str | None:
 
 
 def units(answer: dict, metrics: dict, locale: str, currency: str | None) -> dict[str, str | None]:
-    """What stands after each of the answer's numbers: its own unit, or the currency for an amount."""
+    """What stands after each of the answer's numbers: its own unit, or the currency for an amount.
+
+    Empty for a plain count, which has as many decimals as it needs, and None where nothing says what it is.
+    """
     from havn.engine.dashboards.pictures import units_of
     from havn.engine.wizard.plan import column_labels
 
@@ -114,7 +117,7 @@ def units(answer: dict, metrics: dict, locale: str, currency: str | None) -> dic
             unit = own
         elif unit is None:
             unit = pieces(metrics.get(name), labels.get(name.lower()), locale)
-        out[name] = (unit or "").strip() or None
+        out[name] = unit.strip() if unit is not None else None
     return out
 
 
