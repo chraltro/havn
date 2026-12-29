@@ -265,7 +265,7 @@ def list_dashboards(request: Request, conn: DbConnReadOnly) -> dict:
     found = [d for d in store.list_dashboards(conn) if may_open_dashboard(d, user)]
     return {
         "dashboards": [_summary(d, titles) for d in found],
-        "front": (store.front_of(found, set(titles), workspace_today(_get_config())) or {}).get("id"),
+        "front": (store.front_of(found, workspace_today(_get_config())) or {}).get("id"),
         "bin": _bin(conn, user) if _has(user, "write") else [],
         "answers": [{"slug": slug, "title": title} for slug, title in titles.items()],
         # Without any there is nothing to make a dashboard of, and connecting a source comes first.
@@ -316,11 +316,9 @@ def create_dashboard(body: NewDashboard, request: Request, conn: DbConn) -> dict
     from havn.engine.dashboards import store
 
     widgets = [store.answer_widget(_answer_or_404(body.answer))] if body.answer else []
-    # The answers are what the front page has until somebody says that a dashboard is to be there.
-    waits = store.NOT_ON_FRONT if (titles := _titles(_locale(request))) and not _front(conn, user, titles) else {}
     try:
         made = store.create_from_answers(conn, body.title, widgets, user=str(user.get("username") or "local"),
-                                         settings={"simple": True, **waits})
+                                         settings={"simple": True})
     except store.DashboardError as e:
         raise HTTPException(400, str(e))
     return _summary(store.load_dashboard(conn, made), _titles(_locale(request)))
@@ -428,7 +426,7 @@ def _shown(conn, run, user: dict) -> dict:
     saved = d["settings"].get("period")
     return {"id": d["id"], "title": d["name"], "theme": themes.shown(d["settings"], _get_project_dir()), "front_dates": store.front_dates(d),
             "usual_period": saved if saved and valid_period(saved) else DEFAULT_PERIOD,
-            "own_periods": not (saved and valid_period(saved)), "front": _front(conn, user, _titles(locale)) == d["id"],
+            "own_periods": not (saved and valid_period(saved)), "front": _front(conn, user) == d["id"],
             "own_colours": history.own_colours(d), **_arrangement(d), **_filters(run),
             "suggestions": [str(s) for s in ideas] if isinstance(ideas, list) else [], **shown, "names": names,
             "samples": samples.behind(_get_project_dir(), read, locale), "signed": signed.state(d, _get_project_dir(), run.metrics),
@@ -474,14 +472,14 @@ def _as_it_is_now(conn, body: dict, user: dict) -> dict:
                     "refresh": _has(user, "execute"), "share": _has(user, "write") and _links_on()}}
 
 
-def _front(conn, user: dict, titles: dict[str, str]) -> str | None:
+def _front(conn, user: dict) -> str | None:
     """The id of the dashboard ``user`` gets on the front page."""
     from havn.engine.dashboards import store
     from havn.engine.dashboards.windows import workspace_today
     from havn.engine.wizard.access import may_open_dashboard
 
     seen = [d for d in store.list_dashboards(conn) if may_open_dashboard(d, user)]
-    return (store.front_of(seen, set(titles), workspace_today(_get_config())) or {}).get("id")
+    return (store.front_of(seen, workspace_today(_get_config())) or {}).get("id")
 
 
 def _jobs_behind(d: dict) -> list[str]:

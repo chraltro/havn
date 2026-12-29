@@ -205,6 +205,8 @@ class Reader:
         self.units = pictures.units_of(answer, metrics, locale)
         #: The currency its amounts are written in, once somebody has said which.
         self.currency: str | None = None
+        #: The project, for a page that can open what a chart has no room for.
+        self.opens: Path | None = None
         #: The spec each query was made from, for the rule about small groups.
         self._specs: dict[str, Any] = {}
         #: Whether something was left out of what has been read because it is about too few persons.
@@ -781,7 +783,7 @@ def _opening(reader: Reader, asked: dict, form: str, tile: dict, project_dir: Pa
     return openings.opening(
         asked, got["columns"], shown, locale, count=rows, form="table" if form == "figure" else form, at=None if within.beside(asked) else openings.when({"held": [r.start, r.end]} if r else tile, locale), by=by,
         unit=money.units(asked, reader.metrics, locale, reader.currency).get(by),
-        about=pictures.called(asked, locale, reader.metrics) if by == first else pictures.group_label(by, asked, reader.metrics, locale),
+        about=None if by == first and not pictures.nature(reader.metrics.get(by), asked, locale) else pictures.group_label(by, asked, reader.metrics, locale),
         adds=adds_up(asked, reader.metrics, by), whole=tile["value"] if by == first else None, more=len(few), amounts=amounts, title=title,
         names=numbered.names([row[names.index(dim.lower())] for row in shown], dim in (asked.get("numbered") or []), locale, dim))
 
@@ -1484,7 +1486,7 @@ class DashboardRun:
                 "usual_amounts": usual_amounts,
                 "step": step, "steps": steps_for(answer), "order": order, "orders": orders, "metric": metric,
                 "label": column_labels(answer, self.locale).get(metric.lower()), "unit": counts,
-                "called": money.named(pictures.called(answer, self.locale, self.metrics) or "", counts) or None,
+                "called": pictures.called(answer, self.locale, self.metrics, counts=counts, title=widget.get("title") or title),
                 "among": answers.among(self.project_dir, {**answer, "title": widget.get("title") or title}, self.locale), "timed": bool(spec.get("grain")), "time": (answer.get("over") or {}).get("label"), "in_period": False, "value": None, "change": None,
                 "unfiltered": missed, "why": self.why_not(widget, missed), "problem": problem, "look": money.look(settings, answer, self.metrics, self.locale), **got}
 

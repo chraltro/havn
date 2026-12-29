@@ -23,6 +23,12 @@ def _said(label: Any) -> tuple[str, str | None]:
     return which_year(re.sub(r"\s*\([^()]*\)\s*$", "", str(label or "")))
 
 
+def _mid(name: str | None) -> str | None:
+    from havn.engine.dashboards.pictures import mid
+
+    return mid(name) if name else None
+
+
 def measure_first(got: dict, label: str | None, unit: str | None) -> dict:
     """What changes in ``got`` when one of its other numbers is the same one a year earlier; nothing when none is.
 
@@ -49,7 +55,7 @@ def measure_first(got: dict, label: str | None, unit: str | None) -> dict:
         difference = a["value"] - then["value"]
         share = percent_of(difference, then["value"]) if unit == "%" and a.get("unit") != "%" else None
         if _close(value, difference) or share is not None and _close(value, share):
-            return {"value": a["value"], "metric": a["metric"], "label": a.get("label"), "called": a.get("label"), "unit": a.get("unit"),
+            return {"value": a["value"], "metric": a["metric"], "label": a.get("label"), "called": _mid(a.get("label")), "unit": a.get("unit"),
                     **moved(a["value"], [x for x in got["also"] if x is not a and x is not then])}
     if _said(label)[0] == called and unit == then.get("unit"):
         return moved(value, [x for x in got["also"] if x is not then])

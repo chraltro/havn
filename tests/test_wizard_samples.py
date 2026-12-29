@@ -54,7 +54,7 @@ def test_a_table_is_told_in_words(tmp_path):
     names = ["bronze.acc_ledger_posting", "landing.books", "silver.margin_line", "gold.margin", "landing.mine", "bronze.shop_order_line"]
     described = {"silver.margin_line": "One row per posting", "gold.margin": "Margin per month"}
     assert tables.in_words(p, names, "nb", described) == [
-        "Posteringene i regnskapet fra Tripletex", "Tripletex", "Regnet ut underveis", "Tallene svaret viser", "landing.mine",
+        "Posteringene i regnskapet fra Tripletex", "Tripletex", "Regnet ut underveis", "Tallene svaret viser", "Mine",
         "Ordrelinjene fra Eksempelnettbutikk"]
     # A description is written in one language, and is used where it is the reader's.
     assert tables.in_words(p, names[:4], "en", described, tidied=True)[0].endswith("from Tripletex, tidied and made ready")

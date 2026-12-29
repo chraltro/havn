@@ -809,9 +809,6 @@ def _about_this_year(ctx: Ctx, tiles: list[dict]) -> bool:
 
 
 def _make_dashboard(ctx: Ctx, tiles: list[dict]) -> None:
-    from havn.engine.wizard import answers
-    from havn.engine.wizard.access import may_open_dashboard
-
     settings: dict[str, Any] = {"simple": True, "suggestions": ctx.data.get("suggestions") or []}
     if ctx.data.get("period"):
         settings["period"] = ctx.data["period"]
@@ -822,16 +819,9 @@ def _make_dashboard(ctx: Ctx, tiles: list[dict]) -> None:
         settings["period"] = "this_year"
     widgets = [store.answer_widget(i["answer"], i["form"], i["size"], step=i["step"], rows=i["rows"], settings=i["look"]) for i in tiles]
     widgets = [store.text_line(text) for text in ctx.data.get("texts") or []] + widgets
-    saved = answers.list_answers(ctx.rt.project_dir)
-    slugs = {a["slug"] for a in saved}
-    had = any(str(a.get("created_at") or "") < ctx.session.created_at for a in saved)
     with ctx.rt.write_cursor() as cur:
-        seen = [d for d in store.list_dashboards(cur) if may_open_dashboard(d, ctx.user)]
-        front = store.front_of(seen, slugs, workspace_today(ctx.rt.config()))
-        if had and not front:
-            settings.update(store.NOT_ON_FRONT)
         made = store.create_from_answers(cur, ctx.data["title"], widgets, user=new_question._username(ctx), settings=settings)
-    ctx.data.update({"dashboard": made, "front": front["name"] if front else "" if had else None})
+    ctx.data["dashboard"] = made
 
 
 def _change_dashboard(ctx: Ctx, change: dict, tiles: list[dict]) -> None:
@@ -971,7 +961,7 @@ def _why(ctx: Ctx, e: Exception) -> str:
 
 
 def _done_step(ctx: Ctx) -> dict:
-    failed, change, front = ctx.data.get("failed") or [], ctx.data.get("change"), ctx.data.get("front")
+    failed, change = ctx.data.get("failed") or [], ctx.data.get("change")
     dashboard = ctx.data["dashboard"]
     href = f"/simple/d/{dashboard}"
     props: dict[str, Any] = {"tone": "success", "text": ctx.t("change.done" if change else "dashboard.done")}
@@ -981,18 +971,15 @@ def _done_step(ctx: Ctx) -> dict:
     elif (gone := ctx.data.get("gone")) or ctx.data.get("looks"):
         said = [ctx.t("change.gone_tiles", titles=", ".join(gone))] if gone else [props["text"]]
         props = {"tone": "info", "text": " ".join([*said, *(ctx.data.get("looks") or [])])}
-    elif front is None or ctx.data.get("at_once"):
+    else:
         # Nothing to read here: the client goes on to the dashboard.
         props["forward"] = href
-    if front is not None and not failed:
-        props["text"] += " " + (ctx.t("dashboard.on_front", title=front) if front else ctx.t("dashboard.front_answers"))
     if change and change["period"]:
         # Whoever asked for a period sees it, also when they had chosen another one here before.
         props["period"] = {"dashboard": dashboard, "id": change["period"]}
     return make_step("dashboard_done", "message", ctx.data["title"], props=props,
                      actions=[action("home", ctx.t("action.home"), "quiet", href="/simple"),
                               *([action("retry", ctx.t("dashboard.retry"), "secondary")] if any(map(_can_retry, failed)) else []),
-                              *([action("front", ctx.t("dashboard.to_front"), "secondary")] if front is not None else []),
                               action("open", ctx.t("dashboard.open"), "primary", href=href)])
 
 
@@ -1030,16 +1017,8 @@ def _retry(ctx: Ctx) -> Go:
 
 
 def _done_handle(ctx: Ctx, answer: Answer) -> Go:
-    """What is left to choose: another try at what could not be made, and whether the new dashboard is the one on the front page."""
-    if answer.action == "retry":
-        return _retry(ctx)
-    try:
-        with ctx.rt.write_cursor() as cur:
-            store.show_on_front(cur, ctx.data["dashboard"])
-    except KeyError:
-        logger.info("Dashboard %s was deleted before it got to the front page", ctx.data["dashboard"])
-    ctx.data["front"] = None
-    return Go("dashboard_done")
+    """Another try at what could not be made."""
+    return _retry(ctx)
 
 
 def _stopped_step(ctx: Ctx) -> dict:

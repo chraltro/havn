@@ -402,22 +402,23 @@ def test_a_repair_that_brings_in_another_source_asks_before_it_goes_on(project, 
         assert len(titles(c, d)) == 5 and seen(c, d)["tiles"][1]["form"] == "line"
 
 
-def test_the_first_dashboard_goes_to_the_front_page_and_the_next_is_offered_it(project, provider):
+def test_a_dashboard_is_on_the_front_page_only_when_somebody_puts_it_there(project, provider):
     with client_for(project) as c:
         connect_sample(c)
         first = ready_set(c)
-        assert c.get("/api/simple/dashboards").json()["front"] == first and seen(c, first)["front"] is True
+        assert c.get("/api/simple/dashboards").json()["front"] is None and seen(c, first)["front"] is False
+        assert c.patch(f"/api/simple/dashboards/{first}", json={"front": True}).status_code == 200
         provider["p"] = Planner({"title": "Money", "tiles": [item("answer:outstanding-per-customer", "bars")],
                                  "period": "2026-11", "note": "It cannot be blue."})
         body = typed(c)
         assert "The dashboard opens with the numbers for November 2026." in texts(body)
         assert notes(body, "warn") == ["It cannot be blue."]
         done = step_to(c, body, "create", expect="dashboard_done")
-        assert "forward" not in done["step"]["props"] and "Sales and customers" in done["step"]["props"]["text"]
+        assert done["step"]["props"]["forward"]
         second = opened(c, done)
         assert second["period"]["id"] == "2026-11" and second["front"] is False
-        after = step_to(c, done, "front", expect="dashboard_done")
-        assert after["step"]["props"]["forward"] == f"/simple/d/{second['id']}"
+        assert c.get("/api/simple/dashboards").json()["front"] == first
+        assert c.patch(f"/api/simple/dashboards/{second['id']}", json={"front": True}).status_code == 200
         assert c.get("/api/simple/dashboards").json()["front"] == second["id"]
         assert seen(c, first)["front"] is False
 

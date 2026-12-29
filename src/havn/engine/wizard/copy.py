@@ -1236,15 +1236,6 @@ COPY: dict[str, dict[str, str]] = {
         "nb": "Dashbordet kan ikke åpnes med perioden du ba om. Velg en av periodene øverst på det.",
         "en": "The dashboard cannot open with the period you asked for. Choose one of the periods at the top of it.",
     },
-    "dashboard.on_front": {
-        "nb": "Alle ser «{title}» på forsiden. Skal alle se det nye der i stedet?",
-        "en": "Everybody sees “{title}” on the front page. Should everybody see the new one there instead?",
-    },
-    "dashboard.front_answers": {
-        "nb": "Forsiden er som før. Skal alle se dashbordet der?",
-        "en": "The front page is as before. Should everybody see the dashboard there?",
-    },
-    "dashboard.to_front": {"nb": "Vis det for alle på forsiden", "en": "Show it to everybody on the front page"},
     "dashboard.published": {
         "nb": "Dashbordet er delt med noen som ser mer enn du gjør, så du kan ikke endre det. "
               "Be den som delte det, eller en administrator.",
@@ -1311,8 +1302,8 @@ COPY: dict[str, dict[str, str]] = {
     "open.since": {"nb": "siden {when}", "en": "since {when}"},
     "open.as_of": {"nb": "per {when}", "en": "as of {when}"},
     "open.rest": {"nb": "{count|annen|andre}.", "en": "{count|other|others}."},
-    "open.rest_sum": {"nb": "{count|annen|andre}: {rest}. Alle til sammen: {total}.", "en": "{count|other|others}: {rest}. All together: {total}."},
-    "open.sum": {"nb": "Til sammen {total}.", "en": "{total} together."},
+    "open.rest_sum": {"nb": "{count|annen|andre}: {rest}. I alt: {total}.", "en": "{count|other|others}: {rest}. In all: {total}."},
+    "open.sum": {"nb": "Til sammen {total}.", "en": "{total} in total."},
     "over.this_year": {"nb": "I år", "en": "This year"},
     "over.last12_now": {"nb": "Siste 12 måneder og denne", "en": "Last 12 months and this one"},
     "over.last_year": {"nb": "I fjor", "en": "Last year"},

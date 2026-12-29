@@ -15,7 +15,6 @@ import LoadState from "../parts/LoadState";
 import Morning from "../parts/Morning";
 import Moved from "../parts/Moved";
 import { saidOnCard, type Opened } from "../parts/pressed";
-import Over from "../parts/Over";
 import Reply from "../parts/Reply";
 import ShowSomebody from "../parts/ShowSomebody";
 import Logo from "../parts/Logo";
@@ -156,6 +155,16 @@ export default function Answer({ slug }: { slug: string }) {
 
   if (!data) return <LoadState failure={failure} retry={reload} />;
 
+  const toFront = async (on: boolean) => {
+    setNote(null);
+    try {
+      await simple.onFront(slug, on, locale);
+      setData((now) => now && { ...now, front: on });
+      setNote(t(on ? "answer.on_front" : "answer.off_front"));
+    } catch (e) {
+      setNote(why(e));
+    }
+  };
   const refresh = async () => {
     setBusy("refresh");
     setNote(null);
@@ -256,10 +265,11 @@ export default function Answer({ slug }: { slug: string }) {
       <AnswerTitle
         title={answer.title}
         shown={worn?.title}
+        time={data.time}
+        onTime={pickTime}
         rename={can.rename ? rename : undefined}
         children={
           <>
-            <Over time={data.time} pick={pickTime} />
             {can.ask && !asksAtTop && (
               <button type="button" className="sv-textlink sv-small sv-noprint" onClick={() => setAsksAtTop(true)}>
                 {t("follow.ask")}
@@ -268,7 +278,7 @@ export default function Answer({ slug }: { slug: string }) {
           </>
         }
         button={deleteLink}
-        items={[can.rename && !!data.headline && !data.headline.impossible && { label: t("explain.edit"), onPick: () => setWording(true) }, can.share && { label: t("show.with"), onPick: () => navigate(`/simple/share?answer=${encodeURIComponent(slug)}${time ? `&time=${time}` : ""}`) }, can.mail && { label: t("morning.ask"), onPick: () => setMailing(true) }, can.share && can.rename && { label: t("dash.add_here"), off, onPick: () => (setNote(null), setPlacing(true)) }, { label: t("report.print"), onPick: () => window.print() }, can.refresh && { label: t("answer.refresh"), off, onPick: refresh }, { label: t("answer.check"), off, onPick: () => void check().then((at) => setCheckedAt(at ?? null)) }, can.delete && !off && { label: t("answer.delete"), danger: true, onPick: () => setAsking(true) }]}
+        items={[can.rename && !!data.headline && !data.headline.impossible && { label: t("explain.edit"), onPick: () => setWording(true) }, can.share && { label: t("show.with"), onPick: () => navigate(`/simple/share?answer=${encodeURIComponent(slug)}${time ? `&time=${time}` : ""}`) }, can.mail && { label: t("morning.ask"), onPick: () => setMailing(true) }, can.share && can.rename && { label: t("dash.add_here"), off, onPick: () => (setNote(null), setPlacing(true)) }, can.rename && { label: t(data.front ? "dash.off_front" : "dash.front"), off, onPick: () => void toFront(!data.front) }, { label: t("report.print"), onPick: () => window.print() }, can.refresh && { label: t("answer.refresh"), off, onPick: refresh }, { label: t("answer.check"), off, onPick: () => void check().then((at) => setCheckedAt(at ?? null)) }, can.delete && !off && { label: t("answer.delete"), danger: true, onPick: () => setAsking(true) }]}
       />
       {asksAtTop && can.ask && followUp}
       {reply && <Reply to={reply} change={can.ask ? () => again("new_question", { answer: slug, ask: { text: reply.asked } }) : undefined} ask={can.ask ? () => again("new_question", { ask: { text: reply.asked } }) : undefined} disabled={starting} />}
@@ -302,12 +312,14 @@ export default function Answer({ slug }: { slug: string }) {
           dated={
             <>
               {!!data.samples?.length && <span>{samplesText(t, data.samples)}</span>}
-              <span>
-                {t(data.freshness.last_sync_at ? "answer.built" : "answer.built_only", {
-                  built: data.freshness.last_built_at ? moment(locale, data.freshness.last_built_at) : t("when.never"),
-                  synced: data.freshness.last_sync_at ? moment(locale, data.freshness.last_sync_at) : t("when.never"),
-                })}
-              </span>
+              {data.freshness.last_built_at && (
+                <span>
+                  {t(data.freshness.last_sync_at ? "answer.built" : "answer.built_only", {
+                    built: moment(locale, data.freshness.last_built_at),
+                    synced: data.freshness.last_sync_at ? moment(locale, data.freshness.last_sync_at) : "",
+                  })}
+                </span>
+              )}
               <span role="status">{busy === "check" ? t("answer.fetching") : checkedAt && t("answer.checked", { when: moment(locale, checkedAt) })}</span>
             </>
           }

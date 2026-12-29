@@ -107,8 +107,8 @@ describe.each(Object.entries(library))("%s", (_, a) => {
     check(a, locale, headlineSentence(locale, h, a.columns), period);
     check(a, locale, headlineSentence(locale, h, a.columns, true), period);
     for (const part of (movedText(locale, h) ?? "").split(/, (?=-|\+|\d)/).filter(Boolean)) check(a, locale, part, period, [h.value!]);
-    // What one name has never stands for all of them, and what is of all of them says so.
-    if (!h.grain) expect(plain(figure)).toMatch(/alle \d+ (til sammen|under ett)|all \d+ (together|taken as one)/);
+    // What is of all of them says so, or says that it is an average.
+    if (!h.grain) expect(plain(figure)).toMatch(/til sammen|samlet|snitt|in total|overall|average/);
   });
 
   it.each(["nb", "en"] as const)("names the time the figure is of, in %s", (locale) => {

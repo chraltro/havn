@@ -20,7 +20,7 @@ describe("the number over a saved answer", () => {
 
   it("is what the names that are shown come to, and says what all of them are", () => {
     const tile = { ...TILE, form: "bars", figure: { value: 100, of: { kind: "listed", value: 80, count: 10, of: 37, order: "desc", ends: null } } };
-    expect(figureText({ ...CHART, chart_type: "hbar" }, tile)).toMatchObject({ value: "80", more: "All 37 together: 100." });
+    expect(figureText({ ...CHART, chart_type: "hbar" }, tile)).toMatchObject({ value: "80", more: "In all: 100." });
   });
 
   it("can be taken away", () => {

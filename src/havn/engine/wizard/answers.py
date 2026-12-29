@@ -137,6 +137,7 @@ def write_answer(project_dir: Path, plan: dict, *, origin: str, user: str, sessi
         "session_id": session_id,
         "change_set_id": change_set_id,
         "job": before.get("job"),
+        **({"front": before["front"]} if before.get("front") else {}),
     }
     _write(_path(project_dir, slug), data)
     return slug
@@ -196,6 +197,15 @@ def rename_answer(project_dir: Path, slug: str, title: str, locale: str) -> dict
     """Give the answer the name the user typed, in every language it has one: nobody translates it."""
     now = load_answer(project_dir, slug).get("title")
     return update_answer(project_dir, slug, title={k: title for k in (now if isinstance(now, dict) and now else [locale])})
+
+
+def show_on_front(project_dir: Path, slug: str, on: bool) -> None:
+    """Put the answer on the front page, after those that are there, or take it off."""
+    data = _stored(project_dir, slug)
+    data.pop("front", None)
+    if on:
+        data["front"] = datetime.now(timezone.utc).isoformat()
+    _write(_path(project_dir, slug), data)
 
 
 def delete_answer(project_dir: Path, slug: str) -> bool:
@@ -302,7 +312,7 @@ def _budget_beside(answer: dict, metrics: dict, period: Any, value: Any, run: An
 
 
 def _picture(conn, answer: dict, metrics: dict, user: dict, locale: str, grain: str | None, day: Any,
-             currency: str | None = None) -> dict | None:
+             currency: str | None = None, project_dir: Path | None = None) -> dict | None:
     """What the answer's chart is drawn from (:mod:`havn.engine.dashboards.pictures`), or None when it has none.
 
     A chart per name in an answer over time is of the period the figure is of,
@@ -317,7 +327,7 @@ def _picture(conn, answer: dict, metrics: dict, user: dict, locale: str, grain: 
         # One number over time is drawn from the headline's own periods.
         return None
     reader, r = tiles.Reader(conn, answer, metrics, user, locale=locale), None
-    reader.currency = currency
+    reader.currency, reader.opens = currency, project_dir
     if grain and form in ("bars", "pie"):
         if day is None:
             return None
@@ -425,7 +435,7 @@ def opening_of(conn, answer: dict, metrics: dict, user: dict, table: dict, head:
     units = money.units(answer, metrics, locale, project_currency(project_dir) if project_dir is not None else None)
     return openings.opening(
         answer, table["columns"], rows, locale, form=form, unit=units.get(by), at=None if within.beside(answer) else openings.when(head, locale), by=by,
-        about=head["called"] if by == spec.metrics[0] else pictures.group_label(by, answer, metrics, locale),
+        about=None if by == spec.metrics[0] and not pictures.nature(metrics.get(by), answer, locale) else pictures.group_label(by, answer, metrics, locale),
         adds=pictures.adds_up(answer, metrics, by), whole=head["value"] if by == spec.metrics[0] else None, more=len(of_it) - len(rows), count=count,
         names=numbered.names({r[names.index(dim)] for r in rows}, spec.dimensions[0] in (answer.get("numbered") or []), locale, spec.dimensions[0]))
 
@@ -544,7 +554,7 @@ def _headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale
     out: dict[str, Any] = {"value": None, "metric": metric, "label": column_labels(answer, locale).get(metric.lower()), "grain": grain, "period": None, "previous": None,
                            "previous_period": None, "count": None, "top": None, "periods": [], "impossible": False,
                            "comparison": None, "also": [], "picture": None, "of": None, "share": None, "unfinished": None, "lead": None,
-                           "called": pictures.called(answer, locale, metrics), "among": among(project_dir, answer, locale),
+                           "called": None, "among": among(project_dir, answer, locale),
                            "look": money.look(of_answer(answer), answer, metrics, locale), "span": None, "previous_span": None, "held": None, "held_before": None,
                            "as_of": None, "about": None, "so_far": None, "budget": None, "few": bool(whole.get("few") or table.get("few"))}
     if not grain:
@@ -584,7 +594,8 @@ def _headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale
         return {**out, "value": None, "previous": None, "periods": [], "comparison": None, "impossible": True}
     out["share"] = pictures.all_or_none(out["value"], answer)
     currency = project_currency(project_dir) if project_dir is not None else None
-    out["picture"] = _picture(conn, answer, metrics, user, locale, grain, out["period"] if out["value"] is not None else None, currency)
+    out["called"] = pictures.called(answer, locale, metrics, counts=money.units(answer, metrics, locale, currency).get(metric))
+    out["picture"] = _picture(conn, answer, metrics, user, locale, grain, out["period"] if out["value"] is not None else None, currency, project_dir)
     if grain and not dims and grain.lower() in names and not table["truncated"]:
         out["also"] = _beside(
             out, spec_metrics[1:], names, table, money.units(answer, metrics, locale, currency))

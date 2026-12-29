@@ -6,7 +6,7 @@ the words around them::
 
     {"rows": [{"label": "Oslo", "value": 101482, "text": "101 482 kr"}],
      "about": None,                    what the numbers are, where the title does not say it
-     "rest": "16 andre: 20 000 kr. Alle til sammen: 121 482 kr.",
+     "rest": "16 andre: 20 000 kr. I alt: 121 482 kr.",
      "where": "I nettbutikken siden desember 2024."}
 
 An answer that is one number, or a number over time, has no opening of this
@@ -135,6 +135,16 @@ def _measure(answer: dict, by: str | None, title: str | None, unit: str | None, 
     return money.named(said, unit) if said else None
 
 
+def _counted(answer: dict, by: str, unit: str | None, locale: str) -> str | None:
+    """What a number without a unit counts, to stand after it: "27 stopp"."""
+    from havn.engine.dashboards.pictures import counted_word, mid
+    from havn.engine.wizard.plan import column_labels
+
+    label = None if (unit or "").strip() else column_labels(answer, locale).get(by.lower())
+    word = counted_word(label) if label else None
+    return mid(word) if word else None
+
+
 def opening(answer: dict, columns: list[str], rows: list[list], locale: str, *, form: str, unit: str | None, at: str | None,
             by: str | None = None, about: str | None = None, adds: bool = False, whole: Any = None, names: dict | None = None,
             count: int | None = None, more: int = 0, amounts: str | None = None, title: str | None = None) -> dict | None:
@@ -146,7 +156,7 @@ def opening(answer: dict, columns: list[str], rows: list[list], locale: str, *, 
     ``total`` is what all of them come to, for a page that shows other names than ``rows``.
     """
     from havn.engine.wizard.copy import t
-    from havn.engine.wizard.plan import scope
+    from havn.engine.wizard.plan import column_labels, scope
 
     if not is_list(answer, form):
         return None
@@ -160,6 +170,10 @@ def opening(answer: dict, columns: list[str], rows: list[list], locale: str, *, 
     if dim not in lowered or not by or by.lower() not in lowered:
         return None
     label, value = lowered.index(dim), lowered.index(by.lower())
+    word = _counted(answer, by, unit, locale)
+    if word and str(out["about"] or "").lower() in (word.lower(), column_labels(answer, locale).get(by.lower(), "").lower()):
+        # One word stands after every number, and several stand over them once.
+        out["about"] = None if " " not in word else out["about"]
     held = [r for r in rows if isinstance(r[value], (int, float, Decimal)) and not isinstance(r[value], bool)]
     if len(answer["spec"]["dimensions"]) > 1:
         if not adds or more:
@@ -181,9 +195,12 @@ def opening(answer: dict, columns: list[str], rows: list[list], locale: str, *, 
     shown, left = listed[:count], listed[count:]
     missing = t("open.nameless", locale)
 
+    def say(v: Any) -> str:
+        return " ".join(filter(None, [amount(v, unit, locale, amounts), word]))
+
     def row(r: list) -> dict:
         name = (names or {}).get(r[label], r[label])
-        return {"label": missing if name is None else str(name), "value": float(r[value]), "text": amount(r[value], unit, locale, amounts)}
+        return {"label": missing if name is None else str(name), "value": float(r[value]), "text": say(r[value]) if " " not in (word or "") else amount(r[value], unit, locale, amounts)}
 
     out["rows"] = [row(r) for r in shown]
     others = len(left) + more
@@ -191,11 +208,11 @@ def opening(answer: dict, columns: list[str], rows: list[list], locale: str, *, 
         # What is taken from the whole counts the names that may not be shown as well.
         total = Decimal(str(whole)) if whole is not None else sum((Decimal(str(r[value])) for r in held), Decimal(0))
         rest = total - sum((Decimal(str(r[value])) for r in shown), Decimal(0))
-        out["total"] = t("open.sum", locale, total=amount(total, unit, locale, amounts))
-        out["rest"] = t("open.rest_sum", locale, count=others, rest=amount(rest, unit, locale, amounts), total=amount(total, unit, locale, amounts))
+        out["total"] = t("open.sum", locale, total=say(total))
+        out["rest"] = t("open.rest_sum", locale, count=others, rest=amount(rest, unit, locale, amounts), total=say(total))
     elif adds and len(shown) > 1:
         total = sum((Decimal(str(r[value])) for r in shown), Decimal(0))
-        out["rest"] = out["total"] = t("open.sum", locale, total=amount(total, unit, locale, amounts))
+        out["rest"] = out["total"] = t("open.sum", locale, total=say(total))
     elif others:
         out["rest"] = t("open.rest", locale, count=others)
     return out

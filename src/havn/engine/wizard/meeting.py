@@ -540,7 +540,7 @@ def section(conn, project_dir: Path, answer: dict, metrics: dict, user: dict, p:
         "slug": answer["slug"], "title": pick(answer.get("title"), locale), "metric": metric,
         "label": column_labels(answer, locale).get(metric.lower()), "unit": counts,
         "caveat": caveat_now(conn, answer, metrics, user, locale, p.start, p.end), "about": report_layout.in_short(without_another_time(summary_of(answer, locale), answer, p.start, p.end)),
-        "asks_which": pictures.asks_which(answer), "called": money.named(pictures.called(answer, locale, metrics) or "", counts) or None,
+        "asks_which": pictures.asks_which(answer), "called": pictures.called(answer, locale, metrics, counts=counts),
         "among": scope(answer, locale),
         "kind": "period" if answer["spec"].get("grain") else "as_of",
         "value": None, "changes": [], "chart": None, "picture": None, "look": money.look(of_answer(answer), answer, metrics, locale), "table": None, "problem": None,

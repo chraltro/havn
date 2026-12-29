@@ -27,10 +27,10 @@ export default function Heading({ children, name, hidden, tab }: Props) {
   useEffect(() => {
     if (!inside) document.title = tab ?? `${name} · havn`;
   }, [name, tab, inside]);
-  if (inside) return <h2 className="sv-inside-title">{children ?? name}</h2>;
+  if (inside) return <h2 className="sv-inside-title">{children || name}</h2>;
   return (
     <h1 ref={ref} tabIndex={-1} className={hidden ? "sv-sr" : undefined}>
-      {children ?? name}
+      {children || name}
     </h1>
   );
 }

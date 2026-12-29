@@ -97,12 +97,13 @@ describe("the first page", () => {
   const id = "ws_000000000001";
   const open = (state: string) => ({ id, kind: "new_question", state, updated_at: new Date().toISOString(), about: "hva taper vi penger på" });
 
-  it("says that an answer is ready until it has been read, and keeps it among what was asked before", async () => {
+  it("keeps an answer among what was asked before, and does not announce it", async () => {
     const recent = [{ id, text: "hva taper vi penger på", at: new Date().toISOString() }, { slug: SLUG, text: "hvem kjøper mest", at: "2026-12-01T10:00:00+00:00" }];
     const answer = (path: string) => (path.startsWith("GET /simple/home") ? home({ open_sessions: [open("result")], recent }) : { status: 404, body: {} });
     const { user, calls } = await visit("/simple", answer);
-    expect(await screen.findByRole("link", { name: "Se svaret" })).toHaveAttribute("href", `/simple/new/${id}`);
-    await user.click(screen.getByRole("button", { name: "Dette har du spurt om før" }));
+    await user.click(await screen.findByRole("button", { name: "Dette har du spurt om før" }));
+    expect(screen.queryByText("Svaret er klart")).toBeNull();
+    expect(screen.getByRole("link", { name: "hva taper vi penger på" })).toHaveAttribute("href", `/simple/new/${id}`);
     expect(screen.getByRole("link", { name: "hvem kjøper mest" })).toHaveAttribute("href", `/simple/a/${SLUG}`);
     // The same question again, typed another way, opens the answer it has.
     await user.type(screen.getByRole("textbox"), "Hvem kjøper mest?{Enter}");
@@ -111,13 +112,12 @@ describe("the first page", () => {
   });
 
   it("leaves one that has been read in the list alone", async () => {
-    localStorage.setItem("havn.simple.read", JSON.stringify([id]));
     await visit("/simple", (path) => (path.startsWith("GET /simple/home") ? home({ open_sessions: [open("result")], recent: [] }) : { status: 404, body: {} }));
     await screen.findByRole("textbox");
     expect(screen.queryByText(/hva taper vi penger på/)).toBeNull();
   });
 
-  it("says that a question is being worked out, and when it is ready", async () => {
+  it("says that a question is being worked out, for as long as it is", async () => {
     let state = "building";
     await visit("/simple", (path) => {
       if (path.startsWith("GET /simple/home")) return home({ open_sessions: [open(state)] });
@@ -125,7 +125,7 @@ describe("the first page", () => {
       return { status: 404, body: {} };
     });
     expect(await screen.findByText(/Jobber med svaret/)).toBeInTheDocument();
-    expect(await screen.findByText("Svaret er klart", undefined, { timeout: 8000 })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/Jobber med svaret/)).toBeNull(), { timeout: 8000 });
   }, 12_000);
 
   it("gives a deleted answer back", async () => {

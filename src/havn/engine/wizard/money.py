@@ -22,6 +22,9 @@ _AMOUNTS = set("""amount amounts sales revenue turnover income cost costs expens
     freight shipping budget ebit ebitda equity receivable receivables payable payables credit debit
     salg omsetning inntekt inntekter kostnad kostnader utgift utgifter fortjeneste resultat dekningsbidrag beløp belop belop pris verdi saldo
     gjeld skyldig utestående utestaende forfalt lønn lonn rabatt avgift mva frakt innkjøp budsjett""".split())
+#: Those of them that are only written where money is kroner.
+_KRONER = set("""salg omsetning inntekt inntekter kostnad kostnader utgift utgifter fortjeneste dekningsbidrag beløp belop pris gjeld skyldig
+    utestående utestaende forfalt lønn lonn rabatt avgift frakt innkjøp mva moms""".split())
 _ENDINGS = ("beløp", "belop", "inntekt", "inntekter", "kostnad", "kostnader", "omsetning", "fortjeneste", "salg", "pris", "lønn")
 #: And one of these makes it something else, whatever stands beside it. Thousands and other currencies are said by the answer itself.
 _OTHER = set("""units unit_count quantity qty count number no antall stk pieces day days dager dag hour hours timer minutes shift shifts vakter
@@ -34,6 +37,8 @@ _PIECES = {"units", "quantity", "qty", "antall", "stk", "pieces"}
 _BESIDE = set("actual actuals variance difference deviation change diff faktisk virkelig avvik differanse endring forecast target prognose".split())
 #: The same amount in another year, by nothing but its time.
 _ANOTHER_TIME = re.compile(r"(?:last|previous|prior|this|current|forrige|dette|i)[ _](?:year|month|quarter|period|år|fjor|måned|kvartal|periode)|ifjor|fjoråret", re.IGNORECASE)
+#: "Forfalt over 60 dager" is an amount, and the days only say which.
+CONDITION = re.compile(r"\d+[ _]?(?:dager|dag|days|day|timer|hours|måneder|maneder|months|minutter|minutes)\b(?:er\b)?", re.IGNORECASE)
 _SAID = re.compile(r"\b(?:antall|number of|prosent|percent|dager|days|timer|hours|tusen|thousand|million|andel|share|enheter|units)\b|%", re.IGNORECASE)
 
 
@@ -65,7 +70,17 @@ def _counted(tree: exp.Expression) -> list[str]:
 
 
 def _words(column: str) -> set[str]:
-    return set(re.split(r"[^a-zæøå0-9]+", column.lower())) - {""}
+    return set(re.split(r"[^a-zæøå0-9]+", CONDITION.sub(" ", column.lower()))) - {""}
+
+
+def says_kroner(measure: Any) -> bool:
+    """Whether what a measure adds up has a Scandinavian name for money."""
+    from havn.engine.wizard.parts import expression
+
+    tree = expression(str(measure or ""))
+    return tree is not None and any(
+        not words & (_OTHER | _CODES - {"kr", "nok"}) and (words & _KRONER or any(w.endswith(_ENDINGS) for w in words))
+        for words in map(_words, _counted(tree)))
 
 
 def _is_amount(column: str, own: str | None) -> bool:
@@ -83,15 +98,14 @@ def amount_column(column: str, currency: str | None, among: list[str] = ()) -> b
 
 def no_amount(column: str) -> bool:
     """Whether a column is surely something else than money, by its name: a count or a share."""
-    return bool(_SAID.search(column) or _words(column) & _OTHER)
+    return bool(_SAID.search(CONDITION.sub(" ", column)) or _words(column) & _OTHER)
 
 
 def is_money(metric: Any, label: str | None, currency: str | None) -> bool:
     """Whether ``metric`` adds up money. False where its names leave a doubt: no unit is better than a wrong one."""
     from havn.engine.wizard.parts import expression, is_ratio
 
-    label = label or ""
-    if _SAID.search(label):
+    if _SAID.search(CONDITION.sub(" ", label or "")):
         return False
     tree = expression(str(getattr(metric, "measure", "") or ""))
     if tree is None or tree.find(exp.Count) and not tree.find(exp.Sum):
@@ -150,6 +164,17 @@ def columns(answer: dict, metrics: dict, locale: str, project_dir: Path | None) 
 
     currency = project_currency(project_dir) if project_dir is not None else None
     return {name.lower(): unit for name, unit in units(answer, metrics, locale, currency).items() if unit and unit == symbol(currency)}
+
+
+def of_rows(columns: list[str], types: list[str], project_dir: Path | None) -> dict[str, str]:
+    """The currency of each column of the rows behind a number that holds amounts, by its name in small letters."""
+    from havn.engine.currency import project_currency
+
+    currency = project_currency(project_dir) if project_dir is not None else None
+    if currency is None:
+        return {}
+    return {c.lower(): str(symbol(currency)) for c, kind in zip(columns, types)
+            if str(kind).upper().startswith(("DECIMAL", "DOUBLE", "FLOAT", "BIGINT", "INTEGER", "HUGEINT")) and _is_amount(c, currency) and not no_amount(c)}
 
 
 def named(label: str, unit: str | None) -> str:

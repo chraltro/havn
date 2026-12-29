@@ -222,7 +222,8 @@ How the answer reads. answer.labels names every column of the answer (grain, dim
 column drill.sql returns, in the language given by locale, two or three words each, with the unit in brackets
 where the numbers need one: {"days_overdue": "Days overdue", "share": "Share of revenue (%)"}.
 answer.unit is what the first metric's number counts, at most 12 characters, written after the figure: "%"
-or "days". Leave it out when the numbers are amounts in the company's currency, or count something. A share is
+or "days". Leave it out when the numbers count something. Amounts of money have the company's currency without
+it; give it as the unit only when you were not told which currency that is and the columns or their names say it. A share is
 calculated in percent (84.5, not 0.845). drill.sql returns only columns a person can read: names, numbers of
 documents, dates and amounts, not internal ids, ranks or flags used for the calculation.
 answer.range is what the first metric can never go outside: {"min": 0, "max": null} for a duration, an

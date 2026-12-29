@@ -330,8 +330,10 @@ ask about ready questions.
 The front page asks "What do you want to know?" first. A typed question starts
 at once, and up to four ready questions that have no saved answer yet stand
 under the field. A text that asks for a dashboard goes on to the page that makes
-one, without being typed again. Below are the first dashboard or the saved answers, each with
-its figure, a small chart and its caveat. Under the dashboard one line says that
+one, without being typed again. Below is what somebody has put on the front page, and
+nothing else: a dashboard, and answers with their figure, a small chart and the
+caveat. Everything that is saved is under "Answers" and "Dashboards" at the top.
+Under the dashboard one line says that
 the figures are checked and when the oldest was updated; a figure that is not
 checked, or that failed a check, says so itself. On a phone the period is one
 choice beside the dashboard's name. Everything else is in two closed lines at the
@@ -551,10 +553,13 @@ when nothing else in the project names them. Files you have edited are never tak
   numbers, the largest one says which it is. A highest, lowest or average says so.
 - **What a number leaves out** stands in full on its tile.
 - **The currency** stands once, after the large figure, when the number is an amount
-  of money and the project or its accounts say which currency it is in. A count of
-  units, hours, days or invoices has none.
+  of money and the project or its accounts say which currency it is in. A count has the word for
+  what is counted after it: "27 stops". So have the label of a bar you press and
+  the rows behind a number.
 - **The others.** Under a chart that shows the largest only, a line says how many
-  there are in all and what the others come to together.
+  there are in all and what the others come to together. "Show all" on the page of
+  an answer lists every name, up to 1000 of them, and what else is known of each,
+  such as an address, stands under it.
 - **Losses are red** where the number is a result, a margin or sales against a
   budget. A colour you have chosen for the chart stays.
 - **A missing budget is not 0.** It is empty in the chart, and the second number
@@ -617,8 +622,7 @@ ones are calculated. When something in your description can be read in two ways,
 you are asked first. A number the data cannot give is named with the reason.
 Planning takes about a minute.
 
-When another dashboard is already on the front page, the last step asks whether
-the new one is to stand there instead.
+The new dashboard opens when it is ready. It is on the front page when you put it there.
 
 ### Change it in your own words
 
@@ -709,11 +713,12 @@ that browser. The numbers are read again every five minutes.
 
 ### On the front page
 
-"Show to everybody on the front page", under "More", puts a dashboard there for
-everyone in the workspace, and "Take off the front page" gives back what was there
-before. When the front page has answers and no dashboard, a new one waits until
-somebody puts it there. Otherwise the first one made is shown. It has the same period control and the same widths as on its own
-page, and the answers that are not on it are listed below.
+"Show to everybody on the front page", under "More", puts a dashboard or an answer there
+for everyone in the workspace, and "Take off the front page" takes it away. Nothing gets
+there by itself. There is room for one dashboard, the last one chosen, and for any number
+of answers under it, in the order they were put there. An answer that is a tile on that
+dashboard is not shown twice. The dashboard has the same period control and the same widths
+as on its own page.
 
 "Show to everybody on the front page for a while", under "More", gives it the front page between two
 dates, a season or a campaign. After the last day the usual one is back.
@@ -1115,7 +1120,7 @@ with names when it is a list of a number of them, and else with the number. The 
 page, a link, a dashboard, a report and a download show the same names and words.
 
 A question that names no time is about this year so far, or the last twelve
-months until March is over. The time stands under the title, where it can be
+months until March is over. The time is the end of the title, "Lifts with the most stops this year", where it can be
 changed to the last twelve months, last year or all there is. A question that names
 one (yesterday, last week, last month, 15 October) is about that time and no other,
 and so is the text about it. When nothing is loaded for yesterday or today, the
@@ -1146,8 +1151,7 @@ questions and figures you have put together yourself do not have it.
 
 "What you have asked before" is a closed line under the figures on the front page.
 It has the last questions with their answers, whether they were saved or not. The same question again on the same day opens the answer that
-is there. While one is being worked out the front page says so, and says when it
-is ready. "Undo" stands for a while after a question is stopped and after an
+is there. While one is being worked out the front page says so. "Undo" stands for a while after a question is stopped and after an
 answer is deleted. A deleted answer is kept for 30 days in `.havn`. Its links stop
 at once, and whoever opens one is told which company took it back.
 

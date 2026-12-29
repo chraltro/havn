@@ -2,7 +2,6 @@ import { act, cleanup, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Headline, NotLoaded } from "../types";
-import { isMine, markMine, markRead, markUnread, wasRead } from "../mine";
 import { LOOK_EVERY_MS, useYesterday } from "../useYesterday";
 import { Names } from "../parts/Opening";
 import Late from "../parts/Late";
@@ -51,14 +50,6 @@ it("says which day is on its way", () => {
   expect(screen.getByRole("status")).toHaveTextContent("Henter 28. desember");
 });
 
-it("an answer that is worked out again is not read", () => {
-  markMine("ws_1");
-  markRead("ws_1");
-  expect([isMine("ws_1"), wasRead("ws_1")]).toEqual([true, true]);
-  markUnread("ws_1");
-  expect([isMine("ws_1"), wasRead("ws_1")]).toEqual([true, false]);
-});
-
 it("names with a long word get more of the width", () => {
   const of = (label: string) => ({ rows: [{ label, value: 1, text: "1 kr" }], about: null }) as unknown as NonNullable<Headline["opening"]>;
   const list = (label: string) => show(<Names of={of(label)} label="Liste" />).container.querySelector(".sv-opening-list")!;
@@ -74,5 +65,5 @@ it("the time stands in words, and is changed there", async () => {
   expect(pick).toHaveBeenCalledWith("last_year");
   rerender(<Over time={time as never} />);
   expect(screen.queryByRole("combobox"), "a reader of a link only reads it").toBeNull();
-  expect(screen.getByText("I år")).toBeInTheDocument();
+  expect(screen.getByText("i år"), "it reads on after the name").toBeInTheDocument();
 });

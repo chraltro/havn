@@ -62,6 +62,8 @@ def units_of(answer: dict, metrics: dict, locale: str) -> dict[str, str | None]:
     from havn.engine.wizard.copy import pick
     from havn.engine.wizard.plan import PERCENT, column_labels, unit
 
+    from havn.engine.wizard.money import CONDITION
+
     named = [str(m) for m in (answer.get("spec") or {}).get("metrics") or []]
     given, labels, out = answer.get("units") or {}, column_labels(answer, locale), {}
     for i, name in enumerate(named):
@@ -70,7 +72,7 @@ def units_of(answer: dict, metrics: dict, locale: str) -> dict[str, str | None]:
             own = unit(answer, locale) or ""
         if not own and PERCENT.search(f"{name} {labels.get(name.lower(), '')}"):
             own = "%"
-        if not own and (_is_count(metrics.get(name)) or _COUNTED.search(labels.get(name.lower(), ""))):
+        if not own and (_is_count(metrics.get(name)) or _COUNTED.search(CONDITION.sub(" ", labels.get(name.lower(), "")))):
             own = " "
         out[name] = own or None
     return out
@@ -235,20 +237,49 @@ def unsaid(name: str, answer: dict, title: Any, locale: str) -> str | None:
     return None if not label or said_in(title, re.sub(r"\s*\([^)]*\)$", "", label)) else label
 
 
-def called(answer: dict, locale: str, metrics: dict | None = None) -> str | None:
-    """The first metric's own name, where the answer has several and its title does not say which one it is, or
-    where it is the highest or the lowest of its rows and nothing says so."""
+#: What a name says before the thing that is counted: "Antall stopp" after a number is "stopp".
+_NUMBER_OF = re.compile(r"^(antall|number of|no\. of|count of)\s+", re.IGNORECASE)
+#: Names that say no more than the number does.
+_NO_THING = re.compile(r"(antall|tall|verdi|sum|total|totalt|count|number|value)", re.IGNORECASE)
+
+
+def counted_word(name: str) -> str | None:
+    """What is counted, to stand after the number: "stopp" for "Antall stopp"."""
+    word = _NUMBER_OF.sub("", name.strip())
+    return None if not word or _NO_THING.fullmatch(word) else word
+
+
+def mid(name: str) -> str:
+    """``name`` as it is written inside a sentence. Capitals that belong to it, as in EBITDA, stay."""
+    return name if name[1:2].isupper() else name[:1].lower() + name[1:]
+
+
+def called(answer: dict, locale: str, metrics: dict | None = None, *, counts: str | None = None, title: str | None = None) -> str | None:
+    """What the first metric's number is, for the words after it, so that no number stands alone.
+
+    ``counts`` is the unit after it. A number without one has what it counts there, "1 420 driftsstanser".
+    One with a unit has its name, "4,2 timer snitt ventetid", unless the title says it. The highest,
+    the lowest or the average of its rows says so. ``title`` is what stands over it, where that is not the answer's own.
+    """
+    from havn.engine.wizard import money
     from havn.engine.wizard.copy import pick
-    from havn.engine.wizard.plan import unit
+    from havn.engine.wizard.plan import column_labels, unit
 
     named = [str(m) for m in (answer.get("spec") or {}).get("metrics") or []]
-    if metrics and named and nature(metrics.get(named[0]), answer, locale):
-        return group_label(named[0], answer, metrics, locale)
-    if len(named) < 2:
+    if not named:
         return None
-    # The unit stands after the number already.
-    said = metric_label(named[0], answer, locale).removesuffix(f"({unit(answer, locale)})").strip()
-    return None if said_in(pick(answer.get("title"), locale), said) else said
+    counts = counts or unit(answer, locale)
+    if metrics and nature(metrics.get(named[0]), answer, locale):
+        return mid(money.named(group_label(named[0], answer, metrics, locale), counts))
+    title = str(title or pick(answer.get("title"), locale) or "")
+    label = column_labels(answer, locale).get(named[0].lower()) or (metric_label(named[0], answer, locale) if len(named) > 1 else None)
+    if not label:
+        return None
+    name = money.named(label, counts)
+    if (counts or "").strip():
+        return None if said_in(title, name) else mid(name)
+    word = counted_word(name)
+    return mid(word) if word else None
 
 
 def all_or_none(value: Any, answer: dict) -> str | None:
@@ -354,7 +385,8 @@ def picture(reader, form: str, r=None, grain: str | None = None, rows: int | Non
 
     ``rows`` is how many bars or slices to show; without it the number the question named, or :data:`BARS`. ``series``
     is how many names someone chose to have a colour each, ``along`` how many along the axis beside them, and ``rest``
-    what they chose for the others (:data:`.forms.RESTS`). ``together`` when someone asked for one chart, whatever its
+    what they chose for the others (:data:`.forms.RESTS`). A reader that ``opens`` gets every name in ``all`` where the chart
+    shows only some, and what else the answer says of each in ``beside``. ``together`` when someone asked for one chart, whatever its
     numbers count.
     """
     dims = reader.spec.get("dimensions") or []
@@ -407,6 +439,36 @@ def _made_of(names: list, rows: list[list]) -> dict | None:
             "more": len(names) - len(listed)}
 
 
+#: So many names are sent along for a page that can show all of them.
+EVERY = 1000
+
+
+def _every(reader, rows: list, shown: int) -> list | None:
+    """All of ``rows``, for a page that opens them, where the chart has only ``shown`` of them."""
+    return [list(row) for row in rows[:EVERY]] if reader.opens and shown < len(rows) else None
+
+
+def _told_of(reader, r, dim: str) -> dict:
+    """What else the answer says of each name in words, such as the address of a lift: ``{name: "Storgata 5, Bergen"}``.
+
+    Empty unless each name has one of it, and nothing where a column of it is hidden.
+    """
+    from havn.engine.wizard import answers
+
+    others = [str(d) for d in reader.spec.get("dimensions") or [] if str(d) != dim]
+    if not others:
+        return {}
+    sql = reader.sql(r, metrics=[reader.metric], dimensions=[dim, *others], grain=None, order_by=[])
+    got = reader.rows(sql)
+    columns, rows = [c.lower() for c in got["columns"]], got["rows"]
+    if got["truncated"] or got.get("few") or len({row[0] for row in rows}) < len(rows) or answers.masked_columns(
+            reader.conn, reader.opens, sql, got["columns"], reader.user):
+        return {}
+    words = [i for o in others if (i := columns.index(o.lower())) and str(got["column_types"][i]).upper().startswith("VARCHAR")
+             and not all(str(row[i] or "").strip().isdigit() for row in rows)]
+    return {row[0]: ", ".join(str(row[i]).strip() for i in words if str(row[i] or "").strip()) for row in rows} if words else {}
+
+
 def per_name(reader, form: str, r, rows: int | None = None, rest: str | None = None) -> dict | None:
     """Every number of the answer per name, in the answer's own order or largest first."""
     dim = names_of(reader.answer)
@@ -434,7 +496,9 @@ def per_name(reader, form: str, r, rows: int | None = None, rest: str | None = N
     if not kept:
         return None
     labels = [row[0] for row in got["rows"]]
+    told = _told_of(reader, r, dim) if reader.opens and not beside else {}
     shown_as = numbered.names(labels, dim in (reader.answer.get("numbered") or []), reader.locale, dim)
+    more = {"beside": {str(shown_as.get(v, v)): told[v] for v in labels if told.get(v)}} if told else {}
     labels = [shown_as.get(v, v) for v in labels]
     asked = rows or asked_rows(reader.answer)
     first = values[names[0]]
@@ -452,6 +516,7 @@ def per_name(reader, form: str, r, rows: int | None = None, rest: str | None = N
             return {**base, "form": "pie", "shown": len(shown), "rest": bool(others), "rows": out,
                     "left": _made_of([k for k, _ in others], [[v for _, v in others]]),
                     "whole": base["whole"] if rest != "out" else sum(v for _, v in shown),
+                    **more, **({"all": out_of} if (out_of := _every(reader, parts, len(shown))) else {}),
                     "series": [_metric(reader, names[0], mark="slice")]}
     if beside:
         at = [c.lower() for c in got["columns"]].index(beside.lower())
@@ -470,7 +535,8 @@ def per_name(reader, form: str, r, rows: int | None = None, rest: str | None = N
         others = []
     left = _made_of([labels[i] for i in others], [[values[next(iter(drawn))][i] for i in others]]) if others else None
     return {**base, "form": "bars", "shown": len(kept), "rest": bool(others), "ends": list(first_last) if first_last[1] else None,
-            "left": left,
+            "left": left, **more,
+            **({"all": out_of} if (out_of := _every(reader, [[labels[i], *(values[n][i] for n in drawn)] for i in every], len(kept))) else {}),
             **({"sorted_by": beside} if beside else {}),
             "series": [_metric(reader, n, panel=p) for n, p in drawn.items()],
             "rows": [[labels[i], *(values[n][i] for n in drawn)] for i in kept] + ([[None, *sums]] if others else [])}
@@ -582,7 +648,12 @@ def split(reader, form: str, r, grain: str | None, most: int | None = None, plac
     series = [_metric(reader, metric, name=names_as.get(n, n), mark=mark) for n in names]
     if rest:
         series.append(_metric(reader, metric, name=None, mark=mark, rest=True))
-    return {"form": form, "x": x, "grain": grain if timed else None, "split": by, "split_grain": grain if over else None,
+    # Bars of the names themselves, where there are more of them than colours, or more than there is room for along the axis.
+    cut_off = by if not over and total > len(names) else along if not timed and len(keys) < (count or 0) else None
+    named = names_as if cut_off == by else along_as
+    sizes = sorted(((k, v) for k, v in read([cut_off], None, []) if v is not None), key=lambda p: -p[1]) if cut_off and reader.opens else []
+    out_of = _every(reader, [[named.get(k, k), v] for k, v in sizes], 0) if len(sizes) > 1 else None
+    return {**({"all": out_of} if out_of else {}), "form": form, "x": x, "grain": grain if timed else None, "split": by, "split_grain": grain if over else None,
             "rows": rows, "series": series, "left": left, "adds": adds, "names": total, "shown": len(names), "order": order,
             "split_order": "last" if over else "asc" if held == "asc" else "desc", "along": count, "along_shown": None if timed else len(keys),
             "ends": list(first_last) if first_last[1] else None, "picked": picked and len(keys) < (count or 0)}

@@ -48,6 +48,9 @@ const fromMenu = async (user: ReturnType<typeof userEvent.setup>, name: string) 
   await user.click(screen.getByRole("menuitem", { name }));
 };
 
+// Somebody has put them on the front page.
+for (const a of fixtures.home.answers as { front?: string }[]) a.front = "2026-12-01T10:00:00+00:00";
+
 describe("the first page", () => {
   it("has one sentence and one action before any data is connected", async () => {
     const { calls, user } = await visit("/simple", (at) => {
@@ -69,6 +72,14 @@ describe("the first page", () => {
     expect(calls.find((c) => c.at.startsWith("POST"))?.body).toEqual({ kind: "new_source", locale: "nb" });
     // The page opened on the step it was handed.
     expect(calls.some((c) => c.at.startsWith("GET /wizard"))).toBe(false);
+  });
+
+  it("shows no answer that nobody has put there, and says how it is done", async () => {
+    const answers = (fixtures.home.answers as object[]).map((a) => ({ ...a, front: undefined }));
+    await visit("/simple", home({ answers }));
+    expect(await screen.findByText(/^Forsiden er tom\./)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Omsetning per kunde per måned" })).toBeNull();
+    expect(screen.queryByText("Lagrede svar")).toBeNull();
   });
 
   it("is there before the answers' numbers are", async () => {

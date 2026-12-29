@@ -8,8 +8,8 @@ import Mark from "./Mark";
 export const LOOK_EVERY_MS = 3000;
 type Open = Home["open_sessions"][number];
 
-/** The questions that are being worked out, and the answers nobody has looked at yet. */
-export default function Working({ running, ready, reload }: { running: Open[]; ready: Open[]; reload: () => void }) {
+/** The questions that are being worked out. */
+export default function Working({ running, reload }: { running: Open[]; reload: () => void }) {
   const { t } = useCopy();
   const ids = running.map((s) => s.id).join(" ");
   useEffect(() => {
@@ -29,21 +29,10 @@ export default function Working({ running, ready, reload }: { running: Open[]; r
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ids]);
-  if (!running.length && !ready.length) return null;
+  if (!running.length) return null;
   const words = (s: Open) => (s.about ? `: ${s.about}` : "");
   return (
     <ul className="sv-rows sv-open sv-working" role="status">
-      {ready.map((s) => (
-        <li key={s.id}>
-          <span>
-            <strong>{t("work.ready")}</strong>
-            {words(s)}
-          </span>
-          <ButtonLink small kind="primary" href={`/simple/new/${encodeURIComponent(s.id)}`}>
-            {t("work.see")}
-          </ButtonLink>
-        </li>
-      ))}
       {running.map((s) => (
         <li key={s.id}>
           <span className="sv-line">

@@ -72,13 +72,13 @@ def _stamp(value: Any) -> str | None:
     return _json(value)
 
 
-def _table(got: dict, a: dict, locale: str, adds: Iterable[str] = (), words: dict[str, str] | None = None) -> dict:
+def _table(got: dict, a: dict, locale: str, adds: Iterable[str] = (), words: dict[str, str] | None = None, units: dict[str, str] | None = None) -> dict:
     from havn.engine.wizard import money
     from havn.engine.wizard.flows.new_question import table_payload
     from havn.engine.wizard.plan import column_labels
 
     return table_payload(got, {**(words or {}), **column_labels(a, locale)}, a.get("numbered"), locale, adds,
-                         money.columns(a, _metrics(), locale, _get_project_dir()))
+                         {**(units or {}), **money.columns(a, _metrics(), locale, _get_project_dir())})
 
 
 def _read(conn, sql: str, user: dict, locale: str, **kw) -> dict:
@@ -108,7 +108,7 @@ def _small(headline: dict | None) -> tuple[dict | None, list[list]]:
     own = next((i for i, p in enumerate(periods) if p[0] == headline["period"]), 0)
     room = max(TILE_PERIODS, own + 2)
     if drawn:
-        drawn = {k: v for k, v in drawn.items() if k != "left"}
+        drawn = {k: v for k, v in drawn.items() if k not in ("left", "all", "beside")}
     if drawn and drawn["grain"]:
         drawn = {**drawn, "rows": drawn["rows"][-room:]}
     elif drawn and drawn["form"] == "bars":
@@ -516,7 +516,7 @@ def _home(conn, user: dict, locale: str, numbers: bool = True) -> dict:
     items = []
     for a in answers.list_answers(project_dir):
         item = {"slug": a["slug"], "title": pick(a.get("title"), locale), "updated_at": a.get("created_at"),
-                "status": "ok", "preview": None, "headline": None, "caveat": caveat(a, locale), "checks": []}
+                "status": "ok", "preview": None, "headline": None, "caveat": caveat(a, locale), "checks": [], "front": a.get("front") or None}
         items.append(item)
         if not numbers:
             continue
@@ -641,7 +641,7 @@ def _answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None
     from havn.engine.ai.spec import QuerySpec
     from havn.engine.wizard import whole
     from havn.engine.wizard.fixed_dates import without_another_time
-    from havn.engine.wizard.plan import caveat_now, summary_of
+    from havn.engine.wizard.plan import caveat_now, real_steps, summary_of
 
     slug = a["slug"]
     metrics = _metrics()
@@ -669,7 +669,8 @@ def _answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None
             "title": pick(a.get("title"), locale),
             "summary": in_text(without_another_time(summary_of(a, locale), a, *_stretch(head)) or "", locale),
             "caveat": caveat_now(conn, a, metrics, user, locale, figure=_stretch(head)) or None,
-            "steps": [in_text(s, locale) for s in pick(a.get("steps"), locale) or []],
+            "steps": [in_text(s, locale) for s in real_steps(pick(a.get("steps"), locale))],
+            "sql": _line(a, a["spec"]["metrics"][0]) if a["spec"].get("metrics") else None,
             "assumptions": [in_text(s, locale) for s in [*(pick(a.get("assumptions"), locale) or []), *splitting.said(a, locale)]],
             "sources": list(a.get("sources") or []),
             "read_from": tables.in_words(_get_project_dir(), list(a.get("sources") or []), locale),
@@ -680,6 +681,7 @@ def _answer_page(conn, a: dict, user: dict, locale: str, time: str | None = None
             "put_right": [*answers.put_right(None if str(a.get("origin") or "").startswith("playbook:") else a.get("put_right"), locale, figures=bool(checks) and not limited),
                           *answers.mended(stored, locale, figures=bool(checks) and not limited)],
         },
+        "front": bool(a.get("front")),
         "time": a.get("over"),
         # Whose numbers they are, for the name of the file they are downloaded as.
         "company": _company(),
@@ -932,8 +934,9 @@ def _chain(conn, a: dict, locale: str, user: dict) -> list[dict]:
             nodes.setdefault(node["name"], node)
     out = []
     withheld = _counts_withheld(user, conn)
+    short = tables.on_the_way(project_dir, list(nodes), locale)
     said = tables.in_words(project_dir, list(nodes), locale, _descriptions(models), tidied=True)
-    for (name, node), words in zip(nodes.items(), said):
+    for (name, node), words, brief in zip(nodes.items(), said, short):
         schema, _, table = name.partition(".")
         if node["kind"] == "model":
             m = by_name.get(name)
@@ -942,7 +945,7 @@ def _chain(conn, a: dict, locale: str, user: dict) -> list[dict]:
             label = table_label.get(name, name)
         counted = warehouse.table_exists(conn, schema, table) and not withheld(name)
         count = warehouse.row_count(conn, schema, table) if counted else None
-        out.append({"name": name, "kind": node["kind"], "label": label, "words": words, "row_count": count,
+        out.append({"name": name, "kind": node["kind"], "label": label, "words": words, "short": brief, "from": [d for d in node["depends_on"] if d in nodes], "row_count": count,
                     "last_built_at": _stamp(warehouse.last_built(conn, name)) if node["kind"] == "model" else None})
     return out
 
@@ -999,20 +1002,43 @@ def _as_named(a: dict, locale: str) -> dict[str, str]:
     labels, drill = column_labels(a, locale), a["drill"]
     names = [(x.get("measure_column") or drill.get("measure_column"), x.get("metric")) for x in drill.get("also") or []]
     names.append((drill.get("measure_column"), (a["spec"].get("metrics") or [None])[0]))
+    if drill.get("aggregate") != "sum":
+        # The rows an average is of have one number each, and none of them is the average.
+        return {}
     # A column more than one number is worked out from is none of them.
     used = [str(column).lower() for column, _ in names]
     return {str(column).lower(): labels[str(metric).lower()] for column, metric in names if used.count(str(column).lower()) == 1 and str(metric).lower() in labels}
+
+
+def _how_made(drill: dict, got: dict) -> dict | None:
+    """How the number comes from the rows: ``{"how", "column", "per"}``, for the sentence over them."""
+    names = [c.lower() for c in got["columns"]]
+    column, per, how = str(drill.get("measure_column") or "").lower(), str(drill.get("denominator_column") or "").lower(), str(drill.get("aggregate") or "")
+
+    def only_ones(name: str) -> bool:
+        return name in names and bool(got["rows"]) and all(r[names.index(name)] == 1 for r in got["rows"])
+
+    if got["value"] is None or got.get("skipped"):
+        return None
+    if how == "ratio":
+        how = "share" if (drill.get("scale") or 1) != 1 else "avg" if only_ones(per) else "ratio"
+    elif how == "sum" and only_ones(column) and got["value"] == got["row_count"]:
+        how = "count"
+    if how != "count" and column not in names or how in ("ratio", "share") and per not in names:
+        return None
+    return {"how": how, "column": got["columns"][names.index(column)] if column in names else None,
+            "per": got["columns"][names.index(per)] if how in ("ratio", "share") else None}
 
 
 def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
     """The rows behind one number of ``a``: a confirmed answer, or the one a wizard session shows."""
     from functools import partial
 
-    from havn.engine.wizard import answers, behind, repeated, small_groups
+    from havn.engine.wizard import answers, behind, money, repeated, small_groups
     from havn.engine import account_names
     from havn.engine.account_names import in_text
     from havn.engine.wizard.copy import pick, t
-    from havn.engine.wizard.plan import column_labels
+    from havn.engine.wizard.plan import column_labels, real_steps
 
     if not (a.get("drill") or {}).get("sql"):
         raise HTTPException(404, "This answer has no drill")
@@ -1043,7 +1069,9 @@ def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
     got = read({**a, "drill": own}) if own else None
     if not got or not got["rows"]:
         got = read(a)
-    out = _table(got, a, locale, [str(drill["measure_column"])] if drill.get("aggregate") == "sum" else [], {**_who_and_what(conn, got, a, user, locale), **named})
+    out = _table(got, a, locale, [str(drill["measure_column"])] if drill.get("aggregate") == "sum" else [], {**_who_and_what(conn, got, a, user, locale), **named},
+                 money.of_rows(got["columns"], got["column_types"], _get_project_dir()))
+    out["made"] = _how_made(drill, got)
     out["aggregate_value"] = _json(got["value"])
     out["saved"] = saved
     out["repeated"] = repeated.in_rows(got["columns"], got["rows"], locale, got.get("masked") or [])
@@ -1062,8 +1090,8 @@ def drill_payload(conn, a: dict, user: dict, request: Request) -> dict:
     out["sql"] = _line(a, of or a["spec"]["metrics"][0])
     if behind.of_the_group(partial(_read, conn, user=user, locale=locale), a, _metrics(), got):
         # Its rows have nothing to do with how it came to be. How it is worked out does.
-        out.update(rows=[], row_count=0, chain=[], truncated=False, parts=[], opening=None, ages=None, repeated=None,
-                   steps=[in_text(step, locale) for step in pick(a.get("steps"), locale) or [pick(a.get("summary"), locale)] if step])
+        out.update(rows=[], row_count=0, chain=[], made=None, truncated=False, parts=[], opening=None, ages=None, repeated=None,
+                   steps=[in_text(step, locale) for step in real_steps(pick(a.get("steps"), locale)) or [pick(a.get("summary"), locale)] if step])
     return out
 
 
@@ -1261,6 +1289,8 @@ class RenameRequest(BaseModel):
     form: str | None = Field(default=None, max_length=20)
     #: What the page says about the numbers, in the person's own words. Empty is the page's own sentence.
     text: str | None = Field(default=None, max_length=2000)
+    #: Show it to everybody on the front page, or take it off there.
+    front: bool | None = None
 
 
 @router.patch("/api/simple/answers/{slug}")
@@ -1284,6 +1314,8 @@ def rename_answer(slug: str, body: RenameRequest, request: Request, conn: DbConn
         _own_text(conn, a, body.text.strip(), user, _locale(request))
     if title:
         answers.rename_answer(_get_project_dir(), slug, title, _locale(request))
+    if body.front is not None:
+        answers.show_on_front(_get_project_dir(), slug, body.front)
     return {"slug": slug, **({"title": title} if title else {}), **({"form": body.form} if body.form else {})}
 
 

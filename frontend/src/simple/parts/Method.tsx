@@ -9,6 +9,8 @@ export interface MethodOf {
   assumptions?: string[];
   /** What the reader has answered and asked for along the way. */
   choices?: string[];
+  /** The number in one line of SQL. */
+  sql?: string | null;
   /** What failed while the answer was made, and what was changed. */
   put_right?: string[];
   /** Whose plan it is: "built" or "model" for the language model's, "ready" or "playbook:…" for a ready question, "by_hand" for a person's own. */
@@ -63,8 +65,10 @@ export default function Method({ of, children }: { of: MethodOf; children?: Reac
   const tables = (engineer || !of.read_from) && of.sources?.join(", ");
   return (
     <>
-      {of.summary && <p>{of.summary}</p>}
-      <Lines title={t("plan.steps")} lines={of.steps} numbered />
+      {/* One step is the whole method, and the summary is there for an answer without any. */}
+      {of.steps?.length === 1 ? <p>{of.steps[0]}</p> : !of.steps?.length && of.summary && <p>{of.summary}</p>}
+      {(of.steps?.length ?? 0) > 1 && <Lines title={t("plan.steps")} lines={of.steps} numbered />}
+      {of.sql && <pre className="sv-code" aria-label="SQL" tabIndex={0}>{of.sql}</pre>}
       <Lines title={t("answer.assumptions")} lines={of.assumptions} />
       <Lines title={t("plan.choices")} lines={of.choices} />
       <Lines title={t("answer.put_right")} lines={of.put_right} />

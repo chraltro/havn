@@ -11,6 +11,7 @@ import { ruleStyle, type CellRule } from "../../charts/rules";
 import { surface, unitsNote } from "../../charts/style";
 import { nameOf, readable } from "../../charts/columns";
 import TimeChart from "../../charts/TimeChart";
+import { CountedIn } from "../../charts/Tooltip";
 import { periodText, spanText, valueText } from "../../charts/format";
 import { places as placesOf, sizeOf } from "../../charts/rounding";
 import { counted } from "../../table/cellSum";
@@ -20,11 +21,11 @@ import { isCode, totalOf } from "../../table/totals";
 import { plainName } from "../../plainName";
 import { useCopy } from "../context";
 import type { Form, Press, Tile as TileData, TileChange } from "../dashboards";
-import { isYesterday, cellUnit, amountIn, cell, dateText, decimals, difference, headingOf, isNumeric, monthsIn, over, percent, sentence, when, whole } from "../format";
+import { isYesterday, cellUnit, amountIn, cell, dateText, decimals, difference, headingOf, isNumeric, monthsIn, over, percent, sentence, when, whole, wordOf } from "../format";
 import { ofOne } from "../chartLook";
 import { roundsApart } from "../roundingNote";
 import { columnLabel, tr, type StringId } from "../strings";
-import { alsoText, heldText, saidAlready, besideFigure, checksLine, figureOf, largest, movedAt, soFar, trustLine, unfinishedText } from "../summary";
+import { alsoText, counted as withWord, heldText, readOn, saidAlready, besideFigure, checksLine, figureOf, largest, movedAt, soFar, trustLine, unfinishedText } from "../summary";
 import type { ChartConfig } from "../../charts/types";
 import type { Column, Locale, Picture as PictureData, Table } from "../types";
 import { Caveat } from "./Basis";
@@ -259,11 +260,11 @@ export function settled(locale: Locale, tile: TileData): boolean {
 }
 
 /** Said once for a board: which of its figures passed every check. Null when none did, and the tiles say why. */
-export function useAllChecked(): (tiles: TileData[], others?: { fine: (string | null)[]; figures: number }) => string | null {
+export function useAllChecked(): (tiles: TileData[]) => string | null {
   const { locale, t } = useCopy();
-  return (tiles, others) => {
-    const fine = [...tiles.filter((x) => settled(locale, x)).map((x) => x.trust!.updated_at), ...(others?.fine ?? [])];
-    const figures = tiles.filter((x) => x.form !== "text").length + (others?.figures ?? 0);
+  return (tiles) => {
+    const fine = tiles.filter((x) => settled(locale, x)).map((x) => x.trust!.updated_at);
+    const figures = tiles.filter((x) => x.form !== "text").length;
     if (!fine.length) return null;
     const oldest = fine.filter(Boolean).sort()[0];
     const some = fine.length * 2 < figures;
@@ -290,7 +291,7 @@ export function TrustLine({ tile, quiet }: { tile: TileData; quiet?: boolean }) 
       <p className="sv-line">
         {line.tone !== "pass" && <Mark tone={line.tone} />}
         <span>
-          {trustLine(locale, line, when(locale, updated_at))}
+          {trustLine(locale, line, updated_at && when(locale, updated_at))}
           {refresh.running && ` ${t("tile.refreshing")}`}
         </span>
       </p>
@@ -363,6 +364,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
     total: tile.lead ? null : totalOfAll(tile.of, tile.value),
     drawn: bars.map((b) => b[1]),
     unit: tile.unit,
+    word: wordOf(columnLabel(locale, tile.metric ?? "", tile.label)),
     amounts: tile.look?.amounts,
   });
   if (tile.image) return <img className="hv-image" src={tile.image.src} alt={tile.title} style={{ objectFit: tile.image.fit as "contain" }} />;
@@ -394,7 +396,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
   const has = !opening && (figure !== null || !!tile.lead) && (form === "figure" || tile.look?.showFigure !== false);
   const how = tile.look?.amounts;
   const say = (v: number, unit = tile.unit) => amountIn(locale, how, v, unit);
-  const beside = has ? besideFigure(locale, tile.of, say(tile.value!), tile.share, tile.lead) : "";
+  const beside = has ? besideFigure(locale, tile.of, withWord(say(tile.value!), tile), tile.share, tile.lead) : "";
   const top = has ? largest(locale, tile, (v) => say(v)) : null;
   const text = large ? 20 * large : 12.5;
   const marked = tile.mark && (tile.in_period || tile.fixed) && tile.from && tile.to ? { start: tile.from.slice(0, 10), end: tile.to.slice(0, 10) } : null;
@@ -419,8 +421,9 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
   const lately = tile.grain === "day" && tile.fixed && tile.mark && isYesterday(tile.mark) ? t("figure.yesterday") : null;
   // The figure over the chart has its unit, and seldom its name.
   const counts = columnLabel(locale, tile.metric ?? "", tile.label);
-  const measure = tile.metric ? measureOf({ label: counts, unit: tile.unit, title: name, unitSaid: has }) : undefined;
-  const span = top && [...top.said, lately, at !== said && at && !saidAlready(top.said, at) && at, top.among, at && ownTime(locale, tile) && t("period.whatever")].filter(Boolean).join(", ");
+  const measure = tile.metric ? measureOf({ label: counts, unit: tile.unit, title: name, unitSaid: has && picture?.form !== "bars" }) : undefined;
+  const when = lately ?? (at && at !== said && !saidAlready(top?.said ?? [], at) ? at : null);
+  const span = top && [readOn(top.said.join(", "), when), top.among, at && ownTime(locale, tile) && t("period.whatever")].filter(Boolean).join(", ");
   return (
     <>
       {has && !meter && (
@@ -486,21 +489,23 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
           />
         )}
         {!chart && !picture && (form === "line" || form === "column") && !!tile.points?.length && (
-          <TimeChart
-            points={tile.points}
-            form={form === "line" ? "line" : "columns"}
-            grain={tile.grain}
-            unit={tile.unit}
-            marked={marked}
-            name={name}
-            config={own}
-            against={against}
-            measure={measure}
-            locale={locale}
-            height={height}
-            fill
-            text={text}
-          />
+          <CountedIn.Provider value={wordOf(counts, tile.unit)}>
+            <TimeChart
+              points={tile.points}
+              form={form === "line" ? "line" : "columns"}
+              grain={tile.grain}
+              unit={tile.unit}
+              marked={marked}
+              name={name}
+              config={own}
+              against={against}
+              measure={measure}
+              locale={locale}
+              height={height}
+              fill
+              text={text}
+            />
+          </CountedIn.Provider>
         )}
         {!chart && !picture && form === "bars" && bars.length > 0 && !(listed && plain) && (
           <Bars

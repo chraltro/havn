@@ -1,4 +1,4 @@
-import { covered, dateText, dayBefore, dayText, difference, figure, figures, lastMonth, measured, measuredAs, percent, period, sentence, whole } from "./format";
+import { covered, dateText, dayBefore, dayText, difference, figure, figures, lastMonth, measured, measuredAs, percent, period, sentence, whole, within } from "./format";
 import { spanText } from "../charts/format";
 import { columnLabel, STRINGS, tr, type StringId } from "./strings";
 import type { Check, FigureOf, Headline, Lead, Locale, Opening, Picture, Unfinished } from "./types";
@@ -52,8 +52,18 @@ export function figureOf(locale: Locale, value: number, of?: FigureOf | null): {
   if (!of) return { value };
   if (of.kind === "none") return null;
   if (of.kind === "listed") return { value: of.value, said: tr(locale, "figure.listed", { which: whichOf(locale, of.order, of.count, of.ends) }) };
-  if (of.count === null) return { value, said: tr(locale, of.adds ? "figure.sum" : "figure.one") };
-  return { value, said: tr(locale, of.adds ? "figure.all_sum" : "figure.all_one", { count: whole(locale, of.count) }) };
+  return { value, said: tr(locale, of.adds ? "figure.sum" : "figure.one") };
+}
+
+type Counts = { unit?: string | null; called?: string | null };
+
+/** `text`, a number, with what it counts after it where it has no unit: "254 driftsstanser". The highest of a group is said of the figure only. */
+export const counted = (text: string, h: Counts): string => (h.called && !h.unit?.trim() ? `${text} ${h.called.split(",")[0]}` : text);
+
+/** What the figure is and when it is of, in one go where the time reads on: "driftsstanser til sammen i november". */
+export function readOn(said: string, at: string | null | undefined): string {
+  if (!said || !at) return said || at || "";
+  return `${said}${/^(i|in|on|fra|from|per|as of|hittil|so far|siden|since) /i.test(at) ? " " : ", "}${at}`;
 }
 
 export interface Large {
@@ -61,6 +71,8 @@ export interface Large {
   text: string;
   /** What it is, in the words beside it. */
   said: string[];
+  /** They do not read on after it: "de 3 største til sammen". */
+  apart?: boolean;
   /** What the names are the largest of. It stands last, after the time. */
   among?: string | null;
 }
@@ -71,19 +83,24 @@ export interface Large {
  */
 export function largest(
   locale: Locale,
-  h: { value?: number | null; of?: FigureOf | null; lead?: Lead | null; called?: string | null; among?: string | null; grain?: string | null; count?: number | null },
+  h: Counts & { value?: number | null; of?: FigureOf | null; lead?: Lead | null; among?: string | null; grain?: string | null; count?: number | null },
   say: (value: number) => string,
 ): Large | null {
   // The largest is the largest of something, which its sentence says.
-  if (h.lead) return { text: h.lead.label, said: [h.called ? `${h.called} ${say(h.lead.value)}` : say(h.lead.value)], among: h.among };
+  if (h.lead) return { text: h.lead.label, said: [h.called && h.unit?.trim() ? `${h.called} ${say(h.lead.value)}` : counted(say(h.lead.value), h)], among: h.among };
   const shown = h.value === null || h.value === undefined ? null : figureOf(locale, h.value, h.of);
-  return shown && { text: say(shown.value), said: [h.called, shown.said].filter((x): x is string => !!x), among: h.of || h.grain || h.count === 1 ? h.among : undefined };
+  // "4,2 timer snitt ventetid" is of all of them unless it says otherwise.
+  const whole = h.called && h.of?.kind === "all" && !h.of.adds ? undefined : shown?.said;
+  // "4,31 dager dager for sent i snitt": the unit is after the number.
+  const unit = h.unit?.trim();
+  const called = unit && h.called?.toLowerCase().startsWith(`${unit.toLowerCase()} `) ? h.called.slice(unit.length).trim() : h.called;
+  const said = [called, whole].filter(Boolean).join(h.of?.kind === "listed" ? ", " : " ");
+  return shown && { text: say(shown.value), said: said ? [said] : [], apart: h.of?.kind === "listed" && !h.called, among: h.of || h.grain || h.count === 1 ? h.among : undefined };
 }
 
 /** What a figure of a few names, or the name that answers the question, leaves unsaid: all of them together. And in words when a share is all or nothing. */
 export function besideFigure(locale: Locale, of: FigureOf | null | undefined, value: string, share?: "all" | "none" | null, lead?: Lead | null): string {
-  if (lead && of?.kind === "all" && of.adds && of.count !== null) return tr(locale, "figure.whole", { count: whole(locale, of.count), value });
-  if (of?.kind === "listed") return tr(locale, "figure.whole", { count: whole(locale, of.of), value });
+  if ((lead && of?.kind === "all" && of.adds && of.count !== null) || of?.kind === "listed") return tr(locale, "figure.whole", { value });
   return share ? tr(locale, `figure.share_${share}`) : "";
 }
 
@@ -106,10 +123,13 @@ export function alsoText(locale: Locale, a: { label: string; of?: string | null 
 
 /** Which time an answer's figure is of, in the words beside it. Null when nothing says it. `brief` leaves the last day to the answer's page. */
 export function timeOf(locale: Locale, h: Headline, brief = false): string | null {
-  if (brief && h.so_far && h.period && !h.stands && h.grain !== "day") return tr(locale, "figure.so_far", { when: tr(locale, "figure.in", { period: covered(locale, h.period, h.grain, h.span) }) });
+  if (brief && h.so_far && h.period && !h.stands && h.grain !== "day") return tr(locale, "figure.so_far", { when: within(locale, covered(locale, h.period, h.grain, h.span)) });
   if (h.period && h.stands) return tr(locale, "report.as_of", { when: h.so_far?.day ? dateText(locale, h.so_far.day) : dayBefore(locale, h.stands) });
-  if (h.period) return tr(locale, h.grain === "day" ? "figure.on" : "figure.in", { period: soFar(locale, covered(locale, h.period, h.grain, h.span), h.so_far) });
-  if (h.about) return tr(locale, "figure.in", { period: period(locale, h.about[1], h.about[0]) });
+  if (h.period) {
+    const at = covered(locale, h.period, h.grain, h.span);
+    return soFar(locale, h.grain === "day" ? tr(locale, "figure.on", { period: at }) : within(locale, at), h.so_far);
+  }
+  if (h.about) return within(locale, period(locale, h.about[1], h.about[0]));
   if (h.held) {
     const [from, day] = [h.held[0], h.so_far?.day];
     if (!h.held_before && day && from.slice(8, 10) === "01" && from.slice(0, 7) !== day.slice(0, 7)) {
@@ -135,7 +155,7 @@ export function afterFigure(locale: Locale, h: Headline, shown: NonNullable<Retu
 /** The figure and what stands after it, in one line for a file. */
 export function figureText(locale: Locale, h: Headline): string | null {
   const shown = h.value === null || h.impossible ? null : largest(locale, h, measuredAs(locale, h.look?.amounts, h.unit));
-  return shown && [shown.text, afterFigure(locale, h, shown)].filter(Boolean).join(shown.said.length || !h.period ? ", " : " ");
+  return shown && [shown.text, afterFigure(locale, h, shown)].filter(Boolean).join(shown.apart || h.lead || (!shown.said.length && !h.period) ? ", " : " ");
 }
 
 /** Whether the chart has a mark for each of the names an answer opens with. The list would say them, and their numbers, once more. */
@@ -222,7 +242,7 @@ export function headlineSentence(locale: Locale, h: Headline, columns: string[],
   if (h.few && h.value === null) return tr(locale, "tile.few");
   const measured = measuredAs(locale, h.look?.amounts, h.unit);
   const parts: string[] = h.comparison ? [comparisonSentence(locale, h, short)] : [];
-  if (h.value !== null && !h.comparison) parts.push(...[besideFigure(locale, h.of, measured(h.value), h.share, h.lead)].filter(Boolean));
+  if (h.value !== null && !h.comparison) parts.push(...[besideFigure(locale, h.of, counted(measured(h.value), h), h.share, h.lead)].filter(Boolean));
   if (h.value === null && !h.comparison && h.period && h.periods.length) {
     const [from, to] = [h.periods[h.periods.length - 1][0], h.periods[0][0]].map((p) => period(locale, p, h.grain));
     return tr(locale, "figure.no_period", { period: period(locale, h.period, h.grain), from, to });
@@ -247,7 +267,7 @@ export function headlineSentence(locale: Locale, h: Headline, columns: string[],
     const by = h.top.metric && h.top.metric !== h.metric ? h.top.metric : null;
     // In order by another number than the figure, the sentence says which.
     const of = by ? h.picture?.series.find((s) => s.metric === by) : undefined;
-    const said = { label: h.top.label, value: measured(h.top.value, by ? (of?.unit ?? h.top.unit ?? null) : h.unit) };
+    const said = { label: h.top.label, value: by ? measured(h.top.value, of?.unit ?? h.top.unit ?? null) : counted(measured(h.top.value, h.unit), h) };
     parts.push(
       by
         ? tr(locale, `figure.${way}_in`, { ...said, name: of?.label ?? columnLabel(locale, by, h.top.called ?? undefined) })
@@ -263,7 +283,7 @@ export function headlineSentence(locale: Locale, h: Headline, columns: string[],
     parts.push(
       tr(locale, "figure.previous", {
         period: before.charAt(0).toUpperCase() + before.slice(1),
-        value: measured(h.previous),
+        value: counted(measured(h.previous), h),
       }),
     );
   }

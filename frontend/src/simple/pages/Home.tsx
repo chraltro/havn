@@ -22,7 +22,7 @@ import SourcesLine, { SourcesAmiss } from "../parts/SourcesLine";
 import Working from "../parts/Working";
 import { readHome } from "../home";
 import { isWaiting, takeBack as takeItBack } from "../later";
-import { wasCancelled, wasRead } from "../mine";
+import { wasCancelled } from "../mine";
 import { navigate } from "../route";
 import type { Home as HomeData } from "../types";
 import { answerKey, homeKey, seen } from "../seen";
@@ -54,10 +54,13 @@ const sameWords = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).
 /** An answer that is not saved is not kept up to date: the day after, it is worked out again. */
 const isToday = (at: string) => new Date(at).toDateString() === new Date().toDateString();
 
+/** The answers somebody has put on the front page, in the order they came there. */
+const onFront = (data: HomeData | null | undefined) => (data?.answers ?? []).filter((a) => a.front).sort((a, b) => a.front!.localeCompare(b.front!));
+
 export default function Home() {
   const { locale, t, why } = useCopy();
   const { data, setData, failure, reload } = useLoad<HomeData>(() => readHome(locale), [locale], () => homeKey(locale));
-  const { front, reload: reloadFront } = useFront();
+  const { front, awaited, reload: reloadFront } = useFront();
   const engineer = useEngineerLink();
   const [allOpen, setAllOpen] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -105,7 +108,7 @@ export default function Home() {
     if (!front) return;
     // The dashboard sees to the answers that are on it.
     const tiles = front.dashboard?.tiles ?? [];
-    const due = (data?.answers ?? [])
+    const due = onFront(data)
       .filter((a) => a.status === "stale" && !checked.current.has(a.slug) && !tiles.some((x) => x.answer === a.slug))
       .map((a) => a.slug);
     if (!due.length) return;
@@ -123,7 +126,7 @@ export default function Home() {
   }, [data, front, locale, setData]);
 
   // The answers on this page open at once, also where there is no signal.
-  const ahead = (data?.answers ?? []).slice(0, AHEAD).map((a) => a.slug).join("\n");
+  const ahead = onFront(data).slice(0, AHEAD).map((a) => a.slug).join("\n");
   useEffect(() => {
     if (!ahead || pending) return;
     let gone = false;
@@ -176,6 +179,9 @@ export default function Home() {
   const canAsk = data.can_ask && !empty;
   const ready = (data.ready ?? []).filter((r) => !recent.some((a) => a.text && sameWords(a.text) === sameWords(r.text)));
   const board = front?.dashboard;
+  // One that is a tile on the dashboard there is not shown twice.
+  const chosen = onFront(data).filter((a) => !board?.tiles.some((x) => x.answer === a.slug));
+  const moving = [...new Set([...(board?.tiles ?? []).flatMap((x) => x.answer ?? []), ...chosen.map((a) => a.slug)])];
   const mayAdd = data.can_connect || data.can_upload;
   const alert = (problem || note) && (
     <p className="sv-line sv-error" role="alert">
@@ -261,7 +267,7 @@ export default function Home() {
           </span>
         </p>
       )}
-      <Working running={working} ready={answeredOnes.filter((s) => !wasRead(s.id) && isToday(s.updated_at)).slice(0, 1)} reload={reload} />
+      <Working running={working} reload={reload} />
       {data.given_password && (
         <p className="sv-line sv-given">
           {t("home.given_password")}{" "}
@@ -304,20 +310,21 @@ export default function Home() {
           ))}
         </ul>
       )}
-      {front?.dashboard && <FrontDashboard dashboard={front.dashboard} answers={data.answers} pending={pending} checking={checking} reload={reloadFront} />}
-      {front && !pending && data.answers.length > 0 && (
+      {front?.dashboard && <FrontDashboard dashboard={front.dashboard} reload={reloadFront} />}
+      {front && !pending && moving.length > 0 && (
         <div className="sv-noprint sv-moved">
-          <Moved brief answers={data.answers.slice(0, MOVED).map((a) => a.slug)} />
+          <Moved brief answers={moving.slice(0, MOVED)} />
         </div>
       )}
-      {!front && <Waiting label={t("state.loading")} lines={6} />}
-      {data.answers.length > 0 && front && !front.dashboard && (
+      {!front && (awaited || chosen.length > 0) && <Waiting label={t("state.loading")} lines={6} />}
+      {chosen.length > 0 && front && (
         <ul className="sv-cards">
-          {data.answers.map((a) => (
+          {chosen.map((a) => (
             <AnswerTile key={a.slug} answer={a} pending={pending} checking={checking.includes(a.slug)} />
           ))}
         </ul>
       )}
+      {canAsk && front && !board && !chosen.length && !data.first_number && data.answers.length > 0 && <p className="sv-small sv-empty-front">{t("home.none_front")}</p>}
       {open.length > 0 && (
         <ul className="sv-rows sv-open">
           {open.slice(0, allOpen ? undefined : 1).map((s, i) => (

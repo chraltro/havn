@@ -16,6 +16,8 @@ import "./charts.css";
 export interface BarsProps {
   /** In the order they are to stand, as [name, number]. */
   rows: [name: string | null, value: number | null][];
+  /** What stands small under a name, such as its address. */
+  under?: Record<string, string>;
   /** What else there is to say of each name, after its number: "34,5 %". */
   aside?: string[];
   /** What the number and `aside` are, over their columns. */
@@ -53,7 +55,7 @@ export interface BarsProps {
 }
 
 /** One number per name, as horizontal bars from a common zero. It is a list, so it reads as one without the bars. */
-export default function Bars({ rows, aside, heads, caption, measure, unit, write, name, locale, color, colors, losses, lines, note, textSize, amounts, adds, whole, rest, left, onPick }: BarsProps) {
+export default function Bars({ rows, under, aside, heads, caption, measure, unit, write, name, locale, color, colors, losses, lines, note, textSize, amounts, adds, whole, rest, left, onPick }: BarsProps) {
   const list = useRef<HTMLOListElement>(null);
   const finger = useRef(false);
   const touched = useRef<number | null>(null);
@@ -150,6 +152,7 @@ export default function Bars({ rows, aside, heads, caption, measure, unit, write
                 >
                   {text}
                 </button>
+                {under?.[whole] && <small>{under[whole]}</small>}
               </span>
               <span className="hv-bar-value">{v === null ? word(locale, "no_number") : said(v)}</span>
               {aside && <span className="hv-bar-aside">{aside[i]}</span>}

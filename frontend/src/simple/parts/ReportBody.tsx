@@ -1,12 +1,13 @@
 import { measureOf } from "../../charts/measure";
 import { memo, useEffect, useId, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { agreed, heldText, movedAt, saidAlready } from "../summary";
+import { agreed, counted, heldText, movedAt, saidAlready } from "../summary";
 import { spanText } from "../../charts/format";
 import TimeChart from "../../charts/TimeChart";
+import { CountedIn } from "../../charts/Tooltip";
 import { PrintedSize } from "../../charts/useSize";
 import { useCopy } from "../context";
 import { nameBeside } from "../rowsOf";
-import { cell, cellUnit, dateText, dayBefore, decimals, difference, follows, measured, measuredAs, moment, monthsIn, percent, period, sentence, span, when } from "../format";
+import { cell, cellUnit, countedWord, dateText, dayBefore, decimals, difference, follows, measured, measuredAs, moment, monthsIn, percent, period, sentence, span, when, within, wordOf } from "../format";
 import { reducedMotion } from "../motion";
 import { ofOne } from "../chartLook";
 import { columnLabel, tr, type StringId } from "../strings";
@@ -318,7 +319,7 @@ function behind(locale: Locale, section: ReportSection, row: any[] | null, name:
     where.push([cell(locale, row[j], columns[j]) || tr(locale, "value.none"), nameBeside(locale, table!, row, j)].filter(Boolean).join(" "));
   }
   const kind = columns[at];
-  return { params, ...(of !== metric ? { of } : {}), value, type: kind?.type ?? "DOUBLE", places: decimals([value], kind ?? { unit: section.unit }), where: where.concat(row && of !== metric ? columnLabel(locale, of, kind.label) : []).join(", ") };
+  return { params, ...(of !== metric ? { of } : {}), value, unit: of === metric ? section.unit : kind?.unit, word: countedWord(columnLabel(locale, of, kind?.label ?? section.label ?? undefined), kind?.type), type: kind?.type ?? "DOUBLE", places: decimals([value], kind ?? { unit: section.unit }), where: where.concat(row && of !== metric ? columnLabel(locale, of, kind.label) : []).join(", ") };
 }
 
 const partId = (number: number) => `sv-part-${number}`;
@@ -402,7 +403,7 @@ const Section = memo(function Section({ section, reported, number, write, onOpen
       ? read && (section.held ? heldText(locale, section) : t("report.as_of", { when: dateText(locale, read) }))
       : section.stands
         ? t("report.as_of", { when: dayBefore(locale, section.stands) })
-        : t("figure.in", { period: span(locale, about) });
+        : within(locale, span(locale, about));
   const [every, setEvery] = useState(false);
   const opened = onOpen && !first && section.metric ? behind(locale, section, null, section.metric) : null;
   const against = useMemo(() => section.budget?.deviates ? undefined : movedAt(locale, section.chart?.points ?? [], section.chart?.grain, section.unit), [locale, section]);
@@ -454,7 +455,7 @@ const Section = memo(function Section({ section, reported, number, write, onOpen
               say(value)
             )}
             {first ? (
-              <small> {[[section.called, say(first.value)].filter(Boolean).join(" "), when && !saidAlready([section.called ?? ""], when) && when, section.among].filter(Boolean).join(", ")}</small>
+              <small> {[section.unit?.trim() ? [section.called, say(first.value)].filter(Boolean).join(" ") : counted(say(first.value), section), when && !saidAlready([section.called ?? ""], when) && when, section.among].filter(Boolean).join(", ")}</small>
             ) : (
               <>
                 {section.called && <small> {section.called}</small>}
@@ -491,22 +492,24 @@ const Section = memo(function Section({ section, reported, number, write, onOpen
       <div className={beside ? "sv-chart-table sv-beside-paper" : "sv-chart-table"}>
       {!section.problem && section.picture && (section.picture.grain || section.picture.rows.length > 1) && (
         <div className="sv-chart">
-          <Picture picture={section.picture} look={section.look} name={name} measure={section.picture.grain && !section.picture.split ? undefined : measureOf({ label: name, unit: section.unit, title: section.title, unitSaid: !section.opening })} marked={section.picture.grain && !section.picture.split ? about : null} caption={section.picture.grain && !section.picture.split ? t(CAPTION[section.picture.grain] ?? "report.chart_month", { name, period: sentence(span(locale, about)) }) : undefined} height={176} total={section.table?.columns.some((c) => c.adds && c.name === section.metric) ? section.value : null} />
+          <Picture picture={section.picture} look={section.look} name={name} measure={section.picture.grain && !section.picture.split ? undefined : measureOf({ label: name, unit: section.unit, title: section.title, unitSaid: !section.opening && section.picture.form !== "bars" })} marked={section.picture.grain && !section.picture.split ? about : null} caption={section.picture.grain && !section.picture.split ? t(CAPTION[section.picture.grain] ?? "report.chart_month", { name, period: sentence(span(locale, about)) }) : undefined} height={176} total={section.table?.columns.some((c) => c.adds && c.name === section.metric) ? section.value : null} />
         </div>
       )}
       {!section.problem && section.chart && !section.picture?.grain && (
         <div className="sv-chart">
-          <TimeChart
-            {...section.chart}
-            unit={section.unit}
-            marked={about}
-            name={name}
-            config={ofOne(section.look, section.metric)}
-            caption={t(CAPTION[section.chart.grain] ?? "report.chart_month", { name, period: sentence(span(locale, about)) })}
-            against={against}
-            locale={locale}
-            height={176}
-          />
+          <CountedIn.Provider value={wordOf(name, section.unit)}>
+            <TimeChart
+              {...section.chart}
+              unit={section.unit}
+              marked={about}
+              name={name}
+              config={ofOne(section.look, section.metric)}
+              caption={t(CAPTION[section.chart.grain] ?? "report.chart_month", { name, period: sentence(span(locale, about)) })}
+              against={against}
+              locale={locale}
+              height={176}
+            />
+          </CountedIn.Provider>
         </div>
       )}
       {/* The bars have their numbers written on them. */}

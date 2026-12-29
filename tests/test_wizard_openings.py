@@ -129,10 +129,19 @@ def test_a_list_says_what_its_numbers_are_unless_the_title_does(title, about):
     answer = {"title": {"en": "Which names are longest"}, "labels": {"en": {"length": "Letters in the name"}},
               "spec": {"metrics": ["length"], "dimensions": ["city"], "order_by": ["length desc"]}, "opens": "names"}
     found = openings.opening(answer, ["city", "length"], CITIES, "en", form="bars", unit=None, at="as of 29 December 2026", by="length", title=title)
+    assert [r["text"] for r in found["rows"]][:1] == ["12"]
     assert found["about"] == about and found["rest"] == "2 others." and found["total"] is None
     summed = openings.opening(answer, ["city", "length"], CITIES, "en", form="bars", unit="kr", at=None, by="length", adds=True, title=title)
-    assert plain(summed["total"]) == "kr 53 together." or "53" in summed["total"]
+    assert plain(summed["total"]) == "53 kr in total."
     assert "2 others" in summed["rest"] and "others" not in summed["total"]
+
+
+def test_one_word_for_what_is_counted_stands_after_every_number_and_not_over_them():
+    answer = {"title": {"en": "Where it goes wrong most"}, "labels": {"en": {"stops": "Breakdowns"}},
+              "spec": {"metrics": ["stops"], "dimensions": ["city"], "order_by": ["stops desc"]}, "opens": "names"}
+    found = openings.opening(answer, ["city", "stops"], CITIES, "en", form="bars", unit=None, at=None, by="stops", adds=True)
+    assert found["about"] is None and found["rows"][0]["text"] == "12 breakdowns"
+    assert plain(found["rest"]).endswith("53 breakdowns.") and plain(found["total"]) == "53 breakdowns in total."
 
 
 def test_the_same_names_and_words_in_every_place(c):

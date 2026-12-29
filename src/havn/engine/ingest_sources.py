@@ -45,8 +45,9 @@ def script_tables(project_dir: Path, suffixes: tuple[str, ...] = (".py", ".dpnb"
 
 
 def _label(script: str) -> str:
-    words = Path(script).stem.removeprefix("connector_").replace("_", " ").strip()
-    return words[:1].upper() + words[1:]
+    from havn.engine.wizard.tables import plain_name
+
+    return plain_name(Path(script).stem.removeprefix("connector_"))
 
 
 def project_sources(project_dir: Path) -> dict[str, dict]:

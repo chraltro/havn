@@ -136,6 +136,8 @@ export const simple = {
   uses: (slug: string) => request<AnswerUses>(`${answerAt(slug)}/uses`),
   rename: (slug: string, title: string, locale: Locale) =>
     request<{ title: string }>(`${answerAt(slug)}?${lang(locale)}`, { ...body({ title }), method: "PATCH" }),
+  /** Shown to everybody on the front page, or taken off it. */
+  onFront: (slug: string, front: boolean, locale: Locale) => request(`${answerAt(slug)}?${lang(locale)}`, { ...body({ front }), method: "PATCH" }),
   /** What stands under the answer's number, in a person's words. Empty is the page's own sentence. */
   rewrite: (slug: string, text: string, locale: Locale) =>
     request(`${answerAt(slug)}?${lang(locale)}`, { ...body({ text }), method: "PATCH" }),

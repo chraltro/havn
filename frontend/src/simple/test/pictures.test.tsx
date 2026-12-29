@@ -276,12 +276,12 @@ describe("a tile", () => {
     const list = { form: "bars" as const, points: undefined, bars: [["A", 5], ["B", 3]] as [string, number][], bar_count: 40, bar_order: "desc" as const, in_period: false, mark: null, change: null, value: 100, unit: null };
     const figure = () => plain(document.querySelector(".sv-tile-figure")?.textContent);
     const { rerender } = show(<Tile tile={tile({ ...list, of: { kind: "all", count: 40, adds: true } })} />);
-    expect(figure()).toBe("100alle 40 til sammen");
+    expect(figure()).toBe("100til sammen");
     rerender(<Tile tile={tile({ ...list, of: { kind: "all", count: 40, adds: false } })} />);
-    expect(figure()).toBe("100alle 40 under ett");
+    expect(figure()).toBe("100samlet");
     rerender(<Tile tile={tile({ ...list, of: { kind: "listed", count: 2, value: 8, of: 40, order: "desc", ends: null } })} />);
     expect(figure()).toBe("8de 2 største til sammen");
-    expect(screen.getByText("Alle 40 til sammen: 100.")).toBeInTheDocument();
+    expect(screen.getByText("I alt: 100.")).toBeInTheDocument();
     rerender(<Tile tile={tile({ ...list, of: { kind: "none" } })} />);
     expect(figure()).toBe("");
   });

@@ -5,7 +5,7 @@ import { useCopy } from "../context";
 import { columnLabel, tr, type StringId } from "../strings";
 import { covers } from "../download";
 import { nameBeside } from "../rowsOf";
-import { cell, covered, dateText, decimals, isNumeric, isYesterday, measuredAs, period, whole } from "../format";
+import { cell, countedWord, covered, dateText, decimals, isNumeric, isYesterday, measuredAs, numbered, period, whole } from "../format";
 import { checksSummary, figureText, headlineSentence, largest, afterFigure, movedText, budgetText, drawsNames, openingLines, unfinishedText, worthSaying } from "../summary";
 import type { Over, Chart, Check, Drill, DrillParams, Explanation as Text, Headline, Table } from "../types";
 import { Caveat } from "./Basis";
@@ -111,15 +111,20 @@ export default function ResultView({ title, company, headline, explained, caveat
     from.every((f) => f.at >= 0 && (row[f.at] !== null || f.param !== "period"));
   const open = (row: any[], name = measure) => {
     const i = table.columns.findIndex((c) => c.name === name);
+    const unit = name === headline?.metric ? headline?.unit : table.columns[i].unit;
+    const said = from.map((f) => String(row[f.at]));
     setAt({
       params: Object.fromEntries(from.map((f) => [f.param, row[f.at] === null ? null : String(row[f.at])])),
       ...(name !== measure && name ? { of: name } : {}),
       value: row[i],
+      unit,
+      word: countedWord(columnLabel(locale, table.columns[i].name, table.columns[i].label), table.columns[i].type),
       type: table.columns[i].type,
       places: decimals(table.rows.map((r) => r[i]), table.columns[i], true),
       where: [...from]
         .sort((a, b) => a.at - b.at)
-        .map((f) => [cell(locale, row[f.at], table.columns[f.at]) || t("value.none"), nameBeside(locale, table, row, f.at)].filter(Boolean).join(" "))
+        .map((f) => [cell(locale, row[f.at], table.columns[f.at]) || t("value.none"), nameBeside(locale, table, row, f.at)].filter((x, n) => x && (!n || !said.includes(x))))
+        .map((x, n) => (x.length > 1 ? x.join(" ") : numbered(locale, x[0], table.columns[from[n].at])))
         .concat(name !== measure && name ? columnLabel(locale, name, table.columns[i].label) : [])
         .join(", "),
     });

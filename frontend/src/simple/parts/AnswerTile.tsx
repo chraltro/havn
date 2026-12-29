@@ -1,8 +1,9 @@
 import { measureOf } from "../../charts/measure";
 import Waiting from "../../Waiting";
 import TimeChart from "../../charts/TimeChart";
+import { CountedIn } from "../../charts/Tooltip";
 import { useCopy } from "../context";
-import { measuredAs, over, when } from "../format";
+import { measuredAs, over, when, wordOf } from "../format";
 import { ofOne } from "../chartLook";
 import { columnLabel } from "../strings";
 import { checksLine, headlineSentence, trustLine } from "../summary";
@@ -38,19 +39,21 @@ export function SmallChart({ answer, height = 130 }: { answer: AnswerCard; heigh
     if (points.every((p) => p[1] === null)) return null;
     const at = points.findIndex((p) => p[0] === headline.period);
     return (
-      <TimeChart
-        points={points}
-        form={chart?.type === "line" ? "line" : "columns"}
-        grain={headline.grain}
-        unit={headline.unit}
-        marked={at < 0 ? null : { start: points[at][0].slice(0, 10), end: points[at + 1]?.[0].slice(0, 10) ?? "9999-12-31" }}
-        name={columnLabel(locale, headline.metric).toLowerCase()}
-        config={ofOne(headline.look, headline.metric)}
-        measure={measure}
-        locale={locale}
-        height={height}
-        fill
-      />
+      <CountedIn.Provider value={wordOf(columnLabel(locale, headline.metric, headline.label ?? undefined), headline.unit)}>
+        <TimeChart
+          points={points}
+          form={chart?.type === "line" ? "line" : "columns"}
+          grain={headline.grain}
+          unit={headline.unit}
+          marked={at < 0 ? null : { start: points[at][0].slice(0, 10), end: points[at + 1]?.[0].slice(0, 10) ?? "9999-12-31" }}
+          name={columnLabel(locale, headline.metric).toLowerCase()}
+          config={ofOne(headline.look, headline.metric)}
+          measure={measure}
+          locale={locale}
+          height={height}
+          fill
+        />
+      </CountedIn.Provider>
     );
   }
   return null;

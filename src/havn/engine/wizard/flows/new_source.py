@@ -153,7 +153,11 @@ def source_label(name: str, entry: dict, locale: str) -> str:
     if entry.get("label"):  # the name a user gave it
         return str(entry["label"])
     src = library.source(entry.get("connector") or "")
-    return pick(src.label, locale) if src else name
+    if src:
+        return pick(src.label, locale)
+    from havn.engine.wizard.tables import plain_name
+
+    return plain_name(name)
 
 
 def _slot_holder(project_dir: Path, src: library.SourceDef | None) -> dict | None:

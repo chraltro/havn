@@ -193,23 +193,18 @@ describe("the front page", () => {
     show(<Home />);
     expect(await screen.findByRole("link", { name: recorded.dashboard.title })).toHaveAttribute("href", `/simple/d/${ID}`);
     expect(screen.getAllByRole("article")).toHaveLength(recorded.dashboard.tiles.length);
-    // The answers that are not on it are listed below, with what they are worth.
-    const others = within(screen.getByRole("heading", { name: "Lagrede svar" }).closest("section")!);
-    expect(others.getAllByRole("listitem")).toHaveLength(1);
-    expect(others.getByRole("listitem")).toHaveTextContent(/Omsetning per måned.*230.*kontrollert/i);
+    // The answers nobody has put there are on their own page.
+    expect(screen.queryByText("Lagrede svar")).toBeNull();
+    expect(screen.queryByText("Omsetning per måned")).toBeNull();
   });
 
-  it("lists five of many saved answers, and never leaves out one that did not pass", async () => {
-    const many = Array.from({ length: 9 }, (_, i) => ({ ...card(`s${i}`, `Svar ${i}`), checks: [{ id: "x", label: "x", status: i === 7 ? "fail" : "pass" }], status: i === 7 ? "failed" : "ok" }));
-    serve((at, init) => (at.startsWith("GET /simple/home") ? { body: { ...home, answers: many } } : answers()(at, init)));
+  it("shows the answers put there under the dashboard, the first one first, and none that is on it already", async () => {
+    const on = [{ ...card("s2", "Svar 2"), front: "2026-12-02" }, { ...card("s1", "Svar 1"), front: "2026-12-01" }, card("s3", "Svar 3"), { ...card(recorded.dashboard.tiles.find((x: any) => x.answer)!.answer!, "På dashbordet"), front: "2026-12-01" }];
+    serve((at, init) => (at.startsWith("GET /simple/home") ? { body: { ...home, answers: on } } : answers()(at, init)));
     show(<Home />);
-    const others = within((await screen.findByRole("heading", { name: "Lagrede svar" })).closest("section")!);
-    const listed = () => others.getAllByRole("listitem").map((x) => within(x).getByRole("link").textContent);
-    await waitFor(() => expect(listed()).toEqual(["Svar 0", "Svar 1", "Svar 2", "Svar 3", "Svar 4", "Svar 7"]));
-    await userEvent.click(others.getByRole("button", { name: "Vis 3 til" }));
-    expect(listed()).toHaveLength(9);
-    await userEvent.click(others.getByRole("button", { name: "Vis færre" }));
-    expect(listed()).toHaveLength(6);
+    await screen.findByRole("link", { name: "Svar 1" });
+    expect(screen.getAllByRole("link", { name: /^Svar \d$/ }).map((x) => x.textContent)).toEqual(["Svar 1", "Svar 2"]);
+    expect(screen.queryByRole("link", { name: "På dashbordet" })).toBeNull();
   });
 
   it("says once that the figures are checked, and on a tile only what is not as it should be", async () => {
@@ -297,6 +292,5 @@ describe("the front page", () => {
     show(<Home />);
     await userEvent.click(await screen.findByRole("button", { name: "Mer i havn" }));
     expect(screen.getByRole("button", { name: "Lag dashbord for meg" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Bruttofortjeneste per måned/ })).toBeInTheDocument();
   });
 });

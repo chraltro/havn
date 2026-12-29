@@ -667,7 +667,7 @@ def test_a_question_about_which_one_is_answered_with_its_name(c, shop, policies)
     figure = seen(c, d, "all")["tiles"][0]
     assert figure["opening"] == best["opening"] and figure["of"] == {"kind": "all", "count": 3, "adds": True}
     # The first of several numbers has its name with it, unless the title says it.
-    assert both["called"] is None
+    assert both["called"] == "revenue"
     page = ok(c.get("/api/simple/answers/worst"))["headline"]
     assert page["opening"] == worst["opening"], "the page and the dashboard say the same"
     cur = policies().cursor()
@@ -747,7 +747,7 @@ def test_the_highest_of_a_group_is_not_called_all_of_them_together():
     a = {"spec": {"metrics": ["owed", "days_overdue"]}, "labels": {"en": {"oldest": "Days the oldest is overdue"}}}
     assert pictures.group_label("days_overdue", a, metrics, "en") == "Days overdue, the highest"
     assert pictures.group_label("oldest", a, metrics, "en") == "Days the oldest is overdue" and pictures.group_label("owed", a, metrics, "en") == "Owed"
-    assert pictures.called({"spec": {"metrics": ["days_overdue"]}, "title": {"en": "Overdue"}}, "en", metrics) == "Days overdue, the highest"
+    assert pictures.called({"spec": {"metrics": ["days_overdue"]}, "title": {"en": "Overdue"}}, "en", metrics) == "days overdue, the highest"
 
 
 def test_twelve_months_under_a_name_that_says_per_month(c):
@@ -1263,7 +1263,7 @@ def test_the_number_stands_first_and_its_change_beside_it():
     now = {"metric": "now", "label": "Revenue this year", "unit": "kr", "value": 120.0}
     then = {"metric": "then", "label": "Revenue last year", "unit": "kr", "value": 100.0}
     got = measure_first({"value": 20.0, "also": [now, then]}, "Change from last year", "kr")
-    assert (got["value"], got["metric"], got["called"], got["also"]) == (120.0, "now", "Revenue this year", [])
+    assert (got["value"], got["metric"], got["called"], got["also"]) == (120.0, "now", "revenue this year", [])
     assert (got["change"]["percent"], got["change"]["previous"], got["change"]["label"]) == (20.0, 100.0, "Revenue last year")
     assert measure_first({"value": 20.0, "also": [now, then]}, "Growth", "%")["value"] == 120.0
     # The figure is the number itself: only the year before moves up beside it.
@@ -1917,3 +1917,70 @@ def test_a_question_about_one_month_keeps_that_month_until_another_period_is_pic
     d = made(c, "one-month")
     assert float(seen(c, d)["tiles"][0]["value"]) == revenue(14, 14)
     assert float(seen(c, d, "2026-05")["tiles"][0]["value"]) == revenue(16, 16)
+
+
+def test_the_page_of_an_answer_has_every_name_and_what_else_is_known_of_it(c, shop, policies, request):
+    from havn.engine.masking import create_policy
+
+    path = answers._path(shop["project"], "accounts")
+    request.addfinalizer(path.unlink)
+    answers._write(path, answer_file("accounts", "Accounts", {"metrics": ["spend"], "dimensions": ["account", "kind"], "order_by": ["spend desc"]}, "gold.spend",
+                                    chart={"type": "bar", "x": "account", "y": "spend", "top": 5}))
+
+    def picture(headers=None) -> dict:
+        return ok(c.get("/api/simple/answers/accounts", headers=headers))["headline"]["picture"]
+
+    p = picture()
+    assert (len(p["rows"]), len(p["all"]), p["names"]) == (5, 12, 12) and p["all"][:5] == p["rows"]
+    assert p["beside"]["Account 4"] == "Group 1"
+    # A card and a tile have no room for either.
+    (card,) = [a for a in ok(c.get("/api/simple/home"))["answers"] if a["slug"] == "accounts"]
+    assert not {"all", "beside"} & set(card["headline"]["picture"])
+    cur = policies().cursor()
+    create_policy(cur, schema_name="gold", table_name="spend", column_name="kind", method="redact", exempted_roles=["admin"])
+    cur.close()
+    # What is hidden from a reader is not beside a name either.
+    assert c.get("/api/simple/answers/accounts", headers=h(shop, "vi")).status_code == 403 and picture()["beside"]
+
+
+def test_an_answer_is_on_the_front_page_only_when_somebody_puts_it_there(c, shop):
+    def front() -> list[str]:
+        return [a["slug"] for a in ok(c.get("/api/simple/home"))["answers"] if a.get("front")]
+
+    at = "/api/simple/answers/owed"
+    assert front() == []
+    assert c.patch(at, json={"front": True}, headers=h(shop, "vi")).status_code == 403
+    ok(c.patch(at, json={"front": True}))
+    assert front() == ["owed"] and ok(c.get(at))["front"] is True and ok(c.get(at))["answer"]["title"] == "Owed"
+    ok(c.patch(at, json={"front": False}))
+    assert front() == [] and ok(c.get(at))["front"] is False
+
+
+def test_a_number_without_a_unit_has_the_word_for_what_it_counts():
+    from havn.engine.dashboards import pictures
+    from havn.engine.wizard.plan import real_steps
+
+    assert [pictures.counted_word(n) for n in ("Antall stopp", "Number of stops", "Driftsstanser", "Antall")] == ["stopp", "stops", "Driftsstanser", None]
+    assert [pictures.mid(n) for n in ("Driftsstanser", "EBITDA")] == ["driftsstanser", "EBITDA"]
+    # A step that only reads or shows says nothing of how a number is worked out.
+    assert real_steps(["Leser oppdragene.", "Teller stopp per heis.", "Viser de ti med flest."]) == ["Teller stopp per heis."]
+    assert real_steps(["Reads only the lifts in Oslo.", "Counts them."]) == ["Reads only the lifts in Oslo.", "Counts them."]
+    assert real_steps(["Viser tabellen."]) == ["Viser tabellen."]
+
+
+@pytest.mark.parametrize("drill, rows, value, how", [
+    ({"aggregate": "sum", "measure_column": "Amount"}, [["a", 2], ["b", 3]], 5, "sum"),
+    ({"aggregate": "sum", "measure_column": "amount"}, [["a", 1], ["b", 1]], 2, "count"),
+    ({"aggregate": "count"}, [["a", 4]], 1, "count"),
+    ({"aggregate": "avg", "measure_column": "amount"}, [["a", 4]], 4, "avg"),
+    ({"aggregate": "ratio", "measure_column": "amount", "denominator_column": "n"}, [["a", 4, 1], ["b", 2, 1]], 3, "avg"),
+    ({"aggregate": "ratio", "measure_column": "amount", "denominator_column": "n"}, [["a", 4, 2]], 2, "ratio"),
+    ({"aggregate": "ratio", "measure_column": "amount", "denominator_column": "n", "scale": 100}, [["a", 1, 4]], 25, "share"),
+    ({"aggregate": "sum", "measure_column": "gone"}, [["a", 2]], 2, None),
+    ({"aggregate": "sum", "measure_column": "amount"}, [], None, None),
+])
+def test_the_rows_say_how_the_number_comes_from_them(drill, rows, value, how):
+    from havn.server.routes.simple import _how_made
+
+    got = {"columns": ["who", "Amount", "n"][:len(rows[0]) if rows else 2], "rows": rows, "value": value, "row_count": len(rows)}
+    assert (_how_made(drill, got) or {}).get("how") == how

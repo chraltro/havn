@@ -15,7 +15,7 @@ interface Line {
 export default function Change({ headline }: { headline: Headline }) {
   const { locale, t } = useCopy();
   const c = headline.comparison!;
-  if (!c.parts.length || c.change === null) return null;
+  if ((!c.parts.length && !c.groups?.length) || c.change === null) return null;
   const words = {
     before: covered(locale, c.previous_period, headline.grain, c.spans?.previous_period),
     period: covered(locale, c.period, headline.grain, c.spans?.period),
@@ -85,7 +85,7 @@ export default function Change({ headline }: { headline: Headline }) {
   return (
     <>
       {groups.length > 0 && table(t("compare.by", { by: (c.by ?? "").toLowerCase() }), c.by ?? "", groups, t("compare.how_by"))}
-      {!same && table(t("compare.title"), t("compare.part"), parts, how)}
+      {!same && parts.length > 0 && table(t("compare.title"), t("compare.part"), parts, how)}
     </>
   );
 }

@@ -270,16 +270,11 @@ def show_on_front(conn: duckdb.DuckDBPyConnection, dashboard_id: str) -> None:
 
 
 def take_off_front(conn: duckdb.DuckDBPyConnection, dashboard_id: str) -> None:
-    """Back to what the front page had before: the one chosen before it, else the answers.
-
-    One that nobody has chosen does not come there because another one leaves.
-    """
-    for d in list_dashboards(conn):
-        if d["id"] == dashboard_id or "front" not in d["settings"]:
-            update_settings(conn, d["id"], {"front": False})
+    """Back to what the front page had before: the one chosen before it, else none."""
+    update_settings(conn, dashboard_id, {"front": False})
 
 
-#: The setting of a new dashboard that does not come on the front page until somebody says so.
+#: The setting of a copy, which does not come on the front page with the one it was made from.
 NOT_ON_FRONT = {"front": False}
 
 
@@ -292,22 +287,14 @@ def front_dates(d: dict) -> list[str] | None:
     return [str(x) for x in dates] if isinstance(dates, list) and len(dates) == 2 else None
 
 
-def front_of(dashboards: list[dict], answers: set[str], today: date | None = None) -> dict | None:
-    """The one the front page shows: one whose days have come, else the last one chosen for it, else the first one made
-    with an answer on it. One that is made where the answers are on the front page already waits until somebody says so.
-
-    ``dashboards`` in the order they were made, ``answers`` the slugs of the saved ones.
-    """
+def front_of(dashboards: list[dict], today: date | None = None) -> dict | None:
+    """The one the front page shows: one whose days have come, else the last one chosen for it. None when nobody has chosen any."""
     day = (today or date.today()).isoformat()
-    now = [d for d in dashboards if d["widgets"] and (dates := front_dates(d)) and dates[0] <= day <= dates[1]]
-    if now:
+    there = [d for d in dashboards if d["widgets"]]
+    if now := [d for d in there if (dates := front_dates(d)) and dates[0] <= day <= dates[1]]:
         # Of two at once the one that began last: a week in the middle of a season.
         return max(now, key=lambda d: front_dates(d)[0])
-    fit = [d for d in dashboards if d["widgets"] and d["settings"].get("front") is not False and (
-        d["settings"].get("front") or any(source_of(w) == "answer" and w["source_ref"] in answers for w in d["widgets"]))]
-    # One that is there on some days only is not there on the others, unless it is the only one.
-    usual = [d for d in fit if d["settings"].get("front") or not front_dates(d)]
-    return max(usual or fit, key=lambda d: str(d["settings"].get("front") or ""), default=None)
+    return max((d for d in there if d["settings"].get("front")), key=lambda d: str(d["settings"]["front"]), default=None)
 
 
 #: What the simple view keeps in a dashboard's settings, and the engineer view's editor knows nothing about.

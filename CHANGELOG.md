@@ -4,6 +4,26 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- "Show all" under a chart that has room for some of the names only. A pie opens as a list of bars.
+- What else is known of a name, such as the address of a lift, stands under it in the chart.
+- An answer can be put on the front page, from "More" on its own page.
+
+### Changed
+- Nothing gets on the front page by itself. It has the dashboard and the answers somebody has put there, and neither a list of saved answers nor a line that says an answer is ready.
+- A number says what it counts: "27 stops" and "78,597 kr", in figures, on the label of a bar you press and in the rows behind it.
+- The time is a part of the title, "Lifts with the most stops this year", and is changed there.
+- The rows behind a number are introduced by how the number comes from them: how many they are, or the sum or the average of a named column.
+- The way from the source to a number is drawn as boxes and arrows, with names a person can read.
+- A method of one step is one sentence with its SQL.
+
+### Fixed
+- An average says that it is one, and what changed it is shown by the groups that did, without parts that add up to nothing.
+- A step that only reads a table or shows the answer is left out of the method.
+- The label of a pressed slice no longer covers the text and the button under the chart.
+- "January to November" is written "from January to November".
+- An answer that has not been built says nothing of when it was, where it said "never".
+
 ## [0.8.10] - 2026-12-29
 
 ### Added

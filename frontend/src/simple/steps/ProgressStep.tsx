@@ -4,7 +4,6 @@ import Button from "../parts/Button";
 import ActionBar from "../parts/ActionBar";
 import Heading from "../parts/Heading";
 import Mark from "../parts/Mark";
-import { markUnread } from "../mine";
 import type { StepProps } from "./StepShell";
 import { roughly } from "../format";
 
@@ -46,9 +45,6 @@ export default function ProgressStep({ step, session, sending, offline, cancel, 
   const usual: number | null = step.props.usual_s ?? null;
   // A question to the language model takes about this long until the workspace has times of its own.
   const question = session.kind === "new_question";
-  useEffect(() => {
-    if (question) markUnread(session.id);
-  }, [question, session.id, step.id]);
 
   return (
     <div className="sv-page">

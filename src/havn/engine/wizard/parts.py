@@ -567,15 +567,16 @@ class _Added:
 
 def source_map(project_dir: Path, models: list, columns: dict[str, set[str]]) -> SourceMap:
     """Read from the project's models and the connections the wizard made. ``columns`` is what the warehouse holds."""
-    from havn.engine.wizard import library
     from havn.engine.ingest_sources import project_sources
+    from havn.engine.wizard import library
+    from havn.engine.wizard.tables import plain_name
 
     names: dict[str, dict] = {}
     owner: dict[str, str] = {}
     for key, entry in project_sources(project_dir).items():
         src = library.source(entry.get("connector") or "")
         given = entry.get("label")
-        names[key] = {"nb": given, "en": given} if given else dict(src.label) if src else {"nb": key, "en": key}
+        names[key] = {"nb": given, "en": given} if given else dict(src.label) if src else dict.fromkeys(("nb", "en"), plain_name(key))
         owner.update({f"landing.{t}".lower(): key for t in entry.get("tables") or []})
     by_name = {m.full_name.lower(): m for m in models}
 

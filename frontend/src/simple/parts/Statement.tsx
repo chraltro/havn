@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useCopy } from "../context";
-import { cell, isNumeric, whole } from "../format";
+import { cell, isNumeric, numbered, whole, withUnit } from "../format";
 import type { Drill } from "../types";
 
 const FIRST = 10;
@@ -39,14 +39,14 @@ export default function Statement({ table, places, onMore }: { table: Drill; pla
     <>
       <ul className="sv-statement">
         {table.rows.slice(0, most).map((row, n) => {
-          const [name, ...under] = [say(row, by.who), say(row, by.day), say(row, by.mark)].filter(Boolean);
+          const [name, ...under] = [by.who < 0 ? "" : numbered(locale, say(row, by.who), table.columns[by.who]), say(row, by.day), by.mark < 0 ? "" : numbered(locale, say(row, by.mark), table.columns[by.mark])].filter(Boolean);
           return (
             <li key={n}>
               <span>
                 {name}
                 {under.length > 0 && <span className="sv-small sv-below">{under.join(", ")}</span>}
               </span>
-              <span className="sv-amount">{cell(locale, row[by.sum], table.columns[by.sum], places)}</span>
+              <span className="sv-amount">{withUnit(locale, cell(locale, row[by.sum], table.columns[by.sum], places), table.columns[by.sum].unit)}</span>
             </li>
           );
         })}

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { createContext, useContext, useLayoutEffect, useRef } from "react";
 
 export interface Line {
   /** Left out where the chart shows one number per place. */
@@ -28,6 +28,11 @@ interface Props {
 const GAP = 10;
 const said = (l: Line) => (l.share ? `${l.value} (${l.share})` : l.value);
 
+/** What the numbers of the chart are counted in, "stopp" or "kr", for the label of a mark. The axis and the bars leave it to the line above them. */
+export const CountedIn = createContext<string | null>(null);
+/** `text` with that word after it, unless it is there already or `text` is no number. */
+export const inWords = (text: string, word: string | null): string => (word && /\d$/.test(text) ? `${text}\u00a0${word}` : text);
+
 /** The ones with a number, where there are any: a name that is not in this place says nothing about it. */
 export const told = (lines: Line[]) => (lines.length > 3 && lines.some((l) => !l.none && l.color) ? lines.filter((l) => !l.none) : lines);
 
@@ -35,6 +40,7 @@ export const told = (lines: Line[]) => (lines.length > 3 && lines.some((l) => !l
 export default function Tooltip({ x, y, width, height, head, lines: all }: Props) {
   const lines = told(all);
   const lone = lines.length === 1 && !lines[0].name;
+  const counted = useContext(CountedIn);
   const tall = lone ? 52 : 34 + lines.length * 19;
   const over = y - tall - GAP >= 0;
   const top = over ? y - tall - GAP : Math.max(0, Math.min(y - tall / 2, height - tall));
@@ -51,7 +57,7 @@ export default function Tooltip({ x, y, width, height, head, lines: all }: Props
     <div ref={box} className="hv-tip" style={{ maxWidth: Math.max(width, 120), ...(over ? { bottom: `calc(100% - ${y - GAP}px)` } : { top }) }} aria-hidden="true">
       {lone ? (
         <>
-          <b>{said(lines[0])}</b>
+          <b>{lines[0].share ? `${inWords(lines[0].value, counted)} (${lines[0].share})` : inWords(lines[0].value, counted)}</b>
           <span>{head}</span>
         </>
       ) : (

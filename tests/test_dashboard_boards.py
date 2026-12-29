@@ -211,9 +211,9 @@ def test_a_board_with_days_has_the_front_page_on_those_days_only():
     week = board("week", front_dates=["2026-12-14", "2026-12-20"])
     for day, want in ((date(2026, 11, 30), "usual"), (date(2026, 12, 1), "season"), (date(2026, 12, 15), "week"),
                       (date(2026, 12, 24), "season"), (date(2026, 12, 25), "usual")):
-        assert store.front_of([usual, season, week], {"a"}, day)["id"] == want
-    # One that is there on some days only does not take the place of one nobody chose.
-    assert store.front_of([season, board("plain")], {"a"}, date(2026, 11, 30))["id"] == "plain"
+        assert store.front_of([usual, season, week], day)["id"] == want
+    # Nobody has put this one there, and nothing goes there by itself.
+    assert store.front_of([season, board("plain")], date(2026, 11, 30)) is None
 
 
 def test_the_days_are_set_and_taken_away(c):  # noqa: F811

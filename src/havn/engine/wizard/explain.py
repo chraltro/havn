@@ -87,6 +87,7 @@ glance on a phone, next to a chart that already shows every period, and a longer
 sentence under 20 words, with at most two figures in it.
 
 What to write:
+- The question does not stand on the page. Never begin with "yes", "no", "ja" or "nei": the sentence has to make sense alone.
 - The first sentence answers the question that was asked, in plain words, with the figure that shows it. "Is it going
   well?" gets a judgement and what it rests on. "Who owes us money?" gets who, and how much. "Why did it fall?" gets
   what moved the number most.
@@ -1098,6 +1099,15 @@ def _read(found: re.Match) -> tuple[Decimal, int]:
     return (-number if found[1] in ("-", "\u2212") else number), len(part)
 
 
+_YES_NO = re.compile(r"^(?:ja|nei|jo|yes|no)[,.:!]\s+", re.IGNORECASE)
+
+
+def without_yes(text: str) -> str:
+    """``text`` without the "Ja," it began with: the question it says yes to does not stand on the page."""
+    rest = _YES_NO.sub("", text)
+    return rest if rest == text else rest[:1].upper() + rest[1:]
+
+
 def shown(conn, answer: dict, metrics: dict, kept: dict | None, user: dict, *, project_dir: Path, locale: str,
           candidates: Any) -> dict | None:
     """``{"text", "written_at", "by"}`` for this reader, or None: the page then uses its own sentence.
@@ -1118,5 +1128,6 @@ def shown(conn, answer: dict, metrics: dict, kept: dict | None, user: dict, *, p
     values = find_values(kept.get("names") or {}, str(kept.get("salt") or ""), candidates)
     if values is None:
         return None
-    return {"text": figures.keep_together(in_text(put_back(" ".join(kept["sentences"]), values), locale)), "written_at": kept.get("written_at"),
+    said = in_text(put_back(" ".join(kept["sentences"]), values), locale)
+    return {"text": figures.keep_together(said if kept.get("own") else without_yes(said)), "written_at": kept.get("written_at"),
             "by": kept.get("by"), "own": bool(kept.get("own"))}

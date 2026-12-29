@@ -62,12 +62,15 @@ describe("what stands largest", () => {
   it("is the name where the question is which one it is, with its number beside it and all of them after", () => {
     const lead = { label: "Borsett", value: 74 };
     expect(largest("nb", { value: 464, of: all, lead }, say)).toEqual({ text: "Borsett", said: ["74 kr"] });
-    expect(besideFigure("nb", all, "464", null, lead)).toBe("Alle 16 til sammen: 464.");
+    expect(besideFigure("nb", all, "464", null, lead)).toBe("I alt: 464.");
   });
 
   it("says which number it is where the answer has several", () => {
-    expect(largest("nb", { value: -68698, called: "Driftsresultat" }, say)).toEqual({ text: "-68698 kr", said: ["Driftsresultat"] });
-    expect(largest("nb", { value: 464, of: all }, say)).toEqual({ text: "464 kr", said: ["alle 16 til sammen"] });
+    expect(largest("nb", { value: -68698, called: "Driftsresultat" }, say)).toEqual({ text: "-68698 kr", said: ["Driftsresultat"], apart: false });
+    expect(largest("nb", { value: 464, of: all }, say)).toMatchObject({ text: "464 kr", said: ["til sammen"] });
+    expect(largest("nb", { value: 464, of: all, called: "driftsstanser" }, say)?.said).toEqual(["driftsstanser til sammen"]);
+    // The unit is after the number, and is not said twice.
+    expect(largest("nb", { value: 4, unit: "dager", called: "dager for sent i snitt" }, say)?.said).toEqual(["for sent i snitt"]);
     expect(largest("nb", { value: null }, say)).toBeNull();
   });
 
@@ -153,9 +156,9 @@ describe("the first page is short", () => {
       value: 4769850, unit: "kr", metric: "x", grain: null, period: null, previous: null, periods: [], count: 20, top: null,
       lead: { label: "Plugger", value: 64939 }, of: { kind: "all", count: 20, adds: true },
     } as unknown as Headline;
-    expect(headlineSentence("nb", h, ["product_name", "x"]).replace(/\s/g, " ")).toBe("Alle 20 til sammen: 4 769 850 kr.");
+    expect(headlineSentence("nb", h, ["product_name", "x"]).replace(/\s/g, " ")).toBe("I alt: 4 769 850 kr.");
     const three = { ...h, value: 491240, of: { kind: "listed", count: 3, value: -196986, of: 20, order: "asc" } } as unknown as Headline;
-    expect(headlineSentence("nb", three, ["product_name", "x"]).replace(/\s/g, " ")).toBe("Alle 20 til sammen: 491 240 kr.");
+    expect(headlineSentence("nb", three, ["product_name", "x"]).replace(/\s/g, " ")).toBe("I alt: 491 240 kr.");
     // "alle 26 til sammen" stands beside the figure.
     expect(headlineSentence("nb", { ...h, lead: null, count: 20 } as unknown as Headline, ["product_name", "x"])).toBe("");
   });

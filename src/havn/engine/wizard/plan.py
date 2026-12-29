@@ -744,6 +744,16 @@ def _chart_problems(answer: dict, spec: dict, dims: list[str], grain: str | None
     return out
 
 
+#: A step that only says that something is read, put in order or shown. One that leaves something out is a real step.
+_NO_STEP = re.compile(r"^(leser|viser|sorterer|lister|reads?|shows?|sorts?|lists?)\b(?!.*\b(bare|kun|som|uten|unntatt|only|that|which|where|without|except)\b)", re.IGNORECASE)
+
+
+def real_steps(steps: Any) -> list[str]:
+    """The steps that work something out. All of them where none does."""
+    said = [str(s) for s in steps or []]
+    return [s for s in said if not _NO_STEP.search(s)] or said
+
+
 def _in_words(value: Any) -> list[Any]:
     """The texts of ``value``: one from a model, one per language in a playbook."""
     return list(value.values()) if isinstance(value, dict) else [value]

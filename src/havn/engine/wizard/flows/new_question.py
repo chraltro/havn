@@ -1341,7 +1341,7 @@ def _plan_review_step(ctx: Ctx) -> dict:
             "hidden": _hidden_in(ctx, plan),
             "sources": plans.source_tables_read(plan),
             "read_from": _read_from(ctx, plan),
-            "steps": pick(plan.get("steps"), ctx.locale) or [],
+            "steps": plans.real_steps(pick(plan.get("steps"), ctx.locale)),
             "assumptions": [*(pick(plan.get("assumptions"), ctx.locale) or []), *splitting.said(plan["answer"], ctx.locale)],
             "choices": _chosen(ctx),
             "result_columns": _result_columns(plan),
@@ -1867,7 +1867,7 @@ def _result_step(ctx: Ctx) -> dict:
         props={
             "answer": {"title": pick(plan.get("title"), ctx.locale), "summary": plans.summary_of(plan, ctx.locale) or "",
                        "caveat": " ".join(filter(None, [plans.caveat(plan["answer"], ctx.locale), *head.pop("look_notes")])) or None,
-                       "steps": pick(plan.get("steps"), ctx.locale) or [],
+                       "steps": plans.real_steps(pick(plan.get("steps"), ctx.locale)),
                        "sources": plans.source_tables_read(plan),
                        "read_from": _read_from(ctx, plan),
                        "assumptions": [*(pick(plan.get("assumptions"), ctx.locale) or []), *splitting.said(plan["answer"], ctx.locale)],

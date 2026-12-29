@@ -233,7 +233,45 @@ export function headingOf(locale: Locale, { name, label, unit }: Column): string
   return unit && !new RegExp(`\\b${unit}\\b`, "i").test(said) ? `${said} (${unit})` : said;
 }
 
-/** The name of an answer with the stretch of time its numbers are of: "Kundene som kjøper mest, i år". */
-export const over = (title: string, time?: string | null) => (time ? `${title}, ${time.charAt(0).toLowerCase()}${time.slice(1)}` : title);
+/** Times that read on after a name. The others are set apart: ", siste 12 måneder". */
+const READS_ON = /^(i|in|denne|dette|forrige|hittil|this|today|yesterday|so far|last (year|month|quarter|week))(\s|$)/i;
+
+/** What stands between the name of an answer and the stretch of time its numbers are of. */
+export const beforeTime = (time: string) => (READS_ON.test(time) ? " " : ", ");
+
+/** `time` as it is written after a name. */
+export const midTime = (time: string) => time.charAt(0).toLowerCase() + time.slice(1);
+
+/** The name of an answer with the stretch of time its numbers are of: "Kundene som kjøper mest i år", "Hvem kjøper mest i år?". */
+export function over(title: string, time?: string | null): string {
+  if (!time || title.toLowerCase().includes(time.toLowerCase())) return title;
+  const [name, end] = title.endsWith("?") ? [title.slice(0, -1), "?"] : [title, ""];
+  return `${name}${beforeTime(time)}${midTime(time)}${end}`;
+}
+
+/** "i november 2026", and "fra januar til november 2026" where the words name both ends. */
+export const within = (locale: Locale, words: string): string => tr(locale, / (til|to) /.test(words) ? "figure.from" : "figure.in", { period: words });
+
+/** A number that stands for something, with what it is before it, as it says nothing alone: "Kundenummer 21753". A year does. */
+export const numbered = (locale: Locale, text: string, column: Column): string =>
+  /^\d+$/.test(text) && !/year|år|aar/i.test(column.name) ? `${columnLabel(locale, column.name, column.label)} ${text}` : text;
+
+/** What a column counts, to stand after its number: "stopp" for "Antall stopp". Null where the name says no more than the number does, and where `type` says that it is an amount and no count. */
+export function countedWord(name: string, type?: string): string | null {
+  const bare = name.replace(/^(antall|number of|no\. of|count of)\s+/i, "");
+  if (type && bare === name && !/INT/i.test(type)) return null;
+  const word = bare.replace(/\s*\([^)]*\)$/, "").trim();
+  if (!word || /^(antall|tall|verdi|sum|total|totalt|count|number|value)$/i.test(word)) return null;
+  return /^.\p{Lu}/u.test(word) ? word : word.charAt(0).toLowerCase() + word.slice(1);
+}
+
+/** What the label of a mark in a chart says after its number: the unit, or the word for what is counted. */
+export const wordOf = (label: string, unit?: string | null): string | null => unit?.trim() || countedWord(label);
 
 export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** `text`, a number, with its unit after it, or the word for what it counts where it has none: "7 bokstaver", "1 200 kr". */
+export function withUnit(locale: Locale, text: string, unit?: string | null, word?: string | null): string {
+  const own = unit?.trim() || word;
+  return own ? `${text}${own === "%" && locale === "en" ? "" : "\u00a0"}${own}` : text;
+}

@@ -288,6 +288,10 @@ export interface Picture {
   /** The numbers are parts of a whole, and what that is. */
   adds?: boolean;
   whole?: number | null;
+  /** Every name, in the same order, where the chart shows only some of them. */
+  all?: [string | null, ...(number | null)[]][] | null;
+  /** What else is known of a name in words, such as an address. */
+  beside?: Record<string, string>;
 }
 
 export interface Comparison {
@@ -349,7 +353,10 @@ export interface Drill extends Table {
   parts?: { name?: string; label?: string | null; rest?: number; value: number }[];
   /** The SQL of the number in one line. */
   sql?: string | null;
-  chain: { name: string; kind: string; label: string; words?: string; row_count: number | null; last_built_at: string | null }[];
+  /** How the number comes from the rows: the column it is counted, added up or an average of, and the one it is divided by. */
+  made?: { how: "count" | "sum" | "avg" | "min" | "max" | "ratio" | "share"; column: string | null; per: string | null } | null;
+  /** The tables on the way. `short` is a few words for each, `from` the ones among them it is made from. */
+  chain: { name: string; kind: string; label: string; words?: string; short?: string; from?: string[]; row_count: number | null; last_built_at: string | null }[];
 }
 
 /** A number that can be chosen for a figure made by hand: what it can be split by and shown per. */
@@ -396,6 +403,8 @@ export interface AnswerCard {
   preview: { columns: string[]; rows: any[][] } | null;
   headline: Headline | null;
   chart?: Chart | null;
+  /** Somebody has put it on the front page: when, which is also the order there. */
+  front?: string | null;
   /** The three largest rows, for an answer without a time in it. */
   bars?: [string | null, number][];
   caveat?: string | null;
@@ -669,6 +678,8 @@ export interface Answer {
   checked_at: string | null;
   /** Updated since its checks were run. */
   stale?: boolean;
+  /** It is on the front page, for everybody. */
+  front?: boolean;
   freshness: { last_built_at: string | null; last_sync_at: string | null };
   /** `failed`: the newest finished run did not go through. */
   refresh: { running: boolean; failed: boolean };

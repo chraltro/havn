@@ -322,6 +322,11 @@ def formula(comparison: dict, sums: list[Decimal]) -> Decimal | None:
     return Decimal(str(comparison.get("scale") or 1)) * above
 
 
+def is_average(comparison: dict) -> bool:
+    """Whether the number is so much for each of something, such as hours for each visit, and no percentage."""
+    return any(p.get("denominator") for p in comparison["parts"]) and Decimal(str(comparison.get("scale") or 1)) == 1
+
+
 def effects(comparison: dict, before: list[Decimal], after: list[Decimal]) -> list[Decimal] | None:
     """What each part moved the number, in the order of the parts; None when a step on the way has no value."""
     if base := comparison.get("relative_to"):
@@ -440,12 +445,18 @@ def result(answer: dict, rows: list, by_group: list | None = None, part: Window 
              for p, a, b, e in zip(comparison["parts"], *sums, shown)]
     # A part that is nothing in both periods, such as a sheet for other months, tells nothing.
     parts = [p for p in parts if p["from"] or p["to"] or p["effect"]] or parts
+    average = is_average(comparison)
+    if average:
+        # How many there were says nothing a reader can use of why the average of them moved.
+        parts = []
     out["parts"] = sorted(parts, key=lambda p: abs(p["effect"] or Decimal(0)), reverse=True)
-    out["relative_to"] = next((p["label"] for p in comparison["parts"]
+    out["relative_to"] = None if average else next((p["label"] for p in comparison["parts"]
                                if str(p["column"]).lower() == str(comparison.get("relative_to")).lower()), None)
     if by_group is not None:
         found = groups(comparison, asked, before, by_group, sums, change)
         found = [g for g in found if g["from"] or g["to"] or g["effect"]] or found
+        if average:
+            found = [{**g, "part": None} for g in found]
         out.update(by=comparison["by"]["label"], groups=found[:MAX_GROUPS])
         if rest := found[MAX_GROUPS:]:
             out["rest"] = {"count": len(rest), "effect": sum((g["effect"] for g in rest), Decimal(0))}

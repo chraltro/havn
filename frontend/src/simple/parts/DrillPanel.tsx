@@ -1,8 +1,8 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import FocusTrap from "../../FocusTrap";
-import { useCopy, useEngineerLink } from "../context";
-import { amount, cell, decimals, isNumeric, when, whole } from "../format";
+import { useCopy } from "../context";
+import { amount, cell, decimals, isNumeric, whole, withUnit } from "../format";
 import { columnLabel } from "../strings";
 import type { Drill, DrillParams, Locale } from "../types";
 import { useNarrow } from "../motion";
@@ -15,6 +15,7 @@ import Disclosure from "./Disclosure";
 import Mark from "./Mark";
 import { Lines } from "./Method";
 import Statement, { told } from "./Statement";
+import Way from "./Way";
 
 export interface DrillAt {
   params: DrillParams;
@@ -23,6 +24,9 @@ export interface DrillAt {
   value: number;
   /** The number's column type: a count has no decimals. */
   type?: string;
+  /** What it counts: its unit, or the word for it where it has none. */
+  unit?: string | null;
+  word?: string | null;
   /** The decimals it has in the table it was pressed in. */
   places?: number;
   /** The parameters in words: "november 2026, Aasen Landskap AS". */
@@ -53,9 +57,9 @@ function once(locale: Locale, table: Drill): [Drill, string] {
   return [without(table, table.columns.filter((_, i) => at[i]).map((c) => c.name)), said.join(", ")];
 }
 
-/** On a phone the amount that was pressed stands beside the first column, and not past the edge. */
+/** On a phone the column the number is made of stands beside the first one, and not past the edge. */
 function amountNext(table: Drill): Drill {
-  const from = table.columns.findIndex((c) => c.adds);
+  const from = table.columns.findIndex((c) => (table.made?.column ? c.name === table.made.column : c.adds));
   if (from < 2) return table;
   const move = <T,>(row: T[]): T[] => [row[0], row[from], ...row.slice(1, from), ...row.slice(from + 1)];
   return { ...table, columns: move(table.columns), rows: table.rows.map(move) };
@@ -66,7 +70,6 @@ const MOST_ROWS = 10_000;
 
 export default function DrillPanel({ at, load, onClose }: Props) {
   const { locale, t, why } = useCopy();
-  const engineer = useEngineerLink();
   const title = useId();
   const [got, setGot] = useState<Drill | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -120,7 +123,15 @@ export default function DrillPanel({ at, load, onClose }: Props) {
   // A share that was rounded in its own table is the same as the one the rows give when both are written alike.
   const same = sum !== null && (Math.abs(sum - at.value) < 0.005 || (at.places !== 0 && amount(locale, sum, at.type, at.places) === amount(locale, at.value, at.type, at.places)));
   const places = cents || (sum !== null && !same) ? decimals([at.value], at.type) : at.places;
-  const shown = amount(locale, at.value, at.type, places);
+  const say = (v: number, to = places) => withUnit(locale, amount(locale, v, at.type, to), at.unit, at.word);
+  const shown = say(at.value);
+  const made = got?.made;
+  /** The name of a column the number is made of, as it stands inside a sentence. */
+  const mid = (name?: string | null) => {
+    const said = columnLabel(locale, name ?? "", got?.columns.find((c) => c.name === name)?.label).replace(/\s*\([^)]*\)$/, "");
+    return /^.\p{Lu}/u.test(said) ? said : said.charAt(0).toLowerCase() + said.slice(1);
+  };
+  const how = made ? t(`drill.made_${made.how}`, { column: mid(made.column), per: mid(made.per) }) : t("drill.sum_same");
   const name = t("drill.of", { value: shown });
   const less = !!got?.parts?.some((p) => p.value < 0);
   const narrow = useNarrow();
@@ -132,7 +143,7 @@ export default function DrillPanel({ at, load, onClose }: Props) {
   const adds = sum !== null && !((got?.saved || got?.steps) && same) && (
     <p className="sv-line">
       <Mark tone={same ? "pass" : "fail"} />
-      <span>{t(same ? "drill.sum_same" : got?.steps ? "drill.now" : "drill.sum_differs", { value: amount(locale, sum, at.type, places), shown })}</span>
+      <span>{same ? how : t(got?.steps ? "drill.now" : "drill.sum_differs", { value: say(sum), shown })}</span>
     </p>
   );
   const sql = got?.sql && <pre className="sv-code" aria-label="SQL" tabIndex={0}>{got.sql}</pre>;
@@ -163,7 +174,7 @@ export default function DrillPanel({ at, load, onClose }: Props) {
           <Waiting label={t("drill.loading")} />
         ) : (
           <>
-            {got.steps && <Lines title={t("plan.steps")} lines={got.steps} numbered={got.steps.length > 1} />}
+            {got.steps && (got.steps.length > 1 ? <Lines title={t("plan.steps")} lines={got.steps} numbered /> : <p>{got.steps[0]}</p>)}
             {got.steps && sql}
             {got.saved && !got.steps && (
               <p className="sv-line sv-note">
@@ -226,22 +237,7 @@ export default function DrillPanel({ at, load, onClose }: Props) {
             {got.chain.length > 0 && (
               <section className="sv-section">
                 <h3>{t("drill.chain")}</h3>
-                <ol className="sv-rows sv-chain">
-                  {[...got.chain].reverse().map((n) => (
-                    <li key={n.name}>
-                      <span>{n.words ?? n.label}</span>
-                      <span className="sv-small">
-                        {[
-                          (engineer || !n.words) && n.name,
-                          n.row_count !== null && t("drill.chain_rows", { rows: whole(locale, n.row_count) }),
-                          n.last_built_at && when(locale, n.last_built_at),
-                        ]
-                          .filter(Boolean)
-                          .join(", ")}
-                      </span>
-                    </li>
-                  ))}
-                </ol>
+                <Way chain={got.chain} number={[at.where, shown].filter(Boolean).join(": ")} />
               </section>
             )}
           </>

@@ -55,6 +55,26 @@ def _norwegian(text: str) -> bool:
     return bool(re.search(r"[æøåÆØÅ]|\b(og|fra|til|med|hver|som|av)\b", text))
 
 
+def plain_name(name: str) -> str:
+    """"Anleggsregister" for ``landing.sheet_anleggsregister``."""
+    said = name.partition(".")[2] or name
+    said = re.sub(r"_+", " ", said.removeprefix("sheet_")).strip()
+    return said[:1].upper() + said[1:]
+
+
+def on_the_way(project_dir: Path, names: list[str], locale: str) -> list[str]:
+    """A few words for each table on the way from the sources to a number, no two of them alike."""
+    from havn.engine.wizard.copy import t
+
+    words = in_words(project_dir, names, locale, tidied=True)
+    rough = {t(f"table.in_{s}", lo) for s in ("silver", "gold") for lo in ("nb", "en")}
+    said = [plain_name(n) if w in rough else w for n, w in zip(names, words)]
+    # A source's own table and the tidied one, which has the same name.
+    said = [t("table.tidied", locale, what=w) if n.lower().startswith("bronze.") and w in said[:i] + said[i + 1:] else w
+            for i, (n, w) in enumerate(zip(names, said))]
+    return [plain_name(n) if said.count(w) > 1 else w for n, w in zip(names, said)]
+
+
 def in_words(project_dir: Path, names: list[str], locale: str, descriptions: dict[str, str] | None = None, *, tidied: bool = False) -> list[str]:
     """What each table is, for somebody who has never seen its name: "Kontoplanen fra Tripletex".
 
@@ -79,5 +99,5 @@ def in_words(project_dir: Path, names: list[str], locale: str, descriptions: dic
         own = (descriptions or {}).get(name.lower()) or ""
         if not words and own and _norwegian(own) == (locale == "nb"):
             words = own
-        out.append(words or (t(f"table.in_{schema}", locale) if schema in ("silver", "gold") else name))
+        out.append(words or (t(f"table.in_{schema}", locale) if schema in ("silver", "gold") else plain_name(name) if schema in SCHEMAS else name))
     return out

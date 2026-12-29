@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { createPortal } from "react-dom";
 import type { Locale } from "./format";
 import type { Stop } from "./Frame";
-import { told } from "./Tooltip";
+import { CountedIn, inWords, told } from "./Tooltip";
 import type { Cell } from "./types";
 import { word } from "./words";
 
@@ -60,13 +60,15 @@ type Box = { top: number; bottom: number };
 
 /**
  * Where the card stands on the screen. Over the mark, but not over the heading of its chart, its number and the card
- * above it: then it stands under a chart that is low, beside the mark, or under it.
+ * above it: then it stands under a chart that is low, beside the mark, or under it. `under` is where the lines that
+ * belong to the chart end, its note and its button, and the card leaves them free where there is room.
  */
-export function standsAt(mark: Mark, chart: Box | undefined, card: { wide: number; tall: number }, screen: { wide: number; high: number }): { left: number; top: number } {
+export function standsAt(mark: Mark, chart: Box | undefined, card: { wide: number; tall: number }, screen: { wide: number; high: number }, under = chart?.bottom ?? 0): { left: number; top: number } {
   const inside = (left: number) => Math.max(EDGE, Math.min(left, screen.wide - EDGE - card.wide));
   const top = placeOf(mark, chart, card.tall, screen.high);
   const usual = { left: inside(mark.x - card.wide / 2), top };
   if (!chart || top >= chart.top || top > mark.top) return usual;
+  if (chart.bottom - chart.top <= LOW && under + GAP + card.tall <= screen.high - EDGE) return { ...usual, top: under + GAP };
   if (chart.bottom - chart.top <= LOW && chart.bottom + GAP + card.tall <= screen.high - EDGE) return { ...usual, top: chart.bottom + GAP };
   if (mark.aside === undefined) return mark.bottom + GAP + card.tall <= screen.high - EDGE ? { ...usual, top: mark.bottom + GAP } : usual;
   const right = mark.x + mark.aside;
@@ -93,6 +95,7 @@ export default function Card({ stop, at, owner, locale, onPick, focus, onClose }
   const box = useRef<HTMLDivElement>(null);
   const [holder] = useState(() => holderOf(owner.current));
   const act = useContext(ChartActions);
+  const counted = useContext(CountedIn);
   const more = act?.(stop) ?? [];
   /** What a name out of the rest leads to, when it leads to something of its own. */
   const alone = (raw: Cell | undefined): (() => void) | undefined => {
@@ -120,7 +123,7 @@ export default function Card({ stop, at, owner, locale, onPick, focus, onClose }
       // One drawn smaller than it is counts in its own pixels.
       const holds = it.offsetParent as HTMLElement | null;
       const scale = here && holds && holds !== document.body && here.width && holds.offsetWidth ? here.width / holds.offsetWidth : 1;
-      const to = standsAt(mark, owner.current?.getBoundingClientRect(), { wide, tall }, { wide: window.innerWidth, high: window.innerHeight });
+      const to = standsAt(mark, owner.current?.getBoundingClientRect(), { wide, tall }, { wide: window.innerWidth, high: window.innerHeight }, owner.current?.closest(".sv-chart")?.getBoundingClientRect().bottom);
       it.style.left = `${(to.left - dx) / scale}px`;
       it.style.top = `${(to.top - dy) / scale}px`;
       it.style.visibility = mark.bottom < 0 || mark.top > window.innerHeight ? "hidden" : "";
@@ -178,7 +181,7 @@ export default function Card({ stop, at, owner, locale, onPick, focus, onClose }
       </div>
       {lone ? (
         <p className="hv-card-value">
-          <b>{lines[0].exact ?? lines[0].value}</b>
+          <b>{inWords(lines[0].exact ?? lines[0].value, counted)}</b>
           {lines[0].share && <span>{word(locale, "of_total", { share: lines[0].share })}</span>}
         </p>
       ) : (
@@ -187,7 +190,7 @@ export default function Card({ stop, at, owner, locale, onPick, focus, onClose }
             <div key={i}>
               {l.color && <i style={{ background: l.color }} />}
               <dt>{l.name}</dt>
-              <dd>{l.exact ?? l.value}</dd>
+              <dd>{inWords(l.exact ?? l.value, counted)}</dd>
               {lines.some((o) => o.share ?? o.of) && <dd className="hv-card-share">{l.share ?? l.of}</dd>}
             </div>
           ))}

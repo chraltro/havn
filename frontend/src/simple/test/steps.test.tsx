@@ -504,8 +504,8 @@ describe("result", () => {
     const number = button(/^293.334, vis radene bak$/);
     await user.click(number);
     const panel = await screen.findByRole("dialog", { name: "Slik ble tallet til" });
-    await within(panel).findByText(/det samme som tallet du trykket på/);
-    expect(within(panel).getByText(/^november 2026, Aasen Landskap AS: 293.334$/)).toBeInTheDocument();
+    await within(panel).findByText(/^Tallet stemmer med radene under/);
+    expect(within(panel).getAllByText(/^november 2026, Aasen Landskap AS: 293.334$/)[0]).toBeInTheDocument();
     expect(decodeURIComponent(calls[0].at).replace(/\+/g, " ")).toBe(
       `GET /wizard/sessions/${session.id}/drill?customer_name=Aasen Landskap AS&period=2026-11-01 00:00:00&locale=nb`,
     );
@@ -637,7 +637,7 @@ describe("result", () => {
     const { user } = open(recorded("result"));
     await user.click(button("Vis tallene"));
     await user.click(button(/^293.334/));
-    expect(await screen.findByText(/men tallet du trykket på er/)).toBeInTheDocument();
+    expect(await screen.findByText(/men regnet ut fra radene under blir det/)).toBeInTheDocument();
   });
 
   it("says once what is the same on every row behind a number", async () => {
@@ -663,7 +663,7 @@ describe("result", () => {
     await user.click(button("Vis tallene"));
     expect(screen.getAllByRole("button", { name: /vis radene bak/ })).toHaveLength(2 * table.rows.length);
     await user.click(button(/^1.000.*vis radene bak/));
-    expect(await screen.findByText(/det samme som tallet du trykket på/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Tallet stemmer med radene under/)).toBeInTheDocument();
     expect(calls[calls.length - 1].at).toContain("of=budget");
     expect(screen.getByRole("dialog")).toHaveTextContent("Budsjett");
   });
@@ -705,6 +705,19 @@ describe("result", () => {
     const heads = within(table).getAllByRole("columnheader").map((h) => h.textContent);
     expect(heads[1]).toContain("Beløp");
     expect(within(table).getAllByRole("row")).toHaveLength(rows.length + 1);
+  });
+
+  it("has the column an average is of beside the first column on a phone", async () => {
+    serve(() => ({ body: { ...fixtures.drill, made: { how: "avg", column: "amount_ex_vat", per: null } } }));
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), addEventListener: () => {}, removeEventListener: () => {} }));
+    const { user } = open(recorded("result"));
+    await user.click(button("Vis tallene"));
+    await user.click(screen.getAllByRole("cell", { name: "Aasen Landskap AS" })[0]);
+    const panel = await screen.findByRole("dialog");
+    expect(await within(panel).findByText(/^Tallet er gjennomsnittet av .+ i radene under/)).toBeInTheDocument();
+    const fold = within(panel).queryByRole("button", { name: "Alle kolonnene, søk og summer" });
+    if (fold) await user.click(fold);
+    expect(within(panel).getAllByRole("columnheader")[1]).toHaveTextContent(/amount|beløp/i);
   });
 
   it("does not open rows by a value the reader cannot see", async () => {

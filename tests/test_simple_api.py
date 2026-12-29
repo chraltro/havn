@@ -470,6 +470,11 @@ def test_drill(world):
         assert chain["gold.revenue_by_customer_month"]["label"].startswith("Revenue excluding VAT")
         assert chain["landing.demo_invoice"]["label"] == "Sample company"
         assert chain["landing.demo_invoice"]["row_count"] > 1000
+        # Drawn from the source to the number: each has a few words of its own, and those it is made from.
+        assert len({n["short"] for n in body["chain"]}) == len(body["chain"]) and not any("landing." in n["short"] for n in body["chain"])
+        assert chain["landing.demo_invoice"]["from"] == [] and all(f in chain for n in body["chain"] for f in n["from"])
+        assert chain["gold.revenue_by_customer_month"]["from"]
+        assert body["made"]["how"] == "sum" and body["made"]["column"] in [x["name"] for x in body["columns"]]
 
         bad = c.get(f"/api/simple/answers/{SLUG}/drill", params={**params, "evil": "1"}, headers=h(world, "admin"))
         assert bad.status_code == 400 and "evil" in bad.json()["detail"]

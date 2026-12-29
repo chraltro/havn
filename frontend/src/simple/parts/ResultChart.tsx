@@ -1,8 +1,9 @@
 import { measureOf } from "../../charts/measure";
 import { useMemo, useState } from "react";
 import TimeChart from "../../charts/TimeChart";
+import { CountedIn } from "../../charts/Tooltip";
 import { useCopy } from "../context";
-import { measured, period, sentence } from "../format";
+import { measured, period, sentence, wordOf } from "../format";
 import { ofOne } from "../chartLook";
 import { columnLabel } from "../strings";
 import { movedAt } from "../summary";
@@ -44,20 +45,22 @@ function OverTime({ headline, name, line, measure }: { headline: Headline; name:
   // Said for days, where an odd one makes the reader wonder whether something is missing.
   const said = headline.grain === "day" && points.length ? [["chart.gaps", points.filter((p) => p[1] === null).length], ["chart.below", points.filter((p) => (p[1] ?? 0) < 0).length]] as const : [];
   const chart = (
-    <TimeChart
-      points={points}
-      form={line ? "line" : "columns"}
-      grain={headline.grain}
-      unit={headline.unit}
-      marked={{ start: day.slice(0, 10), end: next ?? "9999-12-31" }}
-      name={name}
-      config={ofOne(headline.look, headline.metric)}
-      // The figure above has said it, when it is about the same period.
-      caption={value === null || own >= 0 ? undefined : t("chart.at", { period: sentence(period(locale, day, headline.grain)), value: measured(locale, value, headline.unit) })}
-      against={against}
-      measure={measure}
-      locale={locale}
-    />
+    <CountedIn.Provider value={wordOf(name, headline.unit)}>
+      <TimeChart
+        points={points}
+        form={line ? "line" : "columns"}
+        grain={headline.grain}
+        unit={headline.unit}
+        marked={{ start: day.slice(0, 10), end: next ?? "9999-12-31" }}
+        name={name}
+        config={ofOne(headline.look, headline.metric)}
+        // The figure above has said it, when it is about the same period.
+        caption={value === null || own >= 0 ? undefined : t("chart.at", { period: sentence(period(locale, day, headline.grain)), value: measured(locale, value, headline.unit) })}
+        against={against}
+        measure={measure}
+        locale={locale}
+      />
+    </CountedIn.Provider>
   );
   const odd = said.filter(([, count]) => count > 0).map(([id, count]) => t(id, { count }));
   return (
@@ -103,7 +106,7 @@ export default function ResultChart({ headline, table, chart, title }: { headlin
   const { picture, periods } = headline;
   const label = table.columns.find((c) => c.name === headline.metric)?.label;
   const name = columnLabel(locale, headline.metric, label);
-  const measure = measureOf({ label: name, unit: headline.unit, title, unitSaid: !headline.opening });
+  const measure = measureOf({ label: name, unit: headline.unit, title, unitSaid: !headline.opening && picture?.form !== "bars" });
   if (picture) {
     // One bar alone has nothing to be held against.
     if (!picture.grain && picture.rows.length < 2) return null;

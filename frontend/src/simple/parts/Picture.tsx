@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import Bars from "../../charts/Bars";
 import Chart from "../../charts/Chart";
 import SeriesChart from "../../charts/SeriesChart";
@@ -7,7 +7,8 @@ import { addsUp, places, sizeOf } from "../../charts/rounding";
 import type { ChartConfig } from "../../charts/types";
 import { periodText } from "../../charts/format";
 import { useCopy } from "../context";
-import { cellUnit, measured, sentence, whole } from "../format";
+import { cellUnit, measured, sentence, whole, withUnit, wordOf } from "../format";
+import { CountedIn } from "../../charts/Tooltip";
 import { ofSeveral } from "../chartLook";
 import { columnLabel } from "../strings";
 import { whichOf } from "../summary";
@@ -35,6 +36,8 @@ export interface Others {
   total?: number | null;
   drawn: (number | null)[];
   unit?: string | null;
+  /** What is counted, where it has no unit. */
+  word?: string | null;
   amounts?: ChartConfig["amounts"];
 }
 
@@ -59,7 +62,7 @@ export function useLeftOut(p: Pick<PictureData, "names" | "shown" | "order"> & P
       p.rest || p.series?.some((s) => s.rest)
         ? t("chart.rest", { top: most })
         : total !== null && !p.split
-          ? t("chart.others", { top: most, value: measured(locale, rest, others!.unit, beside, others!.amounts) })
+          ? t("chart.others", { top: most, value: withUnit(locale, measured(locale, rest, others!.unit, beside, others!.amounts), null, others!.unit?.trim() ? null : others!.word) })
           : most,
     );
     if (apart) said.push(t("table.rounded"));
@@ -70,10 +73,49 @@ export function useLeftOut(p: Pick<PictureData, "names" | "shown" | "order"> & P
   return said.length ? said.map((s, i) => (i < said.length - 1 && !s.endsWith(".") ? `${s}.` : s)).join(" ") : undefined;
 }
 
-/** A chart of more than one number over time: several of them, a split, bars per name, or shares of a whole. */
-export default function Picture({ picture: p, name, look, marked, caption, measure, height = 240, fill, text, total }: Props) {
+/** The chart, and where it has room for only some of the names, a way to all of them as a list of bars. */
+export default function Picture(props: Props) {
   const { locale, t } = useCopy();
-  const others = { total: p.form === "bars" ? total : null, drawn: p.rows.map((r) => r[1]), unit: p.series[0]?.unit, amounts: look?.amounts };
+  const { picture: p } = props;
+  const [open, setOpen] = useState(false);
+  // Several numbers in one chart have a name and a unit each.
+  const [one] = p.series;
+  const counted = one && p.series.every((s) => s.metric === one.metric) ? wordOf(columnLabel(locale, one.metric, one.label), one.unit) : null;
+  const inWord = (chart: ReactNode) => <CountedIn.Provider value={counted}>{chart}</CountedIn.Provider>;
+  if (!p.all?.length) return inWord(<Drawn {...props} />);
+  const bars = p.form === "bars";
+  const every: PictureData = {
+    ...p,
+    form: "bars",
+    grain: null,
+    split: undefined,
+    split_grain: null,
+    rows: p.all,
+    series: bars ? p.series : [{ ...p.series[0], name: null, mark: "column", panel: 0, rest: false }],
+    names: Math.max(p.names ?? 0, p.all.length),
+    shown: p.all.length,
+    order: bars ? p.order : "desc",
+    ends: null,
+    along: null,
+    along_shown: null,
+    picked: false,
+    rest: false,
+    left: null,
+  };
+  return (
+    <>
+      {inWord(<Drawn {...props} picture={open ? every : p} marked={open ? null : props.marked} />)}
+      <button type="button" className="sv-textlink sv-small sv-noprint" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? t(bars ? "home.open_fewer" : "chart.again") : t("chart.all", { count: whole(locale, p.all.length) })}
+      </button>
+    </>
+  );
+}
+
+/** A chart of more than one number over time: several of them, a split, bars per name, or shares of a whole. */
+function Drawn({ picture: p, name, look, marked, caption, measure, height = 240, fill, text, total }: Props) {
+  const { locale, t } = useCopy();
+  const others = { total: p.form === "bars" ? total : null, drawn: p.rows.map((r) => r[1]), unit: p.series[0]?.unit, word: p.series[0] && wordOf(columnLabel(locale, p.series[0].metric, p.series[0].label)), amounts: look?.amounts };
   const { note, alone } = { note: useLeftOut(p, others), alone: p.form === "pie" ? p.rows.filter((r) => r[1]) : [] };
   const series = useMemo(
     () =>
@@ -137,6 +179,7 @@ export default function Picture({ picture: p, name, look, marked, caption, measu
       return (
         <Bars
           rows={rows.map((r) => [r[0], r[1]])}
+          under={p.beside}
           aside={others.length ? p.rows.map(([, , ...values]) => others.map((s, i) => (values[i] === null ? "" : measured(locale, values[i], cellUnit(s.unit), all[i]))).join(" · ")) : undefined}
           heads={others.length === 1 && !caption ? [series[0].name, others[0].name] : undefined}
           caption={caption ?? (others.length ? t("chart.beside", { first: series[0].name, others: others.map((s) => s.name).join(", ") }) : undefined)}
