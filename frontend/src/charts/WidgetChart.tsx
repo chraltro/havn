@@ -8,6 +8,7 @@ import { word as say } from "./words";
 import { Marked } from "./marks";
 import SeriesChart, { type SeriesOf } from "./SeriesChart";
 import type { Left } from "./fold";
+import { measureOf } from "./measure";
 import { numbersOf, restColor } from "./style";
 import { everyPeriod, type Point } from "./TimeChart";
 import type { Cell, Row } from "./types";
@@ -31,6 +32,10 @@ export interface WidgetData {
   /** Of a query of its own: the columns whose rows are parts of one sum. */
   sums?: string[];
   unit?: string | null;
+  /** What the number of the chart is called. */
+  label?: string | null;
+  /** The number stands over the chart with its unit. */
+  above?: boolean;
   /** True for a chart that nobody has set anything on that a plain list of bars could not follow. */
   usual?: boolean;
   /** The column whose names are the series. */
@@ -55,7 +60,7 @@ const OF_ONE = ["pie", "donut", "treemap", "funnel", "waterfall", "sparkline"];
 
 /** The chart of a widget, the same in the engineer view, on a published page and in the simple view. */
 export default function WidgetChart({ type, data, config, name = "", locale = "en", height = 40, fill, text, print, onPick }: Props) {
-  const { columns, rows, labels, series, grain, rest, left, adds, whole, sums, unit, usual } = data;
+  const { columns, rows, labels, series, grain, rest, left, adds, whole, sums, unit, label, above, usual } = data;
   const own = useMemo<SavedConfig>(
     () => ({
       ...config,
@@ -85,14 +90,15 @@ export default function WidgetChart({ type, data, config, name = "", locale = "e
   // A percentage and an amount have an axis each, which rows alone do not say.
   const apart = !!series && (new Set(series.map((s) => s.panel)).size > 1 || series.some((s) => s.axis));
   if (apart && OF_ONE.includes(type))
-    return <SavedChart type={type} columns={columns.slice(0, 2)} rows={rows.map((r) => r.slice(0, 2))} config={own} every rest={rest} left={left} name={name} locale={locale} height={height} fill={fill} text={text} print={print} onPick={onPick} />;
+    return <SavedChart type={type} columns={columns.slice(0, 2)} rows={rows.map((r) => r.slice(0, 2))} config={own} label={label} unit={unit} unitSaid={above} every rest={rest} left={left} name={name} locale={locale} height={height} fill={fill} text={text} print={print} onPick={onPick} />;
   if (type === "hbar" && !grain && usual && !apart && columns.length === 2)
     return (
       <div ref={fill ? more : undefined} className={fill ? "hv-list" : undefined}>
         <Marked column={columns[0]}>
           <Bars
             rows={rows.map((r) => [r[0] === null ? null : String(r[0]), numberIn(r[1])])}
-            // The figure and the title say what it is; eight times "dager" says no more than once.
+            measure={own.xAxisLabel || measureOf({ label: own._visual?.columnDisplayNames?.[columns[1]] ?? label, unit, unitSaid: above, title: name })}
+            // The figure and the line above say what it is; eight times "dager" says no more than once.
             unit={unit === "%" ? "%" : null}
             amounts={unit === "%" ? null : own.amounts}
             color={config?.seriesColors?.[columns[1]] ?? (Array.isArray(config?.palette) ? config.palette[0] : undefined)}
@@ -163,6 +169,6 @@ export default function WidgetChart({ type, data, config, name = "", locale = "e
     );
   }
   return (
-    <SavedChart type={type} columns={columns} rows={steps} config={own} every={!!series} split={data.split} adds={sums} rest={rest} left={left} name={name} locale={locale} height={height} fill={fill} text={text} print={print} onPick={onPick} />
+    <SavedChart type={type} columns={columns} rows={steps} config={own} label={label} unit={unit} unitSaid={above} every={!!series} split={data.split} adds={sums} rest={rest} left={left} name={name} locale={locale} height={height} fill={fill} text={text} print={print} onPick={onPick} />
   );
 }

@@ -120,6 +120,8 @@ export interface NotLoaded {
 export interface Headline {
   value: number | null;
   metric: string;
+  /** What the answer calls it in words. */
+  label?: string | null;
   grain: string | null;
   period: string | null;
   previous: number | null;
@@ -209,6 +211,8 @@ export interface Opening {
   about: string | null;
   /** What the names that are not listed do or have together. */
   rest: string | null;
+  /** What all of them come to, where they can be added up, for a place with names of its own. */
+  total?: string | null;
   /** The part of the company and the time it is of. */
   where: string | null;
 }

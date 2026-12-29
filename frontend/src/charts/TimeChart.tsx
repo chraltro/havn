@@ -27,6 +27,8 @@ export interface TimeChartProps {
   /** What someone has said of its colour, lines and axes. */
   config?: ChartConfig | null;
   caption?: string;
+  /** What the numbers are, where the title does not say it. */
+  measure?: string | null;
   /** What the number of a day is held against, said when its mark is pressed. */
   against?: (day: string) => string | null;
   locale: Locale;
@@ -66,7 +68,7 @@ export function everyPeriod(points: Point[], grain?: string | null): Point[] {
 }
 
 /** One series over time, for a page that knows its periods and its unit. */
-export default function TimeChart({ points: given, form, grain, unit, marked, name, config: chosen, caption, against, locale, height = 220, fill = false, text: usual = usualText(), print = 680 }: TimeChartProps) {
+export default function TimeChart({ points: given, form, grain, unit, marked, name, config: chosen, caption, measure, against, locale, height = 220, fill = false, text: usual = usualText(), print = 680 }: TimeChartProps) {
   const config = useDressed(chosen);
   const { start, end } = marked ?? {};
   const scale = useScale(config?.textSize);
@@ -111,5 +113,5 @@ export default function TimeChart({ points: given, form, grain, unit, marked, na
     },
     [input, points, form, grain, start, end, against, locale],
   );
-  return <Frame draw={draw} name={name} locale={locale} caption={caption} height={height} fill={fill} text={text} scale={scale} print={print} />;
+  return <Frame draw={draw} name={name} locale={locale} caption={caption} measure={config?.yAxisLabel ? null : measure} height={height} fill={fill} text={text} scale={scale} print={print} />;
 }

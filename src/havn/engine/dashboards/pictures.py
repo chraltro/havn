@@ -222,6 +222,19 @@ def group_label(name: str, answer: dict, metrics: dict, locale: str) -> str:
     return t(f"figure.{kind}", locale, label=label) if kind else label
 
 
+def said_in(title: Any, name: str) -> bool:
+    """Whether a title has the name in it: "Tap" is not said by "taper penger", and "omsetning" is by "omsetningen"."""
+    return bool(name) and re.search(rf"(?<!\w){re.escape(name)}(en|et|er|n|a|s|r)?(?!\w)", str(title or ""), re.IGNORECASE) is not None
+
+
+def unsaid(name: str, answer: dict, title: Any, locale: str) -> str | None:
+    """What the answer calls a number, where the title over it does not say it."""
+    from havn.engine.wizard.plan import column_labels
+
+    label = column_labels(answer, locale).get(str(name).lower())
+    return None if not label or said_in(title, re.sub(r"\s*\([^)]*\)$", "", label)) else label
+
+
 def called(answer: dict, locale: str, metrics: dict | None = None) -> str | None:
     """The first metric's own name, where the answer has several and its title does not say which one it is, or
     where it is the highest or the lowest of its rows and nothing says so."""
@@ -235,9 +248,7 @@ def called(answer: dict, locale: str, metrics: dict | None = None) -> str | None
         return None
     # The unit stands after the number already.
     said = metric_label(named[0], answer, locale).removesuffix(f"({unit(answer, locale)})").strip()
-    # "Tap" is not said by "taper penger", and "omsetning" is by "omsetningen".
-    title = str(pick(answer.get("title"), locale) or "")
-    return None if re.search(rf"(?<!\w){re.escape(said)}(en|et|n|a|s)?(?!\w)", title, re.IGNORECASE) else said
+    return None if said_in(pick(answer.get("title"), locale), said) else said
 
 
 def all_or_none(value: Any, answer: dict) -> str | None:

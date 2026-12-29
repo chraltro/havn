@@ -21,6 +21,8 @@ interface Props {
   /** The period the page is about, when time stands along the axis. */
   marked?: { start: string; end: string } | null;
   caption?: string;
+  /** What the numbers are, where the title does not say it. For one number: several have their names in the legend. */
+  measure?: string | null;
   height?: number;
   fill?: boolean;
   text?: number;
@@ -69,7 +71,7 @@ export function useLeftOut(p: Pick<PictureData, "names" | "shown" | "order"> & P
 }
 
 /** A chart of more than one number over time: several of them, a split, bars per name, or shares of a whole. */
-export default function Picture({ picture: p, name, look, marked, caption, height = 240, fill, text, total }: Props) {
+export default function Picture({ picture: p, name, look, marked, caption, measure, height = 240, fill, text, total }: Props) {
   const { locale, t } = useCopy();
   const others = { total: p.form === "bars" ? total : null, drawn: p.rows.map((r) => r[1]), unit: p.series[0]?.unit, amounts: look?.amounts };
   const { note, alone } = { note: useLeftOut(p, others), alone: p.form === "pie" ? p.rows.filter((r) => r[1]) : [] };
@@ -115,6 +117,7 @@ export default function Picture({ picture: p, name, look, marked, caption, heigh
           rest={rest}
           left={p.left}
           name={name}
+          measure={measure ?? null}
           locale={locale}
           height={height}
           fill={fill}
@@ -150,6 +153,7 @@ export default function Picture({ picture: p, name, look, marked, caption, heigh
           rest={rest}
           left={p.left}
           name={name}
+          measure={others.length ? null : config?.xAxisLabel || measure}
           locale={locale}
           note={note}
         />
@@ -194,6 +198,7 @@ export default function Picture({ picture: p, name, look, marked, caption, heigh
         config={split}
         left={p.left}
         caption={caption}
+        measure={p.split || p.series.length === 1 ? measure : null}
         locale={locale}
         height={height * (1 + 0.35 * (panels - 1))}
         fill={fill}

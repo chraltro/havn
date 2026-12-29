@@ -505,7 +505,7 @@ def test_the_axis_follows_the_settings_of_the_widget():
     from havn.engine import report_charts as rc
 
     def drawn(config, kind="stacked", rows=((1000000, 500000), (1500000, 250000))):
-        c = rc.read({"chart_type": kind, "columns": ["who", "a", "b"], "column_types": ["VARCHAR", "DOUBLE", "DOUBLE"],
+        c = charts.read({"chart_type": kind, "columns": ["who", "a", "b"], "column_types": ["VARCHAR", "DOUBLE", "DOUBLE"],
                      "rows": [[f"Name {i}", *r] for i, r in enumerate(rows)], "config": config})
         ax = MagicMock()
         rc._values(ax, c, [float(v) for r in rows for v in r])
@@ -520,3 +520,21 @@ def test_the_axis_follows_the_settings_of_the_widget():
     drawn({"logScale": True}, "line").set_yscale.assert_called_once_with("log")
     drawn({"logScale": True}, "line", ((0, 1), (2, 3))).set_yscale.assert_not_called()
     assert drawn({"labelAngle": "upright"}).set_xticks.call_args[1]["rotation"] == 90
+
+
+@pytest.mark.parametrize(("kind", "title", "said"), [
+    ("hbar", "Longest city names", "Letters"), ("donut", "Longest city names", "Letters"), ("treemap", "Longest city names", "Letters"),
+    ("hbar", "Letters per city", None), ("bar", "Longest city names", None),
+])
+def test_a_chart_on_paper_says_what_it_measures_where_nothing_else_does(kind, title, said):
+    w = {"title": title, "chart_type": kind, "columns": ["city", "letters"], "rows": [["Kristiansand", 12], ["Bodø", 4]]}
+    assert charts.measure_of(charts.read(w), w) == said
+
+
+def test_a_split_on_paper_says_what_its_series_count():
+    rows = [[c, k, v] for c, a, b in (("Oslo", 1, 2), ("Bergen", 3, 4)) for k, v in (("Shop", a), ("Web", b))]
+    w = {"title": "Channels", "chart_type": "stacked", "columns": ["city", "channel", "net_sales"], "rows": rows}
+    assert charts.measure_of(charts.read(w), w) == "Net sales"
+    of_answer = {"title": "Channels", "chart_type": "hbar", "columns": ["city", "revenue"], "rows": [["Oslo", 3], ["Bergen", 4]],
+                 "tile": {"labels": {"revenue": "Revenue"}, "label": "Revenue", "unit": "kr"}}
+    assert charts.measure_of(charts.read(of_answer), of_answer) == "Revenue (kr)"

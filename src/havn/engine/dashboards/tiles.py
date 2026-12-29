@@ -756,7 +756,7 @@ def _figures(reader: Reader, form: str, history: list | None, period: Window, pr
     return out
 
 
-def _opening(reader: Reader, asked: dict, form: str, tile: dict, project_dir: Path, rows: int | None, amounts: str | None = None) -> dict | None:
+def _opening(reader: Reader, asked: dict, form: str, tile: dict, project_dir: Path, rows: int | None, amounts: str | None = None, title: str | None = None) -> dict | None:
     """The names the tile opens with, worked out for its own dates (:mod:`havn.engine.wizard.openings`).
 
     ``asked`` is the answer in its own order: another order of the rows is no other question. ``rows`` is how many
@@ -782,7 +782,7 @@ def _opening(reader: Reader, asked: dict, form: str, tile: dict, project_dir: Pa
         asked, got["columns"], shown, locale, count=rows, form="table" if form == "figure" else form, at=None if within.beside(asked) else openings.when({"held": [r.start, r.end]} if r else tile, locale), by=by,
         unit=money.units(asked, reader.metrics, locale, reader.currency).get(by),
         about=pictures.called(asked, locale, reader.metrics) if by == first else pictures.group_label(by, asked, reader.metrics, locale),
-        adds=adds_up(asked, reader.metrics, by), whole=tile["value"] if by == first else None, more=len(few), amounts=amounts,
+        adds=adds_up(asked, reader.metrics, by), whole=tile["value"] if by == first else None, more=len(few), amounts=amounts, title=title,
         names=numbered.names([row[names.index(dim.lower())] for row in shown], dim in (asked.get("numbered") or []), locale, dim))
 
 
@@ -1451,7 +1451,7 @@ class DashboardRun:
                 got.update({"as_of": day, "followed": True} if day else {"apart": True} if chosen and not got.get("about") else {})
             if got and problem is None:
                 with as_it_stood.on(self.project_dir, day):
-                    got["opening"], _ = _guarded(self._name(widget), lambda: _opening(reader, asked, form, got, self.project_dir, chosen_rows(widget), (widget.get("config") or {}).get("amounts") or self._usual_amounts(widget, got, counts)))
+                    got["opening"], _ = _guarded(self._name(widget), lambda: _opening(reader, asked, form, got, self.project_dir, chosen_rows(widget), (widget.get("config") or {}).get("amounts") or self._usual_amounts(widget, got, counts), title))
                 if got["opening"]:
                     got["lead"] = None
             if step == "day" and counts != "%" and (read_day := _day_of(got)):
@@ -1791,7 +1791,7 @@ class DashboardRun:
         details, usual = self._set_by_hand(widget, got)
         answer = self.source(widget) or {}
         labels = {**{m: pictures.metric_label(m, answer, self.locale) for m in [got["metric"], *metrics_of(answer)] if m}, **labels}
-        return {"form": got["form"], "forms": got["forms"], "widget_type": kind, "chart_type": chart, "usual": usual and not details, "series": series, "title": got["title"], "unit": got["unit"], "amounts": (got.get("look") or {}).get("amounts"),
+        return {"form": got["form"], "forms": got["forms"], "widget_type": kind, "chart_type": chart, "usual": usual and not details, "series": series, "title": got["title"], "label": labels.get(got["metric"]), "unit": got["unit"], "amounts": (got.get("look") or {}).get("amounts"),
                 "rest": self._rest(got), "left": (got.get("picture") or {}).get("left") if got["form"] != "table" else None,
                 "split": self._split_by(got),
                 "adds": bool(self._adds(got)), "whole": self._whole(got), "counts": self._counts(got),

@@ -1,3 +1,4 @@
+import { measureOf } from "../../charts/measure";
 import Waiting from "../../Waiting";
 import TimeChart from "../../charts/TimeChart";
 import { useCopy } from "../context";
@@ -23,11 +24,12 @@ const POINTS = 13;
 export function SmallChart({ answer, height = 130 }: { answer: AnswerCard; height?: number }) {
   const { locale } = useCopy();
   const { headline, chart } = answer;
+  const measure = headline ? measureOf({ label: columnLabel(locale, headline.metric, headline.label ?? undefined), unit: headline.unit, title: answer.title, unitSaid: !headline.opening }) : undefined;
   if (!headline || headline.impossible) return null;
   if (headline.picture) {
     const { picture } = headline;
     if (!picture.rows.length) return null;
-    return <Picture picture={picture} look={headline.look} name={answer.title} height={height} fill={picture.form !== "bars"} total={headline.lead ? null : totalOfAll(headline.of, headline.value)} />;
+    return <Picture picture={picture} look={headline.look} name={answer.title} measure={measure} height={height} fill={picture.form !== "bars"} total={headline.lead ? null : totalOfAll(headline.of, headline.value)} />;
   }
   if (headline.periods.length > 1) {
     // Newest first, as the server sends them.
@@ -44,6 +46,7 @@ export function SmallChart({ answer, height = 130 }: { answer: AnswerCard; heigh
         marked={at < 0 ? null : { start: points[at][0].slice(0, 10), end: points[at + 1]?.[0].slice(0, 10) ?? "9999-12-31" }}
         name={columnLabel(locale, headline.metric).toLowerCase()}
         config={ofOne(headline.look, headline.metric)}
+        measure={measure}
         locale={locale}
         height={height}
         fill

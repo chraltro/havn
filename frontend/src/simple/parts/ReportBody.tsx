@@ -1,3 +1,4 @@
+import { measureOf } from "../../charts/measure";
 import { memo, useEffect, useId, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { agreed, heldText, movedAt, saidAlready } from "../summary";
 import { spanText } from "../../charts/format";
@@ -490,7 +491,7 @@ const Section = memo(function Section({ section, reported, number, write, onOpen
       <div className={beside ? "sv-chart-table sv-beside-paper" : "sv-chart-table"}>
       {!section.problem && section.picture && (section.picture.grain || section.picture.rows.length > 1) && (
         <div className="sv-chart">
-          <Picture picture={section.picture} look={section.look} name={name} marked={section.picture.grain && !section.picture.split ? about : null} caption={section.picture.grain && !section.picture.split ? t(CAPTION[section.picture.grain] ?? "report.chart_month", { name, period: sentence(span(locale, about)) }) : undefined} height={176} total={section.table?.columns.some((c) => c.adds && c.name === section.metric) ? section.value : null} />
+          <Picture picture={section.picture} look={section.look} name={name} measure={section.picture.grain && !section.picture.split ? undefined : measureOf({ label: name, unit: section.unit, title: section.title, unitSaid: !section.opening })} marked={section.picture.grain && !section.picture.split ? about : null} caption={section.picture.grain && !section.picture.split ? t(CAPTION[section.picture.grain] ?? "report.chart_month", { name, period: sentence(span(locale, about)) }) : undefined} height={176} total={section.table?.columns.some((c) => c.adds && c.name === section.metric) ? section.value : null} />
         </div>
       )}
       {!section.problem && section.chart && !section.picture?.grain && (

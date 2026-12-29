@@ -3,7 +3,8 @@ import Chart, { type ChartProps } from "./Chart";
 import { analyzeColumns, builtLabel, numberIn, pivotByColor, placeOf, plotted, splitBy } from "./columns";
 import { fold } from "./fold";
 import { calendarDate, date, valueText, type Locale } from "./format";
-import { restColor } from "./style";
+import { measureOf } from "./measure";
+import { coin, restColor } from "./style";
 import type { Cell, ChartConfig, Row } from "./types";
 import { word } from "./words";
 
@@ -71,7 +72,9 @@ function tipText(v: Cell, locale: Locale): string {
 const cellOf = (columns: string[], rows: Row[], split: string | null, name: string): Cell =>
   split ? (rows.find((r) => String(r[columns.indexOf(split)] ?? "") === name)?.[columns.indexOf(split)] ?? name) : name;
 
-type Props = Omit<ChartProps, "x" | "y" | "config" | "onPick"> & {
+type Props = Omit<ChartProps, "x" | "y" | "config" | "onPick" | "measure"> & {
+  /** What the numbers are, where the columns are names from the data. */
+  label?: string | null;
   onPick?: (column: string, value: Cell, also?: { column: string; value: Cell }) => void;
   /** The column the series of a saved answer are names from. */
   split?: string | null;
@@ -83,11 +86,13 @@ type Props = Omit<ChartProps, "x" | "y" | "config" | "onPick"> & {
 };
 
 /** The chart of a saved widget, from the rows its query gives. `onPick` gets the column as the query names it. */
-export default function SavedChart({ type, columns: all, rows: allRows, config: saved, every, split, adds, rest, left, onPick, ...props }: Props) {
+export default function SavedChart({ type, columns: all, rows: allRows, config: saved, every, split, adds, rest, left, label, unit, unitSaid, onPick, ...props }: Props) {
   const { columns, rows, only } = useMemo(() => withoutTips(all, allRows, saved?.tipColumns), [all, allRows, saved?.tipColumns]);
   const shown = useMemo(() => {
     const config = saved?._visual?.readAs ? { ...saved, readAs: saved._visual.readAs } : saved;
-    const pivoted = every ? null : pivotByColor(columns, rows, splitBy(type, columns, rows, config?.columnEncoding, config?.readAs, config?.colorNames));
+    const by = every ? null : splitBy(type, columns, rows, config?.columnEncoding, config?.readAs, config?.colorNames);
+    const pivoted = pivotByColor(columns, rows, by);
+    const counted = pivoted && (by?.y ?? columns.find((c) => c !== by?.x && c !== by?.color));
     // A saved answer comes with the names there are to show.
     const data = every ? { columns, rows, rest, left } : fold(type, (pivoted ?? { columns }).columns, (pivoted ?? { rows }).rows, !!pivoted, config, props.locale ?? "en");
     const names = displayNames(data.columns, config, props.locale);
@@ -97,7 +102,8 @@ export default function SavedChart({ type, columns: all, rows: allRows, config: 
     const placed = every || pivoted ? null : chosenPlaces(type, columns, rows, config);
     return {
       source: data.columns,
-      split: pivoted ? (splitBy(type, columns, rows, config?.columnEncoding, config?.readAs, config?.colorNames)?.color ?? null) : null,
+      split: by?.color && pivoted ? by.color : null,
+      counted: counted ? displayNames([counted], config, props.locale)[0] : null,
       columns: names,
       rest: data.rest,
       left: data.left,
@@ -132,10 +138,15 @@ export default function SavedChart({ type, columns: all, rows: allRows, config: 
       return row ? places.map((p, i) => ({ name: names[i], value: tipText(row[p], props.locale ?? "en") })) : [];
     };
   }, [all, allRows, columns, rows, only, saved, shown, props.locale]);
+  // The series are names here, so none of them says what the numbers are.
+  const of = shown.counted ?? (split ? label : null);
   return (
     <Chart
       {...props}
+      measure={of ? (shown.config.yAxisLabel ? null : measureOf({ label: of, unit: coin(shown.config) ?? unit, unitSaid: !!coin(shown.config) || unitSaid, title: props.name })) : undefined}
       also={also}
+      unit={unit}
+      unitSaid={unitSaid}
       rest={shown.rest}
       left={shown.left}
       type={type}

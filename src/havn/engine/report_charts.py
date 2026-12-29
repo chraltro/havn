@@ -856,8 +856,11 @@ def read(w: dict, locale: str = "en") -> Input | None:
     if about and kind in OF_ONE and (len({s.get("panel") for s in about}) > 1 or any(s.get("axis") for s in about)):
         columns, rows, about = columns[:2], [r[:2] for r in rows], about[:1]
     read_as = (cfg.get("_visual") or {}).get("readAs")
-    turned = None if about else pivot(columns, rows, split_by(kind, columns, rows, cfg.get("columnEncoding"), read_as, cfg.get("colorNames")))
+    by = None if about else split_by(kind, columns, rows, cfg.get("columnEncoding"), read_as, cfg.get("colorNames"))
+    turned = pivot(columns, rows, by)
+    counted = None
     if turned:
+        counted = (by or {}).get("y") or next((c for c in columns if c not in ((by or {}).get("x"), (by or {}).get("color"))), None)
         columns, rows = turned
     rest = tile.get("rest")
     if not about:
@@ -873,6 +876,8 @@ def read(w: dict, locale: str = "en") -> Input | None:
     if rest:
         own = {str(k).lower(): v for k, v in cfg["seriesColors"].items()}
         cfg["seriesColors"][rest] = next((own[k] for k in (rest.lower(), "other", "andre") if own.get(k)), REST_COLOR)
+    # The series are names here, so none of them says what the numbers are.
+    cfg["_measure"] = (given.get(counted) or readable(counted)) if counted else None
     cfg["_rest"] = rest
     cfg["_by_name"] = bool(turned)
     cfg["_settled"] = bool((tile.get("chosen") or {}).get("rows") or (not about and cfg.get("rows")))
@@ -895,6 +900,36 @@ def read(w: dict, locale: str = "en") -> Input | None:
     return Input(kind, names, rows, cols, x, y, cfg, locale if locale in ("nb", "en") else "en", about, grain=tile.get("grain"))
 
 
+#: These write the name of their one number at its axis.
+_TITLED = {"bar", "grouped", "line", "area", "stacked", "stacked100", "stacked_area", "combo", "histogram", "boxplot", "scatter", "bubble"}
+
+
+def measure_of(c: Input, w: dict) -> str | None:
+    """What the numbers of a chart are, where neither its title nor an axis says it. Of several, the key says it."""
+    from havn.engine.dashboards.pictures import said_in
+
+    tile, cfg = w.get("tile") or {}, c.cfg
+    lying = c.kind in ("hbar", "waterfall")
+    if cfg.get("yAxisLabel") or (lying and cfg.get("xAxisLabel")):
+        return None
+    if cfg.get("_measure") or tile.get("split"):
+        name = cfg.get("_measure") or tile.get("label")
+    elif c.kind in _TITLED or (lying or c.kind == "radar") and len(c.y) > 1:
+        return None
+    else:
+        at = next((i for i in c.y if c.cols[i].numeric and (i != c.x or len(c.columns) == 1)), None)
+        name = c.columns[at] if at is not None else None
+    if not name:
+        return None
+    unit = _coin(c) or tile.get("unit")
+    bare = str(name).removesuffix(f"({unit})").strip() if unit else str(name)
+    counted = unit if unit and unit != "%" and not said_in(bare, unit) else None
+    said = _coin(c) or not counted or said_in(w.get("title"), counted)
+    if said_in(w.get("title"), bare) and said:
+        return None
+    return f"{bare} ({counted})" if counted else bare
+
+
 def draw(fig: Any, w: dict, room: tuple[float, float, float, float], locale: str = "en") -> bool:
     """Draw a chart widget with its labels, key and notes inside ``room``: left, bottom, width and height as parts of
     ``fig``. False when its rows hold too little, and nothing is drawn then."""
@@ -906,6 +941,8 @@ def draw(fig: Any, w: dict, room: tuple[float, float, float, float], locale: str
     measure = FigureCanvasAgg(fig).get_renderer()
     wide, tall = fig.get_size_inches()
     left, bottom, width, height = room
+    if said := measure_of(found, w):
+        height -= (found.text + 5) / 72 / tall
     # How much the labels take is known once they stand there, so the first is drawn to measure and the second to keep.
     inner = [left + width * 0.1, bottom + height * 0.16, width * 0.85, height * 0.72]
     for last in (False, False, True):
@@ -939,6 +976,8 @@ def draw(fig: Any, w: dict, room: tuple[float, float, float, float], locale: str
         inner = [x0, y0, x1 - x0, y1 - y0]
         for new in mine:
             fig.delaxes(new)
+    if said:
+        fig.text(left, bottom + height + (found.text + 4) / 72 / tall, _cut(said, int(width * wide * 72 / found.text / 0.54)), fontsize=found.text, color=INK_SECONDARY, va="top")
     literal(fig)
     return True
 

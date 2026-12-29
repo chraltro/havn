@@ -285,7 +285,7 @@ export default function Figure({ to }: { to: string | null }) {
         {preview && !problem && (
           <div className={reading ? "sv-preview-old" : undefined}>
             {preview.headline && <FigureLine headline={preview.headline} />}
-            <ResultChart headline={preview.headline} table={preview.table} chart={null} />
+            <ResultChart headline={preview.headline} table={preview.table} chart={null} title={name} />
             {empty ? <p className="sv-small">{t("figure.empty")}</p> : single ? null : <DataTable table={preview.table} label={name} />}
           </div>
         )}

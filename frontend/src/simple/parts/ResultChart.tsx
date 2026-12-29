@@ -1,3 +1,4 @@
+import { measureOf } from "../../charts/measure";
 import { useMemo, useState } from "react";
 import TimeChart from "../../charts/TimeChart";
 import { useCopy } from "../context";
@@ -30,7 +31,7 @@ function useLastDays(periods: string[], own: string | null, grain: string | null
   return { from: shown[0], to: shown[1], more };
 }
 
-function OverTime({ headline, name, line }: { headline: Headline; name: string; line: boolean }) {
+function OverTime({ headline, name, line, measure }: { headline: Headline; name: string; line: boolean; measure?: string }) {
   const { locale, t } = useCopy();
   const every = [...headline.periods].reverse();
   const { from, to, more } = useLastDays(every.map((p) => p[0]), headline.period, headline.grain);
@@ -54,6 +55,7 @@ function OverTime({ headline, name, line }: { headline: Headline; name: string; 
       // The figure above has said it, when it is about the same period.
       caption={value === null || own >= 0 ? undefined : t("chart.at", { period: sentence(period(locale, day, headline.grain)), value: measured(locale, value, headline.unit) })}
       against={against}
+      measure={measure}
       locale={locale}
     />
   );
@@ -68,7 +70,7 @@ function OverTime({ headline, name, line }: { headline: Headline; name: string; 
 }
 
 /** Several numbers, a split, bars per name or shares, the way the server drew them. */
-function Drawn({ headline, picture, name }: { headline: Headline; picture: PictureOf; name: string }) {
+function Drawn({ headline, picture, name, measure }: { headline: Headline; picture: PictureOf; name: string; measure?: string }) {
   const { locale } = useCopy();
   const { periods } = headline;
   const days = picture.grain && !picture.split_grain ? picture.rows.map((r) => String(r[0]).slice(0, 10)) : [];
@@ -87,6 +89,7 @@ function Drawn({ headline, picture, name }: { headline: Headline; picture: Pictu
         caption={!picture.grain && !picture.split_grain && picture.series.length === 1 && headline.grain && headline.period ? sentence(period(locale, headline.period, headline.grain)) : undefined}
         height={picture.form === "pie" ? 260 : undefined}
         total={totalOfAll(headline.of, headline.value)}
+        measure={measure}
       />
       {more}
     </>
@@ -94,25 +97,26 @@ function Drawn({ headline, picture, name }: { headline: Headline; picture: Pictu
 }
 
 /** What the server drew the answer as: several numbers, a split, bars per name or shares; else its one number over time. */
-export default function ResultChart({ headline, table, chart }: { headline: Headline | null; table: Table; chart: Chart | null }) {
+export default function ResultChart({ headline, table, chart, title }: { headline: Headline | null; table: Table; chart: Chart | null; title?: string }) {
   const { locale } = useCopy();
   if (!headline) return null;
   const { picture, periods } = headline;
   const label = table.columns.find((c) => c.name === headline.metric)?.label;
   const name = columnLabel(locale, headline.metric, label);
+  const measure = measureOf({ label: name, unit: headline.unit, title, unitSaid: !headline.opening });
   if (picture) {
     // One bar alone has nothing to be held against.
     if (!picture.grain && picture.rows.length < 2) return null;
     return (
       <div className="sv-chart">
-        <Drawn headline={headline} picture={picture} name={name} />
+        <Drawn headline={headline} picture={picture} name={name} measure={measure} />
       </div>
     );
   }
   if (periods.length < 2 || periods.every((p) => p[1] === null)) return null;
   return (
     <div className="sv-chart">
-      <OverTime headline={headline} name={name.toLowerCase()} line={chart?.type === "line"} />
+      <OverTime headline={headline} name={name.toLowerCase()} line={chart?.type === "line"} measure={measure} />
     </div>
   );
 }

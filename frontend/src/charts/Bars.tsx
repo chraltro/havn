@@ -22,6 +22,8 @@ export interface BarsProps {
   heads?: [string, string];
   /** What the bars are of, where the page has not said it. */
   caption?: string;
+  /** What the numbers are, where the title does not say it. */
+  measure?: string | null;
   unit?: string | null;
   /** How the numbers are written, where the page has chosen. */
   write?: (v: number) => string;
@@ -51,7 +53,7 @@ export interface BarsProps {
 }
 
 /** One number per name, as horizontal bars from a common zero. It is a list, so it reads as one without the bars. */
-export default function Bars({ rows, aside, heads, caption, unit, write, name, locale, color, colors, losses, lines, note, textSize, amounts, adds, whole, rest, left, onPick }: BarsProps) {
+export default function Bars({ rows, aside, heads, caption, measure, unit, write, name, locale, color, colors, losses, lines, note, textSize, amounts, adds, whole, rest, left, onPick }: BarsProps) {
   const list = useRef<HTMLOListElement>(null);
   const finger = useRef(false);
   const touched = useRef<number | null>(null);
@@ -102,6 +104,7 @@ export default function Bars({ rows, aside, heads, caption, unit, write, name, l
   };
   return (
     <figure className={aside ? "hv-chart hv-bars hv-bars-two" : "hv-chart hv-bars"} style={scaledText(scale)} aria-label={name}>
+      {measure && <p className="hv-measure">{measure}</p>}
       {caption && <p className={heads ? "hv-sr" : "hv-bars-of"}>{caption}</p>}
       <ol ref={list} onPointerDown={(e) => (finger.current = e.pointerType !== "mouse" && !!e.pointerType)}>
         {heads && (

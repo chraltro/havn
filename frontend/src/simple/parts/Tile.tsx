@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import Bars from "../../charts/Bars";
 import Kpi, { kpiText, type KpiConfig } from "../../charts/Kpi";
 import Note from "../../charts/Note";
+import { measureOf } from "../../charts/measure";
 import SavedChart, { displayNames, type SavedConfig } from "../../charts/SavedChart";
 import WidgetChart from "../../charts/WidgetChart";
 import { tableLook } from "../../charts/tableLook";
@@ -416,6 +417,9 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
   const meter = !!chart && METERS.includes(chart.chart_type ?? "");
   const wordFor = (c: string) => made?.labels?.[c] ?? (form === "table" || tile.metric === c ? columnLabel(locale, c) : c === "previous_period" ? nameOf(c, locale) : c);
   const lately = tile.grain === "day" && tile.fixed && tile.mark && isYesterday(tile.mark) ? t("figure.yesterday") : null;
+  // The figure over the chart has its unit, and seldom its name.
+  const counts = columnLabel(locale, tile.metric ?? "", tile.label);
+  const measure = tile.metric ? measureOf({ label: counts, unit: tile.unit, title: name, unitSaid: has }) : undefined;
   const span = top && [...top.said, lately, at !== said && at && !saidAlready(top.said, at) && at, top.among, at && ownTime(locale, tile) && t("period.whatever")].filter(Boolean).join(", ");
   return (
     <>
@@ -456,7 +460,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
       {chart && !(listed && plain) && (
         <WidgetChart
           type={chart.chart_type ?? "bar"}
-          data={{ ...chart, labels: Object.fromEntries(chart.columns.map((c) => [c, wordFor(c)])) }}
+          data={{ ...chart, label: counts, unit: chart.unit ?? tile.unit, above: has, labels: Object.fromEntries(chart.columns.map((c) => [c, wordFor(c)])) }}
           config={chart.config}
           name={name}
           locale={locale}
@@ -474,6 +478,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
             name={name}
             look={tile.look}
             marked={picture.split ? null : marked}
+            measure={measure}
             height={height}
             fill={picture.form !== "bars"}
             text={text}
@@ -490,6 +495,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
             name={name}
             config={own}
             against={against}
+            measure={measure}
             locale={locale}
             height={height}
             fill
@@ -510,6 +516,7 @@ export function TileBody({ tile, large = 0, rows = ROWS_LARGE, said, plain, fit,
             amounts={how ?? "whole"}
             adds={tile.adds}
             whole={tile.whole}
+            measure={tile.look?.xAxisLabel || measure}
             locale={locale}
             note={left}
           />

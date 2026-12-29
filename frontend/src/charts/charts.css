@@ -25,6 +25,7 @@
   color: var(--havn-text);
 }
 .hv-chart figcaption { font-size: 0.84375rem; color: var(--hv-ink); font-variant-numeric: tabular-nums; }
+.hv-chart .hv-measure { margin: 0 0 6px; font-size: 0.84375rem; line-height: 1.4; color: var(--hv-ink); }
 .hv-plot { position: relative; }
 .hv-fill { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 /* The drawing follows the frame, so it must not be what holds the frame open. */

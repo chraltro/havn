@@ -209,7 +209,7 @@ export default function ResultView({ title, company, headline, explained, caveat
       {!folded && shownWays}
       {asTable ? <div className="sv-chart">{rows}</div> : !headline?.impossible && (
         <ChartActions.Provider value={behind}>
-          <ResultChart headline={headline} table={table} chart={chart} />
+          <ResultChart headline={headline} table={table} chart={chart} title={title} />
         </ChartActions.Provider>
       )}
       {headline?.covers && <p className="sv-small">{headline.covers}</p>}

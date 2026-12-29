@@ -541,7 +541,7 @@ def _headline(conn, answer: dict, metrics: dict, user: dict, table: dict, locale
 
     whole = small_groups.hide(conn, answer, metrics, spec, read_rows(conn, compile_spec(spec, metrics), user), locale)
     totals = whole["rows"]
-    out: dict[str, Any] = {"value": None, "metric": metric, "grain": grain, "period": None, "previous": None,
+    out: dict[str, Any] = {"value": None, "metric": metric, "label": column_labels(answer, locale).get(metric.lower()), "grain": grain, "period": None, "previous": None,
                            "previous_period": None, "count": None, "top": None, "periods": [], "impossible": False,
                            "comparison": None, "also": [], "picture": None, "of": None, "share": None, "unfinished": None, "lead": None,
                            "called": pictures.called(answer, locale, metrics), "among": among(project_dir, answer, locale),

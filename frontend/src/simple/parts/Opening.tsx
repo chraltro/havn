@@ -46,7 +46,8 @@ export function Names({ of, label, onOpen }: { of: Found; label: string; onOpen?
  * shows the names itself. `onOpen` gives what a press on one of them does.
  */
 export default function Opening({ of, label, bare, onOpen }: { of: Found; label: string; bare?: boolean; onOpen?: OnOpen }) {
-  const after = [of.rest, of.where].filter(Boolean).join(" ");
+  // What the rest have is counted from the names above it. A chart shows other names, and says itself what it leaves out.
+  const after = [bare ? of.total : of.rest, of.where].filter(Boolean).join(" ");
   return (
     <div className="sv-opening">
       {!bare && <Names of={of} label={label} onOpen={onOpen} />}

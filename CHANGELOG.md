@@ -4,6 +4,10 @@ All notable changes to havn are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- Every chart says what its numbers are, unless its title or an axis already does: "Longest city names" now has "Letters in the name" over its bars. This holds for all kinds of charts, in both views, in reports and PDF, and in a chart saved as a picture. A list of names says it too.
+- A chart that shows every name no longer has "6 others" over it.
+
 ## [0.8.7] - 2026-12-29
 
 ### Added

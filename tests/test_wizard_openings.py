@@ -121,15 +121,29 @@ def test_when_is_told_by_the_day_only_for_a_short_time():
     assert openings.when(grown, "nb", date(2026, 12, 29)) == "juni til november 2026 mot juni til november 2025"
 
 
+CITIES = [["Kristiansand", 12], ["Stavanger", 9], ["Trondheim", 9], ["Drammen", 7], ["Tromsø", 6], ["Bergen", 6], ["Bodø", 4]]
+
+
+@pytest.mark.parametrize(("title", "about"), [("Longest city names", "Letters in the name"), ("Letters in the name, by city", None)])
+def test_a_list_says_what_its_numbers_are_unless_the_title_does(title, about):
+    answer = {"title": {"en": "Which names are longest"}, "labels": {"en": {"length": "Letters in the name"}},
+              "spec": {"metrics": ["length"], "dimensions": ["city"], "order_by": ["length desc"]}, "opens": "names"}
+    found = openings.opening(answer, ["city", "length"], CITIES, "en", form="bars", unit=None, at="as of 29 December 2026", by="length", title=title)
+    assert found["about"] == about and found["rest"] == "2 others." and found["total"] is None
+    summed = openings.opening(answer, ["city", "length"], CITIES, "en", form="bars", unit="kr", at=None, by="length", adds=True, title=title)
+    assert plain(summed["total"]) == "kr 53 together." or "53" in summed["total"]
+    assert "2 others" in summed["rest"] and "others" not in summed["total"]
+
+
 def test_the_same_names_and_words_in_every_place(c):
     page = ok(c.get("/api/simple/answers/loss?locale=nb"))["headline"]["opening"]
     assert [(r["label"], plain(r["text"])) for r in page["rows"]][:2] == [("Drill 18 V", "−18 000 kr"), ("Sag", "−12 000 kr")]
-    assert len(page["rows"]) == 5 and set(page) == {"rows", "about", "rest", "where"}
+    assert len(page["rows"]) == 5 and set(page) == {"rows", "about", "rest", "total", "where"}
     front = next(a for a in ok(c.get("/api/simple/home?locale=nb"))["answers"] if a["slug"] == "loss")["headline"]["opening"]
     board = ok(c.post("/api/simple/dashboards", json={"title": "Tavle"}))["id"]
     ok(c.post(f"/api/simple/dashboards/{board}/tiles", json={"answer": "loss"}))
     tile = ok(c.get(f"/api/simple/dashboards/{board}?locale=nb"))["tiles"][0]["opening"]
-    for key in ("rows", "about", "rest", "where"):
+    for key in ("rows", "about", "rest", "total", "where"):
         assert front[key] == page[key] == tile[key], key
 
 

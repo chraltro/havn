@@ -85,7 +85,7 @@ function Answer({ page }: { page: SharedAnswer }) {
           </>
         )}
         <Caveat text={page.caveat} />
-        {asTable ? <div className="sv-chart">{rows}</div> : !headline?.impossible && <ResultChart headline={headline} table={table} chart={chart} />}
+        {asTable ? <div className="sv-chart">{rows}</div> : !headline?.impossible && <ResultChart headline={headline} table={table} chart={chart} title={page.title} />}
         {headline?.covers && <p className="sv-small">{headline.covers}</p>}
         {!asTable && (
           <div className="sv-folds">

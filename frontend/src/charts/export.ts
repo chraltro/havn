@@ -82,11 +82,20 @@ export function svgMarkup(svg: SVGSVGElement, keys: { name: string; color: strin
     x += long;
   }
   const pad = 12;
-  const size = { width: width + 2 * pad, height: (keys.length ? y + 6 : height) + 2 * pad };
+  // What the numbers are stands over the drawing on the page, and goes with it.
+  const over = svg.dataset.measure ? 22 : 0;
+  if (over) {
+    const line = document.createElementNS(NS, "text");
+    for (const [a, v] of Object.entries({ x: 0, y: -8, "font-size": 12.5, "font-family": ink.fontFamily, fill: plain(ink.fill, pen) })) line.setAttribute(a, String(v));
+    line.textContent = svg.dataset.measure!;
+    copy.append(line);
+    copy.removeAttribute("data-measure");
+  }
+  const size = { width: width + 2 * pad, height: (keys.length ? y + 6 : height) + 2 * pad + over };
   const page = document.createElementNS(NS, "rect");
-  for (const [a, v] of Object.entries({ x: -pad, y: -pad, ...size, fill: behind(svg, pen) })) page.setAttribute(a, String(v));
+  for (const [a, v] of Object.entries({ x: -pad, y: -pad - over, ...size, fill: behind(svg, pen) })) page.setAttribute(a, String(v));
   copy.prepend(page);
-  copy.setAttribute("viewBox", `${-pad} ${-pad} ${size.width} ${size.height}`);
+  copy.setAttribute("viewBox", `${-pad} ${-pad - over} ${size.width} ${size.height}`);
   for (const [a, v] of Object.entries(size)) copy.setAttribute(a, String(v));
   return { text: new XMLSerializer().serializeToString(copy), ...size };
 }

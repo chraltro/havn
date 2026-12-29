@@ -12,7 +12,8 @@ import { useScale } from "./onPage";
 import type { Input } from "./plot";
 import { bubble, scatter } from "./Points";
 import { funnel, heatmap, pie, sankey, treemap } from "./Shares";
-import { colorsOf, slotsOf, numbers, oneColor, ownColor, usualText } from "./style";
+import { measureOf } from "./measure";
+import { coin, colorsOf, slotsOf, numbers, oneColor, ownColor, usualText } from "./style";
 import type { Cell, ChartConfig, ChartType, Row } from "./types";
 import { word } from "./words";
 
@@ -61,6 +62,11 @@ export interface ChartProps {
   left?: Left | null;
   /** What the numbers are, for a reader who cannot see the chart. */
   name?: string;
+  /** What stands over the chart of what its numbers are. Worked out from the columns when left out; null says nothing. */
+  measure?: string | null;
+  /** What the numbers are counted in, and whether the page has said it beside the chart. */
+  unit?: string | null;
+  unitSaid?: boolean;
   locale?: Locale;
   /** In pixels. With `fill` it is the least, and the chart takes the room its frame has. */
   height?: number;
@@ -83,6 +89,18 @@ export interface ChartProps {
 
 const NOTHING: ChartConfig = {};
 
+/** These write the name of their one number at its axis. */
+const TITLED = ["bar", "grouped", "line", "area", "stacked", "stacked100", "stacked_area", "combo", "histogram", "boxplot", "scatter", "bubble"];
+
+/** What a chart of one number is of, for a kind that has no axis to say it at. Of several, the legend says it. */
+function ownMeasure(kind: ChartType, { columns, rows, cols, x, y, config }: Input, name: string, unit?: string | null, unitSaid?: boolean): string | undefined {
+  const lies = kind === "hbar" || kind === "waterfall";
+  if (!rows.length || TITLED.includes(kind) || config.byName || config.yAxisLabel || (lies && (y.length > 1 || config.xAxisLabel))) return undefined;
+  const shown = (kind === "radar" ? y : y.slice(0, 1)).filter((i) => cols[i]?.isNumeric);
+  // One number alone is its own name in the legend, and a chart of names has none to give.
+  return shown.length === 1 && (shown[0] !== x || columns.length === 1) ? measureOf({ label: columns[shown[0]], unit: coin(config) ?? unit, unitSaid: !!coin(config) || unitSaid, title: name }) : undefined;
+}
+
 /** The lines of the box at a mark, without what somebody has asked it to leave out. */
 const tipLines = (lines: Line[], look: ChartConfig): Line[] =>
   lines.filter((l) => !(l.total && look.tipTotal === false)).map((l) => (look.tipShare === false ? { ...l, share: undefined, of: undefined } : l));
@@ -100,7 +118,7 @@ function switched(all: Drawing, input: Input, off: string[], again: (less: Input
 }
 
 /** Any chart a dashboard can hold, from the rows of its query. */
-export default function Chart({ type, columns, rows, x, y, config: given, rest, left, named, name = "", locale = "en", height = 240, fill = false, still, also, text: usual = usualText(), print, onPick, source = columns, svg }: ChartProps) {
+export default function Chart({ type, columns, rows, x, y, config: given, rest, left, named, name = "", measure, unit, unitSaid, locale = "en", height = 240, fill = false, still, also, text: usual = usualText(), print, onPick, source = columns, svg }: ChartProps) {
   const slots = useRef(new Map<string, number>());
   const look = useDressed(given) ?? NOTHING;
   const scale = useScale(look.textSize);
@@ -165,6 +183,7 @@ export default function Chart({ type, columns, rows, x, y, config: given, rest, 
         draw={draw}
         name={name}
         locale={locale}
+        measure={measure === undefined ? ownMeasure(kind, input, name, unit, unitSaid) : measure}
         legend={look.showLegend}
         legendAt={look.legendPosition}
         height={height}

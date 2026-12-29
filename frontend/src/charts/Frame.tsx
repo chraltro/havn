@@ -70,6 +70,8 @@ export interface FrameProps {
   name: string;
   locale: Locale;
   caption?: ReactNode;
+  /** What the numbers are, where neither the title nor an axis says it. */
+  measure?: string | null;
   /** False takes the key to the colours away. */
   legend?: boolean | null;
   /** Where the key stands: "top", "bottom", "left" or "right". The chart's own place for it when left out. */
@@ -105,7 +107,7 @@ function KeyOf({ name, color, form, value }: Key) {
 }
 
 /** What every chart has in common: its size, pointer and keyboard, tooltip, legend and the table behind it. */
-export default function Frame({ draw, name, locale, caption, legend, legendAt, height: usual, fill, need = 0, close = need, text, scale = 1, print, onPick, onKey, svg }: FrameProps) {
+export default function Frame({ draw, name, locale, caption, measure, legend, legendAt, height: usual, fill, need = 0, close = need, text, scale = 1, print, onPick, onKey, svg }: FrameProps) {
   const [ref, width, room, printing, printed] = useSize<HTMLDivElement>(print);
   const least = printed ?? usual;
   const [at, setAt] = useState<number | null>(null);
@@ -184,6 +186,7 @@ export default function Frame({ draw, name, locale, caption, legend, legendAt, h
 
   return (
     <figure className={`${shape}${drawing.beside ? " hv-beside" : ""}`} style={scaledText(scale)} aria-label={name || undefined}>
+      {measure && <p className="hv-measure">{measure}</p>}
       {caption && <figcaption>{caption}</figcaption>}
       <div className="hv-in" data-keys={legendAt && PLACES.includes(legendAt) && legend !== false && keys?.length ? legendAt : undefined}>
         {legend !== false && keys && keys.length > 0 && (
@@ -213,6 +216,7 @@ export default function Frame({ draw, name, locale, caption, legend, legendAt, h
             height={height}
             viewBox={`0 0 ${width} ${height}`}
             style={{ fontSize: text, cursor: stop ? "pointer" : undefined }}
+            data-measure={measure || undefined}
             role="img"
             aria-label={drawing.label}
             tabIndex={0}

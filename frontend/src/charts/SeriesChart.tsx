@@ -42,6 +42,8 @@ export interface SeriesChartProps {
   /** What the series called the rest is made of, with a row per place. */
   left?: Left | null;
   caption?: string;
+  /** What the numbers are, where the title does not say it and the series are names. */
+  measure?: string | null;
   locale: Locale;
   height?: number;
   fill?: boolean;
@@ -54,7 +56,7 @@ export interface SeriesChartProps {
 const NOTHING: ChartConfig = {};
 
 /** Several series over time or per name, for a page that knows their units. A panel for each kind of number. */
-export default function SeriesChart({ rows: asked, series: parts, kind, grain, shares, marked, name, config: given, left, caption, locale, height = 240, fill = false, text: usual = usualText(), print = 680, onPick }: SeriesChartProps) {
+export default function SeriesChart({ rows: asked, series: parts, kind, grain, shares, marked, name, config: given, left, caption, measure, locale, height = 240, fill = false, text: usual = usualText(), print = 680, onPick }: SeriesChartProps) {
   const slots = useRef(new Map<string, number>());
   const order = useSteadyOrder(parts.map((s) => s.name), parts.find((s) => s.rest)?.name);
   const [rows, series] = useMemo(
@@ -150,5 +152,5 @@ export default function SeriesChart({ rows: asked, series: parts, kind, grain, s
     },
     [input, drawn, series, rows, grain, shares, start, end, locale, look],
   );
-  return <Frame draw={draw} name={name} locale={locale} caption={caption} legend={look.showLegend} legendAt={look.legendPosition} height={height} fill={fill} text={text} scale={scale} print={print} onPick={onPick && ((raw, part) => onPick(String(raw), part))} />;
+  return <Frame draw={draw} name={name} locale={locale} caption={caption} measure={look.yAxisLabel ? null : measure} legend={look.showLegend} legendAt={look.legendPosition} height={height} fill={fill} text={text} scale={scale} print={print} onPick={onPick && ((raw, part) => onPick(String(raw), part))} />;
 }

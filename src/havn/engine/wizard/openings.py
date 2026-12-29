@@ -125,14 +125,25 @@ def when(head: dict, locale: str, today: date | None = None) -> str | None:
     return t("open.as_of", locale, when=say_period(day, "day", locale)) if day else None
 
 
+def _measure(answer: dict, by: str | None, title: str | None, unit: str | None, locale: str) -> str | None:
+    """What the numbers beside the names are, where the title does not say it: "12" alone may be anything."""
+    from havn.engine.dashboards.pictures import unsaid
+    from havn.engine.wizard import money
+    from havn.engine.wizard.copy import pick
+
+    said = by and unsaid(by, answer, title or pick(answer.get("title"), locale), locale)
+    return money.named(said, unit) if said else None
+
+
 def opening(answer: dict, columns: list[str], rows: list[list], locale: str, *, form: str, unit: str | None, at: str | None,
             by: str | None = None, about: str | None = None, adds: bool = False, whole: Any = None, names: dict | None = None,
-            count: int | None = None, more: int = 0, amounts: str | None = None) -> dict | None:
+            count: int | None = None, more: int = 0, amounts: str | None = None, title: str | None = None) -> dict | None:
     """The names the answer opens with, or None for one that opens with a number.
 
     ``rows`` are those of the period on the page, in the answer's order, ``by`` the metric that is asked for, and
     ``at`` what :func:`when` says. ``count`` is how many names somebody has chosen, before what the question says. ``more`` is how many names there are that may not be shown.
-    ``amounts`` is what the page writes them in, such as ``"thousand"``.
+    ``amounts`` is what the page writes them in, such as ``"thousand"``, and ``title`` what stands over them there.
+    ``total`` is what all of them come to, for a page that shows other names than ``rows``.
     """
     from havn.engine.wizard.copy import t
     from havn.engine.wizard.plan import scope
@@ -143,7 +154,7 @@ def opening(answer: dict, columns: list[str], rows: list[list], locale: str, *, 
     # "I nettbutikken siden desember 2024" reads on, and "Utenom varekostnad, juni til november 2026" does not without a comma.
     reads_on = str(at).startswith(("siden ", "since ", "per ", "as of "))
     where = (" " if reads_on else ", ").join(filter(None, [place, at]))
-    out: dict[str, Any] = {"rows": [], "about": about, "rest": None, "where": f"{where[:1].upper()}{where[1:]}." if where else None}
+    out: dict[str, Any] = {"rows": [], "about": about or _measure(answer, by, title, unit, locale), "rest": None, "total": None, "where": f"{where[:1].upper()}{where[1:]}." if where else None}
     lowered = [c.lower() for c in columns]
     dim = str(answer["spec"]["dimensions"][0]).lower()
     if dim not in lowered or not by or by.lower() not in lowered:
@@ -180,10 +191,11 @@ def opening(answer: dict, columns: list[str], rows: list[list], locale: str, *, 
         # What is taken from the whole counts the names that may not be shown as well.
         total = Decimal(str(whole)) if whole is not None else sum((Decimal(str(r[value])) for r in held), Decimal(0))
         rest = total - sum((Decimal(str(r[value])) for r in shown), Decimal(0))
+        out["total"] = t("open.sum", locale, total=amount(total, unit, locale, amounts))
         out["rest"] = t("open.rest_sum", locale, count=others, rest=amount(rest, unit, locale, amounts), total=amount(total, unit, locale, amounts))
     elif adds and len(shown) > 1:
         total = sum((Decimal(str(r[value])) for r in shown), Decimal(0))
-        out["rest"] = t("open.sum", locale, total=amount(total, unit, locale, amounts))
+        out["rest"] = out["total"] = t("open.sum", locale, total=amount(total, unit, locale, amounts))
     elif others:
         out["rest"] = t("open.rest", locale, count=others)
     return out
