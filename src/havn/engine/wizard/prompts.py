@@ -230,7 +230,7 @@ An answer has room for <MAX_METRICS> metrics. An income statement or another lis
 table, in the order an accountant writes the lines.
 What customers owe, or what is owed to suppliers, has one more metric when the tables have a due date: how much of it is
 overdue. How old unpaid bills are is a metric for each age, counted from the due date: 1 to 30, 31 to 60, 61 to 90 and
-over 90 days.
+over 90 days. A credit note settles the invoice it belongs to: an invoice credited in full is not unpaid and not overdue.
 A margin is a share in percent, unless the question asks for an amount: what is left in money is a profit.
 answer.units says what the other metrics count when that is not the same as the first: {"margin_percent": "%"}.
 answer.chart draws the question as it was asked. x is the grain word or a dimension, y one metric or a list of them,
@@ -419,6 +419,7 @@ Rules the plan must follow:
     without one is shown as not checked. Without metric it is the first, and without of the total is that metric's. A number put together from several sums is checked part by part:
     A number of a stated date is controlled with one of the same date. An outstanding or unpaid column holds what is left
     today, so it is no control of what was owed on an earlier day: take the balance of the account in the ledger on that day.
+    Nor are invoices by their due date a control of what was overdue then: they hold those that were paid by then too.
     of is one of the aggregates in the metric's measure, written the same way, such as SUM(revenue), and the
     control computes that part. A control takes off everything its part takes off: a sum before freight differs from the
     sum after freight and proves nothing, so sales, purchases and freight each get a control of their own.
